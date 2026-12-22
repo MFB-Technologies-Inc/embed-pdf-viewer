@@ -18,6 +18,62 @@ See the [Android guides](https://mfb-technologies-inc.github.io/embed-pdf-viewer
 
 ## com.embedpdf.compose
 
+<a id="api-660af7935b8d4580d00d818e" />
+
+## model
+
+### Param model
+
+the document's overlay model ([AnnotationOverlayModel](/docs/native/android/reference/embedpdf-models#api-f9b06e062bc0fe41e789682c)).
+
+<a id="api-f1da49bf9241a6f11108d2df" />
+
+## page
+
+### Param page
+
+the page as the stage reports it, turned as the stage turns it, view rotation included.
+
+<a id="api-4de40a9b13348a2cfcbd5067" />
+
+## info
+
+### Param info
+
+the same page's [PageInfo](/docs/native/android/reference/embedpdf#api-d395df6d1008b22de4f92f26), for its unrotated size.
+
+<a id="api-31df097067c6f4a69d52f480" />
+
+## modifier
+
+<a id="api-70459e30bd3d9a19d659c53d" />
+
+## AnnotationOverlay
+
+```kotlin
+@Composablefun AnnotationOverlay(model: AnnotationOverlayModel, page: StageVisiblePage, info: PageInfo, modifier: Modifier = Modifier)
+```
+
+Draws the annotations being made on one page a stage shows: a stroke while it is drawn, a markup or placement preview, and a committed drawing until the page's image shows it.
+
+The overlay loads its page into [model](/docs/native/android/reference/embedpdf-compose#api-660af7935b8d4580d00d818e) while it shows, laid out for the page's zoom and turn, and unloads it when it leaves the composition or moves to another page. It draws what [AnnotationOverlayModel.items](/docs/native/android/reference/embedpdf-models#api-c4a91ab5c8ef14beffb77f7a) holds, mapped from page points by `StageVisiblePage.pageToLocal`, and maps the page as shown onto its whole frame, so size it to the page and place it over the page's image. It does not run [model](/docs/native/android/reference/embedpdf-compose#api-660af7935b8d4580d00d818e): one model serves every page, so run its `start()` once, as `PdfReader` does. A committed drawing leaves only once the model hears that the page's image changed, which `PdfReaderModel`'s session wires for you.
+
+Each item draws at its opacity, its nodes turned by the item's frame rotation about the frame's centre. Each node fills and then strokes as its paint says, clipped to its clip rect. A node's blend mode blends it with the page under the overlay: nodes of one blend mode draw together in their own layer, so the order between nodes of different blend modes is the order each mode first appears. A colour is read as CSS; one it can't read draws nothing. Below API 29 a blend mode the platform can't draw draws as normal. A hairline is 1 dp wide whatever the zoom.
+
+The overlay is decoration only. It has no semantics and takes no pointer input, so a reader still forwards touches to the pointer hub.
+
+### Param model
+
+the document's overlay model ([AnnotationOverlayModel](/docs/native/android/reference/embedpdf-models#api-f9b06e062bc0fe41e789682c)).
+
+### Param page
+
+the page as the stage reports it, turned as the stage turns it, view rotation included.
+
+### Param info
+
+the same page's [PageInfo](/docs/native/android/reference/embedpdf#api-d395df6d1008b22de4f92f26), for its unrotated size.
+
 <a id="api-ba1b7501c382543d3a223677" />
 
 ## model
@@ -76,11 +132,11 @@ the same page's [PageInfo](/docs/native/android/reference/embedpdf#api-d395df6d1
 
 <a id="api-08282f99ca5daaf814074d95" />
 
-## revision
+## drawnRevision
 
-### Param revision
+### Param drawnRevision
 
-the page image's revision; a change says the image now shows every value committed on the page.
+the revision of the page image the stage presented, not of the one it asked for, from `StageReaderModel.presentedRevisions` (`0` for a page that is absent). A change says the page shows a new image; a text committed while that image was being drawn may not be in it.
 
 <a id="api-614863eebba6325820551c05" />
 
@@ -99,12 +155,12 @@ whether every touch passes through to what is under the layer.
 ## FormLayer
 
 ```kotlin
-@Composablefun FormLayer(model: FormLayerModel, visiblePage: StageVisiblePage, info: PageInfo, revision: Long, passesTouches: Boolean, modifier: Modifier = Modifier)
+@Composablefun FormLayer(model: FormLayerModel, visiblePage: StageVisiblePage, info: PageInfo, drawnRevision: Long, passesTouches: Boolean, modifier: Modifier = Modifier)
 ```
 
 The form fields of one page a stage shows: the viewer's highlighting over each widget, and a control that takes the user's input.
 
-The page image already paints every field; the layer draws each widget's chrome over it (its tint, its edge and its placeholder) and lays a control over the box that writes through [model](/docs/native/android/reference/embedpdf-compose#api-b04c4b15dece3f71b3d4139e). A text field shows an editor once tapped, a [BasicTextField](https://developer.android.com/reference/kotlin/androidx/compose/foundation/text/package-summary.html) that types into the model's draft, and commits its text on the keyboard's Next, on the Done action or when it loses focus. The editor tells the form when it gains and loses the focus, so the keyboard's Next and Previous move the cursor on from there, into the next editor; the model lends the form the boxes it moves it into. The committed text stays drawn in the box, opaque, until [revision](/docs/native/android/reference/embedpdf-compose#api-08282f99ca5daaf814074d95) moves, which says the page image was drawn again with the new value. A checkbox, a radio, a button and a signature or image box press on a tap; a dropdown opens a menu of its options and a list box a dialog. A disabled box takes a tap as a press and opens no editor, menu or dialog. Each box takes a tap over at least 48 dp each way, short of its neighbours, and only there: Compose's own touch target expansion is off inside the layer, so two boxes never compete for a tap.
+The page image already paints every field; the layer draws each widget's chrome over it (its tint, its edge and its placeholder) and lays a control over the box that writes through [model](/docs/native/android/reference/embedpdf-compose#api-b04c4b15dece3f71b3d4139e). A text field shows an editor once tapped, a [BasicTextField](https://developer.android.com/reference/kotlin/androidx/compose/foundation/text/package-summary.html) that types into the model's draft, and commits its text on the keyboard's Next, on the Done action or when it loses focus. The editor tells the form when it gains and loses the focus, so the keyboard's Next and Previous move the cursor on from there, into the next editor; the model lends the form the boxes it moves it into. The committed text stays drawn in the box, opaque, until [drawnRevision](/docs/native/android/reference/embedpdf-compose#api-08282f99ca5daaf814074d95) moves to an image asked for after the commit started, or, when the model was made without the page's revisions, to any other image. If the page's new image fails to render, the text stays in the box until a later image shows or the page unloads, also after an undo. A checkbox, a radio, a button and a signature or image box press on a tap; a dropdown opens a menu of its options and a list box a dialog. A tap on the page outside every box ends an edit; a scroll, a pinch or a long press there does not, and what is under the layer gets every such touch. A finger on another page isn't seen, so a pinch over two pages can end the edit. A disabled box takes a tap as a press and opens no editor, menu or dialog, and one that turns disabled closes the one it has open; the text typed before is still written. Each box takes a tap over at least 48 dp each way, short of its neighbours and of the page's edge, and only there: Compose's own touch target expansion is off inside the layer, so two boxes never compete for a tap.
 
 While the model's mode is `SHOW` the layer draws its chrome and takes no touches; in `DESIGN` it draws nothing, since the annotation layer draws the widgets then. With [passesTouches](/docs/native/android/reference/embedpdf-compose#api-614863eebba6325820551c05) it takes no touches in any mode and has no pointer input at all, so a gesture under it gets them.
 
@@ -122,9 +178,9 @@ the page as the stage reports it.
 
 the same page's [PageInfo](/docs/native/android/reference/embedpdf#api-d395df6d1008b22de4f92f26), for its unrotated size.
 
-### Param revision
+### Param drawnRevision
 
-the page image's revision; a change says the image now shows every value committed on the page.
+the revision of the page image the stage presented, not of the one it asked for, from `StageReaderModel.presentedRevisions` (`0` for a page that is absent). A change says the page shows a new image; a text committed while that image was being drawn may not be in it.
 
 ### Param passesTouches
 
@@ -194,7 +250,7 @@ The panel runs the model while it is composed, so the app does not run it as wel
 
 the [OutlineModel](/docs/native/android/reference/embedpdf-models#api-e46dfaa5ba4f81b2649f747a) for the document whose bookmarks you want to show.
 
-<a id="api-9fe26d42410d5e7457028b5e" />
+<a id="api-40381d5bb8b6ce781e5df96c" />
 
 ## render
 
@@ -202,7 +258,7 @@ the [OutlineModel](/docs/native/android/reference/embedpdf-models#api-e46dfaa5ba
 
 the render capability of the page's open document.
 
-<a id="api-2b5cbf1e4ce2560adf9a5f9a" />
+<a id="api-1cf1922cdd3c7b6939fb2c23" />
 
 ## page
 
@@ -210,7 +266,7 @@ the render capability of the page's open document.
 
 a page of that document.
 
-<a id="api-9719d4c1918fd41b94a23a7d" />
+<a id="api-bf20cb8c01bfe70889af5948" />
 
 ## scale
 
@@ -218,19 +274,19 @@ a page of that document.
 
 positive device pixels per PDF point for an on-screen page.
 
-<a id="api-b254248a414deb948230f88a" />
+<a id="api-6ed5d59bda541830cf75a7d8" />
 
 ## modifier
 
-<a id="api-24e7ab809b8d1f79feb6b85d" />
+<a id="api-d8afbe603b71927ff564a146" />
 
 ## isOnScreen
 
 ### Param isOnScreen
 
-whether to render at [scale](/docs/native/android/reference/embedpdf-compose#api-9719d4c1918fd41b94a23a7d); when false it renders [PageRenderResolution.OFF\_SCREEN\_DEVICE\_WIDTH](/docs/native/android/reference/embedpdf#api-880367aefdbf67da65aec8e8) pixels wide instead. A lazy list drives it with [trackingScrollVisibility](/docs/native/android/reference/embedpdf-compose#api-b71d97ddbea78641779f3248).
+whether to render at [scale](/docs/native/android/reference/embedpdf-compose#api-bf20cb8c01bfe70889af5948); when false it renders [PageRenderResolution.OFF\_SCREEN\_DEVICE\_WIDTH](/docs/native/android/reference/embedpdf#api-880367aefdbf67da65aec8e8) pixels wide instead. A lazy list drives it with [trackingScrollVisibility](/docs/native/android/reference/embedpdf-compose#api-b71d97ddbea78641779f3248).
 
-<a id="api-4ebfb58f6f0aade9d6218ad8" />
+<a id="api-c0b878379e2727cdd41c4cdc" />
 
 ## revision
 
@@ -238,7 +294,7 @@ whether to render at [scale](/docs/native/android/reference/embedpdf-compose#api
 
 a presentation revision from render invalidations; change it when the engine invalidates the page's pixels. Give the view a new `key` when switching render capabilities between documents.
 
-<a id="api-479f70ddf11312525dedaf06" />
+<a id="api-ab10883ea927adca4589e3a0" />
 
 ## onError
 
@@ -246,17 +302,25 @@ a presentation revision from render invalidations; change it when the engine inv
 
 receives each failed render's exception, on the main thread, for an app that logs or reports it.
 
-<a id="api-286f38786e08836e48b9bf1f" />
+<a id="api-2657ba699d67f08814019a1d" />
+
+## onPresented
+
+### Param onPresented
+
+called on the main thread with [revision](/docs/native/android/reference/embedpdf-compose#api-c0b878379e2727cdd41c4cdc) each time a render made for it replaces the image shown. An overlay that draws what the next render will show keeps drawing it until then.
+
+<a id="api-737aae2e9e492550dddf50ac" />
 
 ## PageImageView
 
 ```kotlin
-@Composablefun PageImageView(render: RenderCapability, page: PageRef, scale: Double, modifier: Modifier = Modifier, isOnScreen: Boolean = true, revision: Long = 0, onError: (PdfException) -> Unit = {})
+@Composablefun PageImageView(render: RenderCapability, page: PageRef, scale: Double, modifier: Modifier = Modifier, isOnScreen: Boolean = true, revision: Long = 0, onError: (PdfException) -> Unit = {}, onPresented: (Long) -> Unit? = null)
 ```
 
 Renders one PDF page as an image, with loading and error states.
 
-The render restarts when [page](/docs/native/android/reference/embedpdf-compose#api-2b5cbf1e4ce2560adf9a5f9a), [scale](/docs/native/android/reference/embedpdf-compose#api-9719d4c1918fd41b94a23a7d), [isOnScreen](/docs/native/android/reference/embedpdf-compose#api-24e7ab809b8d1f79feb6b85d) or [revision](/docs/native/android/reference/embedpdf-compose#api-4ebfb58f6f0aade9d6218ad8) changes, and a cancelled render's result is dropped. The previous image stays while a new scale or revision renders. A failure shows a localized error only when no image is held yet, and reaches [onError](/docs/native/android/reference/embedpdf-compose#api-479f70ddf11312525dedaf06) with the engine's own message either way. The image is decorative: the host gives the page its accessible label and any text the interface needs.
+The render restarts when [page](/docs/native/android/reference/embedpdf-compose#api-1cf1922cdd3c7b6939fb2c23), [scale](/docs/native/android/reference/embedpdf-compose#api-bf20cb8c01bfe70889af5948), [isOnScreen](/docs/native/android/reference/embedpdf-compose#api-d8afbe603b71927ff564a146) or [revision](/docs/native/android/reference/embedpdf-compose#api-c0b878379e2727cdd41c4cdc) changes, and a cancelled render's result is dropped. The previous image stays while a new scale or revision renders. A failure shows a localized error only when no image is held yet, and reaches [onError](/docs/native/android/reference/embedpdf-compose#api-ab10883ea927adca4589e3a0) with the engine's own message either way. The image is decorative: the host gives the page its accessible label and any text the interface needs.
 
 Named for Swift's `PageImageView`, since `PageImage` is the facade's raster.
 
@@ -274,7 +338,7 @@ positive device pixels per PDF point for an on-screen page.
 
 ### Param isOnScreen
 
-whether to render at [scale](/docs/native/android/reference/embedpdf-compose#api-9719d4c1918fd41b94a23a7d); when false it renders [PageRenderResolution.OFF\_SCREEN\_DEVICE\_WIDTH](/docs/native/android/reference/embedpdf#api-880367aefdbf67da65aec8e8) pixels wide instead. A lazy list drives it with [trackingScrollVisibility](/docs/native/android/reference/embedpdf-compose#api-b71d97ddbea78641779f3248).
+whether to render at [scale](/docs/native/android/reference/embedpdf-compose#api-bf20cb8c01bfe70889af5948); when false it renders [PageRenderResolution.OFF\_SCREEN\_DEVICE\_WIDTH](/docs/native/android/reference/embedpdf#api-880367aefdbf67da65aec8e8) pixels wide instead. A lazy list drives it with [trackingScrollVisibility](/docs/native/android/reference/embedpdf-compose#api-b71d97ddbea78641779f3248).
 
 ### Param revision
 
@@ -283,6 +347,10 @@ a presentation revision from render invalidations; change it when the engine inv
 ### Param onError
 
 receives each failed render's exception, on the main thread, for an app that logs or reports it.
+
+### Param onPresented
+
+called on the main thread with [revision](/docs/native/android/reference/embedpdf-compose#api-c0b878379e2727cdd41c4cdc) each time a render made for it replaces the image shown. An overlay that draws what the next render will show keeps drawing it until then.
 
 <a id="api-66036c5e5ab0a19728ef1f12" />
 
@@ -332,11 +400,11 @@ val model = remember { PdfReaderModel() }LaunchedEffect(model) { model.open(byte
 
 Nothing shows while the model is idle and a progress indicator while it loads. A locked document shows a password prompt that calls [PdfReaderModel.unlock](/docs/native/android/reference/embedpdf-models#api-d5d15ccdb35ba4c29b7ee92e), with the reason below the field after a wrong password. A failure shows a localized message, and [onError](/docs/native/android/reference/embedpdf-compose#api-6d067eac6084f0f95d942a72) receives the exception with the engine's own detail, as it does when the panels' models cannot be made.
 
-A ready document shows a [StageReader](/docs/native/android/reference/embedpdf-compose#api-e372c91d9dd2564c429b1168) under a bar that holds a [SearchBar](/docs/native/android/reference/embedpdf-compose#api-9fc8bb8f3709f2bd34476235) when the session has search, and a toggle for each panel the session supports. Below 600 dp of width the search bar takes a row of its own under the toggles, so the field keeps room to type in. The panels are thumbnails always, bookmarks when the viewer has the outline plugin, attachments when it has the attachment plugin (add them with the model's `configure`). The reader scrolls to each hit the search bar reports active, and a [SearchHighlightOverlay](/docs/native/android/reference/embedpdf-compose#api-5791ff2d933b68e6e85df162) on each page draws the hits in the search settings' colors. With forms on, each page also shows a [FormLayer](/docs/native/android/reference/embedpdf-compose#api-551a0c3673526c37f682e441) between the text selection and the app's overlay. On a window at least 600 dp wide an open panel sits beside the pages; on a narrower one it is a modal bottom sheet. Under the pages sits a [ToolPicker](/docs/native/android/reference/embedpdf-compose#api-9e32c0e3a6e9134c72087f16) for [tools](/docs/native/android/reference/embedpdf-compose#api-e2df20ab7094ebe2ca99139a) when the session has tools and [tools](/docs/native/android/reference/embedpdf-compose#api-e2df20ab7094ebe2ca99139a) is not empty, and [HistoryControls](/docs/native/android/reference/embedpdf-compose#api-58f1929a1e00e58d7e46d92e) when the viewer has the history plugin. Every control has a label TalkBack reads.
+A ready document shows a [StageReader](/docs/native/android/reference/embedpdf-compose#api-e372c91d9dd2564c429b1168) under a bar that holds a [SearchBar](/docs/native/android/reference/embedpdf-compose#api-9fc8bb8f3709f2bd34476235) when the session has search, and a toggle for each panel the session supports. Below 600 dp of width the search bar takes a row of its own under the toggles, so the field keeps room to type in. The panels are thumbnails always, bookmarks when the viewer has the outline plugin, attachments when it has the attachment plugin (add them with the model's `configure`). The reader scrolls to each hit the search bar reports active, and a [SearchHighlightOverlay](/docs/native/android/reference/embedpdf-compose#api-5791ff2d933b68e6e85df162) on each page draws the hits in the search settings' colors. With forms on, each page also shows a [FormLayer](/docs/native/android/reference/embedpdf-compose#api-551a0c3673526c37f682e441) between the text selection and the app's overlay. With tools on, each page shows an [AnnotationOverlay](/docs/native/android/reference/embedpdf-compose#api-70459e30bd3d9a19d659c53d) above the form layer and below the app's overlay, drawing an annotation while it is made. On a window at least 600 dp wide an open panel sits beside the pages; on a narrower one it is a modal bottom sheet. Under the pages sits a [ToolPicker](/docs/native/android/reference/embedpdf-compose#api-9e32c0e3a6e9134c72087f16) for [tools](/docs/native/android/reference/embedpdf-compose#api-e2df20ab7094ebe2ca99139a) when the session has tools and [tools](/docs/native/android/reference/embedpdf-compose#api-e2df20ab7094ebe2ca99139a) is not empty, and [HistoryControls](/docs/native/android/reference/embedpdf-compose#api-58f1929a1e00e58d7e46d92e) when the viewer has the history plugin. Every control has a label TalkBack reads.
 
-Touch on a ready document divides this way. A drag pans, a pinch zooms and a double tap zooms. With selection, a long press and then a drag selects text. A tap follows a link with links on. While a tool other than the default is active, a drag goes to that tool instead of the pan and text selection is off. With forms on, a tap on a field's box goes to the field, unless a tool other than the default is active: the form layer then passes every touch on. With selection the reader sets the stage reader's `panBeginsOnMovement`, so a pan begins once the finger has moved 10 dp.
+Touch on a ready document divides this way. A drag pans, a pinch zooms and a double tap zooms. With selection, a long press and then a drag selects text. A tap follows a link with links on. While a tool other than the default is active, a drag goes to that tool instead of the pan and text selection is off. With forms on, a tap on a field's box goes to the field, unless a tool other than the default is active: the form layer then passes every touch on. A long press in a field's tap area belongs to the field too and starts no text selection. With selection the reader sets the stage reader's `panBeginsOnMovement`, so a pan begins once the finger has moved 10 dp.
 
-[pageOverlay](/docs/native/android/reference/embedpdf-compose#api-75d9166663d03e46c84e7063) is laid over each visible page, above the search highlights, the text selection and the form fields, in the page's frame. [onLinkActivation](/docs/native/android/reference/embedpdf-compose#api-5aef4bef838773dafdbcfb97) receives each link activation while a document shows, from the pages and from the bookmarks; opening a `Uri` is the app's job. The reader runs the session's models, the form layer's `start()` included; an app does not run them again.
+[pageOverlay](/docs/native/android/reference/embedpdf-compose#api-75d9166663d03e46c84e7063) is laid over each visible page, above the search highlights, the text selection, the form fields and the annotations being made, in the page's frame. [onLinkActivation](/docs/native/android/reference/embedpdf-compose#api-5aef4bef838773dafdbcfb97) receives each link activation while a document shows, from the pages and from the bookmarks; opening a `Uri` is the app's job. The reader runs the session's models, the form layer's and the annotation overlay's `start()` included; an app does not run them again.
 
 ### Param model
 
@@ -1121,7 +1189,7 @@ A label for the tools the module names in its resources, translated with the app
 fun Modifier.trackingScrollVisibility(onChange: (Boolean) -> Unit): Modifier
 ```
 
-Reports whether any of this element is on screen, for choosing a page's raster resolution: [onChange](/docs/native/android/reference/embedpdf-compose#api-6403c547505abf9870a6182d) receives `true` once at least 1% of it is visible in the window and `false` when it no longer is. Pass the value to [PageImageView](/docs/native/android/reference/embedpdf-compose#api-286f38786e08836e48b9bf1f)'s `isOnScreen`; choose its initial value in the host.
+Reports whether any of this element is on screen, for choosing a page's raster resolution: [onChange](/docs/native/android/reference/embedpdf-compose#api-6403c547505abf9870a6182d) receives `true` once at least 1% of it is visible in the window and `false` when it no longer is. Pass the value to [PageImageView](/docs/native/android/reference/embedpdf-compose#api-737aae2e9e492550dddf50ac)'s `isOnScreen`; choose its initial value in the host.
 
 Lazy lists compose a few neighbours beyond the viewport; they report `false` until they scroll in.
 

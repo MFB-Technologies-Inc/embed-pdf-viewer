@@ -4,8 +4,10 @@ title: "Getting started"
 
 # Getting started
 
-This guide opens a PDF from .NET 10, searches it and renders its first page, then shows where to
-go next.
+There's no UI package for .NET, so there are two ways in. A server or a batch job works with
+[PdfViewer](/docs/native/dotnet/reference/embedpdf-viewer#api-544758d91311132bdea30465) directly: steps 2 and 3 open, search and render a PDF. An app with a UI
+binds its views to [PdfReaderModel](/docs/native/dotnet/reference/embedpdf-models#api-d8e603c00f4f68174e21c549), which starts the viewer and builds the
+models a reader needs: steps 4 to 6 build that up one feature at a time.
 
 ## 1. Install
 
@@ -19,7 +21,7 @@ feed to your `nuget.config` as [Installing](/docs/native/dotnet/articles/install
 `EmbedPDF` brings the native engine with it, in `EmbedPDF.Runtime`, for `linux-x64`,
 `linux-arm64`, `osx-arm64`, `osx-x64` and `win-x64`. There's nothing else to build or copy.
 
-## 2. Show a PDF
+## 2. Read a PDF
 
 Here `path` is the PDF file you want to open:
 
@@ -76,9 +78,86 @@ image.CopyPixelsTo(bitmap, destinationStride: image.Width * 4);
 > yourself. [Binding the models to your UI](/docs/native/dotnet/articles/binding-models) explains why, and what the models
 > in `EmbedPDF.Models` do for you.
 
-## 4. Make it yours
+## 4. Back a reader view
 
-Install more plugins by setting more options. The chained
+Add `EmbedPDF.Models` at the same version as `EmbedPDF`. [PdfReaderModel](/docs/native/dotnet/reference/embedpdf-models#api-d8e603c00f4f68174e21c549)
+starts a viewer with the plugins its [ReaderFeatures](/docs/native/dotnet/reference/embedpdf-models#api-19265285c6ca206cae4ebcc8) need, opens one
+document at a time, and hands your view a session. Here `pdf` is the document's bytes:
+
+```csharp
+// Construct models on the UI thread: every PropertyChanged then arrives there.
+// ReaderFeatures.None: pages only, with the render and stage plugins.
+await using var reader = new PdfReaderModel(ReaderFeatures.None);
+await reader.OpenAsync(pdf);
+
+// Your view draws the phase. A failure is ReaderPhase.Failed, never an exception.
+if (reader.Phase is ReaderPhase.Ready ready)
+{
+    // The page view binds to this model; Binding the models to your UI shows how.
+    StageReaderModel pages = ready.Session.Reader;
+    Console.WriteLine($"{ready.Session.Pages.Count} pages");
+}
+```
+
+`ReaderFeatures.None` gives you pages only. The default, `ReaderFeatures.All`, adds search, text
+selection, tools and links. [Binding the models to your UI](/docs/native/dotnet/articles/binding-models#what-each-feature-installs)
+lists what each feature installs and which session property it fills, and shows the page view
+contract.
+
+## 5. Add tools
+
+`ReaderFeatures.Tools` fills `Session.Tools`, a [ToolModel](/docs/native/dotnet/reference/embedpdf-models#api-8374590c797fdfedc48de4bc), so you never
+make one yourself. It registers `Pointer`, `Pan` and `Zoom`, and the annotation tools such as
+`Ink`, `Highlight`, `Square`, `FreeText` and `Note`:
+
+```csharp
+// Tools installs the interaction and annotation plugins and fills Session.Tools.
+await using var reader = new PdfReaderModel(ReaderFeatures.Search | ReaderFeatures.Tools);
+await reader.OpenAsync(pdf);
+if (reader.Phase is not ReaderPhase.Ready { Session.Tools: { } tools }) return;
+
+// A toolbar shows a button per tool it offers, enabled while the tool is in Usable.
+foreach (var id in new[] { ToolId.Pointer, ToolId.Pan, ToolId.Ink, ToolId.Highlight })
+{
+    Console.WriteLine($"{id.Value}: {(tools.Usable.Contains(id) ? "enabled" : "disabled")}");
+}
+
+// The button's click.
+await tools.ActivateAsync(ToolId.Ink);
+```
+
+`ToolId.BuiltIn` lists every tool id the SDK names, which is more than any one reader registers.
+
+## 6. Add an outline
+
+The features cover search, selection, tools and links. For any other plugin, add it with
+`configure` and make its model from the session's viewer and document. The outline, attachment
+and history models work this way:
+
+```csharp
+// No feature installs the outline plugin, so configure adds it.
+await using var reader = new PdfReaderModel(configure: options => options.Outline());
+await reader.OpenAsync(pdf);
+if (reader.Phase is not ReaderPhase.Ready ready) return;
+
+// A model the session doesn't build, made from its viewer and document.
+var session = ready.Session;
+using var capability = await session.Viewer.GetOutlineAsync(session.Document);
+var outline = new OutlineModel(session.Viewer, capability);
+
+using var shown = new CancellationTokenSource();
+var following = outline.RunAsync(shown.Token); // loads the outline, then follows it
+// ... bind a tree view to outline.Items ...
+shown.Cancel();
+await following;
+```
+
+The model doesn't dispose the capability, and the session's viewer stops with the next open or
+close, so make the model again for each session.
+
+## 7. Choose plugins yourself
+
+Without the reader model, install plugins by setting more options. The chained
 [PdfViewerOptionsBuilder](/docs/native/dotnet/reference/embedpdf-viewer#api-172bc11b3496f35fa8013eb8) reads well once the list grows:
 
 ```csharp
@@ -100,7 +179,7 @@ await using var viewer = await PdfViewer.CreateAsync(options);
 
 [Plugins](/docs/native/dotnet/articles/plugins) lists what each one needs beside it.
 
-## 5. Talk to the viewer
+## 8. Talk to the viewer
 
 The viewer tells you what changed through event streams. Each one is an `IAsyncEnumerable<T>`
 that you read with `await foreach` and end by cancelling its token. Here `viewer` is the viewer

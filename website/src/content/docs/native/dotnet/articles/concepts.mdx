@@ -64,7 +64,8 @@ annotation with no object number, its position in the page's annotation list.
 Two things limit what a document lets you do. The document's own permissions, set by its author
 and enforced by its password, are one. The other is the scope you give the viewer in
 [Scope](/docs/native/dotnet/reference/embedpdf-viewer#api-e01503f4fb692f82b3795667): a list of capabilities such as `doc.download` or
-`doc.annotate.modify` that every document opens with. A `null` scope is `["*"]`: everything.
+`doc.annotate.modify` that every document opens with. A `null` scope follows the file's permission
+flags and allows what they don't govern; `["*"]` is everything.
 
 Ask before you offer an action:
 
@@ -259,3 +260,17 @@ A viewer you forget to dispose is released on a thread-pool thread after the gar
 finds it. A live event stream, or a callback that captures nothing of the viewer, doesn't keep it
 alive. Don't rely on this: the engine and its open documents stay in memory until the collector
 runs.
+
+## Memory and storage
+
+There's no cache to clear by hand. Two things do outlive a single call, and they're yours to
+manage.
+
+`EmbedPDF.Models`' [ThumbnailModel](/docs/native/dotnet/reference/embedpdf-models#api-51d012826fa4c8eae0e6e9b6) keeps the 128 thumbnails used most
+recently, up to about 128 MiB, for as long as you hold the model. Disposing it doesn't empty the
+cache: drop your reference to the model to free them.
+
+[FileStampLibraryStore](/docs/native/dotnet/reference/embedpdf-viewer#api-89e0a336ab28aed8f500eae4) writes one PDF per stamp library into the directory you give
+it, and the files stay across runs. While the stamp capability's `PersistAsync` registration is
+running, `DeleteLibraryAsync` removes the library's file too. Anything else in that directory,
+the directory included, is the app's to remove.

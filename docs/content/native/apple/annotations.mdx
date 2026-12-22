@@ -56,7 +56,7 @@ to match. A patch changes only the members you set. Stamps and file attachments 
 only, because creating one needs image or file bytes.
 
 The typed layer leaves out popup and widget. The JSON field bag,
-[`AnnotationCapability/update(_:_:)-(AnnotationRef,String)`](/docs/native/apple/reference/embedpdf#api-8be9bfcb701f9bff975c594c), still takes those.
+[`AnnotationCapability/update(_:_:history:)-(AnnotationRef,String,Bool)`](/docs/native/apple/reference/embedpdf#api-80439dc27d5b9d8265c1363e), still takes those.
 
 Three members repeat across the drafts and patches:
 
@@ -78,6 +78,27 @@ works out from it, `"18.00 ft"`, in `contents`.
 A link and a stamp have no `blendMode`. The engine writes a blend mode while it draws an
 appearance, and it draws neither.
 
+## Authors
+
+New annotations take their author from the viewer. Give it a [`SyncIdentity`](/docs/native/apple/reference/embedpdf#api-90433a4e3a0c419a36009d92) with a `displayName`
+when you build it, and every annotation made in it has that name as its [`AnnotationInfo/author`](/docs/native/apple/reference/embedpdf#api-bcf2bf6e10435cc620e0d3a5),
+which the saved file keeps:
+
+```swift
+ViewerConfigBuilder()
+  .annotation()
+  .identity(SyncIdentity(userId: "user-17", displayName: "Alex"))
+```
+
+`userId` alone sets no author, and neither does a viewer without an identity. The identity is fixed
+when you create the viewer, so a different user needs a new one.
+
+The author can't be set per annotation: the drafts and patches have no member for it, and an `author`
+in the JSON field bag, or in a tool's defaults, is dropped without an error. Editing somebody else's
+annotation leaves their name on it. An import keeps names too:
+[`AnnotationCapability/import(_:optionsJSON:)`](/docs/native/apple/reference/embedpdf#api-ac508a2b024306e7326f03d2) writes each annotation's `author` as the bundle has
+it.
+
 ## Links
 
 A link target is an [`AnnotationLinkTarget`](/docs/native/apple/reference/embedpdf#api-458c26007ef563b09fe8a504): `.goto` with a [`PageDestination`](/docs/native/apple/reference/embedpdf#api-76e9cb0567ed6c879be41aac), `.uri`, or
@@ -89,6 +110,186 @@ page's visible box with y pointing down.
 threads part through [`AnnotationCapability/threads`](/docs/native/apple/reference/embedpdf#api-87eb062e342bdb07d4b3b98e). [`LinkCapability`](/docs/native/apple/reference/embedpdf#api-a8632e394fb753efac743494) takes the same type in
 [`LinkCapability/resolve(_:)`](/docs/native/apple/reference/embedpdf#api-4e2c619b7cbfab3d699db541), [`LinkCapability/activate(_:)-(AnnotationLinkTarget)`](/docs/native/apple/reference/embedpdf#api-cc2c83aec45f4808441f2917) and
 [`LinkCapability/label(for:)-(AnnotationLinkTarget)`](/docs/native/apple/reference/embedpdf#api-8ffc34fb757a3dc2a1e8d7d5).
+
+## Edit free text on the page
+
+The engine keeps the state of a text edit, and your app supplies the editor. No view in `EmbedPDFUI`
+draws one, `PDFReaderView` included. Listen for `.editingChanged` on [`AnnotationCapability/events`](/docs/native/apple/reference/embedpdf#api-01927b1f257117e632780324):
+show an editor over the annotation it names, and take the editor down when it names none.
+
+```swift
+import EmbedPDF
+import EmbedPDFUI
+import SwiftUI
+
+struct FreeTextReaderScreen: View {
+  let data: Data
+  @State private var model = PDFReaderModel()
+  @State private var annotations: AnnotationCapability?
+  @State private var edited: AnnotationInfo?
+  @State private var text = ""
+  @FocusState private var isTyping: Bool
+
+  var body: some View {
+    NavigationStack {
+      PDFReaderView(model: model) { page, session in
+        // Marks where the box is. The editor itself goes over the reader, below.
+        if let edited, edited.page == page.page, let info = session.pageInfo(for: page) {
+          let box = page.localRect(edited.rect, info: info)
+          Color.clear
+            .frame(width: box.width, height: box.height)
+            .anchorPreference(key: EditedBoxKey.self, value: .bounds) { $0 }
+            .offset(x: box.minX, y: box.minY)
+            .allowsHitTesting(false)
+        }
+      }
+      // Not in the page overlay: a tap there also reaches the page, which ends the edit.
+      .overlayPreferenceValue(EditedBoxKey.self) { anchor in
+        GeometryReader { geometry in
+          if let edited, let anchor {
+            let box = geometry[anchor]
+            editor(for: edited)
+              .frame(width: box.width, height: box.height)
+              .offset(x: box.minX, y: box.minY)
+          }
+        }
+      }
+      .toolbar {
+        if edited == nil {
+          Button("Edit Text") { Task { await editSelected() } }
+        } else {
+          Button("Done") { Task { try? await annotations?.drafts.endTextEdit() } }
+        }
+      }
+    }
+    .task { await model.open(data) }
+    .task(id: session?.document.id) {
+      edited = nil
+      annotations = nil
+      guard let session else { return }
+      guard let capability = try? await session.viewer.annotations(for: session.document) else { return }
+      annotations = capability
+      // The freeText tool, beginTextEdit(_:) and a tap outside the box all report here.
+      for await event in capability.events {
+        guard case let .editingChanged(ref) = event else { continue }
+        if let ref, let info = try? await capability.get(ref) {
+          text = info.contents ?? ""
+          edited = info
+        } else {
+          edited = nil
+        }
+      }
+    }
+  }
+
+  private func editor(for edited: AnnotationInfo) -> some View {
+    TextEditor(text: $text)
+      .focused($isTyping)
+      // Opaque: the page image under the editor still shows the text.
+      .scrollContentBackground(.hidden)
+      .foregroundStyle(.black)
+      .background(.white)
+      .onAppear { isTyping = true }
+      .onChange(of: text) {
+        Task { try? await annotations?.drafts.draftContents(text, of: edited.annotationRef) }
+      }
+      .id(edited.annotationRef)
+  }
+
+  private func editSelected() async {
+    guard let annotations, let selected = try? await annotations.selected().first,
+      selected.subtype == .freeText
+    else { return }
+    try? await annotations.drafts.beginTextEdit(selected.annotationRef)
+  }
+
+  private var session: PDFReaderModel.Session? {
+    if case let .ready(session) = model.phase { session } else { nil }
+  }
+}
+
+private struct EditedBoxKey: PreferenceKey {
+  static var defaultValue: Anchor<CGRect>? { nil }
+  static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+    value = value ?? nextValue()
+  }
+}
+```
+
+An edit starts in one of two ways:
+
+* The user places a box with the `freeText` tool. The engine begins the edit itself, so a reader
+  that offers this tool needs an editor, or the user gets an empty box and nowhere to type.
+* Your app calls [`AnnotationDraftsCapability/beginTextEdit(_:)`](/docs/native/apple/reference/embedpdf#api-a40512a1ca730590565af8d4), from a button for the selected
+  annotation, say. A double tap in the reader zooms and never starts an edit.
+
+> Important: Placing a box in an `EmbedPDFUI` reader with a quick tap can end the edit as soon as it
+> starts, because the reader can pass such a tap to the engine twice. The empty box stays, selected.
+> Keep a button that calls [`AnnotationDraftsCapability/beginTextEdit(_:)`](/docs/native/apple/reference/embedpdf#api-a40512a1ca730590565af8d4) for the selected
+> annotation, as the snippet does. Dragging out the box, or a slightly longer press, keeps the edit
+> open.
+
+Send the whole text to [`AnnotationDraftsCapability/draftContents(_:of:)`](/docs/native/apple/reference/embedpdf#api-75676a9575be136e27309915) on each keystroke. The
+annotation takes it at once, and the engine writes it after a 250 ms pause in typing or when the edit
+ends. [`AnnotationDraftsCapability/endTextEdit()`](/docs/native/apple/reference/embedpdf#api-7391c2063dd71773c2274c32) ends it, and so does any tap that reaches the page,
+inside the box or outside it.
+
+That's why the snippet lays its editor over the whole reader and not in the page overlay, whose taps
+go on to the page too: there, tapping to move the cursor would close the editor. In a
+`StageReaderView` of your own you can keep the editor in the overlay and claim its taps with
+`overlayTakesTap`.
+
+To style part of the text, report the editor's selection with
+[`AnnotationDraftsCapability/setTextSelection(_:in:)`](/docs/native/apple/reference/embedpdf#api-f7f5a0f6f1b58f73021eb4ee), in UTF-16 units as `NSRange` counts them. Then
+[`AnnotationSelectionCapability/toggle(_:)`](/docs/native/apple/reference/embedpdf#api-2592c804c41e8fed792a32c4) applies to that range instead of the whole box.
+A `UITextView` or `NSTextView` gives you the range directly. SwiftUI's `TextEditor` reports its
+selection only from iOS 18 and macOS 15.
+
+> Note: The page image still draws the annotation while it's edited, so give the editor an opaque
+> background. The editor in the snippet uses the system font at its own size, not the annotation's.
+
+## Tool defaults and style panels
+
+[`AnnotationToolsCapability/updateDefaults(_:for:)-(AnnotationPatch,_)`](/docs/native/apple/reference/embedpdf#api-1589a05d8afabde1546f0d53) sets what a tool draws with
+next, from the patch of the tool's subtype. [`AnnotationToolsCapability/defaults(for:as:)`](/docs/native/apple/reference/embedpdf#api-cd6b2f6c33bad16ffc0bbaca) reads it
+back typed:
+
+```swift
+let tools = try await viewer.annotations(for: document).tools
+
+// Merged over the tool's defaults. What the tool draws next starts from them.
+try await tools.updateDefaults(InkAnnotationPatch(color: "#1f6feb", strokeWidth: 3), for: .ink)
+
+let defaults = try await tools.defaults(for: .ink, as: InkAnnotationPatch.self)
+print(defaults.color as Any, defaults.strokeWidth as Any)
+```
+
+For the annotations already selected, pass the same kind of patch to
+[`AnnotationSelectionCapability/update(_:)-(AnnotationPatch)`](/docs/native/apple/reference/embedpdf#api-9cc5323a172df03a5a8ede68). Those calls are enough for a panel
+whose controls you choose yourself.
+
+To build a panel from the engine's own list of controls, read
+[`AnnotationToolsCapability/properties(for:)`](/docs/native/apple/reference/embedpdf#api-d86f3b3e239828f2f7d59ff9) for a tool or [`AnnotationSelectionCapability/props()`](/docs/native/apple/reference/embedpdf#api-c20e47a73056c360b291e649)
+for the selection. Each [`AnnotationProperty`](/docs/native/apple/reference/embedpdf#api-85444106827ac5169a10ff87) names a field and its `control`. Its `propertyJson`
+repeats `key`, `control`, `label` and `labelKey`, and adds what the control needs:
+
+| `control`    | Added in `propertyJson`                            | Value in `valuesJson`                                                                                             |
+| ------------ | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `color`      | `allowsNone`, `true` when the color can be removed | a hex string such as `"#e5484d"`                                                                                  |
+| `number`     | `min`, `max`, `step`                               | a number                                                                                                          |
+| `choice`     | `options`, each a `value`, `label` and `labelKey`  | one option's `value`, or for `lineEndings` an object with one for each end: `{"start":"none","end":"open-arrow"}` |
+| `flag`       | nothing                                            | `true` or `false`                                                                                                 |
+| `text`       | nothing                                            | a string                                                                                                          |
+| `textFormat` | `format`: `bold`, `italic` or `underline`          | `true` or `false`                                                                                                 |
+| `link`       | nothing                                            | the link target, or `null`                                                                                        |
+
+`valuesJson` is one object keyed by `key`. A value that's none is `null`, and one that isn't set is
+`{"$undefined":true}`. The `borderStyle` property also has a `cloudy` member, `true` when its options
+include the cloudy border. `valuesJson` can hold a companion field no property lists, such as `dashArray`
+beside `borderStyle`.
+
+> Important: This JSON is the engine's, so a release can add a control or a member. Skip a `control`
+> you don't know instead of failing on it.
 
 ## The parts of the capability
 
@@ -106,7 +307,8 @@ threads part through [`AnnotationCapability/threads`](/docs/native/apple/referen
 
 Pointer editing goes through the interaction plugin: forward pointer samples with
 [`InteractionCapability/dispatchPointer(_:)`](/docs/native/apple/reference/embedpdf#api-da9bd9dea9c0c5e012a462d6) and the plugin's handlers draw, select and move
-annotations under the active tool.
+annotations under the active tool. `EmbedPDFUI`'s reader forwards only some of them; its article on
+the reader says which gestures edit an annotation there.
 
 ## Measurement, stamps and redaction
 
@@ -128,6 +330,11 @@ it aborts the search, or stops between marks and keeps the ones it made.
 A `PDFReaderModel` with `.tools`, one of its default features, installs the interaction and
 annotation plugins, and its ready session's `tools` is a `ToolModel` over them. Give it to
 `EmbedPDFUI`'s `ToolPicker` to let the user pick a drawing or markup tool; [Getting started](/docs/native/apple/getting-started)
-shows one above the reader. `AnnotationModel` in `EmbedPDFModels` reads and edits a document's
-annotations for a list or an inspector of your own: make it from
-[`PDFViewer/annotations(for:)`](/docs/native/apple/reference/embedpdf#api-41136b5a53b9a039de0c6d80).
+shows one above the reader.
+
+For a list or an inspector of your own, use the [`AnnotationCapability`](/docs/native/apple/reference/embedpdf#api-74501b457f021bf55d8ff1c5) itself. Read the rows with
+[`AnnotationCapability/list(_:)`](/docs/native/apple/reference/embedpdf#api-fa38b8b0c00555736ac01157), read them again after `.created`, `.updated`, `.deleted`,
+`.reordered` and `.resynced` on [`AnnotationCapability/events`](/docs/native/apple/reference/embedpdf#api-01927b1f257117e632780324), and edit with
+[`AnnotationCapability/update(_:_:history:)-(AnnotationRef,AnnotationPatch,Bool)`](/docs/native/apple/reference/embedpdf#api-c8c1d305877d76e69bc4c129). `AnnotationModel`
+in `EmbedPDFModels` holds only whether the user may read and create annotations, for enabling your
+controls.

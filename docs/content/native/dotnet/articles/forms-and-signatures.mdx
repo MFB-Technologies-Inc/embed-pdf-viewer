@@ -116,3 +116,40 @@ and sums them up in `Summary`.
 > are intact, but the viewer can't tell who signed them. Set anchors with
 > [SetTrust](/docs/native/dotnet/reference/embedpdf-viewer#api-2535e5b8630cc03dec7ddb01), or implement [ISignatureTrust](/docs/native/dotnet/reference/embedpdf-viewer#api-384df90648151296c27bf3db) to answer
 > from your own store.
+
+## Trust from your own server
+
+The EU trusted lists and Adobe's AATL are signed XML and PDF files that change every few weeks.
+The .NET viewer doesn't read them itself. Read them on your server, for example with
+`readEuTrustedLists` or `trustListRoute` from `@embedpdf/core-trust-lists`, and send the app the
+certificates they list. Then hand those certificates to the viewer as trusted certificates, each
+named for the list it came from:
+
+```csharp
+var port = SignatureTrustPort.Combine([
+    SignatureTrustPort.TrustedCertificates(ourRoots.Select(der => new SignatureTrustedCertificate(der) { Name = "Our root" })),
+    SignatureTrustPort.TrustedCertificates(fromServer.Select(entry => new SignatureTrustedCertificate(entry.Der)
+    {
+        Name = entry.ServiceName,
+        Uses = [SignatureTrustUse.Signatures, SignatureTrustUse.Certification],
+    })),
+]);
+viewer.SetTrust(port);
+```
+
+Here `ourRoots` is a list of DER certificates the app ships, and `fromServer` the entries your
+server sent. A verdict names the source that vouched in `TrustedThrough`, and lists the sources
+that couldn't answer in `TrustGaps`. When the list must be asked per signature, implement
+[ISignatureTrustProvider](/docs/native/dotnet/reference/embedpdf-viewer#api-67a373d0b95657e91de88ea9) instead: its `TrustAnchorsAsync` runs on the thread pool
+for each signature and timestamp checked, and a throw shows up as a gap rather than a failed check.
+
+`SetTrust` marks every open document's verdicts pending and checks its signatures again;
+[HasPendingVerdictsAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-6f1acf97aad8478be48ca228) is `true` until a
+`SignatureEvent.Validated` brings the new verdicts. To limit which timestamp authorities may stamp
+what this viewer signs, set a separate port with [SetTimestampTrust](/docs/native/dotnet/reference/embedpdf-viewer#api-ad2183099b74a7afdf893077).
+
+> \[!NOTE]
+> Native verdicts carry no qualified status. `SignatureVerdict.Qualification` and the timestamp's
+> `Qualification` are always `null` here, because no native source reads the EU lists' service
+> records. A certificate from an EU list makes a signature trusted, not qualified. Ask your server
+> when you need the qualified answer.

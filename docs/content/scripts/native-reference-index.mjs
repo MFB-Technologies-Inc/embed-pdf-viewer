@@ -49,11 +49,15 @@ function swiftAliases(manifest, archives, symbols) {
       };
       const segments = targetId.split('/');
       const signature = ref.fragments?.map(({ text }) => text).join('') ?? '';
-      const parameters = signature
+      const types = signature
         .match(/^[^(]+\(([^()]*)\)/)?.[1]
         .split(',')
-        .map((parameter) => parameter.replace(/^.*?: /, '').replaceAll(/\s/g, ''))
-        .join(',');
+        .map((parameter) => parameter.replace(/^.*?: /, '').trim());
+      const parameters = types?.join(',').replaceAll(/\s/g, '');
+      const protocolParameters = types
+        ?.map((type) => type.replace(/^(?:some|any)\s+/, ''))
+        .join(',')
+        .replaceAll(/\s/g, '');
       const returnType = signature.match(/\s+->\s+(.+)$/)?.[1];
       const last = segments.length - 1;
       for (let i = 0; i < segments.length; i++) {
@@ -62,8 +66,11 @@ function swiftAliases(manifest, archives, symbols) {
         const unqualified = name.replace(/-(?:swift|occ|c)\.[\w.]+(?=\/|$)/g, '');
         addAlias(aliases, page.source + '#' + unqualified, target);
         if (parameters !== undefined && ref.title) {
-          const typed = [...segments.slice(i, last), ref.title + '-(' + parameters + ')'];
-          addAlias(aliases, page.source + '#' + typed.join('/'), target);
+          // DocC names an opaque or existential parameter in a link by its protocol alone.
+          for (const list of new Set([parameters, protocolParameters])) {
+            const typed = [...segments.slice(i, last), ref.title + '-(' + list + ')'];
+            addAlias(aliases, page.source + '#' + typed.join('/'), target);
+          }
         }
         if (returnType && ref.title) {
           const typed = [

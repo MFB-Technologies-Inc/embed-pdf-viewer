@@ -103,6 +103,15 @@ after the original bytes, so every existing signature stays valid; the file grow
 > `permission-denied`; ask [CanDownloadAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-8ebe4ad01745b6df830819db) first if you show a save
 > button. [Concepts](/docs/native/dotnet/articles/concepts#permissions) explains scopes.
 
+[SaveLayerAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-796d2f771a8744ab06ef0027) is the other way out: an artifact that holds only your
+edits. [OpenLayerAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-cf8f84be65aa243004057241) restores it over the exact original PDF it was
+made from, so store the two together. It's smaller than a full save when you keep the original
+anyway. The cost is that the artifact is useless without that original.
+
+Nothing saves on its own, and the viewer never writes back to the file, stream or URL a document
+came from: edits you don't save are gone when the document closes. Both calls return a `byte[]`,
+and your app sends it to wherever the document lives, on disk or on your server.
+
 ## Close
 
 ```csharp

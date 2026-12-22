@@ -12,14 +12,15 @@ documents run JavaScript. `EmbedPDF.Engine` is a separate, narrower reader: open
 text, geometry, rendering and literal search, with no viewer state. The
 [API reference](/docs/native/dotnet/reference/embedpdf-viewer#api-096bb00cfeefd6b54e4a4745) covers every public type in those five packages.
 
-Start with [Getting started](/docs/native/dotnet/articles/getting-started), which opens, searches and renders a
-PDF in a page of code. [Installing](/docs/native/dotnet/articles/installing) covers the package feed and its
-token, and [Concepts](/docs/native/dotnet/articles/concepts) the rules every plugin shares. Each other article
-takes one area: [opening and saving](/docs/native/dotnet/articles/opening-and-saving),
-[plugins](/docs/native/dotnet/articles/plugins), [text](/docs/native/dotnet/articles/text),
-[annotations](/docs/native/dotnet/articles/annotations), [forms and signatures](/docs/native/dotnet/articles/forms-and-signatures),
-[document structure](/docs/native/dotnet/articles/document-structure),
-[binding the models to your UI](/docs/native/dotnet/articles/binding-models),
-[dependency injection](/docs/native/dotnet/articles/dependency-injection) and
-[the engine reader](/docs/native/dotnet/articles/engine-reader). [Known gaps](/docs/native/dotnet/articles/known-gaps) lists what
-isn't there yet.
+Start with [Getting started](/docs/native/dotnet/articles/getting-started). It reads a PDF with the viewer,
+then backs a reader view with `PdfReaderModel` and adds tools and an outline one step at a time.
+[Installing](/docs/native/dotnet/articles/installing) covers the package feed and its token.
+
+To back a UI, read [binding the models to your UI](/docs/native/dotnet/articles/binding-models) and
+[dependency injection](/docs/native/dotnet/articles/dependency-injection). To work with a PDF's content, read
+[opening and saving](/docs/native/dotnet/articles/opening-and-saving), [text](/docs/native/dotnet/articles/text),
+[annotations](/docs/native/dotnet/articles/annotations), [forms and signatures](/docs/native/dotnet/articles/forms-and-signatures)
+and [document structure](/docs/native/dotnet/articles/document-structure). [Concepts](/docs/native/dotnet/articles/concepts) has the
+rules every plugin shares, [plugins](/docs/native/dotnet/articles/plugins) maps each one to its reader feature and
+model, and [the engine reader](/docs/native/dotnet/articles/engine-reader) covers the narrower read-only package.
+[Known gaps](/docs/native/dotnet/articles/known-gaps) lists what isn't there yet.

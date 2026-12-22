@@ -48,6 +48,8 @@ Start with [PDFReaderModel](/docs/native/apple/reference/embedpdfmodels#api-6876
 
 * [AnnotationModel](/docs/native/apple/reference/embedpdfmodels#api-abffbcfa16da363e5e968813)
 
+* [AnnotationOverlayModel](/docs/native/apple/reference/embedpdfmodels#api-ffb809b502875e7eeac2e1e1)
+
 ### Forms and signatures
 
 * [FormLayerModel](/docs/native/apple/reference/embedpdfmodels#api-1a923bf0b9d1c14495d04791)
@@ -105,6 +107,8 @@ Start with [PDFReaderModel](/docs/native/apple/reference/embedpdfmodels#api-313f
 ### Annotations
 
 * [AnnotationModel](/docs/native/apple/reference/embedpdfmodels#api-a4911885efd0cf9df6ea6e08)
+
+* [AnnotationOverlayModel](/docs/native/apple/reference/embedpdfmodels#api-b7e049dbfba7a8843dfc9d33)
 
 ### Forms and signatures
 
@@ -204,6 +208,22 @@ Start with [PDFReaderModel](/docs/native/apple/reference/embedpdfmodels#api-313f
 
 * [subtracting(\_:)](/docs/native/apple/reference/embedpdfmodels#api-c47da191ab65e01f731f3846)
 
+<a id="api-eca9da20db1b0c886139a5ed" />
+
+## Equatable Implementations
+
+### Operators
+
+* [!=(\_:\_:)](/docs/native/apple/reference/embedpdfmodels#api-2dcf528c9179ed6a659ccff4)
+
+<a id="api-1fd9916520c2e5c562b40ab7" />
+
+## Equatable Implementations
+
+### Operators
+
+* [!=(\_:\_:)](/docs/native/apple/reference/embedpdfmodels#api-f973ea9432e2c6c7962661b3)
+
 <a id="api-a3b265c4ffc1f7ef021a4444" />
 
 ## Equatable Implementations
@@ -302,6 +322,22 @@ Start with [PDFReaderModel](/docs/native/apple/reference/embedpdfmodels#api-313f
 
 * [subtracting(\_:)](/docs/native/apple/reference/embedpdfmodels#api-770e0fe8779223cf06ddcfb9)
 
+<a id="api-ef837d02ab0e4157b767e1df" />
+
+## Equatable Implementations
+
+### Operators
+
+* [!=(\_:\_:)](/docs/native/apple/reference/embedpdfmodels#api-6527597cecffa7c27ccd5846)
+
+<a id="api-fe2b0a82a815e1ce435b13fc" />
+
+## Equatable Implementations
+
+### Operators
+
+* [!=(\_:\_:)](/docs/native/apple/reference/embedpdfmodels#api-a502dffd27285673897ff7f8)
+
 <a id="api-020be20cf934546652e62ba8" />
 
 ## Equatable Implementations
@@ -371,6 +407,8 @@ The search plugin reruns its query by itself after every confirmed edit. Each se
 ### Instance Methods
 
 * [clearButtonTapped()](/docs/native/apple/reference/embedpdfmodels#api-ac108e26fca47bfa77ed8550)
+
+* [goToHit(\_:)](/docs/native/apple/reference/embedpdfmodels#api-775c74c36d8428b3497d6248)
 
 * [hitCount(on:)](/docs/native/apple/reference/embedpdfmodels#api-f2dcebbb37f790e5385bc8e2)
 
@@ -453,6 +491,8 @@ The search plugin reruns its query by itself after every confirmed edit. Each se
 ### Instance Methods
 
 * [clearButtonTapped()](/docs/native/apple/reference/embedpdfmodels#api-fa6eec2649312cf314a6bcd6)
+
+* [goToHit(\_:)](/docs/native/apple/reference/embedpdfmodels#api-585aa3634808618cbd4d0a54)
 
 * [hitCount(on:)](/docs/native/apple/reference/embedpdfmodels#api-b359f033ee784f780e91306a)
 
@@ -566,7 +606,7 @@ It waits until the scan completes, is superseded or is cancelled, then refreshes
 @MainActor func nextButtonTapped() async
 ```
 
-Makes the next hit active, wrapping around after the last, and reveals it when the document has a stage. With no hits, no hit becomes active. A failure lands in [error](/docs/native/apple/reference/embedpdfmodels#api-9c2a4d4e7e3e37c5f6984434).
+Makes the next hit active, wrapping around after the last, and reveals it when the document has a stage. With no hits, no hit becomes active. A failure lands in [error](/docs/native/apple/reference/embedpdfmodels#api-9c2a4d4e7e3e37c5f6984434). The engine makes the hit active before it reveals it, so after a failed reveal [activeHitIndex](/docs/native/apple/reference/embedpdfmodels#api-cb2818050d3b7ed713ba9a87) still follows.
 
 <a id="api-29f2fb1aeed3274d75b22abc" />
 
@@ -576,7 +616,7 @@ Makes the next hit active, wrapping around after the last, and reveals it when t
 @MainActor func nextButtonTapped() async
 ```
 
-Makes the next hit active, wrapping around after the last, and reveals it when the document has a stage. With no hits, no hit becomes active. A failure lands in [error](/docs/native/apple/reference/embedpdfmodels#api-4f75f8f5b28de0fdc2024a56).
+Makes the next hit active, wrapping around after the last, and reveals it when the document has a stage. With no hits, no hit becomes active. A failure lands in [error](/docs/native/apple/reference/embedpdfmodels#api-4f75f8f5b28de0fdc2024a56). The engine makes the hit active before it reveals it, so after a failed reveal [activeHitIndex](/docs/native/apple/reference/embedpdfmodels#api-93dfb87ac5a57556ad369cab) still follows.
 
 <a id="api-ac108e26fca47bfa77ed8550" />
 
@@ -586,7 +626,7 @@ Makes the next hit active, wrapping around after the last, and reveals it when t
 @MainActor func clearButtonTapped() async
 ```
 
-Stops the scan and drops the session, then refreshes. It leaves [text](/docs/native/apple/reference/embedpdfmodels#api-24e75b6eddbcca73ab4fcec3) as it is. A failure lands in [error](/docs/native/apple/reference/embedpdfmodels#api-9c2a4d4e7e3e37c5f6984434).
+Stops the scan and drops the session, empties the model, then refreshes. It leaves [text](/docs/native/apple/reference/embedpdfmodels#api-24e75b6eddbcca73ab4fcec3) as it is. A failure lands in [error](/docs/native/apple/reference/embedpdfmodels#api-9c2a4d4e7e3e37c5f6984434) and leaves the hits as they are.
 
 ### Mentioned in
 
@@ -600,7 +640,7 @@ Stops the scan and drops the session, then refreshes. It leaves [text](/docs/nat
 @MainActor func clearButtonTapped() async
 ```
 
-Stops the scan and drops the session, then refreshes. It leaves [text](/docs/native/apple/reference/embedpdfmodels#api-645d8701c0f93534f4e36d20) as it is. A failure lands in [error](/docs/native/apple/reference/embedpdfmodels#api-4f75f8f5b28de0fdc2024a56).
+Stops the scan and drops the session, empties the model, then refreshes. It leaves [text](/docs/native/apple/reference/embedpdfmodels#api-645d8701c0f93534f4e36d20) as it is. A failure lands in [error](/docs/native/apple/reference/embedpdfmodels#api-4f75f8f5b28de0fdc2024a56) and leaves the hits as they are.
 
 ### Mentioned in
 
@@ -614,7 +654,7 @@ Stops the scan and drops the session, then refreshes. It leaves [text](/docs/nat
 @MainActor func previousButtonTapped() async
 ```
 
-Makes the previous hit active, wrapping around before the first, and reveals it when the document has a stage. With no hits, no hit becomes active. A failure lands in [error](/docs/native/apple/reference/embedpdfmodels#api-9c2a4d4e7e3e37c5f6984434).
+Makes the previous hit active, wrapping around before the first, and reveals it when the document has a stage. With no hits, no hit becomes active. A failure lands in [error](/docs/native/apple/reference/embedpdfmodels#api-9c2a4d4e7e3e37c5f6984434). The engine makes the hit active before it reveals it, so after a failed reveal [activeHitIndex](/docs/native/apple/reference/embedpdfmodels#api-cb2818050d3b7ed713ba9a87) still follows.
 
 <a id="api-4b7c881a6fa590af219eab74" />
 
@@ -624,7 +664,7 @@ Makes the previous hit active, wrapping around before the first, and reveals it 
 @MainActor func previousButtonTapped() async
 ```
 
-Makes the previous hit active, wrapping around before the first, and reveals it when the document has a stage. With no hits, no hit becomes active. A failure lands in [error](/docs/native/apple/reference/embedpdfmodels#api-4f75f8f5b28de0fdc2024a56).
+Makes the previous hit active, wrapping around before the first, and reveals it when the document has a stage. With no hits, no hit becomes active. A failure lands in [error](/docs/native/apple/reference/embedpdfmodels#api-4f75f8f5b28de0fdc2024a56). The engine makes the hit active before it reveals it, so after a failed reveal [activeHitIndex](/docs/native/apple/reference/embedpdfmodels#api-93dfb87ac5a57556ad369cab) still follows.
 
 <a id="api-af84bc8e333028685dd11826" />
 
@@ -777,6 +817,46 @@ Where the session’s scan is: `.idle`, `.searching`, `.complete`, `.cancelled` 
 ```
 
 Where the session’s scan is: `.idle`, `.searching`, `.complete`, `.cancelled` or `.error`. After a refused [searchSubmitted()](/docs/native/apple/reference/embedpdfmodels#api-7e68da3683d400346e574858) it stays `.error` until the next submitted search or [clearButtonTapped()](/docs/native/apple/reference/embedpdfmodels#api-fa6eec2649312cf314a6bcd6).
+
+<a id="api-775c74c36d8428b3497d6248" />
+
+## goToHit(\_:)
+
+```swift
+@MainActor func goToHit(_ index: Int) async
+```
+
+Makes the hit at `index` active and reveals it when the document has a stage, then refreshes, so [activeHitIndex](/docs/native/apple/reference/embedpdfmodels#api-cb2818050d3b7ed713ba9a87) and the highlight follow.
+
+### index
+
+A position in [hits](/docs/native/apple/reference/embedpdfmodels#api-af84bc8e333028685dd11826).
+
+### Discussion
+
+An index up to `UInt32.max` that is past the last hit wraps modulo the hit count, as the capability’s `goToHit(_:reveal:)` does, so `hits.count` is the first hit. A negative index, or one past `UInt32.max`, is refused and lands in [error](/docs/native/apple/reference/embedpdfmodels#api-9c2a4d4e7e3e37c5f6984434), leaving the active hit as it was. With no hits, no hit becomes active. Any other failure lands in [error](/docs/native/apple/reference/embedpdfmodels#api-9c2a4d4e7e3e37c5f6984434). The engine makes the hit active before it reveals it, so after a failed reveal [activeHitIndex](/docs/native/apple/reference/embedpdfmodels#api-cb2818050d3b7ed713ba9a87) still follows.
+
+Without [task()](/docs/native/apple/reference/embedpdfmodels#api-5960c682834e859120dd0cd8) running, an edit can move the hits while their count stays the same, and [hits](/docs/native/apple/reference/embedpdfmodels#api-af84bc8e333028685dd11826) keeps the old order. When the hit the engine made active is not the one at [activeHitIndex](/docs/native/apple/reference/embedpdfmodels#api-cb2818050d3b7ed713ba9a87) in [hits](/docs/native/apple/reference/embedpdfmodels#api-af84bc8e333028685dd11826), or when the call fails, the model rereads the list.
+
+<a id="api-585aa3634808618cbd4d0a54" />
+
+## goToHit(\_:)
+
+```swift
+@MainActor func goToHit(_ index: Int) async
+```
+
+Makes the hit at `index` active and reveals it when the document has a stage, then refreshes, so [activeHitIndex](/docs/native/apple/reference/embedpdfmodels#api-93dfb87ac5a57556ad369cab) and the highlight follow.
+
+### index
+
+A position in [hits](/docs/native/apple/reference/embedpdfmodels#api-7c9ba850d03220a24d8056b5).
+
+### Discussion
+
+An index up to `UInt32.max` that is past the last hit wraps modulo the hit count, as the capability’s `goToHit(_:reveal:)` does, so `hits.count` is the first hit. A negative index, or one past `UInt32.max`, is refused and lands in [error](/docs/native/apple/reference/embedpdfmodels#api-4f75f8f5b28de0fdc2024a56), leaving the active hit as it was. With no hits, no hit becomes active. Any other failure lands in [error](/docs/native/apple/reference/embedpdfmodels#api-4f75f8f5b28de0fdc2024a56). The engine makes the hit active before it reveals it, so after a failed reveal [activeHitIndex](/docs/native/apple/reference/embedpdfmodels#api-93dfb87ac5a57556ad369cab) still follows.
+
+Without [task()](/docs/native/apple/reference/embedpdfmodels#api-dbee10e676173104f53fd000) running, an edit can move the hits while their count stays the same, and [hits](/docs/native/apple/reference/embedpdfmodels#api-7c9ba850d03220a24d8056b5) keeps the old order. When the hit the engine made active is not the one at [activeHitIndex](/docs/native/apple/reference/embedpdfmodels#api-93dfb87ac5a57556ad369cab) in [hits](/docs/native/apple/reference/embedpdfmodels#api-7c9ba850d03220a24d8056b5), or when the call fails, the model rereads the list.
 
 <a id="api-e636683bbf02e0a20914f4b3" />
 
@@ -2578,17 +2658,19 @@ An observable model of a document’s form layer: the widgets a native overlay d
 
 [items(on:)](/docs/native/apple/reference/embedpdfmodels#api-a43bd3356475adb9aa4a8257) holds the widgets of each page [load(\_:)](/docs/native/apple/reference/embedpdfmodels#api-ec4179b8bd6457032d6e1614) read, until [unload(\_:)](/docs/native/apple/reference/embedpdfmodels#api-83d8934bff02de4e753428ee). A write reads every loaded page again once it lands, so a control that reads its item right after shows the new value. While [start()](/docs/native/apple/reference/embedpdfmodels#api-6ea02d61cc0142098fc17ec1) runs, a confirmed change made elsewhere reads them again too, and [mode](/docs/native/apple/reference/embedpdfmodels#api-90e99789e3c3ce352129e675), [settings](/docs/native/apple/reference/embedpdfmodels#api-e58841b0e647ee26293eb6f3) and [focusedWidget](/docs/native/apple/reference/embedpdfmodels#api-2c6beb130fb35d67e44e63d0) follow the form.
 
-While [mode](/docs/native/apple/reference/embedpdfmodels#api-90e99789e3c3ce352129e675) is `.show` or `.design`, [press(\_:)](/docs/native/apple/reference/embedpdfmodels#api-e90b6e7fd1f41a120e1b4b68), [commitText(\_:for:)](/docs/native/apple/reference/embedpdfmodels#api-27f7109c82431b61d9dd22e3) and [select(\_:for:)](/docs/native/apple/reference/embedpdfmodels#api-ccd298ee48e9d9069bf79579) do nothing: the fields take no input then. [mode](/docs/native/apple/reference/embedpdfmodels#api-90e99789e3c3ce352129e675) is `.fill` until [start()](/docs/native/apple/reference/embedpdfmodels#api-6ea02d61cc0142098fc17ec1) first reads it.
+While [mode](/docs/native/apple/reference/embedpdfmodels#api-90e99789e3c3ce352129e675) is `.show` or `.design`, [press(\_:)](/docs/native/apple/reference/embedpdfmodels#api-e90b6e7fd1f41a120e1b4b68), [commitText(\_:for:)](/docs/native/apple/reference/embedpdfmodels#api-27f7109c82431b61d9dd22e3), [select(\_:for:)](/docs/native/apple/reference/embedpdfmodels#api-ccd298ee48e9d9069bf79579), [focus(\_:)](/docs/native/apple/reference/embedpdfmodels#api-3080163ffe70376a197502dd) and [focusNext(backward:)](/docs/native/apple/reference/embedpdfmodels#api-02b1e945b900a1e981ab6208) do nothing: the fields take no input then. [mode](/docs/native/apple/reference/embedpdfmodels#api-90e99789e3c3ce352129e675) is `.fill` until [start()](/docs/native/apple/reference/embedpdfmodels#api-6ea02d61cc0142098fc17ec1) first reads it. A `disabled` box takes no new value and becomes no signature target; [press(\_:)](/docs/native/apple/reference/embedpdfmodels#api-e90b6e7fd1f41a120e1b4b68) on one only runs the action it would run anyway.
 
-A text control types into a draft ([setDraft(\_:for:)](/docs/native/apple/reference/embedpdfmodels#api-616b6dbb3b3c1e1396478b02)) and commits it with [commitText(\_:for:)](/docs/native/apple/reference/embedpdfmodels#api-27f7109c82431b61d9dd22e3). The committed text stays in [committedText(for:)](/docs/native/apple/reference/embedpdfmodels#api-b66e699191c24ce1b31a4ca2) until the page image shows it, which the view tells with [pageRendered(\_:)](/docs/native/apple/reference/embedpdfmodels#api-957a0aba69390ea3d8b835e6), so the control can keep drawing it in the meantime. [commitDraft(for:)](/docs/native/apple/reference/embedpdfmodels#api-d1bb5276de36071351de9ed6), [commitDrafts()](/docs/native/apple/reference/embedpdfmodels#api-37b85d03c1ab8562c3ef5b07) and unloading a page commit pending drafts whatever [mode](/docs/native/apple/reference/embedpdfmodels#api-90e99789e3c3ce352129e675) is by then: the mode keeps new input out, not text already typed. A commit that fails puts its text back as the widget’s draft.
+A text control types into a draft ([setDraft(\_:for:)](/docs/native/apple/reference/embedpdfmodels#api-616b6dbb3b3c1e1396478b02)) and commits it with [commitText(\_:for:)](/docs/native/apple/reference/embedpdfmodels#api-27f7109c82431b61d9dd22e3). The committed text stays in [committedText(for:)](/docs/native/apple/reference/embedpdfmodels#api-b66e699191c24ce1b31a4ca2) until the page image shows it, which the view tells with [pageRendered(\_:)](/docs/native/apple/reference/embedpdfmodels#api-957a0aba69390ea3d8b835e6), so the control can keep drawing it in the meantime. A text committed while an earlier image is being drawn waits for its own only in a model made with the page’s revisions ([init(form:signature:presentedRevision:renderRevision:)](/docs/native/apple/reference/embedpdfmodels#api-c18e39d8d99a53510687d501)). [commitDraft(for:)](/docs/native/apple/reference/embedpdfmodels#api-d1bb5276de36071351de9ed6), [commitDrafts()](/docs/native/apple/reference/embedpdfmodels#api-37b85d03c1ab8562c3ef5b07) and unloading a page commit pending drafts whatever [mode](/docs/native/apple/reference/embedpdfmodels#api-90e99789e3c3ce352129e675) is by then, and even if the box was disabled since: both keep new input out, not text already typed. A commit that is refused or fails puts its text back as the widget’s draft, unless newer text was typed or committed, or the page unloaded, since it started, or the box was disabled by then: nobody could correct it there, and it would stop every [sign(\_:with:)](/docs/native/apple/reference/embedpdfmodels#api-50e03ffa43020fde6193a54e) and [finish(\_:with:)](/docs/native/apple/reference/embedpdfmodels#api-cc352705ca9dfb5ff7edaeb0).
 
-The model lends the form a cursor target for each loaded widget that isn’t `disabled`, so [focus(\_:)](/docs/native/apple/reference/embedpdfmodels#api-3080163ffe70376a197502dd) and [focusNext(backward:)](/docs/native/apple/reference/embedpdfmodels#api-02b1e945b900a1e981ab6208) move the cursor: the form asks the target, and the model publishes the widget as [focusedWidget](/docs/native/apple/reference/embedpdfmodels#api-2c6beb130fb35d67e44e63d0). Only a text box takes the cursor, and only while [mode](/docs/native/apple/reference/embedpdfmodels#api-90e99789e3c3ce352129e675) is `.fill`: every other box’s target (a toggle, a choice, a button, a signature or image box) declines it, so focus, Tab and [focusNext(backward:)](/docs/native/apple/reference/embedpdfmodels#api-02b1e945b900a1e981ab6208) pass over them. On a touch screen only a text box’s editor holds the keyboard; any other box taking the cursor would close the keyboard with nothing shown where the cursor went. A page’s targets go with its [unload(\_:)](/docs/native/apple/reference/embedpdfmodels#api-83d8934bff02de4e753428ee), and every target goes when [start()](/docs/native/apple/reference/embedpdfmodels#api-6ea02d61cc0142098fc17ec1) returns. The view tells the form where the cursor is with [controlFocused(\_:)](/docs/native/apple/reference/embedpdfmodels#api-5d7b0201844d5a67dcc33423) and [controlBlurred(\_:)](/docs/native/apple/reference/embedpdfmodels#api-afa47ed2316bfdaad11a50e2), so the next move starts from there.
+The model lends the form a cursor target for each loaded widget that isn’t `disabled`, so [focus(\_:)](/docs/native/apple/reference/embedpdfmodels#api-3080163ffe70376a197502dd) and [focusNext(backward:)](/docs/native/apple/reference/embedpdfmodels#api-02b1e945b900a1e981ab6208) move the cursor: the form asks the target, and the model publishes the widget as [focusedWidget](/docs/native/apple/reference/embedpdfmodels#api-2c6beb130fb35d67e44e63d0). Only a text box takes the cursor, and only while [mode](/docs/native/apple/reference/embedpdfmodels#api-90e99789e3c3ce352129e675) is `.fill`: every other box’s target (a toggle, a choice, a button, a signature or image box) declines it, so focus, Tab and [focusNext(backward:)](/docs/native/apple/reference/embedpdfmodels#api-02b1e945b900a1e981ab6208) pass over them. On a touch screen only a text box’s editor holds the keyboard; any other box taking the cursor would close the keyboard with nothing shown where the cursor went. A page’s targets go with its [unload(\_:)](/docs/native/apple/reference/embedpdfmodels#api-83d8934bff02de4e753428ee), and every target goes when [start()](/docs/native/apple/reference/embedpdfmodels#api-6ea02d61cc0142098fc17ec1) returns. The view tells the form where the cursor is with [controlFocused(\_:)](/docs/native/apple/reference/embedpdfmodels#api-5d7b0201844d5a67dcc33423) and [controlBlurred(\_:)](/docs/native/apple/reference/embedpdfmodels#api-afa47ed2316bfdaad11a50e2), so the next move starts from there. A page that unloads with the cursor in one of its boxes tells the form itself, once the drafts typed there are written; the view’s own blur is dropped then.
 
-A failed read leaves the model as it was. A failed write leaves it as it was too, and lands in [error](/docs/native/apple/reference/embedpdfmodels#api-3acc00fd25e0ccc6bfae0bf8); a cancelled read or write is expected whenever a view goes away, and lands nowhere.
+A failed read leaves the model as it was. A failed write or cursor move leaves it as it was too, and lands in [error](/docs/native/apple/reference/embedpdfmodels#api-3acc00fd25e0ccc6bfae0bf8); a cancelled call is expected whenever a view goes away, and lands nowhere.
 
 ### Initializers
 
 * [init(form:signature:)](/docs/native/apple/reference/embedpdfmodels#api-e18dbb03466282290fbbf117)
+
+* [init(form:signature:presentedRevision:renderRevision:)](/docs/native/apple/reference/embedpdfmodels#api-c18e39d8d99a53510687d501)
 
 ### Instance Properties
 
@@ -2666,17 +2748,19 @@ An observable model of a document’s form layer: the widgets a native overlay d
 
 [items(on:)](/docs/native/apple/reference/embedpdfmodels#api-e898322c30eabb08bde39400) holds the widgets of each page [load(\_:)](/docs/native/apple/reference/embedpdfmodels#api-a607a5133653056714b20d2b) read, until [unload(\_:)](/docs/native/apple/reference/embedpdfmodels#api-9e4adbc00c54e07be9ffdbdd). A write reads every loaded page again once it lands, so a control that reads its item right after shows the new value. While [start()](/docs/native/apple/reference/embedpdfmodels#api-7783c87208f1fe77d85c8d6b) runs, a confirmed change made elsewhere reads them again too, and [mode](/docs/native/apple/reference/embedpdfmodels#api-d87bd2c0e97743f01a0552a8), [settings](/docs/native/apple/reference/embedpdfmodels#api-742ba060dfa5e3ac14963ff0) and [focusedWidget](/docs/native/apple/reference/embedpdfmodels#api-2f020a970438314fe46a5d2e) follow the form.
 
-While [mode](/docs/native/apple/reference/embedpdfmodels#api-d87bd2c0e97743f01a0552a8) is `.show` or `.design`, [press(\_:)](/docs/native/apple/reference/embedpdfmodels#api-4e014d2996a20247845eec6e), [commitText(\_:for:)](/docs/native/apple/reference/embedpdfmodels#api-a0cd4c30b3e4fe26fd7e7d77) and [select(\_:for:)](/docs/native/apple/reference/embedpdfmodels#api-2518e92cc9b6faa5c6b726e7) do nothing: the fields take no input then. [mode](/docs/native/apple/reference/embedpdfmodels#api-d87bd2c0e97743f01a0552a8) is `.fill` until [start()](/docs/native/apple/reference/embedpdfmodels#api-7783c87208f1fe77d85c8d6b) first reads it.
+While [mode](/docs/native/apple/reference/embedpdfmodels#api-d87bd2c0e97743f01a0552a8) is `.show` or `.design`, [press(\_:)](/docs/native/apple/reference/embedpdfmodels#api-4e014d2996a20247845eec6e), [commitText(\_:for:)](/docs/native/apple/reference/embedpdfmodels#api-a0cd4c30b3e4fe26fd7e7d77), [select(\_:for:)](/docs/native/apple/reference/embedpdfmodels#api-2518e92cc9b6faa5c6b726e7), [focus(\_:)](/docs/native/apple/reference/embedpdfmodels#api-363a6d1095232e53519033e3) and [focusNext(backward:)](/docs/native/apple/reference/embedpdfmodels#api-580dec56d74264dc69ec2f37) do nothing: the fields take no input then. [mode](/docs/native/apple/reference/embedpdfmodels#api-d87bd2c0e97743f01a0552a8) is `.fill` until [start()](/docs/native/apple/reference/embedpdfmodels#api-7783c87208f1fe77d85c8d6b) first reads it. A `disabled` box takes no new value and becomes no signature target; [press(\_:)](/docs/native/apple/reference/embedpdfmodels#api-4e014d2996a20247845eec6e) on one only runs the action it would run anyway.
 
-A text control types into a draft ([setDraft(\_:for:)](/docs/native/apple/reference/embedpdfmodels#api-0f9e0e8bb20a062d7f257ab3)) and commits it with [commitText(\_:for:)](/docs/native/apple/reference/embedpdfmodels#api-a0cd4c30b3e4fe26fd7e7d77). The committed text stays in [committedText(for:)](/docs/native/apple/reference/embedpdfmodels#api-fa2be152410e7ca4153121da) until the page image shows it, which the view tells with [pageRendered(\_:)](/docs/native/apple/reference/embedpdfmodels#api-4510b359afbce6bff78ca451), so the control can keep drawing it in the meantime. [commitDraft(for:)](/docs/native/apple/reference/embedpdfmodels#api-67b402d23ced8514ee3882e8), [commitDrafts()](/docs/native/apple/reference/embedpdfmodels#api-86e658d46fc729162291c4b8) and unloading a page commit pending drafts whatever [mode](/docs/native/apple/reference/embedpdfmodels#api-d87bd2c0e97743f01a0552a8) is by then: the mode keeps new input out, not text already typed. A commit that fails puts its text back as the widget’s draft.
+A text control types into a draft ([setDraft(\_:for:)](/docs/native/apple/reference/embedpdfmodels#api-0f9e0e8bb20a062d7f257ab3)) and commits it with [commitText(\_:for:)](/docs/native/apple/reference/embedpdfmodels#api-a0cd4c30b3e4fe26fd7e7d77). The committed text stays in [committedText(for:)](/docs/native/apple/reference/embedpdfmodels#api-fa2be152410e7ca4153121da) until the page image shows it, which the view tells with [pageRendered(\_:)](/docs/native/apple/reference/embedpdfmodels#api-4510b359afbce6bff78ca451), so the control can keep drawing it in the meantime. A text committed while an earlier image is being drawn waits for its own only in a model made with the page’s revisions ([init(form:signature:presentedRevision:renderRevision:)](/docs/native/apple/reference/embedpdfmodels#api-2fcd88ae46255a8cbce473dc)). [commitDraft(for:)](/docs/native/apple/reference/embedpdfmodels#api-67b402d23ced8514ee3882e8), [commitDrafts()](/docs/native/apple/reference/embedpdfmodels#api-86e658d46fc729162291c4b8) and unloading a page commit pending drafts whatever [mode](/docs/native/apple/reference/embedpdfmodels#api-d87bd2c0e97743f01a0552a8) is by then, and even if the box was disabled since: both keep new input out, not text already typed. A commit that is refused or fails puts its text back as the widget’s draft, unless newer text was typed or committed, or the page unloaded, since it started, or the box was disabled by then: nobody could correct it there, and it would stop every [sign(\_:with:)](/docs/native/apple/reference/embedpdfmodels#api-856a239c3784ad320a6d6e9b) and [finish(\_:with:)](/docs/native/apple/reference/embedpdfmodels#api-530aaf63d182a8fd6db93523).
 
-The model lends the form a cursor target for each loaded widget that isn’t `disabled`, so [focus(\_:)](/docs/native/apple/reference/embedpdfmodels#api-363a6d1095232e53519033e3) and [focusNext(backward:)](/docs/native/apple/reference/embedpdfmodels#api-580dec56d74264dc69ec2f37) move the cursor: the form asks the target, and the model publishes the widget as [focusedWidget](/docs/native/apple/reference/embedpdfmodels#api-2f020a970438314fe46a5d2e). Only a text box takes the cursor, and only while [mode](/docs/native/apple/reference/embedpdfmodels#api-d87bd2c0e97743f01a0552a8) is `.fill`: every other box’s target (a toggle, a choice, a button, a signature or image box) declines it, so focus, Tab and [focusNext(backward:)](/docs/native/apple/reference/embedpdfmodels#api-580dec56d74264dc69ec2f37) pass over them. On a touch screen only a text box’s editor holds the keyboard; any other box taking the cursor would close the keyboard with nothing shown where the cursor went. A page’s targets go with its [unload(\_:)](/docs/native/apple/reference/embedpdfmodels#api-9e4adbc00c54e07be9ffdbdd), and every target goes when [start()](/docs/native/apple/reference/embedpdfmodels#api-7783c87208f1fe77d85c8d6b) returns. The view tells the form where the cursor is with [controlFocused(\_:)](/docs/native/apple/reference/embedpdfmodels#api-01788a58b8cfbf137c9a8d4d) and [controlBlurred(\_:)](/docs/native/apple/reference/embedpdfmodels#api-fa1f8a1ead1d6c46ad98555d), so the next move starts from there.
+The model lends the form a cursor target for each loaded widget that isn’t `disabled`, so [focus(\_:)](/docs/native/apple/reference/embedpdfmodels#api-363a6d1095232e53519033e3) and [focusNext(backward:)](/docs/native/apple/reference/embedpdfmodels#api-580dec56d74264dc69ec2f37) move the cursor: the form asks the target, and the model publishes the widget as [focusedWidget](/docs/native/apple/reference/embedpdfmodels#api-2f020a970438314fe46a5d2e). Only a text box takes the cursor, and only while [mode](/docs/native/apple/reference/embedpdfmodels#api-d87bd2c0e97743f01a0552a8) is `.fill`: every other box’s target (a toggle, a choice, a button, a signature or image box) declines it, so focus, Tab and [focusNext(backward:)](/docs/native/apple/reference/embedpdfmodels#api-580dec56d74264dc69ec2f37) pass over them. On a touch screen only a text box’s editor holds the keyboard; any other box taking the cursor would close the keyboard with nothing shown where the cursor went. A page’s targets go with its [unload(\_:)](/docs/native/apple/reference/embedpdfmodels#api-9e4adbc00c54e07be9ffdbdd), and every target goes when [start()](/docs/native/apple/reference/embedpdfmodels#api-7783c87208f1fe77d85c8d6b) returns. The view tells the form where the cursor is with [controlFocused(\_:)](/docs/native/apple/reference/embedpdfmodels#api-01788a58b8cfbf137c9a8d4d) and [controlBlurred(\_:)](/docs/native/apple/reference/embedpdfmodels#api-fa1f8a1ead1d6c46ad98555d), so the next move starts from there. A page that unloads with the cursor in one of its boxes tells the form itself, once the drafts typed there are written; the view’s own blur is dropped then.
 
-A failed read leaves the model as it was. A failed write leaves it as it was too, and lands in [error](/docs/native/apple/reference/embedpdfmodels#api-f2eff500a6fc1abc91d9b73e); a cancelled read or write is expected whenever a view goes away, and lands nowhere.
+A failed read leaves the model as it was. A failed write or cursor move leaves it as it was too, and lands in [error](/docs/native/apple/reference/embedpdfmodels#api-f2eff500a6fc1abc91d9b73e); a cancelled call is expected whenever a view goes away, and lands nowhere.
 
 ### Initializers
 
 * [init(form:signature:)](/docs/native/apple/reference/embedpdfmodels#api-06ee33811ab3615fe822c386)
+
+* [init(form:signature:presentedRevision:renderRevision:)](/docs/native/apple/reference/embedpdfmodels#api-2fcd88ae46255a8cbce473dc)
 
 ### Instance Properties
 
@@ -2748,7 +2832,7 @@ A failed read leaves the model as it was. A failed write leaves it as it was too
 @MainActor func commitText(_ text: String, for item: FormFillItem) async
 ```
 
-Writes a text field’s value; an empty text clears it. Clears the widget’s draft, and holds the text in [committedText(for:)](/docs/native/apple/reference/embedpdfmodels#api-b66e699191c24ce1b31a4ca2) until the page is drawn again, unless the form refused it or it changed nothing. A write that fails puts the text back as the draft.
+Writes a text field’s value; an empty text clears it. Clears the widget’s draft, and holds the text in [committedText(for:)](/docs/native/apple/reference/embedpdfmodels#api-b66e699191c24ce1b31a4ca2) until the page’s image shows it ([pageRendered(\_:)](/docs/native/apple/reference/embedpdfmodels#api-957a0aba69390ea3d8b835e6)), unless the form refused it. A text that changes nothing is held only while an earlier commit of it still waits for its image. A write that is refused or fails puts the text back as the draft, unless newer text was typed or committed, or the page unloaded, since it started, or the model has read the box as disabled.
 
 <a id="api-a0cd4c30b3e4fe26fd7e7d77" />
 
@@ -2758,7 +2842,7 @@ Writes a text field’s value; an empty text clears it. Clears the widget’s dr
 @MainActor func commitText(_ text: String, for item: FormFillItem) async
 ```
 
-Writes a text field’s value; an empty text clears it. Clears the widget’s draft, and holds the text in [committedText(for:)](/docs/native/apple/reference/embedpdfmodels#api-fa2be152410e7ca4153121da) until the page is drawn again, unless the form refused it or it changed nothing. A write that fails puts the text back as the draft.
+Writes a text field’s value; an empty text clears it. Clears the widget’s draft, and holds the text in [committedText(for:)](/docs/native/apple/reference/embedpdfmodels#api-fa2be152410e7ca4153121da) until the page’s image shows it ([pageRendered(\_:)](/docs/native/apple/reference/embedpdfmodels#api-4510b359afbce6bff78ca451)), unless the form refused it. A text that changes nothing is held only while an earlier commit of it still waits for its image. A write that is refused or fails puts the text back as the draft, unless newer text was typed or committed, or the page unloaded, since it started, or the model has read the box as disabled.
 
 <a id="api-d1bb5276de36071351de9ed6" />
 
@@ -2808,7 +2892,11 @@ Writes every draft typed on a loaded page, in any [mode](/docs/native/apple/refe
 @MainActor func pageRendered(_ page: PageRef)
 ```
 
-The page image of `page` was drawn again, so it shows every value committed on it.
+The page image of `page` was drawn again: drops the committed texts it shows. Those are the ones committed before the image’s revision was asked for.
+
+### Discussion
+
+Every text on the page goes when the model can’t tell which image shows: it was made without the page’s revisions, or its presented revision is 0 because the reader records no images. If you draw the page images yourself, call `StageReaderModel.pagePresented(_:revision:)` before this, so a text waits for its own image. `StageReaderView` calls it for you.
 
 <a id="api-4510b359afbce6bff78ca451" />
 
@@ -2818,7 +2906,11 @@ The page image of `page` was drawn again, so it shows every value committed on i
 @MainActor func pageRendered(_ page: PageRef)
 ```
 
-The page image of `page` was drawn again, so it shows every value committed on it.
+The page image of `page` was drawn again: drops the committed texts it shows. Those are the ones committed before the image’s revision was asked for.
+
+### Discussion
+
+Every text on the page goes when the model can’t tell which image shows: it was made without the page’s revisions, or its presented revision is 0 because the reader records no images. If you draw the page images yourself, call `StageReaderModel.pagePresented(_:revision:)` before this, so a text waits for its own image. `StageReaderView` calls it for you.
 
 <a id="api-b66e699191c24ce1b31a4ca2" />
 
@@ -2848,7 +2940,11 @@ Text [commitText(\_:for:)](/docs/native/apple/reference/embedpdfmodels#api-a0cd4
 @MainActor var focusedWidget: AnnotationRef? { get set }
 ```
 
-The widget the form last moved the cursor into, or `nil` when no widget has it. It follows the form’s focus events while [start()](/docs/native/apple/reference/embedpdfmodels#api-6ea02d61cc0142098fc17ec1) runs, and [focus(\_:)](/docs/native/apple/reference/embedpdfmodels#api-3080163ffe70376a197502dd) and [focusNext(backward:)](/docs/native/apple/reference/embedpdfmodels#api-02b1e945b900a1e981ab6208) set it when the form moves the cursor.
+The widget the form last moved the cursor into, or `nil` when no widget has it. [focus(\_:)](/docs/native/apple/reference/embedpdfmodels#api-3080163ffe70376a197502dd) and [focusNext(backward:)](/docs/native/apple/reference/embedpdfmodels#api-02b1e945b900a1e981ab6208) set it when the form moves the cursor. [controlBlurred(\_:)](/docs/native/apple/reference/embedpdfmodels#api-afa47ed2316bfdaad11a50e2) for the same widget makes it `nil` at once, so it can be `nil` for a moment while the cursor goes from one box to the next. Unloading the widget’s page makes it `nil` too.
+
+### Discussion
+
+While [start()](/docs/native/apple/reference/embedpdfmodels#api-6ea02d61cc0142098fc17ec1) runs it also follows the form’s focus events, for a box reported with [controlFocused(\_:)](/docs/native/apple/reference/embedpdfmodels#api-5d7b0201844d5a67dcc33423) and not blurred since, unless the form has moved the cursor to another box or the view has reported another one after it.
 
 <a id="api-2f020a970438314fe46a5d2e" />
 
@@ -2858,7 +2954,11 @@ The widget the form last moved the cursor into, or `nil` when no widget has it. 
 @MainActor var focusedWidget: AnnotationRef? { get set }
 ```
 
-The widget the form last moved the cursor into, or `nil` when no widget has it. It follows the form’s focus events while [start()](/docs/native/apple/reference/embedpdfmodels#api-7783c87208f1fe77d85c8d6b) runs, and [focus(\_:)](/docs/native/apple/reference/embedpdfmodels#api-363a6d1095232e53519033e3) and [focusNext(backward:)](/docs/native/apple/reference/embedpdfmodels#api-580dec56d74264dc69ec2f37) set it when the form moves the cursor.
+The widget the form last moved the cursor into, or `nil` when no widget has it. [focus(\_:)](/docs/native/apple/reference/embedpdfmodels#api-363a6d1095232e53519033e3) and [focusNext(backward:)](/docs/native/apple/reference/embedpdfmodels#api-580dec56d74264dc69ec2f37) set it when the form moves the cursor. [controlBlurred(\_:)](/docs/native/apple/reference/embedpdfmodels#api-fa1f8a1ead1d6c46ad98555d) for the same widget makes it `nil` at once, so it can be `nil` for a moment while the cursor goes from one box to the next. Unloading the widget’s page makes it `nil` too.
+
+### Discussion
+
+While [start()](/docs/native/apple/reference/embedpdfmodels#api-7783c87208f1fe77d85c8d6b) runs it also follows the form’s focus events, for a box reported with [controlFocused(\_:)](/docs/native/apple/reference/embedpdfmodels#api-01788a58b8cfbf137c9a8d4d) and not blurred since, unless the form has moved the cursor to another box or the view has reported another one after it.
 
 <a id="api-82e5010ce26a94ad04c0a9f7" />
 
@@ -2888,7 +2988,7 @@ The latest write the form’s validation refused; a write it takes clears it.
 @MainActor func controlBlurred(_ item: FormFillItem) async
 ```
 
-The view’s control lost the cursor.
+The view’s control lost the cursor. [focusedWidget](/docs/native/apple/reference/embedpdfmodels#api-2c6beb130fb35d67e44e63d0) is `nil` before this waits for anything, unless it is another box by now; the form is told once the box’s drafts are written, and once for each [controlFocused(\_:)](/docs/native/apple/reference/embedpdfmodels#api-5d7b0201844d5a67dcc33423): not for a box that never reported one, which is only released, nor for one whose page unloaded since, which told the form already.
 
 <a id="api-fa1f8a1ead1d6c46ad98555d" />
 
@@ -2898,7 +2998,7 @@ The view’s control lost the cursor.
 @MainActor func controlBlurred(_ item: FormFillItem) async
 ```
 
-The view’s control lost the cursor.
+The view’s control lost the cursor. [focusedWidget](/docs/native/apple/reference/embedpdfmodels#api-2f020a970438314fe46a5d2e) is `nil` before this waits for anything, unless it is another box by now; the form is told once the box’s drafts are written, and once for each [controlFocused(\_:)](/docs/native/apple/reference/embedpdfmodels#api-01788a58b8cfbf137c9a8d4d): not for a box that never reported one, which is only released, nor for one whose page unloaded since, which told the form already.
 
 <a id="api-5d7b0201844d5a67dcc33423" />
 
@@ -2908,7 +3008,7 @@ The view’s control lost the cursor.
 @MainActor func controlFocused(_ item: FormFillItem) async
 ```
 
-The view’s control took the cursor: the form’s next move starts from `item`.
+The view’s control took the cursor: the form’s next move starts from `item`. Does nothing for a box on a page that isn’t loaded: one that has unloaded, or never was loaded.
 
 <a id="api-01788a58b8cfbf137c9a8d4d" />
 
@@ -2918,7 +3018,67 @@ The view’s control took the cursor: the form’s next move starts from `item`.
 @MainActor func controlFocused(_ item: FormFillItem) async
 ```
 
-The view’s control took the cursor: the form’s next move starts from `item`.
+The view’s control took the cursor: the form’s next move starts from `item`. Does nothing for a box on a page that isn’t loaded: one that has unloaded, or never was loaded.
+
+<a id="api-c18e39d8d99a53510687d501" />
+
+## init(form:signature:presentedRevision:renderRevision:)
+
+```swift
+@MainActor init(form: FormCapability, signature: SignatureCapability?, presentedRevision: @escaping @MainActor (PageRef) -> UInt64, renderRevision: @escaping @MainActor (PageRef) -> UInt64)
+```
+
+Creates a model that keeps each committed text until the page shows an image asked for after its commit.
+
+### form
+
+As for [init(form:signature:)](/docs/native/apple/reference/embedpdfmodels#api-e18dbb03466282290fbbf117).
+
+### signature
+
+As for [init(form:signature:)](/docs/native/apple/reference/embedpdfmodels#api-e18dbb03466282290fbbf117).
+
+### presentedRevision
+
+The render revision the page’s image shows: `StageReaderModel.presentedRevision(for:)`. `StageReaderView` records it. If you draw the page images yourself, call `StageReaderModel.pagePresented(_:revision:)` before [pageRendered(\_:)](/docs/native/apple/reference/embedpdfmodels#api-957a0aba69390ea3d8b835e6). While it is 0, every committed text of the page goes at the next [pageRendered(\_:)](/docs/native/apple/reference/embedpdfmodels#api-957a0aba69390ea3d8b835e6), as without the revisions.
+
+### renderRevision
+
+The page’s render revision, which rises when the page is invalidated: `StageReaderModel.renderRevision(for:)`. Both must come from the same reader, since the model compares them.
+
+### Discussion
+
+[init(form:signature:)](/docs/native/apple/reference/embedpdfmodels#api-e18dbb03466282290fbbf117) makes one that drops every committed text of a page at the page’s next image, also a text committed while that image was being drawn. Its box then shows the old value until the image after it.
+
+<a id="api-2fcd88ae46255a8cbce473dc" />
+
+## init(form:signature:presentedRevision:renderRevision:)
+
+```swift
+@MainActor init(form: FormCapability, signature: SignatureCapability?, presentedRevision: @escaping @MainActor (PageRef) -> UInt64, renderRevision: @escaping @MainActor (PageRef) -> UInt64)
+```
+
+Creates a model that keeps each committed text until the page shows an image asked for after its commit.
+
+### form
+
+As for [init(form:signature:)](/docs/native/apple/reference/embedpdfmodels#api-06ee33811ab3615fe822c386).
+
+### signature
+
+As for [init(form:signature:)](/docs/native/apple/reference/embedpdfmodels#api-06ee33811ab3615fe822c386).
+
+### presentedRevision
+
+The render revision the page’s image shows: `StageReaderModel.presentedRevision(for:)`. `StageReaderView` records it. If you draw the page images yourself, call `StageReaderModel.pagePresented(_:revision:)` before [pageRendered(\_:)](/docs/native/apple/reference/embedpdfmodels#api-4510b359afbce6bff78ca451). While it is 0, every committed text of the page goes at the next [pageRendered(\_:)](/docs/native/apple/reference/embedpdfmodels#api-4510b359afbce6bff78ca451), as without the revisions.
+
+### renderRevision
+
+The page’s render revision, which rises when the page is invalidated: `StageReaderModel.renderRevision(for:)`. Both must come from the same reader, since the model compares them.
+
+### Discussion
+
+[init(form:signature:)](/docs/native/apple/reference/embedpdfmodels#api-06ee33811ab3615fe822c386) makes one that drops every committed text of a page at the page’s next image, also a text committed while that image was being drawn. Its box then shows the old value until the image after it.
 
 <a id="api-e18dbb03466282290fbbf117" />
 
@@ -3012,7 +3172,7 @@ What the form layer does now: `.fill` takes input, `.design` leaves the widgets 
 @MainActor func sign(_ input: SignatureSignInput, with signer: (any SignatureSigner)? = nil) async throws(PDFError) -> SignatureCompletion
 ```
 
-[commitDrafts()](/docs/native/apple/reference/embedpdfmodels#api-37b85d03c1ab8562c3ef5b07), then `SignatureCapability.sign(_:with:)`. The plugin writes the text typed into its own drafts before it seals, but this model’s drafts are not the plugin’s: signing through the capability alone seals the value the field held before the editor opened. Nothing is signed when a draft does not land: a draft whose write fails stays a draft, lands in [error](/docs/native/apple/reference/embedpdfmodels#api-3acc00fd25e0ccc6bfae0bf8) and `sign` throws that error; a draft the form refuses lands in [lastRejection](/docs/native/apple/reference/embedpdfmodels#api-82e5010ce26a94ad04c0a9f7) and `sign` throws `invalid-input`. Throws `unsupported` when the model has no signature plugin.
+[commitDrafts()](/docs/native/apple/reference/embedpdfmodels#api-37b85d03c1ab8562c3ef5b07), then `SignatureCapability.sign(_:with:)`. The plugin writes the text typed into its own drafts before it seals, but this model’s drafts are not the plugin’s: signing through the capability alone seals the value the field held before the editor opened. Nothing is signed when a draft does not land, and its text comes back as [commitText(\_:for:)](/docs/native/apple/reference/embedpdfmodels#api-27f7109c82431b61d9dd22e3) says, unless its page unloaded or the box was disabled: one whose write fails lands in [error](/docs/native/apple/reference/embedpdfmodels#api-3acc00fd25e0ccc6bfae0bf8) and `sign` throws that error; one the form refuses lands in [lastRejection](/docs/native/apple/reference/embedpdfmodels#api-82e5010ce26a94ad04c0a9f7) and `sign` throws `invalid-input`. Text that does not come back stops only this call. Throws `unsupported` when the model has no signature plugin.
 
 <a id="api-856a239c3784ad320a6d6e9b" />
 
@@ -3022,7 +3182,7 @@ What the form layer does now: `.fill` takes input, `.design` leaves the widgets 
 @MainActor func sign(_ input: SignatureSignInput, with signer: (any SignatureSigner)? = nil) async throws(PDFError) -> SignatureCompletion
 ```
 
-[commitDrafts()](/docs/native/apple/reference/embedpdfmodels#api-86e658d46fc729162291c4b8), then `SignatureCapability.sign(_:with:)`. The plugin writes the text typed into its own drafts before it seals, but this model’s drafts are not the plugin’s: signing through the capability alone seals the value the field held before the editor opened. Nothing is signed when a draft does not land: a draft whose write fails stays a draft, lands in [error](/docs/native/apple/reference/embedpdfmodels#api-f2eff500a6fc1abc91d9b73e) and `sign` throws that error; a draft the form refuses lands in [lastRejection](/docs/native/apple/reference/embedpdfmodels#api-86f6e0267682fbe05780c63d) and `sign` throws `invalid-input`. Throws `unsupported` when the model has no signature plugin.
+[commitDrafts()](/docs/native/apple/reference/embedpdfmodels#api-86e658d46fc729162291c4b8), then `SignatureCapability.sign(_:with:)`. The plugin writes the text typed into its own drafts before it seals, but this model’s drafts are not the plugin’s: signing through the capability alone seals the value the field held before the editor opened. Nothing is signed when a draft does not land, and its text comes back as [commitText(\_:for:)](/docs/native/apple/reference/embedpdfmodels#api-a0cd4c30b3e4fe26fd7e7d77) says, unless its page unloaded or the box was disabled: one whose write fails lands in [error](/docs/native/apple/reference/embedpdfmodels#api-f2eff500a6fc1abc91d9b73e) and `sign` throws that error; one the form refuses lands in [lastRejection](/docs/native/apple/reference/embedpdfmodels#api-86f6e0267682fbe05780c63d) and `sign` throws `invalid-input`. Text that does not come back stops only this call. Throws `unsupported` when the model has no signature plugin.
 
 <a id="api-1c2a0d0ff99ec74454b484a5" />
 
@@ -3060,7 +3220,7 @@ The widget whose draft to read.
 @MainActor var error: PDFError? { get set }
 ```
 
-The latest write that failed, cancellation aside: a value, a widget’s action or a signature target. A value the form takes clears it.
+The latest write or cursor move that failed, cancellation aside: a value, a signature target, a press whose call to run the widget’s action failed, or a [focus(\_:)](/docs/native/apple/reference/embedpdfmodels#api-3080163ffe70376a197502dd) or [focusNext(backward:)](/docs/native/apple/reference/embedpdfmodels#api-02b1e945b900a1e981ab6208) that failed. A value the form takes or a target that is set clears it; a value the form refuses leaves it. A press that hands the widget’s action to the actions plugin clears it too, even when the action is then blocked or fails: the result doesn’t say. A press on a box with no action leaves it, and a toggle’s press keeps the error its own value write just set. A cursor move that works, or that no control takes, leaves it: moving on to the next box doesn’t hide the last one’s failed commit.
 
 <a id="api-f2eff500a6fc1abc91d9b73e" />
 
@@ -3070,7 +3230,7 @@ The latest write that failed, cancellation aside: a value, a widget’s action o
 @MainActor var error: PDFError? { get set }
 ```
 
-The latest write that failed, cancellation aside: a value, a widget’s action or a signature target. A value the form takes clears it.
+The latest write or cursor move that failed, cancellation aside: a value, a signature target, a press whose call to run the widget’s action failed, or a [focus(\_:)](/docs/native/apple/reference/embedpdfmodels#api-363a6d1095232e53519033e3) or [focusNext(backward:)](/docs/native/apple/reference/embedpdfmodels#api-580dec56d74264dc69ec2f37) that failed. A value the form takes or a target that is set clears it; a value the form refuses leaves it. A press that hands the widget’s action to the actions plugin clears it too, even when the action is then blocked or fails: the result doesn’t say. A press on a box with no action leaves it, and a toggle’s press keeps the error its own value write just set. A cursor move that works, or that no control takes, leaves it: moving on to the next box doesn’t hide the last one’s failed commit.
 
 <a id="api-3080163ffe70376a197502dd" />
 
@@ -3080,7 +3240,7 @@ The latest write that failed, cancellation aside: a value, a widget’s action o
 @discardableResult @MainActor func focus(_ item: FormFillItem) async -> Bool
 ```
 
-Asks the widget’s control for the cursor. Whether a control took it; [focusedWidget](/docs/native/apple/reference/embedpdfmodels#api-2c6beb130fb35d67e44e63d0) follows on the main actor.
+Asks the widget’s control for the cursor. Whether a control took it; [focusedWidget](/docs/native/apple/reference/embedpdfmodels#api-2c6beb130fb35d67e44e63d0) follows on the main actor, unless the page unloads or [mode](/docs/native/apple/reference/embedpdfmodels#api-90e99789e3c3ce352129e675) leaves `.fill` on the way. `false`, without asking, while [mode](/docs/native/apple/reference/embedpdfmodels#api-90e99789e3c3ce352129e675) isn’t `.fill`. A failed move gives `false` too, and lands in [error](/docs/native/apple/reference/embedpdfmodels#api-3acc00fd25e0ccc6bfae0bf8). With a stage, `true` can also mean the form waits for the box’s page to come in, and that wait can run out with no cursor moved and no error.
 
 <a id="api-363a6d1095232e53519033e3" />
 
@@ -3090,7 +3250,7 @@ Asks the widget’s control for the cursor. Whether a control took it; [focusedW
 @discardableResult @MainActor func focus(_ item: FormFillItem) async -> Bool
 ```
 
-Asks the widget’s control for the cursor. Whether a control took it; [focusedWidget](/docs/native/apple/reference/embedpdfmodels#api-2f020a970438314fe46a5d2e) follows on the main actor.
+Asks the widget’s control for the cursor. Whether a control took it; [focusedWidget](/docs/native/apple/reference/embedpdfmodels#api-2f020a970438314fe46a5d2e) follows on the main actor, unless the page unloads or [mode](/docs/native/apple/reference/embedpdfmodels#api-d87bd2c0e97743f01a0552a8) leaves `.fill` on the way. `false`, without asking, while [mode](/docs/native/apple/reference/embedpdfmodels#api-d87bd2c0e97743f01a0552a8) isn’t `.fill`. A failed move gives `false` too, and lands in [error](/docs/native/apple/reference/embedpdfmodels#api-f2eff500a6fc1abc91d9b73e). With a stage, `true` can also mean the form waits for the box’s page to come in, and that wait can run out with no cursor moved and no error.
 
 <a id="api-a43bd3356475adb9aa4a8257" />
 
@@ -3120,7 +3280,7 @@ One item per widget on `page`, empty until [load(\_:)](/docs/native/apple/refere
 @MainActor func press(_ item: FormFillItem) async
 ```
 
-A tap on a widget. A checkbox or radio takes its new value, then its action runs (`activate` runs the action only), whether the value took or not, as the web’s `pressToggle` does; a disabled one only runs the action. A button, a text field’s box and a choice field’s box run their action and write no value, disabled or not, as a click on the web’s box does. A signature or image box becomes the target of the next picked mark or picture.
+A tap on a widget. A checkbox or radio takes its new value, then its action runs (`activate` runs the action only), whether the value took or not, as the web’s `pressToggle` does; a disabled one only runs the action. A button, a text field’s box and a choice field’s box run their action and write no value, disabled or not, as a click on the web’s box does. A signature or image box becomes the target of the next picked mark or picture; a disabled one does nothing.
 
 <a id="api-4e014d2996a20247845eec6e" />
 
@@ -3130,7 +3290,7 @@ A tap on a widget. A checkbox or radio takes its new value, then its action runs
 @MainActor func press(_ item: FormFillItem) async
 ```
 
-A tap on a widget. A checkbox or radio takes its new value, then its action runs (`activate` runs the action only), whether the value took or not, as the web’s `pressToggle` does; a disabled one only runs the action. A button, a text field’s box and a choice field’s box run their action and write no value, disabled or not, as a click on the web’s box does. A signature or image box becomes the target of the next picked mark or picture.
+A tap on a widget. A checkbox or radio takes its new value, then its action runs (`activate` runs the action only), whether the value took or not, as the web’s `pressToggle` does; a disabled one only runs the action. A button, a text field’s box and a choice field’s box run their action and write no value, disabled or not, as a click on the web’s box does. A signature or image box becomes the target of the next picked mark or picture; a disabled one does nothing.
 
 <a id="api-6ea02d61cc0142098fc17ec1" />
 
@@ -3160,7 +3320,7 @@ Follows the form until the calling task is cancelled or the document closes.
 @MainActor func finish(_ options: SignatureFinishOptions? = nil, with signer: (any SignatureSigner)? = nil) async throws(PDFError) -> SignatureFinishResult
 ```
 
-[commitDrafts()](/docs/native/apple/reference/embedpdfmodels#api-37b85d03c1ab8562c3ef5b07), then `SignatureCapability.finish(_:with:)`, so what is sealed is the text on screen. Nothing is signed when a draft does not land, as for [sign(\_:with:)](/docs/native/apple/reference/embedpdfmodels#api-50e03ffa43020fde6193a54e): a draft whose write fails stays a draft, lands in [error](/docs/native/apple/reference/embedpdfmodels#api-3acc00fd25e0ccc6bfae0bf8) and `finish` throws that error; a draft the form refuses lands in [lastRejection](/docs/native/apple/reference/embedpdfmodels#api-82e5010ce26a94ad04c0a9f7) and `finish` throws `invalid-input`. `nil` options are the defaults. Throws `unsupported` when the model has no signature plugin.
+[commitDrafts()](/docs/native/apple/reference/embedpdfmodels#api-37b85d03c1ab8562c3ef5b07), then `SignatureCapability.finish(_:with:)`, so what is sealed is the text on screen. Nothing is signed when a draft does not land, and its text comes back, unless its page unloaded or the box was disabled, as for [sign(\_:with:)](/docs/native/apple/reference/embedpdfmodels#api-50e03ffa43020fde6193a54e): one whose write fails lands in [error](/docs/native/apple/reference/embedpdfmodels#api-3acc00fd25e0ccc6bfae0bf8) and `finish` throws that error; one the form refuses lands in [lastRejection](/docs/native/apple/reference/embedpdfmodels#api-82e5010ce26a94ad04c0a9f7) and `finish` throws `invalid-input`. `nil` options are the defaults. Throws `unsupported` when the model has no signature plugin.
 
 <a id="api-530aaf63d182a8fd6db93523" />
 
@@ -3170,7 +3330,7 @@ Follows the form until the calling task is cancelled or the document closes.
 @MainActor func finish(_ options: SignatureFinishOptions? = nil, with signer: (any SignatureSigner)? = nil) async throws(PDFError) -> SignatureFinishResult
 ```
 
-[commitDrafts()](/docs/native/apple/reference/embedpdfmodels#api-86e658d46fc729162291c4b8), then `SignatureCapability.finish(_:with:)`, so what is sealed is the text on screen. Nothing is signed when a draft does not land, as for [sign(\_:with:)](/docs/native/apple/reference/embedpdfmodels#api-856a239c3784ad320a6d6e9b): a draft whose write fails stays a draft, lands in [error](/docs/native/apple/reference/embedpdfmodels#api-f2eff500a6fc1abc91d9b73e) and `finish` throws that error; a draft the form refuses lands in [lastRejection](/docs/native/apple/reference/embedpdfmodels#api-86f6e0267682fbe05780c63d) and `finish` throws `invalid-input`. `nil` options are the defaults. Throws `unsupported` when the model has no signature plugin.
+[commitDrafts()](/docs/native/apple/reference/embedpdfmodels#api-86e658d46fc729162291c4b8), then `SignatureCapability.finish(_:with:)`, so what is sealed is the text on screen. Nothing is signed when a draft does not land, and its text comes back, unless its page unloaded or the box was disabled, as for [sign(\_:with:)](/docs/native/apple/reference/embedpdfmodels#api-856a239c3784ad320a6d6e9b): one whose write fails lands in [error](/docs/native/apple/reference/embedpdfmodels#api-f2eff500a6fc1abc91d9b73e) and `finish` throws that error; one the form refuses lands in [lastRejection](/docs/native/apple/reference/embedpdfmodels#api-86f6e0267682fbe05780c63d) and `finish` throws `invalid-input`. `nil` options are the defaults. Throws `unsupported` when the model has no signature plugin.
 
 <a id="api-ccd298ee48e9d9069bf79579" />
 
@@ -3200,7 +3360,7 @@ Writes a choice: a dropdown takes the first value, a list box all of them.
 @MainActor func unload(_ page: PageRef)
 ```
 
-Drops `page`’s widgets, committing any draft typed on it first, in any [mode](/docs/native/apple/reference/embedpdfmodels#api-90e99789e3c3ce352129e675).
+Drops `page`‘s widgets and commits any draft typed on it, in any [mode](/docs/native/apple/reference/embedpdfmodels#api-90e99789e3c3ce352129e675). Text whose commit has not landed by now never comes back as a draft, even if the page is loaded again. A box on it that has the cursor gives it back: [focusedWidget](/docs/native/apple/reference/embedpdfmodels#api-2c6beb130fb35d67e44e63d0) is `nil`, and the form hears of the blur once the page’s drafts are written, those whose commit was under way included. It doesn’t wait for a [commitText(\_:for:)](/docs/native/apple/reference/embedpdfmodels#api-27f7109c82431b61d9dd22e3) still under way.
 
 <a id="api-9e4adbc00c54e07be9ffdbdd" />
 
@@ -3210,7 +3370,7 @@ Drops `page`’s widgets, committing any draft typed on it first, in any [mode](
 @MainActor func unload(_ page: PageRef)
 ```
 
-Drops `page`’s widgets, committing any draft typed on it first, in any [mode](/docs/native/apple/reference/embedpdfmodels#api-d87bd2c0e97743f01a0552a8).
+Drops `page`‘s widgets and commits any draft typed on it, in any [mode](/docs/native/apple/reference/embedpdfmodels#api-d87bd2c0e97743f01a0552a8). Text whose commit has not landed by now never comes back as a draft, even if the page is loaded again. A box on it that has the cursor gives it back: [focusedWidget](/docs/native/apple/reference/embedpdfmodels#api-2f020a970438314fe46a5d2e) is `nil`, and the form hears of the blur once the page’s drafts are written, those whose commit was under way included. It doesn’t wait for a [commitText(\_:for:)](/docs/native/apple/reference/embedpdfmodels#api-a0cd4c30b3e4fe26fd7e7d77) still under way.
 
 <a id="api-616b6dbb3b3c1e1396478b02" />
 
@@ -3220,7 +3380,7 @@ Drops `page`’s widgets, committing any draft typed on it first, in any [mode](
 @MainActor func setDraft(_ text: String, for item: FormFillItem)
 ```
 
-The text typed into a widget and not yet committed.
+Sets the text typed into a widget and not yet committed. A disabled box takes none, and keeps a draft it already had.
 
 <a id="api-0f9e0e8bb20a062d7f257ab3" />
 
@@ -3230,7 +3390,7 @@ The text typed into a widget and not yet committed.
 @MainActor func setDraft(_ text: String, for item: FormFillItem)
 ```
 
-The text typed into a widget and not yet committed.
+Sets the text typed into a widget and not yet committed. A disabled box takes none, and keeps a draft it already had.
 
 <a id="api-e58841b0e647ee26293eb6f3" />
 
@@ -3260,7 +3420,11 @@ How the form plugin wants fields drawn: border, background, text and tint colour
 @discardableResult @MainActor func focusNext(backward: Bool) async -> Bool
 ```
 
-Moves the cursor to the next field in Tab’s order, or the previous one. Whether a control took it; `false` when the cursor leaves the form. [focusedWidget](/docs/native/apple/reference/embedpdfmodels#api-2c6beb130fb35d67e44e63d0) follows on the main actor.
+Moves the cursor to the next field in Tab’s order, or the previous one. Whether a control took it; `false` when the cursor leaves the form. [focusedWidget](/docs/native/apple/reference/embedpdfmodels#api-2c6beb130fb35d67e44e63d0) follows on the main actor, unless the page unloads or [mode](/docs/native/apple/reference/embedpdfmodels#api-90e99789e3c3ce352129e675) leaves `.fill` on the way. `false`, without moving, while [mode](/docs/native/apple/reference/embedpdfmodels#api-90e99789e3c3ce352129e675) isn’t `.fill`. A failed move gives `false` too, and lands in [error](/docs/native/apple/reference/embedpdfmodels#api-3acc00fd25e0ccc6bfae0bf8). With a stage, `true` can also mean the form waits for the box’s page to come in, and that wait can run out with no cursor moved and no error.
+
+### Discussion
+
+It first waits until the form knows where the cursor is, and so until the text typed in the boxes the cursor left is written. Nothing bounds that wait. A call cancelled meanwhile gives `false` after it, and moves nothing. So does one during whose wait the cursor was sent to another box, by a tap or [focus(\_:)](/docs/native/apple/reference/embedpdfmodels#api-3080163ffe70376a197502dd). Two calls that wait at the same time move one box, not two.
 
 <a id="api-580dec56d74264dc69ec2f37" />
 
@@ -3270,7 +3434,11 @@ Moves the cursor to the next field in Tab’s order, or the previous one. Whethe
 @discardableResult @MainActor func focusNext(backward: Bool) async -> Bool
 ```
 
-Moves the cursor to the next field in Tab’s order, or the previous one. Whether a control took it; `false` when the cursor leaves the form. [focusedWidget](/docs/native/apple/reference/embedpdfmodels#api-2f020a970438314fe46a5d2e) follows on the main actor.
+Moves the cursor to the next field in Tab’s order, or the previous one. Whether a control took it; `false` when the cursor leaves the form. [focusedWidget](/docs/native/apple/reference/embedpdfmodels#api-2f020a970438314fe46a5d2e) follows on the main actor, unless the page unloads or [mode](/docs/native/apple/reference/embedpdfmodels#api-d87bd2c0e97743f01a0552a8) leaves `.fill` on the way. `false`, without moving, while [mode](/docs/native/apple/reference/embedpdfmodels#api-d87bd2c0e97743f01a0552a8) isn’t `.fill`. A failed move gives `false` too, and lands in [error](/docs/native/apple/reference/embedpdfmodels#api-f2eff500a6fc1abc91d9b73e). With a stage, `true` can also mean the form waits for the box’s page to come in, and that wait can run out with no cursor moved and no error.
+
+### Discussion
+
+It first waits until the form knows where the cursor is, and so until the text typed in the boxes the cursor left is written. Nothing bounds that wait. A call cancelled meanwhile gives `false` after it, and moves nothing. So does one during whose wait the cursor was sent to another box, by a tap or [focus(\_:)](/docs/native/apple/reference/embedpdfmodels#api-363a6d1095232e53519033e3). Two calls that wait at the same time move one box, not two.
 
 <a id="api-687639dad8d89fe4781ddad6" />
 
@@ -3478,7 +3646,7 @@ Opens PDF bytes, closing the document that was open once the text typed into its
 @MainActor func open(_ url: URL, name: String? = nil) async
 ```
 
-Opens the PDF at `url`, a file or a remote address, closing the document that was open as [open(\_:name:password:)](/docs/native/apple/reference/embedpdfmodels#api-ec714ea9c98228fe81c09455) does. Ends as [open(\_:name:password:)](/docs/native/apple/reference/embedpdfmodels#api-ec714ea9c98228fe81c09455) does; a download that fails ends in [PDFReaderModel.Phase.failed(\_:)](/docs/native/apple/reference/embedpdfmodels#api-879d840e09e8e2f68f441322).
+Opens the PDF at `url`, a file or a remote address. It closes the document that was open, and ends in the same phases, as [open(\_:name:password:)](/docs/native/apple/reference/embedpdfmodels#api-ec714ea9c98228fe81c09455) does. A download that fails ends in [PDFReaderModel.Phase.failed(\_:)](/docs/native/apple/reference/embedpdfmodels#api-879d840e09e8e2f68f441322).
 
 ### Mentioned in
 
@@ -3486,7 +3654,7 @@ Opens the PDF at `url`, a file or a remote address, closing the document that wa
 
 ### Discussion
 
-The URL is read with the app’s own access. A sandboxed macOS app needs User Selected File for a file the user picked, the folder’s own entitlement for a protected folder such as Downloads, and Outgoing Connections (Client) for a remote URL. Without them the open ends in [PDFReaderModel.Phase.failed(\_:)](/docs/native/apple/reference/embedpdfmodels#api-879d840e09e8e2f68f441322).
+The URL is read with the app’s own access. A sandboxed macOS app needs User Selected File for a file the user picked, the folder’s own entitlement for a protected folder such as Downloads, and Outgoing Connections (Client) for a remote URL. Without them the open ends in [PDFReaderModel.Phase.failed(\_:)](/docs/native/apple/reference/embedpdfmodels#api-879d840e09e8e2f68f441322). For a security-scoped URL, such as one from `fileImporter`, start access before the call and stop it once the call returns.
 
 <a id="api-767de0a1bd72b887507bb93f" />
 
@@ -3496,7 +3664,7 @@ The URL is read with the app’s own access. A sandboxed macOS app needs User Se
 @MainActor func open(_ url: URL, name: String? = nil) async
 ```
 
-Opens the PDF at `url`, a file or a remote address, closing the document that was open as [open(\_:name:password:)](/docs/native/apple/reference/embedpdfmodels#api-a2236d27dc1667be24ab8e98) does. Ends as [open(\_:name:password:)](/docs/native/apple/reference/embedpdfmodels#api-a2236d27dc1667be24ab8e98) does; a download that fails ends in [PDFReaderModel.Phase.failed(\_:)](/docs/native/apple/reference/embedpdfmodels#api-e97cf66cf2c0d5af3b5ed984).
+Opens the PDF at `url`, a file or a remote address. It closes the document that was open, and ends in the same phases, as [open(\_:name:password:)](/docs/native/apple/reference/embedpdfmodels#api-a2236d27dc1667be24ab8e98) does. A download that fails ends in [PDFReaderModel.Phase.failed(\_:)](/docs/native/apple/reference/embedpdfmodels#api-e97cf66cf2c0d5af3b5ed984).
 
 ### Mentioned in
 
@@ -3504,7 +3672,7 @@ Opens the PDF at `url`, a file or a remote address, closing the document that wa
 
 ### Discussion
 
-The URL is read with the app’s own access. A sandboxed macOS app needs User Selected File for a file the user picked, the folder’s own entitlement for a protected folder such as Downloads, and Outgoing Connections (Client) for a remote URL. Without them the open ends in [PDFReaderModel.Phase.failed(\_:)](/docs/native/apple/reference/embedpdfmodels#api-e97cf66cf2c0d5af3b5ed984).
+The URL is read with the app’s own access. A sandboxed macOS app needs User Selected File for a file the user picked, the folder’s own entitlement for a protected folder such as Downloads, and Outgoing Connections (Client) for a remote URL. Without them the open ends in [PDFReaderModel.Phase.failed(\_:)](/docs/native/apple/reference/embedpdfmodels#api-e97cf66cf2c0d5af3b5ed984). For a security-scoped URL, such as one from `fileImporter`, start access before the call and stop it once the call returns.
 
 <a id="api-92f67679a60b67402c7b70d1" />
 
@@ -3754,6 +3922,8 @@ One open document and the models over it. A session belongs to that document: th
 
 * [form](/docs/native/apple/reference/embedpdfmodels#api-4894c5cafbdabf827524142d)
 
+* [overlay](/docs/native/apple/reference/embedpdfmodels#api-a2ba91e6ac26916243fab9e4)
+
 * [pages](/docs/native/apple/reference/embedpdfmodels#api-004a9fccebdabb544ba4fa16)
 
 * [reader](/docs/native/apple/reference/embedpdfmodels#api-b6062ca1b2677fc3c36d50c9)
@@ -3789,6 +3959,8 @@ One open document and the models over it. A session belongs to that document: th
 * [document](/docs/native/apple/reference/embedpdfmodels#api-3cb54cc58e98fb1b75693918)
 
 * [form](/docs/native/apple/reference/embedpdfmodels#api-24dcb27d4abf1bfa67176f3e)
+
+* [overlay](/docs/native/apple/reference/embedpdfmodels#api-3634d9cca2dd26e8b02f2703)
 
 * [pages](/docs/native/apple/reference/embedpdfmodels#api-8486dbd9f5cab2ee97c2b1d6)
 
@@ -3834,7 +4006,7 @@ let form: FormLayerModel?
 let pages: [PageInfo]
 ```
 
-The document’s pages as they were when it opened.
+The document’s pages as they were when it opened. A page edit doesn’t change it; read `PDFViewer.pages(of:)` for the pages now.
 
 <a id="api-8486dbd9f5cab2ee97c2b1d6" />
 
@@ -3844,7 +4016,7 @@ The document’s pages as they were when it opened.
 let pages: [PageInfo]
 ```
 
-The document’s pages as they were when it opened.
+The document’s pages as they were when it opened. A page edit doesn’t change it; read `PDFViewer.pages(of:)` for the pages now.
 
 <a id="api-7a178b1de2fe0da4dcbdc844" />
 
@@ -3926,6 +4098,26 @@ let viewer: PDFViewer
 
 The model’s running viewer. Use it to reach capabilities the features don’t wrap, such as a plugin `configure` added. When the model is released without [close()](/docs/native/apple/reference/embedpdfmodels#api-7efb4f9d0e32835a50b7137d), holding it keeps the viewer alive.
 
+<a id="api-a2ba91e6ac26916243fab9e4" />
+
+## overlay
+
+```swift
+let overlay: AnnotationOverlayModel?
+```
+
+What `AnnotationOverlay` (EmbedPDFUI) draws over each page while an annotation is being made; `nil` without [tools](/docs/native/apple/reference/embedpdfmodels#api-50f68579d333c2afa7abc11f). `PDFReaderView` runs its [start()](/docs/native/apple/reference/embedpdfmodels#api-a4a03261ced696a70a0fc6d1) while the document shows. A committed drawing stays until the page’s image shows it: until [presentedRevision(for:)](/docs/native/apple/reference/embedpdfmodels#api-579302b92ee27affc39f65b1) moves.
+
+<a id="api-3634d9cca2dd26e8b02f2703" />
+
+## overlay
+
+```swift
+let overlay: AnnotationOverlayModel?
+```
+
+What `AnnotationOverlay` (EmbedPDFUI) draws over each page while an annotation is being made; `nil` without [tools](/docs/native/apple/reference/embedpdfmodels#api-8e804e9bb827d60a2868ffd2). `PDFReaderView` runs its [start()](/docs/native/apple/reference/embedpdfmodels#api-d532c12c45afa7e251818350) while the document shows. A committed drawing stays until the page’s image shows it: until [presentedRevision(for:)](/docs/native/apple/reference/embedpdfmodels#api-2b9609d825a824922bd53737) moves.
+
 <a id="api-2181e864a5bdb744c910bef8" />
 
 ## document
@@ -3954,7 +4146,7 @@ The open document, as it was when it became ready. Pass it to the viewer’s cap
 func pageInfo(for visiblePage: StageVisiblePage) -> PageInfo?
 ```
 
-The `PageInfo` of a page the stage shows, or `nil` for a page added after the document opened.
+The `PageInfo` of a page the stage shows, or `nil` for a page added after the document opened. `PDFViewer.page(_:in:)` reads an added page’s.
 
 <a id="api-34155f688f6dabc3d9a29c9d" />
 
@@ -3964,7 +4156,7 @@ The `PageInfo` of a page the stage shows, or `nil` for a page added after the do
 func pageInfo(for visiblePage: StageVisiblePage) -> PageInfo?
 ```
 
-The `PageInfo` of a page the stage shows, or `nil` for a page added after the document opened.
+The `PageInfo` of a page the stage shows, or `nil` for a page added after the document opened. `PDFViewer.page(_:in:)` reads an added page’s.
 
 <a id="api-b70a3ac77828a8ebec174adf" />
 
@@ -5046,7 +5238,7 @@ Positive page width in points, without its rotation.
 
 ### visibleRect
 
-The visible region in unrotated page points, y-down; `nil` is the whole page and a zero-area rectangle is a page built but off screen.
+The visible region in unrotated page points, y-down; `nil` is the whole page and a zero-area rectangle is a page built but off screen. The demand grows it out to whole points, as the engine keys its plan by the rect rounded to them, and tiles must cover the grown rect. A whole-page demand right after a rect from the page’s corner to its width rounded to whole points, on a page whose width isn’t whole, shares that rect’s plan key, so the engine can return the rect’s plan; the update then polls to its limit with the last column’s edge bare.
 
 ### onPainted
 
@@ -5054,7 +5246,7 @@ Main-actor callback invoked at most once after the base is current and every til
 
 ### Discussion
 
-Polls at 32-millisecond intervals until the plan stays quiet for 250 milliseconds, the calling task is cancelled, a plan request fails, or five seconds elapse. Returns without throwing and suppresses capability failures; returning does not guarantee that every requested pixel exists. Retains an earlier image if refreshing fails. A new update cancels and waits for the previous work before declaring its demand.
+Polls at 32-millisecond intervals until the plan stays quiet for 250 milliseconds, or for the tile plane’s `settleMs` and 100 milliseconds more when that is longer, the calling task is cancelled, a plan request fails, or `settleMs` and five seconds more elapse. A level change holds the engine’s fetches back for `settleMs`, with the plan unchanged meanwhile, and a tile shows in the plan as fetching only once its fetch starts, so polling also goes on until tiles of the level this update asks for cover its visible rect, or the whole page without one. For a whole-page demand, which the engine clamps by the page’s shape, that level comes from the page’s height. This overload has no height from the host, so it reads the page’s height off the shape of [base](/docs/native/apple/reference/embedpdfmodels#api-a2df5eb9155abdea9750a4b1), whose sides the engine rounds to whole pixels. That height is a range a fraction of a point wide, which has two limits. Near a level boundary a whole-page demand accepts tiles of any level the range allows, so when it spans two ladder rungs, or exact widths a pixel or so apart, the previous level’s tiles can settle the update: it reports them painted and stops polling before the requested level’s tiles arrive. And tiles must cover the page only down to the range’s shortest height, so a demand reaching the page’s bottom, with a rect or without, can settle without a last tile row that starts within the range. `TiledPageImage` passes the page’s height, which avoids both. The engine’s tile cache can evict a planned tile, acknowledged or not, and a re-plan that finds its pixels gone drops it without fetching it again. So when an engaged plan’s tiles of the requested level leave a gap, with nothing in flight, for the quiet period, the update declares its demand again, once, which fetches what’s missing. Returns without throwing and suppresses capability failures; returning does not guarantee that every requested pixel exists. Retains an earlier image if refreshing fails. A new update cancels and waits for the previous work before declaring its demand.
 
 <a id="api-1ac52f23cfe88eee102a39bb" />
 
@@ -5076,7 +5268,7 @@ Positive page width in points, without its rotation.
 
 ### visibleRect
 
-The visible region in unrotated page points, y-down; `nil` is the whole page and a zero-area rectangle is a page built but off screen.
+The visible region in unrotated page points, y-down; `nil` is the whole page and a zero-area rectangle is a page built but off screen. The demand grows it out to whole points, as the engine keys its plan by the rect rounded to them, and tiles must cover the grown rect. A whole-page demand right after a rect from the page’s corner to its width rounded to whole points, on a page whose width isn’t whole, shares that rect’s plan key, so the engine can return the rect’s plan; the update then polls to its limit with the last column’s edge bare.
 
 ### onPainted
 
@@ -5084,7 +5276,7 @@ Main-actor callback invoked at most once after the base is current and every til
 
 ### Discussion
 
-Polls at 32-millisecond intervals until the plan stays quiet for 250 milliseconds, the calling task is cancelled, a plan request fails, or five seconds elapse. Returns without throwing and suppresses capability failures; returning does not guarantee that every requested pixel exists. Retains an earlier image if refreshing fails. A new update cancels and waits for the previous work before declaring its demand.
+Polls at 32-millisecond intervals until the plan stays quiet for 250 milliseconds, or for the tile plane’s `settleMs` and 100 milliseconds more when that is longer, the calling task is cancelled, a plan request fails, or `settleMs` and five seconds more elapse. A level change holds the engine’s fetches back for `settleMs`, with the plan unchanged meanwhile, and a tile shows in the plan as fetching only once its fetch starts, so polling also goes on until tiles of the level this update asks for cover its visible rect, or the whole page without one. For a whole-page demand, which the engine clamps by the page’s shape, that level comes from the page’s height. This overload has no height from the host, so it reads the page’s height off the shape of [base](/docs/native/apple/reference/embedpdfmodels#api-42e8d7d0019560c60c99a614), whose sides the engine rounds to whole pixels. That height is a range a fraction of a point wide, which has two limits. Near a level boundary a whole-page demand accepts tiles of any level the range allows, so when it spans two ladder rungs, or exact widths a pixel or so apart, the previous level’s tiles can settle the update: it reports them painted and stops polling before the requested level’s tiles arrive. And tiles must cover the page only down to the range’s shortest height, so a demand reaching the page’s bottom, with a rect or without, can settle without a last tile row that starts within the range. `TiledPageImage` passes the page’s height, which avoids both. The engine’s tile cache can evict a planned tile, acknowledged or not, and a re-plan that finds its pixels gone drops it without fetching it again. So when an engaged plan’s tiles of the requested level leave a gap, with nothing in flight, for the quiet period, the update declares its demand again, once, which fetches what’s missing. Returns without throwing and suppresses capability failures; returning does not guarantee that every requested pixel exists. Retains an earlier image if refreshing fails. A new update cancels and waits for the previous work before declaring its demand.
 
 <a id="api-63e82cfa0c2c3550054b19cd" />
 
@@ -5160,6 +5352,10 @@ An observable model of what the session may do with a document’s annotations, 
 
 * Swift.Sendable
 
+### Annotations
+
+* [AnnotationOverlayModel](/docs/native/apple/reference/embedpdfmodels#api-ffb809b502875e7eeac2e1e1)
+
 <a id="api-a4911885efd0cf9df6ea6e08" />
 
 ## AnnotationModel
@@ -5205,6 +5401,10 @@ An observable model of what the session may do with a document’s annotations, 
 * Swift.Escapable
 
 * Swift.Sendable
+
+### Annotations
+
+* [AnnotationOverlayModel](/docs/native/apple/reference/embedpdfmodels#api-b7e049dbfba7a8843dfc9d33)
 
 <a id="api-1eab24e5a1ca170e42840a93" />
 
@@ -6223,6 +6423,12 @@ Given an `InteractionCapability`, it also sends touches to the document’s poin
 
 * [camera](/docs/native/apple/reference/embedpdfmodels#api-d5d69bec190ae7011e6db3a5)
 
+* [currentPageRule](/docs/native/apple/reference/embedpdfmodels#api-b964140b6c0b126be7e8d057)
+
+* [doubleTapZoom](/docs/native/apple/reference/embedpdfmodels#api-194ee3c36e55c9fe27c63979)
+
+* [drawsDetailTiles](/docs/native/apple/reference/embedpdfmodels#api-165bd3afe48e5adc263c0e87)
+
 * [error](/docs/native/apple/reference/embedpdfmodels#api-252e5b8ac99c4c87c8be1ec0)
 
 * [forwardsDrags](/docs/native/apple/reference/embedpdfmodels#api-eb4a26bcf0bc321177e5aac8)
@@ -6255,9 +6461,13 @@ Given an `InteractionCapability`, it also sends touches to the document’s poin
 
 * [dragEnded(velocity:)](/docs/native/apple/reference/embedpdfmodels#api-ba767b4877568ec8afdaec7d)
 
+* [magnifyCancelled()](/docs/native/apple/reference/embedpdfmodels#api-04ed8d6973c9b7064afdf0ee)
+
 * [magnifyChanged(\_:at:)](/docs/native/apple/reference/embedpdfmodels#api-ab8ba7b6634d90d94a27a4b7)
 
 * [magnifyEnded()](/docs/native/apple/reference/embedpdfmodels#api-a92fbb5775a2840168eab51b)
+
+* [pagePresented(\_:revision:)](/docs/native/apple/reference/embedpdfmodels#api-ea4018beb8e09a80606008c1)
 
 * [pointerCancelled()](/docs/native/apple/reference/embedpdfmodels#api-c7455faed5546150327d6200)
 
@@ -6266,6 +6476,8 @@ Given an `InteractionCapability`, it also sends touches to the document’s poin
 * [pointerMoved(to:)](/docs/native/apple/reference/embedpdfmodels#api-7e0e840cb48a81481e718539)
 
 * [pointerUp(at:)](/docs/native/apple/reference/embedpdfmodels#api-d13b4f5a4185ef99c0bdaada)
+
+* [presentedRevision(for:)](/docs/native/apple/reference/embedpdfmodels#api-579302b92ee27affc39f65b1)
 
 * [renderRevision(for:)](/docs/native/apple/reference/embedpdfmodels#api-60fa3058332fcb7f2e04affd)
 
@@ -6284,6 +6496,12 @@ Given an `InteractionCapability`, it also sends touches to the document’s poin
 ### Type Methods
 
 * [renderScale(\_:contentWidth:contentHeight:zooming:)](/docs/native/apple/reference/embedpdfmodels#api-f51eb05adbef09ee9714063b)
+
+### Enumerations
+
+* [StageReaderModel.CurrentPageRule](/docs/native/apple/reference/embedpdfmodels#api-84a0d58cdf983c5aebbeae48)
+
+* [StageReaderModel.DoubleTapZoom](/docs/native/apple/reference/embedpdfmodels#api-eafa37c6f40b40ecb11aeb11)
 
 ### Conforms To
 
@@ -6331,6 +6549,12 @@ Given an `InteractionCapability`, it also sends touches to the document’s poin
 
 * [camera](/docs/native/apple/reference/embedpdfmodels#api-0822e7e30f778f9d6574479e)
 
+* [currentPageRule](/docs/native/apple/reference/embedpdfmodels#api-969ed94c9d41f7f4ded6b093)
+
+* [doubleTapZoom](/docs/native/apple/reference/embedpdfmodels#api-1284002efbd9ef62b8919fcc)
+
+* [drawsDetailTiles](/docs/native/apple/reference/embedpdfmodels#api-74958acdb9dd747fb7249287)
+
 * [error](/docs/native/apple/reference/embedpdfmodels#api-8cb23771c11c1f8811ab9378)
 
 * [forwardsDrags](/docs/native/apple/reference/embedpdfmodels#api-d7736405f5b6b391a0cae431)
@@ -6363,9 +6587,13 @@ Given an `InteractionCapability`, it also sends touches to the document’s poin
 
 * [dragEnded(velocity:)](/docs/native/apple/reference/embedpdfmodels#api-8e03c88571dd47187785366b)
 
+* [magnifyCancelled()](/docs/native/apple/reference/embedpdfmodels#api-a808d1a7014ec6080a6a22b0)
+
 * [magnifyChanged(\_:at:)](/docs/native/apple/reference/embedpdfmodels#api-d149033c10425b84a6481dc7)
 
 * [magnifyEnded()](/docs/native/apple/reference/embedpdfmodels#api-0c3d50692123680bc8d1c110)
+
+* [pagePresented(\_:revision:)](/docs/native/apple/reference/embedpdfmodels#api-b14b1a9803feaa94f8aa951d)
 
 * [pointerCancelled()](/docs/native/apple/reference/embedpdfmodels#api-ccc29b6226f506be81174ea0)
 
@@ -6374,6 +6602,8 @@ Given an `InteractionCapability`, it also sends touches to the document’s poin
 * [pointerMoved(to:)](/docs/native/apple/reference/embedpdfmodels#api-208035bab84ef1d563992b1f)
 
 * [pointerUp(at:)](/docs/native/apple/reference/embedpdfmodels#api-7511946cbbdec31308290422)
+
+* [presentedRevision(for:)](/docs/native/apple/reference/embedpdfmodels#api-2b9609d825a824922bd53737)
 
 * [renderRevision(for:)](/docs/native/apple/reference/embedpdfmodels#api-b8af514bf23d858fee1653d3)
 
@@ -6392,6 +6622,12 @@ Given an `InteractionCapability`, it also sends touches to the document’s poin
 ### Type Methods
 
 * [renderScale(\_:contentWidth:contentHeight:zooming:)](/docs/native/apple/reference/embedpdfmodels#api-934a434afd34efcac8d30d0c)
+
+### Enumerations
+
+* [StageReaderModel.CurrentPageRule](/docs/native/apple/reference/embedpdfmodels#api-4f936f83ff09c638ddaadfef)
+
+* [StageReaderModel.DoubleTapZoom](/docs/native/apple/reference/embedpdfmodels#api-1f81b88007653ec5eed34c4e)
 
 ### Conforms To
 
@@ -6459,7 +6695,7 @@ Sends a pointer down at `location`, a point in the reader’s viewport, to the h
 nonisolated static func renderScale(_ scale: Double, contentWidth: Double, contentHeight: Double, zooming: Bool = false) -> Double
 ```
 
-The scale to render a page at: the stage’s `renderScale`, capped so the whole page stays within `maxPagePixels`. The reader renders pages whole until it draws the tile plane, so past the cap a deep zoom is soft rather than hundreds of megabytes a page. Sizes in page points.
+The scale to render a page at: the stage’s `renderScale`, capped so the whole page stays within `maxPagePixels`. Past the cap the whole-page image would be soft, so `StageReaderView` lays detail tiles over the visible part of the page ([drawsDetailTiles](/docs/native/apple/reference/embedpdfmodels#api-165bd3afe48e5adc263c0e87)) rather than rendering hundreds of megabytes a page. Sizes in page points, not the view points of `StagePageTransform.contentWidth`.
 
 ### Discussion
 
@@ -6473,7 +6709,7 @@ While zooming the scale is first rounded up to a width band (`PageRenderResoluti
 nonisolated static func renderScale(_ scale: Double, contentWidth: Double, contentHeight: Double, zooming: Bool = false) -> Double
 ```
 
-The scale to render a page at: the stage’s `renderScale`, capped so the whole page stays within `maxPagePixels`. The reader renders pages whole until it draws the tile plane, so past the cap a deep zoom is soft rather than hundreds of megabytes a page. Sizes in page points.
+The scale to render a page at: the stage’s `renderScale`, capped so the whole page stays within `maxPagePixels`. Past the cap the whole-page image would be soft, so `StageReaderView` lays detail tiles over the visible part of the page ([drawsDetailTiles](/docs/native/apple/reference/embedpdfmodels#api-74958acdb9dd747fb7249287)) rather than rendering hundreds of megabytes a page. Sizes in page points, not the view points of `StagePageTransform.contentWidth`.
 
 ### Discussion
 
@@ -6559,7 +6795,7 @@ The hub’s active tool, read when [task()](/docs/native/apple/reference/embedpd
 @MainActor func doubleTapped(at location: CGPoint) async
 ```
 
-Steps the stage’s double-tap zoom ladder around a point: automatic, fit width, then 2.5 times automatic, and around again.
+Zooms around a point as [doubleTapZoom](/docs/native/apple/reference/embedpdfmodels#api-194ee3c36e55c9fe27c63979) says: by default it steps the stage’s double-tap zoom ladder, automatic, fit width, then 2.5 times automatic, and around again. Under [StageReaderModel.DoubleTapZoom.off](/docs/native/apple/reference/embedpdfmodels#api-39edc92bc9038ef21f42f897) it does nothing.
 
 ### location
 
@@ -6567,7 +6803,7 @@ The tap’s point, in viewport points.
 
 ### Discussion
 
-[isZooming](/docs/native/apple/reference/embedpdfmodels#api-dccd85b1172c574998574342) is `true` until the zoom animation settles. A failure lands in [error](/docs/native/apple/reference/embedpdfmodels#api-252e5b8ac99c4c87c8be1ec0).
+[isZooming](/docs/native/apple/reference/embedpdfmodels#api-dccd85b1172c574998574342) is `true` until the zoom settles. A failure lands in [error](/docs/native/apple/reference/embedpdfmodels#api-252e5b8ac99c4c87c8be1ec0).
 
 <a id="api-7adde37f949aef8796279a9c" />
 
@@ -6577,7 +6813,7 @@ The tap’s point, in viewport points.
 @MainActor func doubleTapped(at location: CGPoint) async
 ```
 
-Steps the stage’s double-tap zoom ladder around a point: automatic, fit width, then 2.5 times automatic, and around again.
+Zooms around a point as [doubleTapZoom](/docs/native/apple/reference/embedpdfmodels#api-1284002efbd9ef62b8919fcc) says: by default it steps the stage’s double-tap zoom ladder, automatic, fit width, then 2.5 times automatic, and around again. Under [StageReaderModel.DoubleTapZoom.off](/docs/native/apple/reference/embedpdfmodels#api-43dcbfaf0159a843bfea4aeb) it does nothing.
 
 ### location
 
@@ -6585,7 +6821,7 @@ The tap’s point, in viewport points.
 
 ### Discussion
 
-[isZooming](/docs/native/apple/reference/embedpdfmodels#api-387214c4802d50f42aa5973d) is `true` until the zoom animation settles. A failure lands in [error](/docs/native/apple/reference/embedpdfmodels#api-8cb23771c11c1f8811ab9378).
+[isZooming](/docs/native/apple/reference/embedpdfmodels#api-387214c4802d50f42aa5973d) is `true` until the zoom settles. A failure lands in [error](/docs/native/apple/reference/embedpdfmodels#api-8cb23771c11c1f8811ab9378).
 
 <a id="api-46157c72647f0f06ee0447e9" />
 
@@ -6595,7 +6831,7 @@ The tap’s point, in viewport points.
 @MainActor var isPanEnabled: Bool { get set }
 ```
 
-Whether a drag pans the stage. Turn it off while a page overlay needs every touch. Turning it off mid-drag ends the open stage gesture without a fling, since SwiftUI cancels a disabled gesture without calling its end. It gates the pan only: while [forwardsDrags](/docs/native/apple/reference/embedpdfmodels#api-eb4a26bcf0bc321177e5aac8) is true a drag still goes to the active tool, and a tap still reaches [tapped(at:)](/docs/native/apple/reference/embedpdfmodels#api-54807ccb4d4ff2d0bc1e081b) with the pan off.
+Whether a drag pans the stage. Turn it off while a page overlay needs every touch. Turning it off mid-drag ends the open stage gesture without a fling, since SwiftUI cancels a disabled gesture without calling its end. It gates the pan only: while [forwardsDrags](/docs/native/apple/reference/embedpdfmodels#api-eb4a26bcf0bc321177e5aac8) is true a drag still goes to the active tool, and a tap still reaches [tapped(at:)](/docs/native/apple/reference/embedpdfmodels#api-54807ccb4d4ff2d0bc1e081b) with the pan off, unless the view’s `overlayTakesTap` reports it.
 
 ### Mentioned in
 
@@ -6609,7 +6845,7 @@ Whether a drag pans the stage. Turn it off while a page overlay needs every touc
 @MainActor var isPanEnabled: Bool { get set }
 ```
 
-Whether a drag pans the stage. Turn it off while a page overlay needs every touch. Turning it off mid-drag ends the open stage gesture without a fling, since SwiftUI cancels a disabled gesture without calling its end. It gates the pan only: while [forwardsDrags](/docs/native/apple/reference/embedpdfmodels#api-d7736405f5b6b391a0cae431) is true a drag still goes to the active tool, and a tap still reaches [tapped(at:)](/docs/native/apple/reference/embedpdfmodels#api-fd03d440bcfb407cf57fb305) with the pan off.
+Whether a drag pans the stage. Turn it off while a page overlay needs every touch. Turning it off mid-drag ends the open stage gesture without a fling, since SwiftUI cancels a disabled gesture without calling its end. It gates the pan only: while [forwardsDrags](/docs/native/apple/reference/embedpdfmodels#api-d7736405f5b6b391a0cae431) is true a drag still goes to the active tool, and a tap still reaches [tapped(at:)](/docs/native/apple/reference/embedpdfmodels#api-fd03d440bcfb407cf57fb305) with the pan off, unless the view’s `overlayTakesTap` reports it.
 
 ### Mentioned in
 
@@ -6683,6 +6919,166 @@ The pages the stage shows now, each with its layout and its part on screen. Read
 
 The pages the stage shows now, each with its layout and its part on screen. Read again after each camera change, motion end, viewport, zoom or settings change while [task()](/docs/native/apple/reference/embedpdfmodels#api-601885c6bd6b20779721bba9) runs, and after each gesture end. Empty until the first read lands.
 
+<a id="api-eafa37c6f40b40ecb11aeb11" />
+
+## StageReaderModel.DoubleTapZoom
+
+```swift
+enum DoubleTapZoom
+```
+
+What a double tap on the reader does ([doubleTapZoom](/docs/native/apple/reference/embedpdfmodels#api-194ee3c36e55c9fe27c63979)).
+
+### Enumeration Cases
+
+* [StageReaderModel.DoubleTapZoom.off](/docs/native/apple/reference/embedpdfmodels#api-39edc92bc9038ef21f42f897)
+
+* [StageReaderModel.DoubleTapZoom.stage](/docs/native/apple/reference/embedpdfmodels#api-9d9bc147722fb2dac382548e)
+
+* [StageReaderModel.DoubleTapZoom.toggle(\_:\_:)](/docs/native/apple/reference/embedpdfmodels#api-0a17fc58fdbc5fe48a00b89f)
+
+### Default Implementations
+
+* [Equatable Implementations](/docs/native/apple/reference/embedpdfmodels#api-fe2b0a82a815e1ce435b13fc)
+
+### Conforms To
+
+* Swift.Equatable
+
+* Swift.Hashable
+
+* Swift.Sendable
+
+* Swift.SendableMetatype
+
+<a id="api-1f81b88007653ec5eed34c4e" />
+
+## StageReaderModel.DoubleTapZoom
+
+```swift
+enum DoubleTapZoom
+```
+
+What a double tap on the reader does ([doubleTapZoom](/docs/native/apple/reference/embedpdfmodels#api-1284002efbd9ef62b8919fcc)).
+
+### Enumeration Cases
+
+* [StageReaderModel.DoubleTapZoom.off](/docs/native/apple/reference/embedpdfmodels#api-43dcbfaf0159a843bfea4aeb)
+
+* [StageReaderModel.DoubleTapZoom.stage](/docs/native/apple/reference/embedpdfmodels#api-95f9a000ebf8be7bae45db9b)
+
+* [StageReaderModel.DoubleTapZoom.toggle(\_:\_:)](/docs/native/apple/reference/embedpdfmodels#api-c36c61688f74a8a78d463f52)
+
+### Default Implementations
+
+* [Equatable Implementations](/docs/native/apple/reference/embedpdfmodels#api-1fd9916520c2e5c562b40ab7)
+
+### Conforms To
+
+* Swift.Equatable
+
+* Swift.Hashable
+
+* Swift.Sendable
+
+* Swift.SendableMetatype
+
+<a id="api-39edc92bc9038ef21f42f897" />
+
+## StageReaderModel.DoubleTapZoom.off
+
+```swift
+case off
+```
+
+A double tap does nothing. `StageReaderView` does not even start a zoom, so an app turns this on while a drawing tool is active.
+
+<a id="api-43dcbfaf0159a843bfea4aeb" />
+
+## StageReaderModel.DoubleTapZoom.off
+
+```swift
+case off
+```
+
+A double tap does nothing. `StageReaderView` does not even start a zoom, so an app turns this on while a drawing tool is active.
+
+<a id="api-9d9bc147722fb2dac382548e" />
+
+## StageReaderModel.DoubleTapZoom.stage
+
+```swift
+case stage
+```
+
+Steps the stage’s own ladder around the tapped point: automatic, fit width, then 2.5 times automatic, and around again, animated by the stage. The default.
+
+<a id="api-95f9a000ebf8be7bae45db9b" />
+
+## StageReaderModel.DoubleTapZoom.stage
+
+```swift
+case stage
+```
+
+Steps the stage’s own ladder around the tapped point: automatic, fit width, then 2.5 times automatic, and around again, animated by the stage. The default.
+
+<a id="api-0a17fc58fdbc5fe48a00b89f" />
+
+## StageReaderModel.DoubleTapZoom.toggle(\_:\_:)
+
+```swift
+case toggle(Double, Double)
+```
+
+Toggles between two zoom levels around the tapped point. A zoom within 10% of a level, either way, sits on it, and the tap goes to the other level; from any other zoom the tap goes back to the first. The band is the one the stage’s ladder uses to tell whether the zoom sits on a rung. Levels within about 21% of each other have overlapping bands, so a zoom can sit on both; it counts as on the nearer level by ratio, and as on the first at an exact tie, so `.toggle(1, 1.05)` still goes back and forth.
+
+### Discussion
+
+Taps that overlap take turns: each reads the zoom the one before it wrote, so two quick taps from the first level go there and back.
+
+The levels are the stage’s zoom levels, as `Camera.zoom` reports them and `StageZoomTarget.level` takes them: screen points per world unit, where 1 shows the pages at the stage’s 100% and 2 at 200%. The stage’s zoom limits clamp a level outside them, so pick levels inside the limits: a first level the limits move by more than 10% is never reached, and every tap goes to it again.
+
+The zoom jumps to the level. The stage animates only its own ladder, and has no call that animates to a level.
+
+<a id="api-c36c61688f74a8a78d463f52" />
+
+## StageReaderModel.DoubleTapZoom.toggle(\_:\_:)
+
+```swift
+case toggle(Double, Double)
+```
+
+Toggles between two zoom levels around the tapped point. A zoom within 10% of a level, either way, sits on it, and the tap goes to the other level; from any other zoom the tap goes back to the first. The band is the one the stage’s ladder uses to tell whether the zoom sits on a rung. Levels within about 21% of each other have overlapping bands, so a zoom can sit on both; it counts as on the nearer level by ratio, and as on the first at an exact tie, so `.toggle(1, 1.05)` still goes back and forth.
+
+### Discussion
+
+Taps that overlap take turns: each reads the zoom the one before it wrote, so two quick taps from the first level go there and back.
+
+The levels are the stage’s zoom levels, as `Camera.zoom` reports them and `StageZoomTarget.level` takes them: screen points per world unit, where 1 shows the pages at the stage’s 100% and 2 at 200%. The stage’s zoom limits clamp a level outside them, so pick levels inside the limits: a first level the limits move by more than 10% is never reached, and every tap goes to it again.
+
+The zoom jumps to the level. The stage animates only its own ladder, and has no call that animates to a level.
+
+<a id="api-194ee3c36e55c9fe27c63979" />
+
+## doubleTapZoom
+
+```swift
+@MainActor var doubleTapZoom: StageReaderModel.DoubleTapZoom { get set }
+```
+
+What [doubleTapped(at:)](/docs/native/apple/reference/embedpdfmodels#api-6fd8e34d0671bdd52a58353a) does: step the stage’s ladder ([StageReaderModel.DoubleTapZoom.stage](/docs/native/apple/reference/embedpdfmodels#api-9d9bc147722fb2dac382548e), the default), toggle between two zoom levels ([StageReaderModel.DoubleTapZoom.toggle(\_:\_:)](/docs/native/apple/reference/embedpdfmodels#api-0a17fc58fdbc5fe48a00b89f)), or nothing ([StageReaderModel.DoubleTapZoom.off](/docs/native/apple/reference/embedpdfmodels#api-39edc92bc9038ef21f42f897)). `StageReaderView` starts no zoom on a double tap while it is [StageReaderModel.DoubleTapZoom.off](/docs/native/apple/reference/embedpdfmodels#api-39edc92bc9038ef21f42f897); turn it off while a drawing tool is active. A change takes effect from the next double tap and leaves a zoom already under way alone.
+
+<a id="api-1284002efbd9ef62b8919fcc" />
+
+## doubleTapZoom
+
+```swift
+@MainActor var doubleTapZoom: StageReaderModel.DoubleTapZoom { get set }
+```
+
+What [doubleTapped(at:)](/docs/native/apple/reference/embedpdfmodels#api-7adde37f949aef8796279a9c) does: step the stage’s ladder ([StageReaderModel.DoubleTapZoom.stage](/docs/native/apple/reference/embedpdfmodels#api-95f9a000ebf8be7bae45db9b), the default), toggle between two zoom levels ([StageReaderModel.DoubleTapZoom.toggle(\_:\_:)](/docs/native/apple/reference/embedpdfmodels#api-c36c61688f74a8a78d463f52)), or nothing ([StageReaderModel.DoubleTapZoom.off](/docs/native/apple/reference/embedpdfmodels#api-43dcbfaf0159a843bfea4aeb)). `StageReaderView` starts no zoom on a double tap while it is [StageReaderModel.DoubleTapZoom.off](/docs/native/apple/reference/embedpdfmodels#api-43dcbfaf0159a843bfea4aeb); turn it off while a drawing tool is active. A change takes effect from the next double tap and leaves a zoom already under way alone.
+
 <a id="api-06bc8bffb0a7e96ff1f1e2cd" />
 
 ## dragCancelled()
@@ -6715,7 +7111,7 @@ Whether a drag belongs to the active tool rather than to the pan: true when the 
 
 ### Discussion
 
-`StageReaderView` reads it when a drag starts: true sends the drag to [pointerDown(at:)](/docs/native/apple/reference/embedpdfmodels#api-bbee18d9f266e97f225a59d6), [pointerMoved(to:)](/docs/native/apple/reference/embedpdfmodels#api-7e0e840cb48a81481e718539) and [pointerUp(at:)](/docs/native/apple/reference/embedpdfmodels#api-d13b4f5a4185ef99c0bdaada) instead of [dragChanged(translation:)](/docs/native/apple/reference/embedpdfmodels#api-23918f92d2887a877e290b56). It replaces only the pan. [isPanEnabled](/docs/native/apple/reference/embedpdfmodels#api-46157c72647f0f06ee0447e9) does not gate it, and a page overlay’s own gestures still take a touch before the reader’s drag sees it. A tap is different: the view sends it to [tapped(at:)](/docs/native/apple/reference/embedpdfmodels#api-54807ccb4d4ff2d0bc1e081b) whether or not an overlay also handled it.
+`StageReaderView` reads it when a drag starts: true sends the drag to [pointerDown(at:)](/docs/native/apple/reference/embedpdfmodels#api-bbee18d9f266e97f225a59d6), [pointerMoved(to:)](/docs/native/apple/reference/embedpdfmodels#api-7e0e840cb48a81481e718539) and [pointerUp(at:)](/docs/native/apple/reference/embedpdfmodels#api-d13b4f5a4185ef99c0bdaada) instead of [dragChanged(translation:)](/docs/native/apple/reference/embedpdfmodels#api-23918f92d2887a877e290b56). It replaces only the pan. [isPanEnabled](/docs/native/apple/reference/embedpdfmodels#api-46157c72647f0f06ee0447e9) does not gate it, and a page overlay’s own gestures still take a touch before the reader’s drag sees it. A tap is different: the view sends it to [tapped(at:)](/docs/native/apple/reference/embedpdfmodels#api-54807ccb4d4ff2d0bc1e081b) even when an overlay also handled it, unless the view’s `overlayTakesTap` reports it.
 
 <a id="api-d7736405f5b6b391a0cae431" />
 
@@ -6729,7 +7125,7 @@ Whether a drag belongs to the active tool rather than to the pan: true when the 
 
 ### Discussion
 
-`StageReaderView` reads it when a drag starts: true sends the drag to [pointerDown(at:)](/docs/native/apple/reference/embedpdfmodels#api-3d5ee495932a1220e9c8a628), [pointerMoved(to:)](/docs/native/apple/reference/embedpdfmodels#api-208035bab84ef1d563992b1f) and [pointerUp(at:)](/docs/native/apple/reference/embedpdfmodels#api-7511946cbbdec31308290422) instead of [dragChanged(translation:)](/docs/native/apple/reference/embedpdfmodels#api-97d075b6ee57c0e7deb2bfaf). It replaces only the pan. [isPanEnabled](/docs/native/apple/reference/embedpdfmodels#api-9aea26e8256306a4e2ab3c13) does not gate it, and a page overlay’s own gestures still take a touch before the reader’s drag sees it. A tap is different: the view sends it to [tapped(at:)](/docs/native/apple/reference/embedpdfmodels#api-fd03d440bcfb407cf57fb305) whether or not an overlay also handled it.
+`StageReaderView` reads it when a drag starts: true sends the drag to [pointerDown(at:)](/docs/native/apple/reference/embedpdfmodels#api-3d5ee495932a1220e9c8a628), [pointerMoved(to:)](/docs/native/apple/reference/embedpdfmodels#api-208035bab84ef1d563992b1f) and [pointerUp(at:)](/docs/native/apple/reference/embedpdfmodels#api-7511946cbbdec31308290422) instead of [dragChanged(translation:)](/docs/native/apple/reference/embedpdfmodels#api-97d075b6ee57c0e7deb2bfaf). It replaces only the pan. [isPanEnabled](/docs/native/apple/reference/embedpdfmodels#api-9aea26e8256306a4e2ab3c13) does not gate it, and a page overlay’s own gestures still take a touch before the reader’s drag sees it. A tap is different: the view sends it to [tapped(at:)](/docs/native/apple/reference/embedpdfmodels#api-fd03d440bcfb407cf57fb305) even when an overlay also handled it, unless the view’s `overlayTakesTap` reports it.
 
 <a id="api-bfa68b773b4a53dbe6285105" />
 
@@ -6751,6 +7147,26 @@ nonisolated static let maxPagePixels: Double
 
 The most pixels one page renders at: 4096 by 4096, 64 MB of RGBA.
 
+<a id="api-ea4018beb8e09a80606008c1" />
+
+## pagePresented(\_:revision:)
+
+```swift
+@MainActor func pagePresented(_ page: PageRef, revision: UInt64)
+```
+
+Records that `page`’s image now shows a render made for `revision`. A revision older than the one recorded changes nothing.
+
+<a id="api-b14b1a9803feaa94f8aa951d" />
+
+## pagePresented(\_:revision:)
+
+```swift
+@MainActor func pagePresented(_ page: PageRef, revision: UInt64)
+```
+
+Records that `page`’s image now shows a render made for `revision`. A revision older than the one recorded changes nothing.
+
 <a id="api-a770c7bd45a0d659fdeec832" />
 
 ## wheelScrolled(dx:dy:timeMs:)
@@ -6761,6 +7177,10 @@ The most pixels one page renders at: 4096 by 4096, 64 MB of RGBA.
 
 Scrolls by wheel deltas in points, signed like `panBy`. Pass `timeMs` from the event’s own clock. Returns `false` when the stage leaves the wheel to the view around the reader.
 
+### Discussion
+
+A step the stage takes stops a zoom animation still settling, such as a double tap’s, and the stage reports no motion end for it, so the model reads the stage again before returning and [isZooming](/docs/native/apple/reference/embedpdfmodels#api-dccd85b1172c574998574342) ends with the animation.
+
 <a id="api-7e8107e3fb37f936d20f6e4d" />
 
 ## wheelScrolled(dx:dy:timeMs:)
@@ -6770,6 +7190,10 @@ Scrolls by wheel deltas in points, signed like `panBy`. Pass `timeMs` from the e
 ```
 
 Scrolls by wheel deltas in points, signed like `panBy`. Pass `timeMs` from the event’s own clock. Returns `false` when the stage leaves the wheel to the view around the reader.
+
+### Discussion
+
+A step the stage takes stops a zoom animation still settling, such as a double tap’s, and the stage reports no motion end for it, so the model reads the stage again before returning and [isZooming](/docs/native/apple/reference/embedpdfmodels#api-387214c4802d50f42aa5973d) ends with the animation.
 
 <a id="api-ab8ba7b6634d90d94a27a4b7" />
 
@@ -6811,6 +7235,154 @@ A presentation revision that changes when Rust invalidates this page.
 
 A presentation revision that changes when Rust invalidates this page.
 
+<a id="api-84a0d58cdf983c5aebbeae48" />
+
+## StageReaderModel.CurrentPageRule
+
+```swift
+enum CurrentPageRule
+```
+
+How [pageIndex](/docs/native/apple/reference/embedpdfmodels#api-9f9fc1b865f97eba51f6b1dc) picks the current page ([currentPageRule](/docs/native/apple/reference/embedpdfmodels#api-b964140b6c0b126be7e8d057)).
+
+### Overview
+
+The rule is the reader model’s only. `StageCapability.currentPageIndex()`, the stage’s `pageChanged` events and the stage’s navigation, such as `nextPage()`, keep the stage’s own rule, so under [StageReaderModel.CurrentPageRule.viewportFraction(\_:)](/docs/native/apple/reference/embedpdfmodels#api-003adf3c862cdf2fff5eba12) the model’s page can differ from the stage’s.
+
+### Enumeration Cases
+
+* [StageReaderModel.CurrentPageRule.stage](/docs/native/apple/reference/embedpdfmodels#api-7dbfa822b72bebacc41ec5c7)
+
+* [StageReaderModel.CurrentPageRule.viewportFraction(\_:)](/docs/native/apple/reference/embedpdfmodels#api-003adf3c862cdf2fff5eba12)
+
+### Default Implementations
+
+* [Equatable Implementations](/docs/native/apple/reference/embedpdfmodels#api-ef837d02ab0e4157b767e1df)
+
+### Conforms To
+
+* Swift.Equatable
+
+* Swift.Hashable
+
+* Swift.Sendable
+
+* Swift.SendableMetatype
+
+<a id="api-4f936f83ff09c638ddaadfef" />
+
+## StageReaderModel.CurrentPageRule
+
+```swift
+enum CurrentPageRule
+```
+
+How [pageIndex](/docs/native/apple/reference/embedpdfmodels#api-719e7d46346f4e6c9a1ed90a) picks the current page ([currentPageRule](/docs/native/apple/reference/embedpdfmodels#api-969ed94c9d41f7f4ded6b093)).
+
+### Overview
+
+The rule is the reader model’s only. `StageCapability.currentPageIndex()`, the stage’s `pageChanged` events and the stage’s navigation, such as `nextPage()`, keep the stage’s own rule, so under [StageReaderModel.CurrentPageRule.viewportFraction(\_:)](/docs/native/apple/reference/embedpdfmodels#api-a7db25dad0c4d0e7febe320d) the model’s page can differ from the stage’s.
+
+### Enumeration Cases
+
+* [StageReaderModel.CurrentPageRule.stage](/docs/native/apple/reference/embedpdfmodels#api-b0e8f8763d76a60859225792)
+
+* [StageReaderModel.CurrentPageRule.viewportFraction(\_:)](/docs/native/apple/reference/embedpdfmodels#api-a7db25dad0c4d0e7febe320d)
+
+### Default Implementations
+
+* [Equatable Implementations](/docs/native/apple/reference/embedpdfmodels#api-eca9da20db1b0c886139a5ed)
+
+### Conforms To
+
+* Swift.Equatable
+
+* Swift.Hashable
+
+* Swift.Sendable
+
+* Swift.SendableMetatype
+
+<a id="api-003adf3c862cdf2fff5eba12" />
+
+## StageReaderModel.CurrentPageRule.viewportFraction(\_:)
+
+```swift
+case viewportFraction(Double)
+```
+
+The page under a horizontal line at this fraction of the viewport’s height from its top: 0.25 is the top quarter, so the page changes as soon as the next page scrolls past that line. The fraction is clamped to 0 through 1, and NaN reads as 0. The page is picked from [visiblePages](/docs/native/apple/reference/embedpdfmodels#api-836e69c142bd624e8b21dd12) and the size last passed to [sizeChanged(\_:displayScale:)](/docs/native/apple/reference/embedpdfmodels#api-e0ead181e6d7b6eacb20dcea); before both are known, the stage’s page stands.
+
+### Discussion
+
+Only pages that overlap the viewport count: the stage lists every page of a spread it shows, even one panned wholly off screen.
+
+Where the line crosses more than one page, as across a spread or a horizontal strip, the page that shows the longest stretch of the line on screen wins, and a tie goes to the lower display index: a spread shown whole reports its first page, and in a horizontal layout the rule reads as the page with the most width on screen. Where the line falls in the gap between pages, the nearest page above it wins, so the page changes only once the next page reaches the line. With no page above the line, the nearest page below it wins.
+
+<a id="api-a7db25dad0c4d0e7febe320d" />
+
+## StageReaderModel.CurrentPageRule.viewportFraction(\_:)
+
+```swift
+case viewportFraction(Double)
+```
+
+The page under a horizontal line at this fraction of the viewport’s height from its top: 0.25 is the top quarter, so the page changes as soon as the next page scrolls past that line. The fraction is clamped to 0 through 1, and NaN reads as 0. The page is picked from [visiblePages](/docs/native/apple/reference/embedpdfmodels#api-e1966f49d948f3560d75b2f4) and the size last passed to [sizeChanged(\_:displayScale:)](/docs/native/apple/reference/embedpdfmodels#api-59bbc7d887c43a42f94d6774); before both are known, the stage’s page stands.
+
+### Discussion
+
+Only pages that overlap the viewport count: the stage lists every page of a spread it shows, even one panned wholly off screen.
+
+Where the line crosses more than one page, as across a spread or a horizontal strip, the page that shows the longest stretch of the line on screen wins, and a tie goes to the lower display index: a spread shown whole reports its first page, and in a horizontal layout the rule reads as the page with the most width on screen. Where the line falls in the gap between pages, the nearest page above it wins, so the page changes only once the next page reaches the line. With no page above the line, the nearest page below it wins.
+
+<a id="api-7dbfa822b72bebacc41ec5c7" />
+
+## StageReaderModel.CurrentPageRule.stage
+
+```swift
+case stage
+```
+
+The stage’s current page: the page that fills most of the view. The default.
+
+<a id="api-b0e8f8763d76a60859225792" />
+
+## StageReaderModel.CurrentPageRule.stage
+
+```swift
+case stage
+```
+
+The stage’s current page: the page that fills most of the view. The default.
+
+<a id="api-b964140b6c0b126be7e8d057" />
+
+## currentPageRule
+
+```swift
+@MainActor var currentPageRule: StageReaderModel.CurrentPageRule { get set }
+```
+
+How [pageIndex](/docs/native/apple/reference/embedpdfmodels#api-9f9fc1b865f97eba51f6b1dc) picks the current page. [StageReaderModel.CurrentPageRule.stage](/docs/native/apple/reference/embedpdfmodels#api-7dbfa822b72bebacc41ec5c7) by default, which keeps the stage’s own current page. Changing it picks [pageIndex](/docs/native/apple/reference/embedpdfmodels#api-9f9fc1b865f97eba51f6b1dc) again at once, from the pages on screen, without waiting for a scroll.
+
+### Discussion
+
+The rule is the model’s only: `StageCapability.currentPageIndex()` and the stage’s navigation, such as `nextPage()`, keep the stage’s rule, so under another rule [pageIndex](/docs/native/apple/reference/embedpdfmodels#api-9f9fc1b865f97eba51f6b1dc) can differ from the stage’s page.
+
+<a id="api-969ed94c9d41f7f4ded6b093" />
+
+## currentPageRule
+
+```swift
+@MainActor var currentPageRule: StageReaderModel.CurrentPageRule { get set }
+```
+
+How [pageIndex](/docs/native/apple/reference/embedpdfmodels#api-719e7d46346f4e6c9a1ed90a) picks the current page. [StageReaderModel.CurrentPageRule.stage](/docs/native/apple/reference/embedpdfmodels#api-b0e8f8763d76a60859225792) by default, which keeps the stage’s own current page. Changing it picks [pageIndex](/docs/native/apple/reference/embedpdfmodels#api-719e7d46346f4e6c9a1ed90a) again at once, from the pages on screen, without waiting for a scroll.
+
+### Discussion
+
+The rule is the model’s only: `StageCapability.currentPageIndex()` and the stage’s navigation, such as `nextPage()`, keep the stage’s rule, so under another rule [pageIndex](/docs/native/apple/reference/embedpdfmodels#api-719e7d46346f4e6c9a1ed90a) can differ from the stage’s page.
+
 <a id="api-f9152e454ef09e41c1de324e" />
 
 ## linkActivations
@@ -6847,6 +7419,82 @@ Link activations the document reports while [task()](/docs/native/apple/referenc
 
 Each read is a new stream, and every stream open when an activation arrives gets it, so a second reader takes nothing from the first. A stream gets no activation from before it was read. It finishes when the model is released.
 
+<a id="api-165bd3afe48e5adc263c0e87" />
+
+## drawsDetailTiles
+
+```swift
+@MainActor var drawsDetailTiles: Bool { get set }
+```
+
+Whether `StageReaderView` lays detail tiles over a page the stage wants sharper than [maxPagePixels](/docs/native/apple/reference/embedpdfmodels#api-bfa68b773b4a53dbe6285105) lets its whole-page image render. True by default. Turn it off to keep only the whole-page image, soft past the cap; turning it off drops the tiles shown and their memory.
+
+### Discussion
+
+The tiles also need the render plugin’s tile plane: while its `RenderSettings.tiles` is `.off` the reader draws none. It follows that setting while [task()](/docs/native/apple/reference/embedpdfmodels#api-5bfcd0aa08d118bf4cee5e1f) runs, so an app that turns tiles on gets them, and one that turns them off drops the tiles shown, as turning this off does.
+
+The engine sends tiles only for a page it judges its own whole-page picture too soft for, and it judges against the render plugin’s whole-page budget, not against this reader’s cap. Tiles come when the page’s wanted width in device pixels is more than `RenderConfig.fullPage.maxWidth` times the tile plane’s `engageRatio` (1.0 by default for exact sizes), or, under a `.ladder` budget, more than its top rung times `engageRatio` (1.25 by default). The default budget of 640 pixels is under the cap, so it changes nothing. A budget raised past the cap’s width, the square root of [maxPagePixels](/docs/native/apple/reference/embedpdfmodels#api-bfa68b773b4a53dbe6285105) times the page’s width over its height, about 3600 pixels for a 612 by 792 point page, leaves a band of zoom without tiles: from the cap’s width up to that threshold the page shows only its capped whole-page image. With `maxWidth` at 8192, a 612 by 792 point page gets no tiles from 3600 to 8192 pixels wide, so it shows up to 2.3 times softer than the screen.
+
+The tiles render once a zoom settles, at the stage’s own scale, over the page’s visible rect only, with the capped whole-page image underneath. They live in the page’s frame, so the page’s overlays stay on them through a pinch, which scales the tiles already shown and starts no new render.
+
+The memory: the Swift side holds its own copy of each tile the engine’s tile plan paints over a page’s visible rect, and the visible rects of all pages together are at most the viewport. At rest, once the current level’s tiles are on screen, that is about the viewport’s device pixels at 4 bytes each, plus the tiles each tiled page’s visible edges cut (512 by 512 pixels, 1 MB each): about 12 MB plus edges for a 1179 by 2556 pixel screen. That holds for the default exact-scale tiles; a ladder of tile scales renders at the rung at or above the stage’s scale (its highest rung when the scale is past it), which multiplies it by the square of their ratio, nearly 4 for a scale of 8.1 on a ladder of 8 and 16.
+
+After a zoom changes the tile level, the plan also paints the tiles of earlier levels that still overlap the visible rect, until the new level’s tiles cover them on screen. A zoom out brings an earlier level’s prefetched tiles into view as well, and levels that change again before their tiles land stack up, so the Swift side has no fixed bound while that lasts. Neither does the engine. Its raster store keeps 128 MiB of rasters, shared with the document’s other renders (`DEFAULT_MAX_COST` in `crates/plugins/render/src/raster_store.rs`), but that is a cache budget, not a cap: a plan already made keeps its tiles’ pixels alive after the store evicts them. The Swift copies come on top of the engine’s, and a tile model copies a plan’s new tiles before it lets go of the ones they replace, so for a moment it holds both. A new plan paints only tiles the store still holds, so the store budget limits what one plan brings in, not what is resident. The tile models render no whole-page base of their own.
+
+The tiles include annotations when the session may read them, as the whole-page image does, so a session that may not gets tiles without them.
+
+While [task()](/docs/native/apple/reference/embedpdfmodels#api-5bfcd0aa08d118bf4cee5e1f) runs the reader follows the render plugin’s settings: turning tiles on or off, and a change to the whole-page budget or the tile options, takes effect without a camera move. After a change to the budget or the tile options, a page that had tiles shows its whole-page image alone until the new plan’s tiles land.
+
+After an edit the tiles and the whole-page image render apart, and the annotation overlay holds a committed drawing until the image shows it. So a page shows its tiles only while they were made for the revision its image shows ([presentedRevision(for:)](/docs/native/apple/reference/embedpdfmodels#api-579302b92ee27affc39f65b1)): a tiled page is soft from the edit until both have rendered again, rather than drawing the edit twice or showing tiles from before it.
+
+<a id="api-74958acdb9dd747fb7249287" />
+
+## drawsDetailTiles
+
+```swift
+@MainActor var drawsDetailTiles: Bool { get set }
+```
+
+Whether `StageReaderView` lays detail tiles over a page the stage wants sharper than [maxPagePixels](/docs/native/apple/reference/embedpdfmodels#api-92efe3041880d8947858971f) lets its whole-page image render. True by default. Turn it off to keep only the whole-page image, soft past the cap; turning it off drops the tiles shown and their memory.
+
+### Discussion
+
+The tiles also need the render plugin’s tile plane: while its `RenderSettings.tiles` is `.off` the reader draws none. It follows that setting while [task()](/docs/native/apple/reference/embedpdfmodels#api-601885c6bd6b20779721bba9) runs, so an app that turns tiles on gets them, and one that turns them off drops the tiles shown, as turning this off does.
+
+The engine sends tiles only for a page it judges its own whole-page picture too soft for, and it judges against the render plugin’s whole-page budget, not against this reader’s cap. Tiles come when the page’s wanted width in device pixels is more than `RenderConfig.fullPage.maxWidth` times the tile plane’s `engageRatio` (1.0 by default for exact sizes), or, under a `.ladder` budget, more than its top rung times `engageRatio` (1.25 by default). The default budget of 640 pixels is under the cap, so it changes nothing. A budget raised past the cap’s width, the square root of [maxPagePixels](/docs/native/apple/reference/embedpdfmodels#api-92efe3041880d8947858971f) times the page’s width over its height, about 3600 pixels for a 612 by 792 point page, leaves a band of zoom without tiles: from the cap’s width up to that threshold the page shows only its capped whole-page image. With `maxWidth` at 8192, a 612 by 792 point page gets no tiles from 3600 to 8192 pixels wide, so it shows up to 2.3 times softer than the screen.
+
+The tiles render once a zoom settles, at the stage’s own scale, over the page’s visible rect only, with the capped whole-page image underneath. They live in the page’s frame, so the page’s overlays stay on them through a pinch, which scales the tiles already shown and starts no new render.
+
+The memory: the Swift side holds its own copy of each tile the engine’s tile plan paints over a page’s visible rect, and the visible rects of all pages together are at most the viewport. At rest, once the current level’s tiles are on screen, that is about the viewport’s device pixels at 4 bytes each, plus the tiles each tiled page’s visible edges cut (512 by 512 pixels, 1 MB each): about 12 MB plus edges for a 1179 by 2556 pixel screen. That holds for the default exact-scale tiles; a ladder of tile scales renders at the rung at or above the stage’s scale (its highest rung when the scale is past it), which multiplies it by the square of their ratio, nearly 4 for a scale of 8.1 on a ladder of 8 and 16.
+
+After a zoom changes the tile level, the plan also paints the tiles of earlier levels that still overlap the visible rect, until the new level’s tiles cover them on screen. A zoom out brings an earlier level’s prefetched tiles into view as well, and levels that change again before their tiles land stack up, so the Swift side has no fixed bound while that lasts. Neither does the engine. Its raster store keeps 128 MiB of rasters, shared with the document’s other renders (`DEFAULT_MAX_COST` in `crates/plugins/render/src/raster_store.rs`), but that is a cache budget, not a cap: a plan already made keeps its tiles’ pixels alive after the store evicts them. The Swift copies come on top of the engine’s, and a tile model copies a plan’s new tiles before it lets go of the ones they replace, so for a moment it holds both. A new plan paints only tiles the store still holds, so the store budget limits what one plan brings in, not what is resident. The tile models render no whole-page base of their own.
+
+The tiles include annotations when the session may read them, as the whole-page image does, so a session that may not gets tiles without them.
+
+While [task()](/docs/native/apple/reference/embedpdfmodels#api-601885c6bd6b20779721bba9) runs the reader follows the render plugin’s settings: turning tiles on or off, and a change to the whole-page budget or the tile options, takes effect without a camera move. After a change to the budget or the tile options, a page that had tiles shows its whole-page image alone until the new plan’s tiles land.
+
+After an edit the tiles and the whole-page image render apart, and the annotation overlay holds a committed drawing until the image shows it. So a page shows its tiles only while they were made for the revision its image shows ([presentedRevision(for:)](/docs/native/apple/reference/embedpdfmodels#api-2b9609d825a824922bd53737)): a tiled page is soft from the edit until both have rendered again, rather than drawing the edit twice or showing tiles from before it.
+
+<a id="api-04ed8d6973c9b7064afdf0ee" />
+
+## magnifyCancelled()
+
+```swift
+@MainActor func magnifyCancelled() async
+```
+
+Ends a pinch the gesture system took away without ending it, as a SwiftUI gesture does when the system cancels it: the next pinch zooms by its own magnification, not by its ratio to where this one stopped, and the zoom settles as after [magnifyEnded()](/docs/native/apple/reference/embedpdfmodels#api-a92fbb5775a2840168eab51b). Does nothing to the zoom when no pinch is open, such as after the pinch’s end.
+
+<a id="api-a808d1a7014ec6080a6a22b0" />
+
+## magnifyCancelled()
+
+```swift
+@MainActor func magnifyCancelled() async
+```
+
+Ends a pinch the gesture system took away without ending it, as a SwiftUI gesture does when the system cancels it: the next pinch zooms by its own magnification, not by its ratio to where this one stopped, and the zoom settles as after [magnifyEnded()](/docs/native/apple/reference/embedpdfmodels#api-0c3d50692123680bc8d1c110). Does nothing to the zoom when no pinch is open, such as after the pinch’s end.
+
 <a id="api-c7455faed5546150327d6200" />
 
 ## pointerCancelled()
@@ -6866,6 +7514,26 @@ Sends a pointer cancel at the last location, so the tool drops the gesture inste
 ```
 
 Sends a pointer cancel at the last location, so the tool drops the gesture instead of committing it. A move of this gesture still waiting is dropped; an earlier gesture’s samples are not. Call it when the system takes a drag away without ending it.
+
+<a id="api-579302b92ee27affc39f65b1" />
+
+## presentedRevision(for:)
+
+```swift
+@MainActor func presentedRevision(for page: PageRef) -> UInt64
+```
+
+The newest [renderRevision(for:)](/docs/native/apple/reference/embedpdfmodels#api-60fa3058332fcb7f2e04affd) the page’s image shows: `0` until the page has shown a render, and it stays put after an invalidation until a render for the new revision lands. `StageReaderView` records it with [pagePresented(\_:revision:)](/docs/native/apple/reference/embedpdfmodels#api-ea4018beb8e09a80606008c1). Observable.
+
+<a id="api-2b9609d825a824922bd53737" />
+
+## presentedRevision(for:)
+
+```swift
+@MainActor func presentedRevision(for page: PageRef) -> UInt64
+```
+
+The newest [renderRevision(for:)](/docs/native/apple/reference/embedpdfmodels#api-b8af514bf23d858fee1653d3) the page’s image shows: `0` until the page has shown a render, and it stays put after an invalidation until a render for the new revision lands. `StageReaderView` records it with [pagePresented(\_:revision:)](/docs/native/apple/reference/embedpdfmodels#api-b14b1a9803feaa94f8aa951d). Observable.
 
 <a id="api-3dacd0fe8cda466f27bea3e0" />
 
@@ -6919,7 +7587,7 @@ The cost: with it on, the first 10 points of a drag do not scroll, and a still t
 @MainActor func task() async
 ```
 
-Run for the view’s lifetime, projecting stage events. With an `InteractionCapability` it also follows the active tool, and with a `LinkCapability` as well it registers the link tap handler, once, and keeps the registration until it returns.
+Run for the view’s lifetime, projecting stage events. With an `InteractionCapability` it also follows the active tool, and with a `LinkCapability` as well it registers the link tap handler, once, and keeps the registration until it returns. Each run reads the stage’s current page as it starts, so navigation while no run was active reaches [pageIndex](/docs/native/apple/reference/embedpdfmodels#api-9f9fc1b865f97eba51f6b1dc).
 
 ### Mentioned in
 
@@ -6933,7 +7601,7 @@ Run for the view’s lifetime, projecting stage events. With an `InteractionCapa
 @MainActor func task() async
 ```
 
-Run for the view’s lifetime, projecting stage events. With an `InteractionCapability` it also follows the active tool, and with a `LinkCapability` as well it registers the link tap handler, once, and keeps the registration until it returns.
+Run for the view’s lifetime, projecting stage events. With an `InteractionCapability` it also follows the active tool, and with a `LinkCapability` as well it registers the link tap handler, once, and keeps the registration until it returns. Each run reads the stage’s current page as it starts, so navigation while no run was active reaches [pageIndex](/docs/native/apple/reference/embedpdfmodels#api-719e7d46346f4e6c9a1ed90a).
 
 ### Mentioned in
 
@@ -7155,7 +7823,7 @@ Whether the zoom is changing: a pinch is under way, or the zoom animation a pinc
 @MainActor var pageIndex: Int { get set }
 ```
 
-The stage’s current page as a zero-based display position.
+The current page as a zero-based display position, picked by [currentPageRule](/docs/native/apple/reference/embedpdfmodels#api-b964140b6c0b126be7e8d057): by default the stage’s current page, the page that fills most of the view.
 
 <a id="api-719e7d46346f4e6c9a1ed90a" />
 
@@ -7165,7 +7833,7 @@ The stage’s current page as a zero-based display position.
 @MainActor var pageIndex: Int { get set }
 ```
 
-The stage’s current page as a zero-based display position.
+The current page as a zero-based display position, picked by [currentPageRule](/docs/native/apple/reference/embedpdfmodels#api-969ed94c9d41f7f4ded6b093): by default the stage’s current page, the page that fills most of the view.
 
 <a id="api-d13b4f5a4185ef99c0bdaada" />
 
@@ -7223,7 +7891,7 @@ Per-page render revisions. The counter observes by itself, whether or not [task(
 @MainActor final class TextSelectionModel
 ```
 
-Turns a drag over a page into a text selection and mirrors the selection’s rects onto the main actor. Every call runs after the calls made before it, and drag points that arrive while an extension waits collapse into the newest one.
+Turns a drag over a page into a text selection and mirrors the selection’s rects onto the main actor. Every call runs after the calls made before it, and drag points that arrive while an extension waits collapse into the newest one. A drag’s points and its end belong to the drag open when they are made, so a drag that begins before the last one’s calls have run leaves them to it.
 
 ### Mentioned in
 
@@ -7255,6 +7923,8 @@ The model observes by itself from `init` until the document closes or the model 
 
 * [dragEnded()](/docs/native/apple/reference/embedpdfmodels#api-ccb771b0d339958c557b96d3)
 
+* [dragEndedWithSelection()](/docs/native/apple/reference/embedpdfmodels#api-20768b5ae89bd4dcd97565f5)
+
 ### Enumerations
 
 * [TextSelectionModel.Start](/docs/native/apple/reference/embedpdfmodels#api-53db77b15e71aa2ee5ced461)
@@ -7281,7 +7951,7 @@ The model observes by itself from `init` until the document closes or the model 
 @MainActor final class TextSelectionModel
 ```
 
-Turns a drag over a page into a text selection and mirrors the selection’s rects onto the main actor. Every call runs after the calls made before it, and drag points that arrive while an extension waits collapse into the newest one.
+Turns a drag over a page into a text selection and mirrors the selection’s rects onto the main actor. Every call runs after the calls made before it, and drag points that arrive while an extension waits collapse into the newest one. A drag’s points and its end belong to the drag open when they are made, so a drag that begins before the last one’s calls have run leaves them to it.
 
 ### Mentioned in
 
@@ -7313,6 +7983,8 @@ The model observes by itself from `init` until the document closes or the model 
 
 * [dragEnded()](/docs/native/apple/reference/embedpdfmodels#api-0ef73017c52f86d0a3e75913)
 
+* [dragEndedWithSelection()](/docs/native/apple/reference/embedpdfmodels#api-0d79d4b121411c7ab445ec54)
+
 ### Enumerations
 
 * [TextSelectionModel.Start](/docs/native/apple/reference/embedpdfmodels#api-3a3cdc727dee049fdaaa5ee6)
@@ -7330,6 +8002,26 @@ The model observes by itself from `init` until the document closes or the model 
 ### Text
 
 * [SearchModel](/docs/native/apple/reference/embedpdfmodels#api-60cedd8fd9e33698eb3eef2b)
+
+<a id="api-20768b5ae89bd4dcd97565f5" />
+
+## dragEndedWithSelection()
+
+```swift
+@MainActor func dragEndedWithSelection() async -> [PageRef : [Rect]]?
+```
+
+Ends the drag as [dragEnded()](/docs/native/apple/reference/embedpdfmodels#api-ccb771b0d339958c557b96d3) does and returns the rects the end left, or `nil` when [dragEnded()](/docs/native/apple/reference/embedpdfmodels#api-ccb771b0d339958c557b96d3) would return false or when the end or its read of the rects failed. After a failure [error](/docs/native/apple/reference/embedpdfmodels#api-76860ead72be8c3113e1c739) holds it, and [rects](/docs/native/apple/reference/embedpdfmodels#api-050ccbae2b5860a13acd0c7d) keep what an earlier read left, which is not the final selection. The rects are read inside the end, so a call queued after it, such as the next drag’s begin or a clear, can’t change them before the caller sees them, as it can change [rects](/docs/native/apple/reference/embedpdfmodels#api-050ccbae2b5860a13acd0c7d).
+
+<a id="api-0d79d4b121411c7ab445ec54" />
+
+## dragEndedWithSelection()
+
+```swift
+@MainActor func dragEndedWithSelection() async -> [PageRef : [Rect]]?
+```
+
+Ends the drag as [dragEnded()](/docs/native/apple/reference/embedpdfmodels#api-0ef73017c52f86d0a3e75913) does and returns the rects the end left, or `nil` when [dragEnded()](/docs/native/apple/reference/embedpdfmodels#api-0ef73017c52f86d0a3e75913) would return false or when the end or its read of the rects failed. After a failure [error](/docs/native/apple/reference/embedpdfmodels#api-53712ad76dc039dc374045a0) holds it, and [rects](/docs/native/apple/reference/embedpdfmodels#api-ffd7c4de9a8888e7d0e34472) keep what an earlier read left, which is not the final selection. The rects are read inside the end, so a call queued after it, such as the next drag’s begin or a clear, can’t change them before the caller sees them, as it can change [rects](/docs/native/apple/reference/embedpdfmodels#api-ffd7c4de9a8888e7d0e34472).
 
 <a id="api-7a3ba0cedab2ce3b260af864" />
 
@@ -7607,7 +8299,7 @@ Starts a selection at `point`. Returns at once: the begin runs after the calls m
 @discardableResult @MainActor func dragEnded() async -> Bool
 ```
 
-Ends the drag, keeping the selection. True when the drag began on text; false when the point had no text, the begin failed, or no drag was open. [rects](/docs/native/apple/reference/embedpdfmodels#api-050ccbae2b5860a13acd0c7d) are final when this returns: every refresh queued before the end, a selection event’s included, has been applied in order.
+Ends the drag, keeping the selection. True when the drag began on text; false when the point had no text, the begin failed, or no drag was open. [rects](/docs/native/apple/reference/embedpdfmodels#api-050ccbae2b5860a13acd0c7d) are final when this returns: every refresh queued before the end, a selection event’s included, has been applied in order. A read that fails leaves the rects it last had, so a caller that needs the selection as read at the end calls [dragEndedWithSelection()](/docs/native/apple/reference/embedpdfmodels#api-20768b5ae89bd4dcd97565f5).
 
 ### Mentioned in
 
@@ -7621,7 +8313,7 @@ Ends the drag, keeping the selection. True when the drag began on text; false wh
 @discardableResult @MainActor func dragEnded() async -> Bool
 ```
 
-Ends the drag, keeping the selection. True when the drag began on text; false when the point had no text, the begin failed, or no drag was open. [rects](/docs/native/apple/reference/embedpdfmodels#api-ffd7c4de9a8888e7d0e34472) are final when this returns: every refresh queued before the end, a selection event’s included, has been applied in order.
+Ends the drag, keeping the selection. True when the drag began on text; false when the point had no text, the begin failed, or no drag was open. [rects](/docs/native/apple/reference/embedpdfmodels#api-ffd7c4de9a8888e7d0e34472) are final when this returns: every refresh queued before the end, a selection event’s included, has been applied in order. A read that fails leaves the rects it last had, so a caller that needs the selection as read at the end calls [dragEndedWithSelection()](/docs/native/apple/reference/embedpdfmodels#api-0d79d4b121411c7ab445ec54).
 
 ### Mentioned in
 
@@ -7646,6 +8338,234 @@ Subscribes at once, so a selection made right after `init` still reaches [rects]
 ```
 
 Subscribes at once, so a selection made right after `init` still reaches [rects](/docs/native/apple/reference/embedpdfmodels#api-ffd7c4de9a8888e7d0e34472).
+
+<a id="api-ffb809b502875e7eeac2e1e1" />
+
+## AnnotationOverlayModel
+
+```swift
+@MainActor final class AnnotationOverlayModel
+```
+
+An observable model of what a native overlay draws over each page’s bitmap while annotations are being made: a stroke being drawn, a markup or placement preview.
+
+### Mentioned in
+
+* [Using the models with UIKit and AppKit](/docs/native/apple/embed-pdf-models/using-models-with-ui-kit-and-app-kit)
+
+### Overview
+
+[items(on:)](/docs/native/apple/reference/embedpdfmodels#api-99e8f4f4c9c7b166ac1896fd) holds the draft and ghost items of each page [load(\_:view:)](/docs/native/apple/reference/embedpdfmodels#api-bbba857439fc79ed8f928d48) read, until [unload(\_:)](/docs/native/apple/reference/embedpdfmodels#api-5c202e04843361088e13b488). While [start()](/docs/native/apple/reference/embedpdfmodels#api-a4a03261ced696a70a0fc6d1) runs, every change the annotation plugin signals reads each loaded page again.
+
+A drawing that becomes an annotation leaves the page’s items at once, but the page’s image shows the annotation only once a newer render of the page lands. So the model holds the drawing: when a commit empties a page, [items(on:)](/docs/native/apple/reference/embedpdfmodels#api-99e8f4f4c9c7b166ac1896fd) keeps returning the page’s last items until the revision the page’s image shows moves from the one it showed when the commit arrived. A cancelled drawing commits nothing and goes at once. [unload(\_:)](/docs/native/apple/reference/embedpdfmodels#api-5c202e04843361088e13b488) drops a held drawing.
+
+A hold also ends 2 seconds after it began, whatever the revision. A commit that adds no annotation leaves the revision where it is: a write the store refuses, or a cancel the plugin reports as a commit because another record landed on the page during the drawing. Without the cap such a drawing would stay until the page unloads. The cost: a committed stroke blinks out if its page’s render takes longer than 2 seconds to land.
+
+A failed or cancelled read leaves the page as it was.
+
+### Initializers
+
+* [init(drafts:revision:)](/docs/native/apple/reference/embedpdfmodels#api-eee276d958b5382313c082d3)
+
+### Instance Methods
+
+* [items(on:)](/docs/native/apple/reference/embedpdfmodels#api-99e8f4f4c9c7b166ac1896fd)
+
+* [load(\_:view:)](/docs/native/apple/reference/embedpdfmodels#api-bbba857439fc79ed8f928d48)
+
+* [start()](/docs/native/apple/reference/embedpdfmodels#api-a4a03261ced696a70a0fc6d1)
+
+* [unload(\_:)](/docs/native/apple/reference/embedpdfmodels#api-5c202e04843361088e13b488)
+
+### Conforms To
+
+* Observation.Observable
+
+* Swift.Copyable
+
+* Swift.Escapable
+
+* Swift.Sendable
+
+### Annotations
+
+* [AnnotationModel](/docs/native/apple/reference/embedpdfmodels#api-abffbcfa16da363e5e968813)
+
+<a id="api-b7e049dbfba7a8843dfc9d33" />
+
+## AnnotationOverlayModel
+
+```swift
+@MainActor final class AnnotationOverlayModel
+```
+
+An observable model of what a native overlay draws over each page’s bitmap while annotations are being made: a stroke being drawn, a markup or placement preview.
+
+### Mentioned in
+
+* [Using the models with UIKit and AppKit](/docs/native/apple/embed-pdf-models/using-models-with-ui-kit-and-app-kit)
+
+### Overview
+
+[items(on:)](/docs/native/apple/reference/embedpdfmodels#api-9ba8a2883d5caeb259780fed) holds the draft and ghost items of each page [load(\_:view:)](/docs/native/apple/reference/embedpdfmodels#api-1015850754610a02d516ee81) read, until [unload(\_:)](/docs/native/apple/reference/embedpdfmodels#api-0913d172728e6ef1783aac81). While [start()](/docs/native/apple/reference/embedpdfmodels#api-d532c12c45afa7e251818350) runs, every change the annotation plugin signals reads each loaded page again.
+
+A drawing that becomes an annotation leaves the page’s items at once, but the page’s image shows the annotation only once a newer render of the page lands. So the model holds the drawing: when a commit empties a page, [items(on:)](/docs/native/apple/reference/embedpdfmodels#api-9ba8a2883d5caeb259780fed) keeps returning the page’s last items until the revision the page’s image shows moves from the one it showed when the commit arrived. A cancelled drawing commits nothing and goes at once. [unload(\_:)](/docs/native/apple/reference/embedpdfmodels#api-0913d172728e6ef1783aac81) drops a held drawing.
+
+A hold also ends 2 seconds after it began, whatever the revision. A commit that adds no annotation leaves the revision where it is: a write the store refuses, or a cancel the plugin reports as a commit because another record landed on the page during the drawing. Without the cap such a drawing would stay until the page unloads. The cost: a committed stroke blinks out if its page’s render takes longer than 2 seconds to land.
+
+A failed or cancelled read leaves the page as it was.
+
+### Initializers
+
+* [init(drafts:revision:)](/docs/native/apple/reference/embedpdfmodels#api-c4563c0efce901ad977edb24)
+
+### Instance Methods
+
+* [items(on:)](/docs/native/apple/reference/embedpdfmodels#api-9ba8a2883d5caeb259780fed)
+
+* [load(\_:view:)](/docs/native/apple/reference/embedpdfmodels#api-1015850754610a02d516ee81)
+
+* [start()](/docs/native/apple/reference/embedpdfmodels#api-d532c12c45afa7e251818350)
+
+* [unload(\_:)](/docs/native/apple/reference/embedpdfmodels#api-0913d172728e6ef1783aac81)
+
+### Conforms To
+
+* Observation.Observable
+
+* Swift.Copyable
+
+* Swift.Escapable
+
+* Swift.Sendable
+
+### Annotations
+
+* [AnnotationModel](/docs/native/apple/reference/embedpdfmodels#api-a4911885efd0cf9df6ea6e08)
+
+<a id="api-bbba857439fc79ed8f928d48" />
+
+## load(\_:view:)
+
+```swift
+@MainActor func load(_ page: PageRef, view: AnnotationViewEnv) async
+```
+
+Reads `page`’s items laid out for `view`, and keeps the page among those each change reads again. Loading a loaded page again reads it for the new `view`.
+
+<a id="api-1015850754610a02d516ee81" />
+
+## load(\_:view:)
+
+```swift
+@MainActor func load(_ page: PageRef, view: AnnotationViewEnv) async
+```
+
+Reads `page`’s items laid out for `view`, and keeps the page among those each change reads again. Loading a loaded page again reads it for the new `view`.
+
+<a id="api-99e8f4f4c9c7b166ac1896fd" />
+
+## items(on:)
+
+```swift
+@MainActor func items(on page: PageRef) -> [AnnotationOverlayItem]
+```
+
+What to draw over `page`, in drawing order: a held drawing first while the page’s render revision is the one its commit arrived at and the hold is younger than its 2-second cap, then the page’s current items. Empty until [load(\_:view:)](/docs/native/apple/reference/embedpdfmodels#api-bbba857439fc79ed8f928d48) has read the page.
+
+<a id="api-9ba8a2883d5caeb259780fed" />
+
+## items(on:)
+
+```swift
+@MainActor func items(on page: PageRef) -> [AnnotationOverlayItem]
+```
+
+What to draw over `page`, in drawing order: a held drawing first while the page’s render revision is the one its commit arrived at and the hold is younger than its 2-second cap, then the page’s current items. Empty until [load(\_:view:)](/docs/native/apple/reference/embedpdfmodels#api-1015850754610a02d516ee81) has read the page.
+
+<a id="api-a4a03261ced696a70a0fc6d1" />
+
+## start()
+
+```swift
+@MainActor func start() async
+```
+
+Follows `AnnotationDraftsCapability.overlayChanges` until the document closes or the task is cancelled, reading every loaded page again after each change. Changes that arrive during a pass over the pages are read together by the next pass.
+
+<a id="api-d532c12c45afa7e251818350" />
+
+## start()
+
+```swift
+@MainActor func start() async
+```
+
+Follows `AnnotationDraftsCapability.overlayChanges` until the document closes or the task is cancelled, reading every loaded page again after each change. Changes that arrive during a pass over the pages are read together by the next pass.
+
+<a id="api-eee276d958b5382313c082d3" />
+
+## init(drafts:revision:)
+
+```swift
+@MainActor init(drafts: AnnotationDraftsCapability, revision: @escaping @MainActor (PageRef) -> UInt64)
+```
+
+Creates a model over a document’s drafts.
+
+### drafts
+
+The capability to read, from `AnnotationCapability.drafts`.
+
+### revision
+
+The render revision the page’s image shows, which moves only when a newer render of the page lands on screen: `StageReaderModel.presentedRevision(for:)`. A revision that moves when the page is invalidated, such as `StageReaderModel.renderRevision(for:)`, ends the hold while the image still shows the old render, so the drawing blinks out for a frame or more. Read it from observed state, so a view reading [items(on:)](/docs/native/apple/reference/embedpdfmodels#api-99e8f4f4c9c7b166ac1896fd) updates when it moves.
+
+### Discussion
+
+Nothing is read until a page is loaded with [load(\_:view:)](/docs/native/apple/reference/embedpdfmodels#api-bbba857439fc79ed8f928d48).
+
+<a id="api-c4563c0efce901ad977edb24" />
+
+## init(drafts:revision:)
+
+```swift
+@MainActor init(drafts: AnnotationDraftsCapability, revision: @escaping @MainActor (PageRef) -> UInt64)
+```
+
+Creates a model over a document’s drafts.
+
+### drafts
+
+The capability to read, from `AnnotationCapability.drafts`.
+
+### revision
+
+The render revision the page’s image shows, which moves only when a newer render of the page lands on screen: `StageReaderModel.presentedRevision(for:)`. A revision that moves when the page is invalidated, such as `StageReaderModel.renderRevision(for:)`, ends the hold while the image still shows the old render, so the drawing blinks out for a frame or more. Read it from observed state, so a view reading [items(on:)](/docs/native/apple/reference/embedpdfmodels#api-9ba8a2883d5caeb259780fed) updates when it moves.
+
+### Discussion
+
+Nothing is read until a page is loaded with [load(\_:view:)](/docs/native/apple/reference/embedpdfmodels#api-1015850754610a02d516ee81).
+
+<a id="api-5c202e04843361088e13b488" />
+
+## unload(\_:)
+
+```swift
+@MainActor func unload(_ page: PageRef)
+```
+
+Drops `page`’s items, and any drawing held on it.
+
+<a id="api-0913d172728e6ef1783aac81" />
+
+## unload(\_:)
+
+```swift
+@MainActor func unload(_ page: PageRef)
+```
+
+Drops `page`’s items, and any drawing held on it.
 
 <a id="api-595f7af56726abaeeb959236" />
 
@@ -7694,6 +8614,8 @@ An observable model of a document’s interaction tools, which a view reads: whi
 * [activate(\_:)](/docs/native/apple/reference/embedpdfmodels#api-5afd7e75dc7077d67c031581)
 
 * [activateDefault()](/docs/native/apple/reference/embedpdfmodels#api-5270a382d883f3c080fc35b7)
+
+* [buttonTapped(\_:)](/docs/native/apple/reference/embedpdfmodels#api-8b9c7a3d542fe6e9861f4277)
 
 * [isDisabled(\_:)](/docs/native/apple/reference/embedpdfmodels#api-ca1636bbb902f432107df1e9)
 
@@ -7760,6 +8682,8 @@ An observable model of a document’s interaction tools, which a view reads: whi
 * [activate(\_:)](/docs/native/apple/reference/embedpdfmodels#api-7fa8d955b3940e138cc0ee76)
 
 * [activateDefault()](/docs/native/apple/reference/embedpdfmodels#api-dba74e527b16031190ad8719)
+
+* [buttonTapped(\_:)](/docs/native/apple/reference/embedpdfmodels#api-c6f7a0a7ed13d5e6e0ccf562)
 
 * [isDisabled(\_:)](/docs/native/apple/reference/embedpdfmodels#api-0d6945921a38eb031de88696)
 
@@ -7898,6 +8822,26 @@ The capability to read and drive, from `PDFViewer.interaction(for:)`, which need
 Nothing is read until [task()](/docs/native/apple/reference/embedpdfmodels#api-13750565a3a34a3c1177766b) or [refresh()](/docs/native/apple/reference/embedpdfmodels#api-f996c329b1e24c942016b86f) runs.
 
 A [PDFReaderModel](/docs/native/apple/reference/embedpdfmodels#api-313fec5bb510583c0b8dfe14) with `.tools` makes one for you, in [tools](/docs/native/apple/reference/embedpdfmodels#api-07ff59a47f93440682b92bd5). Make your own only for a viewer you started yourself.
+
+<a id="api-8b9c7a3d542fe6e9861f4277" />
+
+## buttonTapped(\_:)
+
+```swift
+@MainActor func buttonTapped(_ id: ToolID) async
+```
+
+A tap on `id`‘s button in a picker: the active tool’s button returns to the default tool, any other activates its tool. `ToolPicker` calls it, and a toolbar an app builds itself, with its own buttons, can too.
+
+<a id="api-c6f7a0a7ed13d5e6e0ccf562" />
+
+## buttonTapped(\_:)
+
+```swift
+@MainActor func buttonTapped(_ id: ToolID) async
+```
+
+A tap on `id`‘s button in a picker: the active tool’s button returns to the default tool, any other activates its tool. `ToolPicker` calls it, and a toolbar an app builds itself, with its own buttons, can too.
 
 <a id="api-5270a382d883f3c080fc35b7" />
 
@@ -8083,6 +9027,34 @@ Where `point`, a point in unrotated page space, sits in this page’s overlay, w
 
 When the page’s width as shown is not greater than zero, the result is `CGPoint.zero`, and it is too when `transform.viewWidth` is zero.
 
+<a id="api-243dc6054472d1284330eed8" />
+
+## pageToLocal(info:)
+
+```swift
+func pageToLocal(info: PageInfo) -> CGAffineTransform
+```
+
+The transform from unrotated page space to this page’s overlay, with the origin at the page’s top left: a point it maps lands where [localPoint(\_:info:)](/docs/native/apple/reference/embedpdfmodels#api-26b3ec24d4955ceaea14e77c) puts it. Concatenate it to draw page-space geometry in the overlay; its x scale (`a`, or `b` at a quarter turn) is the view points per page point.
+
+### Discussion
+
+When the page’s width as shown is not greater than zero, or `transform.viewWidth` is zero, every point maps to `CGPoint.zero`.
+
+<a id="api-cae30b111165a91f4460f6e2" />
+
+## pageToLocal(info:)
+
+```swift
+func pageToLocal(info: PageInfo) -> CGAffineTransform
+```
+
+The transform from unrotated page space to this page’s overlay, with the origin at the page’s top left: a point it maps lands where [localPoint(\_:info:)](/docs/native/apple/reference/embedpdfmodels#api-0142dfc67232c29b655c9f7e) puts it. Concatenate it to draw page-space geometry in the overlay; its x scale (`a`, or `b` at a quarter turn) is the view points per page point.
+
+### Discussion
+
+When the page’s width as shown is not greater than zero, or `transform.viewWidth` is zero, every point maps to `CGPoint.zero`.
+
 <a id="api-580bddc08933380738d03d8d" />
 
 ## viewportPoint(\_:)
@@ -8227,6 +9199,46 @@ static func != (lhs: borrowing Self, rhs: borrowing Self) -> Bool
 
 Inherited from `Equatable.!=(_:_:)`.
 
+<a id="api-a502dffd27285673897ff7f8" />
+
+## !=(\_:\_:)
+
+```swift
+static func != (lhs: borrowing Self, rhs: borrowing Self) -> Bool
+```
+
+Inherited from `Equatable.!=(_:_:)`.
+
+<a id="api-f973ea9432e2c6c7962661b3" />
+
+## !=(\_:\_:)
+
+```swift
+static func != (lhs: borrowing Self, rhs: borrowing Self) -> Bool
+```
+
+Inherited from `Equatable.!=(_:_:)`.
+
+<a id="api-6527597cecffa7c27ccd5846" />
+
+## !=(\_:\_:)
+
+```swift
+static func != (lhs: borrowing Self, rhs: borrowing Self) -> Bool
+```
+
+Inherited from `Equatable.!=(_:_:)`.
+
+<a id="api-2dcf528c9179ed6a659ccff4" />
+
+## !=(\_:\_:)
+
+```swift
+static func != (lhs: borrowing Self, rhs: borrowing Self) -> Bool
+```
+
+Inherited from `Equatable.!=(_:_:)`.
+
 <a id="api-54b7ebb5d03ae7076c94116a" />
 
 ## !=(\_:\_:)
@@ -8313,6 +9325,8 @@ extension StageVisiblePage
 
 * [pagePoint(\_:info:)](/docs/native/apple/reference/embedpdfmodels#api-3c35d162084e50f5d1cb8274)
 
+* [pageToLocal(info:)](/docs/native/apple/reference/embedpdfmodels#api-243dc6054472d1284330eed8)
+
 * [viewportPoint(\_:)](/docs/native/apple/reference/embedpdfmodels#api-580bddc08933380738d03d8d)
 
 <a id="api-c0953d339d88ce4b72e2a04c" />
@@ -8332,6 +9346,8 @@ extension StageVisiblePage
 * [localRect(\_:info:)](/docs/native/apple/reference/embedpdfmodels#api-2c9f22039821c50df5d0a23e)
 
 * [pagePoint(\_:info:)](/docs/native/apple/reference/embedpdfmodels#api-2d8ac0cf83c3146dc6aedef1)
+
+* [pageToLocal(info:)](/docs/native/apple/reference/embedpdfmodels#api-cae30b111165a91f4460f6e2)
 
 * [viewportPoint(\_:)](/docs/native/apple/reference/embedpdfmodels#api-be691b0b374ce0e6a908c9e2)
 

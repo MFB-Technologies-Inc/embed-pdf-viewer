@@ -49,6 +49,13 @@ The package runs on iOS 17 and macOS 14 or later, and has three products:
 * `EmbedPDFUI`, the SwiftUI reader and the views it's built from. It re-exports
   `EmbedPDFModels` but not `EmbedPDF`, so a SwiftUI app imports `EmbedPDF` and `EmbedPDFUI`.
 
+> Note: With the upcoming feature `MemberImportVisibility` on
+> (`SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY` in Xcode), also add `import EmbedPDFBindings` to
+> each file that uses a member of a type such as [`DocumentInfo`](/docs/native/apple/reference/embedpdf#api-546bfb524eb876d37625ccd6) or [`Point`](/docs/native/apple/reference/embedpdf#api-c6a094ccc9d175210859d629). Those types are
+> declared in that module, and without the import the compiler reports "property 'id' is not available
+> due to missing import of defining module 'EmbedPDFBindings'". The snippets in these articles leave
+> it out. There's no product to add: the module comes with `EmbedPDF`.
+
 The engine is a prebuilt binary, `EmbedPDFBindings.xcframework.zip`, which SwiftPM downloads from
 the release the manifest pins and checks against its checksum. Nothing builds Rust on your
 machine.
@@ -70,8 +77,11 @@ Signing & Capabilities, App Sandbox:
   Folder for a file in `~/Downloads`. User Selected File alone doesn't reach it.
 * Outgoing Connections (Client) to open a remote URL.
 
-Without them the open ends in `.failed`, and the error's `detail` carries the reason the read
-was refused.
+On iOS there's no entitlement to add, but a file the user picks needs security-scoped access around
+the open. [Opening and saving documents](/docs/native/apple/opening-and-saving) shows it.
+
+Without the entitlements the open ends in `.failed`, and the error's `detail` carries the reason
+the read was refused.
 
 ## Show a PDF
 
@@ -186,8 +196,54 @@ The model belongs to one document, so the snippet makes a new one each time a do
 ready, keyed on its id. The cost is one more async step per open, and the panel stays empty
 until it lands.
 
-History and attachments follow the same steps: add `history()` or `attachment()` in
-`configure:`, then make a `HistoryModel(viewer:history:)` for `HistoryControls` or an
+Undo and redo take the same steps. `.tools` makes edits but doesn't install the history plugin,
+so add `history()` in `configure:` and make a `HistoryModel(viewer:history:)` for
+`HistoryControls`:
+
+```swift
+import EmbedPDF
+import EmbedPDFUI
+import SwiftUI
+
+struct UndoableReaderScreen: View {
+  let url: URL
+  // `.tools` makes the edits, but no feature installs the history plugin,
+  // so add it with `configure`.
+  @State private var model = PDFReaderModel(configure: { $0.history() })
+  @State private var history: HistoryModel?
+
+  var body: some View {
+    NavigationStack {
+      PDFReaderView(model: model)
+        .toolbar {
+          if let history {
+            // Command-Z and Shift-Command-Z come with the controls.
+            ToolbarItem { HistoryControls(model: history) }
+          }
+        }
+    }
+    .task { await model.open(url) }
+    // Each document gets its own history model, made once its session is ready.
+    .task(id: session?.document.id) {
+      history = nil
+      guard let session else { return }
+      if let capability = try? await session.viewer.history(for: session.document) {
+        history = HistoryModel(viewer: session.viewer, history: capability)
+      }
+    }
+  }
+
+  private var session: PDFReaderModel.Session? {
+    if case let .ready(session) = model.phase { session } else { nil }
+  }
+}
+```
+
+`HistoryControls` binds Command-Z to undo and Shift-Command-Z to redo, and runs the model's
+`task()` itself. A menu command or button of your own calls `undo()` and `redo()` on the same
+model; don't run `task()` a second time.
+
+Attachments follow the same steps: add `attachment()` in `configure:`, then make an
 `AttachmentModel(viewer:attachments:)` for `AttachmentPanel`. [Plugins](/docs/native/apple/plugins) has a table of
 every plugin, its model and its view.
 
@@ -227,7 +283,7 @@ try await viewer.destroy()
 You build a viewer from a [`ViewerConfigBuilder`](/docs/native/apple/reference/embedpdf#api-3a928f9ec7e7da224d005e53) that names the plugins you want, then call
 [`PDFViewer/start()`](/docs/native/apple/reference/embedpdf#api-9019686bd55c7db61481085b) once before you open anything.
 
-`open(_:name:password:activate:)` gives you a [`DocumentInfo`](/docs/native/apple/reference/embedpdf#api-546bfb524eb876d37625ccd6), a tab in the viewer. You pass it
+`open(_:name:password:activate:sync:syncStorage:annotationNamePrefix:)` gives you a [`DocumentInfo`](/docs/native/apple/reference/embedpdf#api-546bfb524eb876d37625ccd6), a tab in the viewer. You pass it
 to every call that works on one document, including each plugin's accessor, such as
 [`PDFViewer/search(for:)`](/docs/native/apple/reference/embedpdf#api-cd0cfb9f93e443ac51580d10). The accessor returns a capability, here a
 [`SearchCapability`](/docs/native/apple/reference/embedpdf#api-6bf77992ef51f41e652f71f5), that keeps the viewer alive for as long as you hold it.

@@ -224,6 +224,34 @@ suspend fun PdfViewer.attachments(document: DocumentInfo): AttachmentCapability
 
 The attachment capability for [document](/docs/native/android/reference/embedpdf#api-c04276d725a5ede5bdb1c15c). Throws `unsupported` when the viewer was built without the attachment plugin, whatever the document's state.
 
+<a id="api-8eaa6b81d5fc9bddf5c22e63" />
+
+## document
+
+<a id="api-49780390e0d4ddf90376b0dd" />
+
+## clientSync
+
+```kotlin
+fun PdfViewer.clientSync(document: DocumentInfo): DocumentSync.Client
+```
+
+The client-order sync of [document](/docs/native/android/reference/embedpdf#api-8eaa6b81d5fc9bddf5c22e63), without asking it. [DocumentSync.Client.observeChanges](/docs/native/android/reference/embedpdf#api-f2547d749a452b35eca0a951) and [DocumentSync.Client.sends](/docs/native/android/reference/embedpdf#api-f672f1d35edc9a7b55aa10f5) throw [PdfException.Code.WRONG\_SYNC\_ORDER](/docs/native/android/reference/embedpdf#api-c81304bd64ba9f2aca91ec1c) when [document](/docs/native/android/reference/embedpdf#api-8eaa6b81d5fc9bddf5c22e63) is server-ordered; its other calls work there as [DocumentSync](/docs/native/android/reference/embedpdf#api-d1e1ccb56cd5f9a71ad68a43) says. Calls throw [PdfException.Code.SYNC\_DISABLED](/docs/native/android/reference/embedpdf#api-c1708cdbd88d103bae38ba53) when it was opened without sync.
+
+<a id="api-789826fdb8ef8a464d7fd593" />
+
+## ports
+
+<a id="api-523303af4d01c78727df8a75" />
+
+## combineTrust
+
+```kotlin
+fun combineTrust(ports: List<SignatureTrustPort>): SignatureTrustPort
+```
+
+One port for several. Every anchor keeps its own source, uses and limits; the order decides only which source a verdict names when several vouch. A port that fails is a gap, and the others still answer. With none, trust is unknown.
+
 <a id="api-4b58bc18ca80d16f3cce7ff1" />
 
 ## commands
@@ -377,6 +405,20 @@ fun ActionsConfig.Companion.forCurrentTimeZone(policy: ActionPolicyPatch? = null
 ```
 
 The config with `utcOffsetMinutes` set from the default time zone's offset now. The offset is fixed for the viewer's lifetime.
+
+<a id="api-0474b781b179c996621627dd" />
+
+## provider
+
+<a id="api-b4ba6ee8e61f093f6cd59234" />
+
+## foreignTrust
+
+```kotlin
+fun foreignTrust(provider: SignatureTrustProvider): SignatureTrustPort
+```
+
+A port over your own [provider](/docs/native/android/reference/embedpdf#api-0474b781b179c996621627dd), asked for every signature and every timestamp checked.
 
 <a id="api-85dc017ee433e00cf596b474" />
 
@@ -622,6 +664,48 @@ an open document from this viewer.
 
 with [PdfException.Code.UNSUPPORTED](/docs/native/android/reference/embedpdf#api-eb34c30aba527f86073b82b2) without the stage plugin, [PdfException.Code.NOT\_FOUND](/docs/native/android/reference/embedpdf#api-766b9aae3e48cffdf4fdc170) if the viewer doesn't hold the document, [PdfException.Code.NOT\_READY](/docs/native/android/reference/embedpdf#api-707016ce3220ba88e24eee0d) if the document isn't ready, or [PdfException.Code.INSTANCE\_CLOSED](/docs/native/android/reference/embedpdf#api-b96ed49e86ce432a73711a1d) if the viewer is destroyed.
 
+<a id="api-84a60c0f1501b3e50b08a17b" />
+
+## text
+
+<a id="api-c72310f57bbbb0e60eb98aaa" />
+
+## parseSyncAnswer
+
+```kotlin
+fun parseSyncAnswer(text: String): SyncAnswer
+```
+
+The answer [text](/docs/native/android/reference/embedpdf#api-84a60c0f1501b3e50b08a17b) holds, checked whole: `invalid-input` for anything else.
+
+<a id="api-f8bc89ad6c0a0635e20a77ee" />
+
+## text
+
+<a id="api-a98e983da821f0524ed805fd" />
+
+## parseSyncChange
+
+```kotlin
+fun parseSyncChange(text: String): SyncChange
+```
+
+The change [text](/docs/native/android/reference/embedpdf#api-f8bc89ad6c0a0635e20a77ee) holds, checked whole: `invalid-input` for anything else.
+
+<a id="api-cc374c8edba7e2a0ce5c2cec" />
+
+## text
+
+<a id="api-83fda8139814afe4ceb843af" />
+
+## parseSyncSnapshot
+
+```kotlin
+fun parseSyncSnapshot(text: String): SyncSnapshot
+```
+
+The snapshot [text](/docs/native/android/reference/embedpdf#api-cc374c8edba7e2a0ce5c2cec) holds, checked whole: `invalid-input` for anything else.
+
 <a id="api-0727e5506c800c81cbd87036" />
 
 ## props
@@ -735,6 +819,20 @@ suspend fun PdfViewer.selection(document: DocumentInfo): SelectionCapability
 
 The selection capability for [document](/docs/native/android/reference/embedpdf#api-a0d1fe88ae71550d086da588). Throws `unsupported` when the viewer was built without the selection plugin, whatever the document's state.
 
+<a id="api-1ee9726cfe63c3d50c810ca1" />
+
+## document
+
+<a id="api-0bc8abce10c20688920451e2" />
+
+## serverSync
+
+```kotlin
+fun PdfViewer.serverSync(document: DocumentInfo): DocumentSync.Server
+```
+
+The server-order sync of [document](/docs/native/android/reference/embedpdf#api-1ee9726cfe63c3d50c810ca1), without asking it. [DocumentSync.Server.pending](/docs/native/android/reference/embedpdf#api-9f196d98ff9252048fc7709f), [DocumentSync.Server.pendingFlow](/docs/native/android/reference/embedpdf#api-76237d9046572314909a6ecd) and [DocumentSync.Server.answer](/docs/native/android/reference/embedpdf#api-e3e298f5fa8664b8c4bec841) throw [PdfException.Code.WRONG\_SYNC\_ORDER](/docs/native/android/reference/embedpdf#api-c81304bd64ba9f2aca91ec1c) when [document](/docs/native/android/reference/embedpdf#api-1ee9726cfe63c3d50c810ca1) is client-ordered; its other calls work there as [DocumentSync](/docs/native/android/reference/embedpdf#api-d1e1ccb56cd5f9a71ad68a43) says. Calls throw [PdfException.Code.SYNC\_DISABLED](/docs/native/android/reference/embedpdf#api-c1708cdbd88d103bae38ba53) when it was opened without sync.
+
 <a id="api-a4e51cda6fa5eeb9b58deaa9" />
 
 ## platform
@@ -783,6 +881,20 @@ The signer [SignatureCapability.sign](/docs/native/android/reference/embedpdf#ap
 viewer.setSigner(AndroidKeyStoreSigner(alias))
 ```
 
+<a id="api-804e90a0a3f4aca5d8870dd3" />
+
+## port
+
+<a id="api-08b2e4c1923ef1bf9a87930a" />
+
+## setTimestampTrust
+
+```kotlin
+fun PdfViewer.setTimestampTrust(port: SignatureTrustPort?)
+```
+
+The authorities that may timestamp what the viewer seals, apart from the trust that judges signatures. Setting it checks nothing again: it applies from the next signing. `null` hands the authorities back to the trust ([setTrust](/docs/native/android/reference/embedpdf#api-85c546c3d7173ab5622270ce)). Ignored after the viewer shut down.
+
 <a id="api-6272644477fe40d18fd31346" />
 
 ## trust
@@ -795,7 +907,7 @@ viewer.setSigner(AndroidKeyStoreSigner(alias))
 fun PdfViewer.setTrust(trust: SignatureTrust?)
 ```
 
-The anchors validation trusts. `null` makes every verdict top out at [uniffi.epdf\_plugin\_signature.SignatureSummary.VALID\_UNTRUSTED](/docs/native/android/reference/embedpdf-bindings#api-7bb4f4a056699973c177521f). Ignored after the viewer shut down.
+The anchors validation trusts. `null` makes every verdict top out at [uniffi.epdf\_plugin\_signature.SignatureSummary.VALID\_UNTRUSTED](/docs/native/android/reference/embedpdf-bindings#api-7bb4f4a056699973c177521f). A [TrustAnchors](/docs/native/android/reference/embedpdf#api-aba5ee347d9ee5698fca7d7d) with `uses` or `name` and at least one certificate is set as its [TrustAnchors.port](/docs/native/android/reference/embedpdf#api-c62eb939d8922dac29563ceb), so those hold, and throws as `port()` does; any other trust vouches for every use, and one with no anchors reads `UNKNOWN` with `NONE_CONFIGURED`. Ignored after the viewer shut down.
 
 ```kotlin
 // Without anchors a good signature reads VALID_UNTRUSTED; the system's roots aren't consulted.
@@ -807,6 +919,20 @@ for (verdict in signatures.validate()) {
     println("${verdict.signature.fieldName}: ${verdict.summary}")
 }
 ```
+
+<a id="api-c918511bf7e69664f9607531" />
+
+## port
+
+<a id="api-68bb74175a1467de3b8aafd7" />
+
+## setTrust
+
+```kotlin
+fun PdfViewer.setTrust(port: SignatureTrustPort)
+```
+
+The anchors validation trusts, as a port: each anchor vouches only for its uses, and a verdict names the source that vouched ([SignatureVerdict](/docs/native/android/reference/embedpdf#api-86007c7d797fe98aa836005a)'s `trustedThrough`). Replaces anchors set with the other overload, whose plain path vouches for every use and with no anchors reads `UNKNOWN` with `NONE_CONFIGURED`. Every held verdict goes pending at once ([SignatureCapability.hasPendingVerdicts](/docs/native/android/reference/embedpdf#api-a47eba67b41b60755c164eb3)) and is checked again. Ignored after the viewer shut down.
 
 <a id="api-b905d343e47852ec2dc559ce" />
 
@@ -836,6 +962,20 @@ suspend fun PdfViewer.signatures(document: DocumentInfo): SignatureCapability
 
 The signature capability for [document](/docs/native/android/reference/embedpdf#api-6802e2380a715fbdef9f6a42). Throws `unsupported` when the viewer was built without the signature plugin, whatever the document's state.
 
+<a id="api-48dbce9bc84faa2c69c7b839" />
+
+## snapshot
+
+<a id="api-6277ebcf4e3af9302dca4198" />
+
+## splitSyncSnapshot
+
+```kotlin
+fun splitSyncSnapshot(snapshot: SyncSnapshot): List<SyncSnapshot>
+```
+
+[snapshot](/docs/native/android/reference/embedpdf#api-48dbce9bc84faa2c69c7b839) in parts that each fit the size limits and each apply on their own, in order. Throws `invalid-input` for a single record past the limits.
+
 <a id="api-6e118f506c20929815d6a575" />
 
 ## document
@@ -859,6 +999,62 @@ suspend fun PdfViewer.stamps(): StampCapability
 ```
 
 The viewer's stamp libraries. Throws `unsupported` when the viewer was built without the stamp plugin.
+
+<a id="api-50ad32b450940e72cc3c3228" />
+
+## answer
+
+<a id="api-d5946efe9a82a18edbe0d687" />
+
+## stringifySyncAnswer
+
+```kotlin
+fun stringifySyncAnswer(answer: SyncAnswer): String
+```
+
+The text form of [answer](/docs/native/android/reference/embedpdf#api-50ad32b450940e72cc3c3228), for a server to send: what [parseSyncAnswer](/docs/native/android/reference/embedpdf#api-c72310f57bbbb0e60eb98aaa) reads.
+
+<a id="api-d9387823d587f62948def4f7" />
+
+## change
+
+<a id="api-d3f3bc55756b7cebff0a432a" />
+
+## stringifySyncChange
+
+```kotlin
+fun stringifySyncChange(change: SyncChange): String
+```
+
+The text form of [change](/docs/native/android/reference/embedpdf#api-d9387823d587f62948def4f7), for sending it: what [parseSyncChange](/docs/native/android/reference/embedpdf#api-a98e983da821f0524ed805fd) reads.
+
+<a id="api-5a121ab6e8f69c804dc58063" />
+
+## snapshot
+
+<a id="api-0f7a9e500e3fb28a32808d96" />
+
+## stringifySyncSnapshot
+
+```kotlin
+fun stringifySyncSnapshot(snapshot: SyncSnapshot): String
+```
+
+The text form of [snapshot](/docs/native/android/reference/embedpdf#api-5a121ab6e8f69c804dc58063), resources included: what [parseSyncSnapshot](/docs/native/android/reference/embedpdf#api-83fda8139814afe4ceb843af) reads.
+
+<a id="api-40dca0d220a998d6cf429573" />
+
+## document
+
+<a id="api-63a3f3a6f1bee068493dfb65" />
+
+## sync
+
+```kotlin
+suspend fun PdfViewer.sync(document: DocumentInfo): DocumentSync
+```
+
+The sync of [document](/docs/native/android/reference/embedpdf#api-40dca0d220a998d6cf429573), in the shape of the order it opened with. Asks the document, so it throws `not-found` for one the viewer doesn't have and `not-ready` for one still loading.
 
 <a id="api-2ba1cd394dbc864e67e821a1" />
 
@@ -997,6 +1193,20 @@ an open document from this viewer.
 ### Throws PdfException
 
 with [PdfException.Code.UNSUPPORTED](/docs/native/android/reference/embedpdf#api-eb34c30aba527f86073b82b2) without the interaction plugin, [PdfException.Code.NOT\_FOUND](/docs/native/android/reference/embedpdf#api-766b9aae3e48cffdf4fdc170) if the viewer doesn't hold the document, [PdfException.Code.NOT\_READY](/docs/native/android/reference/embedpdf#api-707016ce3220ba88e24eee0d) if the document isn't ready, or [PdfException.Code.INSTANCE\_CLOSED](/docs/native/android/reference/embedpdf#api-b96ed49e86ce432a73711a1d) if the viewer is destroyed.
+
+<a id="api-c5d061e0f41e5b7b23538327" />
+
+## entries
+
+<a id="api-4ad505502fb9f2b650bd920e" />
+
+## trustedCertificates
+
+```kotlin
+fun trustedCertificates(entries: List<SignatureTrustedCertificate>): SignatureTrustPort
+```
+
+A port of your own certificates, each with what it may vouch for and for which signers. An entry without `uses` vouches for every use; one without `name` is called by the name in its certificate. Throws `invalid-input` for an entry whose certificate can't be read (`trustedCertificates(): entry N holds no certificate that can be read: ...`).
 
 <a id="api-8cc61642fd3c2171864c577a" />
 
@@ -2925,7 +3135,7 @@ with [PdfException.Code.INSTANCE\_CLOSED](/docs/native/android/reference/embedpd
 suspend fun canDelete(ref: AnnotationRef): Boolean
 ```
 
-Whether [delete](/docs/native/android/reference/embedpdf#api-5d67112877a6c378a2bbd358) would go through now: nothing keeps the annotation, or what goes with it, from being deleted. `false` for an annotation the document doesn't have.
+Whether [delete](/docs/native/android/reference/embedpdf#api-7e397611d1eb46bb050e983f) would go through now: nothing keeps the annotation, or what goes with it, from being deleted. `false` for an annotation the document doesn't have.
 
 ### Throws PdfException
 
@@ -2977,73 +3187,87 @@ Whether a person may move, resize or restyle the annotation now: its permission 
 
 with [PdfException.Code.INSTANCE\_CLOSED](/docs/native/android/reference/embedpdf#api-b96ed49e86ce432a73711a1d) after the document closes or the viewer is destroyed.
 
-<a id="api-388b425417df50ea366bd91d" />
+<a id="api-b0c0367b106786c93fb8813e" />
 
 ## draft
 
-<a id="api-0041df540f3584e85096790d" />
+<a id="api-278aab0e1d00f0af4d378f71" />
 
 ## page
 
-<a id="api-5ab6e12edb730b3992298bfd" />
+<a id="api-62453280b49d841bda37934b" />
 
 ## tool
 
-<a id="api-e001d2e5f6988857577b73f2" />
+<a id="api-c49a5219e3ca339f3f7b2a39" />
 
 ## select
 
-<a id="api-e33eb6ad42da5447f6e871fd" />
+<a id="api-29803d21c346df55dd8ca525" />
+
+## history
+
+<a id="api-82f9b8ccaf0420211f6a47a0" />
 
 ## create
 
 ```kotlin
-suspend fun create(draft: AnnotationDraft, page: PageRef, tool: ToolId? = null, select: Boolean = false): AnnotationRef
+suspend fun create(draft: AnnotationDraft, page: PageRef, tool: ToolId? = null, select: Boolean = false, history: Boolean = true): AnnotationRef
 ```
 
-Resolves with the created annotation's ref once the engine confirmed it. [draft](/docs/native/android/reference/embedpdf#api-388b425417df50ea366bd91d) is one of the typed drafts: [InkAnnotationDraft](/docs/native/android/reference/embedpdf#api-3f13544bb0e38dd437cb119c), [HighlightAnnotationDraft](/docs/native/android/reference/embedpdf#api-4fb810d66fbaeff22553552d), [UnderlineAnnotationDraft](/docs/native/android/reference/embedpdf#api-42bc21ca7a291913e4f253c6), [StrikeoutAnnotationDraft](/docs/native/android/reference/embedpdf#api-ea1fe57e6b29c5ac6355ddae), [SquigglyAnnotationDraft](/docs/native/android/reference/embedpdf#api-3f25f3193ce75a5f0aa520b1), [NoteAnnotationDraft](/docs/native/android/reference/embedpdf#api-88095616aaae4f9e01c8c1ce), [FreeTextAnnotationDraft](/docs/native/android/reference/embedpdf#api-7ddd96569f4e2a4c0d8472ff), [SquareAnnotationDraft](/docs/native/android/reference/embedpdf#api-aae179e77457446e7a89ca32), [CircleAnnotationDraft](/docs/native/android/reference/embedpdf#api-02caa7c1266baac0c45871ac), [LineAnnotationDraft](/docs/native/android/reference/embedpdf#api-cf269d7cdb179f7a7a361f8e), [PolylineAnnotationDraft](/docs/native/android/reference/embedpdf#api-3094283f1425a1dc5fdea99f), [PolygonAnnotationDraft](/docs/native/android/reference/embedpdf#api-2ede01d1f50f367e2c2bdcd9), [CaretAnnotationDraft](/docs/native/android/reference/embedpdf#api-e3dbf102c3b4f9773ecb0a36), [LinkAnnotationDraft](/docs/native/android/reference/embedpdf#api-4e7869754e7fef662c848ade) or [RedactionAnnotationDraft](/docs/native/android/reference/embedpdf#api-74caf1eddcbb8501f7672e7f). [tool](/docs/native/android/reference/embedpdf#api-5ab6e12edb730b3992298bfd) picks the tool whose defaults it starts from; [select](/docs/native/android/reference/embedpdf#api-e001d2e5f6988857577b73f2) selects it afterwards. Throws `invalid-input` for a value the engine refuses, naming the field, or for a number JSON can't hold.
+Resolves with the created annotation's ref once the engine confirmed it. [draft](/docs/native/android/reference/embedpdf#api-b0c0367b106786c93fb8813e) is one of the typed drafts: [InkAnnotationDraft](/docs/native/android/reference/embedpdf#api-3f13544bb0e38dd437cb119c), [HighlightAnnotationDraft](/docs/native/android/reference/embedpdf#api-4fb810d66fbaeff22553552d), [UnderlineAnnotationDraft](/docs/native/android/reference/embedpdf#api-42bc21ca7a291913e4f253c6), [StrikeoutAnnotationDraft](/docs/native/android/reference/embedpdf#api-ea1fe57e6b29c5ac6355ddae), [SquigglyAnnotationDraft](/docs/native/android/reference/embedpdf#api-3f25f3193ce75a5f0aa520b1), [NoteAnnotationDraft](/docs/native/android/reference/embedpdf#api-88095616aaae4f9e01c8c1ce), [FreeTextAnnotationDraft](/docs/native/android/reference/embedpdf#api-7ddd96569f4e2a4c0d8472ff), [SquareAnnotationDraft](/docs/native/android/reference/embedpdf#api-aae179e77457446e7a89ca32), [CircleAnnotationDraft](/docs/native/android/reference/embedpdf#api-02caa7c1266baac0c45871ac), [LineAnnotationDraft](/docs/native/android/reference/embedpdf#api-cf269d7cdb179f7a7a361f8e), [PolylineAnnotationDraft](/docs/native/android/reference/embedpdf#api-3094283f1425a1dc5fdea99f), [PolygonAnnotationDraft](/docs/native/android/reference/embedpdf#api-2ede01d1f50f367e2c2bdcd9), [CaretAnnotationDraft](/docs/native/android/reference/embedpdf#api-e3dbf102c3b4f9773ecb0a36), [LinkAnnotationDraft](/docs/native/android/reference/embedpdf#api-4e7869754e7fef662c848ade) or [RedactionAnnotationDraft](/docs/native/android/reference/embedpdf#api-74caf1eddcbb8501f7672e7f). [tool](/docs/native/android/reference/embedpdf#api-62453280b49d841bda37934b) picks the tool whose defaults it starts from; [select](/docs/native/android/reference/embedpdf#api-c49a5219e3ca339f3f7b2a39) selects it afterwards; [history](/docs/native/android/reference/embedpdf#api-29803d21c346df55dd8ca525) `false` creates it without an undo step. Throws `invalid-input` for a value the engine refuses, naming the field, or for a number JSON can't hold.
 
 A create that started lands even when the caller is cancelled, as with the JSON form.
 
-<a id="api-8b2f84de1417fb4c5b7e2727" />
+<a id="api-67bdf773285e03a8ec5e0e58" />
 
 ## fieldsJson
 
-<a id="api-3166f21f94d26e7618198841" />
+<a id="api-576261e9f5a182ccaa1c98d5" />
 
 ## page
 
-<a id="api-8dab8f370197a975327f9eab" />
+<a id="api-5b1f9c7c9fd3ba7f307b5790" />
 
 ## tool
 
-<a id="api-92ed46b759378a12b81127e7" />
+<a id="api-eae959335b2ac5e12337a8e2" />
 
 ## select
 
-<a id="api-db0fe99817a0423698822bed" />
+<a id="api-f5eef845b60412cf2a323b54" />
+
+## history
+
+<a id="api-73d859d32c0cfd47cbb89e19" />
 
 ## create
 
 ```kotlin
-suspend fun create(fieldsJson: String, page: PageRef, tool: ToolId? = null, select: Boolean = false): AnnotationRef
+suspend fun create(fieldsJson: String, page: PageRef, tool: ToolId? = null, select: Boolean = false, history: Boolean = true): AnnotationRef
 ```
 
-Resolves with the created annotation's ref once the engine confirmed it. [fieldsJson](/docs/native/android/reference/embedpdf#api-8b2f84de1417fb4c5b7e2727) is the engine's field bag for the subtype (`{"subtype": "square", "box": …}`): the way to create a subtype, or set a field, the typed drafts don't cover. [tool](/docs/native/android/reference/embedpdf#api-8dab8f370197a975327f9eab) picks the tool whose defaults it starts from; [select](/docs/native/android/reference/embedpdf#api-92ed46b759378a12b81127e7) selects it afterwards, and leaving it out is `false`, as in the engine (`AnnotationHandle::create` in `crates/plugins/annotation/src/ffi/handle.rs`). Throws `invalid-input` for a value the engine refuses, naming the field.
+Resolves with the created annotation's ref once the engine confirmed it. [fieldsJson](/docs/native/android/reference/embedpdf#api-67bdf773285e03a8ec5e0e58) is the engine's field bag for the subtype (`{"subtype": "square", "box": …}`): the way to create a subtype, or set a field, the typed drafts don't cover. [tool](/docs/native/android/reference/embedpdf#api-5b1f9c7c9fd3ba7f307b5790) picks the tool whose defaults it starts from; [select](/docs/native/android/reference/embedpdf#api-eae959335b2ac5e12337a8e2) selects it afterwards, and leaving it out is `false`, as in the engine (`AnnotationHandle::create` in `crates/plugins/annotation/src/ffi/handle.rs`). [history](/docs/native/android/reference/embedpdf#api-f5eef845b60412cf2a323b54) `false` creates it without an undo step, for an annotation the app loads or receives from its server. Throws `invalid-input` for a value the engine refuses, naming the field.
 
 A create that started lands even when the caller is cancelled, and the caller then sees its cancellation rather than the ref (see the [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
 
-<a id="api-1febd3c407fd949d23ceab08" />
+<a id="api-a96893d8e3a2a0bfcf10198a" />
 
 ## ref
 
-<a id="api-5d67112877a6c378a2bbd358" />
+<a id="api-3c90029ab507f199e22fe010" />
+
+## history
+
+<a id="api-7e397611d1eb46bb050e983f" />
 
 ## delete
 
 ```kotlin
-suspend fun delete(ref: AnnotationRef)
+suspend fun delete(ref: AnnotationRef, history: Boolean = true)
 ```
+
+Deletes an annotation. [history](/docs/native/android/reference/embedpdf#api-3c90029ab507f199e22fe010) `false` deletes it without an undo step, for a delete the app receives from its server.
 
 A delete that started lands even when the caller is cancelled (see the [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
 
@@ -3378,23 +3602,27 @@ val tools: AnnotationToolsCapability
 
 The authoring tools, their defaults and the snap settings.
 
-<a id="api-a2851063a4300cce6ac31038" />
+<a id="api-d62ad693533c71bce18847ba" />
 
 ## ref
 
-<a id="api-6c94d12b5b87816174e34c57" />
+<a id="api-e1c994e1a4c03a682be86f87" />
 
 ## patch
 
-<a id="api-aad91bbf8adb921b1446c685" />
+<a id="api-7c68ffd80cb821c1b9e7a3ea" />
+
+## history
+
+<a id="api-17ba07100545c4a2666f6deb" />
 
 ## update
 
 ```kotlin
-suspend fun update(ref: AnnotationRef, patch: AnnotationPatch)
+suspend fun update(ref: AnnotationRef, patch: AnnotationPatch, history: Boolean = true)
 ```
 
-Changes an annotation with the typed patch for its subtype: [InkAnnotationPatch](/docs/native/android/reference/embedpdf#api-9a5caed7f010344ad74a3480), [HighlightAnnotationPatch](/docs/native/android/reference/embedpdf#api-637d1d1594aae77ebbf21f27), [UnderlineAnnotationPatch](/docs/native/android/reference/embedpdf#api-857002ad852b2b581090edcf), [StrikeoutAnnotationPatch](/docs/native/android/reference/embedpdf#api-b361e0b44aa0f7e9baaafcd5), [SquigglyAnnotationPatch](/docs/native/android/reference/embedpdf#api-36d296b2f9d81c31f6a1a31e), [NoteAnnotationPatch](/docs/native/android/reference/embedpdf#api-f8f7ff03d499635d24dd7b7c), [FreeTextAnnotationPatch](/docs/native/android/reference/embedpdf#api-ac2be70b7c383bfaa5d7bcad), [SquareAnnotationPatch](/docs/native/android/reference/embedpdf#api-3da7bff2007bd154c35cec82), [CircleAnnotationPatch](/docs/native/android/reference/embedpdf#api-f042968a76a16663624ed066), [LineAnnotationPatch](/docs/native/android/reference/embedpdf#api-b6ef6283aae638dd06106cf1), [PolylineAnnotationPatch](/docs/native/android/reference/embedpdf#api-da407a0b8a6d3212a995210d), [PolygonAnnotationPatch](/docs/native/android/reference/embedpdf#api-36bb3bcd53e2ecc9d3d31049), [CaretAnnotationPatch](/docs/native/android/reference/embedpdf#api-9b80aabf9d79368ac4bfe353), [LinkAnnotationPatch](/docs/native/android/reference/embedpdf#api-1f0623fa1e322dde42f5266a), [RedactionAnnotationPatch](/docs/native/android/reference/embedpdf#api-a1526bea3893da1703a7e50e), [StampAnnotationPatch](/docs/native/android/reference/embedpdf#api-0e9703e9909e183de9c3b799) or [FileAttachmentAnnotationPatch](/docs/native/android/reference/embedpdf#api-42b7d06c2e9b86bde762cfef). Members the patch leaves out keep their values. Throws `invalid-input` for a value the engine refuses, including a patch of another subtype's fields.
+Changes an annotation with the typed patch for its subtype: [InkAnnotationPatch](/docs/native/android/reference/embedpdf#api-9a5caed7f010344ad74a3480), [HighlightAnnotationPatch](/docs/native/android/reference/embedpdf#api-637d1d1594aae77ebbf21f27), [UnderlineAnnotationPatch](/docs/native/android/reference/embedpdf#api-857002ad852b2b581090edcf), [StrikeoutAnnotationPatch](/docs/native/android/reference/embedpdf#api-b361e0b44aa0f7e9baaafcd5), [SquigglyAnnotationPatch](/docs/native/android/reference/embedpdf#api-36d296b2f9d81c31f6a1a31e), [NoteAnnotationPatch](/docs/native/android/reference/embedpdf#api-f8f7ff03d499635d24dd7b7c), [FreeTextAnnotationPatch](/docs/native/android/reference/embedpdf#api-ac2be70b7c383bfaa5d7bcad), [SquareAnnotationPatch](/docs/native/android/reference/embedpdf#api-3da7bff2007bd154c35cec82), [CircleAnnotationPatch](/docs/native/android/reference/embedpdf#api-f042968a76a16663624ed066), [LineAnnotationPatch](/docs/native/android/reference/embedpdf#api-b6ef6283aae638dd06106cf1), [PolylineAnnotationPatch](/docs/native/android/reference/embedpdf#api-da407a0b8a6d3212a995210d), [PolygonAnnotationPatch](/docs/native/android/reference/embedpdf#api-36bb3bcd53e2ecc9d3d31049), [CaretAnnotationPatch](/docs/native/android/reference/embedpdf#api-9b80aabf9d79368ac4bfe353), [LinkAnnotationPatch](/docs/native/android/reference/embedpdf#api-1f0623fa1e322dde42f5266a), [RedactionAnnotationPatch](/docs/native/android/reference/embedpdf#api-a1526bea3893da1703a7e50e), [StampAnnotationPatch](/docs/native/android/reference/embedpdf#api-0e9703e9909e183de9c3b799) or [FileAttachmentAnnotationPatch](/docs/native/android/reference/embedpdf#api-42b7d06c2e9b86bde762cfef). Members the patch leaves out keep their values. [history](/docs/native/android/reference/embedpdf#api-7c68ffd80cb821c1b9e7a3ea) `false` changes it without an undo step. Throws `invalid-input` for a value the engine refuses, including a patch of another subtype's fields.
 
 A change that started lands even when the caller is cancelled, as with the JSON form.
 
@@ -3408,23 +3636,27 @@ annotations.update(
 if (annotations.canDelete(ref)) annotations.delete(ref)
 ```
 
-<a id="api-baaf56b455c9d0210258f409" />
+<a id="api-e82d4c5d1b3ca83a16cd1860" />
 
 ## ref
 
-<a id="api-45d2e8dd5f677891864aead6" />
+<a id="api-e2a3f8d8a0b4c4add0841456" />
 
 ## patchJson
 
-<a id="api-5f74a3c8333b3c3600a09bc8" />
+<a id="api-f5819d0388a8d46cfdad6ff5" />
+
+## history
+
+<a id="api-7fa093e335394239daa9e1e3" />
 
 ## update
 
 ```kotlin
-suspend fun update(ref: AnnotationRef, patchJson: String)
+suspend fun update(ref: AnnotationRef, patchJson: String, history: Boolean = true)
 ```
 
-Changes an annotation. [patchJson](/docs/native/android/reference/embedpdf#api-45d2e8dd5f677891864aead6) is the engine's field bag: members it leaves out keep their values, and `null` clears one. Throws `invalid-input` for a value the engine refuses, including another subtype's fields.
+Changes an annotation. [patchJson](/docs/native/android/reference/embedpdf#api-e2a3f8d8a0b4c4add0841456) is the engine's field bag: members it leaves out keep their values, and `null` clears one. Throws `invalid-input` for a value the engine refuses, including another subtype's fields. [history](/docs/native/android/reference/embedpdf#api-f5819d0388a8d46cfdad6ff5) `false` changes it without an undo step, for a change the app receives from its server.
 
 A change that started lands even when the caller is cancelled (see the [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
 
@@ -4362,7 +4594,7 @@ A confirmed delete: every annotation that went with it (replies, a popup) in `re
 interface AnnotationDraft
 ```
 
-A typed create draft: the engine's field bag for one subtype, with its `subtype`. [AnnotationCapability.create](/docs/native/android/reference/embedpdf#api-db0fe99817a0423698822bed) takes one.
+A typed create draft: the engine's field bag for one subtype, with its `subtype`. [AnnotationCapability.create](/docs/native/android/reference/embedpdf#api-73d859d32c0cfd47cbb89e19) takes one.
 
 <a id="api-e1b7c0927803c4d18ba088e3" />
 
@@ -4810,6 +5042,46 @@ the page's total display rotation in degrees, so an upright tool's ghost stands 
 ### Param zoom
 
 the view's zoom, for a ghost that keeps its size on screen; `null` is 1.
+
+### Throws PdfException
+
+with [PdfException.Code.INSTANCE\_CLOSED](/docs/native/android/reference/embedpdf#api-b96ed49e86ce432a73711a1d) after the document closes or the viewer is destroyed.
+
+<a id="api-35ff3a0fff9397c4b55ee684" />
+
+## observeOverlayChanges
+
+```kotlin
+fun observeOverlayChanges(): Flow<List<PageRef>>
+```
+
+One value after every change that can move what [overlayItems](/docs/native/android/reference/embedpdf#api-c1f355a0dc5ee1b791028a62) gives: the pages where a drawing became an annotation in that change, often none. Keep drawing a committed drawing until its page's bitmap shows the annotation; a cancelled drawing commits nothing. Completes when the document closes (at once if it already has) or the viewer is destroyed. Each collection is a new subscription.
+
+<a id="api-156d528e294bd37e5f7e262e" />
+
+## page
+
+<a id="api-ff33a7f71ad901c21e253f5b" />
+
+## view
+
+### Param view
+
+the zoom and rotation the page is shown at.
+
+<a id="api-c1f355a0dc5ee1b791028a62" />
+
+## overlayItems
+
+```kotlin
+suspend fun overlayItems(page: PageRef, view: AnnotationViewEnv): List<AnnotationOverlayItem>
+```
+
+What to draw over [page](/docs/native/android/reference/embedpdf#api-156d528e294bd37e5f7e262e)'s bitmap for the annotations being made on it: a stroke being drawn, a markup or placement preview. Empty when nothing is in progress. Read it again on each [observeOverlayChanges](/docs/native/android/reference/embedpdf#api-35ff3a0fff9397c4b55ee684) value.
+
+### Param view
+
+the zoom and rotation the page is shown at.
 
 ### Throws PdfException
 
@@ -10905,6 +11177,26 @@ This method may be used to iterate over the constants.
 
 The function returns a new instance of the array on every call. The array could be mutated, so working with it may also require defensive copying. Consider using `entries` property as a more efficient alternative returning an immutable list of enum entries.
 
+<a id="api-f997e23fc26615e9da78f9ee" />
+
+## AnnotationOverlayItem
+
+```kotlin
+typealias AnnotationOverlayItem = uniffi.epdf_plugin_annotation.AnnotationOverlayItem
+```
+
+One annotation being made, as nodes to draw over its page's bitmap: its `id`, its `source` (`DRAFT` or `GHOST`), the `frame` it draws in and the `frameRotation` to turn its nodes by about the frame's centre, the `opacity` the whole item draws at, and its `nodes`, in unrotated page points. Read them with [AnnotationDraftsCapability.overlayItems](/docs/native/android/reference/embedpdf#api-c1f355a0dc5ee1b791028a62).
+
+<a id="api-108ba3d1f3b294887bfcc1af" />
+
+## AnnotationOverlaySource
+
+```kotlin
+typealias AnnotationOverlaySource = uniffi.epdf_plugin_annotation.AnnotationOverlaySource
+```
+
+Why an overlay item is drawn: `DRAFT` for something being made (a stroke being drawn, a markup preview), `GHOST` for a see-through preview of what a tool would place.
+
 <a id="api-0345eb08982b30357462cf0b" />
 
 ## AnnotationPageQuads
@@ -10947,7 +11239,7 @@ The patch [json](/docs/native/android/reference/embedpdf#api-8f3c93dea663cfce98c
 interface AnnotationPatch
 ```
 
-A typed patch: the members of one subtype to change. [AnnotationCapability.update](/docs/native/android/reference/embedpdf#api-5f74a3c8333b3c3600a09bc8) and [AnnotationToolsCapability.updateDefaults](/docs/native/android/reference/embedpdf#api-f8166396ae0a149773d4f73e) take one, and [AnnotationToolsCapability.defaults](/docs/native/android/reference/embedpdf#api-b6b62eae32ff9d538d35464e) reads a tool's defaults as one.
+A typed patch: the members of one subtype to change. [AnnotationCapability.update](/docs/native/android/reference/embedpdf#api-7fa093e335394239daa9e1e3) and [AnnotationToolsCapability.updateDefaults](/docs/native/android/reference/embedpdf#api-f8166396ae0a149773d4f73e) take one, and [AnnotationToolsCapability.defaults](/docs/native/android/reference/embedpdf#api-b6b62eae32ff9d538d35464e) reads a tool's defaults as one.
 
 A patch reads from the field bag it writes, one key list for both ways, through its companion's [Reader.fromJson](/docs/native/android/reference/embedpdf#api-6e9d73c40477c08a0a3b6cee). A key the patch doesn't declare is ignored. A missing key leaves its member `null` or [Nullable.Unchanged](/docs/native/android/reference/embedpdf#api-dfa33506a563e258484e8fef). `null` reads as [Nullable.Clear](/docs/native/android/reference/embedpdf#api-13d5315a478742739c7f59c8) on a [Nullable](/docs/native/android/reference/embedpdf#api-a3ac57ce1e5b1ed34b952fdc) member and as left out on any other. A declared key whose value the member can't hold throws.
 
@@ -10962,6 +11254,66 @@ abstract fun json(): String
 ```
 
 The field bag as the engine reads it: keys sorted, unset members left out. Throws [PdfException](/docs/native/android/reference/embedpdf#api-3accdfa0918b5b8fbe372527) `invalid-input` for a number JSON can't hold (NaN or an infinity).
+
+<a id="api-e9fe8f4e1ac0815deb92b512" />
+
+## AnnotationPathSegment
+
+```kotlin
+typealias AnnotationPathSegment = uniffi.epdf_plugin_annotation.AnnotationPathSegment
+```
+
+One step of a scene path: one of the `AnnotationPathSegment*` variants below, in page points.
+
+<a id="api-876f99204bc51cf9570fc69d" />
+
+## AnnotationPathSegmentClose
+
+```kotlin
+typealias AnnotationPathSegmentClose = AnnotationPathSegment.Close
+```
+
+Closes the subpath with a line back to its start.
+
+<a id="api-ccd290743f4c34b73b249f43" />
+
+## AnnotationPathSegmentCubicTo
+
+```kotlin
+typealias AnnotationPathSegmentCubicTo = AnnotationPathSegment.CubicTo
+```
+
+A cubic curve to `to`, bent toward `control1` and then `control2`.
+
+<a id="api-c002f46fe0fc902e006f758b" />
+
+## AnnotationPathSegmentLineTo
+
+```kotlin
+typealias AnnotationPathSegmentLineTo = AnnotationPathSegment.LineTo
+```
+
+A straight line to `to`.
+
+<a id="api-76e7507b68249834fcadca04" />
+
+## AnnotationPathSegmentMoveTo
+
+```kotlin
+typealias AnnotationPathSegmentMoveTo = AnnotationPathSegment.MoveTo
+```
+
+Starts a new subpath at `to`.
+
+<a id="api-50a2c4647e3147c2602f1d89" />
+
+## AnnotationPathSegmentQuadTo
+
+```kotlin
+typealias AnnotationPathSegmentQuadTo = AnnotationPathSegment.QuadTo
+```
+
+A quadratic curve to `to`, bent toward `control`.
 
 <a id="api-cdfe3c64411536e534e5f05d" />
 
@@ -11820,6 +12172,86 @@ val plainText: String
 ```
 
 The text without its styles: each paragraph's runs joined, one paragraph per line. The engine writes the same to `contents`, after spelling a `\r\n` or `\r` inside a run's text as `\n`.
+
+<a id="api-3d9b4bc0f0b3a8bb00b5cb6d" />
+
+## AnnotationSceneNode
+
+```kotlin
+typealias AnnotationSceneNode = uniffi.epdf_plugin_annotation.AnnotationSceneNode
+```
+
+One thing an overlay item draws: one of the `AnnotationSceneNode*` variants below, each with its `paint` and an optional `clip` rect, in unrotated page points.
+
+<a id="api-46344acd193cb75502c2e8c8" />
+
+## AnnotationSceneNodeEllipse
+
+```kotlin
+typealias AnnotationSceneNodeEllipse = AnnotationSceneNode.Ellipse
+```
+
+The ellipse inside the box `rect`.
+
+<a id="api-9f7fe993290c83a403216f52" />
+
+## AnnotationSceneNodeLine
+
+```kotlin
+typealias AnnotationSceneNodeLine = AnnotationSceneNode.Line
+```
+
+A line from `a` to `b`.
+
+<a id="api-3791e73a4d5ab1433efcba26" />
+
+## AnnotationSceneNodePath
+
+```kotlin
+typealias AnnotationSceneNodePath = AnnotationSceneNode.Path
+```
+
+A path, as its `segments`.
+
+<a id="api-9bbdbf1406c08589bd80ff51" />
+
+## AnnotationSceneNodePoly
+
+```kotlin
+typealias AnnotationSceneNodePoly = AnnotationSceneNode.Poly
+```
+
+`points` joined by lines, and back to the first when `closed`.
+
+<a id="api-fbad4cb742a2190a5f222a0f" />
+
+## AnnotationSceneNodeRectangle
+
+```kotlin
+typealias AnnotationSceneNodeRectangle = AnnotationSceneNode.Rectangle
+```
+
+A box, `rect`.
+
+<a id="api-06f8e27f33774a69ae5f8b51" />
+
+## AnnotationSceneNodeText
+
+```kotlin
+typealias AnnotationSceneNodeText = AnnotationSceneNode.Text
+```
+
+`text` at `fontSize` in `fontFamily` (the default font when `null`), its baseline starting at `at`, turned by `rotation` degrees clockwise about `at`.
+
+<a id="api-c68fb88fff9e0caf2125249a" />
+
+## AnnotationScenePaint
+
+```kotlin
+typealias AnnotationScenePaint = uniffi.epdf_plugin_annotation.AnnotationScenePaint
+```
+
+How a scene node paints: `fill` and `stroke` colours (`null` means none), stroke `width`, `opacity`, `dash`, `blend`, `lineCap`, `join`, the `evenOdd` fill rule, and `hairline` (a 1-point stroke in view space whatever the zoom).
 
 <a id="api-a724c10f87f3d78787bf0cd9" />
 
@@ -13091,6 +13523,20 @@ suspend fun defaults(tool: ToolId): String
 
 The engine's field bag a new annotation from this tool starts with, as JSON.
 
+<a id="api-ce9a338022a008778dbd3445" />
+
+## tool
+
+<a id="api-8ff89d9f0273a88132f49a50" />
+
+## inkBehavior
+
+```kotlin
+suspend fun inkBehavior(tool: ToolId): InkToolBehavior?
+```
+
+How an ink tool joins strokes and whether it straightens them, as [setInkBehavior](/docs/native/android/reference/embedpdf#api-1767e7a76d6e5c40bcb0729d) last set it or the tool started out: `ink` joins strokes drawn within 800 ms and doesn't straighten, `ink-highlight` joins within 800 ms and straightens a nearly straight stroke. `null` for a tool without ink behavior, or no tool by that id.
+
 <a id="api-aea339f073c29bedee4f5d4f" />
 
 ## tool
@@ -13104,6 +13550,50 @@ suspend fun properties(tool: ToolId): AnnotationSelectionProps
 ```
 
 What the tool's style panel shows.
+
+<a id="api-c8d88894e65209585dc3beea" />
+
+## toolJson
+
+<a id="api-79cf7b1f960a45ef974c9f9d" />
+
+## register
+
+```kotlin
+suspend fun register(toolJson: String): Registration
+```
+
+Adds a tool, or changes the one whose id is taken, from its JSON: an entry of the annotation settings' `tools` list. Members the entry leaves out keep the tool's value.
+
+[Registration.unregister](/docs/native/android/reference/embedpdf#api-f4cf9bc6bdaa7508ddf308e0) takes the registration back: a tool it added goes away, a tool it changed returns to what it was. Registrations of one tool stack: removing the newest restores the one before it, and removing them in any order ends with the tool as it was before the first. Dropping the result keeps the registration.
+
+### Throws PdfException
+
+with [PdfException.Code.INVALID\_INPUT](/docs/native/android/reference/embedpdf#api-11aabc84dee5f93c6c127afe) when [toolJson](/docs/native/android/reference/embedpdf#api-c8d88894e65209585dc3beea) isn't JSON or the engine refuses the entry.
+
+<a id="api-400b6c1ecb958d1aa142107c" />
+
+## behavior
+
+<a id="api-2fe2f705dd76f1da9bd37754" />
+
+## tool
+
+<a id="api-1767e7a76d6e5c40bcb0729d" />
+
+## setInkBehavior
+
+```kotlin
+suspend fun setInkBehavior(behavior: InkToolBehavior, tool: ToolId): Registration
+```
+
+Sets how the ink tool [tool](/docs/native/android/reference/embedpdf#api-2fe2f705dd76f1da9bd37754) joins strokes and whether it straightens them. The tool's other members stay. Each tool is set on its own: `ink-highlight` started as a copy of `ink`, so changing `ink` leaves it alone.
+
+This registers the change through [register](/docs/native/android/reference/embedpdf#api-79cf7b1f960a45ef974c9f9d). [Registration.unregister](/docs/native/android/reference/embedpdf#api-f4cf9bc6bdaa7508ddf308e0) restores the behavior the tool had before this call, and a second call stacks on the first. A stroke already waiting to join keeps the window it started with.
+
+### Throws PdfException
+
+with [PdfException.Code.INVALID\_INPUT](/docs/native/android/reference/embedpdf#api-11aabc84dee5f93c6c127afe) when the join window is negative.
 
 <a id="api-b6d185e8c456b70ac40326e2" />
 
@@ -13262,6 +13752,16 @@ Returns an array containing the constants of this enum type, in the order they'r
 This method may be used to iterate over the constants.
 
 The function returns a new instance of the array on every call. The array could be mutated, so working with it may also require defensive copying. Consider using `entries` property as a more efficient alternative returning an immutable list of enum entries.
+
+<a id="api-9f9e93ff1b2f1d5d8ae94158" />
+
+## AnnotationViewEnv
+
+```kotlin
+typealias AnnotationViewEnv = uniffi.epdf_plugin_annotation.AnnotationViewEnv
+```
+
+The view an overlay is laid out for: the `zoom` from page points to view points and the page's `rotation` in the view, in degrees clockwise.
 
 <a id="api-2b3021f7ad83e851159b54cc" />
 
@@ -16043,7 +16543,7 @@ constructor(resolver: ContentResolver, fallback: DocumentFetcher = HttpDocumentF
 
 ### Param url
 
-the document's address, as the caller passed it to [PdfViewer.open](/docs/native/android/reference/embedpdf#api-edac357c4ef579d99307a522).
+the document's address, as the caller passed it to [PdfViewer.open](/docs/native/android/reference/embedpdf#api-3f6eb6908d977057301ca9e5).
 
 <a id="api-d71841a1e1876922965b852b" />
 
@@ -16063,7 +16563,7 @@ The viewer calls this; you don't. A missing source, or one the provider has no s
 
 ### Param url
 
-the document's address, as the caller passed it to [PdfViewer.open](/docs/native/android/reference/embedpdf#api-edac357c4ef579d99307a522).
+the document's address, as the caller passed it to [PdfViewer.open](/docs/native/android/reference/embedpdf#api-3f6eb6908d977057301ca9e5).
 
 ### Return
 
@@ -16712,6 +17212,350 @@ typealias DocumentStatus = uniffi.epdf_viewer_host.DocumentStatus
 ```
 
 Where a tab is in its life: `LOADING`, `LOCKED` (it needs a password, see [PdfViewer.unlock](/docs/native/android/reference/embedpdf#api-2d47d1635fe346b0fe7034cd)), `READY`, or `FAILED` (the open failed, and [DocumentInfo](/docs/native/android/reference/embedpdf#api-ea344f74af825f6863447b6f)'s `error` says why).
+
+<a id="api-f7e3418066bef1977b10e98e" />
+
+## Client
+
+```kotlin
+class Client : DocumentSync
+```
+
+Client order: each local write's records go to the other copies of the same file, and their records come back through `apply`. [observeChanges](/docs/native/android/reference/embedpdf#api-f2547d749a452b35eca0a951) and [sends](/docs/native/android/reference/embedpdf#api-f672f1d35edc9a7b55aa10f5) throw [PdfException.Code.WRONG\_SYNC\_ORDER](/docs/native/android/reference/embedpdf#api-c81304bd64ba9f2aca91ec1c) on a server-ordered document; the `apply` overloads don't check the order (see [DocumentSync](/docs/native/android/reference/embedpdf#api-d1e1ccb56cd5f9a71ad68a43)). Calls throw [PdfException.Code.SYNC\_DISABLED](/docs/native/android/reference/embedpdf#api-c1708cdbd88d103bae38ba53) on a document without sync, and a change for another file throws [PdfException.Code.OTHER\_VERSION](/docs/native/android/reference/embedpdf#api-3645f57ad8a885879611a7d8).
+
+<a id="api-6a757fcfba2f830a5689d1a1" />
+
+## change
+
+<a id="api-4cf48eea299a4ae50f4ed3c1" />
+
+## origin
+
+<a id="api-ab557620b0757cae1f461393" />
+
+## apply
+
+```kotlin
+suspend fun apply(change: SyncChange, origin: SyncApplyOrigin = SyncApplyOrigin()): SyncApplyResult
+```
+
+Restores a change another copy of the file sent, in one write, trusting it: the records are applied as they are, with the attribution they carry, and nobody's rights are checked. Use it for changes the app already checked, such as its own server's. For a change that is one person's, pass their [SyncAuthor](/docs/native/android/reference/embedpdf#api-cc53cf9a91693c93a9301936) to the other overload; that parameter takes no `null`, so a lookup that found nobody can't end up here.
+
+The writes are published as another session's, from [origin](/docs/native/android/reference/embedpdf#api-4cf48eea299a4ae50f4ed3c1), and keep no undo. An empty origin, the default, is each record's own session, now.
+
+<a id="api-1f27853d2ca1b22e1d1b8442" />
+
+## change
+
+<a id="api-f60570e7c5f8a2075e50db81" />
+
+## author
+
+<a id="api-0e1a4b12ef78f89546f43c8a" />
+
+## origin
+
+<a id="api-34b3f9baab675649358a9e7c" />
+
+## apply
+
+```kotlin
+suspend fun apply(change: SyncChange, author: SyncAuthor, origin: SyncApplyOrigin = SyncApplyOrigin()): SyncApplyResult
+```
+
+Applies a change as [author](/docs/native/android/reference/embedpdf#api-f60570e7c5f8a2075e50db81)'s. Each record is checked against the author's scope, and the ones it doesn't allow are left out and listed in the result's `dropped`. Otherwise as the overload without an author. Take [author](/docs/native/android/reference/embedpdf#api-f60570e7c5f8a2075e50db81) from the app's authenticated session for the sender, never from the incoming records.
+
+<a id="api-9ec3157cdc847eba938c6cf5" />
+
+## snapshot
+
+<a id="api-4eaa0b54f11d36b97996f702" />
+
+## origin
+
+<a id="api-9694e8e5f9ee19960ea75d4f" />
+
+## apply
+
+```kotlin
+suspend fun apply(snapshot: SyncSnapshot, origin: SyncApplyOrigin = SyncApplyOrigin()): SyncApplyResult
+```
+
+Restores a snapshot, or records an app loaded from its rows, trusting them as [apply](/docs/native/android/reference/embedpdf#api-9694e8e5f9ee19960ea75d4f) without an author trusts a change.
+
+<a id="api-bb5228187c82acbfb11e79fd" />
+
+## snapshot
+
+<a id="api-ce3036bd3fc54964f0010bb5" />
+
+## author
+
+<a id="api-653dbf5368f121143c6596a9" />
+
+## origin
+
+<a id="api-b6f3b012fb94b179fd396bfa" />
+
+## apply
+
+```kotlin
+suspend fun apply(snapshot: SyncSnapshot, author: SyncAuthor, origin: SyncApplyOrigin = SyncApplyOrigin()): SyncApplyResult
+```
+
+Applies a snapshot as [author](/docs/native/android/reference/embedpdf#api-ce3036bd3fc54964f0010bb5)'s, each record checked against the author's scope. Take [author](/docs/native/android/reference/embedpdf#api-ce3036bd3fc54964f0010bb5) from the app's authenticated session, never from the incoming records.
+
+<a id="api-f2547d749a452b35eca0a951" />
+
+## observeChanges
+
+```kotlin
+fun observeChanges(): Flow<SyncChange>
+```
+
+Each change a local write of the document makes from when collection starts. A write asked for before then is not sent: [snapshot](/docs/native/android/reference/embedpdf#api-fcc8f4ec99aff073830877bb) covers it. Collection throws [PdfException.Code.SYNC\_DISABLED](/docs/native/android/reference/embedpdf#api-c1708cdbd88d103bae38ba53) for a document opened without sync, and `permission-denied` without `doc.annotate.read` and `doc.download`. The flow completes when the document closes or the viewer is destroyed. Nothing waits for what you do with a change: to have a connected document's close wait for each send, collect [sends](/docs/native/android/reference/embedpdf#api-f672f1d35edc9a7b55aa10f5) instead.
+
+A paused exchange (see [DocumentSync](/docs/native/android/reference/embedpdf#api-d1e1ccb56cd5f9a71ad68a43)) neither completes the flow nor fails it, not even for a new collector: later edits never arrive. To notice, watch for [DocumentEventPagesChanged](/docs/native/android/reference/embedpdf#api-5211b746dda0c81f5cec6cef) on [PdfViewer.observeDocumentEvents](/docs/native/android/reference/embedpdf#api-aa5ebc28fcf2d51c16f19e52) and [RedactionEventApplied](/docs/native/android/reference/embedpdf#api-7ea2861b6221c380f5ef3ec8) on [RedactionCapability.observeEvents](/docs/native/android/reference/embedpdf#api-1ef61a448f585773e9db1807), then call [snapshot](/docs/native/android/reference/embedpdf#api-fcc8f4ec99aff073830877bb): it throws [PdfException.Code.NEEDS\_NEW\_BASE](/docs/native/android/reference/embedpdf#api-f567537b53d39a9308d8c8d9) while the exchange is paused.
+
+<a id="api-313e6c28276578853dbf2382" />
+
+## order
+
+```kotlin
+open override val order: SyncOrder
+```
+
+Who orders the document's records, or `null` for a document opened without sync.
+
+<a id="api-f672f1d35edc9a7b55aa10f5" />
+
+## sends
+
+```kotlin
+fun sends(): Flow<SyncSend>
+```
+
+Each change a local write makes, as [observeChanges](/docs/native/android/reference/embedpdf#api-f2547d749a452b35eca0a951) gives them, with a [SyncSend](/docs/native/android/reference/embedpdf#api-c335906f7e3d78acae30869c) to answer once the change is sent. On a document the viewer's [SyncConnector](/docs/native/android/reference/embedpdf#api-d7bbaa17f496e540d68e6c9a) connected, the close waits for every send you haven't answered, up to its deadline (10 seconds for the whole close), before the connection's signal aborts and its `end` runs. A send answered with [SyncSend.failed](/docs/native/android/reference/embedpdf#api-14a22da762dd276d4d77378f), or never answered, is reported on [PdfViewer.observeReportedErrors](/docs/native/android/reference/embedpdf#api-32ba95d676f47c7a24c8e4d2).
+
+<a id="api-a6cb42062f65920b9f8b503f" />
+
+## Disabled
+
+```kotlin
+class Disabled : DocumentSync
+```
+
+A document opened without sync. Every call throws [PdfException.Code.SYNC\_DISABLED](/docs/native/android/reference/embedpdf#api-c1708cdbd88d103bae38ba53) except [keyOf](/docs/native/android/reference/embedpdf#api-16189e9afaa476ee7dac4cfa) and [refOf](/docs/native/android/reference/embedpdf#api-fc932f8d95fdce908752cb10).
+
+<a id="api-48dee750b5dff0434804421a" />
+
+## change
+
+<a id="api-1e2f3f4f6bd8ae1f28253efb" />
+
+## origin
+
+<a id="api-8692189e0e86dac3648da37e" />
+
+## apply
+
+```kotlin
+suspend fun apply(change: SyncChange, origin: SyncApplyOrigin = SyncApplyOrigin()): SyncApplyResult
+```
+
+Throws [PdfException.Code.SYNC\_DISABLED](/docs/native/android/reference/embedpdf#api-c1708cdbd88d103bae38ba53).
+
+<a id="api-15f5b08291aaf7dd6d3907c6" />
+
+## snapshot
+
+<a id="api-1c6587acb6b5dedd0fd9ff2b" />
+
+## origin
+
+<a id="api-967474e8975e91ce1afb5cd6" />
+
+## apply
+
+```kotlin
+suspend fun apply(snapshot: SyncSnapshot, origin: SyncApplyOrigin = SyncApplyOrigin()): SyncApplyResult
+```
+
+Throws [PdfException.Code.SYNC\_DISABLED](/docs/native/android/reference/embedpdf#api-c1708cdbd88d103bae38ba53).
+
+<a id="api-cd82f7f8f1e354fb4bf0b92f" />
+
+## order
+
+```kotlin
+open override val order: SyncOrder?
+```
+
+Who orders the document's records, or `null` for a document opened without sync.
+
+<a id="api-5e4d4793292dfd14f474a91d" />
+
+## Server
+
+```kotlin
+class Server : DocumentSync
+```
+
+Server order: each local edit waits as a [SyncSubmission](/docs/native/android/reference/embedpdf#api-e784955ce184857976e059d4) until the server's [SyncAnswer](/docs/native/android/reference/embedpdf#api-966d00157b369fc151effc07) settles it. Send what [pending](/docs/native/android/reference/embedpdf#api-9f196d98ff9252048fc7709f) lists, in order, each time [pendingFlow](/docs/native/android/reference/embedpdf#api-76237d9046572314909a6ecd) hints, and pass each answer to [answer](/docs/native/android/reference/embedpdf#api-e3e298f5fa8664b8c4bec841). [pending](/docs/native/android/reference/embedpdf#api-9f196d98ff9252048fc7709f), [pendingFlow](/docs/native/android/reference/embedpdf#api-76237d9046572314909a6ecd) and [answer](/docs/native/android/reference/embedpdf#api-e3e298f5fa8664b8c4bec841) throw [PdfException.Code.WRONG\_SYNC\_ORDER](/docs/native/android/reference/embedpdf#api-c81304bd64ba9f2aca91ec1c) on a client-ordered document; `apply` there is the trusted restore (see [DocumentSync](/docs/native/android/reference/embedpdf#api-d1e1ccb56cd5f9a71ad68a43)). Calls throw [PdfException.Code.SYNC\_DISABLED](/docs/native/android/reference/embedpdf#api-c1708cdbd88d103bae38ba53) on a document without sync.
+
+A close doesn't wait for submissions in flight: they stay waiting, and with storage ([PdfViewer.open](/docs/native/android/reference/embedpdf#api-3f6eb6908d977057301ca9e5)'s `syncStorage`) the next open sends them again.
+
+<a id="api-d0dbff01dac3be600b912ad6" />
+
+## answer
+
+<a id="api-e3e298f5fa8664b8c4bec841" />
+
+## answer
+
+```kotlin
+suspend fun answer(answer: SyncAnswer): SyncAnswerOutcome
+```
+
+The server's answer to one submission, taken in one write: `SETTLED` when a submission waited under its id, `IGNORED` when none did. Throws `invalid-input` for an answer not of its shape. Needs `doc.annotate.modify` and `doc.annotate.import`.
+
+<a id="api-4a8d563287eae56b6d11f298" />
+
+## change
+
+<a id="api-2d8878511cc8fc4e1a2acbb4" />
+
+## origin
+
+<a id="api-157ffcb2b255ebb31e98512a" />
+
+## apply
+
+```kotlin
+suspend fun apply(change: SyncChange, origin: SyncApplyOrigin = SyncApplyOrigin()): SyncApplyResult
+```
+
+Takes the server's rows, in one write. The server's rows are the record, so no author is checked: an `apply` of another order's author overload doesn't exist here. The writes are published as another session's, from [origin](/docs/native/android/reference/embedpdf#api-2d8878511cc8fc4e1a2acbb4).
+
+<a id="api-caada52367886bec3480a7ca" />
+
+## snapshot
+
+<a id="api-0e5abfd9ea25f675853bb769" />
+
+## origin
+
+<a id="api-78215c5a5dc1ac50bb1e9ea1" />
+
+## apply
+
+```kotlin
+suspend fun apply(snapshot: SyncSnapshot, origin: SyncApplyOrigin = SyncApplyOrigin()): SyncApplyResult
+```
+
+Takes a snapshot of the server's rows, as [apply](/docs/native/android/reference/embedpdf#api-78215c5a5dc1ac50bb1e9ea1) takes a change.
+
+<a id="api-0f1a16a4b477c9f7f56f4132" />
+
+## order
+
+```kotlin
+open override val order: SyncOrder
+```
+
+Who orders the document's records, or `null` for a document opened without sync.
+
+<a id="api-9f196d98ff9252048fc7709f" />
+
+## pending
+
+```kotlin
+suspend fun pending(): List<SyncSubmission>
+```
+
+A copy of every submission the server hasn't answered, in the order they were made, edits from before any collector included. Needs `doc.annotate.read` and `doc.download`.
+
+<a id="api-76237d9046572314909a6ecd" />
+
+## pendingFlow
+
+```kotlin
+val pendingFlow: Flow<Unit>
+```
+
+A hint each time a local edit commits a submission, and once soon after collection starts when one already waits: read [pending](/docs/native/android/reference/embedpdf#api-9f196d98ff9252048fc7709f) then. The flow completes when the document closes or the viewer is destroyed. Each collection is its own subscription.
+
+<a id="api-4bcd4361a1e77ad027363f89" />
+
+## recovery
+
+```kotlin
+suspend fun recovery(): SyncRecovery?
+```
+
+How the storage of a document opened with `syncStorage` is doing, or `null` for a document that keeps nothing in storage.
+
+<a id="api-d1e1ccb56cd5f9a71ad68a43" />
+
+## DocumentSync
+
+```kotlin
+sealed class DocumentSync
+```
+
+A document's annotation sync, in the shape of the order it opened with: [Disabled](/docs/native/android/reference/embedpdf#api-a6cb42062f65920b9f8b503f) without sync, [Client](/docs/native/android/reference/embedpdf#api-f7e3418066bef1977b10e98e) when each device orders its own edits, [Server](/docs/native/android/reference/embedpdf#api-5e4d4793292dfd14f474a91d) when a server orders them. Get it with [PdfViewer.sync](/docs/native/android/reference/embedpdf#api-63a3f3a6f1bee068493dfb65), which asks the document; [PdfViewer.clientSync](/docs/native/android/reference/embedpdf#api-49780390e0d4ddf90376b0dd) and [PdfViewer.serverSync](/docs/native/android/reference/embedpdf#api-0bc8abce10c20688920451e2) give one shape without asking. Only the calls that belong to one order check it, and throw [PdfException.Code.WRONG\_SYNC\_ORDER](/docs/native/android/reference/embedpdf#api-c81304bd64ba9f2aca91ec1c) on a document of the other: [Client.observeChanges](/docs/native/android/reference/embedpdf#api-f2547d749a452b35eca0a951) and [Client.sends](/docs/native/android/reference/embedpdf#api-f672f1d35edc9a7b55aa10f5), [Server.pending](/docs/native/android/reference/embedpdf#api-9f196d98ff9252048fc7709f), [Server.pendingFlow](/docs/native/android/reference/embedpdf#api-76237d9046572314909a6ecd) and [Server.answer](/docs/native/android/reference/embedpdf#api-e3e298f5fa8664b8c4bec841). `apply`, [snapshot](/docs/native/android/reference/embedpdf#api-fcc8f4ec99aff073830877bb), [keyOf](/docs/native/android/reference/embedpdf#api-16189e9afaa476ee7dac4cfa) and [refOf](/docs/native/android/reference/embedpdf#api-fc932f8d95fdce908752cb10) work on either order: an `apply` without an author is the trusted restore on both, and one with an author on a server-ordered document throws `invalid-input` ("sync: server rows must be authoritative").
+
+Adding, deleting, restoring, reordering or rotating pages, flattening, and applying redactions pause the exchange, and undo doesn't lift the pause. From then on `apply` and [snapshot](/docs/native/android/reference/embedpdf#api-fcc8f4ec99aff073830877bb) throw [PdfException.Code.NEEDS\_NEW\_BASE](/docs/native/android/reference/embedpdf#api-f567537b53d39a9308d8c8d9), and no more changes go out. Local editing, [keyOf](/docs/native/android/reference/embedpdf#api-16189e9afaa476ee7dac4cfa) and [refOf](/docs/native/android/reference/embedpdf#api-fc932f8d95fdce908752cb10) go on working. Save the document and open it again to share the edited file. Filling in a form doesn't pause anything. In server order, a page edit while submissions wait throws [PdfException.Code.PENDING\_SUBMISSIONS](/docs/native/android/reference/embedpdf#api-e84a1c309342d589c5a0b818) instead.
+
+A completed signature moves the document to the signed file, and sync starts over there: records of the file before it are refused with [PdfException.Code.OTHER\_VERSION](/docs/native/android/reference/embedpdf#api-3645f57ad8a885879611a7d8).
+
+<a id="api-9ceeecf90138ba86df92e3dd" />
+
+## ref
+
+<a id="api-16189e9afaa476ee7dac4cfa" />
+
+## keyOf
+
+```kotlin
+suspend fun keyOf(ref: AnnotationRef): SyncKey?
+```
+
+The key of the annotation [ref](/docs/native/android/reference/embedpdf#api-9ceeecf90138ba86df92e3dd) names, or `null` for none or a widget.
+
+<a id="api-e3eae074793ba27f8d304d70" />
+
+## order
+
+```kotlin
+abstract val order: SyncOrder?
+```
+
+Who orders the document's records, or `null` for a document opened without sync.
+
+<a id="api-8b0bc5d22225510d8e0ef3fb" />
+
+## key
+
+<a id="api-fc932f8d95fdce908752cb10" />
+
+## refOf
+
+```kotlin
+suspend fun refOf(key: SyncKey): AnnotationRef?
+```
+
+The annotation this copy shows under [key](/docs/native/android/reference/embedpdf#api-8b0bc5d22225510d8e0ef3fb), or `null` when it shows none.
+
+<a id="api-fcc8f4ec99aff073830877bb" />
+
+## snapshot
+
+```kotlin
+suspend fun snapshot(): SyncSnapshot
+```
+
+Every annotation that differs from the file as opened, as records; in server order, the rows the server confirmed. Throws [PdfException.Code.NEEDS\_NEW\_BASE](/docs/native/android/reference/embedpdf#api-f567537b53d39a9308d8c8d9) while the exchange is paused, and [PdfException.Code.SYNC\_DISABLED](/docs/native/android/reference/embedpdf#api-c1708cdbd88d103bae38ba53) without sync.
 
 <a id="api-7203a1a602c30005def45f2c" />
 
@@ -20987,11 +21831,11 @@ where the text sits in its box, top to bottom.
 class HapticFeedback(view: View) : PlatformFeedback
 ```
 
-Adapts viewer feedback requests to [View.performHapticFeedback](https://developer.android.com/reference/kotlin/android/view/View.html#performHapticFeedback\(kotlin.Int\)) on [view](/docs/native/android/reference/embedpdf#api-f2745a9f8ce892e7d5eb5fa5). Pass it as `FeedbackConfig(HapticFeedback(view))`.
+Adapts viewer feedback requests to [View.performHapticFeedback](https://developer.android.com/reference/kotlin/android/view/View.html#performhapticfeedback) on [view](/docs/native/android/reference/embedpdf#api-f2745a9f8ce892e7d5eb5fa5). Pass it as `FeedbackConfig(HapticFeedback(view))`.
 
-Safe to call from the viewer's kernel thread: each method posts to the main thread and returns before the view performs the feedback. Whether the device vibrates depends on the device, its settings and [View.isHapticFeedbackEnabled](https://developer.android.com/reference/kotlin/android/view/View.html#isHapticFeedbackEnabled\(\)).
+Safe to call from the viewer's kernel thread: each method posts to the main thread and returns before the view performs the feedback. Whether the device vibrates depends on the device, its settings and [View.isHapticFeedbackEnabled](https://developer.android.com/reference/kotlin/android/view/View.html#ishapticfeedbackenabled).
 
-The constants follow the iOS mapping as closely as Android allows: selection is [HapticFeedbackConstants.CLOCK\_TICK](https://developer.android.com/reference/kotlin/android/view/HapticFeedbackConstants.html#CLOCK_TICK); impact is [HapticFeedbackConstants.KEYBOARD\_TAP](https://developer.android.com/reference/kotlin/android/view/HapticFeedbackConstants.html#KEYBOARD_TAP) when light, [HapticFeedbackConstants.VIRTUAL\_KEY](https://developer.android.com/reference/kotlin/android/view/HapticFeedbackConstants.html#VIRTUAL_KEY) when medium or unweighted and [HapticFeedbackConstants.LONG\_PRESS](https://developer.android.com/reference/kotlin/android/view/HapticFeedbackConstants.html#LONG_PRESS) when heavy; a success notification is [HapticFeedbackConstants.CONFIRM](https://developer.android.com/reference/kotlin/android/view/HapticFeedbackConstants.html#CONFIRM) and an error [HapticFeedbackConstants.REJECT](https://developer.android.com/reference/kotlin/android/view/HapticFeedbackConstants.html#REJECT) from API 30, [HapticFeedbackConstants.VIRTUAL\_KEY](https://developer.android.com/reference/kotlin/android/view/HapticFeedbackConstants.html#VIRTUAL_KEY) and [HapticFeedbackConstants.LONG\_PRESS](https://developer.android.com/reference/kotlin/android/view/HapticFeedbackConstants.html#LONG_PRESS) below it, and a warning is [HapticFeedbackConstants.LONG\_PRESS](https://developer.android.com/reference/kotlin/android/view/HapticFeedbackConstants.html#LONG_PRESS).
+The constants follow the iOS mapping as closely as Android allows: selection is [HapticFeedbackConstants.CLOCK\_TICK](https://developer.android.com/reference/kotlin/android/view/HapticFeedbackConstants.html#clock_tick); impact is [HapticFeedbackConstants.KEYBOARD\_TAP](https://developer.android.com/reference/kotlin/android/view/HapticFeedbackConstants.html#keyboard_tap) when light, [HapticFeedbackConstants.VIRTUAL\_KEY](https://developer.android.com/reference/kotlin/android/view/HapticFeedbackConstants.html#virtual_key) when medium or unweighted and [HapticFeedbackConstants.LONG\_PRESS](https://developer.android.com/reference/kotlin/android/view/HapticFeedbackConstants.html#long_press) when heavy; a success notification is [HapticFeedbackConstants.CONFIRM](https://developer.android.com/reference/kotlin/android/view/HapticFeedbackConstants.html#confirm) and an error [HapticFeedbackConstants.REJECT](https://developer.android.com/reference/kotlin/android/view/HapticFeedbackConstants.html#reject) from API 30, [HapticFeedbackConstants.VIRTUAL\_KEY](https://developer.android.com/reference/kotlin/android/view/HapticFeedbackConstants.html#virtual_key) and [HapticFeedbackConstants.LONG\_PRESS](https://developer.android.com/reference/kotlin/android/view/HapticFeedbackConstants.html#long_press) below it, and a warning is [HapticFeedbackConstants.LONG\_PRESS](https://developer.android.com/reference/kotlin/android/view/HapticFeedbackConstants.html#long_press).
 
 It holds [view](/docs/native/android/reference/embedpdf#api-f2745a9f8ce892e7d5eb5fa5) weakly, so a viewer that outlives its screen doesn't keep the screen alive; feedback after the view is gone is dropped.
 
@@ -21853,7 +22697,7 @@ runs on each connection before it connects: headers, cookies, authentication, ti
 
 ### Param url
 
-the document's address, as the caller passed it to [PdfViewer.open](/docs/native/android/reference/embedpdf#api-edac357c4ef579d99307a522).
+the document's address, as the caller passed it to [PdfViewer.open](/docs/native/android/reference/embedpdf#api-3f6eb6908d977057301ca9e5).
 
 <a id="api-78c6297e6750a181ff823f43" />
 
@@ -21877,7 +22721,7 @@ The viewer calls this; you don't. Every HTTP status goes back with its body, and
 
 ### Param url
 
-the document's address, as the caller passed it to [PdfViewer.open](/docs/native/android/reference/embedpdf#api-edac357c4ef579d99307a522).
+the document's address, as the caller passed it to [PdfViewer.open](/docs/native/android/reference/embedpdf#api-3f6eb6908d977057301ca9e5).
 
 ### Param completion
 
@@ -22892,6 +23736,74 @@ val strokeWidth: Double?
 ### Property strokeWidth
 
 the line width, above 0.
+
+<a id="api-f92210fe10d7102bb1ac5154" />
+
+## InkToolBehavior
+
+```kotlin
+data class InkToolBehavior(val joinWindow: Duration, val straightens: Boolean)
+```
+
+How an ink tool joins strokes and whether it straightens them. Read it with [AnnotationToolsCapability.inkBehavior](/docs/native/android/reference/embedpdf#api-8ff89d9f0273a88132f49a50) and change it with [AnnotationToolsCapability.setInkBehavior](/docs/native/android/reference/embedpdf#api-1767e7a76d6e5c40bcb0729d).
+
+Out of the box [ToolId.INK](/docs/native/android/reference/embedpdf#api-0dc07b914588ab2202b61e60) joins strokes drawn within 800 ms into one annotation and doesn't straighten, and [ToolId.INK\_HIGHLIGHT](/docs/native/android/reference/embedpdf#api-0ee2d1277b819ba4c405d356) does the same and straightens a nearly straight stroke.
+
+### Property joinWindow
+
+How long a finished stroke waits for the next one to join it. While it waits the drawing isn't committed. [Duration.ZERO](https://kotlinlang.org/api/core/kotlin-stdlib/kotlin.time/-duration/-companion/-z-e-r-o.html) makes each stroke its own annotation, committed when the stroke ends.
+
+### Property straightens
+
+Whether a nearly straight stroke becomes a straight line. The stroke's deviation from a line must stay under 15% of its length, and a line within 15 degrees of horizontal or vertical snaps to it.
+
+<a id="api-e2132600da3cd43e4b85e9e8" />
+
+## joinWindow
+
+### Property joinWindow
+
+How long a finished stroke waits for the next one to join it. While it waits the drawing isn't committed. [Duration.ZERO](https://kotlinlang.org/api/core/kotlin-stdlib/kotlin.time/-duration/-companion/-z-e-r-o.html) makes each stroke its own annotation, committed when the stroke ends.
+
+<a id="api-fea36b9929fc00d6d08ed755" />
+
+## straightens
+
+### Property straightens
+
+Whether a nearly straight stroke becomes a straight line. The stroke's deviation from a line must stay under 15% of its length, and a line within 15 degrees of horizontal or vertical snaps to it.
+
+<a id="api-9bb070acb7726356731539d9" />
+
+## InkToolBehavior
+
+```kotlin
+constructor(joinWindow: Duration, straightens: Boolean)
+```
+
+<a id="api-aea9a17658ba132cb08ac53c" />
+
+## joinWindow
+
+```kotlin
+val joinWindow: Duration
+```
+
+### Property joinWindow
+
+How long a finished stroke waits for the next one to join it. While it waits the drawing isn't committed. [Duration.ZERO](https://kotlinlang.org/api/core/kotlin-stdlib/kotlin.time/-duration/-companion/-z-e-r-o.html) makes each stroke its own annotation, committed when the stroke ends.
+
+<a id="api-5dcc682d32b5a3d028f0bfea" />
+
+## straightens
+
+```kotlin
+val straightens: Boolean
+```
+
+### Property straightens
+
+Whether a nearly straight stroke becomes a straight line. The stroke's deviation from a line must stay under 15% of its length, and a line within 15 degrees of horizontal or vertical snaps to it.
 
 <a id="api-62810130ce2b61c78a3d6be6" />
 
@@ -25921,7 +26833,7 @@ A measurement annotation's value in its own scale. [annotationJson](/docs/native
 suspend fun readout(ref: AnnotationRef): MeasurementReading
 ```
 
-A measurement annotation's value in its own scale, from the annotation's ref: the one [AnnotationCapability.create](/docs/native/android/reference/embedpdf#api-db0fe99817a0423698822bed) returns, or an [AnnotationInfo.annotationRef](/docs/native/android/reference/embedpdf#api-66464dc896b44b39a7db2eb9). The engine reads nothing else of the annotation from the caller.
+A measurement annotation's value in its own scale, from the annotation's ref: the one [AnnotationCapability.create](/docs/native/android/reference/embedpdf#api-73d859d32c0cfd47cbb89e19) returns, or an [AnnotationInfo.annotationRef](/docs/native/android/reference/embedpdf#api-66464dc896b44b39a7db2eb9). The engine reads nothing else of the annotation from the caller.
 
 <a id="api-50b7983a82ea7c41f5d8cdf1" />
 
@@ -27480,6 +28392,16 @@ typealias OpenSequenceCompleted = uniffi.epdf_plugin_actions.OpenSequenceComplet
 ```
 
 The document's opening actions ran, once per document, with what the trigger resolved.
+
+<a id="api-51d3ee9ab4dc510053c89256" />
+
+## OpenSync
+
+```kotlin
+typealias OpenSync = uniffi.epdf_viewer_host.OpenSync
+```
+
+The `sync` of one [PdfViewer.open](/docs/native/android/reference/embedpdf#api-3f6eb6908d977057301ca9e5): `CLIENT` or `SERVER` keeps sync in that order, and `OFF` keeps none even when the viewer has a sync of its own ([ViewerConfigBuilder.sync](/docs/native/android/reference/embedpdf#api-f6878df48aee0b236e70cfe1)). `null` follows the viewer's.
 
 <a id="api-67f7ff1cc011decd46b29bb4" />
 
@@ -29882,6 +30804,16 @@ val INSTANCE_CLOSED: PdfException.Code
 
 `instance-closed`: the document closed or the viewer shut down.
 
+<a id="api-05b6cb0dcb67092f84c1278e" />
+
+## INVALID\_CHECKPOINT
+
+```kotlin
+val INVALID_CHECKPOINT: PdfException.Code
+```
+
+`invalid-checkpoint`: the stored checkpoint doesn't read, or isn't this file's or user's.
+
 <a id="api-11aabc84dee5f93c6c127afe" />
 
 ## INVALID\_INPUT
@@ -29901,6 +30833,36 @@ val INVALID_STATE: PdfException.Code
 ```
 
 `invalid-state`, the bindings' own code: a value that didn't survive the trip across the boundary (a record the kernel answered without a field, a count past `Int`). It is a bug to report, not something a caller did.
+
+<a id="api-86f0515fc5aef267ea234692" />
+
+## MISSING\_CHECKPOINT
+
+```kotlin
+val MISSING_CHECKPOINT: PdfException.Code
+```
+
+`missing-checkpoint`: `requireExisting` and the storage slot is absent.
+
+<a id="api-c98c9db8f014e9af1ca9836a" />
+
+## MIXED\_BASE\_CHANGE
+
+```kotlin
+val MIXED_BASE_CHANGE: PdfException.Code
+```
+
+`mixed-base-change`: in server order, one write that changes annotations and pages together; make them separate edits.
+
+<a id="api-f567537b53d39a9308d8c8d9" />
+
+## NEEDS\_NEW\_BASE
+
+```kotlin
+val NEEDS_NEW_BASE: PdfException.Code
+```
+
+`needs-new-base`: pages were added, deleted, restored, reordered or rotated, something was flattened, or redactions were applied since the document was opened. [DocumentSync.Client.apply](/docs/native/android/reference/embedpdf#api-ab557620b0757cae1f461393) and [DocumentSync.snapshot](/docs/native/android/reference/embedpdf#api-fcc8f4ec99aff073830877bb) throw it until the document is saved and opened again, also after an undo. [DocumentSync.Client.observeChanges](/docs/native/android/reference/embedpdf#api-f2547d749a452b35eca0a951) doesn't throw it: its flow goes silent.
 
 <a id="api-766b9aae3e48cffdf4fdc170" />
 
@@ -29922,6 +30884,26 @@ val NOT_READY: PdfException.Code
 
 `not-ready`: the document is still loading, is locked, or failed.
 
+<a id="api-4838d74e390b1cf37865c373" />
+
+## NO\_RECOVERY\_COPY
+
+```kotlin
+val NO_RECOVERY_COPY: PdfException.Code
+```
+
+`no-recovery-copy`: [SyncRecovery.downloadCopy](/docs/native/android/reference/embedpdf#api-6f0551ad5f7c8f341e3b2c7d) while `canDownloadCopy` is false.
+
+<a id="api-df730459ea863beac403e6e7" />
+
+## NO\_STORAGE\_RETRY
+
+```kotlin
+val NO_STORAGE_RETRY: PdfException.Code
+```
+
+`no-storage-retry`: [SyncRecovery.retry](/docs/native/android/reference/embedpdf#api-05a463d4850e61242fc36213) while `canRetry` is false.
+
 <a id="api-0e6ebf4e54a6b3d58073536c" />
 
 ## OPERATION\_CANCELLED
@@ -29942,6 +30924,36 @@ val OPERATION_FAILED: PdfException.Code
 
 `operation-failed`: anything else.
 
+<a id="api-3645f57ad8a885879611a7d8" />
+
+## OTHER\_VERSION
+
+```kotlin
+val OTHER_VERSION: PdfException.Code
+```
+
+`other-version`: a sync change or snapshot of another file, another saved layer, or the file before a completed signature.
+
+<a id="api-20b90535ca1eb7e017685940" />
+
+## PENDING\_FULL
+
+```kotlin
+val PENDING_FULL: PdfException.Code
+```
+
+`pending-full`: the queue of server-ordered submissions, or its bytes, has no room for another edit.
+
+<a id="api-e84a1c309342d589c5a0b818" />
+
+## PENDING\_SUBMISSIONS
+
+```kotlin
+val PENDING_SUBMISSIONS: PdfException.Code
+```
+
+`pending-submissions`: a page edit or a signing while server-ordered submissions wait for answers.
+
 <a id="api-8a71954e37c1bdc4d26e0db1" />
 
 ## PERMISSION\_DENIED
@@ -29952,6 +30964,106 @@ val PERMISSION_DENIED: PdfException.Code
 
 `permission-denied`: the scope, the document's permissions or its password refused it (a wrong `unlock` password is this).
 
+<a id="api-c558a2f589e19670d0fd2d83" />
+
+## RECOVERY\_COPY\_TIMEOUT
+
+```kotlin
+val RECOVERY_COPY_TIMEOUT: PdfException.Code
+```
+
+`recovery-copy-timeout`: the recovery copy outlasted `workerTimeoutMs`.
+
+<a id="api-bf6f198e286ce3eab44ad4b4" />
+
+## RECOVERY\_REQUIRED
+
+```kotlin
+val RECOVERY_REQUIRED: PdfException.Code
+```
+
+`recovery-required`: the document's storage failed, and edits wait until [SyncRecovery](/docs/native/android/reference/embedpdf#api-c3df6942820f0cdb6af2487a) resolves it or the document reopens.
+
+<a id="api-63a9e7339bacc0f1f2a5cab2" />
+
+## RESTORE\_TIMEOUT
+
+```kotlin
+val RESTORE_TIMEOUT: PdfException.Code
+```
+
+`restore-timeout`: restoring the stored checkpoint outlasted `workerTimeoutMs`.
+
+<a id="api-c79491af042c131bfdf04acc" />
+
+## STALE\_CHECKPOINT
+
+```kotlin
+val STALE_CHECKPOINT: PdfException.Code
+```
+
+`stale-checkpoint`: the open's claim of its storage slot came back `STALE`: another generation, owner or version holds it.
+
+<a id="api-588263dd8d913e2fc9604ee7" />
+
+## STORAGE\_BUSY
+
+```kotlin
+val STORAGE_BUSY: PdfException.Code
+```
+
+`storage-busy`: another writer holds the storage slot ([SyncStorage.acquire](/docs/native/android/reference/embedpdf#api-6ead71b134f932565f925fb5) answered `null`).
+
+<a id="api-bd357c2151b543ecdd6c7e1f" />
+
+## STORAGE\_RELEASE\_FAILED
+
+```kotlin
+val STORAGE_RELEASE_FAILED: PdfException.Code
+```
+
+`storage-release-failed`: [SyncStorageSession.release](/docs/native/android/reference/embedpdf#api-13d37bce712aad9f7b5be838) threw; reported when the document closes.
+
+<a id="api-70fd1f293f1a71fcac922aee" />
+
+## STORAGE\_TIMEOUT
+
+```kotlin
+val STORAGE_TIMEOUT: PdfException.Code
+```
+
+`storage-timeout`: a [SyncStorage](/docs/native/android/reference/embedpdf#api-309a5a889ca9439f6f62da2e) call outlasted `storageTimeoutMs`.
+
+<a id="api-c0cb6ad66f220d75ab9ee142" />
+
+## STORAGE\_UNAVAILABLE
+
+```kotlin
+val STORAGE_UNAVAILABLE: PdfException.Code
+```
+
+`storage-unavailable`: a [SyncStorage](/docs/native/android/reference/embedpdf#api-309a5a889ca9439f6f62da2e) call failed, so the open or the edit did.
+
+<a id="api-c1708cdbd88d103bae38ba53" />
+
+## SYNC\_DISABLED
+
+```kotlin
+val SYNC_DISABLED: PdfException.Code
+```
+
+`sync-disabled`: [DocumentSync](/docs/native/android/reference/embedpdf#api-d1e1ccb56cd5f9a71ad68a43) on a document opened without sync.
+
+<a id="api-9ea3dcc3a4e52313d00c6dcd" />
+
+## SYNC\_TOO\_COMPLEX
+
+```kotlin
+val SYNC_TOO_COMPLEX: PdfException.Code
+```
+
+`sync-too-complex`: an apply whose refusals depend on each other too deeply; send smaller batches.
+
 <a id="api-eb34c30aba527f86073b82b2" />
 
 ## UNSUPPORTED
@@ -29961,6 +31073,16 @@ val UNSUPPORTED: PdfException.Code
 ```
 
 `unsupported`: the plugin isn't in the `ViewerConfig`, or the engine can't do it.
+
+<a id="api-c81304bd64ba9f2aca91ec1c" />
+
+## WRONG\_SYNC\_ORDER
+
+```kotlin
+val WRONG_SYNC_ORDER: PdfException.Code
+```
+
+`wrong-sync-order`: a call of one sync order on a document opened in the other ([DocumentSync](/docs/native/android/reference/embedpdf#api-d1e1ccb56cd5f9a71ad68a43)).
 
 <a id="api-902890011b04eb3e5aab9758" />
 
@@ -30312,7 +31434,7 @@ Call [start](/docs/native/android/reference/embedpdf#api-fd52f66369b12c8839222fe
 
 ### Param documentFetcher
 
-the transport for [open](/docs/native/android/reference/embedpdf#api-edac357c4ef579d99307a522) with a URL or a `Uri`; [HttpDocumentFetcher](/docs/native/android/reference/embedpdf#api-ea099e2d9862301186e3c658) by default, [ContentResolverDocumentFetcher](/docs/native/android/reference/embedpdf#api-cc4d18ae50c33e9734ba24fc) for `content:` sources. A fetcher that throws fails that open and is reported on [observeReportedErrors](/docs/native/android/reference/embedpdf#api-32ba95d676f47c7a24c8e4d2); it never reaches the kernel's thread.
+the transport for [open](/docs/native/android/reference/embedpdf#api-3f6eb6908d977057301ca9e5) with a URL or a `Uri`; [HttpDocumentFetcher](/docs/native/android/reference/embedpdf#api-ea099e2d9862301186e3c658) by default, [ContentResolverDocumentFetcher](/docs/native/android/reference/embedpdf#api-cc4d18ae50c33e9734ba24fc) for `content:` sources. A fetcher that throws fails that open and is reported on [observeReportedErrors](/docs/native/android/reference/embedpdf#api-32ba95d676f47c7a24c8e4d2); it never reaches the kernel's thread.
 
 ### Throws PdfException
 
@@ -30364,7 +31486,7 @@ constructor(builder: ViewerConfigBuilder, documentFetcher: DocumentFetcher = Htt
 
 ### Param documentFetcher
 
-the transport for [open](/docs/native/android/reference/embedpdf#api-edac357c4ef579d99307a522) with a URL or a `Uri`; [HttpDocumentFetcher](/docs/native/android/reference/embedpdf#api-ea099e2d9862301186e3c658) by default, [ContentResolverDocumentFetcher](/docs/native/android/reference/embedpdf#api-cc4d18ae50c33e9734ba24fc) for `content:` sources. A fetcher that throws fails that open and is reported on [observeReportedErrors](/docs/native/android/reference/embedpdf#api-32ba95d676f47c7a24c8e4d2); it never reaches the kernel's thread.
+the transport for [open](/docs/native/android/reference/embedpdf#api-3f6eb6908d977057301ca9e5) with a URL or a `Uri`; [HttpDocumentFetcher](/docs/native/android/reference/embedpdf#api-ea099e2d9862301186e3c658) by default, [ContentResolverDocumentFetcher](/docs/native/android/reference/embedpdf#api-cc4d18ae50c33e9734ba24fc) for `content:` sources. A fetcher that throws fails that open and is reported on [observeReportedErrors](/docs/native/android/reference/embedpdf#api-32ba95d676f47c7a24c8e4d2); it never reaches the kernel's thread.
 
 <a id="api-480fb4748b539bd0e18e8abb" />
 
@@ -30376,7 +31498,7 @@ constructor(config: ViewerConfig, documentFetcher: DocumentFetcher = HttpDocumen
 
 ### Param documentFetcher
 
-the transport for [open](/docs/native/android/reference/embedpdf#api-edac357c4ef579d99307a522) with a URL or a `Uri`; [HttpDocumentFetcher](/docs/native/android/reference/embedpdf#api-ea099e2d9862301186e3c658) by default, [ContentResolverDocumentFetcher](/docs/native/android/reference/embedpdf#api-cc4d18ae50c33e9734ba24fc) for `content:` sources. A fetcher that throws fails that open and is reported on [observeReportedErrors](/docs/native/android/reference/embedpdf#api-32ba95d676f47c7a24c8e4d2); it never reaches the kernel's thread.
+the transport for [open](/docs/native/android/reference/embedpdf#api-3f6eb6908d977057301ca9e5) with a URL or a `Uri`; [HttpDocumentFetcher](/docs/native/android/reference/embedpdf#api-ea099e2d9862301186e3c658) by default, [ContentResolverDocumentFetcher](/docs/native/android/reference/embedpdf#api-cc4d18ae50c33e9734ba24fc) for `content:` sources. A fetcher that throws fails that open and is reported on [observeReportedErrors](/docs/native/android/reference/embedpdf#api-32ba95d676f47c7a24c8e4d2); it never reaches the kernel's thread.
 
 <a id="api-52b8b589684f7ac9abff996c" />
 
@@ -30709,31 +31831,47 @@ fun observeStateRevisions(): Flow<Long>
 
 Revisions of the viewer's state. Each collection is its own subscription, installed when collection starts: read an initial snapshot after it starts, and each revision invalidates that snapshot. Revisions coalesce, cancellation affects this collector only, and the flow completes when the viewer is destroyed.
 
-<a id="api-1185d6a72d27bcbb657dd9c8" />
+<a id="api-0c8a6a959b06ca383b513416" />
 
 ## uri
 
-<a id="api-859d3608edd7ac4ed42b962d" />
+<a id="api-7fa8f3e1a1945b66beff044c" />
 
 ## name
 
-<a id="api-50a619641bfdda152b33d52c" />
+<a id="api-4ab0af845620c2ee7837f898" />
 
 ## password
 
-<a id="api-e34f54f1cd8597014989631c" />
+<a id="api-94a5b7702bfce97cc83a7005" />
 
 ## activate
 
-<a id="api-3e3ad64868a369170ca04a39" />
+<a id="api-37a949d73f6131afe7cee924" />
+
+## sync
+
+<a id="api-f07f5631b0bf2b7a8fb071d3" />
+
+## annotationNamePrefix
+
+<a id="api-928ec06155566eec83db0f20" />
+
+## syncStorage
+
+<a id="api-96f9c70b6d02f36356a3c641" />
+
+## syncStorageOptions
+
+<a id="api-b1775bb06d0d3671d4f7f3b5" />
 
 ## open
 
 ```kotlin
-suspend fun open(uri: Uri, name: String? = null, password: String? = null, activate: Boolean = true): DocumentInfo
+suspend fun open(uri: Uri, name: String? = null, password: String? = null, activate: Boolean = true, sync: OpenSync? = null, annotationNamePrefix: String? = null, syncStorage: SyncStorage? = null, syncStorageOptions: SyncStorageOptions = SyncStorageOptions()): DocumentInfo
 ```
 
-[open](/docs/native/android/reference/embedpdf#api-3e3ad64868a369170ca04a39) with a URL, for an Android [Uri](https://developer.android.com/reference/kotlin/android/net/Uri.html). A `content:` Uri needs a [ContentResolverDocumentFetcher](/docs/native/android/reference/embedpdf#api-cc4d18ae50c33e9734ba24fc) as the viewer's fetcher; the default fetcher fails it.
+[open](/docs/native/android/reference/embedpdf#api-b1775bb06d0d3671d4f7f3b5) with a URL, for an Android [Uri](https://developer.android.com/reference/kotlin/android/net/Uri.html). A `content:` Uri needs a [ContentResolverDocumentFetcher](/docs/native/android/reference/embedpdf#api-cc4d18ae50c33e9734ba24fc) as the viewer's fetcher; the default fetcher fails it.
 
 ```kotlin
 // Reads `content:`, `file:` and `android.resource:` Uris; anything else goes to HttpDocumentFetcher.
@@ -30751,31 +31889,47 @@ try {
 return viewer
 ```
 
-<a id="api-2c555def74ed2ce054d26900" />
+<a id="api-1aee3cb4d56452d3e654869c" />
 
 ## url
 
-<a id="api-7d3b4468f3f08e32dfbd0efb" />
+<a id="api-7d585e814d7deb1f5a30d69b" />
 
 ## name
 
-<a id="api-ab544cf6ccc20110f6c81c33" />
+<a id="api-d24ca391456f1d18542a7d89" />
 
 ## password
 
-<a id="api-3aabb69968987861243cbaf8" />
+<a id="api-015da592fe881aef9dbcd607" />
 
 ## activate
 
-<a id="api-93f17d476e8a16ef9f9618f0" />
+<a id="api-a0c4bf53011caea38ad00923" />
+
+## sync
+
+<a id="api-9306eee25b5b41e1be79870d" />
+
+## annotationNamePrefix
+
+<a id="api-101547fef28fb7d00f69dbf9" />
+
+## syncStorage
+
+<a id="api-ac2023b4a9f120e16b7b1b22" />
+
+## syncStorageOptions
+
+<a id="api-f8652c0690130db991314a29" />
 
 ## open
 
 ```kotlin
-suspend fun open(url: URL, name: String? = null, password: String? = null, activate: Boolean = true): DocumentInfo
+suspend fun open(url: URL, name: String? = null, password: String? = null, activate: Boolean = true, sync: OpenSync? = null, annotationNamePrefix: String? = null, syncStorage: SyncStorage? = null, syncStorageOptions: SyncStorageOptions = SyncStorageOptions()): DocumentInfo
 ```
 
-Opens a URL through the kernel's loading tab using the viewer's [DocumentFetcher](/docs/native/android/reference/embedpdf#api-6be103bff5b65fbe36f629aa). Cancelling the calling coroutine closes the tab and cancels its transport before the cancellation propagates, also when the document finished opening as the cancel arrived. One narrow window remains: a cancel that arrives after the open returned its answer and the discard check passed, but before the caller resumed, leaves the document open while the caller sees its cancellation. HTTP failures and non-PDF responses leave a failed tab that [retry](/docs/native/android/reference/embedpdf#api-cbb9c2a163ce7933216a5ea0) can reopen.
+Opens a URL through the kernel's loading tab using the viewer's [DocumentFetcher](/docs/native/android/reference/embedpdf#api-6be103bff5b65fbe36f629aa). Cancelling the calling coroutine closes the tab and cancels its transport before the cancellation propagates, also when the document finished opening as the cancel arrived. One narrow window remains: a cancel that arrives after the open returned its answer and the discard check passed, but before the caller resumed, leaves the document open while the caller sees its cancellation. HTTP failures and non-PDF responses leave a failed tab that [retry](/docs/native/android/reference/embedpdf#api-cbb9c2a163ce7933216a5ea0) can reopen. [sync](/docs/native/android/reference/embedpdf#api-a0c4bf53011caea38ad00923), [annotationNamePrefix](/docs/native/android/reference/embedpdf#api-9306eee25b5b41e1be79870d) and the storage are as for bytes.
 
 ```kotlin
 // The fetcher carries every URL open; `configure` runs on each connection before it connects.
@@ -30795,35 +31949,51 @@ try {
 return viewer
 ```
 
-<a id="api-cb87dff6fd13dc05c80cd667" />
+<a id="api-17de172f4c94149307d0e966" />
 
 ## base
 
-<a id="api-49f94bd3f3dfadff046e5a99" />
+<a id="api-15018a076f61f461276ed275" />
 
 ## layer
 
-<a id="api-ff8f681551df3b7e0b694b75" />
+<a id="api-95e1884be69e8714c57a2545" />
 
 ## name
 
-<a id="api-d78230e7028c994900856ba5" />
+<a id="api-181a37d1b51d73466f10dcf9" />
 
 ## password
 
-<a id="api-8bea63890fdb85309c143b68" />
+<a id="api-cf4464c26685653cf91d966d" />
 
 ## activate
 
-<a id="api-6598827c8a0df221193ed3ee" />
+<a id="api-20ef0d1bc8c02d5ed81465ca" />
+
+## sync
+
+<a id="api-27c7e634e4c66dc95c3e498e" />
+
+## annotationNamePrefix
+
+<a id="api-03a5c19dddced8c496768ac9" />
+
+## syncStorage
+
+<a id="api-d7c3c907ac3c99bce1dbbbb0" />
+
+## syncStorageOptions
+
+<a id="api-8603a44b9c0207a7035f4891" />
 
 ## open
 
 ```kotlin
-suspend fun open(base: ByteArray, layer: ByteArray, name: String? = null, password: String? = null, activate: Boolean = true): DocumentInfo
+suspend fun open(base: ByteArray, layer: ByteArray, name: String? = null, password: String? = null, activate: Boolean = true, sync: OpenSync? = null, annotationNamePrefix: String? = null, syncStorage: SyncStorage? = null, syncStorageOptions: SyncStorageOptions = SyncStorageOptions()): DocumentInfo
 ```
 
-Restores a `saveLayer` artifact over its original PDF base. Cancelling the calling coroutine closes its loading tab, apart from the narrow window the URL [open](/docs/native/android/reference/embedpdf#api-6598827c8a0df221193ed3ee) describes. The engine validates the artifact and base.
+Restores a `saveLayer` artifact over its original PDF base. Cancelling the calling coroutine closes its loading tab, apart from the narrow window the URL [open](/docs/native/android/reference/embedpdf#api-8603a44b9c0207a7035f4891) describes. The engine validates the artifact and base.
 
 ```kotlin
 // The layer holds the edits alone, and needs the original PDF to open again.
@@ -30834,31 +32004,53 @@ val restored = viewer.open(base = original, layer = layer, name = "report.pdf")
 return restored
 ```
 
-<a id="api-054f9dc9cb23858c38bd2bcc" />
+<a id="api-2619444bd9e772b7f2692964" />
 
 ## bytes
 
-<a id="api-b530ea4e4f9c4035ddc7e608" />
+<a id="api-ffaec4f1c8730538226062ad" />
 
 ## name
 
-<a id="api-cbc72573b4debc40f2ff20ac" />
+<a id="api-5fc562aa7a16feecf8b973ce" />
 
 ## password
 
-<a id="api-e597449f94e4e9d4d75364f2" />
+<a id="api-fae57188ec0fd934a75c56b8" />
 
 ## activate
 
-<a id="api-edac357c4ef579d99307a522" />
+<a id="api-571e491e87e9b80b8162f970" />
+
+## sync
+
+<a id="api-eaa32605aee437cef6397f8f" />
+
+## annotationNamePrefix
+
+<a id="api-35fae80650ba4c6580e88f0c" />
+
+## syncStorage
+
+<a id="api-b8f14009da5e1d38821ad21e" />
+
+## syncStorageOptions
+
+<a id="api-3f6eb6908d977057301ca9e5" />
 
 ## open
 
 ```kotlin
-suspend fun open(bytes: ByteArray, name: String? = null, password: String? = null, activate: Boolean = true): DocumentInfo
+suspend fun open(bytes: ByteArray, name: String? = null, password: String? = null, activate: Boolean = true, sync: OpenSync? = null, annotationNamePrefix: String? = null, syncStorage: SyncStorage? = null, syncStorageOptions: SyncStorageOptions = SyncStorageOptions()): DocumentInfo
 ```
 
-Bytes that are not a PDF fail the open (`operation-failed`, "failed to open base document") and leave a `FAILED` tab. A wrong [password](/docs/native/android/reference/embedpdf#api-cbc72573b4debc40f2ff20ac) does not fail it: the document opens `LOCKED`, and its `Locked` event says a password was given.
+Bytes that are not a PDF fail the open (`operation-failed`, "failed to open base document") and leave a `FAILED` tab. A wrong [password](/docs/native/android/reference/embedpdf#api-5fc562aa7a16feecf8b973ce) does not fail it: the document opens `LOCKED`, and its `Locked` event says a password was given.
+
+With [sync](/docs/native/android/reference/embedpdf#api-571e491e87e9b80b8162f970) the document keeps annotation sync in that order, read through [PdfViewer.sync](/docs/native/android/reference/embedpdf#api-63a3f3a6f1bee068493dfb65): `CLIENT` exchanges records with other copies of the file, `SERVER` keeps each edit waiting for a server's answer, and `OFF` keeps none even when the viewer has a sync of its own ([ViewerConfigBuilder.sync](/docs/native/android/reference/embedpdf#api-f6878df48aee0b236e70cfe1)); `null` follows the viewer's. The annotations a session makes get names that start with [annotationNamePrefix](/docs/native/android/reference/embedpdf#api-eaa32605aee437cef6397f8f) when it is given, else the viewer's; the prefix applies without [sync](/docs/native/android/reference/embedpdf#api-571e491e87e9b80b8162f970) too.
+
+[syncStorage](/docs/native/android/reference/embedpdf#api-35fae80650ba4c6580e88f0c) keeps a server-ordered document's unconfirmed edits, so they survive a restart (see [SyncStorage](/docs/native/android/reference/embedpdf#api-309a5a889ca9439f6f62da2e)), used as [syncStorageOptions](/docs/native/android/reference/embedpdf#api-b8f14009da5e1d38821ad21e) say. It needs `sync = OpenSync.SERVER` and a viewer [identity](/docs/native/android/reference/embedpdf#api-1c76f4b2855fbcc87824d5df) whose `userId` isn't blank, else the open throws `invalid-input`; a storage that fails or answers [PdfException.Code.STORAGE\_BUSY](/docs/native/android/reference/embedpdf#api-588263dd8d913e2fc9604ee7) fails the open.
+
+Where a copy can receive an edit before the annotation it edits, give each author a prefix of their own, such as `alice:`, that doesn't start with another author's. The receiving copy has to pass the same value as the [SyncAuthor](/docs/native/android/reference/embedpdf#api-cc53cf9a91693c93a9301936)'s `namePrefix`. With another value the annotation waits for an owner that may never arrive.
 
 ```kotlin
 // Bytes that aren't a PDF throw `operation-failed`. A protected PDF opens LOCKED instead of throwing.
@@ -38305,6 +39497,16 @@ typealias ShellSurfaceOpenedEvent = uniffi.epdf_plugin_shell.ShellSurfaceOpenedE
 
 A surface opened: its `id` and the props it opened with (`propsJson`). Decode them with [props](/docs/native/android/reference/embedpdf#api-9deea7e3126e3c094a5f0ae9).
 
+<a id="api-ce6a286656b3b2068a4f6932" />
+
+## SignatureAuthorityAt
+
+```kotlin
+typealias SignatureAuthorityAt = uniffi.epdf_plugin_signature.SignatureAuthorityAt
+```
+
+An authority's answer at one time.
+
 <a id="api-3c39591415f81bd4d6217fa3" />
 
 ## SignatureBaseVersion
@@ -38357,7 +39559,7 @@ A document's signature fields: reading, validating, signing and filling them. Ge
 
 [place](/docs/native/android/reference/embedpdf#api-f21f491ace33eea3521d9138) with a [SignaturePlaceTargetFree](/docs/native/android/reference/embedpdf#api-808a4c0c492776567c0296b6) target needs the stamp plugin for a [SignatureMarkAsset](/docs/native/android/reference/embedpdf#api-c458d8505741ea298824a7d5) mark and the annotation plugin for a [SignatureMarkSource](/docs/native/android/reference/embedpdf#api-635122087e24f63fc371a0d9) mark; without it the call throws `unsupported`.
 
-A signing, fill, clear, placement or validation-info fill that started lands even when the caller is cancelled, and the caller then sees its cancellation rather than the result (see the [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)). Read [pending](/docs/native/android/reference/embedpdf#api-743c46cb3d10e5b1f247f1e8) and [signatures](/docs/native/android/reference/embedpdf#api-bac4a352f344a195e4d66b97) again after a cancelled one.
+A [sign](/docs/native/android/reference/embedpdf#api-6bedd39cc43a99d12907237e), [prepareSignature](/docs/native/android/reference/embedpdf#api-e912b4442cc23118cbf184c9), [completeSignature](/docs/native/android/reference/embedpdf#api-94f716cfe6b806a30928f37a), [cancelPending](/docs/native/android/reference/embedpdf#api-329d68e44be24a53a398f5ef), [fill](/docs/native/android/reference/embedpdf#api-800b9dd7dee4e024dbe8dd62), [place](/docs/native/android/reference/embedpdf#api-f21f491ace33eea3521d9138) or [addValidationInfo](/docs/native/android/reference/embedpdf#api-08335a21e9d317bf1ff6e1b0) cancelled before it writes to the document writes nothing, and a [completeSignature](/docs/native/android/reference/embedpdf#api-94f716cfe6b806a30928f37a) or [cancelPending](/docs/native/android/reference/embedpdf#api-329d68e44be24a53a398f5ef) then leaves the signing [pending](/docs/native/android/reference/embedpdf#api-743c46cb3d10e5b1f247f1e8). Once the write has started it lands, which for a [clearField](/docs/native/android/reference/embedpdf#api-674543fe417990973e114a1c) is as soon as it starts, and the caller sees its cancellation rather than the result (see the [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)). Read [pending](/docs/native/android/reference/embedpdf#api-743c46cb3d10e5b1f247f1e8) and [signatures](/docs/native/android/reference/embedpdf#api-bac4a352f344a195e4d66b97) again after a cancelled one.
 
 ```kotlin
 val signatures = viewer.signatures(document)
@@ -38483,7 +39685,7 @@ Whether you may sign [field](/docs/native/android/reference/embedpdf#api-cea0df1
 suspend fun cancelPending()
 ```
 
-Gives up the parked signing, if any.
+Gives up the parked signing, if any. Cancelled before that happens, it leaves the signing parked, to complete or to give up later.
 
 <a id="api-6644d61091b93655e12a92dc" />
 
@@ -38497,7 +39699,7 @@ Gives up the parked signing, if any.
 suspend fun clearField(field: FormFieldRef)
 ```
 
-Undoes a visual fill.
+Undoes a visual fill. A clear that has started lands, cancelled or not.
 
 <a id="api-9c6dcca702c2a48727b60618" />
 
@@ -38515,7 +39717,17 @@ Undoes a visual fill.
 suspend fun completeSignature(signingId: String, cms: ByteArray): SignatureCompletion
 ```
 
-Phase two: seals the parked signing with a detached CMS.
+Phase two: seals the parked signing with a detached CMS. Cancelled before the seal, it leaves the signing parked, to complete or to give up with [cancelPending](/docs/native/android/reference/embedpdf#api-329d68e44be24a53a398f5ef).
+
+<a id="api-f6098b0f4392081414a0a5f5" />
+
+## documentVerdict
+
+```kotlin
+suspend fun documentVerdict(): SignatureDocumentVerdict?
+```
+
+The verdict of the whole document from the last validation: what to show for the file, the signature that decided it, and how far the signatures cover it. `null` before the first validation and for a document with nothing signed. [SignatureEventValidated](/docs/native/android/reference/embedpdf#api-19e2395bcbdbf776264d0d52) carries the same value as each check ends.
 
 <a id="api-5db6ebe7ceece54ed712cbd8" />
 
@@ -38533,7 +39745,7 @@ Phase two: seals the parked signing with a detached CMS.
 suspend fun fill(field: FormFieldRef, mark: SignatureMark)
 ```
 
-Draws [mark](/docs/native/android/reference/embedpdf#api-bd111cb5d55d65244bfc7cb9) into an unsigned field without sealing it.
+Draws [mark](/docs/native/android/reference/embedpdf#api-bd111cb5d55d65244bfc7cb9) into an unsigned field without sealing it. Cancelled before the mark is written, it draws nothing. A write that has started lands.
 
 <a id="api-73a61d4c98371c5d9a60c5a8" />
 
@@ -38556,6 +39768,26 @@ Seals your part as the last step, with one signature: picks the field (the first
 Throws before anything is written for no field to sign, a field you may not sign, another `finish` running, a pending two-step signing, or no key. Cancelling the caller throws its `CancellationException`. While the call waits for the signer, the cancel reaches the kernel on the cancelling thread. A signer that answers after the cancel seals nothing.
 
 "What is still typed" is the form plugin's drafts. The native form layer (`FormLayerModel` in the models module) keeps its own: finish through `FormLayerModel.finish`, or call its `commitDrafts()` first, or the field's value from before the editor opened is sealed.
+
+<a id="api-a47eba67b41b60755c164eb3" />
+
+## hasPendingVerdicts
+
+```kotlin
+suspend fun hasPendingVerdicts(): Boolean
+```
+
+Whether a document or trust change still needs current verdicts: the ones held may be out of date. True at once after [PdfViewer.setTrust](/docs/native/android/reference/embedpdf#api-85c546c3d7173ab5622270ce), until the check that follows publishes a [SignatureEventValidated](/docs/native/android/reference/embedpdf#api-19e2395bcbdbf776264d0d52). Read it again when the viewer's state changes.
+
+<a id="api-1bddd86edef3c0d6ef283521" />
+
+## hasValidationFailed
+
+```kotlin
+suspend fun hasValidationFailed(): Boolean
+```
+
+Whether a check failed before any verdicts for the current document and trust could be published.
 
 <a id="api-1a5c0de6ec3f0de24089ccb8" />
 
@@ -38613,7 +39845,7 @@ A parked two-phase signing: the document is read-only until it completes or is a
 suspend fun place(mark: SignatureMark, target: SignaturePlaceTarget): SignaturePlaceResult
 ```
 
-Into a field by [mode](/docs/native/android/reference/embedpdf#api-af948cf38e4edd73030b787e), or freely on a page as a stamp.
+Into a field by [mode](/docs/native/android/reference/embedpdf#api-af948cf38e4edd73030b787e), or freely on a page as a stamp. Cancelled before the mark is written, it places nothing. A write that has started lands.
 
 <a id="api-861ea3330c9331c8b4339a88" />
 
@@ -38627,7 +39859,7 @@ Into a field by [mode](/docs/native/android/reference/embedpdf#api-af948cf38e4ed
 suspend fun prepareSignature(input: SignaturePrepareInput): SignaturePrepared
 ```
 
-Phase one of an external signing: the digest to sign elsewhere.
+Phase one of an external signing: the digest to sign elsewhere. Cancelled before the signing is prepared, it parks nothing; cancelled later, it may leave one [pending](/docs/native/android/reference/embedpdf#api-743c46cb3d10e5b1f247f1e8), to give up with [cancelPending](/docs/native/android/reference/embedpdf#api-329d68e44be24a53a398f5ef).
 
 <a id="api-dd8756d34e3c7c995a1fa286" />
 
@@ -38905,6 +40137,16 @@ suspend fun verdicts(): List<SignatureVerdict>?
 
 The last verdicts, `null` before the first validation.
 
+<a id="api-634b6fc8cbd30212b4c82120" />
+
+## SignatureCertificateQualification
+
+```kotlin
+typealias SignatureCertificateQualification = uniffi.epdf_plugin_signature.SignatureCertificateQualification
+```
+
+What the lists make of the certificate that signed.
+
 <a id="api-0135d4a1031305b27b13b716" />
 
 ## SignatureChangeAnalysis
@@ -38988,6 +40230,26 @@ typealias SignatureDigest = uniffi.epdf_plugin_signature.SignatureDigest
 ```
 
 A hash: SHA-256, SHA-384 or SHA-512. A signer's `digest()` names the one it signs with; a timestamp authority's `hash` the one it stamps with.
+
+<a id="api-102c65728381f093560f2043" />
+
+## SignatureDocumentCoverage
+
+```kotlin
+typealias SignatureDocumentCoverage = uniffi.epdf_plugin_signature.SignatureDocumentCoverage
+```
+
+How far the signatures cover the file: the last signature, and whether it covers every byte.
+
+<a id="api-18f1a1919a63c759369c6645" />
+
+## SignatureDocumentVerdict
+
+```kotlin
+typealias SignatureDocumentVerdict = uniffi.epdf_plugin_signature.SignatureDocumentVerdict
+```
+
+The verdict of the whole document: the summary to show, the signature that decided it, how far the signatures cover the file, and its certification.
 
 <a id="api-25ed3a3e5f1bdac26d687e17" />
 
@@ -39089,7 +40351,7 @@ A [SignatureEvent](/docs/native/android/reference/embedpdf#api-25ed3a3e5f1bdac26
 typealias SignatureEventValidated = SignatureEvent.Validated
 ```
 
-A [SignatureEvent](/docs/native/android/reference/embedpdf#api-25ed3a3e5f1bdac26d687e17): the signatures were checked, with one verdict per signature.
+A [SignatureEvent](/docs/native/android/reference/embedpdf#api-25ed3a3e5f1bdac26d687e17): the signatures were checked, with one verdict per signature and the document's verdict (`null` when nothing is signed).
 
 <a id="api-0805e80b8b2ce8a43250d551" />
 
@@ -39447,6 +40709,16 @@ typealias SignaturePlaceTargetFree = SignaturePlaceTarget.Free
 
 A [SignaturePlaceTarget](/docs/native/android/reference/embedpdf#api-ab3f35c123da13355eecbad6): freely on a page as a stamp, centered on `at` in page space (top-left origin, y down), with an optional width in PDF points and rotation.
 
+<a id="api-3c296ce20fbd624c7ca1d10c" />
+
+## SignaturePoliciesOn
+
+```kotlin
+typealias SignaturePoliciesOn = uniffi.epdf_plugin_signature.SignaturePoliciesOn
+```
+
+Whether an anchor's policies apply to the signer's certificate or to the whole path.
+
 <a id="api-80701275ce370e2625ef93dd" />
 
 ## SignaturePrepareInput
@@ -39514,6 +40786,66 @@ abstract fun signature(algorithm: String, key: PrivateKey): Signature
 ```
 
 A signature for [algorithm](/docs/native/android/reference/embedpdf#api-bd72030d31244185dd448e57) (`SHA256withECDSA` or `SHA256withRSA`), initialised to sign with [key](/docs/native/android/reference/embedpdf#api-3b804918e7ebaf38c5f6564b).
+
+<a id="api-d95ab32d9ee8f15f1c3012f8" />
+
+## SignatureQualification
+
+```kotlin
+typealias SignatureQualification = uniffi.epdf_plugin_signature.SignatureQualification
+```
+
+What EU law makes of a signature, from the EU's trusted lists. Native verdicts carry none: the native viewer doesn't run the EU qualification procedure, so a verdict's `qualification` is `null`.
+
+<a id="api-7ba895667652e7e956ad612a" />
+
+## SignatureQualificationProblem
+
+```kotlin
+typealias SignatureQualificationProblem = uniffi.epdf_plugin_signature.SignatureQualificationProblem
+```
+
+Why a signature or timestamp isn't qualified. A value this version doesn't know reads as `OTHER`.
+
+<a id="api-226a3b2c97ba309d9d1fd097" />
+
+## SignatureQualificationWarning
+
+```kotlin
+typealias SignatureQualificationWarning = uniffi.epdf_plugin_signature.SignatureQualificationWarning
+```
+
+What doesn't fit and changes no answer. A value this version doesn't know reads as `OTHER`.
+
+<a id="api-5b55fa83bbf127d0d30b6866" />
+
+## SignatureQualifiedFor
+
+```kotlin
+typealias SignatureQualifiedFor = uniffi.epdf_plugin_signature.SignatureQualifiedFor
+```
+
+What the lists said about a certificate at one time.
+
+<a id="api-9eaa551ca1a93922a3775888" />
+
+## SignatureQualifiedKind
+
+```kotlin
+typealias SignatureQualifiedKind = uniffi.epdf_plugin_signature.SignatureQualifiedKind
+```
+
+What a signature is, or would be, under EU law.
+
+<a id="api-6800d4687fbf931470a2c210" />
+
+## SignatureQualifiedStatus
+
+```kotlin
+typealias SignatureQualifiedStatus = uniffi.epdf_plugin_signature.SignatureQualifiedStatus
+```
+
+Each answer of the qualification procedure.
 
 <a id="api-511aaa23e53f4aa5d294e008" />
 
@@ -39709,6 +41041,16 @@ typealias SignatureTimestampAuthority = uniffi.epdf_plugin_signature.SignatureTi
 
 A timestamp authority reached over the viewer's transport ([PdfViewer.setSignatureTransport](/docs/native/android/reference/embedpdf#api-d69677657f41dd23dda18511)). `maxCmsBytes` is the most bytes its token takes, 1 to 4 MiB, and the room a signing reserves for it; `null` allows 10240.
 
+<a id="api-46f53cdd42dd5ac3927ae12b" />
+
+## SignatureTimestampQualification
+
+```kotlin
+typealias SignatureTimestampQualification = uniffi.epdf_plugin_signature.SignatureTimestampQualification
+```
+
+What EU law makes of a timestamp. Native verdicts carry none, as [SignatureQualification](/docs/native/android/reference/embedpdf#api-d95ab32d9ee8f15f1c3012f8).
+
 <a id="api-124891f3442b51c099471d4f" />
 
 ## SignatureTimestampVerdict
@@ -39771,7 +41113,181 @@ Give up after `timeoutMs` milliseconds and answer that it timed out. Stop readin
 typealias SignatureTrust = uniffi.epdf_plugin_signature.SignatureTrust
 ```
 
-The anchors validation trusts, DER. Called on the kernel thread. [TrustAnchors](/docs/native/android/reference/embedpdf#api-aba5ee347d9ee5698fca7d7d) is the one this package ships.
+The anchors validation trusts, DER. Called on the kernel thread. [TrustAnchors](/docs/native/android/reference/embedpdf#api-aba5ee347d9ee5698fca7d7d) is the one this package ships. Each anchor vouches for every use; for anchors with uses and names, set a [SignatureTrustPort](/docs/native/android/reference/embedpdf#api-58b67deac8379730ca2bedc4) instead.
+
+<a id="api-b394d2b5e6481971ef65e863" />
+
+## SignatureTrustAnchor
+
+```kotlin
+typealias SignatureTrustAnchor = uniffi.epdf_plugin_signature.SignatureTrustAnchor
+```
+
+One anchor a [SignatureTrustProvider](/docs/native/android/reference/embedpdf#api-5d7e92f074c1e8d5f73b5f9b) names: its certificate, uses, source, and the limits on what it vouches for.
+
+<a id="api-96cc6f2e880e3349dc9cbef7" />
+
+## SignatureTrustAnswer
+
+```kotlin
+typealias SignatureTrustAnswer = uniffi.epdf_plugin_signature.SignatureTrustAnswer
+```
+
+A [SignatureTrustProvider](/docs/native/android/reference/embedpdf#api-5d7e92f074c1e8d5f73b5f9b)'s answer: the anchors, and what it couldn't say.
+
+<a id="api-14bbb84fdb78ca930171c328" />
+
+## SignatureTrustGapReason
+
+```kotlin
+typealias SignatureTrustGapReason = uniffi.epdf_plugin_signature.SignatureTrustGapReason
+```
+
+Why a source couldn't answer. A reason this version doesn't know reads as `OTHER`.
+
+<a id="api-526f41945749d4ab293783b8" />
+
+## SignatureTrustPeriod
+
+```kotlin
+typealias SignatureTrustPeriod = uniffi.epdf_plugin_signature.SignatureTrustPeriod
+```
+
+A time an anchor vouched, for a [SignatureTrustAnchor](/docs/native/android/reference/embedpdf#api-b394d2b5e6481971ef65e863).
+
+<a id="api-58b67deac8379730ca2bedc4" />
+
+## SignatureTrustPort
+
+```kotlin
+typealias SignatureTrustPort = uniffi.epdf_plugin_signature.SignatureTrustPort
+```
+
+Where validation's anchors come from, as one value: [trustedCertificates](/docs/native/android/reference/embedpdf#api-4ad505502fb9f2b650bd920e), [combineTrust](/docs/native/android/reference/embedpdf#api-523303af4d01c78727df8a75), [foreignTrust](/docs/native/android/reference/embedpdf#api-b4ba6ee8e61f093f6cd59234), [TrustAnchors.port](/docs/native/android/reference/embedpdf#api-c62eb939d8922dac29563ceb), or `SignatureTrustPort.fromTrust` over a [SignatureTrust](/docs/native/android/reference/embedpdf#api-cb1f2dfb671f2c7b85d76530). Set it with [PdfViewer.setTrust](/docs/native/android/reference/embedpdf#api-85c546c3d7173ab5622270ce) or [PdfViewer.setTimestampTrust](/docs/native/android/reference/embedpdf#api-08b2e4c1923ef1bf9a87930a). A port holds no native resource worth closing early; the viewer keeps what it was given.
+
+<a id="api-cc30987ed338d017ab7892d3" />
+
+## SignatureTrustProblem
+
+```kotlin
+typealias SignatureTrustProblem = uniffi.epdf_plugin_signature.SignatureTrustProblem
+```
+
+Why a certificate isn't trusted, as a value to branch on. A value this version doesn't know reads as `OTHER`.
+
+<a id="api-5d7e92f074c1e8d5f73b5f9b" />
+
+## SignatureTrustProvider
+
+```kotlin
+fun interface SignatureTrustProvider
+```
+
+Your own source of anchors, asked for every signature and timestamp checked, such as a list your server keeps. Wrap it with [foreignTrust](/docs/native/android/reference/embedpdf#api-b4ba6ee8e61f093f6cd59234). [trustAnchors](/docs/native/android/reference/embedpdf#api-ff7e4c2a2617e9ed420afd51) runs in a coroutine on Dispatchers.Default, never on the viewer's thread, so it may suspend. A throw, an [Error](https://kotlinlang.org/api/core/kotlin-stdlib/kotlin/-error/index.html) or a cancellation is a source that couldn't answer: the verdict names it among its gaps with the thrown message, and trust is unknown unless another source vouches. The viewer keeps working.
+
+<a id="api-7fe591997fbbd7401545054d" />
+
+## request
+
+<a id="api-ff7e4c2a2617e9ed420afd51" />
+
+## trustAnchors
+
+```kotlin
+abstract suspend fun trustAnchors(request: SignatureTrustRequest): SignatureTrustAnswer
+```
+
+The anchors that could end the path of `request.certificate`, with what each may vouch for and where it comes from.
+
+<a id="api-2cc04e3bf5bbb1617f77ade1" />
+
+## SignatureTrustRequest
+
+```kotlin
+typealias SignatureTrustRequest = uniffi.epdf_plugin_signature.SignatureTrustRequest
+```
+
+What a [SignatureTrustProvider](/docs/native/android/reference/embedpdf#api-5d7e92f074c1e8d5f73b5f9b) is asked: the certificate, the use, and the time it is judged at.
+
+<a id="api-761433d608e52010b6b24aef" />
+
+## SignatureTrustSource
+
+```kotlin
+typealias SignatureTrustSource = uniffi.epdf_plugin_signature.SignatureTrustSource
+```
+
+Where an anchor comes from, as a verdict's `trustedThrough` names it. Every kind has a `name` that can be shown without knowing the kind; a kind this version doesn't know reads as [SignatureTrustSourceOther](/docs/native/android/reference/embedpdf#api-0476b8bd2051026005a53c94).
+
+<a id="api-37741e02ae67a28addfe7895" />
+
+## SignatureTrustSourceAdobeApproved
+
+```kotlin
+typealias SignatureTrustSourceAdobeApproved = SignatureTrustSource.AdobeApproved
+```
+
+A [SignatureTrustSource](/docs/native/android/reference/embedpdf#api-761433d608e52010b6b24aef): the Adobe Approved Trust List.
+
+<a id="api-d0d70b2853b7508ba84bf4be" />
+
+## SignatureTrustSourceAdobeEu
+
+```kotlin
+typealias SignatureTrustSourceAdobeEu = SignatureTrustSource.AdobeEu
+```
+
+A [SignatureTrustSource](/docs/native/android/reference/embedpdf#api-761433d608e52010b6b24aef): the EU trusted lists as Adobe publishes them.
+
+<a id="api-447e07f334c0b1f34235c2fb" />
+
+## SignatureTrustSourceApp
+
+```kotlin
+typealias SignatureTrustSourceApp = SignatureTrustSource.App
+```
+
+A [SignatureTrustSource](/docs/native/android/reference/embedpdf#api-761433d608e52010b6b24aef): the app's own anchors, such as [trustedCertificates](/docs/native/android/reference/embedpdf#api-4ad505502fb9f2b650bd920e) and [TrustAnchors](/docs/native/android/reference/embedpdf#api-aba5ee347d9ee5698fca7d7d).
+
+<a id="api-091eca9245f4478d1958d74b" />
+
+## SignatureTrustSourceEuTrustedList
+
+```kotlin
+typealias SignatureTrustSourceEuTrustedList = SignatureTrustSource.EuTrustedList
+```
+
+A [SignatureTrustSource](/docs/native/android/reference/embedpdf#api-761433d608e52010b6b24aef): an EU member state's trusted list.
+
+<a id="api-43392c891eff9b56a29554a8" />
+
+## SignatureTrustSourceGap
+
+```kotlin
+typealias SignatureTrustSourceGap = uniffi.epdf_plugin_signature.SignatureTrustSourceGap
+```
+
+A source that couldn't answer for a verdict, and why.
+
+<a id="api-0476b8bd2051026005a53c94" />
+
+## SignatureTrustSourceOther
+
+```kotlin
+typealias SignatureTrustSourceOther = SignatureTrustSource.Other
+```
+
+A [SignatureTrustSource](/docs/native/android/reference/embedpdf#api-761433d608e52010b6b24aef): any other source, or a kind this version doesn't know.
+
+<a id="api-5215be40d467d4400ff0c819" />
+
+## SignatureTrustSourceTrustList
+
+```kotlin
+typealias SignatureTrustSourceTrustList = SignatureTrustSource.TrustList
+```
+
+A [SignatureTrustSource](/docs/native/android/reference/embedpdf#api-761433d608e52010b6b24aef): another trust list.
 
 <a id="api-5f3d01cdf390155819ac23ff" />
 
@@ -39782,6 +41298,26 @@ typealias SignatureTrustStatus = uniffi.epdf_plugin_signature.SignatureTrustStat
 ```
 
 Whether the signer's certificate chain leads to one of your trust anchors and was within its dates at the validation time: `TRUSTED`, `UNTRUSTED`, or `UNKNOWN`. `trustReason` says why not.
+
+<a id="api-a2ed19f1e33e9de0155c8fe1" />
+
+## SignatureTrustUse
+
+```kotlin
+typealias SignatureTrustUse = uniffi.epdf_plugin_signature.SignatureTrustUse
+```
+
+What an anchor may vouch for: `SIGNATURES`, `CERTIFICATION` or `TIMESTAMPS`.
+
+<a id="api-1388afef1532ff616a3a3bbc" />
+
+## SignatureTrustedCertificate
+
+```kotlin
+typealias SignatureTrustedCertificate = uniffi.epdf_plugin_signature.SignatureTrustedCertificate
+```
+
+One of your own certificates for [trustedCertificates](/docs/native/android/reference/embedpdf#api-4ad505502fb9f2b650bd920e), with what it may vouch for, for which signers, and the name a verdict shows.
 
 <a id="api-a84bd4a40424b28da3e948e8" />
 
@@ -39822,6 +41358,16 @@ typealias SignatureValidationTime = uniffi.epdf_plugin_signature.SignatureValida
 ```
 
 When a verdict judged the certificate chain: [SignatureValidationTimeNow](/docs/native/android/reference/embedpdf#api-f2558851108f9b09282d54ae), or [SignatureValidationTimeTimestamp](/docs/native/android/reference/embedpdf#api-dbb24bba3dd4a1bc3c06712d), a verified RFC 3161 token's time as ISO 8601.
+
+<a id="api-46f8f520ea7eea9f130a82b1" />
+
+## SignatureValidationTimeKind
+
+```kotlin
+typealias SignatureValidationTimeKind = uniffi.epdf_plugin_signature.SignatureValidationTimeKind
+```
+
+Whether a [SignatureTrustRequest](/docs/native/android/reference/embedpdf#api-2cc04e3bf5bbb1617f77ade1)'s time is now, a timestamp's, or a time the caller asked for.
 
 <a id="api-f2558851108f9b09282d54ae" />
 
@@ -44461,6 +46007,16 @@ typealias StoredStampLibrary = uniffi.epdf_plugin_stamp.StoredStampLibrary
 
 One library as a [StampLibraryStore](/docs/native/android/reference/embedpdf#api-c55590e61ba074901bd39c95) holds it: its `id` and its PDF `bytes`.
 
+<a id="api-9e0ddf36f1804040845b259d" />
+
+## StoredSyncSubmission
+
+```kotlin
+typealias StoredSyncSubmission = uniffi.epdf_viewer_host.StoredSyncSubmission
+```
+
+A local change waiting for its server answer, its place in the queue and its JSON. Store it as it is.
+
 <a id="api-ea1fe57e6b29c5ac6355ddae" />
 
 ## StrikeoutAnnotationDraft
@@ -44925,6 +46481,596 @@ val richText: Nullable<AnnotationRichText>
 
 the comment as styled text (`/RC`). It sets `contents` to its plain text, and a patch that gives both needs them to agree. [Nullable.Clear](/docs/native/android/reference/embedpdf#api-13d5315a478742739c7f59c8) makes the comment plain and keeps `contents`.
 
+<a id="api-966d00157b369fc151effc07" />
+
+## SyncAnswer
+
+```kotlin
+typealias SyncAnswer = uniffi.epdf_viewer_host.SyncAnswer
+```
+
+A server's answer to one [SyncSubmission](/docs/native/android/reference/embedpdf#api-e784955ce184857976e059d4), on this exact file and saved layer. The server decides every key of the submission exactly once: a record in `records`, or the key in `none`.
+
+<a id="api-ff3a8f3780d7cc0a2a381e9f" />
+
+## SyncAnswerOutcome
+
+```kotlin
+typealias SyncAnswerOutcome = uniffi.epdf_viewer_host.SyncAnswerOutcome
+```
+
+What [DocumentSync.Server.answer](/docs/native/android/reference/embedpdf#api-e3e298f5fa8664b8c4bec841) did: `SETTLED` its submission, or `IGNORED` it (none waited under its id).
+
+<a id="api-e47fe4d9612a6cfe390b13f9" />
+
+## SyncApplyOrigin
+
+```kotlin
+typealias SyncApplyOrigin = uniffi.epdf_viewer_host.SyncApplyOrigin
+```
+
+Where a change came from, for the events its writes publish.
+
+<a id="api-f57f2526312eb974e9b91995" />
+
+## SyncApplyResult
+
+```kotlin
+typealias SyncApplyResult = uniffi.epdf_viewer_host.SyncApplyResult
+```
+
+What one `apply` did with each record.
+
+<a id="api-cc53cf9a91693c93a9301936" />
+
+## SyncAuthor
+
+```kotlin
+typealias SyncAuthor = uniffi.epdf_viewer_host.SyncAuthor
+```
+
+The person whose rights a change is checked against, and their scope. Take the identity, the scope and `namePrefix` from the app's authenticated session for the sender, never from the records. `namePrefix` is the `annotationNamePrefix` the author opened the document with.
+
+<a id="api-c63fef6284bb05980130f37f" />
+
+## SyncBase
+
+```kotlin
+typealias SyncBase = uniffi.epdf_viewer_host.SyncBase
+```
+
+The file a sync change belongs to: its SHA-256 and size, and its saved layer's SHA-256.
+
+<a id="api-29c618ad728b63f405e76422" />
+
+## SyncChange
+
+```kotlin
+typealias SyncChange = uniffi.epdf_viewer_host.SyncChange
+```
+
+The records one local write made, and the bytes they name.
+
+<a id="api-1a5e4ddc31f5994ab550ff1c" />
+
+## SyncCheckpoint
+
+```kotlin
+typealias SyncCheckpoint = uniffi.epdf_viewer_host.SyncCheckpoint
+```
+
+One complete generation of a slot, as [SyncStorageSession.load](/docs/native/android/reference/embedpdf#api-b84585ad15d3bbea62451478) answers it. Keep each list in the order it was written.
+
+<a id="api-43921879de65b42c7e670121" />
+
+## SyncCheckpointChanges
+
+```kotlin
+typealias SyncCheckpointChanges = uniffi.epdf_viewer_host.SyncCheckpointChanges
+```
+
+What one committed write changed. Apply each list in order, all of it or none.
+
+<a id="api-c3742cc43a2a8caefda362b6" />
+
+## SyncCheckpointEntry
+
+```kotlin
+typealias SyncCheckpointEntry = uniffi.epdf_viewer_host.SyncCheckpointEntry
+```
+
+One row of an effective or kept-aside table, by its key: the record, or `null` to remove it.
+
+<a id="api-5e5ae02ff322d8840db7f665" />
+
+## SyncCheckpointScope
+
+```kotlin
+typealias SyncCheckpointScope = uniffi.epdf_viewer_host.SyncCheckpointScope
+```
+
+Who a storage slot belongs to: one exact file and saved layer (`base`), for one user (`userId`).
+
+<a id="api-d1ceee1f9bf165e66e5a5c54" />
+
+## SyncCleanup
+
+```kotlin
+fun interface SyncCleanup
+```
+
+Ends what a [SyncConnect](/docs/native/android/reference/embedpdf#api-500266ae04f38a49e5bf1afa) started, once, when the document closes or its open is rolled back. The close waits for it up to its deadline (10 seconds for the whole close). A throw is reported on [PdfViewer.observeReportedErrors](/docs/native/android/reference/embedpdf#api-32ba95d676f47c7a24c8e4d2), and the document closes anyway.
+
+<a id="api-abd9ea2693e48bd63e582a48" />
+
+## end
+
+```kotlin
+abstract suspend fun end()
+```
+
+Ends what the connection started.
+
+<a id="api-62520b2ddec0c55c0650bb67" />
+
+## SyncCommitOutcome
+
+```kotlin
+typealias SyncCommitOutcome = uniffi.epdf_viewer_host.SyncCommitOutcome
+```
+
+What [SyncStorageSession.commit](/docs/native/android/reference/embedpdf#api-7059712b152b566bb46a1a8c) did: `STORED` (by this attempt or an earlier one), `STALE` (another generation, owner or version holds the slot), or `ABORTED` (this attempt definitely installed nothing).
+
+<a id="api-500266ae04f38a49e5bf1afa" />
+
+## SyncConnect
+
+```kotlin
+fun interface SyncConnect
+```
+
+Connects one document to your app's transport: what [ViewerConfigBuilder.sync](/docs/native/android/reference/embedpdf#api-f6878df48aee0b236e70cfe1) calls for each document opened in the viewer's order, before the viewer creates the document's plugins and so before any write. It runs in a coroutine on Dispatchers.Default that the viewer owns, never on the viewer's thread.
+
+The document stays loading until it returns, so wait only for the initial setup: a connection that waits for the document to open never finishes. Its coroutine is cancelled when the open is cancelled or rolled back, or the viewer is destroyed. A throw, or that cancellation, fails the open with `operation-failed`. Return a [SyncCleanup](/docs/native/android/reference/embedpdf#api-d1ceee1f9bf165e66e5a5c54) to end what it started, such as leaving a room.
+
+<a id="api-c413475aacf2fff954c0ac98" />
+
+## connection
+
+<a id="api-b34028bc167f779e0a897171" />
+
+## connect
+
+```kotlin
+abstract suspend fun connect(connection: SyncConnection): SyncCleanup?
+```
+
+Connects the document through [connection](/docs/native/android/reference/embedpdf#api-c413475aacf2fff954c0ac98); returns what ends it, or `null`.
+
+<a id="api-20e1de57b1b31dee3b791237" />
+
+## SyncConnectAbortListener
+
+```kotlin
+typealias SyncConnectAbortListener = uniffi.epdf_viewer_host.SyncConnectAbortListener
+```
+
+Told once, on the viewer's thread, when a [SyncConnectSignal](/docs/native/android/reference/embedpdf#api-4f0e4adea5ddf3178a25ef20) aborts.
+
+<a id="api-74fbe9166316fd50c6e10b41" />
+
+## SyncConnectCompletion
+
+```kotlin
+typealias SyncConnectCompletion = uniffi.epdf_viewer_host.SyncConnectCompletion
+```
+
+The answer to one [SyncConnector](/docs/native/android/reference/embedpdf#api-d7bbaa17f496e540d68e6c9a) call: `finish()`, or `failWith` your error. The first answer wins.
+
+<a id="api-4f0e4adea5ddf3178a25ef20" />
+
+## SyncConnectSignal
+
+```kotlin
+typealias SyncConnectSignal = uniffi.epdf_viewer_host.SyncConnectSignal
+```
+
+Whether a connection is over: `isAborted()`, and `onAbort` to hear it once.
+
+<a id="api-7aa27b68eeddda7537353066" />
+
+## SyncConnection
+
+```kotlin
+class SyncConnection
+```
+
+One document a [SyncConnect](/docs/native/android/reference/embedpdf#api-500266ae04f38a49e5bf1afa) connects.
+
+<a id="api-afb6b33384ef1712b1d5f386" />
+
+## aborted
+
+```kotlin
+suspend fun aborted()
+```
+
+Returns once the connection is over, as [isAborted](/docs/native/android/reference/embedpdf#api-98b2cba1ea44ff93b767a23d) says, just before the cleanup runs. Cancelling the caller ends the wait and leaves nothing registered. A viewer destroyed before the connection aborts never tells it, so pair a long wait with a timeout or a scope that ends with the viewer.
+
+<a id="api-2833c301bc2254afb37de9bb" />
+
+## documentId
+
+```kotlin
+val documentId: String
+```
+
+The document's id, as its [DocumentInfo](/docs/native/android/reference/embedpdf#api-ea344f74af825f6863447b6f) will carry it.
+
+<a id="api-98b2cba1ea44ff93b767a23d" />
+
+## isAborted
+
+```kotlin
+val isAborted: Boolean
+```
+
+Whether the connection is over: its setup failed or was cancelled, or the document is closing and the last edits have reached their flows.
+
+<a id="api-6f5dc272ec526f1449ad33da" />
+
+## sync
+
+```kotlin
+val sync: DocumentSync
+```
+
+The document's sync, in the viewer's order. Its calls answer from now on. For a client-order document, send from [DocumentSync.Client.sends](/docs/native/android/reference/embedpdf#api-f672f1d35edc9a7b55aa10f5): the close waits for each send you haven't answered before the connection aborts.
+
+<a id="api-d7bbaa17f496e540d68e6c9a" />
+
+## SyncConnector
+
+```kotlin
+typealias SyncConnector = uniffi.epdf_viewer_host.SyncConnector
+```
+
+The viewer's connector trait as the engine calls it: both calls come on the viewer's thread and must return at once, answering their completion later. Build a viewer's connector with [ViewerConfigBuilder.sync](/docs/native/android/reference/embedpdf#api-f6878df48aee0b236e70cfe1) and a [SyncConnect](/docs/native/android/reference/embedpdf#api-500266ae04f38a49e5bf1afa), which runs off that thread; implement this trait only for a [ViewerSyncConfig](/docs/native/android/reference/embedpdf#api-c2517794c35f08954c95da0f) made by hand.
+
+<a id="api-a5db993203a37bc8f7678bf3" />
+
+## SyncDrop
+
+```kotlin
+typealias SyncDrop = uniffi.epdf_viewer_host.SyncDrop
+```
+
+A record an `apply` left out, and why.
+
+<a id="api-f064108a8a69658d557f2595" />
+
+## SyncDropReason
+
+```kotlin
+typealias SyncDropReason = uniffi.epdf_viewer_host.SyncDropReason
+```
+
+Why an `apply` left a record out.
+
+<a id="api-59f18841c76c62257ca3afb5" />
+
+## SyncFailureOutcome
+
+```kotlin
+typealias SyncFailureOutcome = uniffi.epdf_viewer_host.SyncFailureOutcome
+```
+
+What a storage failure left behind: `ABORTED`, nothing was stored, or `UNKNOWN`, the update may or may not be stored.
+
+<a id="api-5376593e18973f0a8f9629f8" />
+
+## SyncIdentity
+
+```kotlin
+typealias SyncIdentity = uniffi.epdf_viewer_host.SyncIdentity
+```
+
+Who someone is: a user id that isn't blank, the name annotations show, the group they write in and every group they belong to. As [ViewerConfigBuilder.identity](/docs/native/android/reference/embedpdf#api-1c76f4b2855fbcc87824d5df) it is who opens every document; in a [SyncAuthor](/docs/native/android/reference/embedpdf#api-cc53cf9a91693c93a9301936) it is who a change is applied as.
+
+<a id="api-c8ff87fb1fff88b473dcab2e" />
+
+## SyncKey
+
+```kotlin
+typealias SyncKey = uniffi.epdf_viewer_host.SyncKey
+```
+
+The name of an annotation that is the same on every copy of one file.
+
+<a id="api-da5a965533ffaf826074e06f" />
+
+## SyncKeyBase
+
+```kotlin
+typealias SyncKeyBase = SyncKey.Base
+```
+
+A key for an annotation that came with the file without a name, by its ref in that file.
+
+<a id="api-cfb7023f5e49909326f42a91" />
+
+## SyncKeyNamed
+
+```kotlin
+typealias SyncKeyNamed = SyncKey.Named
+```
+
+A key minted for an annotation, or the `/NM` it had in the file, on its page.
+
+<a id="api-9cb2f14e4a476cd31549f99f" />
+
+## SyncOrder
+
+```kotlin
+typealias SyncOrder = uniffi.epdf_viewer_host.SyncOrder
+```
+
+Who orders a document's sync records: each device its own (`CLIENT`), or a server (`SERVER`). Fixed when the document opens.
+
+<a id="api-51cf4363d8e1f51904a1f3ee" />
+
+## SyncRecord
+
+```kotlin
+typealias SyncRecord = uniffi.epdf_viewer_host.SyncRecord
+```
+
+One annotation's state in a change or snapshot. Pass its `json` on unchanged.
+
+<a id="api-c3df6942820f0cdb6af2487a" />
+
+## SyncRecovery
+
+```kotlin
+class SyncRecovery
+```
+
+The storage side of a server-ordered document opened with `syncStorage`: where it stands, and what to do after a storage failure.
+
+<a id="api-6f0551ad5f7c8f341e3b2c7d" />
+
+## downloadCopy
+
+```kotlin
+suspend fun downloadCopy(): ByteArray
+```
+
+The local file as a separate copy, unsaved fields and possibly unconfirmed edits included, after a storage failure left the document to reopen. It neither retries storage nor publishes the refused edit. Needs `doc.download`; throws [PdfException.Code.NO\_RECOVERY\_COPY](/docs/native/android/reference/embedpdf#api-4838d74e390b1cf37865c373) when `canDownloadCopy` is false.
+
+<a id="api-20653eb485d33d30ba9b7df1" />
+
+## failureFlow
+
+```kotlin
+val failureFlow: Flow<SyncFailureOutcome>
+```
+
+Each storage failure that outlasted the automatic retry. While a collector is in, the failed edit waits up to `retryDecisionTimeoutMs` for [retry](/docs/native/android/reference/embedpdf#api-05a463d4850e61242fc36213) instead of being refused, so collect before editing. The flow completes when the document closes or the viewer is destroyed.
+
+<a id="api-05a463d4850e61242fc36213" />
+
+## retry
+
+```kotlin
+suspend fun retry()
+```
+
+Stores the failed update again without repeating the edit. In `FAILED` a success resumes the waiting edit and the document; in `REOPEN` it only saves the update, since the edit was already refused. Throws [PdfException.Code.NO\_STORAGE\_RETRY](/docs/native/android/reference/embedpdf#api-df730459ea863beac403e6e7) when `canRetry` is false. Cancelling the caller stops the wait, not the store.
+
+<a id="api-1c5e3de13f64404e70f3d844" />
+
+## status
+
+```kotlin
+suspend fun status(): SyncRecoveryStatus
+```
+
+Where the storage stands now, and whether [retry](/docs/native/android/reference/embedpdf#api-05a463d4850e61242fc36213) and [downloadCopy](/docs/native/android/reference/embedpdf#api-6f0551ad5f7c8f341e3b2c7d) can run. Throws `unsupported` once the document keeps nothing in storage.
+
+<a id="api-d058f275f4e3d3aa9dd0be71" />
+
+## SyncRecoveryState
+
+```kotlin
+typealias SyncRecoveryState = uniffi.epdf_viewer_host.SyncRecoveryState
+```
+
+Where a document opened with storage stands: opening, active, retrying, failed, to reopen, or closed.
+
+<a id="api-721587b047638f6ec2f0f454" />
+
+## SyncRecoveryStatus
+
+```kotlin
+typealias SyncRecoveryStatus = uniffi.epdf_viewer_host.SyncRecoveryStatus
+```
+
+How a document's storage is doing: its state, and whether a retry and a recovery copy are possible.
+
+<a id="api-78d7bb04dab83a19a4d762bd" />
+
+## SyncResource
+
+```kotlin
+typealias SyncResource = uniffi.epdf_viewer_host.SyncResource
+```
+
+Bytes a stored row names, by their id (`sha256-…`).
+
+<a id="api-c335906f7e3d78acae30869c" />
+
+## SyncSend
+
+```kotlin
+class SyncSend
+```
+
+One change from [DocumentSync.Client.sends](/docs/native/android/reference/embedpdf#api-f672f1d35edc9a7b55aa10f5), to send to the other copies. Answer it once with [sent](/docs/native/android/reference/embedpdf#api-cad571acdaa1d46cb500364c) or [failed](/docs/native/android/reference/embedpdf#api-14a22da762dd276d4d77378f); the first answer wins.
+
+<a id="api-f788fe951b8fe6d9963d4db5" />
+
+## change
+
+```kotlin
+val change: SyncChange
+```
+
+The records the local write made, and the bytes they name.
+
+<a id="api-d34e6d82debd9d2e435550a0" />
+
+## error
+
+<a id="api-14a22da762dd276d4d77378f" />
+
+## failed
+
+```kotlin
+fun failed(error: Throwable)
+```
+
+Sending failed; reported as [error](/docs/native/android/reference/embedpdf#api-d34e6d82debd9d2e435550a0)'s code and message (`a sync handler of "<id>" failed`).
+
+<a id="api-cad571acdaa1d46cb500364c" />
+
+## sent
+
+```kotlin
+fun sent()
+```
+
+The change reached the transport.
+
+<a id="api-b4b2ac25d1e8d99f317904bb" />
+
+## SyncSnapshot
+
+```kotlin
+typealias SyncSnapshot = uniffi.epdf_viewer_host.SyncSnapshot
+```
+
+Everything that differs from the file as opened, or records loaded from an app's rows.
+
+<a id="api-309a5a889ca9439f6f62da2e" />
+
+## SyncStorage
+
+```kotlin
+interface SyncStorage
+```
+
+Where a server-ordered document keeps what the server hasn't confirmed yet, so an edit survives a restart. Pass it to [PdfViewer.open](/docs/native/android/reference/embedpdf#api-3f6eb6908d977057301ca9e5) as `syncStorage`, with `sync = OpenSync.SERVER` and a viewer [identity](/docs/native/android/reference/embedpdf#api-1c76f4b2855fbcc87824d5df) whose `userId` isn't blank. The open restores the stored checkpoint before the first read, and each edit returns once what it changed is stored.
+
+The methods suspend, on kotlinx.coroutines.Dispatchers.Default, in a scope the viewer owns: the viewer cancels a call it no longer waits for (a deadline, a closed document, a destroyed viewer), and a call that throws, an `Error` included, fails what it serves. One storage can serve every document.
+
+<a id="api-681def1663cfd4c2f4bfbf4f" />
+
+## scope
+
+<a id="api-6ead71b134f932565f925fb5" />
+
+## acquire
+
+```kotlin
+abstract suspend fun acquire(scope: SyncCheckpointScope): SyncStorageSession?
+```
+
+Reserves the slot of [scope](/docs/native/android/reference/embedpdf#api-681def1663cfd4c2f4bfbf4f) for one writer: a session, or `null` when another writer holds it ([PdfException.Code.STORAGE\_BUSY](/docs/native/android/reference/embedpdf#api-588263dd8d913e2fc9604ee7)). Never take a slot away from a live writer. A session returned after the call was cancelled is released at once.
+
+<a id="api-d968c0bb911fdf0569a6a4dd" />
+
+## SyncStorageBatch
+
+```kotlin
+typealias SyncStorageBatch = uniffi.epdf_viewer_host.SyncStorageBatch
+```
+
+One atomic publication. Without `changes` it claims the slot for a new `owner`; with them it updates the slot `owner` holds. `expected` is the generation the slot must hold now, `null` for an absent slot.
+
+<a id="api-5222de86dfbdea24e11e6b6e" />
+
+## SyncStorageOptions
+
+```kotlin
+typealias SyncStorageOptions = uniffi.epdf_viewer_host.SyncStorageOptions
+```
+
+How a document uses its storage: `requireExisting` refuses an absent slot ([PdfException.Code.MISSING\_CHECKPOINT](/docs/native/android/reference/embedpdf#api-86f0515fc5aef267ea234692)), and the three deadlines, in milliseconds from 1 to 2,147,483,647, default to 30 seconds per storage call, 120 seconds per worker step, and 5 minutes for a [SyncRecovery.retry](/docs/native/android/reference/embedpdf#api-05a463d4850e61242fc36213) decision.
+
+<a id="api-720a0d22db2d11c672c96802" />
+
+## SyncStorageSession
+
+```kotlin
+interface SyncStorageSession
+```
+
+An exclusive reservation for one writer on one exact file and layer. The run of `runSyncStorageConformance` (`SyncStorageTest` in this module's tests) is what every implementation must pass.
+
+<a id="api-e0a7dcd75ac5b545e12705cf" />
+
+## batch
+
+<a id="api-7059712b152b566bb46a1a8c" />
+
+## commit
+
+```kotlin
+abstract suspend fun commit(batch: SyncStorageBatch): SyncCommitOutcome
+```
+
+Compares `batch.version` and `batch.expected` with the slot atomically. A batch without changes claims the slot; for one with changes check the owner too. A retry of an installed generation is `STORED`. `ABORTED` means this attempt definitely installed nothing; a throw says nothing about which generation is durable, and the document needs recovery ([SyncRecovery](/docs/native/android/reference/embedpdf#api-c3df6942820f0cdb6af2487a)). Refuse late calls after [release](/docs/native/android/reference/embedpdf#api-13d37bce712aad9f7b5be838). Keep each list's order and apply the resources with the rows, all or none.
+
+<a id="api-b84585ad15d3bbea62451478" />
+
+## load
+
+```kotlin
+abstract suspend fun load(): SyncCheckpoint?
+```
+
+One consistent generation, or `null` only for an absent slot. Leaves the slot untouched.
+
+<a id="api-13d37bce712aad9f7b5be838" />
+
+## release
+
+```kotlin
+abstract fun release()
+```
+
+Gives the reservation back, at once, also after a failed or cancelled open. Called on the viewer's thread: don't block. A throw is reported when the document closes ([PdfException.Code.STORAGE\_RELEASE\_FAILED](/docs/native/android/reference/embedpdf#api-bd357c2151b543ecdd6c7e1f)).
+
+<a id="api-a0484e3aa8ede0ab5dbfe084" />
+
+## SyncStoredSubmissionEntry
+
+```kotlin
+typealias SyncStoredSubmissionEntry = uniffi.epdf_viewer_host.SyncStoredSubmissionEntry
+```
+
+One entry of the waiting submissions, by submission id: the submission, or `null` to remove it.
+
+<a id="api-e784955ce184857976e059d4" />
+
+## SyncSubmission
+
+```kotlin
+typealias SyncSubmission = uniffi.epdf_viewer_host.SyncSubmission
+```
+
+A local change of a server-ordered document waiting for the server's answer, under the id the answer names. A retry sends the same id and the same change, even after later edits.
+
 <a id="api-56c02ab929ad561f41fbcd04" />
 
 ## TextDirection
@@ -45134,6 +47280,16 @@ val INK: ToolId
 ```
 
 Draws freehand. Strokes drawn within 800 ms of each other join one ink annotation.
+
+<a id="api-d1d49be135325a6c97bbb5cf" />
+
+## INK\_ERASER
+
+```kotlin
+val INK_ERASER: ToolId
+```
+
+Erases the part of an ink stroke it passes over, highlighter strokes included. Its width is its `strokeWidth` default, in page points. One gesture is one undo step.
 
 <a id="api-0ee2d1277b819ba4c405d356" />
 
@@ -45620,14 +47776,24 @@ The certificates in [pem](/docs/native/android/reference/embedpdf#api-2076fc6e8c
 ## TrustAnchors
 
 ```kotlin
-class TrustAnchors(val certificates: List<X509Certificate>) : SignatureTrust
+class TrustAnchors @JvmOverloads constructor(val certificates: List<X509Certificate>, val uses: List<SignatureTrustUse>? = null, val name: String? = null) : SignatureTrust
 ```
 
 Trust anchors your app supplies, such as your organisation's CA certificate. Pass them to [PdfViewer.setTrust](/docs/native/android/reference/embedpdf#api-85c546c3d7173ab5622270ce). The system's own roots aren't consulted. Without anchors a good signature reads [uniffi.epdf\_plugin\_signature.SignatureSummary.VALID\_UNTRUSTED](/docs/native/android/reference/embedpdf-bindings#api-7bb4f4a056699973c177521f).
 
+With [uses](/docs/native/android/reference/embedpdf#api-48775f0872f3a286d1a26aac) or [name](/docs/native/android/reference/embedpdf#api-f18421be9377e56a9973bca6) and at least one certificate, [PdfViewer.setTrust](/docs/native/android/reference/embedpdf#api-85c546c3d7173ab5622270ce) sets them as their [port](/docs/native/android/reference/embedpdf#api-c62eb939d8922dac29563ceb), so the anchors vouch only for those uses and a verdict calls them by that name; a certificate the engine can't read then throws `invalid-input` from `setTrust`, where the plain path makes it a gap in the verdict. Otherwise `setTrust` takes them as a plain [SignatureTrust](/docs/native/android/reference/embedpdf#api-cb1f2dfb671f2c7b85d76530): each vouches for every use, and an empty list, named or not, is the same as none (`UNKNOWN` with `NONE_CONFIGURED`).
+
 ### Property certificates
 
 the anchors, in the order given. A chain can end at any supplied certificate, including an intermediate. The verifier checks the path at the validation time.
+
+### Property uses
+
+what the anchors may vouch for; `null` for every use.
+
+### Property name
+
+the source a verdict names; `null` for the name in each certificate.
 
 ```kotlin
 // Without anchors a good signature reads VALID_UNTRUSTED; the system's roots aren't consulted.
@@ -45640,7 +47806,7 @@ for (verdict in signatures.validate()) {
 }
 ```
 
-<a id="api-0a663aada12411a1aedad43f" />
+<a id="api-3e2814ec6bbd2a0b6f6d807b" />
 
 ## certificates
 
@@ -45648,12 +47814,28 @@ for (verdict in signatures.validate()) {
 
 the anchors, in the order given. A chain can end at any supplied certificate, including an intermediate. The verifier checks the path at the validation time.
 
-<a id="api-049c819265f599061ec12204" />
+<a id="api-451dc8f4f14469b060c09fae" />
+
+## uses
+
+### Property uses
+
+what the anchors may vouch for; `null` for every use.
+
+<a id="api-f4fdf64aaa25f5f1dd13df5f" />
+
+## name
+
+### Property name
+
+the source a verdict names; `null` for the name in each certificate.
+
+<a id="api-b8e7236611f6841cdcdaa9d4" />
 
 ## TrustAnchors
 
 ```kotlin
-constructor(certificates: List<X509Certificate>)
+@JvmOverloadsconstructor(certificates: List<X509Certificate>, uses: List<SignatureTrustUse>? = null, name: String? = null)
 ```
 
 <a id="api-dfed796e4e7ca50a342beef6" />
@@ -45681,6 +47863,44 @@ val certificates: List<X509Certificate>
 ### Property certificates
 
 the anchors, in the order given. A chain can end at any supplied certificate, including an intermediate. The verifier checks the path at the validation time.
+
+<a id="api-f18421be9377e56a9973bca6" />
+
+## name
+
+```kotlin
+val name: String?
+```
+
+### Property name
+
+the source a verdict names; `null` for the name in each certificate.
+
+<a id="api-c62eb939d8922dac29563ceb" />
+
+## port
+
+```kotlin
+fun port(): SignatureTrustPort
+```
+
+The anchors as a [SignatureTrustPort](/docs/native/android/reference/embedpdf#api-58b67deac8379730ca2bedc4): one [trustedCertificates](/docs/native/android/reference/embedpdf#api-4ad505502fb9f2b650bd920e) entry each, with [uses](/docs/native/android/reference/embedpdf#api-48775f0872f3a286d1a26aac) and [name](/docs/native/android/reference/embedpdf#api-f18421be9377e56a9973bca6).
+
+### Throws java.security.cert.CertificateEncodingException
+
+if a certificate can't be encoded.
+
+<a id="api-48775f0872f3a286d1a26aac" />
+
+## uses
+
+```kotlin
+val uses: List<SignatureTrustUse>?
+```
+
+### Property uses
+
+what the anchors may vouch for; `null` for every use.
 
 <a id="api-42bc21ca7a291913e4f253c6" />
 
@@ -46466,7 +48686,7 @@ typealias ViewerConfig = uniffi.epdf_viewer_host.ViewerConfig
 
 The plugins a [PdfViewer](/docs/native/android/reference/embedpdf#api-a351d9c040e72491c0f5664a) installs and the capability scope its documents open with, one field per plugin.
 
-Build one with [ViewerConfigBuilder](/docs/native/android/reference/embedpdf#api-a2b09291be4b76bc000883be), or with the constructor, whose every argument has a default. An unset plugin field leaves the plugin out, and a `null` `scope` grants everything (`["*"]`). The viewer reads the config once, when you create it.
+Build one with [ViewerConfigBuilder](/docs/native/android/reference/embedpdf#api-a2b09291be4b76bc000883be), or with the constructor, whose every argument has a default. An unset plugin field leaves the plugin out, and a `null` `scope` follows each file's permission flags and allows what they don't govern (`["*"]` grants everything). The viewer reads the config once, when you create it.
 
 <a id="api-a2b09291be4b76bc000883be" />
 
@@ -46482,7 +48702,7 @@ A chained way to build a [ViewerConfig](/docs/native/android/reference/embedpdf#
 val viewer = PdfViewer(ViewerConfigBuilder().interaction().annotation().search(SearchConfig()))
 ```
 
-An unset field is the engine's default for an absent field: a plugin is left out (`false` or `null`, read by `Session::build` in `crates/epdf-viewer-host/src/session.rs`, which installs a plugin only when it is set) and `scope` is `null`, which the engine takes as `["*"]`. A builder with no calls builds a config equal to `ViewerConfig()`.
+An unset field is the engine's default for an absent field: a plugin is left out (`false` or `null`, read by `Session::build` in `crates/epdf-viewer-host/src/session.rs`, which installs a plugin only when it is set), `scope` is `null`, which follows each file's permission flags and allows what they don't govern, and there is no identity and no sync. A builder with no calls builds a config equal to `ViewerConfig()`.
 
 The builder exists so that a plugin field added to `ViewerConfig` is one new method here and no change for a caller. `ViewerConfig(...)` with named arguments keeps working. `ViewerConfigBuilderTest` fails when the two drift apart.
 
@@ -46541,6 +48761,20 @@ fun annotation(settingsJson: String = ""): ViewerConfigBuilder
 ```
 
 Installs the annotation plugin. [settingsJson](/docs/native/android/reference/embedpdf#api-37dc5c4b6fb0c522c42733d2) is registered over the defaults; `""` is the defaults. Needs [interaction](/docs/native/android/reference/embedpdf#api-cda06ad7e1b6a45431e57043).
+
+<a id="api-df862f4791ec1c34c4169aed" />
+
+## prefix
+
+<a id="api-18b8a2ddc28bad04948f30d1" />
+
+## annotationNamePrefix
+
+```kotlin
+fun annotationNamePrefix(prefix: String?): ViewerConfigBuilder
+```
+
+What the names of the annotations every document makes start with, unless its [PdfViewer.open](/docs/native/android/reference/embedpdf#api-3f6eb6908d977057301ca9e5) gives a prefix of its own: nonempty text without a null character, else the open throws `invalid-input`. `null` for the engine's own names.
 
 <a id="api-333acc88648252e53e10a606" />
 
@@ -46635,6 +48869,20 @@ fun i18n(config: I18nConfig): ViewerConfigBuilder
 ```
 
 Installs the i18n plugin with [config](/docs/native/android/reference/embedpdf#api-48f1491134fdaeeffc496e38): the workspace's locale packs and the translated strings the plugins' labels use.
+
+<a id="api-6e44c4ec3ba1025846ea7027" />
+
+## identity
+
+<a id="api-1c76f4b2855fbcc87824d5df" />
+
+## identity
+
+```kotlin
+fun identity(identity: SyncIdentity?): ViewerConfigBuilder
+```
+
+Who opens every document: what annotations are attributed to, what `:self` and `:group=` scopes and collaboration rights are checked against, and the account a server-ordered document's [SyncStorage](/docs/native/android/reference/embedpdf#api-309a5a889ca9439f6f62da2e) belongs to. `null` opens as nobody.
 
 <a id="api-4650b444af90067050cc1bb3" />
 
@@ -46760,10 +49008,11 @@ Installs the render plugin with [config](/docs/native/android/reference/embedpdf
 fun scope(scope: List<String>?): ViewerConfigBuilder
 ```
 
-The capability scope every document opens with. `null` is `["*"]`.
+The capability scope every document opens with. `null` follows each file's permission flags and allows what they don't govern; `["*"]` is everything.
 
 ```kotlin
-// The scope is fixed when the viewer is made, and every document opens with it. The default is everything.
+// The scope is fixed when the viewer is made, and every document opens with it. Without one, each
+// PDF's permission flags decide, plus what no flag governs; `["*"]` is everything.
 val viewer = PdfViewer(
     ViewerConfigBuilder()
         .scope(listOf(DocumentPermission.OPEN, DocumentPermission.RENDER, DocumentPermission.TEXT_SEARCH).map { it.value })
@@ -46876,6 +49125,26 @@ fun standardCommands(lists: List<StandardCommandList>): ViewerConfigBuilder
 
 The owners' standard command lists, joined in upstream's order. Needs [commands](/docs/native/android/reference/embedpdf#api-65ba16fac7b161f7280416d2); the clipboard and file parts go to the viewer's commands platform.
 
+<a id="api-54478b14c617454476e18254" />
+
+## order
+
+<a id="api-eacf0660d6b7a8e583edafb1" />
+
+## connect
+
+<a id="api-f6878df48aee0b236e70cfe1" />
+
+## sync
+
+```kotlin
+fun sync(order: SyncOrder?, connect: SyncConnect? = null): ViewerConfigBuilder
+```
+
+The annotation sync every document keeps unless its [PdfViewer.open](/docs/native/android/reference/embedpdf#api-3f6eb6908d977057301ca9e5) says otherwise, and [connect](/docs/native/android/reference/embedpdf#api-eacf0660d6b7a8e583edafb1), which connects each document opened in [order](/docs/native/android/reference/embedpdf#api-54478b14c617454476e18254) to the app's transport before its plugins exist (see [SyncConnect](/docs/native/android/reference/embedpdf#api-500266ae04f38a49e5bf1afa)). Without it the app calls [PdfViewer.sync](/docs/native/android/reference/embedpdf#api-63a3f3a6f1bee068493dfb65) itself. `null` keeps no sync.
+
+A server-ordered document's close doesn't wait for what you send from [DocumentSync.Server.pendingFlow](/docs/native/android/reference/embedpdf#api-76237d9046572314909a6ecd): what the server hasn't answered stays in [DocumentSync.Server.pending](/docs/native/android/reference/embedpdf#api-9f196d98ff9252048fc7709f). Keep your transport open until the [SyncCleanup](/docs/native/android/reference/embedpdf#api-d1ceee1f9bf165e66e5a5c54) runs.
+
 <a id="api-04dabada8f42b11c002e252f" />
 
 ## enabled
@@ -46943,6 +49212,16 @@ typealias ViewerSettingsPatch = uniffi.epdf_viewer_host.ViewerSettingsPatch
 A change to [ViewerSettings](/docs/native/android/reference/embedpdf#api-0fdfd4eb18bc61b8c7694fce) for [PdfViewer.updateSettings](/docs/native/android/reference/embedpdf#api-17f1d6903d22e3ed016b620b).
 
 A `null` field stays as it is. To unset a field, list it in `clear`. Setting and clearing the same field throws `invalid-input`.
+
+<a id="api-c2517794c35f08954c95da0f" />
+
+## ViewerSyncConfig
+
+```kotlin
+typealias ViewerSyncConfig = uniffi.epdf_viewer_host.ViewerSyncConfig
+```
+
+The viewer's sync ([ViewerConfigBuilder.sync](/docs/native/android/reference/embedpdf#api-f6878df48aee0b236e70cfe1)): the order every document opened without its own `sync` keeps, and the connector that connects each one to the app's transport.
 
 <a id="api-ee213514a37dd580c069e31d" />
 
