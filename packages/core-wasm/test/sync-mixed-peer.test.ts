@@ -18,7 +18,12 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { createLocalEngine } from '@embedpdf/engine';
-import type { SyncChange, SyncRecord } from '@embedpdf/engine-core/runtime';
+import type {
+  SyncAnswer,
+  SyncChange,
+  SyncRecord,
+  SyncSubmission,
+} from '@embedpdf/engine-core/runtime';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, '..', '..', '..');
@@ -74,6 +79,7 @@ class RustPeer {
     private readonly engine: NativeEngine,
     private readonly docId: string,
     bytes: Uint8Array,
+    order: 'client' | 'server' = 'client',
   ) {
     const opened = this.call(
       {
@@ -81,7 +87,7 @@ class RustPeer {
         effect: 'open',
         scope: ['*'],
         identity: { user_id: 'rust', display_name: 'Rust' },
-        sync: { session: `local:${crypto.randomUUID()}` },
+        sync: { session: `local:${crypto.randomUUID()}`, order },
       },
       [bytes],
     );
@@ -152,6 +158,42 @@ class RustPeer {
     ).result;
   }
 
+  /** `pending()`: the submissions waiting for the server, their bytes as arrays. */
+  pending(): SyncSubmission[] {
+    const { result, payloads } = this.call({ kind: 'sync.pending', effect: 'snapshot' });
+    return result.submissions.map(
+      ({ submissionId, change }: { submissionId: string; change: SyncChange }) => ({
+        submissionId,
+        change: {
+          ...change,
+          resources: bytesOf(
+            change.resources as unknown as Record<string, { payload: number }>,
+            payloads,
+          ),
+        },
+      }),
+    );
+  }
+
+  /** `answer(answer)`: the server's answer to one submission; its status. */
+  answer(answer: SyncAnswer): string {
+    const named: Record<string, { payload: number }> = {};
+    const payloads: Uint8Array[] = [];
+    for (const [id, bytes] of Object.entries(answer.resources)) {
+      named[id] = { payload: payloads.length };
+      payloads.push(bytes);
+    }
+    return this.call(
+      {
+        kind: 'sync.answer',
+        effect: 'write',
+        opId: `rust-answer-${++this.op}`,
+        answer: { ...answer, resources: named },
+      },
+      payloads,
+    ).result.status;
+  }
+
   snapshot(): Snapshot {
     const { result, payloads } = this.call({ kind: 'sync.snapshot', effect: 'snapshot' });
     return {
@@ -206,6 +248,41 @@ const PNG = Uint8Array.from(
     'base64',
   ),
 );
+
+/**
+ * One server for both peers (`packages/engine/main/test/sync-server.test.ts`'s `Room`): it
+ * decides each submission once, confirming its rows with the next revision, or refusing them and
+ * answering with the row it has, or none. What it confirms goes to the other peer as rows with
+ * the bytes they name.
+ */
+class Room {
+  private readonly rows = new Map<string, SyncRecord>();
+  submit({ submissionId, change }: SyncSubmission, accept: boolean) {
+    const records: SyncRecord[] = [];
+    const none: unknown[] = [];
+    for (const row of change.records) {
+      const key = JSON.stringify(row.key);
+      const previous = this.rows.get(key);
+      if (accept) {
+        const confirmed = { ...row, rev: { ...row.rev, n: (previous?.rev.n ?? 0) + 1 } };
+        this.rows.set(key, confirmed);
+        records.push(confirmed);
+      } else if (previous) records.push(previous);
+      else none.push(row.key);
+    }
+    const answer = {
+      format: 'embedpdf/sync-answer',
+      version: 1,
+      base: change.base,
+      submissionId,
+      records,
+      none,
+      resources: {},
+    } as unknown as SyncAnswer;
+    const broadcast = accept ? { base: change.base, records, resources: change.resources } : null;
+    return { answer, broadcast };
+  }
+}
 
 const built = addonPath();
 if (!built)
@@ -342,6 +419,132 @@ describe.skipIf(!built)('a TypeScript peer and a Rust peer', () => {
           }).result.key,
       );
       expect(rustShown).toEqual(tsShown);
+    } finally {
+      await doc.close();
+      engine.shutdown();
+    }
+  });
+});
+
+describe.skipIf(!built)('a TypeScript peer and a Rust peer under one server', () => {
+  let native: { Engine: new () => NativeEngine };
+  const ts = createLocalEngine({ runtime: { prefer: 'wasm' } });
+
+  beforeAll(() => {
+    const staged = join(mkdtempSync(join(tmpdir(), 'epdf-node-')), 'epdf.node');
+    copyFileSync(built!, staged);
+    native = createRequire(import.meta.url)(staged);
+  });
+  afterAll(async () => {
+    await ts.destroy();
+  });
+
+  test('each submits, one server answers both, a refused edit returns, and the snapshots end equal', async () => {
+    const bytes = new Uint8Array(readFileSync(FIXTURE));
+    const engine = new native.Engine();
+    const rust = new RustPeer(engine, 'server', bytes, 'server');
+    const doc = await ts.open(
+      { kind: 'bytes', id: 'server-ts', bytes: bytes.slice() },
+      { sync: 'server', scope: ['*'], identity: { userId: 'ts', displayName: 'TS' } },
+    );
+    try {
+      if (doc.sync.order !== 'server') throw new Error('expected server order');
+      const sync = doc.sync;
+      const room = new Room();
+      const page = (await doc.pages.list()).pages[0]!.ref;
+      const annotations = doc.page(page).annotations;
+
+      /** The server takes each peer's waiting submissions, answers them, tells the other peer. */
+      const serve = async (refuse: (submission: SyncSubmission) => boolean = () => false) => {
+        const statuses: string[] = [];
+        for (const submission of await sync.pending()) {
+          const { answer, broadcast } = room.submit(submission, !refuse(submission));
+          statuses.push(await sync.answer(answer));
+          if (broadcast) rust.apply(broadcast);
+        }
+        for (const submission of rust.pending()) {
+          const { answer, broadcast } = room.submit(submission, !refuse(submission));
+          statuses.push(rust.answer(answer));
+          if (broadcast) await sync.apply(broadcast);
+        }
+        return statuses;
+      };
+      const contentsOf = async (key: unknown) => {
+        const ref = await sync.refOf(key as never);
+        if (!ref) return undefined;
+        const listed = (await annotations.list()).annotations;
+        return listed.find((item) => JSON.stringify(item.ref) === JSON.stringify(ref))?.contents;
+      };
+
+      // Round one: the TypeScript peer makes a note and a stamp with its drawing, the Rust peer
+      // a square and a circle. The server confirms every one.
+      const { annotation: note } = await annotations.create({
+        subtype: 'text',
+        rect: icon(100, 100),
+        contents: 'from ts',
+      });
+      await annotations.create(
+        { subtype: 'stamp', rect: { x: 200, y: 300, width: 160, height: 80 }, name: 'Approved' },
+        { resources: { appearance: PNG } },
+      );
+      rust.write({
+        kind: 'annotations.create',
+        page,
+        draft: {
+          subtype: 'square',
+          rect: { x: 300, y: 100, width: 40, height: 40 },
+          contents: 'from rust',
+        },
+      });
+      rust.write({
+        kind: 'annotations.create',
+        page,
+        draft: { subtype: 'circle', rect: { x: 360, y: 100, width: 40, height: 40 } },
+      });
+      expect((await sync.pending()).length).toBeGreaterThan(0);
+      expect(rust.pending().length).toBeGreaterThan(0);
+      const first = await serve();
+      expect(first.length).toBeGreaterThanOrEqual(4);
+      expect(first.every((status) => status === 'settled')).toBe(true);
+      expect(sorted(rust.snapshot())).toEqual(sorted(await sync.snapshot()));
+
+      // Round two: the TypeScript peer edits its note, the server refuses it, and the note goes
+      // back to the row the server has. The Rust peer edits the square, which the server takes.
+      const noteKey = await sync.keyOf(note.ref);
+      await annotations.update(note.ref, { contents: 'from ts, edited' });
+      const squareKey = (rust.snapshot().records as SyncRecord[]).find(
+        (record) => (record.data as { subtype?: string } | null)?.subtype === 'square',
+      )!.key;
+      rust.write({
+        kind: 'annotations.update',
+        ref: rust.refOf(squareKey),
+        patch: { contents: 'from rust, edited' },
+      });
+      const refusedKey = JSON.stringify(noteKey);
+      const second = await serve(({ change }) =>
+        change.records.some((record) => JSON.stringify(record.key) === refusedKey),
+      );
+      expect(second.length).toBeGreaterThanOrEqual(2);
+      expect(await contentsOf(noteKey)).toBe('from ts');
+      expect(await contentsOf(squareKey)).toBe('from rust, edited');
+
+      // Round three: a create the server refuses is gone again on the peer that made it.
+      rust.write({
+        kind: 'annotations.create',
+        page,
+        draft: { subtype: 'square', rect: { x: 420, y: 100, width: 40, height: 40 } },
+      });
+      const before = rust.list(page).length;
+      await serve(() => true);
+      expect(rust.list(page).length).toBe(before - 1);
+
+      expect(await sync.pending()).toEqual([]);
+      expect(rust.pending()).toEqual([]);
+      const fromRust = sorted(rust.snapshot());
+      const fromTs = sorted(await sync.snapshot());
+      expect(fromRust).toEqual(fromTs);
+      expect(fromRust.records.length).toBe(4);
+      expect(fromRust.resources.length).toBe(1);
     } finally {
       await doc.close();
       engine.shutdown();
