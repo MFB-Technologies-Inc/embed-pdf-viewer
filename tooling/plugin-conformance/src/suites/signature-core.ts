@@ -2316,24 +2316,32 @@ const askTrust = (trust: unknown, request?: { use: string; certificate: Uint8Arr
         candidates: (request.candidates ?? []).map($der),
       });
 
+/** A case name's slug: the `it()` text in kebab case, without its apostrophes. */
+const slugOf = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/['’]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
 const anchorCases: ScenarioCase[] = [];
-const anchorCase = (name: string, covers: string, steps: Step[]) => anchorCases.push(scenario(`anchors-${name}`, covers, steps));
+/** A case named for the `it()` it ports, `test` being where that is upstream. */
+const anchorCase = (text: string, test: string, steps: Step[]) =>
+  anchorCases.push(scenario(`anchors-${slugOf(text)}`, `${test}: ${text}.`, steps));
 
 // trustedCertificates() (anchors.test.ts:150)
 await withPki(async () => {
   const root = await createAuthorityRoot('Acme root');
-  anchorCase('every-use-named-after-certificate',
-    'anchors.test.ts:151: an entry vouches for every use, named after its certificate, unless it says otherwise.', [
+  anchorCase('an entry vouches for every use, named after its certificate, unless it says otherwise', 'anchors.test.ts:151', [
       askTrust(trusted({ certificate: root.certificate }, { certificate: root.certificate, uses: ['timestamps'], name: 'Acme time' }), {
         use: 'signatures',
         certificate: root.certificate,
       }),
     ]);
-  anchorCase('unreadable-entry-fails', 'anchors.test.ts:175: an entry whose certificate cannot be read fails at once.', [
+  anchorCase('an entry whose certificate cannot be read fails at once', 'anchors.test.ts:175', [
     askTrust(trusted({ certificate: new Uint8Array([1, 2, 3]) })),
   ]);
   const listed = listPort('a list', [{ certificate: root.certificate, uses: ['signatures'], policies: ['1.3.6.1.4.1.32473.2'] }]);
-  anchorCase('older-members-see-nothing', 'anchors.test.ts:186: a caller that knows only the older members sees nothing.', [
+  anchorCase('a caller that knows only the older members sees nothing', 'anchors.test.ts:186', [
     askTrust(trusted({ certificate: root.certificate, uses: ['timestamps'] })),
     askTrust(combined(listed, bare(root.certificate))),
   ]);
@@ -2350,21 +2358,21 @@ await withPki(async () => {
     trusted({ certificate: issuer.certificate, signers, uses: ['signatures'], name: 'Acme seal' });
   const sealWithIssuer = await signatureOf(seal, [issuer.certificate]);
   const sealAlone = await signatureOf(seal);
-  anchorCase('seal-trusted-by-app-name', 'anchors.test.ts:223: the seal reads trusted, through the name the app gave it.', [
+  anchorCase('the seal reads trusted, through the name the app gave it', 'anchors.test.ts:223', [
     judge(sealWithIssuer, ours()),
   ]);
-  anchorCase('seal-issuer-is-anchor', 'anchors.test.ts:234: the issuer can be missing from the signature: it is the anchor.', [
+  anchorCase('the issuer can be missing from the signature: it is the anchor', 'anchors.test.ts:234', [
     judge(sealAlone, ours()),
   ]);
-  anchorCase('signer-and-issuer-listed', 'anchors.test.ts:238: listing both an issued signer and its issuer allows the issuer path.', [
+  anchorCase('listing both an issued signer and its issuer allows the issuer path', 'anchors.test.ts:238', [
     judge(sealAlone, bare(seal.certificate, issuer.certificate)),
     judge(sealAlone, bare(issuer.certificate, seal.certificate)),
   ]);
-  anchorCase('other-signer-refused', 'anchors.test.ts:250: another signer under the same issuer is refused.', [
+  anchorCase('another signer under the same issuer is refused', 'anchors.test.ts:250', [
     judge(await signatureOf(other, [issuer.certificate]), ours()),
   ]);
   const renewedAlone = await signatureOf(renewed);
-  anchorCase('two-pins', 'anchors.test.ts:259: two pins, while a seal is being replaced.', [
+  anchorCase('two pins, while a seal is being replaced', 'anchors.test.ts:259', [
     judge(sealAlone, ours([seal.certificate, renewed.certificate])),
     judge(renewedAlone, ours([seal.certificate, renewed.certificate])),
     judge(renewedAlone, ours()),
@@ -2375,17 +2383,17 @@ await withPki(async () => {
     profile: 'cades-b',
     signer: { ...seal.signer, certificateChain: [copy, issuer.certificate] },
   });
-  anchorCase('reissued-is-another-certificate', 'anchors.test.ts:268: a certificate issued again with the same name and key is another certificate.', [
+  anchorCase('a certificate issued again with the same name and key is another certificate', 'anchors.test.ts:268', [
     judge(copied, ours()),
   ]);
-  anchorCase('own-certificate-says-list-issuer', "anchors.test.ts:282: listing the seal's own certificate says to list its issuer instead.", [
+  anchorCase("listing the seal's own certificate says to list its issuer instead", 'anchors.test.ts:282', [
     judge(sealWithIssuer, bare(seal.certificate)),
   ]);
-  anchorCase('issued-seal-alone-guidance', 'anchors.test.ts:294: listing an issued seal alone gives guidance even when its issuer is absent.', [
+  anchorCase('listing an issued seal alone gives guidance even when its issuer is absent', 'anchors.test.ts:294', [
     judge(sealAlone, bare(seal.certificate)),
   ]);
   const own = await createIdentity({ commonName: 'a seal of its own', ca: true });
-  anchorCase('self-signed-own-root', 'anchors.test.ts:303: a certificate that signed itself is its own root.', [
+  anchorCase('a certificate that signed itself is its own root', 'anchors.test.ts:303', [
     judge(await signatureOf(own), trusted({ certificate: own.certificate })),
   ]);
   const shapes = [
@@ -2398,10 +2406,10 @@ await withPki(async () => {
     const cms = await signatureOf(shape);
     shapeSteps.push(judge(cms, trusted({ certificate: shape.certificate })), judge(cms, bare(shape.certificate)));
   }
-  anchorCase('self-signed-needs-no-ca', "anchors.test.ts:315: a certificate that signed itself needn't be a certificate authority.", shapeSteps);
+  anchorCase("a certificate that signed itself needn't be a certificate authority", 'anchors.test.ts:315', shapeSteps);
   const expired = await createIdentity({ commonName: 'an expired seal of its own', ca: null, notBefore: daysAgo(30), notAfter: daysAgo(10) });
   const expiredCms = await signatureOf(expired);
-  anchorCase('self-signed-within-dates', 'anchors.test.ts:337: a certificate that signed itself is trusted only within its own dates.', [
+  anchorCase('a certificate that signed itself is trusted only within its own dates', 'anchors.test.ts:337', [
     judge(expiredCms, trusted({ certificate: expired.certificate })),
     judge(expiredCms, trusted({ certificate: expired.certificate }), atTime(daysAgo(20))),
   ]);
@@ -2412,7 +2420,7 @@ await withPki(async () => {
   const root = await createAuthorityRoot('a root');
   const intermediate = await createAuthorityRoot('an intermediate', root);
   const signer = await createIdentity({ commonName: 'the signer', issuer: intermediate });
-  anchorCase('issuing-anchor-not-self-signed', 'anchors.test.ts:355: an issuing anchor that did not sign itself.', [
+  anchorCase('an issuing anchor that did not sign itself', 'anchors.test.ts:355', [
     judge(await signatureOf(signer, [intermediate.certificate]), trusted({ certificate: intermediate.certificate })),
   ]);
 });
@@ -2425,7 +2433,7 @@ await withPki(async () => {
     const cms = await signatureOf(signer, carried);
     steps.push(judge(cms, bare(root.certificate, issuer.certificate)), judge(cms, bare(issuer.certificate, root.certificate)));
   }
-  anchorCase('source-order-picks-path', 'anchors.test.ts:367: source order picks the displayed path, with or without a carried issuer.', steps);
+  anchorCase('source order picks the displayed path, with or without a carried issuer', 'anchors.test.ts:367', steps);
 });
 await withPki(async () => {
   const root = await createAuthorityRoot('a root');
@@ -2435,7 +2443,7 @@ await withPki(async () => {
   const limited = trusted({ certificate: issuer.certificate, uses: ['timestamps'] });
   const blocked = trusted({ certificate: root.certificate, signers: [] });
   const allowed = listPort('the root', [{ certificate: root.certificate, uses: ['signatures'] }]);
-  anchorCase('anchor-on-way-never-widens', 'anchors.test.ts:386: an anchor on the way to another never widens its own limits.', [
+  anchorCase('an anchor on the way to another never widens its own limits', 'anchors.test.ts:386', [
     judge(cms, combined(limited, blocked)),
     judge(cms, combined(limited, allowed)),
     judge(cms, combined(allowed, limited)),
@@ -2456,7 +2464,7 @@ await withPki(async () => {
       combined(rootList, listPort('the issuer', [{ certificate: issuer.certificate, uses: ['signatures'], ...limits }])),
     );
   const ended = new Date(JAN_2026 - DAY_MS).toISOString();
-  anchorCase('anchor-on-way-holds-limits', 'anchors.test.ts:416: an anchor on the way holds the path to its signers, policies and periods.', [
+  anchorCase('an anchor on the way holds the path to its signers, policies and periods', 'anchors.test.ts:416', [
     await judged(other, { signers: [seal.certificate] }),
     await judged(other, { policies: [policy] }),
     await judged(seal, { periods: [{ from: daysAgo(30).toISOString(), until: ended }] }),
@@ -2469,7 +2477,7 @@ await withPki(async () => {
   const issuer = await createAuthorityRoot('the issuer', root);
   const renamed = await createIdentity({ commonName: 'the issuer, under another name', issuer: root, ca: true, keys: issuer.keys });
   const signer = await createIdentity({ commonName: 'the signer', issuer });
-  anchorCase('listed-key-holds-every-name', 'anchors.test.ts:457: a listed key holds every certificate for it, whatever its name.', [
+  anchorCase('a listed key holds every certificate for it, whatever its name', 'anchors.test.ts:457', [
     judge(
       await signatureOf(signer, [issuer.certificate]),
       combined(listPort('the root', [{ certificate: root.certificate, uses: ['signatures'] }]), trusted({ certificate: renamed.certificate, uses: ['timestamps'] })),
@@ -2479,7 +2487,7 @@ await withPki(async () => {
 await withPki(async () => {
   const root = await createAuthorityRoot('a root');
   const authority = await createAuthorityRoot('an authority that signs', root);
-  anchorCase('signer-held-to-own-listing', 'anchors.test.ts:480: the certificate that signed is held to its own listing too.', [
+  anchorCase('the certificate that signed is held to its own listing too', 'anchors.test.ts:480', [
     judge(
       await signatureOf(authority),
       combined(listPort('the root', [{ certificate: root.certificate, uses: ['signatures'] }]), trusted({ certificate: authority.certificate, uses: ['timestamps'] })),
@@ -2493,7 +2501,7 @@ await withPki(async () => {
   const token = await tokenOf(authority, new Date(JAN_2026));
   const forTime = trusted({ certificate: root.certificate, uses: ['timestamps'], name: 'time only' });
   const forSigners = trusted({ certificate: root.certificate, uses: ['signatures'], name: 'signers only' });
-  anchorCase('other-use-vouches-for-nothing', 'anchors.test.ts:494: an anchor trusted for the other use vouches for nothing here.', [
+  anchorCase('an anchor trusted for the other use vouches for nothing here', 'anchors.test.ts:494', [
     judge(await signatureOf(signer), forTime),
     judgeAuthority(token, forSigners, new Date(JAN_2026)),
     judgeAuthority(token, forTime, new Date(JAN_2026)),
@@ -2527,7 +2535,7 @@ await withPki(async () => {
       ),
     );
   }
-  anchorCase('policy-on-path-and-signer', 'anchors.test.ts:516: a policy on the whole path, and on the signer only.', steps);
+  anchorCase('a policy on the whole path, and on the signer only', 'anchors.test.ts:516', steps);
 });
 await withPki(async () => {
   const longValid = { notBefore: daysAgo(60) };
@@ -2539,7 +2547,7 @@ await withPki(async () => {
     { from: daysAgo(10).toISOString(), until: daysAgo(5).toISOString() },
     { from: daysAgo(3).toISOString(), until: daysAgo(2).toISOString() },
   ];
-  anchorCase('time-outside-every-period', 'anchors.test.ts:572: a time outside every period.', [
+  anchorCase('a time outside every period', 'anchors.test.ts:572', [
     judge(cms, port(periods)),
     judge(cms, port(periods), atTime(daysAgo(7))),
     judge(cms, port(periods), atTime(daysAgo(2.5))),
@@ -2557,7 +2565,7 @@ await withPki(async () => {
   const everyone = listPort('everyone', [{ certificate: root.certificate, uses: ['signatures'] }]);
   const someone = await signatureOf(other);
   const sealed = await signatureOf(seal);
-  anchorCase('same-certificate-different-limits', 'anchors.test.ts:600: two sources with the same certificate and different limits.', [
+  anchorCase('two sources with the same certificate and different limits', 'anchors.test.ts:600', [
     judge(someone, limited),
     judge(someone, combined(limited, everyone)),
     judge(someone, combined(everyone, limited)),
@@ -2570,7 +2578,7 @@ await withPki(async () => {
   const cms = await signatureOf(own);
   const limited = trusted({ certificate: own.certificate, uses: ['timestamps'], name: 'time only' });
   const everyone = listPort('everyone', [{ certificate: own.certificate, uses: ['signatures'] }]);
-  anchorCase('self-signed-two-sources', 'anchors.test.ts:634: a certificate that signed itself, from two sources: each vouches within its own limits.', [
+  anchorCase('a certificate that signed itself, from two sources: each vouches within its own limits', 'anchors.test.ts:634', [
     judge(cms, combined(limited, everyone)),
     judge(cms, combined(everyone, limited)),
   ]);
@@ -2582,7 +2590,7 @@ await withPki(async () => {
   const own = trusted({ certificate: intermediate.certificate, signers: [signer.certificate], name: 'our seal' });
   const list = listPort('a list', [{ certificate: root.certificate, uses: ['signatures'] }]);
   const cms = await signatureOf(signer, [intermediate.certificate]);
-  anchorCase('same-sources-any-order', 'anchors.test.ts:649: the same sources in any order: one answer, and the first that vouches is named.', [
+  anchorCase('the same sources in any order: one answer, and the first that vouches is named', 'anchors.test.ts:649', [
     judge(cms, combined(own, list)),
     judge(cms, combined(list, own)),
   ]);
@@ -2599,7 +2607,7 @@ await withPki(async () => {
     missing: [],
     restrictions: [anchorJson(past, { kind: 'app', name: 'past limits' })],
   });
-  anchorCase('service-not-yet-listed', 'anchors.test.ts:669: a service trusted today cannot vouch for a token issued before its first period.', [
+  anchorCase('a service trusted today cannot vouch for a token issued before its first period', 'anchors.test.ts:669', [
     evaluate(current),
     evaluate(past),
     evaluate(current, { ...past, uses: ['signatures'] }),
@@ -2610,7 +2618,7 @@ await withPki(async () => {
 });
 await withPki(async () => {
   const authority = await createTimestampAuthorityIdentity('our clock');
-  anchorCase('authority-own-certificate', "anchors.test.ts:713: a timestamp authority's own certificate as an anchor is a path of one.", [
+  anchorCase("a timestamp authority's own certificate as an anchor is a path of one", 'anchors.test.ts:713', [
     judgeAuthority(await tokenOf(authority, new Date(JAN_2026)), trusted({ certificate: authority.certificate, uses: ['timestamps'] }), new Date(JAN_2026)),
   ]);
 });
@@ -2619,7 +2627,7 @@ await withPki(async () => {
   const intermediate = await createAuthorityRoot('an intermediate', root);
   const signer = await createIdentity({ commonName: 'the signer', issuer: intermediate });
   const list = listPort('a list', [{ certificate: root.certificate, uses: ['signatures'] }]);
-  anchorCase('list-asked-with-all-at-hand', 'anchors.test.ts:726: a list is asked with the signer, the time and every other certificate at hand.', [
+  anchorCase('a list is asked with the signer, the time and every other certificate at hand', 'anchors.test.ts:726', [
     judge(await signatureOf(signer, [intermediate.certificate]), list, atTime(daysAgo(0.5))),
   ]);
 });
@@ -2630,31 +2638,31 @@ await withPki(async () => {
   const unrelated = await createAuthorityRoot('an unrelated root');
   const cms = await signatureOf(await createIdentity({ commonName: 'the signer', issuer: root }));
   const unreadable = new Uint8Array([0]);
-  anchorCase('sync-failure-unreadable-cms', 'anchors.test.ts:752: a synchronous source failure does not reject a check of an unreadable CMS.', [
+  anchorCase('a synchronous source failure does not reject a check of an unreadable CMS', 'anchors.test.ts:752', [
     judge(unreadable, { anchors: failing('offline', 'throws') }),
   ]);
-  anchorCase('async-failure-unreadable-cms', 'anchors.test.ts:763: an asynchronous failure also reports the gap for unreadable CMS.', [
+  anchorCase('an asynchronous failure also reports the gap for unreadable CMS', 'anchors.test.ts:763', [
     judge(unreadable, { anchors: failing('offline') }),
   ]);
-  anchorCase('malformed-in-bare-list', 'anchors.test.ts:776: a malformed certificate in a bare list leaves other anchors usable.', [
+  anchorCase('a malformed certificate in a bare list leaves other anchors usable', 'anchors.test.ts:776', [
     judge(cms, bare(unreadable)),
     judge(cms, bare(unreadable, root.certificate)),
   ]);
   const empty = bare();
-  anchorCase('zero-sources-none-configured', 'anchors.test.ts:792: zero trust sources means none configured, even when nested.', [
+  anchorCase('zero trust sources means none configured, even when nested', 'anchors.test.ts:792', [
     judge(cms, combined()),
     judge(cms, combined(empty, combined())),
     judge(cms, combined(combined())),
     judge(cms, combined(combined(), trusted())),
   ]);
   const twice = combined(empty, combined(empty, empty));
-  anchorCase('only-empty-bare-lists', 'anchors.test.ts:813: only empty bare lists give no configuration, even when combined again.', [
+  anchorCase('only empty bare lists give no configuration, even when combined again', 'anchors.test.ts:813', [
     judge(cms, twice),
     judge(cms, combined(twice, trusted())),
   ]);
   const authority = await createTimestampAuthorityIdentity('a clock', root);
   const down = failing('the directory is down');
-  anchorCase('rejecting-port-is-gap', 'anchors.test.ts:830: a port that rejects is a source that could not answer.', [
+  anchorCase('a port that rejects is a source that could not answer', 'anchors.test.ts:830', [
     judge(cms, { anchors: down }),
     judge(cms, { anchors: { $fn: 'trust.anchors', resolves: [] }, trustAnchors: { ...down, $fn: 'trust.trustAnchors' } }),
     judgeAuthority(
@@ -2663,22 +2671,22 @@ await withPki(async () => {
       new Date(JAN_2026),
     ),
   ]);
-  anchorCase('vouching-next-to-gap', 'anchors.test.ts:855: a source that vouches, next to one that did not load: trusted, with the gap listed.', [
+  anchorCase('a source that vouches, next to one that did not load: trusted, with the gap listed', 'anchors.test.ts:855', [
     judge(cms, combined(trusted({ certificate: root.certificate }), listPort('a list', [], [gapOf('a list', 'not-loaded')]))),
   ]);
   const own = trusted({ certificate: unrelated.certificate });
   const missing = (...gaps: unknown[]) => judge(cms, combined(own, listPort('a list', [], gaps)));
-  anchorCase('nothing-vouches-source-missing', 'anchors.test.ts:866: nothing that answered vouches, and a source is missing: unknown.', [
+  anchorCase('nothing that answered vouches, and a source is missing: unknown', 'anchors.test.ts:866', [
     missing(gapOf('a list', 'not-loaded')),
     missing(gapOf('a list', 'out-of-date')),
     missing(gapOf('a list', 'out-of-date'), gapOf('another list', 'not-authentic')),
     judge(cms, combined(trusted({ certificate: root.certificate, signers: [unrelated.certificate] }), listPort('a list', [], [gapOf('a list', 'not-loaded')]))),
   ]);
-  anchorCase('silent-list-answered', 'anchors.test.ts:895: a list that says nothing of it could matter has answered: untrusted.', [
+  anchorCase('a list that says nothing of it could matter has answered: untrusted', 'anchors.test.ts:895', [
     judge(cms, listPort('a list', [])),
     judge(cms, trusted()),
   ]);
-  anchorCase('no-port-none-configured', 'anchors.test.ts:901: no port, or one of the older kind with no certificates, is none-configured.', [
+  anchorCase('no port, or one of the older kind with no certificates, is none-configured', 'anchors.test.ts:901', [
     judge(cms, null),
     judge(cms, empty),
   ]);
@@ -2691,7 +2699,7 @@ await withPki(async () => {
   const signer = await createIdentity({ commonName: 'the signer', issuer: intermediate });
   const list = listPort('a list', [{ certificate: root.certificate, uses: ['signatures'] }]);
   const cms = await signatureOf(signer);
-  anchorCase('list-asked-again', 'anchors.test.ts:1803: the list is asked again with them.', [
+  anchorCase('the list is asked again with them', 'anchors.test.ts:1803', [
     judge(cms, list),
     judgeAmong(cms, list, [intermediate.certificate]),
   ]);
@@ -2703,15 +2711,15 @@ await withPki(async () => {
   const intermediate = await createAuthorityRoot('an intermediate', root);
   const signer = await createIdentity({ commonName: 'the signer', issuer: intermediate });
   const cms = await signatureOf(signer);
-  anchorCase('candidate-on-the-way', 'anchors.test.ts:1834: one can be on the way to an anchor the signature does not reach alone.', [
+  anchorCase('one can be on the way to an anchor the signature does not reach alone', 'anchors.test.ts:1834', [
     judge(cms, naming([root.certificate], [])),
     judge(cms, naming([root.certificate], [intermediate.certificate])),
   ]);
-  anchorCase('candidate-ends-no-path', 'anchors.test.ts:1853: one ends no path, also when it signed itself.', [
+  anchorCase('one ends no path, also when it signed itself', 'anchors.test.ts:1853', [
     judge(await signatureOf(signer, [intermediate.certificate]), naming([], [intermediate.certificate, root.certificate])),
   ]);
   const trust = combined(naming([], [new Uint8Array([1, 2, 3]), intermediate.certificate]), naming([root.certificate], []));
-  anchorCase('candidate-from-another-source', 'anchors.test.ts:1863: another source can name it, and one that cannot be read is left out.', [
+  anchorCase('another source can name it, and one that cannot be read is left out', 'anchors.test.ts:1863', [
     judge(cms, trust),
     askTrust(trust, { use: 'signatures', certificate: signer.certificate }),
   ]);
@@ -2726,7 +2734,7 @@ await withPki(async () => {
       'anchors',
     );
   const anchorOnly = naming([root.certificate], [intermediate.certificate]);
-  anchorCase('restriction-holds-every-path', 'anchors.test.ts:1887: a restriction holds every path through its key, and ends none.', [
+  anchorCase('a restriction holds every path through its key, and ends none', 'anchors.test.ts:1887', [
     judge(cms, restricting(['timestamps'])),
     judge(cms, restricting(['signatures'])),
     judge(cms, restricting(['signatures'], [])),
@@ -2737,7 +2745,7 @@ await withPki(async () => {
 await withPki(async () => {
   const root = await createAuthorityRoot('a root');
   const signer = await createIdentity({ commonName: 'the signer', issuer: root });
-  anchorCase('unreadable-restriction-is-gap', 'anchors.test.ts:1936: a restriction that cannot be read is a gap.', [
+  anchorCase('a restriction that cannot be read is a gap', 'anchors.test.ts:1936', [
     judge(
       await signatureOf(signer),
       answering(
@@ -2756,7 +2764,7 @@ await withPki(async () => {
   const middle = await createAuthorityRoot('a middle authority', root);
   const intermediate = await createAuthorityRoot('an intermediate', middle);
   const signer = await createIdentity({ commonName: 'the signer', issuer: intermediate });
-  anchorCase('issuer-of-candidate-fetched', 'anchors.test.ts:1969: the issuer of one that is not at hand can be fetched.', [
+  anchorCase('the issuer of one that is not at hand can be fetched', 'anchors.test.ts:1969', [
     judge(await signatureOf(signer), naming([root.certificate], [intermediate.certificate])),
   ]);
 });
@@ -2802,7 +2810,7 @@ await withPki(async () => {
       const signer = await createIdentity({ ...input, issuer: root });
       steps.push(judge(await signatureOf(signer), bare(root.certificate)));
     }
-    anchorCase('signing-key-usages', 'trust.test.ts:330: key usage and extended key usage, each when present, and both.', steps);
+    anchorCase('key usage and extended key usage, each when present, and both', 'trust.test.ts:328', steps);
   });
   await withPki(async () => {
     const root = await createAuthorityRoot('a root');
@@ -2811,7 +2819,7 @@ await withPki(async () => {
     const issuedCms = await signatureOf(issued);
     const ownCms = await signatureOf(own);
     const seal = await createIdentity({ commonName: 'our seal', ca: true });
-    anchorCase('signing-every-source', 'trust.test.ts:384: from every source, a certificate listed as it is included.', [
+    anchorCase('from every source, a certificate listed as it is included', 'trust.test.ts:381', [
       judge(issuedCms, bare(root.certificate)),
       judge(issuedCms, answering({ anchors: [anchorJson({ certificate: root.certificate, uses: ['signatures'] }, { kind: 'other', name: 'a list' })], missing: [] }, 'anchors')),
       judge(issuedCms, trusted({ certificate: root.certificate })),
@@ -2827,7 +2835,7 @@ await withPki(async () => {
     const root = await createAuthorityRoot('a root');
     const signature = await signatureOf(await webServer(root));
     const offline = { anchors: failing('offline') };
-    anchorCase('signing-source-gap', 'trust.test.ts:439: a source that could not answer or be read leaves it untrusted, with its gap.', [
+    anchorCase('a source that could not answer or be read leaves it untrusted, with its gap', 'trust.test.ts:441', [
       judge(signature, offline),
       judge(signature, combined(offline, trusted({ certificate: root.certificate }))),
       judge(signature, bare(new Uint8Array([0]), root.certificate)),
@@ -2836,7 +2844,7 @@ await withPki(async () => {
   await withPki(async () => {
     const root = await createAuthorityRoot('a root');
     const signature = await signatureOf(await webServer(root));
-    anchorCase('signing-not-checked-without-trust', 'trust.test.ts:465: without trust, or with no anchors, it is not checked.', [
+    anchorCase('without trust, or with no anchors, it is not checked', 'trust.test.ts:467', [
       judge(signature, null),
       judge(signature, bare()),
     ]);
@@ -2847,7 +2855,7 @@ await withPki(async () => {
       anchors: { $fn: 'trust.anchors', resolves: [$der(authority.certificate)] },
       timestampAnchors: { $fn: 'trust.timestampAnchors', resolves: [$der(authority.certificate)] },
     };
-    anchorCase('signing-authority-own-rule', "trust.test.ts:477: a timestamp authority's certificate keeps its own rule.", [
+    anchorCase("a timestamp authority's certificate keeps its own rule", 'trust.test.ts:480', [
       judge(await signatureOf(authority), trust),
       judgeAuthority(await tokenOf(authority, new Date(JAN_2026)), trust, new Date(JAN_2026)),
     ]);
@@ -2969,23 +2977,24 @@ async function mutual(size: number, fillers = 0) {
 const trusting = (...anchors: { certificate: Uint8Array }[]) => trusted(...anchors.map(({ certificate }) => ({ certificate })));
 
 const pathCases: ScenarioCase[] = [];
-const pathCase = (name: string, covers: string, steps: Step[]) => pathCases.push(scenario(`paths-${name}`, covers, steps));
+const pathCase = (text: string, test: string, steps: Step[]) =>
+  pathCases.push(scenario(`paths-${slugOf(text)}`, `${test}: ${text}.`, steps));
 
 await withPki(async () => {
   const many = await mutual(50);
-  pathCase('too-many-named-issuers', 'path-limits.test.ts:346: more than 50 certificates named as one issuer: unknown, and why.', [
+  pathCase('more than 50 certificates named as one issuer: unknown, and why', 'path-limits.test.ts:346', [
     judge(many.cms, trusting(many.anchor)),
   ]);
 });
 await withPki(async () => {
   const checked = await mutual(25, 25);
-  pathCase('too-many-checks', 'path-limits.test.ts:357: more than 1000 checks: unknown, and why.', [judge(checked.cms, trusting(checked.anchor))]);
+  pathCase('more than 1000 checks: unknown, and why', 'path-limits.test.ts:357', [judge(checked.cms, trusting(checked.anchor))]);
 });
 await withPki(async () => {
   const anchor = await anchorNamed('Key anchor', 1);
   const pair = await pathKeys();
   const signer = await issue({ subject: 'Signer', issuer: 'Key anchor', publicKey: pair.publicKey, signingKey: anchor.keys.privateKey, issuerKeyId: 2 });
-  pathCase('other-key-identifier', "path-limits.test.ts:422: a key identifier that isn't the issuer's own rules that issuer out, whatever its name.", [
+  pathCase("a key identifier that isn't the issuer's own rules that issuer out, whatever its name", 'path-limits.test.ts:422', [
     judge(await signedWith(signer, pair.privateKey), trusting(anchor)),
   ]);
 });
@@ -2997,7 +3006,7 @@ await withPki(async () => {
   const [first, second] = [await intermediate(5), await intermediate(6)];
   const signerKeys = await pathKeys();
   const signer = await issue({ subject: 'Signer', issuer: 'Two of a name', publicKey: signerKeys.publicKey, signingKey: pair.privateKey, issuerKeyId: 6 });
-  pathCase('named-key-identifier-chosen', 'path-limits.test.ts:437: of two issuers with one name and one key, the one whose key identifier is named.', [
+  pathCase('of two issuers with one name and one key, the one whose key identifier is named', 'path-limits.test.ts:437', [
     judge(await signedWith(signer, signerKeys.privateKey, [first, second]), trusting(anchor)),
   ]);
 });
@@ -3005,7 +3014,7 @@ await withPki(async () => {
   const anchor = await anchorNamed('Serial anchor');
   const pair = await pathKeys();
   const signer = await issue({ subject: 'Signer', issuer: 'Serial anchor', publicKey: pair.publicKey, signingKey: anchor.keys.privateKey, issuerAndSerial: anchor.certificate });
-  pathCase('issuer-and-serial-alone', 'path-limits.test.ts:461: a certificate that names its issuer by issuer and serial number alone has none.', [
+  pathCase('a certificate that names its issuer by issuer and serial number alone has none', 'path-limits.test.ts:461', [
     judge(await signedWith(signer, pair.privateKey), trusting(anchor)),
   ]);
 });
@@ -3016,7 +3025,7 @@ await withPki(async () => {
   const others = Array.from({ length: 20 }, () => junk('Self', 'Self'));
   const signerKeys = await pathKeys();
   const signer = await issue({ subject: 'Signer', issuer: 'Self', publicKey: signerKeys.publicKey, signingKey: pair.privateKey });
-  pathCase('self-signed-ends-search', 'path-limits.test.ts:476: a certificate that signed itself is where its search ends.', [
+  pathCase('a certificate that signed itself is where its search ends', 'path-limits.test.ts:476', [
     judge(await signedWith(signer, signerKeys.privateKey, [own, ...others]), trusting(anchor)),
   ]);
 });
@@ -3030,7 +3039,7 @@ await withPki(async () => {
   const withCandidate = answering(
     { anchors: [anchorJson({ certificate: anchor.certificate, uses: ['signatures', 'certification', 'timestamps'] }, { kind: 'app', name: 'Offered anchor' })], missing: [], candidates: [$der(extra)] },
   );
-  pathCase('more-than-1000-offered', "path-limits.test.ts:506: more than 1000 certificates: unknown, and the trust port isn't asked.", [
+  pathCase("more than 1000 certificates: unknown, and the trust port isn't asked", 'path-limits.test.ts:506', [
     judgeAmong(cms, trusting(anchor), offered),
     judgeAmong(cms, trusting(anchor), [...offered, junk('One more', 'Nobody')]),
     judgeAmong(cms, withCandidate, offered),
@@ -3047,7 +3056,7 @@ for (const form of ['NFC', 'NFD'] as const) {
       publicKey: signerKeys.publicKey,
       signingKey: anchor.keys.privateKey,
     });
-    pathCase(`issuer-name-${form.toLowerCase()}`, `path-limits.test.ts:576: an issuer name in ${form} matches its other Unicode form.`, [
+    pathCase(`an issuer name in ${form} matches its other Unicode form`, 'path-limits.test.ts:576', [
       judge(await signedWith(signer, signerKeys.privateKey), trusting(anchor)),
     ]);
   });
@@ -3056,7 +3065,7 @@ await withPki(async () => {
   const anchor = await anchorNamed('Prepared  Anchor');
   const signerKeys = await pathKeys();
   const signer = await issue({ subject: 'Prepared signer', issuer: ' prepared anchor ', publicKey: signerKeys.publicKey, signingKey: anchor.keys.privateKey });
-  pathCase('names-after-string-preparation', 'path-limits.test.ts:596: names are the same after string preparation: case and runs of spaces.', [
+  pathCase('names are the same after string preparation: case and runs of spaces', 'path-limits.test.ts:596', [
     judge(await signedWith(signer, signerKeys.privateKey), trusting(anchor)),
   ]);
 });
