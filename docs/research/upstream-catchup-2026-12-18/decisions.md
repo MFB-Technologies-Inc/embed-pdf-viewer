@@ -391,10 +391,22 @@ cost is two subscriptions for one thing, and the docs on `SyncChangeListener`, `
 and `SyncConnectSignal` say which one the close waits for.
 
 Known gap: server order. `SyncPendingListener` has no completion, so the close does not wait for
-a pending handler (upstream does, `sync-connection.test.ts:783`). A server-order submission stays
-in `sync_pending` until answered, so the cost is a resend on the next open with storage, or the
-submission lost with an in-memory document, which loses it at close in any case. A
-`SyncPendingSendListener` on the same model would close it.
+a pending handler (upstream does, `sync-connection.test.ts:783`). Upstream's close lets that
+handler's send leave the transport before the abort, so the server gets the last submission and
+applies it for every copy, even though the closing client's pending list goes. Natively, an app
+that closes its transport on abort can drop that last submission. With storage the submission
+is still in the checkpoint and goes out on the next open. With an in-memory document it is lost,
+and the edit with it, on every copy. The cost falls on a server-order app without storage: it
+must keep its transport open until `end`, as the `SyncConnector::connect` doc says, or lose the
+last edit made before the close. A `SyncPendingSendListener` on the `SyncSendListener` model
+would close the gap.
+
+`Connecting` drops a closed id only when the kernel holds no tab under it. The kernel emits
+`closed` for a session a retry has already replaced, and without that check the older close
+would wipe the newer connection's entry, so its `subscribe_sync_sends` would fall back to the
+unwaited path. No test covers that race (a retry of a failed tab while its close is in flight):
+We found no way to drive it through `ViewerHost`, because `retry_document` needs the tab in its
+error phase and a close moves it to closing at once (`crates/epdf-kernel/src/kernel.rs:849`).
 
 ### CU-C6e-D4: the connector's foreign methods answer `Result<_, HostError>`
 

@@ -150,7 +150,9 @@ impl SyncConnector for Connector {
     ) -> Result<(), HostError> {
         assert!(!signal.is_aborted());
         self.log.push(format!("connect {document_id}"));
-        signal.on_abort(Arc::new(Aborted { log: self.log.clone(), throws: self.abort_throws }));
+        signal
+            .clone()
+            .on_abort(Arc::new(Aborted { log: self.log.clone(), throws: self.abort_throws }));
         self.answer(self.connect, completion)
     }
 
@@ -503,4 +505,102 @@ fn the_viewers_name_prefix_starts_the_name_of_an_annotation_a_document_makes() {
         panic!("a named key");
     };
     assert!(name.starts_with("alice:") && name.len() > "alice:".len(), "{name}");
+}
+
+/// A connector that subscribes its sends inside `connect`, as a wrapper does, and keeps its
+/// signal for the test.
+struct SendingConnector {
+    log: Arc<Log>,
+    host: Mutex<std::sync::Weak<ViewerHost>>,
+    sends: Arc<Sends>,
+    subscription: Arc<Mutex<Option<Arc<epdf_ffi::Subscription>>>>,
+    signal: Mutex<Option<Arc<SyncConnectSignal>>>,
+}
+
+impl SyncConnector for SendingConnector {
+    fn connect(
+        &self,
+        document_id: String,
+        completion: Arc<SyncConnectCompletion>,
+        signal: Arc<SyncConnectSignal>,
+    ) -> Result<(), HostError> {
+        self.log.push(format!("connect {document_id}"));
+        signal.clone().on_abort(Arc::new(Aborted { log: self.log.clone(), throws: false }));
+        *self.signal.lock().unwrap() = Some(signal);
+        // `connect` runs on the viewer's thread: subscribe from another, then finish.
+        let host = self.host.lock().unwrap().upgrade().unwrap();
+        let (sends, slot) = (self.sends.clone(), self.subscription.clone());
+        std::thread::spawn(move || {
+            let subscription = block_on(host.subscribe_sync_sends(document_id, sends)).unwrap();
+            *slot.lock().unwrap() = Some(subscription);
+            completion.finish();
+        });
+        Ok(())
+    }
+
+    fn end(
+        &self,
+        document_id: String,
+        completion: Arc<SyncConnectCompletion>,
+    ) -> Result<(), HostError> {
+        self.log.push(format!("end {document_id}"));
+        completion.finish();
+        Ok(())
+    }
+}
+
+/// Logs the thread it was called on.
+struct AbortedOn(Arc<Log>, Mutex<Option<std::thread::ThreadId>>);
+
+impl SyncConnectAbortListener for AbortedOn {
+    fn on_abort(&self) -> Result<(), HostError> {
+        *self.1.lock().unwrap() = Some(std::thread::current().id());
+        self.0.push("late abort");
+        Ok(())
+    }
+}
+
+#[test]
+fn a_send_listener_subscribed_inside_connect_holds_the_close() {
+    let log = Arc::new(Log::default());
+    let connector = Arc::new(SendingConnector {
+        log: log.clone(),
+        host: Mutex::default(),
+        sends: Sends::new(&log, Answer::Hold),
+        subscription: Arc::default(),
+        signal: Mutex::default(),
+    });
+    let config = ViewerConfig {
+        interaction: true,
+        annotation: Some(String::new()),
+        sync: Some(ViewerSyncConfig {
+            order: SyncOrder::Client,
+            connector: Some(connector.clone() as Arc<dyn SyncConnector>),
+        }),
+        ..Default::default()
+    };
+    let host = ViewerHost::new(config, Arc::new(Reports(log.clone()))).unwrap();
+    *connector.host.lock().unwrap() = Arc::downgrade(&host);
+    block_on(host.start()).unwrap();
+    let id = open(&host, None).unwrap();
+    block_on(draw(&host, &id)).unwrap();
+    assert_eq!(log.events(), vec![format!("connect {id}"), "send".into()]);
+
+    let closing = close_in_background(&host, &id);
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(log.count("abort"), 0, "the abort waits for the send: {:?}", log.entries());
+    connector.sends.take_held().finish();
+    closing.join().unwrap().unwrap();
+    assert_eq!(
+        log.events(),
+        vec![format!("connect {id}"), "send".into(), "abort".into(), format!("end {id}")]
+    );
+
+    // A listener added after the abort is still told, on the viewer's thread, not the caller's.
+    let signal = connector.signal.lock().unwrap().clone().unwrap();
+    let late = Arc::new(AbortedOn(log.clone(), Mutex::default()));
+    signal.on_abort(late.clone());
+    log.wait_for("late abort");
+    let called_on = late.1.lock().unwrap().unwrap();
+    assert_ne!(called_on, std::thread::current().id());
 }

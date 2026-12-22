@@ -486,7 +486,8 @@ fn handle(
     document_id: &str,
 ) -> Result<std::rc::Rc<dyn epdf_kernel::engine::DocumentHandle>, Error> {
     let held = s.kernel.document_handle(document_id);
-    // A document whose `SyncConnector` is still setting up is the connector's to reach.
+    // The kernel hands out no document while its connection sets up, nor once its close
+    // began; the viewer's `SyncConnector` reaches it then through the connection.
     held.or_else(|| s.connecting.get(document_id)).ok_or_else(|| {
         let refusal =
             if s.kernel.documents().has(document_id) { code::NOT_READY } else { code::NOT_FOUND };

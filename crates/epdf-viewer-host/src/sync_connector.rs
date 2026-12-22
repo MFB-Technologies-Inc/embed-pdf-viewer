@@ -69,8 +69,10 @@ pub trait SyncConnector: Send + Sync {
     /// Called once, after a `connect` that finished, when the document closes or its open is
     /// rolled back; also when `connect` finishes after the close began. The close waits for
     /// `completion` up to its deadline (10 seconds for the whole close), and the `sync_*` members
-    /// answer for the document until then. A failure or a throw is reported (`the sync cleanup
-    /// of "<id>" failed`), and the document closes anyway.
+    /// answer for the document until then, except for an `end` that comes because `connect`
+    /// finished after the close began: the document is gone by then, and they answer `not-found`
+    /// or `not-ready`. A failure or a throw is reported (`the sync cleanup of "<id>" failed`), and
+    /// the document closes anyway.
     fn end(
         &self,
         document_id: String,
@@ -114,6 +116,7 @@ pub struct SyncConnectSignal {
     document_id: String,
     state: Mutex<SignalState>,
     delegate: Arc<dyn ViewerDelegate>,
+    post: KernelPost,
 }
 
 #[derive(Default)]
@@ -129,13 +132,16 @@ impl SyncConnectSignal {
         self.state.lock().unwrap().aborted
     }
 
-    /// Call `listener` once when the signal aborts, on the viewer's thread: at once, on the
-    /// calling thread, when it already has.
-    pub fn on_abort(&self, listener: Arc<dyn SyncConnectAbortListener>) {
+    /// Call `listener` once, on the viewer's thread, when the signal aborts; when it already
+    /// has, as soon as the viewer's thread gets to it. Not called if the viewer is gone.
+    pub fn on_abort(self: Arc<Self>, listener: Arc<dyn SyncConnectAbortListener>) {
         let mut state = self.state.lock().unwrap();
         if state.aborted {
             drop(state);
-            self.tell(&listener);
+            // Off the caller's thread: a throw reaches `ViewerDelegate.report`, which is called
+            // on the viewer's thread only.
+            let post = self.post.clone();
+            post(Box::new(move || self.tell(&listener)));
         } else {
             state.listeners.push(listener);
         }
@@ -203,9 +209,13 @@ impl Connecting {
         self.0.borrow_mut().retain(|held| !(held.id == document_id && Rc::ptr_eq(&held.doc, doc)));
     }
 
-    /// The close of `document_id` finished: whatever `end` still holds, the id is gone.
-    pub fn closed(&self, document_id: &str) {
-        self.0.borrow_mut().retain(|held| held.id != document_id);
+    /// The close of `document_id` finished: whatever `end` still holds, the id is gone. Not
+    /// when `reopened`: the kernel tells of a session's close after a retry took its id, and the
+    /// entry for that id is then the newer connection's, or one its `connect` will replace.
+    pub fn closed(&self, document_id: &str, reopened: bool) {
+        if !reopened {
+            self.0.borrow_mut().retain(|held| held.id != document_id);
+        }
     }
 }
 
@@ -278,6 +288,7 @@ fn connect_with<V: View>(
             document_id: id.clone(),
             state: Mutex::default(),
             delegate: host.delegate.clone(),
+            post: host.post.clone(),
         });
         {
             let (signal, connected, host) = (signal.clone(), connected.clone(), host.clone());
