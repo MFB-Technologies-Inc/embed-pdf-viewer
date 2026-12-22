@@ -20,16 +20,37 @@ final class FileSyncStorage: SyncStorage, @unchecked Sendable {
     var resources: [Bytes] = []
   }
 
+  /// What one commit does in place of storing at once: throw, answer
+  /// `.stale` or `.aborted` without writing, or wait `late` first, ignoring
+  /// the host's cancellation as a store that can't stop a write would, then
+  /// give `answer` or, without one, store.
+  enum Commit: Sendable {
+    case fail
+    case answer(SyncCommitOutcome)
+    case late(Duration, answer: SyncCommitOutcome? = nil)
+  }
+
   let folder: URL
+  let options: SyncStorageOptions
   private let lock = NSLock()
   private var holders: [String: UInt64] = [:]
   private var reservations: UInt64 = 0
   private var failing = false
+  private var plan: [Commit] = []
   /// The scope of the last reservation asked for.
   private(set) var lastScope: SyncCheckpointScope?
   private(set) var commits = 0
+  /// The generation of every batch a commit was asked to store, in order.
+  private(set) var generations: [String] = []
+  /// How many `late` commits found their task cancelled when they woke.
+  private(set) var cancelledLate = 0
+  /// One element each time a commit the plan answers starts.
+  let started: AsyncStream<Void>
+  private let start: AsyncStream<Void>.Continuation
 
-  init() throws {
+  init(options: SyncStorageOptions = SyncStorageOptions()) throws {
+    self.options = options
+    (started, start) = AsyncStream<Void>.makeStream()
     folder = FileManager.default.temporaryDirectory.appending(path: "sync-storage-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
   }
@@ -38,6 +59,9 @@ final class FileSyncStorage: SyncStorage, @unchecked Sendable {
 
   /// Whether every commit throws from now on.
   func failCommits(_ fail: Bool) { lock.withLock { failing = fail } }
+
+  /// The next commits, one each; after them commits store as usual.
+  func plan(_ commits: [Commit]) { lock.withLock { plan = commits } }
 
   func file(of scope: SyncCheckpointScope) -> URL {
     folder.appending(path: "\(scope.userId)-\(scope.base.sha256)-\(scope.base.layerSha256 ?? "none").json")
@@ -81,8 +105,25 @@ final class FileSyncStorage: SyncStorage, @unchecked Sendable {
     }
 
     func commit(_ batch: SyncStorageBatch) async throws -> SyncCommitOutcome {
-      try storage.lock.withLock {
+      let planned: Commit? = storage.lock.withLock {
         storage.commits += 1
+        storage.generations.append(batch.generation)
+        return storage.plan.isEmpty ? nil : storage.plan.removeFirst()
+      }
+      if planned != nil { storage.start.yield() }
+      switch planned {
+      case .fail: throw CocoaError(.fileWriteUnknown)
+      case .answer(let outcome): return outcome
+      case .late(let delay, let answer):
+        await withCheckedContinuation { (woken: CheckedContinuation<Void, Never>) in
+          let ms = Int(delay.components.seconds * 1000 + delay.components.attoseconds / 1_000_000_000_000_000)
+          DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(ms)) { woken.resume() }
+        }
+        if Task.isCancelled { storage.lock.withLock { storage.cancelledLate += 1 } }
+        if let answer { return answer }
+      case nil: break
+      }
+      return try storage.lock.withLock {
         if storage.failing { throw CocoaError(.fileWriteUnknown) }
         guard storage.holders[name] == reservation else { return .stale }
         let current = try storage.read(scope)
@@ -314,6 +355,8 @@ extension BaseSuite {
       storage.failCommits(true)
       let refused = await #expect(throws: PDFError.self) { try await square(on: document, in: viewer) }
       expectNoDifference(refused?.code, .recoveryRequired)
+      let afterRefusal = try await viewer.annotations(for: document).list().count
+      expectNoDifference(afterRefusal, 0, "the refused edit is not in the PDF")
       let failed = try await recovery.status()
       expectNoDifference(failed.state, .reopen)
       #expect(failed.canRetry && failed.canDownloadCopy)
@@ -326,7 +369,103 @@ extension BaseSuite {
       let slot = try #require(try storage.read(scope))
       expectNoDifference(slot.pending.count, 1, "the edit's submission is kept")
       expectNoDifference(slot.effective.count, 1)
+      let afterRetry = try await viewer.annotations(for: document).list().count
+      expectNoDifference(afterRetry, 0, "retry() stores the update without replaying the edit")
       try await viewer.destroy()
+    }
+
+    /// A commit answered `.stale` lost the slot: the edit is refused at once,
+    /// with no automatic retry and no wait even while a `failures()` stream
+    /// is open, and there's nothing left to retry.
+    @Test
+    func aStaleCommitRefusesTheEditWithNothingToRetry() async throws {
+      let viewer = try await started()
+      let storage = try FileSyncStorage()
+      let document = try await viewer.open(Fixture.data("report"), sync: .server, syncStorage: storage)
+      let recovery = try #require(try await viewer.serverSync(for: document).recovery())
+      _ = try await recovery.failures()
+      let commits = storage.commits
+      storage.plan([.answer(.stale)])
+      let refused = await #expect(throws: PDFError.self) { try await square(on: document, in: viewer) }
+      expectNoDifference(refused?.code, .recoveryRequired)
+      expectNoDifference(storage.commits - commits, 1, "a stale answer isn't retried")
+      let listed = try await viewer.annotations(for: document).list().count
+      expectNoDifference(listed, 0, "the refused edit is not in the PDF")
+      let status = try await recovery.status()
+      expectNoDifference(status.state, .reopen)
+      #expect(!status.canRetry)
+      let retried = await #expect(throws: PDFError.self) { try await recovery.retry() }
+      expectNoDifference(retried?.code, .noStorageRetry)
+      let after = try await viewer.annotations(for: document).list().count
+      expectNoDifference(after, 0)
+      try await viewer.destroy()
+    }
+
+    /// The edit's first commit and its automatic retry both fail as
+    /// `failing` says, with a `failures()` stream open: the status reads
+    /// `.retrying` during the second, the stream hears `heard`, the status
+    /// reads `.failed` while the edit waits (it's in the document, not yet
+    /// answered), and `retry()` stores the same batch a third time and
+    /// resumes the edit, which is in the PDF once, not replayed.
+    func editWaitsThroughTwoFailuresAndRetryResumesIt(
+      _ storage: FileSyncStorage, _ failing: [FileSyncStorage.Commit], heard expected: SyncFailureOutcome
+    ) async throws {
+      let viewer = try await started()
+      let document = try await viewer.open(Fixture.data("report"), sync: .server, syncStorage: storage)
+      let recovery = try #require(try await viewer.serverSync(for: document).recovery())
+      var failures = try await recovery.failures().makeAsyncIterator()
+      var starts = storage.started.makeAsyncIterator()
+      let commits = storage.commits
+      storage.plan(failing)
+      let edit = Task { try await square(on: document, in: viewer) }
+
+      _ = await starts.next()
+      _ = await starts.next()
+      let retrying = try await recovery.status().state
+      expectNoDifference(retrying, .retrying, "the automatic retry runs")
+      let heard = await failures.next()
+      expectNoDifference(heard, expected)
+      let failed = try await recovery.status()
+      expectNoDifference(failed.state, .failed)
+      #expect(failed.canRetry)
+      let waiting = try await viewer.annotations(for: document).list().count
+      expectNoDifference(waiting, 1, "the waiting edit is in the document, not refused")
+
+      try await recovery.retry()
+      _ = try await edit.value
+      let resumed = try await recovery.status().state
+      expectNoDifference(resumed, .active)
+      let tried = Array(storage.generations.dropFirst(commits))
+      expectNoDifference(tried.count, 3)
+      expectNoDifference(Set(tried).count, 1, "every attempt stores the same batch")
+      let listed = try await viewer.annotations(for: document).list().count
+      expectNoDifference(listed, 1, "the edit lands once, not replayed")
+      let pending = try await viewer.serverSync(for: document).pending().count
+      expectNoDifference(pending, 1)
+      let scope = try #require(storage.lastScope)
+      let slot = try #require(try storage.read(scope))
+      expectNoDifference(slot.pending.count, 1)
+      try await viewer.destroy()
+    }
+
+    /// A commit answered `.aborted` stored nothing, so the edit waits for
+    /// `retry()` and the stream hears `.aborted`.
+    @Test
+    func anAbortedCommitWaitsForRetry() async throws {
+      // The automatic retry answers late, so the test sees `.retrying`.
+      try await editWaitsThroughTwoFailuresAndRetryResumesIt(
+        try FileSyncStorage(), [.answer(.aborted), .late(.milliseconds(500), answer: .aborted)], heard: .aborted)
+    }
+
+    /// A commit past `storageTimeoutMs` is cancelled and its late answer
+    /// dropped: the storage may or may not hold the batch, so the stream
+    /// hears `.unknown`, and the same batch stored again is idempotent.
+    @Test
+    func aCommitPastTheStorageTimeoutIsCancelledAndWaitsForRetry() async throws {
+      let storage = try FileSyncStorage(options: SyncStorageOptions(storageTimeoutMs: 1000))
+      try await editWaitsThroughTwoFailuresAndRetryResumesIt(
+        storage, [.late(.milliseconds(1500)), .late(.milliseconds(1500))], heard: .unknown)
+      #expect(storage.cancelledLate >= 1, "the host cancels a commit past its deadline")
     }
   }
 }
