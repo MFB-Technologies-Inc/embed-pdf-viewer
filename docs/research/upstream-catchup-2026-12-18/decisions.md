@@ -174,9 +174,12 @@ sent, so `crates/epdf-viewer-host/src/sync_storage/gate.rs` only decides when a 
 storage-backed document is sent: a mutation, the restore and the unlock check wait for every call
 of their document already out and hold back the rest until stored; a close waits for everything
 before it. Documents without storage keep no line. Two consequences differ from upstream. A
-recovery copy is sent at once unless a mutation holds the line, so `a queued copy checks
-eligibility again when the worker is ready` (`sync-storage.test.ts:934`) has no native case: no
-other document's call can keep it waiting. And a call the worker drops unanswered after its abort
+recovery copy is sent at once unless a mutation holds the line. The recheck of `a queued copy
+checks eligibility again when the worker is ready` (`sync-storage.test.ts:934`) is ported
+(`Route::Copy`, run again in `dispatch` in `crates/epdf-viewer-host/src/native_engine.rs`), but its
+waiting condition is unreachable natively: a copy is only allowed in `reopen`, where every call but
+a close is refused, and no other document's call can keep it waiting. So the recheck has no test.
+And a call the worker drops unanswered after its abort
 still leaves the line, through a drop guard on its reply. Tests that lose, delay or change a reply
 use `native_engine::intercept_replies`, a hidden hook standing in for upstream's transport spies.
 
