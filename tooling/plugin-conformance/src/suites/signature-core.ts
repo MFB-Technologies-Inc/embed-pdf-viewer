@@ -1855,7 +1855,8 @@ const cmsStamped = addUnsignedAttribute(authority.cmsGood, timestampTokenAttribu
 /**
  * The long-term fixtures `signature-plugin.ts` reuses: the authority's root, its signer and the
  * timestamp authority's certificate (base64), its OCSP answer for the signer, the signed digest,
- * a CAdES signature timestamped by the authority, and the signature it is listed as.
+ * the CAdES signature over it without and with the authority's timestamp, that token, and the
+ * signature it is listed as.
  */
 export const LONG_TERM = {
   root: b64(authority.root),
@@ -1863,6 +1864,8 @@ export const LONG_TERM = {
   tsa: fixtures.certs.tsa!,
   ocspGood: b64(authority.ocspGood),
   digest: b64(authority.digest),
+  cms: b64(authority.cmsGood),
+  token: b64(sigToken),
   cmsStamped: b64(cmsStamped),
   signature: ltvSignature,
 };
