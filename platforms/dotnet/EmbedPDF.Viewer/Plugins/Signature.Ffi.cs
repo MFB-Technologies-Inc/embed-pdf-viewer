@@ -62,11 +62,11 @@ internal static partial class Ffi
 
     internal static GSg.SignatureRevocationRoute ToFfi(SignatureRevocationRoute r) => r is null ? throw new ArgumentException("A signature revocation route is required.") : new(Url: r.Url ?? throw new ArgumentException("url is required."), Headers: r.Headers is null ? [] : [.. Arguments.NoNullElements(r.Headers, "headers").Select(x123 => ToFfi(x123))], TimeoutMs: r.TimeoutMs is { } x125 ? WireInteger.ToUInt32(x125, "timeout ms") : null, Retries: r.Retries is { } x127 ? WireInteger.ToUInt32(x127, "retries") : null, MaxReplyBytes: r.MaxReplyBytes is { } x129 ? WireInteger.ToUInt32(x129, "max reply bytes") : null);
 
+    internal static SignatureSettings ToPublic(GSg.SignatureSettings r) => new(r.Mode is { } x148 ? (SignatureMode)(int)x148 : null, r.AllowCertify, r.HasTimestampAuthority, r.HasRevocation, r.DocumentTimestamp, r.HasValidationRevocation, r.HasTimestampTrust);
+
     internal static SignatureSeedValue ToPublic(GSg.SignatureSeedValue r) => new(r.ParserVersion is { } x131 ? WireInteger.ToInt(x131, "parser version") : null, r.ParserVersionRequired, r.Mdp is { } x134 ? (int)x134 : null, r.Filter, r.FilterRequired, [.. r.SubFilters.Select(x138 => x138)], r.SubFiltersRequired, [.. r.DigestMethods.Select(x141 => x141)], r.DigestMethodsRequired, [.. r.Reasons.Select(x144 => x144)], r.ReasonsRequired, r.UnsupportedRequired);
 
-    internal static SignatureSettings ToPublic(GSg.SignatureSettings r) => new(r.Mode is { } x148 ? (SignatureMode)(int)x148 : null, r.AllowCertify, r.HasTimestampAuthority, r.HasRevocation, r.DocumentTimestamp);
-
-    internal static GSg.SignatureSettingsPatch ToFfi(SignatureSettingsPatch r) => r is null ? throw new ArgumentException("A signature settings patch is required.") : new(Mode: r.Mode is { } x154 ? (GSg.SignatureMode)(int)Defined(x154, "mode") : null, ClearMode: r.ClearMode, AllowCertify: r.AllowCertify, TimestampAuthority: r.TimestampAuthority is null ? null : ToFfi(r.TimestampAuthority), ClearTimestampAuthority: r.ClearTimestampAuthority, Revocation: r.Revocation is null ? null : ToFfi(r.Revocation), ClearRevocation: r.ClearRevocation, DocumentTimestamp: r.DocumentTimestamp);
+    internal static GSg.SignatureSettingsPatch ToFfi(SignatureSettingsPatch r) => r is null ? throw new ArgumentException("A signature settings patch is required.") : new(Mode: r.Mode is { } x154 ? (GSg.SignatureMode)(int)Defined(x154, "mode") : null, ClearMode: r.ClearMode, AllowCertify: r.AllowCertify, TimestampAuthority: r.TimestampAuthority is null ? null : ToFfi(r.TimestampAuthority), ClearTimestampAuthority: r.ClearTimestampAuthority, Revocation: r.Revocation is null ? null : ToFfi(r.Revocation), ClearRevocation: r.ClearRevocation, DocumentTimestamp: r.DocumentTimestamp, ValidationRevocation: r.ValidationRevocation is null ? null : ToFfi(r.ValidationRevocation), ClearValidationRevocation: r.ClearValidationRevocation);
 
     internal static GSg.SignatureSignInput ToFfi(SignatureSignInput r) => r is null ? throw new ArgumentException("A signature sign input is required.") : new(Field: ToFfi(r.Field), Mark: r.Mark is null ? null : ToFfi(r.Mark), Signer: r.Signer is null ? null : ToFfi(r.Signer), Certify: r.Certify is { } x170 ? WireInteger.ToByte(x170, "certify") : null, Lock: r.Lock is null ? null : ToFfi(r.Lock), TimestampAuthority: r.TimestampAuthority is null ? null : ToFfi(r.TimestampAuthority), ContentsSizeBytes: r.ContentsSizeBytes is { } room ? WireInteger.ToUInt32(room, "contents size bytes") : null);
 
@@ -77,8 +77,6 @@ internal static partial class Ffi
     internal static SignatureSnapshot ToPublic(GSg.SignatureSnapshot r) => new(r.ChainValid, [.. r.Revisions.Select(x186 => ToPublic(x186))], [.. r.Signatures.Select(x188 => ToPublic(x188))], ToPublic(r.Protection));
 
     internal static GSg.SignatureTimestampAuthority ToFfi(SignatureTimestampAuthority r) => r is null ? throw new ArgumentException("A signature timestamp authority is required.") : new(Url: r.Url ?? throw new ArgumentException("url is required."), Hash: r.Hash is { } x192 ? (GSg.SignatureDigest)(int)Defined(x192, "hash") : null, Policy: r.Policy, Headers: r.Headers is null ? [] : [.. Arguments.NoNullElements(r.Headers, "headers").Select(x197 => ToFfi(x197))], TimeoutMs: r.TimeoutMs is { } x199 ? WireInteger.ToUInt32(x199, "timeout ms") : null, Retries: r.Retries is { } x201 ? WireInteger.ToUInt32(x201, "retries") : null, MaxCmsBytes: r.MaxCmsBytes is { } maxCms ? WireInteger.ToUInt32(maxCms, "max cms bytes") : null);
-
-    internal static SignatureTimestampVerdict ToPublic(GSg.SignatureTimestampVerdict r) => new((SignatureCryptography)(int)r.Cryptography, (SignatureTrustStatus)(int)r.Trust, r.TrustReason, ToPublic(r.ValidationTime), (SignatureRevocationStatus)(int)r.Revocation, r.RevocationReason, r.AuthorityName, (SignatureSummary)(int)r.Summary, r.StampedAt, r.AuthorityCertificate is null ? null : r.AuthorityCertificate);
 
     internal static SignatureTransportHeader ToPublic(GSg.SignatureTransportHeader r) => new(r.Name, r.Value);
 
@@ -91,8 +89,6 @@ internal static partial class Ffi
     internal static SignatureValidationInfoAdded ToPublic(GSg.SignatureValidationInfoAdded r) => new(ToPublic(r.Added), r.DocumentTimestamp is null ? null : ToPublic(r.DocumentTimestamp));
 
     internal static SignatureValidationInfoCounts ToPublic(GSg.SignatureValidationInfoCounts r) => new(WireInteger.ToInt(r.Certificates, "certificates"), WireInteger.ToInt(r.OcspResponses, "ocsp responses"), WireInteger.ToInt(r.Crls, "crls"));
-
-    internal static SignatureVerdict ToPublic(GSg.SignatureVerdict r) => new(ToPublic(r.Signature), (SignatureIntegrity)(int)r.Integrity, (SignatureCryptography)(int)r.Cryptography, (SignatureTrustStatus)(int)r.Trust, r.TrustReason, ToPublic(r.ValidationTime), ToPublic(r.Modifications), (SignatureSummary)(int)r.Summary, (SignatureRevocationStatus)(int)r.Revocation, r.RevocationReason, r.Timestamp is null ? null : ToPublic(r.Timestamp), ToPublic(r.LongTerm));
 
     internal static SignatureVersionRef ToPublic(GSg.SignatureVersionRef r) => new(r.BaseSha256, WireInteger.ToLong(r.EditsVersion, "edits version"));
 
@@ -111,7 +107,7 @@ internal static partial class Ffi
         GSg.SignatureEvent.Signed c => new SignatureEvent.Signed(ToPublic(c.Field), ToPublic(c.Result)),
         GSg.SignatureEvent.Filled c => new SignatureEvent.Filled(ToPublic(c.Field)),
         GSg.SignatureEvent.Cleared c => new SignatureEvent.Cleared(ToPublic(c.Field)),
-        GSg.SignatureEvent.Validated c => new SignatureEvent.Validated([.. c.Verdicts.Select(x260 => ToPublic(x260))]),
+        GSg.SignatureEvent.Validated c => new SignatureEvent.Validated([.. c.Verdicts.Select(x260 => ToPublic(x260))], c.DocumentVerdict is null ? null : ToPublic(c.DocumentVerdict)),
         GSg.SignatureEvent.ProtectionChanged c => new SignatureEvent.ProtectionChanged(ToPublic(c.Protection)),
         GSg.SignatureEvent.InvalidationPredicted c => new SignatureEvent.InvalidationPredicted(ToPublic(c.Field), c.Detail),
         GSg.SignatureEvent.TargetChanged c => new SignatureEvent.TargetChanged(c.Field is null ? null : ToPublic(c.Field)),

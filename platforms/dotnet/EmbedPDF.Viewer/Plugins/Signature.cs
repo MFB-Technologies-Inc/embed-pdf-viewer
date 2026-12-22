@@ -69,6 +69,25 @@ public sealed class SignatureCapability : IDisposable
         return viewer.Run(async () => await handle.Verdict(Ffi.ToFfi(field)).ConfigureAwait(false) is { } v ? Ffi.ToPublic(v) : null, cancellationToken);
     }
 
+    /// <summary>
+    /// The whole document's verdict from the last check: the line to lead
+    /// with. <see langword="null"/> before the first check and when nothing is
+    /// signed.
+    /// </summary>
+    public Task<SignatureDocumentVerdict?> GetDocumentVerdictAsync(CancellationToken cancellationToken = default) =>
+        viewer.Run(async () => await handle.DocumentVerdict().ConfigureAwait(false) is { } v ? Ffi.ToPublic(v) : null, cancellationToken);
+
+    /// <summary>
+    /// Whether a document or trust change still needs current verdicts: the
+    /// ones held may be out of date. A <see cref="SignatureEvent.Validated"/>
+    /// follows once they are current. Read it again when the viewer's state
+    /// changes.
+    /// </summary>
+    public Task<bool> HasPendingVerdictsAsync(CancellationToken cancellationToken = default) => viewer.Run(() => handle.HasPendingVerdicts(), cancellationToken);
+
+    /// <summary>Whether a check failed before any verdicts for the current document and trust could be published.</summary>
+    public Task<bool> HasValidationFailedAsync(CancellationToken cancellationToken = default) => viewer.Run(() => handle.HasValidationFailed(), cancellationToken);
+
     /// <summary>What the document's signatures allow to change, or <see langword="null"/> without signatures.</summary>
     public Task<DocumentProtection?> GetProtectionAsync(CancellationToken cancellationToken = default) =>
         viewer.Run(async () => await handle.Protection().ConfigureAwait(false) is { } p ? Ffi.ToPublic(p) : null, cancellationToken);
@@ -313,9 +332,39 @@ public sealed partial class PdfViewer
     public void SetSigner(ISignatureSigner? signer) =>
         SetSignaturePort(() => host.SetSignatureSigner(signer is null ? null : new SignerAdapter(signer, Mark, Logger)));
 
-    /// <summary>The anchors validation trusts. <see langword="null"/> makes every verdict top out at <see cref="SignatureSummary.ValidUntrusted"/>.</summary>
-    public void SetTrust(ISignatureTrust? trust) =>
-        SetSignaturePort(() => host.SetSignatureTrust(trust is null ? null : new TrustAdapter(trust, Mark)));
+    /// <summary>
+    /// The anchors validation trusts, as <see cref="SignatureTrustPort.FromTrust"/>
+    /// makes them a port. <see langword="null"/> makes every verdict top out
+    /// at <see cref="SignatureSummary.ValidUntrusted"/>. Every open document
+    /// marks its verdicts pending (<see cref="SignatureCapability.HasPendingVerdictsAsync"/>)
+    /// and checks its signatures again.
+    /// </summary>
+    public void SetTrust(ISignatureTrust? trust) => SetTrust(trust is null ? null : SignatureTrustPort.FromTrust(trust));
+
+    /// <summary>
+    /// The trust validation uses, with what each anchor may vouch for and
+    /// where it comes from. Replaces what any other <c>SetTrust</c> set.
+    /// <see langword="null"/> makes every verdict top out at
+    /// <see cref="SignatureSummary.ValidUntrusted"/>. Every open document
+    /// marks its verdicts pending (<see cref="SignatureCapability.HasPendingVerdictsAsync"/>)
+    /// and checks its signatures again.
+    /// </summary>
+    public void SetTrust(SignatureTrustPort? trust) => SetTrustPort(trust, host.SetSignatureTrustPort);
+
+    /// <summary>
+    /// Which timestamp authorities may timestamp what this viewer seals: a
+    /// timestamp from one it doesn't vouch for is refused, and so is the
+    /// signing. <see langword="null"/> uses the trust <c>SetTrust</c> set. Set
+    /// it when that trust holds more than your own certificates. Takes effect
+    /// at the next seal; nothing is checked again.
+    /// </summary>
+    public void SetTimestampTrust(SignatureTrustPort? trust) => SetTrustPort(trust, host.SetSignatureTimestampTrust);
+
+    void SetTrustPort(SignatureTrustPort? trust, Action<GSg.SignatureTrustPort?> set) => SetSignaturePort(() =>
+    {
+        using var port = trust?.Build(Mark);
+        set(port);
+    });
 
     /// <summary>
     /// The HTTP stack the signature plugin's timestamp authority and

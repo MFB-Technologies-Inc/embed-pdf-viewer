@@ -52,15 +52,33 @@ public interface ISignatureSigner
 /// this package ships.
 /// </summary>
 /// <remarks>
+/// <para>
 /// <see cref="GetAnchors"/> runs on the viewer's kernel thread,
 /// synchronously; a throw is handled as <see cref="ISignatureSigner"/>'s
-/// synchronous members' is. An empty list makes every verdict top out at
+/// synchronous members' is. Its anchors vouch for every use and come from the
+/// app. With no anchors from either member, every verdict tops out at
 /// <see cref="SignatureSummary.ValidUntrusted"/>.
+/// </para>
+/// <para>
+/// <see cref="TrustAnchorsAsync"/> runs on the thread pool, once for each
+/// signature and timestamp checked, beside <see cref="GetAnchors"/>: implement
+/// it for trust that takes a while, such as anchors from the app's server. A
+/// throw makes this trust a source that couldn't answer: the verdict lists it
+/// among <see cref="SignatureVerdict.TrustGaps"/>, and trust is unknown unless
+/// another anchor vouches.
+/// </para>
 /// </remarks>
 public interface ISignatureTrust
 {
     /// <summary>The anchor certificates, DER.</summary>
     IReadOnlyList<ReadOnlyMemory<byte>> GetAnchors();
+
+    /// <summary>
+    /// The anchors that could end the path of <paramref name="request"/>'s
+    /// certificate, each with what it may vouch for, where it comes from and
+    /// within which limits. <see langword="null"/>, the default, names none.
+    /// </summary>
+    Task<SignatureTrustAnswer?> TrustAnchorsAsync(SignatureTrustRequest request) => Task.FromResult<SignatureTrustAnswer?>(null);
 }
 
 /// <summary>What one <see cref="ISignatureTransport.PostAsync"/> came to.</summary>
