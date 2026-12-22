@@ -2202,7 +2202,7 @@ impl NativeDocument {
         // `{base, records, resources}`, without the host's tag.
         answer.map(|mut snapshot| {
             if let Some(map) = snapshot.as_object_mut() {
-                map.remove("tag");
+                map.shift_remove("tag");
             }
             Ok(snapshot)
         })

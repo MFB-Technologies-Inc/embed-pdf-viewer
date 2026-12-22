@@ -210,8 +210,9 @@ impl Connecting {
     }
 
     /// The close of `document_id` finished: whatever `end` still holds, the id is gone. Not
-    /// when `reopened`: the kernel tells of a session's close after a retry took its id, and the
-    /// entry for that id is then the newer connection's, or one its `connect` will replace.
+    /// when `reopened`, a defensive check: the kernel's `is_current` branch would allow a
+    /// session's `closed` after a retry took its id, though no path through its API reaches it,
+    /// and the entry for that id would then be the newer connection's.
     pub fn closed(&self, document_id: &str, reopened: bool) {
         if !reopened {
             self.0.borrow_mut().retain(|held| held.id != document_id);
