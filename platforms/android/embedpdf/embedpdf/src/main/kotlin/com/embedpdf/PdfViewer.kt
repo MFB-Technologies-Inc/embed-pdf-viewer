@@ -1,9 +1,14 @@
 package com.embedpdf
 
 import android.net.Uri
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import uniffi.epdf_viewer_host.DocumentEventListener
 import uniffi.epdf_viewer_host.OpenDocumentOptions
+import uniffi.epdf_viewer_host.SyncStorageConfig
 import uniffi.epdf_viewer_host.ViewerHost
 import java.net.URL
 import java.util.concurrent.atomic.AtomicBoolean
@@ -35,6 +40,13 @@ public class PdfViewer(
 
     /** Whether [close] released the native handle. */
     internal val isReleased: Boolean get() = released.get()
+
+    /**
+     * Where the calls of each [SyncStorage] run, cancelled when the viewer is destroyed or
+     * closed: a storage call the kernel still waits for then fails, and the kernel releases its
+     * slot.
+     */
+    internal val storageScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     /**
      * The script engine's reports, held until the first document opens or
@@ -155,6 +167,7 @@ public class PdfViewer(
     private fun tearDown() {
         host.shutdown()
         finishStreams()
+        storageScope.cancel()
     }
 
     /**
@@ -167,6 +180,7 @@ public class PdfViewer(
         if (!released.compareAndSet(false, true)) return
         host.shutdown()
         finishStreams()
+        storageScope.cancel()
         host.close()
     }
 
@@ -178,10 +192,19 @@ public class PdfViewer(
      * not fail it: the document opens `LOCKED`, and its `Locked` event says a
      * password was given.
      *
-     * With [sync] the document exchanges annotation records with other copies
-     * of the file through [PdfViewer.sync]; the annotations a session makes then
-     * get names that start with [annotationNamePrefix] when it is given. The
-     * prefix applies without [sync] too.
+     * With [sync] the document keeps annotation sync in that order, read
+     * through [PdfViewer.sync]: `CLIENT` exchanges records with other copies of
+     * the file, `SERVER` keeps each edit waiting for a server's answer, and `OFF`
+     * keeps none even when the viewer has a sync of its own
+     * ([ViewerConfigBuilder.sync]); `null` follows the viewer's. The annotations
+     * a session makes get names that start with [annotationNamePrefix] when it
+     * is given, else the viewer's; the prefix applies without [sync] too.
+     *
+     * [syncStorage] keeps a server-ordered document's unconfirmed edits, so they
+     * survive a restart (see [SyncStorage]), used as [syncStorageOptions] say. It
+     * needs `sync = OpenSync.SERVER` and a viewer [identity][ViewerConfigBuilder.identity]
+     * whose `userId` isn't blank, else the open throws `invalid-input`; a storage
+     * that fails or answers [PdfException.Code.STORAGE_BUSY] fails the open.
      *
      * Where a copy can receive an edit before the annotation it edits, give
      * each author a prefix of their own, such as `alice:`, that doesn't start
@@ -195,10 +218,12 @@ public class PdfViewer(
         name: String? = null,
         password: String? = null,
         activate: Boolean = true,
-        sync: Boolean = false,
+        sync: OpenSync? = null,
         annotationNamePrefix: String? = null,
+        syncStorage: SyncStorage? = null,
+        syncStorageOptions: SyncStorageOptions = SyncStorageOptions(),
     ): DocumentInfo = measured("open") {
-        call { host.openDocument(bytes, OpenDocumentOptions(name, password, activate, sync, annotationNamePrefix)) }
+        call { host.openDocument(bytes, openOptions(name, password, activate, sync, annotationNamePrefix, syncStorage, syncStorageOptions)) }
     }.also { reportUnavailableJavaScript() }
 
     /**
@@ -210,7 +235,7 @@ public class PdfViewer(
      * the discard check passed, but before the caller resumed, leaves the
      * document open while the caller sees its cancellation. HTTP failures
      * and non-PDF responses leave a failed tab that [retry] can reopen.
-     * [sync] and [annotationNamePrefix] are as for bytes.
+     * [sync], [annotationNamePrefix] and the storage are as for bytes.
      * @sample com.embedpdf.samples.openFromUrl
      */
     public suspend fun open(
@@ -218,9 +243,11 @@ public class PdfViewer(
         name: String? = null,
         password: String? = null,
         activate: Boolean = true,
-        sync: Boolean = false,
+        sync: OpenSync? = null,
         annotationNamePrefix: String? = null,
-    ): DocumentInfo = openUrl(url.toString(), OpenDocumentOptions(name, password, activate, sync, annotationNamePrefix))
+        syncStorage: SyncStorage? = null,
+        syncStorageOptions: SyncStorageOptions = SyncStorageOptions(),
+    ): DocumentInfo = openUrl(url.toString(), openOptions(name, password, activate, sync, annotationNamePrefix, syncStorage, syncStorageOptions))
 
     /**
      * [open] with a URL, for an Android [Uri]. A `content:` Uri needs a
@@ -233,9 +260,11 @@ public class PdfViewer(
         name: String? = null,
         password: String? = null,
         activate: Boolean = true,
-        sync: Boolean = false,
+        sync: OpenSync? = null,
         annotationNamePrefix: String? = null,
-    ): DocumentInfo = openUrl(uri.toString(), OpenDocumentOptions(name, password, activate, sync, annotationNamePrefix))
+        syncStorage: SyncStorage? = null,
+        syncStorageOptions: SyncStorageOptions = SyncStorageOptions(),
+    ): DocumentInfo = openUrl(uri.toString(), openOptions(name, password, activate, sync, annotationNamePrefix, syncStorage, syncStorageOptions))
 
     private suspend fun openUrl(url: String, options: OpenDocumentOptions): DocumentInfo =
         measured("open") {
@@ -257,11 +286,13 @@ public class PdfViewer(
         name: String? = null,
         password: String? = null,
         activate: Boolean = true,
-        sync: Boolean = false,
+        sync: OpenSync? = null,
         annotationNamePrefix: String? = null,
+        syncStorage: SyncStorage? = null,
+        syncStorageOptions: SyncStorageOptions = SyncStorageOptions(),
     ): DocumentInfo = measured("open") {
         callCancellable(closeDiscarded) { token ->
-            val options = OpenDocumentOptions(name, password, activate, sync, annotationNamePrefix)
+            val options = openOptions(name, password, activate, sync, annotationNamePrefix, syncStorage, syncStorageOptions)
             host.openLayerDocument(base, layer, options, token)
         }
     }.also { reportUnavailableJavaScript() }
@@ -552,6 +583,24 @@ public class PdfViewer(
         if (released.get()) throw closedException()
         return bridgedCancellable(onDiscard, keepResolved, block)
     }
+
+    /** The options of one open; [syncStorage] runs in [storageScope]. */
+    private fun openOptions(
+        name: String?,
+        password: String?,
+        activate: Boolean,
+        sync: OpenSync?,
+        annotationNamePrefix: String?,
+        syncStorage: SyncStorage?,
+        syncStorageOptions: SyncStorageOptions,
+    ): OpenDocumentOptions = OpenDocumentOptions(
+        name = name,
+        password = password,
+        activate = activate,
+        sync = sync,
+        annotationNamePrefix = annotationNamePrefix,
+        syncStorage = syncStorage?.let { SyncStorageConfig(SyncStorageAdapter(it, storageScope), syncStorageOptions) },
+    )
 
     /** Closes a document an open made after its caller was cancelled. */
     private val closeDiscarded: suspend (DocumentInfo) -> Unit = { document -> host.closeDocument(document.id) }

@@ -1788,19 +1788,46 @@ public final class com/embedpdf/DocumentPermission$Companion {
 	public final fun getTEXT_SELECT-P_4gTio ()Ljava/lang/String;
 }
 
-public final class com/embedpdf/DocumentSync {
+public abstract class com/embedpdf/DocumentSync {
+	public synthetic fun <init> (Ljava/lang/String;Lcom/embedpdf/PdfViewer;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public abstract fun getOrder ()Luniffi/epdf_viewer_host/SyncOrder;
+	public final fun keyOf (Luniffi/epdf_ffi/AnnotationRef;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun refOf (Luniffi/epdf_viewer_host/SyncKey;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun snapshot (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class com/embedpdf/DocumentSync$Client : com/embedpdf/DocumentSync {
 	public final fun apply (Luniffi/epdf_viewer_host/SyncChange;Luniffi/epdf_viewer_host/SyncApplyOrigin;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun apply (Luniffi/epdf_viewer_host/SyncChange;Luniffi/epdf_viewer_host/SyncAuthor;Luniffi/epdf_viewer_host/SyncApplyOrigin;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun apply (Luniffi/epdf_viewer_host/SyncSnapshot;Luniffi/epdf_viewer_host/SyncApplyOrigin;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun apply (Luniffi/epdf_viewer_host/SyncSnapshot;Luniffi/epdf_viewer_host/SyncAuthor;Luniffi/epdf_viewer_host/SyncApplyOrigin;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public static synthetic fun apply$default (Lcom/embedpdf/DocumentSync;Luniffi/epdf_viewer_host/SyncChange;Luniffi/epdf_viewer_host/SyncApplyOrigin;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
-	public static synthetic fun apply$default (Lcom/embedpdf/DocumentSync;Luniffi/epdf_viewer_host/SyncChange;Luniffi/epdf_viewer_host/SyncAuthor;Luniffi/epdf_viewer_host/SyncApplyOrigin;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
-	public static synthetic fun apply$default (Lcom/embedpdf/DocumentSync;Luniffi/epdf_viewer_host/SyncSnapshot;Luniffi/epdf_viewer_host/SyncApplyOrigin;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
-	public static synthetic fun apply$default (Lcom/embedpdf/DocumentSync;Luniffi/epdf_viewer_host/SyncSnapshot;Luniffi/epdf_viewer_host/SyncAuthor;Luniffi/epdf_viewer_host/SyncApplyOrigin;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
-	public final fun keyOf (Luniffi/epdf_ffi/AnnotationRef;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun apply$default (Lcom/embedpdf/DocumentSync$Client;Luniffi/epdf_viewer_host/SyncChange;Luniffi/epdf_viewer_host/SyncApplyOrigin;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static synthetic fun apply$default (Lcom/embedpdf/DocumentSync$Client;Luniffi/epdf_viewer_host/SyncChange;Luniffi/epdf_viewer_host/SyncAuthor;Luniffi/epdf_viewer_host/SyncApplyOrigin;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static synthetic fun apply$default (Lcom/embedpdf/DocumentSync$Client;Luniffi/epdf_viewer_host/SyncSnapshot;Luniffi/epdf_viewer_host/SyncApplyOrigin;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static synthetic fun apply$default (Lcom/embedpdf/DocumentSync$Client;Luniffi/epdf_viewer_host/SyncSnapshot;Luniffi/epdf_viewer_host/SyncAuthor;Luniffi/epdf_viewer_host/SyncApplyOrigin;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public fun getOrder ()Luniffi/epdf_viewer_host/SyncOrder;
 	public final fun observeChanges ()Lkotlinx/coroutines/flow/Flow;
-	public final fun refOf (Luniffi/epdf_viewer_host/SyncKey;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public final fun snapshot (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun sends ()Lkotlinx/coroutines/flow/Flow;
+}
+
+public final class com/embedpdf/DocumentSync$Disabled : com/embedpdf/DocumentSync {
+	public final fun apply (Luniffi/epdf_viewer_host/SyncChange;Luniffi/epdf_viewer_host/SyncApplyOrigin;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun apply (Luniffi/epdf_viewer_host/SyncSnapshot;Luniffi/epdf_viewer_host/SyncApplyOrigin;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun apply$default (Lcom/embedpdf/DocumentSync$Disabled;Luniffi/epdf_viewer_host/SyncChange;Luniffi/epdf_viewer_host/SyncApplyOrigin;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static synthetic fun apply$default (Lcom/embedpdf/DocumentSync$Disabled;Luniffi/epdf_viewer_host/SyncSnapshot;Luniffi/epdf_viewer_host/SyncApplyOrigin;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public fun getOrder ()Luniffi/epdf_viewer_host/SyncOrder;
+}
+
+public final class com/embedpdf/DocumentSync$Server : com/embedpdf/DocumentSync {
+	public final fun answer (Luniffi/epdf_viewer_host/SyncAnswer;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun apply (Luniffi/epdf_viewer_host/SyncChange;Luniffi/epdf_viewer_host/SyncApplyOrigin;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun apply (Luniffi/epdf_viewer_host/SyncSnapshot;Luniffi/epdf_viewer_host/SyncApplyOrigin;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun apply$default (Lcom/embedpdf/DocumentSync$Server;Luniffi/epdf_viewer_host/SyncChange;Luniffi/epdf_viewer_host/SyncApplyOrigin;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static synthetic fun apply$default (Lcom/embedpdf/DocumentSync$Server;Luniffi/epdf_viewer_host/SyncSnapshot;Luniffi/epdf_viewer_host/SyncApplyOrigin;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public fun getOrder ()Luniffi/epdf_viewer_host/SyncOrder;
+	public final fun getPendingFlow ()Lkotlinx/coroutines/flow/Flow;
+	public final fun pending (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun recovery (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public abstract interface annotation class com/embedpdf/EmbedPdfEngineIntegration : java/lang/annotation/Annotation {
@@ -2873,17 +2900,34 @@ public final class com/embedpdf/PdfException$Code {
 public final class com/embedpdf/PdfException$Code$Companion {
 	public final fun getCONFLICT-5Tiv_48 ()Ljava/lang/String;
 	public final fun getINSTANCE_CLOSED-5Tiv_48 ()Ljava/lang/String;
+	public final fun getINVALID_CHECKPOINT-5Tiv_48 ()Ljava/lang/String;
 	public final fun getINVALID_INPUT-5Tiv_48 ()Ljava/lang/String;
 	public final fun getINVALID_STATE-5Tiv_48 ()Ljava/lang/String;
+	public final fun getMISSING_CHECKPOINT-5Tiv_48 ()Ljava/lang/String;
+	public final fun getMIXED_BASE_CHANGE-5Tiv_48 ()Ljava/lang/String;
 	public final fun getNEEDS_NEW_BASE-5Tiv_48 ()Ljava/lang/String;
 	public final fun getNOT_FOUND-5Tiv_48 ()Ljava/lang/String;
 	public final fun getNOT_READY-5Tiv_48 ()Ljava/lang/String;
+	public final fun getNO_RECOVERY_COPY-5Tiv_48 ()Ljava/lang/String;
+	public final fun getNO_STORAGE_RETRY-5Tiv_48 ()Ljava/lang/String;
 	public final fun getOPERATION_CANCELLED-5Tiv_48 ()Ljava/lang/String;
 	public final fun getOPERATION_FAILED-5Tiv_48 ()Ljava/lang/String;
 	public final fun getOTHER_VERSION-5Tiv_48 ()Ljava/lang/String;
+	public final fun getPENDING_FULL-5Tiv_48 ()Ljava/lang/String;
+	public final fun getPENDING_SUBMISSIONS-5Tiv_48 ()Ljava/lang/String;
 	public final fun getPERMISSION_DENIED-5Tiv_48 ()Ljava/lang/String;
+	public final fun getRECOVERY_COPY_TIMEOUT-5Tiv_48 ()Ljava/lang/String;
+	public final fun getRECOVERY_REQUIRED-5Tiv_48 ()Ljava/lang/String;
+	public final fun getRESTORE_TIMEOUT-5Tiv_48 ()Ljava/lang/String;
+	public final fun getSTALE_CHECKPOINT-5Tiv_48 ()Ljava/lang/String;
+	public final fun getSTORAGE_BUSY-5Tiv_48 ()Ljava/lang/String;
+	public final fun getSTORAGE_RELEASE_FAILED-5Tiv_48 ()Ljava/lang/String;
+	public final fun getSTORAGE_TIMEOUT-5Tiv_48 ()Ljava/lang/String;
+	public final fun getSTORAGE_UNAVAILABLE-5Tiv_48 ()Ljava/lang/String;
 	public final fun getSYNC_DISABLED-5Tiv_48 ()Ljava/lang/String;
+	public final fun getSYNC_TOO_COMPLEX-5Tiv_48 ()Ljava/lang/String;
 	public final fun getUNSUPPORTED-5Tiv_48 ()Ljava/lang/String;
+	public final fun getWRONG_SYNC_ORDER-5Tiv_48 ()Ljava/lang/String;
 }
 
 public final class com/embedpdf/PdfViewer : java/lang/AutoCloseable {
@@ -2913,14 +2957,14 @@ public final class com/embedpdf/PdfViewer : java/lang/AutoCloseable {
 	public final fun observeDocumentEvents ()Lkotlinx/coroutines/flow/Flow;
 	public final fun observeReportedErrors ()Lkotlinx/coroutines/flow/Flow;
 	public final fun observeStateRevisions ()Lkotlinx/coroutines/flow/Flow;
-	public final fun open (Landroid/net/Uri;Ljava/lang/String;Ljava/lang/String;ZZLjava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public final fun open (Ljava/net/URL;Ljava/lang/String;Ljava/lang/String;ZZLjava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public final fun open ([BLjava/lang/String;Ljava/lang/String;ZZLjava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public final fun open ([B[BLjava/lang/String;Ljava/lang/String;ZZLjava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public static synthetic fun open$default (Lcom/embedpdf/PdfViewer;Landroid/net/Uri;Ljava/lang/String;Ljava/lang/String;ZZLjava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
-	public static synthetic fun open$default (Lcom/embedpdf/PdfViewer;Ljava/net/URL;Ljava/lang/String;Ljava/lang/String;ZZLjava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
-	public static synthetic fun open$default (Lcom/embedpdf/PdfViewer;[BLjava/lang/String;Ljava/lang/String;ZZLjava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
-	public static synthetic fun open$default (Lcom/embedpdf/PdfViewer;[B[BLjava/lang/String;Ljava/lang/String;ZZLjava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public final fun open (Landroid/net/Uri;Ljava/lang/String;Ljava/lang/String;ZLuniffi/epdf_viewer_host/OpenSync;Ljava/lang/String;Lcom/embedpdf/SyncStorage;Luniffi/epdf_viewer_host/SyncStorageOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun open (Ljava/net/URL;Ljava/lang/String;Ljava/lang/String;ZLuniffi/epdf_viewer_host/OpenSync;Ljava/lang/String;Lcom/embedpdf/SyncStorage;Luniffi/epdf_viewer_host/SyncStorageOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun open ([BLjava/lang/String;Ljava/lang/String;ZLuniffi/epdf_viewer_host/OpenSync;Ljava/lang/String;Lcom/embedpdf/SyncStorage;Luniffi/epdf_viewer_host/SyncStorageOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun open ([B[BLjava/lang/String;Ljava/lang/String;ZLuniffi/epdf_viewer_host/OpenSync;Ljava/lang/String;Lcom/embedpdf/SyncStorage;Luniffi/epdf_viewer_host/SyncStorageOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun open$default (Lcom/embedpdf/PdfViewer;Landroid/net/Uri;Ljava/lang/String;Ljava/lang/String;ZLuniffi/epdf_viewer_host/OpenSync;Ljava/lang/String;Lcom/embedpdf/SyncStorage;Luniffi/epdf_viewer_host/SyncStorageOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static synthetic fun open$default (Lcom/embedpdf/PdfViewer;Ljava/net/URL;Ljava/lang/String;Ljava/lang/String;ZLuniffi/epdf_viewer_host/OpenSync;Ljava/lang/String;Lcom/embedpdf/SyncStorage;Luniffi/epdf_viewer_host/SyncStorageOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static synthetic fun open$default (Lcom/embedpdf/PdfViewer;[BLjava/lang/String;Ljava/lang/String;ZLuniffi/epdf_viewer_host/OpenSync;Ljava/lang/String;Lcom/embedpdf/SyncStorage;Luniffi/epdf_viewer_host/SyncStorageOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static synthetic fun open$default (Lcom/embedpdf/PdfViewer;[B[BLjava/lang/String;Ljava/lang/String;ZLuniffi/epdf_viewer_host/OpenSync;Ljava/lang/String;Lcom/embedpdf/SyncStorage;Luniffi/epdf_viewer_host/SyncStorageOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun page (ILuniffi/epdf_viewer_host/DocumentInfo;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun page (Luniffi/epdf_ffi/PageRef;Luniffi/epdf_viewer_host/DocumentInfo;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun page$default (Lcom/embedpdf/PdfViewer;ILuniffi/epdf_viewer_host/DocumentInfo;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
@@ -3919,9 +3963,39 @@ public final class com/embedpdf/StrikeoutAnnotationPatch$Companion : com/embedpd
 }
 
 public final class com/embedpdf/SyncKt {
+	public static final fun clientSync (Lcom/embedpdf/PdfViewer;Luniffi/epdf_viewer_host/DocumentInfo;)Lcom/embedpdf/DocumentSync$Client;
+	public static final fun parseSyncAnswer (Ljava/lang/String;)Luniffi/epdf_viewer_host/SyncAnswer;
 	public static final fun parseSyncChange (Ljava/lang/String;)Luniffi/epdf_viewer_host/SyncChange;
+	public static final fun parseSyncSnapshot (Ljava/lang/String;)Luniffi/epdf_viewer_host/SyncSnapshot;
+	public static final fun serverSync (Lcom/embedpdf/PdfViewer;Luniffi/epdf_viewer_host/DocumentInfo;)Lcom/embedpdf/DocumentSync$Server;
+	public static final fun splitSyncSnapshot (Luniffi/epdf_viewer_host/SyncSnapshot;)Ljava/util/List;
+	public static final fun stringifySyncAnswer (Luniffi/epdf_viewer_host/SyncAnswer;)Ljava/lang/String;
 	public static final fun stringifySyncChange (Luniffi/epdf_viewer_host/SyncChange;)Ljava/lang/String;
-	public static final fun sync (Lcom/embedpdf/PdfViewer;Luniffi/epdf_viewer_host/DocumentInfo;)Lcom/embedpdf/DocumentSync;
+	public static final fun stringifySyncSnapshot (Luniffi/epdf_viewer_host/SyncSnapshot;)Ljava/lang/String;
+	public static final fun sync (Lcom/embedpdf/PdfViewer;Luniffi/epdf_viewer_host/DocumentInfo;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class com/embedpdf/SyncRecovery {
+	public final fun downloadCopy (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun getFailureFlow ()Lkotlinx/coroutines/flow/Flow;
+	public final fun retry (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun status (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class com/embedpdf/SyncSend {
+	public final fun failed (Ljava/lang/Throwable;)V
+	public final fun getChange ()Luniffi/epdf_viewer_host/SyncChange;
+	public final fun sent ()V
+}
+
+public abstract interface class com/embedpdf/SyncStorage {
+	public abstract fun acquire (Luniffi/epdf_viewer_host/SyncCheckpointScope;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public abstract interface class com/embedpdf/SyncStorageSession {
+	public abstract fun commit (Luniffi/epdf_viewer_host/SyncStorageBatch;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun load (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun release ()V
 }
 
 public final class com/embedpdf/TaskEntryPointsKt {
@@ -4120,6 +4194,7 @@ public final class com/embedpdf/ViewerConfigBuilder {
 	public final fun actions (Luniffi/epdf_plugin_actions/ActionsConfig;)Lcom/embedpdf/ViewerConfigBuilder;
 	public final fun annotation (Ljava/lang/String;)Lcom/embedpdf/ViewerConfigBuilder;
 	public static synthetic fun annotation$default (Lcom/embedpdf/ViewerConfigBuilder;Ljava/lang/String;ILjava/lang/Object;)Lcom/embedpdf/ViewerConfigBuilder;
+	public final fun annotationNamePrefix (Ljava/lang/String;)Lcom/embedpdf/ViewerConfigBuilder;
 	public final fun attachment (Z)Lcom/embedpdf/ViewerConfigBuilder;
 	public static synthetic fun attachment$default (Lcom/embedpdf/ViewerConfigBuilder;ZILjava/lang/Object;)Lcom/embedpdf/ViewerConfigBuilder;
 	public final fun build ()Luniffi/epdf_viewer_host/ViewerConfig;
@@ -4130,6 +4205,7 @@ public final class com/embedpdf/ViewerConfigBuilder {
 	public final fun history (Z)Lcom/embedpdf/ViewerConfigBuilder;
 	public static synthetic fun history$default (Lcom/embedpdf/ViewerConfigBuilder;ZILjava/lang/Object;)Lcom/embedpdf/ViewerConfigBuilder;
 	public final fun i18n (Luniffi/epdf_plugin_i18n/I18nConfig;)Lcom/embedpdf/ViewerConfigBuilder;
+	public final fun identity (Luniffi/epdf_viewer_host/SyncIdentity;)Lcom/embedpdf/ViewerConfigBuilder;
 	public final fun interaction (Z)Lcom/embedpdf/ViewerConfigBuilder;
 	public static synthetic fun interaction$default (Lcom/embedpdf/ViewerConfigBuilder;ZILjava/lang/Object;)Lcom/embedpdf/ViewerConfigBuilder;
 	public final fun link (Z)Lcom/embedpdf/ViewerConfigBuilder;
@@ -4153,6 +4229,8 @@ public final class com/embedpdf/ViewerConfigBuilder {
 	public final fun stage (Luniffi/epdf_plugin_stage/StageConfig;)Lcom/embedpdf/ViewerConfigBuilder;
 	public final fun stamp (Luniffi/epdf_plugin_stamp/StampConfig;)Lcom/embedpdf/ViewerConfigBuilder;
 	public final fun standardCommands (Ljava/util/List;)Lcom/embedpdf/ViewerConfigBuilder;
+	public final fun sync (Luniffi/epdf_viewer_host/SyncOrder;Luniffi/epdf_viewer_host/SyncConnector;)Lcom/embedpdf/ViewerConfigBuilder;
+	public static synthetic fun sync$default (Lcom/embedpdf/ViewerConfigBuilder;Luniffi/epdf_viewer_host/SyncOrder;Luniffi/epdf_viewer_host/SyncConnector;ILjava/lang/Object;)Lcom/embedpdf/ViewerConfigBuilder;
 	public final fun viewManager (Z)Lcom/embedpdf/ViewerConfigBuilder;
 	public static synthetic fun viewManager$default (Lcom/embedpdf/ViewerConfigBuilder;ZILjava/lang/Object;)Lcom/embedpdf/ViewerConfigBuilder;
 }

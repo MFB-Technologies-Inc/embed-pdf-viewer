@@ -10,8 +10,9 @@ package com.embedpdf
  *
  * Build one with [ViewerConfigBuilder], or with the constructor, whose every
  * argument has a default. An unset plugin field leaves the plugin out, and a
- * `null` `scope` grants everything (`["*"]`). The viewer reads the config
- * once, when you create it.
+ * `null` `scope` follows each file's permission flags and allows what they
+ * don't govern (`["*"]` grants everything). The viewer reads the config once,
+ * when you create it.
  */
 public typealias ViewerConfig = uniffi.epdf_viewer_host.ViewerConfig
 /**
