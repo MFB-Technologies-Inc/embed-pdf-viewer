@@ -373,9 +373,6 @@ fn persisted_submissions_survive_close_for_delivery_while_a_snapshot_holds_confi
     f.agree(&mut fresh, &mut other);
 }
 
-/// Upstream also checks that the answer is copied before it is delivered,
-/// so a caller that changes it afterwards changes nothing; a borrowed
-/// answer can't change while the call runs.
 fn a_refused_delete_preserves_the_ref_stacking_and_earlier_undo_of_a_confirmed_square(
     source: &str,
 ) {
@@ -548,6 +545,9 @@ fn an_open_popup_and_a_reply_both_return_to_the_original_note_when_refused() {
     f.agree(&mut a, &mut b);
 }
 
+/// Upstream also checks that the answer is copied before it is delivered,
+/// so a caller that changes it afterwards changes nothing; a borrowed
+/// answer can't change while the call runs.
 #[test]
 fn a_replay_queues_nothing_and_answer_input_is_captured_before_delivery() {
     // ts: packages/engine/main/test/sync-server.test.ts:530

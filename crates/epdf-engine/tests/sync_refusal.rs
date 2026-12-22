@@ -280,6 +280,15 @@ impl R {
             session.force_commit_failure(CommitFailure::InTransactionCheck)
         });
     }
+
+    /// The run failed at the commit [`Self::fail_next_commit`] armed, after
+    /// all of its work, as upstream's job throws after its run.
+    #[track_caller]
+    fn failed_at_commit<T: std::fmt::Debug>(&self, run: Result<T, EngineError>) {
+        let error = run.expect_err("the commit fails");
+        assert_eq!(error.message, "the layer transaction is no longer open", "{error:?}");
+        assert_eq!(self.with_session(|session| session.pending_commit_failure()), None);
+    }
 }
 
 /// The `sync.answer` request `answer` makes, and its payloads: as it is,
@@ -389,61 +398,61 @@ fn restores_a_refused_action_and_keeps_an_independent_edit(source: &str, action:
 
 #[test]
 fn file_restores_a_refused_edit_and_keeps_an_independent_edit() {
-    // ts: packages/engine/main/test/sync-refusal.test.ts:151
+    // ts: packages/engine/main/test/sync-refusal.test.ts:152
     restores_a_refused_action_and_keeps_an_independent_edit("file", "edit");
 }
 
 #[test]
 fn file_restores_a_refused_delete_and_keeps_an_independent_edit() {
-    // ts: packages/engine/main/test/sync-refusal.test.ts:151
+    // ts: packages/engine/main/test/sync-refusal.test.ts:152
     restores_a_refused_action_and_keeps_an_independent_edit("file", "delete");
 }
 
 #[test]
 fn file_restores_a_refused_edit_delete_and_keeps_an_independent_edit() {
-    // ts: packages/engine/main/test/sync-refusal.test.ts:151
+    // ts: packages/engine/main/test/sync-refusal.test.ts:152
     restores_a_refused_action_and_keeps_an_independent_edit("file", "edit-delete");
 }
 
 #[test]
 fn layer_restores_a_refused_edit_and_keeps_an_independent_edit() {
-    // ts: packages/engine/main/test/sync-refusal.test.ts:151
+    // ts: packages/engine/main/test/sync-refusal.test.ts:152
     restores_a_refused_action_and_keeps_an_independent_edit("layer", "edit");
 }
 
 #[test]
 fn layer_restores_a_refused_delete_and_keeps_an_independent_edit() {
-    // ts: packages/engine/main/test/sync-refusal.test.ts:151
+    // ts: packages/engine/main/test/sync-refusal.test.ts:152
     restores_a_refused_action_and_keeps_an_independent_edit("layer", "delete");
 }
 
 #[test]
 fn layer_restores_a_refused_edit_delete_and_keeps_an_independent_edit() {
-    // ts: packages/engine/main/test/sync-refusal.test.ts:151
+    // ts: packages/engine/main/test/sync-refusal.test.ts:152
     restores_a_refused_action_and_keeps_an_independent_edit("layer", "edit-delete");
 }
 
 #[test]
 fn inline_restores_a_refused_edit_and_keeps_an_independent_edit() {
-    // ts: packages/engine/main/test/sync-refusal.test.ts:151
+    // ts: packages/engine/main/test/sync-refusal.test.ts:152
     restores_a_refused_action_and_keeps_an_independent_edit("inline", "edit");
 }
 
 #[test]
 fn inline_restores_a_refused_delete_and_keeps_an_independent_edit() {
-    // ts: packages/engine/main/test/sync-refusal.test.ts:151
+    // ts: packages/engine/main/test/sync-refusal.test.ts:152
     restores_a_refused_action_and_keeps_an_independent_edit("inline", "delete");
 }
 
 #[test]
 fn inline_restores_a_refused_edit_delete_and_keeps_an_independent_edit() {
-    // ts: packages/engine/main/test/sync-refusal.test.ts:151
+    // ts: packages/engine/main/test/sync-refusal.test.ts:152
     restores_a_refused_action_and_keeps_an_independent_edit("inline", "edit-delete");
 }
 
 #[test]
 fn a_refused_creation_leaves_no_original_or_tombstone() {
-    // ts: packages/engine/main/test/sync-refusal.test.ts:179
+    // ts: packages/engine/main/test/sync-refusal.test.ts:181
     let room = Room::new(fixture());
     let mut doc = room.open(None);
     let before = doc.list();
@@ -461,7 +470,7 @@ fn a_refused_creation_leaves_no_original_or_tombstone() {
 
 #[test]
 fn editing_and_confirming_a_single_note_need_no_full_annotation_list() {
-    // ts: packages/engine/main/test/sync-refusal.test.ts:197
+    // ts: packages/engine/main/test/sync-refusal.test.ts:201
     let room = Room::new(fixture());
     let mut doc = room.open(None);
     let reference = doc.list()[0]["ref"].clone();
@@ -473,7 +482,7 @@ fn editing_and_confirming_a_single_note_need_no_full_annotation_list() {
 
 #[test]
 fn an_over_budget_transaction_rolls_back_without_losing_an_earlier_capture() {
-    // ts: packages/engine/main/test/sync-refusal.test.ts:210
+    // ts: packages/engine/main/test/sync-refusal.test.ts:214
     let room = Room::new(fixture());
     let mut doc = room.open(None);
     let before = doc.list();
@@ -541,8 +550,9 @@ fn a_server_delete_keeps_attachments_outside_the_pending_budget(source: &str) {
     // the identical confirmed revision against the restored layer.
     let deleted = record_with(&root, |row| row["data"] = Value::Null);
     doc.fail_next_commit();
-    doc.try_apply_rows(vec![deleted.clone()], SyncResources::default(), limits.clone())
-        .expect_err("the commit fails");
+    let failed =
+        doc.try_apply_rows(vec![deleted.clone()], SyncResources::default(), limits.clone());
+    doc.failed_at_commit(failed);
     assert_eq!(doc.list(), before);
     for key in &keys {
         assert_eq!(doc.original_of(key), None, "{source}");
@@ -585,26 +595,26 @@ fn a_server_delete_keeps_attachments_outside_the_pending_budget(source: &str) {
 
 #[test]
 fn a_server_delete_keeps_confirmed_attachments_outside_the_pending_budget() {
-    // ts: packages/engine/main/test/sync-refusal.test.ts:236
+    // ts: packages/engine/main/test/sync-refusal.test.ts:240
     a_server_delete_keeps_attachments_outside_the_pending_budget("confirmed");
 }
 
 #[test]
 fn a_server_delete_keeps_file_attachments_outside_the_pending_budget() {
-    // ts: packages/engine/main/test/sync-refusal.test.ts:236
+    // ts: packages/engine/main/test/sync-refusal.test.ts:240
     a_server_delete_keeps_attachments_outside_the_pending_budget("file");
 }
 
 #[test]
 fn dropping_a_local_edit_discards_its_capture_with_the_pdf_write() {
-    // ts: packages/engine/main/test/sync-refusal.test.ts:313
+    // ts: packages/engine/main/test/sync-refusal.test.ts:321
     let room = Room::new(fixture());
     let mut doc = room.open(None);
     let before = doc.list();
     let key = doc.key_text(&before[0]["ref"]);
     doc.fail_next_commit();
-    doc.try_apply(vec![update(&before[0]["ref"], "cancel")], Vec::new(), None)
-        .expect_err("the commit fails");
+    let failed = doc.try_apply(vec![update(&before[0]["ref"], "cancel")], Vec::new(), None);
+    doc.failed_at_commit(failed);
     assert_eq!(doc.list(), before);
     assert_eq!(doc.original_of(&key), None);
     assert_eq!(doc.records(), Vec::<SyncRecord>::new());
@@ -613,7 +623,7 @@ fn dropping_a_local_edit_discards_its_capture_with_the_pdf_write() {
 
 #[test]
 fn a_refused_import_removes_the_new_thread_and_leaves_the_existing_one_alone() {
-    // ts: packages/engine/main/test/sync-refusal.test.ts:335
+    // ts: packages/engine/main/test/sync-refusal.test.ts:344
     let room = Room::new(linked());
     let mut doc = room.open(None);
     let before = doc.list();
@@ -634,7 +644,7 @@ fn a_refused_import_removes_the_new_thread_and_leaves_the_existing_one_alone() {
 
 #[test]
 fn a_refused_batch_puts_back_the_first_version_without_the_undo_record() {
-    // ts: packages/engine/main/test/sync-refusal.test.ts:356
+    // ts: packages/engine/main/test/sync-refusal.test.ts:366
     let room = Room::new(fixture());
     let mut doc = room.open(None);
     let before = doc.list();
@@ -648,7 +658,7 @@ fn a_refused_batch_puts_back_the_first_version_without_the_undo_record() {
 
 #[test]
 fn a_cancelled_settlement_leaves_the_edit_and_its_capture_available_to_retry() {
-    // ts: packages/engine/main/test/sync-refusal.test.ts:365
+    // ts: packages/engine/main/test/sync-refusal.test.ts:375
     let room = Room::new(fixture());
     let mut doc = room.open(None);
     let before = doc.list();
@@ -656,7 +666,8 @@ fn a_cancelled_settlement_leaves_the_edit_and_its_capture_available_to_retry() {
     let refusal = edit.answer(Vec::new());
     let state = |doc: &mut R| json!([doc.list(), doc.pending().len()]);
     doc.fail_next_commit();
-    doc.try_settle(&refusal).expect_err("the commit fails");
+    let failed = doc.try_settle(&refusal);
+    doc.failed_at_commit(failed);
     assert_eq!(doc.list()[0]["contents"], "one");
     cancelled_at_every_check(&mut doc, state, |doc, cancel| doc.try_settle_with(&refusal, cancel));
     assert_eq!(doc.list(), before);
@@ -664,7 +675,7 @@ fn a_cancelled_settlement_leaves_the_edit_and_its_capture_available_to_retry() {
 
 #[test]
 fn the_first_edit_undone_before_either_answer_needs_no_extra_write() {
-    // ts: packages/engine/main/test/sync-refusal.test.ts:379
+    // ts: packages/engine/main/test/sync-refusal.test.ts:390
     let room = Room::new(fixture());
     let mut doc = room.open(None);
     let before = doc.list();
@@ -677,7 +688,7 @@ fn the_first_edit_undone_before_either_answer_needs_no_extra_write() {
 
 #[test]
 fn a_confirmed_row_held_behind_two_edits_wins_even_after_both_are_refused() {
-    // ts: packages/engine/main/test/sync-refusal.test.ts:389
+    // ts: packages/engine/main/test/sync-refusal.test.ts:400
     let room = Room::new(fixture());
     let mut doc = room.open(None);
     let reference = doc.list()[0]["ref"].clone();
@@ -697,7 +708,7 @@ fn a_confirmed_row_held_behind_two_edits_wins_even_after_both_are_refused() {
 
 #[test]
 fn a_refused_popup_creation_rolls_back_the_shared_open_flag_on_an_existing_note() {
-    // ts: packages/engine/main/test/sync-refusal.test.ts:407
+    // ts: packages/engine/main/test/sync-refusal.test.ts:419
     let room = Room::new(fixture());
     let mut doc = room.open(None);
     let before = doc.list();
@@ -719,7 +730,7 @@ fn a_refused_popup_creation_rolls_back_the_shared_open_flag_on_an_existing_note(
 
 #[test]
 fn a_restored_popup_takes_the_current_open_flag_and_leaves_its_parent_edit_alone() {
-    // ts: packages/engine/main/test/sync-refusal.test.ts:426
+    // ts: packages/engine/main/test/sync-refusal.test.ts:439
     let room = Room::new(linked());
     let mut doc = room.open(None);
     let listed = doc.list();
@@ -730,22 +741,19 @@ fn a_restored_popup_takes_the_current_open_flag_and_leaves_its_parent_edit_alone
         "ref": parent["ref"],
         "patch": { "contents": "separate", "open": true },
     })]);
-    let edited = doc.list()[0]["modifiedBy"].clone();
     doc.refuse(&deletion);
     let listed = doc.list();
     assert_eq!(listed[0]["contents"], "separate");
     assert_eq!(listed[0]["open"], true);
     assert_eq!(listed[0]["popup"], popup["ref"]);
-    // A layer opens with no identity here (`open_layer`), so the edit names
-    // no one; the refusal must leave that as the edit wrote it.
-    assert_eq!(listed[0]["modifiedBy"], edited);
+    assert_eq!(listed[0]["modifiedBy"], "ann");
     assert_eq!(listed[1]["open"], true);
     assert_eq!(listed[1]["parent"], parent["ref"]);
 }
 
 #[test]
 fn two_refused_deletes_keep_page_order_when_their_answers_arrive_in_submission_order() {
-    // ts: packages/engine/main/test/sync-refusal.test.ts:442
+    // ts: packages/engine/main/test/sync-refusal.test.ts:456
     let room = Room::new(fixture());
     let mut doc = room.open(None);
     let before = doc.list();
@@ -758,7 +766,7 @@ fn two_refused_deletes_keep_page_order_when_their_answers_arrive_in_submission_o
 
 #[test]
 fn restoring_a_reply_after_its_parent_returns_preserves_its_private_fields_and_link() {
-    // ts: packages/engine/main/test/sync-refusal.test.ts:452
+    // ts: packages/engine/main/test/sync-refusal.test.ts:466
     let room = Room::new(with_reply());
     let mut doc = room.open(None);
     let before = doc.list();
@@ -820,9 +828,9 @@ fn an_answer_settles_one_submission_even_when_a_local_operation_id_is_reused() {
     let mut doc = room.open(None);
     let reference = doc.list()[0]["ref"].clone();
     // The handle refuses an operation id reused for another change
-    // (`IdempotencyKeyReused`), which upstream's tracker never sees: each
-    // write here takes an id of its own, and the answers still settle by
-    // submission alone.
+    // (`IdempotencyKeyReused`), as upstream's `WorkerHost` does too: only
+    // upstream's direct tracker call can reuse one. Each write here takes an
+    // id of its own, and the answers still settle by submission alone.
     let first = doc.write_with(vec![update(&reference, "one")], Vec::new(), Some("same-1"));
     let second = doc.write_with(vec![update(&reference, "two")], Vec::new(), Some("same-2"));
     assert_ne!(first.sent.submission_id, second.sent.submission_id);
@@ -866,6 +874,13 @@ fn a_cancelled_middle_answer_keeps_the_original_delivery_order_and_every_byte() 
     };
     let expected = state(&mut doc);
     assert_eq!(expected[2], "three");
+    // The whole answer runs, then its job is dropped.
+    doc.fail_next_commit();
+    let failed = doc.try_settle(&answer);
+    doc.failed_at_commit(failed);
+    assert_eq!(doc.pending(), before);
+    assert_eq!(state(&mut doc), expected);
+    // And dropped at each check on the way.
     let mut cancels = 0;
     for check in 1.. {
         let cancel = CancelToken::cancelled_at_check(check);
@@ -884,7 +899,7 @@ fn a_cancelled_middle_answer_keeps_the_original_delivery_order_and_every_byte() 
 
 #[test]
 fn a_corrupt_deferred_row_a_wrong_base_or_a_partial_decision_cannot_settle_a_batch() {
-    // ts: packages/engine/main/test/sync-refusal.test.ts:544
+    // ts: packages/engine/main/test/sync-refusal.test.ts:545
     let room = Room::new(fixture());
     let mut doc = room.open(None);
     let listed = doc.list();
@@ -923,7 +938,7 @@ fn a_corrupt_deferred_row_a_wrong_base_or_a_partial_decision_cannot_settle_a_bat
 
 #[test]
 fn a_server_correction_at_the_provisional_revision_takes_effect_and_is_not_echoed() {
-    // ts: packages/engine/main/test/sync-refusal.test.ts:577
+    // ts: packages/engine/main/test/sync-refusal.test.ts:579
     let room = Room::new(fixture());
     let mut doc = room.open(None);
     let reference = doc.list()[0]["ref"].clone();
@@ -939,7 +954,7 @@ fn a_server_correction_at_the_provisional_revision_takes_effect_and_is_not_echoe
 
 #[test]
 fn a_confirmed_deletion_is_in_the_snapshot_behind_a_visible_undo() {
-    // ts: packages/engine/main/test/sync-refusal.test.ts:589
+    // ts: packages/engine/main/test/sync-refusal.test.ts:591
     let room = Room::new(fixture());
     let mut doc = room.open(None);
     let reference = doc.list()[0]["ref"].clone();
@@ -955,7 +970,7 @@ fn a_confirmed_deletion_is_in_the_snapshot_behind_a_visible_undo() {
 
 #[test]
 fn a_broadcast_is_confirmed_while_the_submission_stays_pending() {
-    // ts: packages/engine/main/test/sync-refusal.test.ts:601
+    // ts: packages/engine/main/test/sync-refusal.test.ts:603
     let room = Room::new(fixture());
     let mut doc = room.open(None);
     let reference = doc.list()[0]["ref"].clone();
@@ -969,7 +984,7 @@ fn a_broadcast_is_confirmed_while_the_submission_stays_pending() {
 
 #[test]
 fn pending_copies_can_be_transferred_without_losing_the_drawing_needed_for_an_older_answer() {
-    // ts: packages/engine/main/test/sync-refusal.test.ts:611
+    // ts: packages/engine/main/test/sync-refusal.test.ts:613
     let room = Room::new(fixture());
     let mut doc = room.open(None);
     let page = doc.page.clone();
@@ -996,7 +1011,7 @@ fn pending_copies_can_be_transferred_without_losing_the_drawing_needed_for_an_ol
 
 #[test]
 fn answers_cannot_borrow_a_different_submissions_bytes_or_supply_a_bad_hash() {
-    // ts: packages/engine/main/test/sync-refusal.test.ts:630
+    // ts: packages/engine/main/test/sync-refusal.test.ts:633
     let room = Room::new(fixture());
     let mut doc = room.open(None);
     let page = doc.page.clone();
@@ -1021,7 +1036,7 @@ fn answers_cannot_borrow_a_different_submissions_bytes_or_supply_a_bad_hash() {
 
 #[test]
 fn a_full_queue_rolls_back_the_edit_and_accepts_the_same_edit_once_a_slot_opens() {
-    // ts: packages/engine/main/test/sync-refusal.test.ts:649
+    // ts: packages/engine/main/test/sync-refusal.test.ts:652
     let room = Room::new(fixture());
     let mut doc = room.open(None);
     let reference = doc.list()[0]["ref"].clone();
@@ -1046,7 +1061,7 @@ fn a_full_queue_rolls_back_the_edit_and_accepts_the_same_edit_once_a_slot_opens(
 
 #[test]
 fn a_refused_replacement_restores_the_last_confirmed_stamp_with_its_drawing() {
-    // ts: packages/engine/main/test/sync-refusal.test.ts:677
+    // ts: packages/engine/main/test/sync-refusal.test.ts:681
     let room = Room::new(fixture());
     let mut source = room.open(None);
     let page = source.page.clone();
@@ -1065,7 +1080,7 @@ fn a_refused_replacement_restores_the_last_confirmed_stamp_with_its_drawing() {
 
 #[test]
 fn a_saved_stamp_keeps_its_original_drawing_after_a_replacement_is_refused() {
-    // ts: packages/engine/main/test/sync-refusal.test.ts:694
+    // ts: packages/engine/main/test/sync-refusal.test.ts:698
     let room = Room::new(fixture());
     let mut seed = room.open(None);
     let page = seed.page.clone();
@@ -1087,7 +1102,7 @@ fn a_saved_stamp_keeps_its_original_drawing_after_a_replacement_is_refused() {
 
 #[test]
 fn a_provisional_reply_comes_back_before_its_own_answer_under_its_original_ref() {
-    // ts: packages/engine/main/test/sync-refusal.test.ts:710
+    // ts: packages/engine/main/test/sync-refusal.test.ts:713
     let room = Room::new(with_reply());
     let mut doc = room.open(None);
     let before = doc.list();
@@ -1104,7 +1119,7 @@ fn a_provisional_reply_comes_back_before_its_own_answer_under_its_original_ref()
 
 #[test]
 fn a_refused_move_relinks_both_parents_without_changing_their_attribution() {
-    // ts: packages/engine/main/test/sync-refusal.test.ts:726
+    // ts: packages/engine/main/test/sync-refusal.test.ts:730
     let note = format!("<< {NOTE} /Popup 5 0 R >>");
     let room = Room::new(mini_pdf(&[
         "<< /Type /Catalog /Pages 2 0 R >>",
@@ -1122,19 +1137,17 @@ fn a_refused_move_relinks_both_parents_without_changing_their_attribution() {
         "patch": { "parent": before[2]["ref"] },
     })]);
     doc.write(vec![update(&before[0]["ref"], "unrelated")]);
-    let edited = doc.list()[0]["modifiedBy"].clone();
     doc.refuse(&moved);
     let listed = doc.list();
     assert_eq!(listed[0]["popup"], before[1]["ref"]);
     assert_eq!(listed[0]["contents"], "unrelated");
-    // As above: the edit's attribution, whatever it names, stays.
-    assert_eq!(listed[0]["modifiedBy"], edited);
+    assert_eq!(listed[0]["modifiedBy"], "ann");
     assert_eq!(listed[1..].to_vec(), before[1..].to_vec());
 }
 
 #[test]
 fn restoring_one_delete_respects_the_order_chosen_before_the_delete() {
-    // ts: packages/engine/main/test/sync-refusal.test.ts:752
+    // ts: packages/engine/main/test/sync-refusal.test.ts:754
     let room = Room::new(fixture());
     let mut doc = room.open(None);
     let page = doc.page.clone();
@@ -1158,7 +1171,7 @@ fn restoring_one_delete_respects_the_order_chosen_before_the_delete() {
 
 #[test]
 fn refusing_a_deletion_of_a_saved_attachment_restores_its_original_bytes() {
-    // ts: packages/engine/main/test/sync-refusal.test.ts:769
+    // ts: packages/engine/main/test/sync-refusal.test.ts:771
     let room = Room::new(fixture());
     let mut seed = room.open(None);
     let page = seed.page.clone();
@@ -1192,7 +1205,7 @@ fn refusing_a_deletion_of_a_saved_attachment_restores_its_original_bytes() {
 
 #[test]
 fn a_refused_edit_on_a_shared_appearance_preserves_the_other_annotation() {
-    // ts: packages/engine/main/test/sync-refusal.test.ts:795
+    // ts: packages/engine/main/test/sync-refusal.test.ts:796
     let room = Room::new(fixture_with(
         false,
         "",
@@ -1210,7 +1223,7 @@ fn a_refused_edit_on_a_shared_appearance_preserves_the_other_annotation() {
 
 #[test]
 fn refusing_an_edit_never_brings_back_a_separately_deleted_popup_link() {
-    // ts: packages/engine/main/test/sync-refusal.test.ts:812
+    // ts: packages/engine/main/test/sync-refusal.test.ts:813
     let room = Room::new(linked());
     let mut doc = room.open(None);
     let listed = doc.list();
@@ -1227,7 +1240,7 @@ fn refusing_an_edit_never_brings_back_a_separately_deleted_popup_link() {
 
 #[test]
 fn refusing_a_parent_delete_restores_its_original_popup_under_its_own_key() {
-    // ts: packages/engine/main/test/sync-refusal.test.ts:824
+    // ts: packages/engine/main/test/sync-refusal.test.ts:825
     let room = Room::new(linked());
     let mut doc = room.open(None);
     let before = doc.list();
