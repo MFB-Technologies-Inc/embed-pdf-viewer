@@ -213,11 +213,15 @@ impl ViewerHost {
         reply
     }
 
-    /// Write the trust slot, then tell the signature plugin on the kernel
-    /// thread, behind every call already sent.
+    /// On the kernel thread, behind every call already sent: write the trust
+    /// slot, then tell the signature plugin. The slot changes only between
+    /// kernel turns, so no check sees it change under one of its probes.
     fn set_trust(&self, value: Option<TrustSlotValue>) {
-        *self.signature_slots.trust.lock().unwrap() = value;
-        self.fire(|s| {
+        let slot = self.signature_slots.trust.clone();
+        self.fire(move |s| {
+            *slot.lock().unwrap() = value;
+            // Fails only for a kernel without the signature plugin's
+            // settings, and the session holds no trust then.
             if let Err(error) = s.signature_trust_changed() {
                 epdf_plugin_signature::console::error("[signature] trust", &error);
             }
@@ -728,8 +732,11 @@ impl ViewerHost {
     /// `set_signature_trust` or `set_signature_trust_port`. Set it when that trust holds more
     /// than your own certificates. Takes effect at the next seal; nothing is checked again.
     pub fn set_signature_timestamp_trust(&self, port: Option<Arc<SignatureTrustPort>>) {
-        *self.signature_slots.timestamp_trust.lock().unwrap() = port.map(TrustSlotValue::Port);
-        self.fire(|s| {
+        let (slot, value) =
+            (self.signature_slots.timestamp_trust.clone(), port.map(TrustSlotValue::Port));
+        // As `set_trust`: written on the kernel thread, between turns.
+        self.fire(move |s| {
+            *slot.lock().unwrap() = value;
             if let Err(error) = s.signature_timestamp_trust_changed() {
                 epdf_plugin_signature::console::error("[signature] timestamp trust", &error);
             }

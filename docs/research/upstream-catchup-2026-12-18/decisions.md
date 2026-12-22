@@ -126,15 +126,32 @@ reads. The plan's test name `setting_timestamp_trust_checks_again` is
 (`crates/epdf-viewer-host/tests/viewer_host.rs`). `set_signature_trust` and
 `set_signature_trust_port` do recheck, as upstream does for `trust`.
 
-### CU-SC7-D3: a native host's slot ports are read live, and built once per value
+### CU-SC7-D3: a native host's trust slots change on the kernel thread, and each change is pinned
 
-The registered `trust` and `timestampTrust` are each a `SlotTrust` over the host's slot, and every
-set posts a new one, so the settings store sees a change; `resetSettings()` brings back the
-registered one, which still reads the slot. `SlotTrust` answers every `TrustPort` member from what
-the slot holds when asked, and keeps the port it built until the slot holds another value. A host
-that changes the slot from another thread between a check's `has_trust_anchors()` probe and its
-`trust_anchors()` call can make the two disagree for that one request, which only a debug build's
-assertion notices. A `SignatureTrustPort` from `trusted_certificates` reads its certificates when
+`ViewerHost::set_signature_trust`, `set_signature_trust_port` and `set_signature_timestamp_trust`
+write their slot inside the job they post to the kernel thread, not on the caller's thread, so the
+slot changes only between kernel turns. The job then registers, through
+`updateSettings({ trust })` or `updateSettings({ timestampTrust })`, a `SlotTrust` pinned to the
+value the slot holds at that moment (`SlotTrust::pinned` in
+`crates/plugins/signature/src/ffi/ports.rs`). The settings store sees a new value each time, so
+`trust` rechecks as upstream does. A check or a seal that holds the port judges against one value
+across its awaits, and the port's `has_trust_anchors()` and `has_qualification()` probes always
+agree with its answers. Before this, a slot written from the host's thread while a check was inside
+a provider's `trust_anchors` split the probe from the answer: a debug build panicked on the kernel
+thread at the `debug_assert` in `crates/plugins/signature-core/src/anchors.rs`, and a release build
+dropped the answer for that request. For the timestamp slot, where nothing rechecks, one seal could
+judge its authority against two values. The test
+`trust_set_while_a_check_asks_the_provider_keeps_the_check_on_one_value` in
+`crates/epdf-viewer-host/tests/viewer_host.rs` reproduces that panic against the earlier code.
+
+The registered `trust` and `timestampTrust` stay live `SlotTrust`s, reading the slot each time
+and keeping the port they built until it holds another value, so `resetSettings()` brings back
+whatever the host set last. Only a Rust host that writes a slot itself, off the kernel thread and
+without `HostTrust`, still gets live reads with the old race. The cost of the fix: a check that
+starts between a setter's return and its job still sees the old value, and the job's recheck
+replaces that verdict.
+
+A `SignatureTrustPort` from `trusted_certificates` reads its certificates when
 it is made, so a bad entry fails that call with upstream's `InvalidArg` text, as upstream's
 `trustedCertificates()` does; the host's error carries it as `EngineError`, code `invalid-input`.
 A native port has no `qualification` member: native verdicts carry `qualification: None` unless a

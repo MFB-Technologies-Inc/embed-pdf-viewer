@@ -678,32 +678,52 @@ impl TrustPort for ProviderTrust {
     }
 }
 
-/// A `TrustPort` that reads a host's slot each time it is asked: no anchors
-/// when it is empty. Whatever the slot holds answers every member, so the
-/// `has_*` probes agree with the members they stand for. The port built
-/// over the slot's value is kept until the slot holds another.
-pub struct SlotTrust {
-    slot: SignatureTrustSlot,
-    post: KernelPost,
-    built: RefCell<Option<(TrustSlotValue, Rc<dyn TrustPort>)>>,
+/// A `TrustPort` over a host's slot. A live one, the one a host registers,
+/// reads the slot each time it is asked (no anchors while it is empty) and
+/// keeps the port it built until the slot holds another value, so
+/// `resetSettings()` brings back whatever the host set last. A pinned one,
+/// what every later trust change registers, answers from the value the slot
+/// held when it was made, so a check or a seal that holds it judges against
+/// one value across its awaits, and its `has_*` probes agree with the
+/// members they stand for whatever the slot holds by then.
+pub struct SlotTrust(SlotSource);
+
+enum SlotSource {
+    Live {
+        slot: SignatureTrustSlot,
+        post: KernelPost,
+        built: RefCell<Option<(TrustSlotValue, Rc<dyn TrustPort>)>>,
+    },
+    Pinned(Option<Rc<dyn TrustPort>>),
 }
 
 impl SlotTrust {
-    /// On the kernel thread; `post` carries a provider's answers back there.
+    /// A live port. On the kernel thread; `post` carries a provider's
+    /// answers back there.
     pub fn new(slot: SignatureTrustSlot, post: KernelPost) -> Self {
-        SlotTrust { slot, post, built: RefCell::new(None) }
+        SlotTrust(SlotSource::Live { slot, post, built: RefCell::new(None) })
     }
 
-    /// The port over what the slot holds now, `None` while it is empty.
+    /// A port pinned to what `slot` holds now. On the kernel thread.
+    pub fn pinned(slot: &SignatureTrustSlot, post: &KernelPost) -> Self {
+        let value = slot.lock().unwrap().clone();
+        SlotTrust(SlotSource::Pinned(value.map(|value| value.port(post))))
+    }
+
+    /// The port that answers, `None` for an empty slot.
     fn current(&self) -> Option<Rc<dyn TrustPort>> {
-        let value = self.slot.lock().unwrap().clone()?;
-        let mut built = self.built.borrow_mut();
+        let SlotSource::Live { slot, post, built } = &self.0 else {
+            let SlotSource::Pinned(port) = &self.0 else { unreachable!() };
+            return port.clone();
+        };
+        let value = slot.lock().unwrap().clone()?;
+        let mut built = built.borrow_mut();
         if let Some((held, port)) = built.as_ref()
             && held.same(&value)
         {
             return Some(port.clone());
         }
-        let port = value.port(&self.post);
+        let port = value.port(post);
         *built = Some((value, port.clone()));
         Some(port)
     }
@@ -723,7 +743,10 @@ impl TrustPort for SlotTrust {
 
     /// An empty slot is no `trust` setting.
     fn is_set(&self) -> bool {
-        self.slot.lock().unwrap().is_some()
+        match &self.0 {
+            SlotSource::Live { slot, .. } => slot.lock().unwrap().is_some(),
+            SlotSource::Pinned(port) => port.is_some(),
+        }
     }
 
     fn trust_anchors(&self, request: &TrustRequest) -> Option<Promise<TrustAnchors>> {

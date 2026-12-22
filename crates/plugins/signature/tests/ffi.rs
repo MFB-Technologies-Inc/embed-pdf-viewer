@@ -2009,3 +2009,39 @@ fn the_timestamp_slot_is_the_timestamp_trust_setting() {
     assert_eq!(asked[0].use_, SignatureTrustUse::Timestamps);
     assert_eq!(asked[0].at_kind, SignatureValidationTimeKind::Now);
 }
+
+/// What every trust change registers: a port pinned to the value the slot
+/// held when it was made. A later write to the slot changes neither its
+/// answers nor its probes, so a check or a seal that holds it judges
+/// against one value.
+#[test]
+fn a_pinned_slot_port_answers_from_the_value_it_was_made_with() {
+    use epdf_plugin_signature::ffi::ports::SlotTrust;
+    use epdf_signature_core::trust::TrustPort;
+    let provider = Provider::answering(None);
+    let slot: epdf_plugin_signature::ffi::ports::SignatureTrustSlot =
+        Arc::new(Mutex::new(Some(TrustSlotValue::Port(foreign_trust(provider.clone())))));
+    let (thread, _s) = slot_handle(None, None);
+    let post = thread.post();
+    block_on(thread.call(move |_| {
+        let pinned = SlotTrust::pinned(&slot, &post);
+        let live = SlotTrust::new(slot.clone(), post.clone());
+        *slot.lock().unwrap() = Some(TrustSlotValue::Legacy(Arc::new(LegacyAnchors(vec![]))));
+        assert!(pinned.has_trust_anchors(), "still the provider");
+        assert!(!live.has_trust_anchors(), "a live port reads the slot");
+        let request = TrustRequest {
+            r#use: TrustUse::Signatures,
+            at: "2026-06-01T00:00:00.000Z".into(),
+            at_kind: AtKind::Now,
+            check: TrustCheck::new(),
+            certificate: vec![1],
+            candidates: vec![],
+        };
+        assert!(pinned.trust_anchors(&request).is_some());
+        *slot.lock().unwrap() = None;
+        assert!(pinned.is_set(), "pinned to a set value");
+        assert!(!live.is_set());
+    }))
+    .unwrap();
+    assert_eq!(provider.asked.lock().unwrap().len(), 1);
+}

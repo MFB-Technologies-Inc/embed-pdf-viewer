@@ -207,7 +207,7 @@ pub fn host_registration(
 }
 
 /// What a host keeps of its signature registration to change the trust it
-/// set. On the kernel thread.
+/// set. On the kernel thread, right after the host writes the slot there.
 pub struct HostTrust {
     table: std::rc::Rc<crate::PortTable>,
     trust: ports::SignatureTrustSlot,
@@ -215,7 +215,17 @@ pub struct HostTrust {
     post: KernelPost,
 }
 
-/// A new port over a host's trust slot. On the kernel thread.
+/// A port pinned to what a host's trust slot holds now. On the kernel
+/// thread.
+fn pinned_trust(
+    slot: &ports::SignatureTrustSlot,
+    post: &KernelPost,
+) -> std::rc::Rc<dyn epdf_signature_core::TrustPort> {
+    std::rc::Rc::new(ports::SlotTrust::pinned(slot, post))
+}
+
+/// A live port over a host's trust slot, the one a host registers. On the
+/// kernel thread.
 fn slot_trust(
     slot: &ports::SignatureTrustSlot,
     post: &KernelPost,
@@ -225,27 +235,29 @@ fn slot_trust(
 
 impl HostTrust {
     /// The trust slot changed: `updateSettings({ trust })` with a new port
-    /// over it, so the settings store sees a new value and every document
+    /// pinned to what the slot holds now, so the settings store sees a new
+    /// value, a check that holds it judges against one value, and every document
     /// marks its verdicts pending and checks again, as upstream does on a
     /// `trust` change (`sync/validation.ts:188`).
     pub fn trust_changed(&self, kernel: &epdf_kernel::Kernel) -> Result<(), Error> {
         self.update(
             kernel,
             crate::SignatureConfig {
-                trust: Some(Some(slot_trust(&self.trust, &self.post))),
+                trust: Some(Some(pinned_trust(&self.trust, &self.post))),
                 ..Default::default()
             },
         )
     }
 
     /// The timestamp trust slot changed: `updateSettings({ timestampTrust })`
-    /// with a new port over it. Upstream checks nothing again for it: it
+    /// with a new port pinned to what the slot holds now, so a seal that
+    /// holds it judges its authority against one value. Upstream checks nothing again for it: it
     /// decides only which authorities may timestamp what the plugin seals.
     pub fn timestamp_trust_changed(&self, kernel: &epdf_kernel::Kernel) -> Result<(), Error> {
         self.update(
             kernel,
             crate::SignatureConfig {
-                timestamp_trust: Some(Some(slot_trust(&self.timestamp_trust, &self.post))),
+                timestamp_trust: Some(Some(pinned_trust(&self.timestamp_trust, &self.post))),
                 ..Default::default()
             },
         )
