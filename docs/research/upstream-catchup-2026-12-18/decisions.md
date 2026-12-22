@@ -779,3 +779,53 @@ when it is set, so a certificate that can't be read throws `invalid-input` from 
 Before this task the same anchors went to `set_signature_trust`, and an unreadable one became a
 gap in the verdict. A `TrustAnchors` without `Uses` and `Name` still takes that route and does
 not throw. The release notes must say so.
+
+### CU-C11-D1: Swift's `sync:` takes an order, and `DocumentSync` is an enum
+
+`PDFViewer.open` took `sync: Bool`. It now takes `sync: OpenSync?`, `nil` for no sync, with no
+`Bool` overload kept beside it: a second spelling of `.client` would outlive the catch-up for no
+caller's benefit, and the package is a prerelease. `PDFViewer.sync(for:)` asks the host for the
+document's order, so it is now `async throws(PDFError)` and returns `DocumentSync`, an enum of
+`.disabled`, `.client(ClientDocumentSync)` and `.server(ServerDocumentSync)`. The calls each order
+refuses (`pending()` on a client document, an author-checked `apply` on a server one) are not on
+the other type, so the compiler catches what would otherwise be `wrong-sync-order` at run time.
+`clientSync(for:)` and `serverSync(for:)` skip the question for a caller that knows the order; their
+calls still throw `wrong-sync-order` on the other order, which `SyncTests` checks. `.disabled`
+carries no payload. The cost is three source breaks for 0.0.0-swift.20 callers: `sync: true`
+becomes `sync: .client`, `sync(for:)` needs `try await`, and its result needs a `switch` or
+`clientSync(for:)`.
+
+### CU-C11-D2: offline storage is two Swift protocols with async calls
+
+The host's `SyncStorage` and `SyncStorageSession` are callback traits with completion objects and a
+cancellation handle. Swift gets `SyncStorage` (`options`, `acquire(_:) async throws`, `nil` for
+busy) and `SyncStorageSession` (`load`, `commit`, `release`), and an internal bridge answers the
+completions. Each call runs in a `Task`; the host's cancellation cancels it. The storage's options
+are a protocol property with a default, so the store says how long its claims last and `open` takes
+only `syncStorage:`. A `release()` that throws reaches the host as `HostError.Failed`. The file-backed
+test storage in `SyncStorageTests.swift` ports the two cases of
+`crates/epdf-viewer-host/src/sync_storage/conformance.rs` and passes them.
+
+### CU-C11-D3: the viewer's sync connector is a closure, bound to each viewer
+
+`ViewerConfigBuilder.sync(_:connect:)` takes an order and a `SyncConnect` closure that receives a
+`SyncConnection` (the document id, its `DocumentSync`, and the abort signal as `isAborted` and
+`aborted()`) and returns an optional cleanup. A `ViewerConfig` is a value that can build several
+viewers, so `PDFViewer.init` copies the connector bridge and binds the copy to its own viewer by a
+weak reference; a connect after that viewer is gone fails. Client-order sends reach Swift as
+`ClientDocumentSync.observeSends()`, an `AsyncStream<SyncSend>`, and each `SyncSend` is answered
+with `sent()` or `failed(_:)`. The host waits for that answer before it ends the connection on close
+(`aCloseMidSendWaitsForTheSendThenEndsTheConnection`), up to the close's 10-second deadline, so
+a consumer that never answers a `SyncSend` slows every close of that document by that much.
+
+### CU-C11-D4: Swift trust ports are free functions, and `TrustAnchors` gains a port
+
+`trustedCertificates(_:)`, `combineTrust(_:)` and `foreignTrust(_:)` are free functions in
+`EmbedPDF`, as the generated bindings name them, and each returns a `SignatureTrustPort`.
+`PDFViewer.setTrust(_:)` gains a `SignatureTrustPort` overload; the old `(any SignatureTrust)?`
+one stays. `TrustAnchors(der:name:uses:)` and `TrustAnchors(pem:name:uses:)` build their port
+eagerly and throw, so certificate bytes that don't read fail at the call that names them, not at the
+next validation. `setTrust` sends such a `TrustAnchors` through `set_signature_trust_port`, and a
+`TrustAnchors(der:)` or `(pem:)` without `uses:` keeps the 0.0.0-swift.20 path. DocC can't resolve a
+link to the existential overload by its type (`-((SignatureTrust)?)`, the spelling it suggests,
+then fails), so `FormsAndSignatures.md` names `PDFViewer.setTrust(_:)` in code voice instead.

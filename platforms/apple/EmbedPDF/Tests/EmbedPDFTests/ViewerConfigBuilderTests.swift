@@ -25,6 +25,9 @@ extension BaseSuite {
 
     static let rows: [Row] = [
       Row("scope") { $0.scope(["doc.open"]) },
+      Row("identity") { $0.identity(SyncIdentity(userId: "alice")) },
+      Row("sync") { $0.sync(.server) },
+      Row("annotationNamePrefix") { $0.annotationNamePrefix("alice:") },
       Row("metadata") { $0.metadata() },
       Row("search") { $0.search(SearchConfig()) },
       Row("render") { $0.render(RenderConfig()) },
@@ -85,6 +88,18 @@ extension BaseSuite {
           #expect(built.value == generated.value, "\(row.field) changed \(built.label)")
         }
       }
+    }
+
+    /// `sync(_:connect:)` sets the order, and a connector only with
+    /// `connect`; `nil` clears both.
+    @Test func syncSetsTheOrderAndItsConnector() {
+      let alone = ViewerConfigBuilder().sync(.client).build().sync
+      expectNoDifference(alone?.order, .client)
+      #expect(alone?.connector == nil)
+      let connected = ViewerConfigBuilder().sync(.server) { _ in nil }.build().sync
+      expectNoDifference(connected?.order, .server)
+      #expect(connected?.connector != nil)
+      #expect(ViewerConfigBuilder().sync(.server).sync(nil).build().sync == nil)
     }
 
     @Test func aBuilderIsAValue() {

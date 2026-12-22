@@ -60,6 +60,7 @@ public final class PDFViewer: Sendable {
   public init(_ config: ViewerConfig, documentFetcher: any DocumentFetcher = URLSessionDocumentFetcher()) throws(PDFError) {
     let revisions = StateRevisionHub()
     let reported = ReportedErrorHub()
+    let (config, connector) = config.boundSync()
     do {
       host = try ViewerHost.newWithFetcher(
         config: config,
@@ -71,6 +72,7 @@ public final class PDFViewer: Sendable {
     }
     revisionHub = revisions
     errorHub = reported
+    connector?.bind(self)
   }
 
   /// Runs every workspace plugin's setup, in dependency order.
@@ -104,20 +106,30 @@ public final class PDFViewer: Sendable {
   /// does not fail it: the document opens `.locked`, and its `.locked`
   /// event says a password was given.
   ///
-  /// With `sync` the document exchanges annotation records with other copies
-  /// of the file through ``sync(for:)``, and the annotations made in it get
-  /// names that start with `annotationNamePrefix` when you give one. The
-  /// prefix applies without `sync` too.
+  /// With `sync` the document keeps annotation sync in that order, through
+  /// ``sync(for:)``: `.client` exchanges records with other copies of the
+  /// file, `.server` waits for a server's answer to each edit, and `.off`
+  /// keeps none even when the viewer has a sync of its own. `nil` follows
+  /// ``ViewerConfigBuilder/sync(_:connect:)``. A `.server` document can keep
+  /// what the server hasn't confirmed in `syncStorage`, so an edit survives
+  /// a restart; that needs the viewer's ``ViewerConfigBuilder/identity(_:)``
+  /// with a `userId` that isn't blank, else the open throws
+  /// ``PDFError/Code/invalidInput``.
+  ///
+  /// The annotations made in the document get names that start with
+  /// `annotationNamePrefix` when you give one, else the viewer's
+  /// ``ViewerConfigBuilder/annotationNamePrefix(_:)``. The prefix applies
+  /// without `sync` too.
   ///
   /// Where a copy can receive an edit before the annotation it edits, give
   /// each author a prefix of their own, such as `alice:`, that doesn't start
   /// with another author's. The receiving copy has to pass the same value as
   /// the ``SyncAuthor``'s `namePrefix`. With another value the annotation
   /// waits for an owner that may never arrive.
-  public func open(_ data: Data, name: String? = nil, password: String? = nil, activate: Bool = true, sync: Bool = false, annotationNamePrefix: String? = nil) async throws(PDFError) -> DocumentInfo {
+  public func open(_ data: Data, name: String? = nil, password: String? = nil, activate: Bool = true, sync: OpenSync? = nil, syncStorage: (any SyncStorage)? = nil, annotationNamePrefix: String? = nil) async throws(PDFError) -> DocumentInfo {
     try await measured("open") { () async throws(PDFError) in
       try await bridged {
-        try await host.openDocument(bytes: data, options: OpenDocumentOptions(name: name, password: password, activate: activate, sync: sync, annotationNamePrefix: annotationNamePrefix))
+        try await host.openDocument(bytes: data, options: OpenDocumentOptions(name: name, password: password, activate: activate, sync: sync, annotationNamePrefix: annotationNamePrefix, syncStorage: SyncStorageBridge.config(syncStorage)))
       }
     }
   }
@@ -125,20 +137,20 @@ public final class PDFViewer: Sendable {
 
   /// Opens a URL through the kernel's loading tab using the native fetcher.
   /// Cancellation closes the tab and cancels its transport. HTTP failures and
-  /// non-PDF responses leave a failed tab that can be retried. `sync` and
-  /// `annotationNamePrefix` are as for bytes.
-  public func open(_ url: URL, name: String? = nil, password: String? = nil, activate: Bool = true, sync: Bool = false, annotationNamePrefix: String? = nil) async throws(PDFError) -> DocumentInfo {
+  /// non-PDF responses leave a failed tab that can be retried. `sync`,
+  /// `syncStorage` and `annotationNamePrefix` are as for bytes.
+  public func open(_ url: URL, name: String? = nil, password: String? = nil, activate: Bool = true, sync: OpenSync? = nil, syncStorage: (any SyncStorage)? = nil, annotationNamePrefix: String? = nil) async throws(PDFError) -> DocumentInfo {
     try await bridgedCancellable { token in
-      try await host.openUrl(url: url.absoluteString, options: OpenDocumentOptions(name: name, password: password, activate: activate, sync: sync, annotationNamePrefix: annotationNamePrefix), cancel: token)
+      try await host.openUrl(url: url.absoluteString, options: OpenDocumentOptions(name: name, password: password, activate: activate, sync: sync, annotationNamePrefix: annotationNamePrefix, syncStorage: SyncStorageBridge.config(syncStorage)), cancel: token)
     }
   }
 
   /// Restores a saveLayer artifact over its original PDF base. Cancelling the
   /// task closes its loading tab. The engine validates the artifact and base.
-  /// `sync` and `annotationNamePrefix` are as for bytes.
-  public func open(base: Data, layer: Data, name: String? = nil, password: String? = nil, activate: Bool = true, sync: Bool = false, annotationNamePrefix: String? = nil) async throws(PDFError) -> DocumentInfo {
+  /// `sync`, `syncStorage` and `annotationNamePrefix` are as for bytes.
+  public func open(base: Data, layer: Data, name: String? = nil, password: String? = nil, activate: Bool = true, sync: OpenSync? = nil, syncStorage: (any SyncStorage)? = nil, annotationNamePrefix: String? = nil) async throws(PDFError) -> DocumentInfo {
     try await bridgedCancellable { token in
-      try await host.openLayerDocument(base: base, artifact: layer, options: OpenDocumentOptions(name: name, password: password, activate: activate, sync: sync, annotationNamePrefix: annotationNamePrefix), cancel: token)
+      try await host.openLayerDocument(base: base, artifact: layer, options: OpenDocumentOptions(name: name, password: password, activate: activate, sync: sync, annotationNamePrefix: annotationNamePrefix, syncStorage: SyncStorageBridge.config(syncStorage)), cancel: token)
     }
   }
 

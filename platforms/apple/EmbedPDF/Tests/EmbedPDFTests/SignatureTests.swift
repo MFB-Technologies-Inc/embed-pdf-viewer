@@ -1,6 +1,7 @@
 import CustomDump
 import EmbedPDF
 import Foundation
+import Security
 import Testing
 
 extension BaseSuite {
@@ -585,6 +586,151 @@ extension BaseSuite {
         _ = try? await signatures.sign(input)
         expectNoDifference(transport.posts, 1)
       }
+    }
+
+    /// The test certificate, DER.
+    static func testCertificate() throws -> Data {
+      SecCertificateCopyData(try KeychainSigner.certificate(pem: Fixture.text("TEST-ONLY-signer", ext: "pem"))) as Data
+    }
+
+    /// The first `.validated` event's verdicts and document verdict, or
+    /// `nil` when none comes within `limit`, so a lost event fails the test
+    /// instead of hanging it.
+    static func firstValidated(
+      _ events: AsyncStream<SignatureEvent>, within limit: Duration = .seconds(10)
+    ) async -> ([SignatureVerdict], SignatureDocumentVerdict?)? {
+      await withTaskGroup(of: ([SignatureVerdict], SignatureDocumentVerdict?)?.self) { group in
+        group.addTask {
+          for await event in events {
+            if case let .validated(verdicts, document) = event { return (verdicts, document) }
+          }
+          return nil
+        }
+        group.addTask {
+          try? await Task.sleep(for: limit)
+          return nil
+        }
+        let first = await group.next() ?? nil
+        group.cancelAll()
+        return first
+      }
+    }
+
+    /// A field of `unsigned_sigfield` sealed with the test signer, and its
+    /// capability.
+    func sealed() async throws -> (PDFViewer, SignatureCapability, FormFieldRef) {
+      let (viewer, _, signatures) = try await opened("unsigned_sigfield")
+      let field = try await unsignedField(signatures)
+      _ = try await signatures.sign(try signInput(field))
+      return (viewer, signatures, field)
+    }
+
+    /// The document verdict is read from every signature's, and the
+    /// `.validated` event carries the same one.
+    @Test func documentVerdictReadsTheWholeDocument() async throws {
+      let (_, _, signatures) = try await opened("signed_two_approvals")
+      let before = try await signatures.documentVerdict()
+      #expect(before == nil, "nothing validated yet")
+      let events = signatures.events
+      let verdicts = try await signatures.validate()
+      let document = try #require(try await signatures.documentVerdict())
+      #expect(verdicts.contains(document.decidedBy))
+      #expect(verdicts.contains(document.coverage.last))
+      expectNoDifference(document.summary, document.decidedBy.summary)
+      #expect(document.summary != .valid, "no anchors are set")
+      let carried = try #require(await Self.firstValidated(events), "a .validated event")
+      expectNoDifference(carried.1, document)
+    }
+
+    /// A trust change marks the verdicts pending at once, then checks them
+    /// again under the new trust.
+    @Test func aTrustChangeMarksVerdictsPendingAndChecksAgain() async throws {
+      let (viewer, signatures, field) = try await sealed()
+      let untrusted = try await signatures.validate(field)
+      expectNoDifference(untrusted.summary, .validUntrusted)
+      let pendingBefore = try await signatures.hasPendingVerdicts()
+      #expect(!pendingBefore)
+      let events = signatures.events
+      viewer.setTrust(try trustedCertificates([SignatureTrustedCertificate(certificate: Self.testCertificate())]))
+      let pending = try await signatures.hasPendingVerdicts()
+      #expect(pending, "pending at once")
+      let rechecked = try #require(await Self.firstValidated(events), "a .validated event")
+      expectNoDifference(rechecked.0.map(\.summary), [.valid])
+      let settled = try await signatures.hasPendingVerdicts()
+      #expect(!settled)
+      let failed = try await signatures.hasValidationFailed()
+      #expect(!failed)
+    }
+
+    /// The source that vouches is named in the verdict: an entry's own name,
+    /// or what `TrustAnchors` was built with.
+    @Test func trustedCertificatesNamesTheSourceThatVouches() async throws {
+      let (viewer, signatures, field) = try await sealed()
+      let certificate = try Self.testCertificate()
+      viewer.setTrust(
+        combineTrust([
+          try trustedCertificates([SignatureTrustedCertificate(certificate: certificate, uses: [.timestamps], name: "Clock")]),
+          try trustedCertificates([SignatureTrustedCertificate(certificate: certificate, name: "Signing root")]),
+        ]))
+      let verdict = try await signatures.validate(field)
+      expectNoDifference(verdict.summary, .valid)
+      expectNoDifference(verdict.trustedThrough, .app(name: "Signing root"))
+      expectNoDifference(verdict.qualification, nil, "native verdicts carry no qualified status")
+
+      viewer.setTrust(combineTrust([combineTrust([])]))
+      let unconfigured = try await signatures.validate(field)
+      expectNoDifference(unconfigured.trustProblem, .noneConfigured, "no port configured is not a missing path")
+
+      viewer.setTrust(try TrustAnchors(der: [certificate], name: "Our CA", uses: [.signatures]))
+      let named = try await signatures.validate(field)
+      expectNoDifference(named.trustedThrough, .app(name: "Our CA"))
+      viewer.setTrust(try TrustAnchors(der: [certificate], uses: [.timestamps]))
+      let notForSigning = try await signatures.validate(field)
+      #expect(notForSigning.summary != .valid)
+      expectNoDifference(notForSigning.trustedThrough, nil)
+      let unreadable = #expect(throws: PDFError.self) {
+        try trustedCertificates([SignatureTrustedCertificate(certificate: Data([1, 2, 3]))])
+      }
+      expectNoDifference(unreadable?.code, .invalidInput)
+    }
+
+    /// Timestamp trust is its own setting: setting it changes nothing the
+    /// validation trusts, and clearing it leaves the trust as it was.
+    @Test func timestampTrustIsSetApartFromTrust() async throws {
+      let (viewer, signatures, field) = try await sealed()
+      let port = try TrustAnchors(der: [Self.testCertificate()], uses: [.timestamps]).port()
+      viewer.setTimestampTrust(port)
+      let set = try await signatures.settings().hasTimestampTrust
+      #expect(set)
+      let verdict = try await signatures.validate(field)
+      expectNoDifference(verdict.summary, .validUntrusted, "timestamp trust vouches for no signer")
+      viewer.setTimestampTrust(nil)
+      let cleared = try await signatures.settings().hasTimestampTrust
+      #expect(!cleared)
+    }
+
+    /// `validationRevocation` set in the config reads back as set, and a
+    /// patch clears it.
+    @Test func validationRevocationRoundTripsThroughTheConfig() async throws {
+      let route = SignatureRevocationRoute(url: "https://example.com/revocation")
+      let viewer = try PDFViewer(
+        ViewerConfig(
+          interaction: true, form: FormConfig(), signature: SignatureConfig(validationRevocation: route)))
+      try await viewer.start()
+      let document = try await viewer.open(Fixture.data("signed_two_approvals"))
+      let signatures = try await viewer.signatures(for: document)
+      let configured = try await signatures.settings().hasValidationRevocation
+      #expect(configured)
+      try await signatures.updateSettings(SignatureSettingsPatch(clearValidationRevocation: true))
+      let cleared = try await signatures.settings().hasValidationRevocation
+      #expect(!cleared)
+      try await signatures.updateSettings(SignatureSettingsPatch(validationRevocation: route))
+      let again = try await signatures.settings().hasValidationRevocation
+      #expect(again)
+      try await signatures.resetSettings()
+      let reset = try await signatures.settings().hasValidationRevocation
+      #expect(reset, "the config's value comes back")
+      try await viewer.destroy()
     }
   }
 }

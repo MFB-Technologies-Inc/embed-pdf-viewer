@@ -252,10 +252,10 @@ public typealias SignaturePlaceResult = EmbedPDFBindings.SignaturePlaceResult
 /// A change to a document's signatures, from `SignatureCapability.events`.
 ///
 /// `.signed`, `.filled` and `.cleared` follow a seal, a mark drawn in and
-/// a mark taken out. `.validated` carries new verdicts, and
-/// `.protectionChanged` the document's protection. `.invalidationPredicted`
-/// fires once when an unsaved edit turns a signature into one a save would
-/// invalidate. `.signRequested` asks your app to decide, in `.ask` mode or
+/// a mark taken out. `.validated` carries new verdicts and the whole
+/// document's verdict after them, and `.protectionChanged` the document's
+/// protection. `.invalidationPredicted` fires once when an unsaved edit
+/// turns a signature into one a save would invalidate. `.signRequested` asks your app to decide, in `.ask` mode or
 /// to offer a certification, and `.inspectionRequested` asks it to show a
 /// signed field's facts.
 public typealias SignatureEvent = EmbedPDFBindings.SignatureEvent
@@ -285,6 +285,102 @@ public typealias SignatureSignCompletion = EmbedPDFBindings.SignatureSignComplet
 /// An empty list, or no trust set at all, makes every verdict top out at
 /// `.validUntrusted`.
 public typealias SignatureTrust = EmbedPDFBindings.SignatureTrust
+/// Trust for checking signatures and timestamps, with what each anchor may
+/// vouch for and where it comes from. Make one with
+/// ``trustedCertificates(_:)``, ``foreignTrust(_:)``, ``combineTrust(_:)``,
+/// ``TrustAnchors/port()``, or `SignatureTrustPort.fromTrust(trust:)`, and
+/// set it with `PDFViewer.setTrust(_:)` or `PDFViewer.setTimestampTrust(_:)`.
+public typealias SignatureTrustPort = EmbedPDFBindings.SignatureTrustPort
+/// One certificate of yours for ``trustedCertificates(_:)``: the
+/// `certificate` (DER), what it may vouch for (`uses`, `nil` for all
+/// three), which certificates may have signed under it (`signers`, `nil`
+/// for any), and the `name` a verdict calls it by (`nil` for the name in
+/// the certificate).
+public typealias SignatureTrustedCertificate = EmbedPDFBindings.SignatureTrustedCertificate
+/// What a trust anchor may vouch for: who signed (`.signatures`), who
+/// certified a document (`.certification`), or what time it was
+/// (`.timestamps`).
+public typealias SignatureTrustUse = EmbedPDFBindings.SignatureTrustUse
+/// Trust that comes from your app and may take a while, such as a list it
+/// fetches from your server. ``foreignTrust(_:)`` makes a port of it.
+///
+/// > Important: `trustAnchors(request:completion:)` is called on the
+/// > viewer's kernel thread and must return at once. Answer the completion
+/// > later, from any thread. A provider that fails is a source that
+/// > couldn't answer: the verdict lists it among its `trustGaps`.
+public typealias SignatureTrustProvider = EmbedPDFBindings.SignatureTrustProvider
+/// What a ``SignatureTrustProvider`` is asked: the `use` being judged, the
+/// time it is judged `at` and how that was set (`atKind`), the `check` it
+/// belongs to (one number per validation, so a provider can fetch once),
+/// the signing `certificate` and the other `candidates`, all DER.
+public typealias SignatureTrustRequest = EmbedPDFBindings.SignatureTrustRequest
+/// Where a ``SignatureTrustProvider`` answers: `finish(answer:)`, or
+/// `fail(detail:)` and `failWith(failure:)`. The first answer wins, and
+/// dropping it unanswered fails the request.
+public typealias SignatureTrustCompletion = EmbedPDFBindings.SignatureTrustCompletion
+/// A ``SignatureTrustProvider``'s answer: the `anchors`, the sources it
+/// couldn't read (`missing`), more `candidates` for building paths, and
+/// `restrictions`, certificates a source lists with limits but trusts to
+/// end no path.
+public typealias SignatureTrustAnswer = EmbedPDFBindings.SignatureTrustAnswer
+/// A certificate trusted to end a path: its `uses`, its `source`, and the
+/// limits it holds (`signers`, `policies`, `policiesOn`, `periods`).
+public typealias SignatureTrustAnchor = EmbedPDFBindings.SignatureTrustAnchor
+/// Which certificates must name one of an anchor's policies: the whole
+/// path (`.path`) or only the signer's (`.signer`).
+public typealias SignaturePoliciesOn = EmbedPDFBindings.SignaturePoliciesOn
+/// When an anchor counts: `from`, and `until` (`nil` for no end), ISO 8601.
+public typealias SignatureTrustPeriod = EmbedPDFBindings.SignatureTrustPeriod
+/// How a trust request's time was set: the present (`.now`), or a trusted
+/// timestamp (`.timestamp`).
+public typealias SignatureValidationTimeKind = EmbedPDFBindings.SignatureValidationTimeKind
+/// Where a trust anchor comes from: your app (`.app(name:)`), an EU trusted
+/// list, Adobe's lists, another trust list, or a source this version
+/// doesn't know (`.other(name:)`).
+public typealias SignatureTrustSource = EmbedPDFBindings.SignatureTrustSource
+/// A trust source that couldn't vouch for a verdict: the `source`, why
+/// (`reason`), and its own words (`detail`).
+public typealias SignatureTrustSourceGap = EmbedPDFBindings.SignatureTrustSourceGap
+/// Why a trust source couldn't answer: not loaded, out of date, not
+/// authentic, not understood, or another reason.
+public typealias SignatureTrustGapReason = EmbedPDFBindings.SignatureTrustGapReason
+/// Why a verdict's trust isn't `.trusted`: no trust configured, a source
+/// unavailable or out of date, no path to an anchor, outside an anchor's
+/// dates or limits, an anchor not for signing or timestamping, or another
+/// reason.
+public typealias SignatureTrustProblem = EmbedPDFBindings.SignatureTrustProblem
+/// The whole document's verdict, from every signature's: its `summary` as
+/// shown and as saved, whether an unsaved edit would invalidate a
+/// signature, the verdict that decided it (`decidedBy`), how far the
+/// signatures cover the document (`coverage`), and the certification's
+/// verdict.
+public typealias SignatureDocumentVerdict = EmbedPDFBindings.SignatureDocumentVerdict
+/// How far a document's signatures cover it: the `last` signature's
+/// verdict, and whether it covers the whole file (`complete`).
+public typealias SignatureDocumentCoverage = EmbedPDFBindings.SignatureDocumentCoverage
+/// What EU law makes of a signature. Native verdicts carry none: only a
+/// trust port that answers qualification sets it, and the native ports
+/// don't.
+public typealias SignatureQualification = EmbedPDFBindings.SignatureQualification
+/// What EU law makes of a timestamp. Native verdicts carry none, as
+/// ``SignatureQualification`` says.
+public typealias SignatureTimestampQualification = EmbedPDFBindings.SignatureTimestampQualification
+/// Whether something is qualified under EU law: `.qualified`,
+/// `.notQualified`, or `.unknown`.
+public typealias SignatureQualifiedStatus = EmbedPDFBindings.SignatureQualifiedStatus
+/// The kind of qualified signature or seal.
+public typealias SignatureQualifiedKind = EmbedPDFBindings.SignatureQualifiedKind
+/// What a certificate is qualified for.
+public typealias SignatureQualifiedFor = EmbedPDFBindings.SignatureQualifiedFor
+/// A signing certificate's qualification.
+public typealias SignatureCertificateQualification = EmbedPDFBindings.SignatureCertificateQualification
+/// Why a qualification couldn't be decided.
+public typealias SignatureQualificationProblem = EmbedPDFBindings.SignatureQualificationProblem
+/// Something a qualification decision warns about.
+public typealias SignatureQualificationWarning = EmbedPDFBindings.SignatureQualificationWarning
+/// A timestamp authority's standing at one time: `at`, ISO 8601, and
+/// whether it was a qualified service then.
+public typealias SignatureAuthorityAt = EmbedPDFBindings.SignatureAuthorityAt
 /// The kind of key a ``SignatureSigner`` holds: RSA with PKCS#1 v1.5
 /// padding (`.rsaPkcs1`), RSA with PSS (`.rsaPss`), or ECDSA.
 public typealias SignatureKeyAlgorithm = EmbedPDFBindings.SignatureKeyAlgorithm
@@ -435,6 +531,27 @@ public struct SignatureCapability: Sendable {
   /// The last verdicts, `nil` before the first validation.
   public func verdicts() async throws(PDFError) -> [SignatureVerdict]? {
     try await bridged { try await handle.verdicts() }
+  }
+
+  /// The whole document's verdict, made from the last verdicts: `nil`
+  /// before the first validation, and for a document with nothing signed.
+  /// `.validated` events carry it too.
+  public func documentVerdict() async throws(PDFError) -> SignatureDocumentVerdict? {
+    try await bridged { try await handle.documentVerdict() }
+  }
+
+  /// Whether verdicts wait for a check: a trust change, an edit, or a
+  /// validation still running marks them pending until it completes. Read
+  /// it again on ``PDFViewer/observeStateRevisions()``; no event says it
+  /// changed.
+  public func hasPendingVerdicts() async throws(PDFError) -> Bool {
+    try await bridged { try await handle.hasPendingVerdicts() }
+  }
+
+  /// Whether the last validation failed, rather than judging. `validate`
+  /// tries again.
+  public func hasValidationFailed() async throws(PDFError) -> Bool {
+    try await bridged { try await handle.hasValidationFailed() }
   }
 
   /// One signature's last verdict. It doesn't validate: call
@@ -693,10 +810,35 @@ extension PDFViewer {
     host.setSignatureSigner(signer: signer)
   }
 
-  /// The anchors validation trusts. `nil` makes every verdict top out at
-  /// `.validUntrusted`.
+  /// The anchors validation trusts, each for every use, from your app.
+  /// `nil` makes every verdict top out at `.validUntrusted`. Every open
+  /// document marks its verdicts pending and checks its signatures again.
+  ///
+  /// A ``TrustAnchors`` built with `uses` or `name` is set as its
+  /// ``TrustAnchors/port()``, so those hold.
   public func setTrust(_ trust: (any SignatureTrust)?) {
-    host.setSignatureTrust(trust: trust)
+    if let anchors = trust as? TrustAnchors, let port = anchors.restricted {
+      host.setSignatureTrustPort(port: port)
+    } else {
+      host.setSignatureTrust(trust: trust)
+    }
+  }
+
+  /// The trust validation uses, with what each anchor may vouch for and
+  /// where it comes from, in place of what `setTrust(_:)` set before. Every
+  /// open document marks its verdicts pending and checks its signatures
+  /// again. Clear it with `setTrust(nil)`.
+  public func setTrust(_ port: SignatureTrustPort) {
+    host.setSignatureTrustPort(port: port)
+  }
+
+  /// Which timestamp authorities may timestamp what this viewer seals: a
+  /// timestamp from one it doesn't vouch for is refused, and so is the
+  /// signing. `nil` uses the trust `setTrust(_:)` set. Set it when that
+  /// trust holds more than your own certificates. It takes effect at the
+  /// next seal; nothing is checked again.
+  public func setTimestampTrust(_ port: SignatureTrustPort?) {
+    host.setSignatureTimestampTrust(port: port)
   }
 
   /// The HTTP stack the signature plugin's timestamp authority and
@@ -706,4 +848,29 @@ extension PDFViewer {
   public func setSignatureTransport(_ transport: (any SignatureTransport)?) {
     host.setSignatureTransport(transport: transport)
   }
+}
+
+/// A trust port of your own certificates, each with what it may vouch for
+/// and for which signers (upstream's `trustedCertificates`). A verdict names
+/// the entry that vouched as `.app(name:)`: its `name`, or the name in its
+/// certificate.
+///
+/// - Throws: ``PDFError/Code/invalidInput`` for an entry whose certificate
+///   can't be read.
+public func trustedCertificates(_ entries: [SignatureTrustedCertificate]) throws(PDFError) -> SignatureTrustPort {
+  do { return try EmbedPDFBindings.trustedCertificates(entries: entries) } catch { throw PDFError(error) }
+}
+
+/// One trust port for several (upstream's `combineTrust`). Every anchor
+/// keeps its own source, uses and limits; the order decides only which
+/// source a verdict names when several vouch. A port that fails is a gap,
+/// and the others still answer. With none, trust is unknown.
+public func combineTrust(_ ports: [SignatureTrustPort]) -> SignatureTrustPort {
+  EmbedPDFBindings.combineTrust(ports: ports)
+}
+
+/// A trust port over your own ``SignatureTrustProvider``, asked for every
+/// signature and every timestamp checked.
+public func foreignTrust(_ provider: any SignatureTrustProvider) -> SignatureTrustPort {
+  EmbedPDFBindings.foreignTrust(provider: provider)
 }
