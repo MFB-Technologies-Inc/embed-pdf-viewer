@@ -1,0 +1,13 @@
+# CU-C1R (2026-12-18): copied from ../../upstream-catchup-2026-12-14/scripts/cu-c1-probe/Cargo.toml, with the
+# pdfium-sys path of this run's worktree.
+[package]
+name = "pdfium-sys-probe"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+# A plugins checkout in the dev container (CU-C1 2026-12-14 uses the worktree /workspaces/wt/CU-C1).
+pdfium-sys = { path = "/workspaces/wt/CU-C1R/crates/pdfium-sys" }
+
+[workspace]
