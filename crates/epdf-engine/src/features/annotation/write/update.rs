@@ -125,6 +125,10 @@ pub struct UpdateServices<'a> {
     pub context: &'a AnnotationWriteContext<'a>,
     pub drawings: &'a std::cell::RefCell<DrawingIndex>,
     pub clock: &'a dyn Clock,
+    /// Told before the update can replace an annotation a server refusal
+    /// would need back: this one, and a popup's parent whose link or open
+    /// flag it writes (the watch's `changing`).
+    pub changing: Option<super::create::Changing<'a>>,
 }
 
 fn unknown(message: impl Into<String>) -> EngineError {
@@ -219,6 +223,9 @@ pub fn update_annotation(
 ) -> Result<AnnotationUpdateResult, EngineError> {
     cancel.check()?;
     let UpdateRequest { reference, patch, resources, actor, attribution } = request;
+    if let Some(changing) = services.changing {
+        changing(&reference)?;
+    }
     let page = reference.page();
     // An update edits in place, so the annotation keeps its position
     // throughout: opened again there after its appearance is baked.
@@ -249,6 +256,14 @@ pub fn update_annotation(
     } else {
         appearance_impact_of(&Value::Object(current.clone()), &Value::Object(resolved.data.clone()))
     };
+    if let Some(changing) = services.changing
+        && current.get("subtype").and_then(Value::as_str) == Some("popup")
+        && resolved.subtype == AnnotationSubtype::Popup
+        && (resolved.data.contains_key("open") || resolved.data.contains_key("parent"))
+        && let Some(parent) = resolved.parent.clone().or_else(|| ref_of(current.get("parent")))
+    {
+        changing(&parent)?;
+    }
     if impact != AppearanceImpact::Inert {
         p::settle_annotation_turn(&annotation)?;
     }
@@ -1254,7 +1269,7 @@ fn write_popup_parent(
 /// own. The shared flag travels in the note's record, so a popup's update
 /// attributes that edit of the note to `opener`, without changing its owner
 /// or group (#1235). Answers the name of the annotation it wrote.
-fn write_linked_open(
+pub(crate) fn write_linked_open(
     document: &Document,
     page_index: u32,
     page: PageObjectNumber,

@@ -983,7 +983,7 @@ impl DocumentSession {
 
     /// `invalidateDerived`: make every cache keyed on
     /// [`DocumentSession::cache_sequence`] build again.
-    fn invalidate_derived(&self) {
+    pub(crate) fn invalidate_derived(&self) {
         self.cache_sequence.set(self.cache_sequence.get().saturating_add(1));
     }
 
@@ -1214,6 +1214,32 @@ impl DocumentSession {
     #[doc(hidden)]
     pub fn pending_commit_failure(&self) -> Option<CommitFailure> {
         self.forced_failure.get()
+    }
+
+    /// What a server refusal of the key string `key` would put back, while
+    /// the sync keeps it (`tracker.originalOf`). For tests: nothing else
+    /// calls it.
+    #[cfg(feature = "call-count")]
+    #[doc(hidden)]
+    pub fn sync_original_of(
+        &self,
+        key: &str,
+    ) -> Option<crate::features::sync::probe::HeldOriginal> {
+        let original = self.sync_tracker()?.borrow().original_of(key)?;
+        Some(crate::features::sync::probe::HeldOriginal::of(&original))
+    }
+
+    /// The dictionary `object_number` as an update replaces it, with the
+    /// objects under `/AP` and `/FS` the layer holds (`exportDict(…, ['AP',
+    /// 'FS'])`), once the sync knows the hash of the file it was opened on,
+    /// which a layer's captures include. For tests: nothing else calls it.
+    #[cfg(feature = "call-count")]
+    #[doc(hidden)]
+    pub fn raw_dict(&self, object_number: u32) -> Option<Vec<u8>> {
+        if let Some(tracker) = self.sync_tracker() {
+            tracker.borrow_mut().base(self).ok()?;
+        }
+        self.document().ok()?.document().export_dict_raw(object_number, "AP FS")
     }
 
     /// Refuse a session a transaction left in an unknown state

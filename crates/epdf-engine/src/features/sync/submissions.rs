@@ -141,13 +141,14 @@ impl SyncSubmissions {
 
     /// Add the ids of every submission's bytes to `named` and answer the
     /// size of their requests alone (`retain`).
-    #[allow(dead_code)] // CU-C4c's `retain_resources` charges the queue.
     pub fn retain(&self, named: &mut indexmap::IndexSet<String>) -> u64 {
         let mut bytes = 0;
         for entry in self.entries.values() {
             bytes += entry.manifest_bytes;
             named.extend(entry.positioned.submission.change.resources.keys().cloned());
         }
+        #[cfg(feature = "call-count")]
+        let bytes = super::probe::retained(bytes);
         bytes
     }
 

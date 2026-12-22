@@ -934,17 +934,9 @@ fn each_change_rolls_back_with_pending_server_edits_then_succeeds_after_settleme
         assert_eq!(doc.list(&p(4)), page, "{name}");
         assert_eq!(doc.list(&p(5)), third, "{name}");
         assert_eq!(doc.pending().unwrap(), pending, "{name}");
-        // Upstream refuses the edit (`refuse(pending[0]!)`). Putting back a
-        // refused edit of an annotation the file came with reads the file's
-        // own state (`SessionView::file_record`), which answers
-        // NotImplemented until refusal restore lands. CU-C4c switches this
-        // to `refuse(&pending[0])`, as upstream, once `file_record` exists;
-        // until then the server confirms the edit, which settles it all the
-        // same.
-        let mut confirmed = refuse(&pending[0]);
-        confirmed.records = pending[0].change.records.clone();
-        confirmed.none.clear();
-        doc.answer(&confirmed).unwrap();
+        // The refusal puts back the file's own note, which the first edit
+        // kept (`SessionView::file_of`).
+        doc.answer(&refuse(&pending[0])).unwrap();
         write(&ctx, &mut doc).unwrap_or_else(|error| panic!("{name}: {error:?}"));
         needs_new_base(&doc.snapshot().unwrap_err());
         assert!(doc.pending().unwrap().is_empty(), "{name}");

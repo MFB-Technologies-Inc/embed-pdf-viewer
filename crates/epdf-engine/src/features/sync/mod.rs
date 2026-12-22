@@ -8,6 +8,7 @@
 
 pub mod client;
 pub(crate) mod journal;
+pub(crate) mod original;
 pub(crate) mod pages_written_by;
 #[cfg(feature = "call-count")]
 #[doc(hidden)]

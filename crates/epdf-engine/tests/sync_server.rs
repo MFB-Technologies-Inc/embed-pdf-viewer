@@ -1,8 +1,6 @@
 //! Server ordering through the public handle
-//! (`packages/engine/main/test/sync-server.test.ts`): the cases that settle
-//! without a refusal putting back what the file came with. The refusal
-//! cases come with refusal restore (CU-C4c); the `onPending` sender cases
-//! with the viewer's sender.
+//! (`packages/engine/main/test/sync-server.test.ts`), refusals included.
+//! The `onPending` sender cases come with the viewer's sender.
 //!
 //! Upstream runs each case inline and through a worker; a host is both
 //! here. Upstream's `agree` also compares rendered pixels; here two
@@ -16,14 +14,20 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use common::sync_network::*;
+use epdf_engine::auth::scope::permission_flags::permission_flags_of;
 use epdf_engine::cancel::CancelToken;
 use epdf_engine::error::EngineErrorCode;
+use epdf_engine::identity::{PageObjectNumber, PageRef};
+use epdf_engine::sync::reconcile::{
+    SyncReconcileInput, SyncReconcileResult, reconcile_sync_change,
+};
+use epdf_engine::sync::rights::SyncAuthorContext;
 use epdf_engine::sync::types::{
     SyncAnswer, SyncRecord, SyncResources, SyncSnapshot, SyncSubmission,
 };
 use epdf_engine::sync::{
-    encode_sync_key, parse_sync_answer, parse_sync_change, stringify_sync_answer,
-    stringify_sync_change,
+    encode_sync_key, parse_sync_answer, parse_sync_change, parse_sync_snapshot,
+    stringify_sync_answer, stringify_sync_change, stringify_sync_snapshot,
 };
 use serde_json::{Value, json};
 
@@ -71,9 +75,12 @@ impl Fixture {
         for doc in [&mut *a, &mut *b] {
             assert!(doc.pending().unwrap().is_empty(), "a submission waits");
         }
-        assert_eq!(
-            sorted_snapshot(&a.snapshot().unwrap()),
-            sorted_snapshot(&b.snapshot().unwrap())
+        // A whole number and its float alike: a row a test built carries
+        // the one, the same row read back the other.
+        assert_semantic_eq(
+            &sorted_snapshot(&a.snapshot().unwrap()),
+            &sorted_snapshot(&b.snapshot().unwrap()),
+            "the two devices' records",
         );
         let page = &self.file.page;
         let shown = Value::Object(a.annotations_by_key(page).into_iter().collect());
@@ -142,6 +149,157 @@ fn answer_request(answer: &SyncAnswer) -> (Value, Vec<Vec<u8>>) {
     }
     value["resources"] = Value::Object(named);
     (json!({ "kind": "sync.answer", "opId": fresh_id("answer"), "answer": value }), payloads)
+}
+
+/// What the reference backend decides `submission` against: the file's
+/// page, every permission, and `ann` with `scope` (`context`).
+fn reconcile(
+    f: &Fixture,
+    submission: &SyncSubmission,
+    current: &SyncSnapshot,
+    scope: &[&str],
+    originals: Value,
+) -> SyncReconcileResult {
+    let page = f.file.page["objectNumber"].as_u64().unwrap() as u32;
+    let context: SyncAuthorContext = serde_json::from_value(json!({
+        "author": { "identity": { "userId": "ann" }, "scope": scope },
+        "permissionFlags": serde_json::to_value(permission_flags_of(Some(-1))).unwrap(),
+        "protection": null,
+    }))
+    .unwrap();
+    reconcile_sync_change(&SyncReconcileInput {
+        context,
+        submission: submission.clone(),
+        current: current.clone(),
+        pages: vec![PageRef::ObjectNumber { object_number: PageObjectNumber::new(page).unwrap() }],
+        originals: serde_json::from_value(originals).unwrap(),
+    })
+    .unwrap()
+}
+
+/// A snapshot through its text, as a backend sends it.
+fn through_text(snapshot: &SyncSnapshot) -> SyncSnapshot {
+    let text = stringify_sync_snapshot(snapshot, Default::default()).unwrap();
+    parse_sync_snapshot(&text, Default::default()).unwrap()
+}
+
+/// An answer through its text, as a backend sends it.
+fn answer_through_text(answer: &SyncAnswer) -> SyncAnswer {
+    let text = stringify_sync_answer(answer, Default::default()).unwrap();
+    parse_sync_answer(&text, Default::default()).unwrap()
+}
+
+#[test]
+fn the_reference_backend_restores_confirmed_attachment_bytes_and_dates_on_a_refused_replacement() {
+    // ts: packages/engine/main/test/sync-server.test.ts:130
+    let f = fixture();
+    let mut a = f.open(&f.ann);
+    let mut b = f.open(&f.bob);
+    let page = f.file.page.clone();
+    let current = b.snapshot().unwrap();
+    let made = a
+        .create_with(
+            &page,
+            json!({ "subtype": "file-attachment", "rect": icon_rect(150.0, 150.0), "file": { "name": "one.bin" } }),
+            &[("file", &[5, 4, 3])],
+            None,
+        )
+        .unwrap();
+    let submission = a.pending().unwrap().remove(0);
+    let initial = reconcile(&f, &submission, &current, &["*"], json!([]));
+    assert!(initial.answer.resources.is_empty());
+    assert_eq!(initial.stored.resources, submission.change.resources);
+    b.apply_snapshot(&through_text(&initial.stored)).unwrap();
+    assert_eq!(a.answer(&answer_through_text(&initial.answer)).unwrap(), SyncAnswerStatus::Settled);
+    f.agree(&mut a, &mut b);
+
+    // A confirmed file can predate the current session. Its dates include
+    // their own offsets.
+    let row = initial.stored.records[0].clone();
+    assert_eq!(row.data().unwrap()["subtype"], "file-attachment", "expected file");
+    let dates = json!({
+        "createdAt": "2020-05-04T03:02:01-07:00",
+        "modifiedAt": "2021-06-05T04:03:02+01:00",
+    });
+    let mut value = row.as_value().clone();
+    value["rev"] = json!({ "n": row.rev().unwrap().n as u64 + 1, "session": "remote" });
+    for (field, date) in dates.as_object().unwrap() {
+        value["data"]["file"][field] = date.clone();
+    }
+    let confirmed =
+        SyncSnapshot { records: vec![SyncRecord::from_value(value)], ..initial.stored.clone() };
+    a.apply_snapshot(&confirmed).unwrap();
+    b.apply_snapshot(&confirmed).unwrap();
+
+    a.update_with(
+        &made["annotation"]["ref"],
+        json!({ "file": { "name": "two.bin" } }),
+        &[("file", &[1, 2, 3])],
+    )
+    .unwrap();
+    let replacement = a.pending().unwrap().remove(0);
+    let refused = reconcile(&f, &replacement, &confirmed, &[], json!([]));
+    assert!(refused.stored.records.is_empty());
+    assert_eq!(refused.answer.resources, submission.change.resources);
+    assert_eq!(a.answer(&answer_through_text(&refused.answer)).unwrap(), SyncAnswerStatus::Settled);
+    let attachment = |doc: &mut Doc| {
+        doc.list(&page).into_iter().find(|item| item["subtype"] == "file-attachment").unwrap()
+    };
+    let file = attachment(&mut a)["file"].clone();
+    assert_eq!(
+        (file["createdAt"].clone(), file["modifiedAt"].clone()),
+        (dates["createdAt"].clone(), dates["modifiedAt"].clone())
+    );
+    f.agree(&mut a, &mut b);
+    let mut copy = f.open_with(&f.ann, None, &a.download());
+    let file = attachment(&mut copy)["file"].clone();
+    assert_eq!(
+        (file["createdAt"].clone(), file["modifiedAt"].clone()),
+        (dates["createdAt"].clone(), dates["modifiedAt"].clone())
+    );
+}
+
+#[test]
+fn a_server_refusal_of_a_note_edit_also_rolls_back_its_new_popup() {
+    // ts: packages/engine/main/test/sync-server.test.ts:205
+    let f = fixture();
+    let mut a = f.open(&f.ann);
+    let mut b = f.open(&f.bob);
+    let page = f.file.page.clone();
+    let note_key = decode(&f.file.note);
+    let popup_key = decode(&f.file.note_popup);
+    let note = a.ref_of(&note_key).unwrap().unwrap();
+    let owner =
+        json!({ "author": "Author", "userId": "author", "createdBy": "author", "groupId": null });
+    let originals = json!([
+        { "key": note_key.to_value(), "owner": owner },
+        { "key": popup_key.to_value(), "owner": owner, "links": [note_key.to_value()] },
+    ]);
+    let popup = a.ref_of(&popup_key).unwrap().unwrap();
+    a.delete(&popup).unwrap();
+    let deletion = a.pending().unwrap().remove(0);
+    let current = b.snapshot().unwrap();
+    let first = reconcile(&f, &deletion, &current, &["*"], originals.clone());
+    b.apply_snapshot(&first.stored).unwrap();
+    a.answer(&first.answer).unwrap();
+
+    a.create(&page, json!({ "subtype": "popup", "rect": rect(), "open": true, "parent": note }))
+        .unwrap();
+    let creation = a.pending().unwrap().remove(0);
+    let result = reconcile(
+        &f,
+        &creation,
+        &first.stored,
+        &["doc.annotate.modify", "annotations:update:self"],
+        originals,
+    );
+    assert!(result.stored.records.is_empty());
+    let mut reasons: Vec<Value> =
+        result.refused.iter().map(|r| serde_json::to_value(r.reason).unwrap()).collect();
+    reasons.sort_by_key(|reason| reason.to_string());
+    assert_eq!(reasons, vec![json!("linked-refusal"), json!("permission-denied")]);
+    assert_eq!(a.answer(&result.answer).unwrap(), SyncAnswerStatus::Settled);
+    f.agree(&mut a, &mut b);
 }
 
 #[test]
@@ -218,6 +376,178 @@ fn persisted_submissions_survive_close_for_delivery_while_a_snapshot_holds_confi
 /// Upstream also checks that the answer is copied before it is delivered,
 /// so a caller that changes it afterwards changes nothing; a borrowed
 /// answer can't change while the call runs.
+fn a_refused_delete_preserves_the_ref_stacking_and_earlier_undo_of_a_confirmed_square(
+    source: &str,
+) {
+    let f = fixture();
+    let mut a = f.open(&f.ann);
+    let mut b = f.open(&f.bob);
+    let page = f.file.page.clone();
+    let mut room = Room::default();
+    let confirm = |a: &mut Doc, b: &mut Doc, room: &mut Room| {
+        let answer = room.submit(&a.pending().unwrap()[0], true);
+        a.answer(&answer).unwrap();
+        b.apply_snapshot(&rows_of(&answer, SyncResources::new())).unwrap();
+    };
+    let earlier = if source == "created" {
+        a.create(&page, json!({ "subtype": "square", "rect": rect(), "interiorColor": "#ff0000" }))
+            .unwrap()
+    } else {
+        let square = a.ref_of(&decode(&f.file.square)).unwrap().unwrap();
+        a.update(&square, json!({ "interiorColor": "#ff0000" })).unwrap()
+    };
+    let reference = earlier["annotation"]["ref"].clone();
+    let bounds = earlier["annotation"]["rect"].clone();
+    let key = a.key_of(&reference).unwrap().unwrap();
+    confirm(&mut a, &mut b, &mut room);
+    a.create(&page, json!({ "subtype": "square", "rect": bounds, "interiorColor": "#0000ff" }))
+        .unwrap();
+    confirm(&mut a, &mut b, &mut room);
+    let before = a.list(&page);
+    a.delete(&reference).unwrap();
+    let refusal = room.submit(&a.pending().unwrap()[0], false);
+    a.answer(&refusal).unwrap();
+
+    assert_eq!(a.ref_of(&key).unwrap(), Some(reference.clone()), "{source}");
+    assert_eq!(a.list(&page), before, "{source}");
+    f.agree(&mut a, &mut b);
+    let undo = a.undo(earlier["meta"]["opId"].as_str().unwrap()).unwrap();
+    let expected = if source == "created" { "annotations.delete" } else { "annotations.update" };
+    assert_eq!(undo["items"][0]["type"], expected, "{source}: {undo}");
+    assert_eq!(a.pending().unwrap().len(), 1, "{source}");
+}
+
+#[test]
+fn a_refused_delete_preserves_the_ref_stacking_and_earlier_undo_of_a_confirmed_created_square() {
+    // ts: packages/engine/main/test/sync-server.test.ts:391
+    a_refused_delete_preserves_the_ref_stacking_and_earlier_undo_of_a_confirmed_square("created");
+}
+
+#[test]
+fn a_refused_delete_preserves_the_ref_stacking_and_earlier_undo_of_a_confirmed_edited_square() {
+    // ts: packages/engine/main/test/sync-server.test.ts:391
+    a_refused_delete_preserves_the_ref_stacking_and_earlier_undo_of_a_confirmed_square("edited");
+}
+
+#[test]
+fn a_refused_update_followed_by_a_refused_delete_restores_the_confirmed_values() {
+    // ts: packages/engine/main/test/sync-server.test.ts:430
+    let f = fixture();
+    let mut a = f.open(&f.ann);
+    let mut b = f.open(&f.bob);
+    let mut room = Room::default();
+    let made = a.create(&f.file.page, circle()).unwrap();
+    let reference = made["annotation"]["ref"].clone();
+    let first = room.submit(&a.pending().unwrap()[0], true);
+    a.answer(&first).unwrap();
+    b.apply_snapshot(&rows_of(&first, SyncResources::new())).unwrap();
+    a.update(&reference, json!({ "contents": "unconfirmed" })).unwrap();
+    a.delete(&reference).unwrap();
+    let pending = a.pending().unwrap();
+    let (update, deletion) = (&pending[0], &pending[1]);
+    let key = first.records[0].key().unwrap().clone();
+    a.answer(&room.submit(deletion, false)).unwrap();
+    assert_eq!(a.ref_of(&key).unwrap(), None);
+    a.answer(&room.submit(update, false)).unwrap();
+    assert_eq!(a.ref_of(&key).unwrap(), Some(reference));
+    f.agree(&mut a, &mut b);
+}
+
+#[test]
+fn a_newer_confirmed_edit_wins_while_a_refused_delete_keeps_its_place() {
+    // ts: packages/engine/main/test/sync-server.test.ts:450
+    let f = fixture();
+    let mut a = f.open(&f.ann);
+    let mut b = f.open(&f.bob);
+    let mut room = Room::default();
+    let made = a.create(&f.file.page, circle()).unwrap();
+    let reference = made["annotation"]["ref"].clone();
+    let first = room.submit(&a.pending().unwrap()[0], true);
+    a.answer(&first).unwrap();
+    b.apply_snapshot(&rows_of(&first, SyncResources::new())).unwrap();
+    let key = first.records[0].key().unwrap().clone();
+    a.delete(&reference).unwrap();
+    let refusal = room.submit(&a.pending().unwrap()[0], false);
+    let theirs = b.ref_of(&key).unwrap().unwrap();
+    b.update(&theirs, json!({ "contents": "later" })).unwrap();
+    let later = room.submit(&b.pending().unwrap()[0], true);
+    b.answer(&later).unwrap();
+    a.apply_snapshot(&rows_of(&later, SyncResources::new())).unwrap();
+    a.answer(&refusal).unwrap();
+    assert_eq!(a.ref_of(&key).unwrap(), Some(reference));
+    f.agree(&mut a, &mut b);
+}
+
+#[test]
+fn a_refused_update_restores_raw_popup_links_undo_does_not_remove_a_later_change() {
+    // ts: packages/engine/main/test/sync-server.test.ts:472
+    let f = fixture();
+    let mut a = f.open(&f.ann);
+    let mut b = f.open(&f.bob);
+    let page = f.file.page.clone();
+    let before = a.annotations_by_key(&page);
+    let note_key = decode(&f.file.note);
+    let note = a.ref_of(&note_key).unwrap().unwrap();
+    let edit = a.update(&note, json!({ "contents": "refused" })).unwrap();
+    let refusal = refuse(&a.pending().unwrap()[0]);
+    a.answer(&refusal).unwrap();
+    assert_eq!(a.annotations_by_key(&page), before);
+    let mut room = Room::default();
+    let theirs = b.ref_of(&note_key).unwrap().unwrap();
+    b.update(&theirs, json!({ "contents": "accepted" })).unwrap();
+    let update = room.submit(&b.pending().unwrap()[0], true);
+    b.answer(&update).unwrap();
+    a.apply_snapshot(&rows_of(&update, SyncResources::new())).unwrap();
+    let undo = a.undo(edit["meta"]["opId"].as_str().unwrap()).unwrap();
+    assert_eq!(undo["items"][0]["type"], "skipped", "{undo}");
+    let deletion = a.delete(&note).unwrap();
+    assert!(deletion["meta"]["opId"].as_str().is_some_and(|id| !id.is_empty()));
+    let pending = a.pending().unwrap().remove(0);
+    assert!(
+        pending
+            .change
+            .records
+            .iter()
+            .any(|row| row.key() == Some(&note_key) && row.data().is_none()),
+        "{:?}",
+        pending.change.records
+    );
+    a.answer(&room.submit(&pending, false)).unwrap();
+    f.agree(&mut a, &mut b);
+}
+
+#[test]
+fn an_open_popup_and_a_reply_both_return_to_the_original_note_when_refused() {
+    // ts: packages/engine/main/test/sync-server.test.ts:501
+    let f = fixture();
+    let mut a = f.open(&f.ann);
+    let mut b = f.open(&f.bob);
+    let page = f.file.page.clone();
+    let note = a.ref_of(&decode(&f.file.note)).unwrap().unwrap();
+    let popup = a.ref_of(&decode(&f.file.note_popup)).unwrap().unwrap();
+    a.delete(&popup).unwrap();
+    let mut room = Room::default();
+    let deletion = room.submit(&a.pending().unwrap()[0], true);
+    a.answer(&deletion).unwrap();
+    b.apply_snapshot(&rows_of(&deletion, SyncResources::new())).unwrap();
+    a.create(&page, json!({ "subtype": "popup", "rect": rect(), "open": true, "parent": note }))
+        .unwrap();
+    let pending = a.pending().unwrap().remove(0);
+    assert_eq!(pending.change.records.len(), 2);
+    let mut partial = refuse(&pending);
+    partial.none = vec![pending.change.records[0].key().unwrap().clone()];
+    assert_eq!(a.answer(&partial).unwrap_err().code, EngineErrorCode::InvalidArg);
+    a.answer(&refuse(&pending)).unwrap();
+    a.create(
+        &page,
+        json!({ "subtype": "text", "rect": icon_rect(150.0, 150.0), "reply": { "to": note }, "contents": "not allowed" }),
+    )
+    .unwrap();
+    let reply = a.pending().unwrap().remove(0);
+    a.answer(&refuse(&reply)).unwrap();
+    f.agree(&mut a, &mut b);
+}
+
 #[test]
 fn a_replay_queues_nothing_and_answer_input_is_captured_before_delivery() {
     // ts: packages/engine/main/test/sync-server.test.ts:530

@@ -6,7 +6,10 @@
 //! what only the write knows, or only before it lands, and the tracker
 //! reads it when the write's records are worked out. The one question a
 //! write asks before it puts an annotation back
-//! ([`AnnotationWriteWatch::shown_as_another`]) goes to the tracker itself.
+//! ([`AnnotationWriteWatch::shown_as_another`]) goes to the tracker itself,
+//! as do the two captures server order makes before an edit or a delete
+//! ([`AnnotationWriteWatch::changing`],
+//! [`AnnotationWriteWatch::removing_originals`]).
 
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -99,6 +102,36 @@ impl AnnotationWriteWatch {
         state.gone.extend(gone);
         state.bytes.extend(collector.into_bytes());
         Ok(())
+    }
+
+    /// An edit is about to replace the annotation `reference` names, which a
+    /// server refusal could need back (`changing`): server order keeps the
+    /// file's own dictionary at its first edit. Only for a write outside
+    /// the tracker's own job; the tracker's writes call it directly.
+    pub(crate) fn changing(
+        &self,
+        session: &crate::session::document::DocumentSession,
+        reference: &AnnotationRef,
+        cancel: &crate::cancel::CancelToken,
+    ) -> Result<(), EngineError> {
+        let Some(tracker) = self.tracker.upgrade() else { return Ok(()) };
+        let tracker = tracker.borrow();
+        tracker.before_change(session, reference, cancel, None)
+    }
+
+    /// A delete is about to remove `members`, in the file's coordinates:
+    /// server order keeps each as it is, for a refusal to put back
+    /// (`removing`'s originals). Only for a write outside the tracker's own
+    /// job, as [`Self::changing`].
+    pub(crate) fn removing_originals(
+        &self,
+        session: &crate::session::document::DocumentSession,
+        members: &[Value],
+        cancel: &crate::cancel::CancelToken,
+    ) -> Result<(), EngineError> {
+        let Some(tracker) = self.tracker.upgrade() else { return Ok(()) };
+        let tracker = tracker.borrow();
+        tracker.note_removing(session, members, cancel)
     }
 
     /// Whether the annotation `reference` named is in the document again as

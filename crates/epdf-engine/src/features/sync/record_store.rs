@@ -8,7 +8,8 @@
 
 use indexmap::{IndexMap, IndexSet};
 
-use super::journal::MapLog;
+use super::journal::{JournaledMap, MapLog};
+use super::original::SyncOriginal;
 use super::submissions::SyncSubmissions;
 use crate::sync::plan::{SyncPlan, commit_sync_plan};
 use crate::sync::revision::file_revision;
@@ -27,6 +28,9 @@ pub(crate) struct SyncRecordStore {
     /// Server order only: the edits the server has not answered
     /// (`submissions`).
     pub submissions: Option<SyncSubmissions>,
+    /// Server order only: what a refusal puts back, by key string
+    /// (`originals`).
+    pub originals: Option<JournaledMap<String, SyncOriginal>>,
     open: bool,
     records_log: MapLog<String, Rec>,
     waiting_log: MapLog<String, Rec>,
@@ -52,6 +56,7 @@ impl SyncRecordStore {
             state: empty_sync_state(order),
             references: IndexMap::new(),
             submissions: (order == SyncOrdering::Server).then(SyncSubmissions::default),
+            originals: (order == SyncOrdering::Server).then(JournaledMap::default),
             open: false,
             records_log: MapLog::default(),
             waiting_log: MapLog::default(),
@@ -98,6 +103,9 @@ impl SyncRecordStore {
         if let Some(submissions) = &mut self.submissions {
             submissions.begin();
         }
+        if let Some(originals) = &mut self.originals {
+            originals.begin();
+        }
     }
 
     /// The job's changes stand.
@@ -105,6 +113,9 @@ impl SyncRecordStore {
         self.forget();
         if let Some(submissions) = &mut self.submissions {
             submissions.keep();
+        }
+        if let Some(originals) = &mut self.originals {
+            originals.keep();
         }
     }
 
@@ -121,6 +132,9 @@ impl SyncRecordStore {
         self.references_log.take_back(&mut self.references);
         if let Some(submissions) = &mut self.submissions {
             submissions.take_back();
+        }
+        if let Some(originals) = &mut self.originals {
+            originals.take_back();
         }
         self.open = false;
     }

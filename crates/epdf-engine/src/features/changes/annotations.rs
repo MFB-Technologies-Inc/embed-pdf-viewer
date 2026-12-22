@@ -143,6 +143,7 @@ pub fn create_annotation(
     let owned = session.document()?;
     let page_index = owned.page_index(page)?;
     let context = AnnotationWriteContext { fonts: ctx.fonts, resources: None };
+    let changing = changing_of(session, ctx.cancel);
     let services = CreateServices {
         context: &context,
         drawings: session.drawing_index()?,
@@ -150,6 +151,7 @@ pub fn create_annotation(
         ids: ctx.ids,
         name_prefix: session.annotation_name_prefix(),
         watch: session.sync_watch(),
+        changing: Some(&changing),
     };
     // A popup that opens or closes its note edits the note: the creator
     // needs the rights an update of the note takes (#1239).
@@ -221,6 +223,7 @@ pub fn import_annotations(
     let same = crate::features::transfer::BundleImportPages::Same;
     let session = &*ctx.session;
     let context = AnnotationWriteContext { fonts: ctx.fonts, resources: None };
+    let changing = changing_of(session, ctx.cancel);
     let services = CreateServices {
         context: &context,
         drawings: session.drawing_index()?,
@@ -228,6 +231,7 @@ pub fn import_annotations(
         ids: ctx.ids,
         name_prefix: session.annotation_name_prefix(),
         watch: session.sync_watch(),
+        changing: Some(&changing),
     };
     let ctx_ref = &*ctx;
     let mut authorize = |draft: &Map<String, Value>| -> Result<(), EngineError> {
@@ -320,6 +324,7 @@ pub fn copy_annotations(
     let result = {
         let session = &*ctx.session;
         let context = AnnotationWriteContext { fonts: ctx.fonts, resources: None };
+        let changing = changing_of(session, ctx.cancel);
         let services = CreateServices {
             context: &context,
             drawings: session.drawing_index()?,
@@ -327,6 +332,7 @@ pub fn copy_annotations(
             ids: ctx.ids,
             name_prefix: session.annotation_name_prefix(),
             watch: session.sync_watch(),
+            changing: Some(&changing),
         };
         write_annotation_copy(session, prepared, &services, ctx.cancel)?
     };
@@ -509,7 +515,10 @@ fn write_delete(
     };
     let removing = |members: &[Value]| -> Result<(), EngineError> {
         match session.sync_watch() {
-            Some(watch) => watch.removing(owned, members),
+            Some(watch) => {
+                watch.removing_originals(session, members, ctx.cancel)?;
+                watch.removing(owned, members)
+            }
             None => Ok(()),
         }
     };
@@ -919,6 +928,19 @@ fn authorize_update(
     Ok(anyone.then_some(actor))
 }
 
+/// The watch's `changing`, as a write's services take it: an edit is about
+/// to replace the annotation a ref names, which a server refusal could need
+/// back. Nothing for a document opened without sync.
+fn changing_of<'a>(
+    session: &'a crate::session::document::DocumentSession,
+    cancel: &'a CancelToken,
+) -> impl Fn(&AnnotationRef) -> Result<(), EngineError> + 'a {
+    move |reference| match session.sync_watch() {
+        Some(watch) => watch.changing(session, reference, cancel),
+        None => Ok(()),
+    }
+}
+
 /// The annotation `reference` names as it reads now, in the file's
 /// coordinates (`readAnnotation`): `NotFound` when there is none. A widget
 /// reads as the form reads its row.
@@ -926,17 +948,7 @@ pub(super) fn read_annotation(
     ctx: &ChangeContext<'_>,
     reference: &AnnotationRef,
 ) -> Result<Map<String, Value>, EngineError> {
-    let owned = ctx.session.document()?;
-    let page = reference.page();
-    let page_index = owned.page_index(page)?;
-    let document = owned.document();
-    let index = crate::features::annotation::write::resolve::resolve_annotation_index_raw(
-        document, page_index, reference,
-    )?;
-    let annotation = document.raw_annotation(page_index, index).ok_or_else(|| {
-        EngineError::with_message(EngineErrorCode::Unknown, "an annotation is not where it was")
-    })?;
-    crate::features::annotation::write::update::read_record_json(document, &annotation, page, index)
+    crate::features::annotation::read::list::read_one(ctx.session.document()?, reference)
 }
 
 /// `annotations.update`. Its reverse puts back the fields it changed
@@ -1041,8 +1053,13 @@ pub(super) fn write_update(
     let page = reference.page();
     let page_index = owned.page_index(page)?;
     let context = AnnotationWriteContext { fonts: ctx.fonts, resources: None };
-    let services =
-        UpdateServices { context: &context, drawings: session.drawing_index()?, clock: ctx.clock };
+    let changing = changing_of(session, ctx.cancel);
+    let services = UpdateServices {
+        context: &context,
+        drawings: session.drawing_index()?,
+        clock: ctx.clock,
+        changing: Some(&changing),
+    };
     let written = patch.clone();
     let result = update(
         owned.document(),
@@ -1202,6 +1219,23 @@ pub fn revert_annotation(
     let document = ctx.session.document()?.document();
     if super::objects::unchanged_since(document, &step.objects) {
         authorize_update(ctx, &current, None)?;
+        if ctx.session.sync_watch().is_some() {
+            let changing = changing_of(ctx.session, ctx.cancel);
+            changing(reference)?;
+            for object in &step.objects {
+                if let Some(link) = &object.popup_link {
+                    changing(&link.parent)?;
+                }
+            }
+            if current.get("subtype").and_then(Value::as_str) == Some("popup")
+                && let Some(parent) = current
+                    .get("parent")
+                    .filter(|parent| !parent.is_null())
+                    .and_then(|parent| serde_json::from_value::<AnnotationRef>(parent.clone()).ok())
+            {
+                changing(&parent)?;
+            }
+        }
         let redo = super::objects::revert_objects(document, &step.objects)?;
         let annotation = read_annotation(ctx, reference)?;
         // Restoring the shared open flag restores both dictionaries; the
