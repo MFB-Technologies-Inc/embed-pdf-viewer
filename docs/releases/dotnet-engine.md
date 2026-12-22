@@ -2,9 +2,9 @@ C# engine evaluation package, `EmbedPDF.Engine` version `0.0.0-local`, for .NET 
 
 Start with the attached `EmbedPDF-CSharp-Existing-App.md`. It walks through adding the package to an existing application on Linux arm64: download and check the package, add a local NuGet feed, reference the package, register the bundled font, and render a page. It's written for `linux-arm64`. On another RID, download that RID's package instead; the macOS and Windows packages carry no font for the guide's registration step to read.
 
-## Since `dotnet-engine-0.0.0-local-707d4d9c9c0f`
+## Since `dotnet-engine-0.0.0-local-9aeb3728f009`
 
-PDFium is upstream's runtime release `2efde111c`, up from `4e1acb1cf`, as `packages/engine/runtime/engine-runtime-build.json` pins it (upstream #1272, [`439fef15a`](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/commit/439fef15a)). It moves PDFium from `5eeb6e4bd` to `fb13be4ab` (2026-12-18) and adds one export, `FPDF_SetEntropySource`; none is removed or changed. `epdf-capi` and the package's API are unchanged. The package still opens every file with `["*"]`, so the viewer packages' new default scope, which follows the file's permission flags, doesn't reach it. Annotation sync and signature validation aren't part of it.
+Nothing in the package changed. The release train that ships the viewer packages builds this one with them.
 
 ## What's in a package
 
