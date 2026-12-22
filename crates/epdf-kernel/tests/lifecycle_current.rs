@@ -1163,3 +1163,29 @@ fn stored_validation_data_marks_the_document_unsaved_and_the_signing_notices_do_
     assert!(kernel.documents().get("doc").unwrap().has_unsaved_changes);
     run(kernel.destroy()).unwrap();
 }
+
+#[test]
+fn host_values_in_engine_options_are_held_until_the_tab_closes() {
+    rt::reset();
+    let released = Rc::new(RefCell::new(Vec::new()));
+    let record = released.clone();
+    epdf_kernel::bytes::set_host_releaser(Some(Rc::new(move |value| {
+        record.borrow_mut().push(value.clone())
+    })));
+    let document = doc(false);
+    let kernel = Kernel::new(Rc::new(TestEngine(document.clone())), vec![], options()).unwrap();
+    run(kernel.start()).unwrap();
+    let mut engine = serde_json::Map::new();
+    engine.insert("syncStorage".into(), json!({ "$host": 41 }));
+    let opened = run(kernel.documents().open(
+        OpenSource::Input(json!({ "kind": "bytes" })),
+        OpenOptions { engine, ..OpenOptions::default() },
+    ))
+    .unwrap();
+    assert!(released.borrow().is_empty(), "held while the tab is open");
+    let id = opened["document"]["id"].as_str().unwrap().to_owned();
+    run(kernel.documents().close(&id)).unwrap();
+    assert_eq!(*released.borrow(), vec![json!({ "$host": 41 })]);
+    epdf_kernel::bytes::set_host_releaser(None);
+    run(kernel.destroy()).unwrap();
+}

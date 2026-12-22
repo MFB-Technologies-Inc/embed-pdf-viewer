@@ -153,16 +153,22 @@ impl Default for KernelOptions {
 
 // ── sessions ──────────────────────────────────────────────────────────────────
 
-/// The `$host` values in an open source: what the host kept on its side
-/// instead of inlining (the PDF's bytes). Handed back to the host once no
-/// session records the source any more: a close drops its session's record,
-/// and a failed tab's `retry()` carries the same hold to the next session.
+/// The `$host` values in an open source and its engine options: what the
+/// host kept on its side instead of inlining (the PDF's bytes, an object the
+/// engine calls, such as a native `syncStorage`). Handed back to the host
+/// once no session records the open any more: a close drops its session's
+/// record, and a failed tab's `retry()` carries the same hold to the next
+/// session, which opens with the same values.
 struct HostHold(Vec<Value>);
 
 impl HostHold {
-    fn of(input: &OpenSource) -> Option<Rc<HostHold>> {
-        let OpenSource::Input(value) = input else { return None };
-        HostHold::of_value(value)
+    fn of(input: &OpenSource, options: &OpenOptions) -> Option<Rc<HostHold>> {
+        let mut held = Vec::new();
+        if let OpenSource::Input(value) = input {
+            collect_hosts(value, &mut held);
+        }
+        options.engine.values().for_each(|value| collect_hosts(value, &mut held));
+        (!held.is_empty()).then(|| Rc::new(HostHold(held)))
     }
 
     fn of_value(value: &Value) -> Option<Rc<HostHold>> {
@@ -1834,7 +1840,7 @@ impl Inner {
     ) -> Promise<Value> {
         // Before anything can refuse the open: the host gets back what the
         // source names when its hold drops.
-        let hold = hold.or_else(|| HostHold::of(&input));
+        let hold = hold.or_else(|| HostHold::of(&input, &options));
         if signal.as_ref().is_some_and(AbortSignal::aborted) {
             return Promise::rejected(crate::error::plugin_error(
                 "operation-cancelled",
@@ -1884,7 +1890,7 @@ impl Inner {
         reuse_id: Option<String>,
     ) -> Result<(Rc<Session>, Promise<Value>), Error> {
         self.guard_usable("documents.open()")?;
-        let hold = hold.or_else(|| HostHold::of(&input));
+        let hold = hold.or_else(|| HostHold::of(&input, &options));
         let recorded = (input.clone(), options.clone(), hold);
         let OpenOptions { activate, name, engine: mut engine_options } = options;
         let viewer = self.viewer_settings.get();
