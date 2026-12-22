@@ -24,6 +24,7 @@ import kotlin.coroutines.resume
  * room.
  */
 public fun interface SyncConnect {
+    /** Connects the document through [connection]; returns what ends it, or `null`. */
     public suspend fun connect(connection: SyncConnection): SyncCleanup?
 }
 
@@ -33,6 +34,7 @@ public fun interface SyncConnect {
  * on [PdfViewer.observeReportedErrors], and the document closes anyway.
  */
 public fun interface SyncCleanup {
+    /** Ends what the connection started. */
     public suspend fun end()
 }
 
