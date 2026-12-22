@@ -869,3 +869,10 @@ pub use crate::sync::validation::{Validator, replace_validator};
 pub fn validate_now(signature: &SignatureCapability) {
     signature.validate_now();
 }
+
+/// `validation.revalidateSoon()`: invalidate now and judge once the edits
+/// pause, as `packages/plugin/signature/test/sync/validation.test.ts` stands
+/// for an edit.
+pub fn revalidate_soon(signature: &SignatureCapability) {
+    signature.revalidate_soon();
+}

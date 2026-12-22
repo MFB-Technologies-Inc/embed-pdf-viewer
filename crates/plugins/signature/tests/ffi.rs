@@ -1700,11 +1700,7 @@ fn an_unknown_trust_source_kind_reads_as_other() {
     assert_eq!(problem, SignatureTrustProblem::Other);
 }
 
-// The plugin publishes no document verdict until CU-SC3 wires `publish`
-// (`sync/validation.rs` passes `None`); `records.rs` tests the decoding
-// meanwhile. CU-SC3 removes both `ignore`s.
 #[test]
-#[ignore = "the plugin publishes no document verdict until CU-SC3"]
 fn the_document_verdict_reads_through_the_handle() {
     let (_thread, s) = handle();
     block_on(s.refresh(CancelToken::new())).unwrap();
@@ -1723,7 +1719,6 @@ fn the_document_verdict_reads_through_the_handle() {
 }
 
 #[test]
-#[ignore = "the plugin publishes no document verdict until CU-SC3"]
 fn validated_carries_the_document_verdict() {
     let (_thread, s) = handle();
     let events = Arc::new(Events::default());

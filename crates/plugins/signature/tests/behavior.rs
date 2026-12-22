@@ -20,7 +20,7 @@ use epdf_kernel::{AnyPlugin, Error, Kernel, KernelOptions, OpenOptions, OpenSour
 use epdf_plugin_annotation::harness::Annotation;
 use epdf_plugin_form::harness::Form;
 use epdf_plugin_interaction::harness::Interaction;
-use epdf_plugin_signature::harness::Signature;
+use epdf_plugin_signature::harness::{Signature, replace_validator};
 use epdf_plugin_signature::*;
 use epdf_plugin_stamp::harness::Stamp;
 use epdf_signature_core::{CmsSignRequest, CmsSigner, SignerPort};
@@ -853,4 +853,57 @@ fn a_document_timestamp_from_add_validation_info_is_judged_by_timestamp_trust() 
     assert!(error.message.contains("isn't trusted"), "{error:?}");
     assert!(asked > 0);
     assert!(!logged.iter().any(|p| p == "signatures.complete"), "{logged:?}");
+}
+
+/// A signature already invalid in the loaded file draws no warning, neither
+/// at its first verdict, which already counts an unsaved edit, nor after an
+/// edit the signature forbids: the file was invalid before it. The
+/// TypeScript changes a signed byte of a real file; here the validator is
+/// replaced and answers what the real one does for that file.
+// ts: packages/plugin/signature/test/signature.test.ts:2113
+#[test]
+fn does_not_warn_about_a_signature_that_is_invalid_in_the_loaded_file() {
+    use std::cell::{Cell, RefCell};
+    let verdict = |modifications: &str| {
+        json!([{
+            "summary": "invalid",
+            "persistedSummary": "invalid",
+            "invalidationPredicted": false,
+            "shownSummary": "invalid",
+            "integrity": "invalid",
+            "signature": { "index": 0, "revisionIndex": 1, "field": field(1) },
+            "modifications": { "verdict": modifications, "basis": "working-copy", "detail": null },
+        }])
+    };
+    let answer = Rc::new(RefCell::new(verdict("permitted")));
+    let answering = answer.clone();
+    replace_validator(Some(Rc::new(move |_, _| Promise::resolved(answering.borrow().clone()))));
+
+    let rig =
+        Rig::open(SignatureConfig::default(), engine_of("validate-and-the-invalidation-edge"));
+    let signature = &rig.signature;
+    let warnings = Rc::new(Cell::new(0));
+    let warned = warnings.clone();
+    let _ = signature.on_invalidation_predicted(move |_| {
+        warned.set(warned.get() + 1);
+        Ok(())
+    });
+    settle(&signature.validate(Default::default())).expect("validated");
+    let judged = signature.list_verdicts().expect("verdicts");
+    assert_eq!(judged[0]["summary"], "invalid");
+    assert_eq!(judged[0]["persistedSummary"], "invalid");
+    assert_eq!(judged[0]["invalidationPredicted"], false);
+    assert_eq!(judged[0]["modifications"]["verdict"], "permitted");
+
+    // Nor does an edit the signature forbids: the file was invalid before it.
+    *answer.borrow_mut() = verdict("forbidden");
+    rig.emit(&json!({ "type": "annotations.created", "pageIndex": 0 }));
+    rt::advance(700.0);
+    rt::run_until_stalled();
+    let judged = signature.list_verdicts().expect("verdicts");
+    assert_eq!(judged[0]["summary"], "invalid");
+    assert_eq!(judged[0]["invalidationPredicted"], false);
+    assert_eq!(judged[0]["modifications"]["verdict"], "forbidden");
+    assert_eq!(warnings.get(), 0);
+    replace_validator(None);
 }

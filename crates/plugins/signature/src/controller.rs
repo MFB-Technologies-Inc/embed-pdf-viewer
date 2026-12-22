@@ -50,6 +50,12 @@ pub struct Core {
     pub(crate) completing: Rc<RefCell<HashMap<String, Option<Value>>>>,
     // sync/validation: the scheduled re-judgement.
     pub(crate) cancel_revalidate: RefCell<Option<Cancel>>,
+    /// `inputVersion`: counts changes to the document and validation
+    /// settings, including edits during the debounce interval.
+    pub(crate) input_version: Cell<u64>,
+    /// `running` of `sync/validation.ts`: every judgement in progress,
+    /// including those requested by a caller.
+    pub(crate) checks_running: Cell<u32>,
     // read/signatures: the lists, memoized per snapshot and verdicts.
     pub(crate) lists: RefCell<Option<Lists>>,
     // write/sign: two-phase signings this session prepared.
@@ -98,6 +104,8 @@ pub fn create_signature_controller(
         disowned: RefCell::default(),
         completing: Rc::default(),
         cancel_revalidate: RefCell::new(None),
+        input_version: Cell::new(0),
+        checks_running: Cell::new(0),
         lists: RefCell::new(None),
         prepared: RefCell::default(),
         running: Cell::new(0),
@@ -112,6 +120,8 @@ pub fn create_signature_controller(
 
     let connecting = api.clone();
     let connect: ConnectFn = Rc::new(move || {
+        // The settings listener registers first.
+        connecting.connect_validation()?;
         connecting.connect_signatures()?;
         connecting.connect_siblings()?;
         Ok(())
