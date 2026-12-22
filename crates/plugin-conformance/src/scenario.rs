@@ -12,8 +12,8 @@ use epdf_kernel::rt::{self, Promise};
 use epdf_kernel::signal::AbortSignal;
 use epdf_kernel::types::*;
 use epdf_kernel::{
-    AnyPlugin, AnyToken, DOCUMENTS, Documents, Error, Kernel, KernelOptions, OpenOptions, define,
-    is_undefined, undefined,
+    AnyPlugin, AnyToken, DOCUMENTS, Documents, Error, Kernel, KernelOptions, define, is_undefined,
+    undefined,
 };
 use serde_json::{Value, json};
 
@@ -160,7 +160,7 @@ impl HarnessPlugin for DocumentsAdapter {
         Some(match method {
             "open" => {
                 let source = open_source(arg(&args, 0).unwrap_or(&Value::Null), h);
-                let options = arg(&args, 1).map(OpenOptions::from_json).unwrap_or_default();
+                let options = arg(&args, 1).map(|o| h.open_options(o)).unwrap_or_default();
                 Outcome::Promise(with_call_signal(arg(&args, 1), |signal| {
                     docs.open_with_signal(source, options, signal)
                 }))
@@ -181,7 +181,7 @@ impl HarnessPlugin for DocumentsAdapter {
                         InitialDocument {
                             source: open_source(&source, h),
                             active: active.and_then(|a| a.as_bool()).unwrap_or(false),
-                            options: OpenOptions::from_json(&options),
+                            options: h.open_options(&options),
                         }
                     })
                     .collect();

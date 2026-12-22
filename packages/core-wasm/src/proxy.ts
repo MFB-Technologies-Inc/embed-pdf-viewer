@@ -122,6 +122,17 @@ export interface RustKernel {
    *  the id this returns, or until the document closes. Throws the canonical
    *  error. */
   sync_on_change(docId: string, listener: (changeJson: string) => void): number;
+  /** `doc.sync.order`: `'client'`, `'server'`, or `undefined` without sync.
+   *  Throws the canonical error for a document that is not open. */
+  sync_order(docId: string): string | undefined;
+  /** `doc.sync.onPending`: `listener()` until `unsubscribe` with the id this
+   *  returns, or until the document closes. Throws the canonical error. */
+  sync_on_pending(docId: string, listener: () => void): number;
+  /** `doc.sync.recovery`'s readable members as JSON text, or `null`. */
+  sync_recovery(docId: string): string;
+  /** `doc.sync.recovery.onFailure`: `listener(outcome)` until `unsubscribe`
+   *  with the id this returns, or until the document closes. */
+  sync_recovery_on_failure(docId: string, listener: (outcome: string) => void): number;
   /** Whether a live Rust callback made from `{"$fn": "js:<id>"}` holds
    *  that function. */
   holds_js(id: string): boolean;

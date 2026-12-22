@@ -15,8 +15,10 @@ import { StageToken } from '@embedpdf/plugin-stage';
 import { RenderToken } from '@embedpdf/plugin-render/contract/host';
 
 import { WasmKernel, set_host_bytes_source, set_host_release } from '../wasm-node/epdf_web.js';
+import { clientSync } from '@embedpdf/core';
 import {
   createKernel,
+  documentSync,
   interactionPlugin,
   kernelCounts,
   renderPlugin,
@@ -398,6 +400,45 @@ describe("a document's bytes", () => {
     } finally {
       setWasmKernel(WasmKernel);
     }
+  });
+});
+
+describe("a sync connection's view", () => {
+  test('gives its refs and functions back once the document closes and the app drops them', async () => {
+    const k = await openFixture();
+    await collectUntil(() => false);
+    const settled = () => {
+      const { refs, heldFns, subscriptions } = kernelCounts(k);
+      return { refs, heldFns, subscriptions };
+    };
+    const before = settled();
+    let cleaned = 0;
+    k.updateSettings({
+      sync: clientSync(({ sync, signal }) => {
+        sync.onChange(() => {});
+        signal.addEventListener('abort', () => {});
+        return () => void cleaned++;
+      }),
+    });
+    const ready = new Promise<void>((done) => {
+      const off = k.documents.onOpened((event) => {
+        if (event.documentId !== 'synced') return;
+        off();
+        done();
+      });
+    });
+    k.documents.openAll([{ source: { kind: 'bytes', id: 'synced', bytes }, scope: ['*'] }]);
+    await ready;
+    // `doc.sync` of the open document, read and dropped.
+    expect(documentSync(k, 'synced').order).toBe('client');
+    expect(kernelCounts(k).syncConnections).toBe(1);
+    await k.documents.close('synced');
+    expect(cleaned).toBe(1);
+    k.updateSettings({ sync: null });
+    expect(kernelCounts(k).syncConnections).toBe(0);
+    expect(await collectUntil(() => JSON.stringify(settled()) === JSON.stringify(before))).toBe(
+      true,
+    );
   });
 });
 

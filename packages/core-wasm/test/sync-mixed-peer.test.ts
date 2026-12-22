@@ -232,7 +232,7 @@ describe.skipIf(!built)('a TypeScript peer and a Rust peer', () => {
     const rust = new RustPeer(engine, 'mixed', bytes);
     const doc = await ts.open(
       { kind: 'bytes', id: 'mixed-ts', bytes: bytes.slice() },
-      { sync: true, scope: ['*'], identity: { userId: 'ts', displayName: 'TS' } },
+      { sync: 'client', scope: ['*'], identity: { userId: 'ts', displayName: 'TS' } },
     );
     try {
       const tsSent: SyncChange[] = [];

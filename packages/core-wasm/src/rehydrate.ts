@@ -10,7 +10,8 @@
  */
 import { PluginError } from '@embedpdf/core';
 import { pageTransform, type PageTransform, type Rotation } from '@embedpdf/core-geometry';
-import { isAbortSignal, isPlain, readBlobs } from './engine-bridge';
+import { Held, isAbortSignal, isPlain, readBlobs } from './engine-bridge';
+import { syncSetting } from './sync';
 
 type Obj = Record<string, unknown>;
 
@@ -211,7 +212,16 @@ const itemsOf = (value: unknown): unknown =>
 function carriedRights(own: Obj): Obj {
   if (own.identity) own.identity = carriedIdentity(own.identity);
   if (own.scope) own.scope = itemsOf(own.scope);
+  // A connection crosses by identity (`syncSetting`), not as a copy.
+  if (own.sync !== undefined) own.sync = syncSetting(own.sync);
   return own;
+}
+
+/** An open's own engine options: `carriedRights`, and its `syncStorage`
+ *  whole, as the engine reads it (`Held`). */
+function carriedOpen(own: Obj): Obj {
+  if (isObject(own.syncStorage)) own.syncStorage = new Held(own.syncStorage);
+  return carriedRights(own);
 }
 
 /** `open()`'s options as upstream's kernel reads them (`engineOptionsOf` in
@@ -222,7 +232,7 @@ function openOptions(options: unknown): unknown {
   if (!isObject(options)) return options;
   const { activate, name, signal, ...own } = options;
   return {
-    ...carriedRights(own),
+    ...carriedOpen(own),
     ...(activate !== undefined ? { activate } : {}),
     ...(name !== undefined ? { name } : {}),
     ...(signal !== undefined ? { signal } : {}),
@@ -235,7 +245,7 @@ function initialDocument(doc: unknown): unknown {
   if (!isObject(doc)) return doc;
   const { source, active, ...own } = doc;
   return {
-    ...carriedRights(own),
+    ...carriedOpen(own),
     source: readable(source),
     ...(active !== undefined ? { active } : {}),
   };
