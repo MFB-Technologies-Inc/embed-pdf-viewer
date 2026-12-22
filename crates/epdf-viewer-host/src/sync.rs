@@ -1,11 +1,13 @@
 //! `doc.sync` on the native surface (`LocalDocumentSync`): opt-in annotation
 //! sync between copies of one file. A document opened with
-//! `OpenDocumentOptions.sync` hands each local change to its
+//! `OpenDocumentOptions.sync` set to `Client` hands each local change to its
 //! `SyncChangeListener`s as a [`SyncChange`]; an app moves the change to the
 //! other copies (as records, or as text through [`stringify_sync_change`]
 //! and [`parse_sync_change`]) and applies it there with
-//! `ViewerHost::sync_apply`. The engine stops where upstream's does: no
-//! server transport and no offline store.
+//! `ViewerHost::sync_apply`. In `Server` order each local change waits as a
+//! [`SyncSubmission`] (`ViewerHost::sync_pending`, `subscribe_sync_pending`)
+//! until the server's [`SyncAnswer`] settles it (`ViewerHost::sync_answer`).
+//! The app owns the transport, as upstream's apps do.
 //!
 //! An annotation in a record crosses as the engine's JSON text
 //! (`SyncRecord.json`), as the annotation plugin's `create` takes its fields;
@@ -196,6 +198,63 @@ pub struct SyncApplyOptions {
     pub origin: Option<SyncApplyOrigin>,
 }
 
+/// Who orders a document's sync records (`DocumentSync['order']`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum SyncOrder {
+    /// Each device orders its own edits: changes go to `subscribeSync`'s listeners.
+    Client,
+    /// A server orders every edit: changes wait as submissions for its answers.
+    Server,
+}
+
+/// A local change waiting for the server's answer, under the id it is sent with
+/// (`SyncSubmission`). A retry sends the same id and the same change, even after later edits.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct SyncSubmission {
+    /// The id the server's answer names.
+    pub submission_id: String,
+    /// What the local edit changed.
+    pub change: SyncChange,
+}
+
+/// A server's answer to one submission, on this exact file and saved layer (`SyncAnswer`). The
+/// server decides every key of the submission exactly once: a record in `records`, or the key in
+/// `none`.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct SyncAnswer {
+    /// The file the rows belong to.
+    pub base: SyncBase,
+    /// The submission this answers.
+    pub submission_id: String,
+    /// The server's confirmed record of each key it has a row for.
+    pub records: Vec<SyncRecord>,
+    /// The submitted keys the server has no row for.
+    pub none: Vec<SyncKey>,
+    /// The bytes the records name, by their id. Bytes the submission itself carried may be left
+    /// out.
+    pub resources: HashMap<String, Vec<u8>>,
+}
+
+/// What `sync_answer` did with an answer (`'settled' | 'ignored'`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum SyncAnswerOutcome {
+    /// The answer settled its submission.
+    Settled,
+    /// No submission waited under its id: one already answered, or one of an earlier open.
+    Ignored,
+}
+
+/// Hears that a server-ordered document has submissions to send. Called on the viewer's own
+/// thread: return quickly and call `syncPending` from elsewhere.
+#[uniffi::export(with_foreign)]
+pub trait SyncPendingListener: Send + Sync {
+    /// A local edit committed a submission, or one already waited when the listener was added:
+    /// read them with `syncPending`.
+    fn on_pending(&self);
+    /// The document closed: no more hints. Called once, and not after a cancel.
+    fn on_end(&self);
+}
+
 /// Receives a document's sync changes. Called on the viewer's own thread: return quickly and move
 /// work elsewhere.
 #[uniffi::export(with_foreign)]
@@ -231,8 +290,72 @@ pub fn parse_sync_change(text: String) -> Result<SyncChange, ViewerError> {
     })
 }
 
-/// A refusal as it crosses. A sync refusal with a reason (`sync-disabled`, `other-version`,
-/// `needs-new-base`) crosses with the reason as its code.
+/// The text of `snapshot` (`stringifySyncSnapshot`): every record and the bytes they name, in the
+/// format `parse_sync_snapshot` reads. `invalid-input` for a snapshot not of its shape, and for one
+/// past the size limits: split it first with `split_sync_snapshot`.
+#[uniffi::export]
+pub fn stringify_sync_snapshot(snapshot: SyncSnapshot) -> Result<String, ViewerError> {
+    let snapshot = engine_snapshot(&snapshot).map_err(ViewerError::from)?;
+    epdf_engine::sync::codec::stringify_sync_snapshot(&snapshot, SyncTransferOptions::default())
+        .map_err(|e| ViewerError::from(crate::native_engine::engine_refusal(e)))
+}
+
+/// The snapshot a text holds (`parseSyncSnapshot`), checked whole: `invalid-input` for anything
+/// that isn't a snapshot of this format and version.
+#[uniffi::export]
+pub fn parse_sync_snapshot(text: String) -> Result<SyncSnapshot, ViewerError> {
+    let snapshot =
+        epdf_engine::sync::codec::parse_sync_snapshot(&text, SyncTransferOptions::default())
+            .map_err(|e| ViewerError::from(crate::native_engine::engine_refusal(e)))?;
+    snapshot_out(&snapshot)
+}
+
+/// `snapshot` as ordered parts that each fit the size limits (`splitSyncSnapshot`), every part
+/// holding its records' bytes. An empty snapshot gives one empty part. `invalid-input` when one
+/// record and its bytes cannot fit, before any part is returned.
+#[uniffi::export]
+pub fn split_sync_snapshot(snapshot: SyncSnapshot) -> Result<Vec<SyncSnapshot>, ViewerError> {
+    let snapshot = engine_snapshot(&snapshot).map_err(ViewerError::from)?;
+    let parts =
+        epdf_engine::sync::codec::split_sync_snapshot(&snapshot, SyncTransferOptions::default())
+            .map_err(|e| ViewerError::from(crate::native_engine::engine_refusal(e)))?;
+    parts.iter().map(snapshot_out).collect()
+}
+
+/// The text of `answer` (`stringifySyncAnswer`), in the format `parse_sync_answer` reads. Bytes
+/// the submission carried need not travel twice. `invalid-input` for an answer not of its shape.
+#[uniffi::export]
+pub fn stringify_sync_answer(answer: SyncAnswer) -> Result<String, ViewerError> {
+    let answer = engine_answer(&answer).map_err(ViewerError::from)?;
+    epdf_engine::sync::codec::stringify_sync_answer(&answer, SyncTransferOptions::default())
+        .map_err(|e| ViewerError::from(crate::native_engine::engine_refusal(e)))
+}
+
+/// The answer a text holds (`parseSyncAnswer`): `invalid-input` for anything that isn't an answer
+/// of this format and version, or whose bytes don't match their ids. Bytes it leaves out are
+/// checked against the submission when `sync_answer` settles it.
+#[uniffi::export]
+pub fn parse_sync_answer(text: String) -> Result<SyncAnswer, ViewerError> {
+    let answer = epdf_engine::sync::codec::parse_sync_answer(&text, SyncTransferOptions::default())
+        .map_err(|e| ViewerError::from(crate::native_engine::engine_refusal(e)))?;
+    Ok(SyncAnswer {
+        base: base_out(&serde_json::to_value(&answer.base).unwrap_or(Value::Null))?,
+        submission_id: answer.submission_id,
+        records: answer.records.iter().map(|r| record_out(r.as_value())).collect(),
+        none: answer
+            .none
+            .iter()
+            .map(|key| {
+                key_out(&key.to_value())
+                    .ok_or_else(|| invalid_state(format!("a sync key that does not read: {key:?}")))
+            })
+            .collect::<Result<_, _>>()?,
+        resources: answer.resources.into_iter().collect(),
+    })
+}
+
+/// A refusal as it crosses. A sync refusal with a reason (`sync-disabled`, `wrong-sync-order`,
+/// and the others of `epdf_ffi::error::SYNC_REASONS`) crosses with the reason as its code.
 #[derive(Clone)]
 struct Refusal {
     name: String,
@@ -246,25 +369,13 @@ impl From<Refusal> for ViewerError {
     }
 }
 
-/// The `Conflict` reasons `doc.sync` refuses with (`DocumentSync.ts:61-67`).
-const REASONS: [&str; 3] = ["sync-disabled", "other-version", "needs-new-base"];
-
 fn refusal(error: Error) -> Refusal {
-    let reason = error
-        .member("details")
-        .and_then(|d| d.get("reason"))
-        .and_then(Value::as_str)
-        .filter(|r| REASONS.contains(r))
-        .map(str::to_owned);
-    match reason {
-        Some(reason) => Refusal { name: error.name, code: Some(reason), detail: error.message },
-        None => match ViewerError::from(error) {
-            ViewerError::Kernel { name, code, detail } => Refusal { name, code, detail },
-            ViewerError::Closed => Refusal {
-                name: "Closed".into(),
-                code: Some(code::INSTANCE_CLOSED.into()),
-                detail: "closed".into(),
-            },
+    match ViewerError::from(error) {
+        ViewerError::Kernel { name, code, detail } => Refusal { name, code, detail },
+        ViewerError::Closed => Refusal {
+            name: "Closed".into(),
+            code: Some(code::INSTANCE_CLOSED.into()),
+            detail: "closed".into(),
         },
     }
 }
@@ -423,6 +534,119 @@ fn change_out(value: &Value) -> Result<SyncChange, ViewerError> {
     })
 }
 
+/// The engine's own snapshot, for the codec. Its bytes go in id order: a
+/// `HashMap` keeps none.
+fn engine_snapshot(
+    snapshot: &SyncSnapshot,
+) -> Result<epdf_engine::sync::types::SyncSnapshot, Error> {
+    use epdf_engine::sync::types::SyncRecord as EngineRecord;
+    let records = snapshot
+        .records
+        .iter()
+        .map(|r| record_in(r).map(EngineRecord::from_value))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(epdf_engine::sync::types::SyncSnapshot {
+        base: engine_base(&snapshot.base)?,
+        records,
+        resources: engine_resources(&snapshot.resources),
+    })
+}
+
+/// The engine's snapshot as the record.
+fn snapshot_out(
+    snapshot: &epdf_engine::sync::types::SyncSnapshot,
+) -> Result<SyncSnapshot, ViewerError> {
+    Ok(SyncSnapshot {
+        base: base_out(&serde_json::to_value(&snapshot.base).unwrap_or(Value::Null))?,
+        records: snapshot.records.iter().map(|r| record_out(r.as_value())).collect(),
+        resources: snapshot.resources.clone().into_iter().collect(),
+    })
+}
+
+/// The engine's own answer, for the codec.
+fn engine_answer(answer: &SyncAnswer) -> Result<epdf_engine::sync::types::SyncAnswer, Error> {
+    use epdf_engine::sync::types::{SyncKey as EngineKey, SyncRecord as EngineRecord};
+    let records = answer
+        .records
+        .iter()
+        .map(|r| record_in(r).map(EngineRecord::from_value))
+        .collect::<Result<Vec<_>, _>>()?;
+    let none = answer
+        .none
+        .iter()
+        .map(|key| {
+            EngineKey::from_value(&key_in(key)).ok_or_else(|| {
+                Error::engine("InvalidArg", format!("not a sync key: {}", key_in(key)))
+                    .with("code", code::INVALID_INPUT)
+            })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(epdf_engine::sync::types::SyncAnswer::new(
+        engine_base(&answer.base)?,
+        answer.submission_id.clone(),
+        records,
+        none,
+        engine_resources(&answer.resources),
+    ))
+}
+
+fn engine_base(base: &SyncBase) -> Result<epdf_engine::sync::types::SyncBase, Error> {
+    serde_json::from_value(base_in(base))
+        .map_err(|e| Error::engine("InvalidArg", e.to_string()).with("code", code::INVALID_INPUT))
+}
+
+fn engine_resources(
+    resources: &HashMap<String, Vec<u8>>,
+) -> epdf_engine::sync::types::SyncResources {
+    let mut ids: Vec<&String> = resources.keys().collect();
+    ids.sort();
+    ids.into_iter().map(|id| (id.clone(), resources[id].clone())).collect()
+}
+
+/// An answer as the kernel's JSON (`SyncAnswer`, resources as `{"$bytes"}`).
+fn answer_in(answer: &SyncAnswer) -> Result<Value, Error> {
+    Ok(json!({
+        "format": epdf_engine::sync::types::SYNC_ANSWER_FORMAT,
+        "version": epdf_engine::sync::types::SYNC_ANSWER_VERSION,
+        "base": base_in(&answer.base),
+        "submissionId": answer.submission_id,
+        "records": answer.records.iter().map(record_in).collect::<Result<Vec<_>, _>>()?,
+        "none": answer.none.iter().map(key_in).collect::<Vec<_>>(),
+        "resources": resources_in(&answer.resources),
+    }))
+}
+
+/// `pending()`'s answer: each submission, its change's resources as
+/// `{"$bytes"}`.
+fn submissions_out(value: &Value) -> Result<Vec<SyncSubmission>, ViewerError> {
+    let Some(listed) = value.as_array() else {
+        return Err(invalid_state(format!("pending submissions that are not a list: {value}")));
+    };
+    listed
+        .iter()
+        .map(|submission| {
+            Ok(SyncSubmission {
+                submission_id: submission
+                    .get("submissionId")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| {
+                        invalid_state(format!("a submission without its id: {submission}"))
+                    })?
+                    .to_owned(),
+                change: change_out(submission.get("change").unwrap_or(&Value::Null))?,
+            })
+        })
+        .collect()
+}
+
+fn outcome_out(value: &Value) -> Result<SyncAnswerOutcome, ViewerError> {
+    match value.as_str() {
+        Some("settled") => Ok(SyncAnswerOutcome::Settled),
+        Some("ignored") => Ok(SyncAnswerOutcome::Ignored),
+        _ => Err(invalid_state(format!("an answer status the engine does not give: {value}"))),
+    }
+}
+
 /// The engine's own change, for the codec.
 fn engine_change(change: &SyncChange) -> Result<epdf_engine::sync::types::SyncChange, Error> {
     use epdf_engine::sync::types::{SyncBase as EngineBase, SyncRecord as EngineRecord};
@@ -431,20 +655,14 @@ fn engine_change(change: &SyncChange) -> Result<epdf_engine::sync::types::SyncCh
         .iter()
         .map(|r| record_in(r).map(EngineRecord::from_value))
         .collect::<Result<Vec<_>, _>>()?;
-    let base: EngineBase = serde_json::from_value(base_in(&change.base)).map_err(|e| {
-        Error::engine("InvalidArg", e.to_string()).with("code", code::INVALID_INPUT)
-    })?;
-    let mut resources = epdf_engine::sync::types::SyncResources::default();
-    let mut ids: Vec<&String> = change.resources.keys().collect();
-    ids.sort();
-    for id in ids {
-        resources.insert(id.clone(), change.resources[id].clone());
-    }
+    let base: EngineBase = engine_base(&change.base)?;
+    let resources = engine_resources(&change.resources);
     Ok(epdf_engine::sync::types::SyncChange::new(base, change.op_id.clone(), records, resources))
 }
 
-fn author_in(author: &SyncAuthor) -> Value {
-    let identity = &author.identity;
+/// An identity as the engine's JSON (`Identity`): `userId`, and the others
+/// it has.
+pub(crate) fn identity_in(identity: &SyncIdentity) -> Value {
     let mut id = Map::new();
     id.insert("userId".into(), json!(identity.user_id));
     if let Some(name) = &identity.display_name {
@@ -456,7 +674,11 @@ fn author_in(author: &SyncAuthor) -> Value {
     if !identity.groups.is_empty() {
         id.insert("groups".into(), json!(identity.groups));
     }
-    let mut value = json!({ "identity": Value::Object(id), "scope": author.scope });
+    Value::Object(id)
+}
+
+fn author_in(author: &SyncAuthor) -> Value {
+    let mut value = json!({ "identity": identity_in(&author.identity), "scope": author.scope });
     if let Some(prefix) = &author.name_prefix {
         value["namePrefix"] = json!(prefix);
     }
@@ -667,19 +889,86 @@ impl ViewerHost {
                     Ok(off) => off,
                     Err(error) => return Ok(Err(refusal(error))),
                 };
-                // The end comes once the engine handle has closed, as
-                // `LocalSyncTable.close` does: a plugin's lifetime ends
-                // earlier, while a write can still be answered.
-                let closed = AbortSignal::new();
-                let watch = s.kernel.documents().events().map(|events| {
-                    let closed = closed.clone();
-                    events.closed.on(move |event: &Value| {
-                        if event.get("documentId").and_then(Value::as_str) == Some(&*document_id) {
-                            closed.abort(Error::new("the document closed"));
-                        }
-                        Ok(())
-                    })
-                });
+                let (closed, watch) = closed_signal(s, document_id);
+                slot.fill_until_end(
+                    &closed,
+                    || {
+                        Unsubscribe::new(move || {
+                            off.call();
+                            watch.iter().for_each(Unsubscribe::call);
+                        })
+                    },
+                    move || ending.on_end(),
+                );
+                Ok(Ok(()))
+            })
+            .await?;
+        registered.map_err(ViewerError::from)?;
+        Ok(subscription)
+    }
+
+    /// `doc.sync.order`: who orders the document's records, or absent when it was opened without
+    /// sync.
+    pub async fn sync_order(&self, document_id: String) -> Result<Option<SyncOrder>, ViewerError> {
+        use epdf_kernel::engine::SyncOrder as Order;
+        self.call(move |s| {
+            Ok(handle(s, &document_id)?.sync_order().map(|order| match order {
+                Order::Client => SyncOrder::Client,
+                Order::Server => SyncOrder::Server,
+            }))
+        })
+        .await
+    }
+
+    /// `doc.sync.pending()`, server order: a copy of every submission the server has not answered,
+    /// in the order they were made, edits from before any listener included. Send each and pass
+    /// the server's answer to `sync_answer`. Refused with `wrong-sync-order` in client order,
+    /// `sync-disabled` without sync, and `permission-denied` without `doc.annotate.read` and
+    /// `doc.download`.
+    pub async fn sync_pending(
+        &self,
+        document_id: String,
+        cancel: Arc<CancelToken>,
+    ) -> Result<Vec<SyncSubmission>, ViewerError> {
+        let args = || Ok(Vec::new());
+        self.sync_call(document_id, "sync.pending", args, Some(cancel), |v| submissions_out(&v))
+            .await
+    }
+
+    /// `doc.sync.answer(answer)`, server order: the server's answer to one submission, taken in
+    /// one write. `Settled` when it settled a waiting submission, `Ignored` when none waited under
+    /// its id. Refused with `wrong-sync-order` in client order, `invalid-input` for an answer not of
+    /// its shape, and `permission-denied` without `doc.annotate.modify` and `doc.annotate.import`.
+    pub async fn sync_answer(
+        &self,
+        document_id: String,
+        answer: SyncAnswer,
+        cancel: Arc<CancelToken>,
+    ) -> Result<SyncAnswerOutcome, ViewerError> {
+        let args = move || Ok(vec![answer_in(&answer)?]);
+        self.sync_call(document_id, "sync.answer", args, Some(cancel), |v| outcome_out(&v)).await
+    }
+
+    /// `doc.sync.onPending(listener)`, server order: `listener` hears each time a local edit
+    /// commits a submission, and once soon after it is added when one already waits, until the
+    /// subscription is cancelled or the document closes, which calls its `on_end`. A closing
+    /// document sends no more hints. Refused as `sync_pending` is.
+    pub async fn subscribe_sync_pending(
+        &self,
+        document_id: String,
+        listener: Arc<dyn SyncPendingListener>,
+    ) -> Result<Arc<Subscription>, ViewerError> {
+        let (subscription, slot) = Subscription::pending(self.post.clone());
+        let registered = self
+            .call(move |s| {
+                let doc = handle(s, &document_id)?;
+                let ending = listener.clone();
+                let off = doc.on_sync_pending(std::rc::Rc::new(move || listener.on_pending()));
+                let off = match off {
+                    Ok(off) => off,
+                    Err(error) => return Ok(Err(refusal(error))),
+                };
+                let (closed, watch) = closed_signal(s, document_id);
                 slot.fill_until_end(
                     &closed,
                     || {
@@ -697,6 +986,28 @@ impl ViewerHost {
         Ok(subscription)
     }
 }
+
+/// A signal aborted once the kernel tells that `document_id` closed, and
+/// what stops watching for it. The end comes once the engine handle has
+/// closed, as `LocalSyncTable.close` does: a plugin's lifetime ends earlier,
+/// while a write can still be answered.
+fn closed_signal(s: &Session, document_id: String) -> (AbortSignal, Option<Unsubscribe>) {
+    let closed = AbortSignal::new();
+    let watch = s.kernel.documents().events().map(|events| {
+        let closed = closed.clone();
+        events.closed.on(move |event: &Value| {
+            if event.get("documentId").and_then(Value::as_str) == Some(&*document_id) {
+                closed.abort(Error::new("the document closed"));
+            }
+            Ok(())
+        })
+    });
+    (closed, watch)
+}
+
+#[cfg(test)]
+#[path = "sync_listener_timing.rs"]
+mod listener_timing;
 
 #[cfg(test)]
 mod tests {
@@ -733,7 +1044,7 @@ mod tests {
                 name: None,
                 password: None,
                 activate: true,
-                sync: true,
+                sync: Some(crate::OpenSync::Client),
                 annotation_name_prefix: None,
             };
             let bytes = test_support::fixture(test_support::REPORT);
@@ -814,7 +1125,7 @@ mod tests {
             name: None,
             password: None,
             activate: true,
-            sync: true,
+            sync: Some(crate::OpenSync::Client),
             annotation_name_prefix: None,
         };
         let bytes = test_support::fixture(test_support::REPORT);
@@ -828,7 +1139,7 @@ mod tests {
             let id = doc.clone();
             block_on(host.call(move |s| {
                 let id = handle(s, &id)?.id();
-                crate::native_engine::sync_send(&id, &facts, u64::MAX).unwrap();
+                crate::native_engine::sync_send(&id, &facts).unwrap();
                 Ok(())
             }))
             .unwrap();
@@ -946,7 +1257,7 @@ mod tests {
             name: None,
             password: None,
             activate: true,
-            sync: true,
+            sync: Some(crate::OpenSync::Client),
             annotation_name_prefix: None,
         };
         let bytes = test_support::fixture(test_support::REPORT);
@@ -1150,7 +1461,7 @@ mod tests {
             name: None,
             password: None,
             activate: true,
-            sync: true,
+            sync: Some(crate::OpenSync::Client),
             annotation_name_prefix: None,
         };
         let doc = block_on(host.open_document(bytes, options)).unwrap().id;

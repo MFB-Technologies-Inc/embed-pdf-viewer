@@ -42,7 +42,7 @@ fn options() -> OpenDocumentOptions {
         name: None,
         password: None,
         activate: true,
-        sync: false,
+        sync: None,
         annotation_name_prefix: None,
     }
 }
@@ -3185,6 +3185,7 @@ fn every_plugin_builds_together() {
     let ticks = Arc::new(Ticks::default());
     let config = ViewerConfig {
         scope: None,
+        identity: None,
         metadata: true,
         search: Some(SearchConfig::default()),
         render: Some(RenderConfig::default()),

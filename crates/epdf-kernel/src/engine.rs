@@ -265,6 +265,44 @@ pub trait DocumentHandle {
         let _ = listener;
         Err(Error::new("[engine] this engine has no doc.sync").with("code", "unsupported"))
     }
+    /// `doc.sync.order`: who orders the document's records, or `None` for a
+    /// document opened without sync, and for a host with no `doc.sync`.
+    fn sync_order(&self) -> Option<SyncOrder> {
+        None
+    }
+    /// `doc.sync.onPending(handler)`, server order: `listener` is called
+    /// after each local submission commits, and once soon after it is added
+    /// when a submission already waits. Answers the unsubscriber. An engine
+    /// refuses it as `doc.sync` does (`sync-disabled`, `wrong-sync-order`).
+    /// A host with no `doc.sync` keeps this default, `unsupported`.
+    /// `sync.pending` and `sync.answer` are [`call`](Self::call)s.
+    fn on_sync_pending(&self, listener: Rc<dyn Fn()>) -> Result<Unsubscribe, Error> {
+        let _ = listener;
+        Err(Error::new("[engine] this engine has no doc.sync").with("code", "unsupported"))
+    }
+    /// `doc.sync.recovery`, server order: the `SyncRecovery` as JSON, or
+    /// `null` for a document whose sync keeps nothing in storage.
+    fn sync_recovery(&self) -> Value {
+        Value::Null
+    }
+}
+
+/// Who orders a document's sync records (`DocumentSync['order']`): each
+/// device for itself, or a server that answers every edit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SyncOrder {
+    Client,
+    Server,
+}
+
+impl SyncOrder {
+    /// As `OpenInput.sync` spells it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SyncOrder::Client => "client",
+            SyncOrder::Server => "server",
+        }
+    }
 }
 
 impl dyn DocumentHandle {

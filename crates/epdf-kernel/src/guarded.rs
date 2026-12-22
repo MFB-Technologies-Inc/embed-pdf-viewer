@@ -15,7 +15,7 @@ use std::rc::Rc;
 
 use serde_json::Value;
 
-use crate::engine::{Answer, CallFacts, DocumentHandle, DocumentSecurity, EngineCall};
+use crate::engine::{Answer, CallFacts, DocumentHandle, DocumentSecurity, EngineCall, SyncOrder};
 use crate::error::{Error, code, plugin_error, to_plugin_error};
 use crate::rt::{self, Promise};
 use crate::signal::AbortSignal;
@@ -195,6 +195,21 @@ impl DocumentHandle for GuardedHandle {
     /// `doc.sync.onChange` throws synchronously; the guard maps the throw.
     fn on_sync_change(&self, listener: Rc<dyn Fn(&Value)>) -> Result<Unsubscribe, Error> {
         self.inner.on_sync_change(listener).map_err(|e| to_plugin_error(&self.guard.capability, &e))
+    }
+
+    fn sync_order(&self) -> Option<SyncOrder> {
+        self.inner.sync_order()
+    }
+
+    /// `doc.sync.onPending` throws synchronously, as `onChange` does.
+    fn on_sync_pending(&self, listener: Rc<dyn Fn()>) -> Result<Unsubscribe, Error> {
+        self.inner
+            .on_sync_pending(listener)
+            .map_err(|e| to_plugin_error(&self.guard.capability, &e))
+    }
+
+    fn sync_recovery(&self) -> Value {
+        self.inner.sync_recovery()
     }
 }
 

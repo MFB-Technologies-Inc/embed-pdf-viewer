@@ -46,7 +46,11 @@ impl Session {
     ) -> Result<Session, Error> {
         let worker = EngineWorker::spawn();
         HostTable::install_bytes_resolver();
-        let engine = Rc::new(NativeEngine::new(worker.clone(), post.clone(), config.scope.clone()));
+        let identity = config.identity.as_ref().map(crate::sync::identity_in);
+        let engine = Rc::new(
+            NativeEngine::new(worker.clone(), post.clone(), config.scope.clone())
+                .identified(identity),
+        );
         let reporter = delegate.clone();
         let options = KernelOptions {
             fetch: fetcher.map(|foreign| {

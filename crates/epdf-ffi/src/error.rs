@@ -5,8 +5,10 @@
 pub enum ViewerError {
     /// A call failed. `code` is the stable value to branch on (`permission-denied`,
     /// `operation-cancelled`, `operation-failed` and the like); `invalid-state` marks a bug in the
-    /// bindings rather than your mistake. `name` is the error's class and `detail` a message for
-    /// people, which can change between releases.
+    /// bindings rather than your mistake. A sync refusal carries its reason as the code
+    /// (`sync-disabled`, `wrong-sync-order`, `pending-submissions` and the others in
+    /// `SYNC_REASONS`). `name` is the error's class and `detail` a message for people, which can
+    /// change between releases.
     #[error("{name}: {detail}")]
     Kernel { name: String, code: Option<String>, detail: String },
     /// The kernel thread is gone, or the handle's value was released.
@@ -25,14 +27,57 @@ pub const INVALID_STATE: &str = "invalid-state";
 /// makes it, and an error without a code `operation-failed`. `name` and
 /// `detail` are kept, so an engine error from the wire still leads its
 /// detail with its engine code.
+///
+/// A sync refusal is the exception: an error whose `details.reason` is one of
+/// [`SYNC_REASONS`] crosses with that reason as its code, whether `doc.sync`
+/// refused it or a plugin's write did (a page edit or a signing refused with
+/// `pending-submissions` or `mixed-base-change`). `toPluginError` maps the
+/// engine's `Conflict` to `operation-failed` and keeps the reason only in
+/// `details`, which does not cross.
 impl From<epdf_kernel::Error> for ViewerError {
     fn from(error: epdf_kernel::Error) -> Self {
         let code = match error.code() {
             Some(INVALID_STATE) => INVALID_STATE,
-            _ => epdf_kernel::error::plugin_code_of(&error),
+            _ => {
+                sync_reason_of(&error).unwrap_or_else(|| epdf_kernel::error::plugin_code_of(&error))
+            }
         };
         ViewerError::Kernel { code: Some(code.into()), name: error.name, detail: error.message }
     }
+}
+
+/// The `details.reason` values a sync refusal carries (`Conflict`), which
+/// cross as the error's code: `doc.sync`'s own (`DocumentSync.ts`), and those
+/// of server order and its storage (`LocalDocumentSync.ts`,
+/// `StorageBinding.ts`, `CheckpointWriter.ts`, `WorkerQueue.ts` and the
+/// worker's sync tracker).
+pub const SYNC_REASONS: [&str; 20] = [
+    "sync-disabled",
+    "other-version",
+    "needs-new-base",
+    "wrong-sync-order",
+    "pending-submissions",
+    "recovery-required",
+    "storage-unavailable",
+    "storage-timeout",
+    "storage-busy",
+    "storage-release-failed",
+    "no-storage-retry",
+    "no-recovery-copy",
+    "recovery-copy-timeout",
+    "restore-timeout",
+    "missing-checkpoint",
+    "invalid-checkpoint",
+    "mixed-base-change",
+    "sync-too-complex",
+    "pending-full",
+    "stale-checkpoint",
+];
+
+/// The sync reason `error` refuses with, when it is one of [`SYNC_REASONS`].
+pub fn sync_reason_of(error: &epdf_kernel::Error) -> Option<&'static str> {
+    let reason = error.member("details")?.get("reason")?.as_str()?;
+    SYNC_REASONS.into_iter().find(|known| *known == reason)
 }
 
 impl ViewerError {

@@ -24,7 +24,7 @@ pub fn options() -> OpenDocumentOptions {
         name: None,
         password: None,
         activate: true,
-        sync: false,
+        sync: None,
         annotation_name_prefix: None,
     }
 }

@@ -59,8 +59,8 @@ use serde_json::Value;
 
 pub use api::{
     DocumentEvent, DocumentEventListener, DocumentInfo, DocumentStatus, OpenDocumentOptions,
-    PageInfo, SaveMode, ViewerConfig, ViewerDelegate, ViewerSettings, ViewerSettingsField,
-    ViewerSettingsPatch,
+    OpenSync, PageInfo, SaveMode, ViewerConfig, ViewerDelegate, ViewerSettings,
+    ViewerSettingsField, ViewerSettingsPatch,
 };
 use api::{Lifecycle, decode_pages};
 pub use commands::{StandardCommandCompletion, StandardCommandList, StandardCommandsPlatform};

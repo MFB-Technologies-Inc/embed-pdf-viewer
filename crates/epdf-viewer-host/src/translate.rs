@@ -75,6 +75,9 @@ pub enum Decode {
     /// transaction the written items' events go out in, with `origin`
     /// (`SyncApplyOrigin`) on each (`publishRemote`).
     SyncApply { op_id: String, origin: Option<Value> },
+    /// `sync.answer`: a write answering `{status, written, hasPending}`, the
+    /// written items' events published as the server's (`notice`).
+    SyncAnswer,
 }
 
 /// A decoded answer: the call's value, and the document events the write
@@ -881,8 +884,13 @@ pub fn decode(decode: &Decode, reply: Reply) -> Result<Decoded, Error> {
         Decode::Field(name) => take(&mut result, name)?,
         Decode::Only(name) => json!({ *name: take(&mut result, name)? }),
         Decode::Inner => take(&mut result, "result")?,
-        Decode::Mutation | Decode::SyncApply { .. } => {
+        Decode::Mutation | Decode::SyncApply { .. } | Decode::SyncAnswer => {
             let mut value = match decode {
+                Decode::SyncAnswer => json!({
+                    "status": take(&mut result, "status")?,
+                    "written": result.remove("written").unwrap_or_else(|| json!([])),
+                    "hasPending": result.remove("hasPending").unwrap_or(Value::Bool(false)),
+                }),
                 // `{result, written}`: what the apply did, and the items
                 // whose events go out as the remote sessions'.
                 Decode::SyncApply { .. } => json!({

@@ -695,6 +695,116 @@ fn call_facts_reach_the_handle_through_the_guard() {
     assert_eq!(plain.peek().unwrap().unwrap(), serde_json::json!("pages.list"));
 }
 
+/// `doc.sync`'s server members (map-kernel §0): the guarded handle hands
+/// `order`, `onPending` and `recovery` to the handle, `onPending`'s throw
+/// mapped as `onChange`'s is, and a handle without `doc.sync` answers no
+/// order, `unsupported` and no recovery.
+#[test]
+fn the_sync_order_pending_and_recovery_reach_the_handle_through_the_guard() {
+    use epdf_kernel::engine::{DocumentHandle, SyncOrder};
+    use epdf_kernel::guarded::{GuardedLifetime, guard_handle};
+    use epdf_kernel::signal::AbortSignal;
+
+    struct Server(Rc<std::cell::Cell<usize>>);
+    impl DocumentHandle for Server {
+        fn id(&self) -> String {
+            "a".into()
+        }
+        fn capabilities(&self) -> serde_json::Value {
+            serde_json::json!({})
+        }
+        fn security(&self) -> Rc<dyn epdf_kernel::engine::DocumentSecurity> {
+            unimplemented!()
+        }
+        fn has(&self, _: &str) -> bool {
+            true
+        }
+        fn call(
+            &self,
+            _: &str,
+            _: Option<u32>,
+            _: Vec<serde_json::Value>,
+        ) -> epdf_kernel::engine::EngineCall<serde_json::Value> {
+            unimplemented!()
+        }
+        fn page_index(&self, _: u32) -> Result<u32, epdf_kernel::Error> {
+            Ok(0)
+        }
+        fn subscribe(&self, _: Rc<dyn Fn(&serde_json::Value)>) -> epdf_kernel::Unsubscribe {
+            epdf_kernel::Unsubscribe::noop()
+        }
+        fn sync_order(&self) -> Option<SyncOrder> {
+            Some(SyncOrder::Server)
+        }
+        fn on_sync_pending(
+            &self,
+            listener: Rc<dyn Fn()>,
+        ) -> Result<epdf_kernel::Unsubscribe, epdf_kernel::Error> {
+            if self.0.get() > 0 {
+                return Err(epdf_kernel::Error::engine(
+                    "Conflict",
+                    "sync: this operation requires server ordering",
+                )
+                .with("details", json!({ "reason": "wrong-sync-order" })));
+            }
+            self.0.set(1);
+            listener();
+            Ok(epdf_kernel::Unsubscribe::noop())
+        }
+        fn sync_recovery(&self) -> serde_json::Value {
+            json!({ "state": "active" })
+        }
+    }
+
+    epdf_kernel::rt::reset();
+    let lifetime = GuardedLifetime { signal: AbortSignal::new(), instance_id: "a#1".into() };
+    let guarded = guard_handle(Rc::new(Server(Rc::default())), lifetime, "annotation");
+    assert_eq!(guarded.sync_order(), Some(SyncOrder::Server));
+    assert_eq!(guarded.sync_recovery(), json!({ "state": "active" }));
+    let heard = Rc::new(std::cell::Cell::new(0));
+    let hears = heard.clone();
+    guarded.on_sync_pending(Rc::new(move || hears.set(hears.get() + 1))).unwrap();
+    assert_eq!(heard.get(), 1);
+    let refused = guarded.on_sync_pending(Rc::new(|| {})).err().unwrap();
+    assert_eq!(refused.plugin_code(), Some("operation-failed"));
+    assert_eq!(refused.member("details").unwrap()["reason"], "wrong-sync-order");
+
+    // A handle with no `doc.sync` keeps the defaults.
+    struct Plain;
+    impl DocumentHandle for Plain {
+        fn id(&self) -> String {
+            "b".into()
+        }
+        fn capabilities(&self) -> serde_json::Value {
+            serde_json::json!({})
+        }
+        fn security(&self) -> Rc<dyn epdf_kernel::engine::DocumentSecurity> {
+            unimplemented!()
+        }
+        fn has(&self, _: &str) -> bool {
+            true
+        }
+        fn call(
+            &self,
+            _: &str,
+            _: Option<u32>,
+            _: Vec<serde_json::Value>,
+        ) -> epdf_kernel::engine::EngineCall<serde_json::Value> {
+            unimplemented!()
+        }
+        fn page_index(&self, _: u32) -> Result<u32, epdf_kernel::Error> {
+            Ok(0)
+        }
+        fn subscribe(&self, _: Rc<dyn Fn(&serde_json::Value)>) -> epdf_kernel::Unsubscribe {
+            epdf_kernel::Unsubscribe::noop()
+        }
+    }
+    assert_eq!(Plain.sync_order(), None);
+    assert_eq!(Plain.sync_recovery(), serde_json::Value::Null);
+    let unsupported = Plain.on_sync_pending(Rc::new(|| {})).err().unwrap();
+    assert_eq!(unsupported.code(), Some("unsupported"));
+}
+
 #[test]
 fn a_string_load_cursor_skips_queued_events_at_or_below_it_as_javascript_compares() {
     rt::reset();

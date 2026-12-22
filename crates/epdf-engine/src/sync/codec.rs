@@ -364,7 +364,7 @@ pub(crate) fn assert_sync_answer(
 /// The answer a request carries: `value` without its bytes, which are
 /// `resources`, checked as [`assert_sync_answer`] checks it against the
 /// bytes of the submission it answers, `submitted`.
-pub(crate) fn sync_answer_of(
+pub fn sync_answer_of(
     value: &Value,
     resources: SyncResources,
     limits: &BundleLimits,

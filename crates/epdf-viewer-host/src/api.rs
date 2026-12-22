@@ -30,6 +30,13 @@ pub struct ViewerConfig {
     /// they do not govern (`DEFAULT_LOCAL_SCOPE`); `["*"]` is everything.
     #[uniffi(default = None)]
     pub scope: Option<Vec<String>>,
+    /// Who opens every document (`OpenInput.identity`): what annotations are
+    /// attributed to, what `:self` and `:group=` scopes and collaboration
+    /// rights are checked against, and the account a server-ordered sync's
+    /// storage belongs to. Fixed when the host is created, like `scope`.
+    /// `None` opens as nobody.
+    #[uniffi(default = None)]
+    pub identity: Option<crate::sync::SyncIdentity>,
     /// Install `metadataPlugin()`: the document Info dict, read and edited.
     #[uniffi(default = false)]
     pub metadata: bool,
@@ -149,12 +156,14 @@ pub struct OpenDocumentOptions {
     /// Whether the new document becomes the active one. Defaults to `true`.
     #[uniffi(default = true)]
     pub activate: bool,
-    /// Keep annotation sync for the document (`OpenInput.sync`): each local change to its
-    /// annotations goes to `subscribeSync`'s listeners as records, and `syncApply` takes the
-    /// records of other copies of the file. Defaults to `false`, which makes every sync call
-    /// refuse with `sync-disabled`.
-    #[uniffi(default = false)]
-    pub sync: bool,
+    /// Keep annotation sync for the document, and who orders its records (`OpenInput.sync`).
+    /// `Client`: each local change to its annotations goes to `subscribeSync`'s listeners as
+    /// records, and `syncApply` takes the records of other copies of the file. `Server`: each local
+    /// change waits as a submission (`syncPending`, `subscribeSyncPending`) until the server's
+    /// answer settles it (`syncAnswer`). `Off` keeps none, and every sync call refuses with
+    /// `sync-disabled`. Absent follows the viewer's setting, which is none today.
+    #[uniffi(default = None)]
+    pub sync: Option<OpenSync>,
     /// What the names of the annotations this session makes start with
     /// (`OpenInput.annotationNamePrefix`): nonempty text without a null character, else
     /// `invalid-input`. It applies without `sync` too. Where a copy can receive an edit before the
@@ -165,20 +174,42 @@ pub struct OpenDocumentOptions {
     pub annotation_name_prefix: Option<String>,
 }
 
+/// Whether a document keeps annotation sync, and who orders its records (`OpenInput.sync`, where
+/// `null` is `Off` and a missing member the viewer's setting).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum OpenSync {
+    /// No sync, even when the viewer has one: every sync call refuses with `sync-disabled`.
+    Off,
+    /// Each device orders its own edits: for save and restore, peers and relays.
+    Client,
+    /// A server orders every edit: local changes wait as submissions for its answers.
+    Server,
+}
+
 /// The engine's open options (`OpenInput`) of an `OpenDocumentOptions`: the kernel hands them to
 /// `Engine::open`, where `NativeEngine::open` reads the password, `sync` and
 /// `annotationNamePrefix`.
 pub(crate) fn engine_options(
     password: Option<String>,
-    sync: bool,
+    sync: Option<OpenSync>,
     annotation_name_prefix: Option<String>,
 ) -> serde_json::Map<String, Value> {
     let mut engine = serde_json::Map::new();
     if let Some(password) = password {
         engine.insert("password".into(), password.into());
     }
-    if sync {
-        engine.insert("sync".into(), true.into());
+    match sync {
+        // Left out: the viewer's setting applies.
+        None => {}
+        Some(OpenSync::Off) => {
+            engine.insert("sync".into(), Value::Null);
+        }
+        Some(OpenSync::Client) => {
+            engine.insert("sync".into(), "client".into());
+        }
+        Some(OpenSync::Server) => {
+            engine.insert("sync".into(), "server".into());
+        }
     }
     if let Some(prefix) = annotation_name_prefix {
         engine.insert("annotationNamePrefix".into(), prefix.into());
