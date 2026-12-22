@@ -679,11 +679,15 @@ public sealed class SyncRecovery
         this.documentId = documentId;
     }
 
-    /// <summary>Where the storage stands, and what can be done, in one read.</summary>
+    /// <summary>
+    /// Where the storage stands, and what can be done, in one read. Throws
+    /// <see cref="PdfErrorCode.Unsupported"/> once the document keeps nothing
+    /// in storage.
+    /// </summary>
     public async Task<SyncRecoveryStatus> GetStatusAsync(CancellationToken cancellationToken = default)
     {
         var status = await viewer.Run(() => viewer.Host.SyncRecovery(documentId), cancellationToken).ConfigureAwait(false)
-            ?? throw new PdfException("TypeError", PdfErrorCode.InvalidState, "a storage-backed document answered no recovery");
+            ?? throw new PdfException(PdfErrorCode.Unsupported, "the document keeps nothing in storage");
         return Ffi.ToPublic(status);
     }
 

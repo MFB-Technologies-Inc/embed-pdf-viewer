@@ -248,6 +248,39 @@ public sealed class SyncTests
         Assert.Equal(await sync.KeyOfAsync(back.AnnotationRef), created.Change.Records[0].Key);
     }
 
+    /// <summary>
+    /// A connector that throws, at once or from its task, fails the open with
+    /// <see cref="PdfErrorCode.OperationFailed"/>, whatever it threw.
+    /// </summary>
+    [Fact]
+    public async Task AConnectThatThrowsFailsTheOpenWithOperationFailed()
+    {
+        var thrown = new Func<Task<IAsyncDisposable?>>[]
+        {
+            () => throw new IOException("the room is full"),
+            async () =>
+            {
+                await Task.Yield();
+                throw new PdfException(PdfErrorCode.PermissionDenied, "the room is closed");
+            },
+        };
+        foreach (var connect in thrown)
+        {
+            await using var viewer = await PdfViewer.CreateAsync(new PdfViewerOptions
+            {
+                Interaction = true, Annotation = "", Sync = new ViewerSyncOptions(SyncOrder.Client) { Connector = new ThrowingConnector(connect) },
+            });
+            var refused = await Assert.ThrowsAsync<PdfException>(() => viewer.OpenAsync(Fixture.Data("report")).WaitAsync(TimeSpan.FromSeconds(10)));
+            Assert.Equal(PdfErrorCode.OperationFailed, refused.Code);
+            Assert.StartsWith("initial sync of", refused.Detail);
+        }
+    }
+
+    sealed class ThrowingConnector(Func<Task<IAsyncDisposable?>> connect) : ISyncConnector
+    {
+        public Task<IAsyncDisposable?> ConnectAsync(string documentId, CancellationToken connectionEnded) => connect();
+    }
+
     /// <summary>A connector that records its connections, and a send held until the test lets it go.</summary>
     sealed class Connector : ISyncConnector
     {

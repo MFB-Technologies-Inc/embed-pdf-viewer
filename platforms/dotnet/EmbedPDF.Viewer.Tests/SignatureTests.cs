@@ -831,6 +831,11 @@ public sealed class SignatureTests
         var limited = await signatures.ValidateFieldAsync(field);
         Assert.NotEqual(SignatureTrustStatus.Trusted, limited.Trust);
         Assert.NotNull(limited.TrustProblem);
+        // So does a TrustAnchors limited to timestamps, set as it is.
+        viewer.SetTrust(new TrustAnchors([TestCertificate()]) { Uses = [SignatureTrustUse.Timestamps] });
+        var timestampsOnly = await signatures.ValidateFieldAsync(field);
+        Assert.NotEqual(SignatureTrustStatus.Trusted, timestampsOnly.Trust);
+        Assert.NotNull(timestampsOnly.TrustProblem);
 
         // A provider's own source, and a provider that fails is a gap.
         viewer.SetTrust(new ProviderTrust(request => Task.FromResult(new SignatureTrustAnswer(
