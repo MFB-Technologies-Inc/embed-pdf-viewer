@@ -105,9 +105,12 @@ thread_local! {
     /// Each storage-backed document's binding (`WorkerQueue.writers`), from
     /// its open's answer until its close's.
     static BINDINGS: RefCell<HashMap<String, Rc<StorageBinding>>> = RefCell::new(HashMap::new());
-    /// Each storage-backed document's `SyncRecovery`, by id, for as long as
-    /// its engine lives: a closed document's answers `closed`.
-    static RECOVERIES: RefCell<HashMap<String, SyncRecovery>> = RefCell::new(HashMap::new());
+    /// Each storage-backed document, by id, for as long as a handle of it
+    /// lives: a closed document's recovery answers `closed`. The state
+    /// keeps the recovery; an entry whose state is gone is dropped as the
+    /// next one goes in, so the map never outgrows the live handles.
+    static RECOVERIES: RefCell<HashMap<String, std::rc::Weak<NativeDocumentState>>> =
+        RefCell::new(HashMap::new());
     /// What a storage line keeps of each call it sent, by job id.
     static LINED: RefCell<HashMap<u64, LinedCall>> = RefCell::new(HashMap::new());
     /// Calls whose reply timer fired: a late answer is dropped whole.
@@ -137,6 +140,33 @@ struct LinedCall {
     end_copy: Option<Box<dyn FnOnce()>>,
     /// `replyTimer`.
     timer: Option<TimerId>,
+}
+
+impl LinedCall {
+    /// Call `id`, taken out of the calls a line keeps.
+    fn take(id: u64) -> Option<LinedCall> {
+        LINED.with(|calls| calls.borrow_mut().remove(&id))
+    }
+
+    /// Its reply timer stops and a copy ends.
+    fn halt(&mut self) {
+        if let Some(timer) = self.timer.take() {
+            rt::clear_timer(timer);
+        }
+        if let Some(end) = self.end_copy.take() {
+            end();
+        }
+    }
+
+    /// Call `id` is done: it halts, its ask goes, and its line lets what
+    /// waited go unless the unlock that sent it holds it.
+    fn end(mut self, id: u64) {
+        self.halt();
+        ASKS.with(|asks| asks.borrow_mut().remove(&id));
+        if !self.held {
+            finish_lined(&self.doc, id);
+        }
+    }
 }
 
 /// A recovery copy's check, run again when its turn comes.
@@ -203,7 +233,8 @@ fn binding_of(doc: &str) -> Option<Rc<StorageBinding>> {
 /// The recovery of storage-backed document `doc` (`doc.sync.recovery`):
 /// `None` for a document whose sync keeps nothing in storage.
 pub fn sync_recovery(doc: &str) -> Option<SyncRecovery> {
-    RECOVERIES.with(|recoveries| recoveries.borrow().get(doc).cloned())
+    let state = RECOVERIES.with(|recoveries| recoveries.borrow().get(doc).cloned())?;
+    state.upgrade()?.recovery.borrow().clone()
 }
 
 /// `noRecoveryCopy()`.
@@ -521,12 +552,7 @@ fn dispatch(
     }
     // A call the worker drops unanswered, aborted before it ran, still
     // leaves its document's line.
-    let dropped = sent.lined.then(|| Unanswered {
-        post: post.clone(),
-        doc: sent.doc.clone(),
-        id,
-        armed: true,
-    });
+    let dropped = sent.lined.then(|| Unanswered { post: post.clone(), id, armed: true });
     let post = post.clone();
     let aborted = cancel.clone();
     worker.submit(
@@ -554,7 +580,6 @@ fn dispatch(
 /// it: the call leaves its line on the kernel thread.
 struct Unanswered {
     post: KernelPost,
-    doc: String,
     id: u64,
     armed: bool,
 }
@@ -564,18 +589,13 @@ impl Drop for Unanswered {
         if !self.armed {
             return;
         }
-        let (doc, id) = (std::mem::take(&mut self.doc), self.id);
+        let id = self.id;
         (self.post)(Box::new(move || {
-            let Some(call) = LINED.with(|calls| calls.borrow_mut().remove(&id)) else { return };
-            if let Some(timer) = call.timer {
-                rt::clear_timer(timer);
-            }
-            if let Some(end) = call.end_copy {
-                end();
-            }
-            ASKS.with(|asks| asks.borrow_mut().remove(&id));
-            if !call.held {
-                finish_lined(&doc, id);
+            // A call whose timer fired keeps its id until its answer; one
+            // never coming lets it go here.
+            TIMED_OUT.with(|timed| timed.borrow_mut().remove(&id));
+            if let Some(call) = LinedCall::take(id) {
+                call.end(id);
             }
         }));
     }
@@ -586,12 +606,12 @@ impl Drop for Unanswered {
 /// is claimed; a mutation's may have committed, so the binding stops. Its
 /// answer, should it come, is dropped.
 fn timed_out(id: u64) {
-    let Some(call) = LINED.with(|calls| calls.borrow_mut().remove(&id)) else { return };
+    let Some(mut call) = LinedCall::take(id) else { return };
     TIMED_OUT.with(|timed| timed.borrow_mut().insert(id));
+    // The timer has fired.
+    call.timer = None;
     let copy = call.end_copy.is_some();
-    if let Some(end) = call.end_copy {
-        end();
-    }
+    call.halt();
     let error = if copy {
         Error::engine("Conflict", "sync: recovery copy timed out")
             .with("details", json!({ "reason": "recovery-copy-timeout" }))
@@ -602,9 +622,7 @@ fn timed_out(id: u64) {
         binding_of(&call.doc).map_or_else(|| unavailable("recovery-required"), |b| b.stop())
     };
     refuse(id, error);
-    if !call.held {
-        finish_lined(&call.doc, id);
-    }
+    call.end(id);
 }
 
 /// Call `id` of `doc` is done: its line lets what waited go, and a
@@ -645,31 +663,21 @@ fn settle(id: u64, sent: Sent, mut reply: Reply) {
     if TIMED_OUT.with(|timed| timed.borrow_mut().remove(&id)) {
         return;
     }
-    let call = LINED.with(|calls| calls.borrow_mut().remove(&id));
-    let (held, barrier, end_copy) = match call {
-        Some(call) => {
-            if let Some(timer) = call.timer {
-                rt::clear_timer(timer);
-            }
-            (call.held, call.barrier, call.end_copy)
-        }
-        None => (false, false, None),
-    };
+    let mut call = LinedCall::take(id);
+    if let Some(timer) = call.as_mut().and_then(|call| call.timer.take()) {
+        rt::clear_timer(timer);
+    }
     // A write is a barrier other than the close, the restore and the
     // unlock check.
-    let write = barrier
+    let write = call.as_ref().is_some_and(|call| call.barrier)
         && !matches!(
             sent.kind.as_str(),
             "close" | "sync.restore" | "document.checkPasswordPermissions"
         );
     let doc = sent.doc.clone();
-    let finish = move || {
-        if let Some(end) = end_copy {
-            end();
-        }
-        if !held {
-            finish_lined(&doc, id);
-        }
+    let finish = move || match call {
+        Some(call) => call.end(id),
+        None => finish_lined(&doc, id),
     };
     let binding = binding_of(&sent.doc);
     // A write's reply that does not read may stand for a commit storage
@@ -1393,7 +1401,12 @@ impl Engine for NativeEngine {
                 gate::open_line(&doc);
                 let copy = Rc::new(NativeCopy { state: Rc::downgrade(&state) });
                 let recovery = SyncRecovery::new(binding.clone(), copy);
-                RECOVERIES.with(|r| r.borrow_mut().insert(doc.clone(), recovery));
+                *state.recovery.borrow_mut() = Some(recovery);
+                RECOVERIES.with(|r| {
+                    let mut recoveries = r.borrow_mut();
+                    recoveries.retain(|_, state| state.strong_count() > 0);
+                    recoveries.insert(doc.clone(), Rc::downgrade(&state));
+                });
             }
             if state.locked.get() {
                 let pages = json!({ "pages": [] });
@@ -1496,14 +1509,8 @@ impl Engine for NativeEngine {
             }
             for doc in &docs {
                 for id in gate::out(doc) {
-                    let call = LINED.with(|calls| calls.borrow_mut().remove(&id));
-                    let Some(call) = call else { continue };
-                    if let Some(timer) = call.timer {
-                        rt::clear_timer(timer);
-                    }
-                    if let Some(end) = call.end_copy {
-                        end();
-                    }
+                    let Some(mut call) = LinedCall::take(id) else { continue };
+                    call.halt();
                     let binding = binding_of(doc).filter(|_| call.barrier && call.kind != "close");
                     refuse(
                         id,
@@ -1781,6 +1788,8 @@ struct NativeDocumentState {
     sync: Option<Rc<SyncTable>>,
     /// The one close every caller shares, once one asked for it.
     closing: RefCell<Option<Promise<Value>>>,
+    /// `doc.sync.recovery`, when the document keeps its sync in storage.
+    recovery: RefCell<Option<SyncRecovery>>,
 }
 
 impl NativeDocumentState {
@@ -1814,6 +1823,7 @@ impl NativeDocumentState {
             identity,
             sync: None,
             closing: RefCell::new(None),
+            recovery: RefCell::new(None),
         };
         state.take_probe(security);
         state
@@ -2547,7 +2557,7 @@ impl DocumentHandle for NativeDocument {
     /// `doc.sync.recovery`: `{state, canRetry, canDownloadCopy}` of a
     /// storage-backed document, `null` for any other.
     fn sync_recovery(&self) -> Value {
-        match sync_recovery(&self.id) {
+        match self.state.recovery.borrow().clone() {
             Some(recovery) => json!({
                 "state": recovery.state().as_str(),
                 "canRetry": recovery.can_retry(),
