@@ -58,8 +58,25 @@ pub fn shown_summary_of(summary: &str, persisted: &str) -> &'static str {
     WORST_FIRST.iter().find(|each| **each == shown).copied().unwrap_or("invalid")
 }
 
+/// A verdict's summary member as a line reads it: an absent or non-string
+/// member ranks as `indexOf` ranks it, -1, and so does `""`.
 fn text<'a>(verdict: &'a Value, key: &str) -> &'a str {
     verdict.get(key).and_then(Value::as_str).unwrap_or("")
+}
+
+/// `worstOf(verdicts.map((verdict) => verdict[key]))` over the members as
+/// they are: `None` is JavaScript's `undefined` for an absent member, which
+/// `indexOf` ranks -1, the worst, and which the answer then drops. `verdicts`
+/// is never empty here.
+fn worst_member<'a>(verdicts: &'a [Value], key: &str) -> Option<&'a Value> {
+    let rank_of = |member: Option<&Value>| {
+        member.and_then(Value::as_str).map_or(-1, |s| rank(&WORST_FIRST, s))
+    };
+    verdicts
+        .iter()
+        .map(|verdict| verdict.get(key))
+        .reduce(|worst, each| if rank_of(each) < rank_of(worst) { each } else { worst })
+        .flatten()
 }
 
 /// `lineRank`: where a verdict's line ranks in [`LINES_WORST_FIRST`].
@@ -131,9 +148,10 @@ pub fn document_verdict(verdicts: &[Value]) -> Option<Value> {
             last = verdict;
         }
     }
-    let worst = |key: &str| worst_of(verdicts.iter().map(|verdict| text(verdict, key)));
-    let summary = worst("summary");
-    let persisted_summary = worst("persistedSummary");
+    let summary = worst_member(verdicts, "summary");
+    let persisted_summary = worst_member(verdicts, "persistedSummary");
+    let shown_summary = worst_member(verdicts, "shownSummary");
+    let is_invalid = |member: Option<&Value>| member.and_then(Value::as_str) == Some("invalid");
     let modifications = &last["modifications"];
     let complete = last["signature"].get("revisionIndex") != Some(&Value::Null)
         && modifications["verdict"] == "unchanged"
@@ -147,12 +165,19 @@ pub fn document_verdict(verdicts: &[Value]) -> Option<Value> {
     coverage.insert("last".into(), last.clone());
     coverage.insert("complete".into(), json!(complete));
     let mut out = Map::new();
-    out.insert("summary".into(), json!(summary));
-    out.insert("persistedSummary".into(), json!(persisted_summary));
-    out.insert("shownSummary".into(), json!(worst("shownSummary")));
+    // A summary that is `undefined` upstream is a member JSON drops.
+    for (key, member) in [
+        ("summary", summary),
+        ("persistedSummary", persisted_summary),
+        ("shownSummary", shown_summary),
+    ] {
+        if let Some(member) = member {
+            out.insert(key.into(), member.clone());
+        }
+    }
     out.insert(
         "invalidationPredicted".into(),
-        json!(summary == Some("invalid") && persisted_summary != Some("invalid")),
+        json!(is_invalid(summary) && !is_invalid(persisted_summary)),
     );
     out.insert("decidedBy".into(), decided_by.clone());
     out.insert("coverage".into(), Value::Object(coverage));

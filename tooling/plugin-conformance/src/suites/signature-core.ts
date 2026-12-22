@@ -4747,6 +4747,35 @@ await withPki(async () => {
   });
 });
 
+// document-verdict.test.ts:99: every pair of `summary` and `persistedSummary`, after the cases
+// above so their serial numbers stay put.
+(
+  [
+    ['valid', 'valid', 'valid'],
+    ['valid', 'valid-untrusted', 'valid-untrusted'],
+    ['valid', 'indeterminate', 'indeterminate'],
+    ['valid', 'invalid', 'invalid'],
+    ['valid-untrusted', 'valid', 'valid-untrusted'],
+    ['valid-untrusted', 'valid-untrusted', 'valid-untrusted'],
+    ['valid-untrusted', 'indeterminate', 'indeterminate'],
+    ['valid-untrusted', 'invalid', 'invalid'],
+    ['indeterminate', 'valid', 'indeterminate'],
+    ['indeterminate', 'valid-untrusted', 'indeterminate'],
+    ['indeterminate', 'indeterminate', 'indeterminate'],
+    ['indeterminate', 'invalid', 'invalid'],
+    // A save would invalidate one that holds in the file: the file's answer, with the warning.
+    ['invalid', 'valid', 'valid'],
+    ['invalid', 'valid-untrusted', 'valid-untrusted'],
+    // One that is indeterminate in the file and that a save would invalidate reads invalid.
+    ['invalid', 'indeterminate', 'invalid'],
+    ['invalid', 'invalid', 'invalid'],
+  ] as [Summary, Summary, Summary][]
+).forEach(([s, p, shown]) =>
+  documentCase('document-verdict', `${s} once saved, ${p} in the file: ${shown}`, 'document-verdict.test.ts:99', [
+    call('shownSummaryOf', s, p),
+  ]),
+);
+
 export const suites: Suite[] = [
   {
     kind: 'function',

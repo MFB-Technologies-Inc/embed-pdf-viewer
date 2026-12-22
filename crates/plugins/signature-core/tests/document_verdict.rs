@@ -111,3 +111,16 @@ fn every_combination_of_one_to_three_signatures_reads_what_its_worst_signature_r
     }
     assert_eq!(checked, 14 + 14 * 14 + 14 * 14 * 14);
 }
+
+/// Not an upstream case: a summary member every verdict lacks is
+/// `undefined` upstream, which `documentVerdict` answers as a member JSON
+/// drops, while the others still read.
+#[test]
+fn a_summary_member_no_verdict_has_is_left_out_of_the_answer() {
+    let mut one = verdict(0, "valid", "valid");
+    one.as_object_mut().expect("an object").remove("persistedSummary");
+    let document = document_verdict(&[one]).expect("a verdict");
+    assert_eq!(document.get("persistedSummary"), None);
+    assert_eq!(document["summary"], json!("valid"));
+    assert_eq!(document["invalidationPredicted"], json!(false));
+}
