@@ -67,6 +67,14 @@ session lacks. It never applies to `sync.answer` or `sync.apply`. The cost: the 
 places, and a caller can't let a server write through without those rights by leaving the field
 out.
 
+Upstream attaches `syncDeliveryError` only when `ask.sendsNothing` holds and the request carries an
+`opId` (`LocalDocumentSync.ts:597`). The Rust host checks every write and never asks about
+listeners. The two agree. `sendsNothing` means no `onChange` listener
+(`LocalDocumentSync.ts:146`), and `onChange` refuses a server-ordered document
+(`requireTable('client')`, `LocalDocumentSync.ts:472-473`), so under server order the condition
+is always true. The `opId` half holds too: `begin_write` refuses a write that names no `opId`
+(`op_id_of`, "the write names no 'opId'"), so every write that reaches `begin_job` has one.
+
 ### CU-C4b-D2: `onPending` fires at once when a submission already waits
 
 Upstream calls a new `onPending` handler on a later microtask when work is already pending
