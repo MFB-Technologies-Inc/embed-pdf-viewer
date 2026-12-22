@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
-use epdf_ffi::{PageRef, ViewerError};
+use epdf_ffi::{CancelToken, PageRef, ViewerError};
 use epdf_kernel::engine::DocumentHandle;
 use epdf_kernel::{Promise, Unsubscribe};
 use futures::executor::block_on;
@@ -391,10 +391,7 @@ fn a_close_no_longer_waited_for_still_closes_and_hands_the_running_write_over() 
     let ViewerError::Kernel { code, detail, .. } = doc.wait("listed").unwrap_err() else {
         panic!("closed")
     };
-    assert!(
-        detail.contains("DocNotOpen") || code.as_deref() == Some("not-ready"),
-        "{code:?} {detail}"
-    );
+    assert_eq!(code.as_deref(), Some("not-ready"), "{detail}");
 }
 
 // ts: packages/engine/main/test/sync-listener-timing.test.ts:445
@@ -503,4 +500,103 @@ fn a_closing_document_sends_no_hint_of_pending_work_pending_could_not_answer_it(
     doc.wait("running").unwrap();
     doc.on(|_, _| ());
     assert_eq!(*hinted.lock().unwrap(), 0);
+}
+
+// ts: packages/engine/main/test/sync-opt-in.test.ts:193
+#[test]
+fn javascript_calls_outside_the_chosen_order_report_a_sync_conflict() {
+    for (open, order) in [
+        (OpenSync::Off, None),
+        (OpenSync::Client, Some("client")),
+        (OpenSync::Server, Some("server")),
+    ] {
+        let doc = Doc::open(open);
+        let refusals = doc.on(move |handle, _| {
+            let mut refusals = Vec::new();
+            if order != Some("client") {
+                let error = handle.on_sync_change(Rc::new(|_: &Value| {})).err();
+                refusals.push(("client", error));
+            }
+            if order != Some("server") {
+                let error = handle.on_sync_pending(Rc::new(|| {})).err();
+                refusals.push(("server", error));
+                for kind in ["sync.pending", "sync.answer"] {
+                    let error =
+                        handle.call(kind, None, vec![json!({})]).peek().and_then(Result::err);
+                    refusals.push(("server", error));
+                }
+            }
+            refusals
+                .into_iter()
+                .map(|(expected, error)| {
+                    let error = error.expect("refused at once");
+                    let details = error.member("details").cloned().unwrap_or_default();
+                    (expected, error.code().map(str::to_owned), details)
+                })
+                .collect::<Vec<_>>()
+        });
+        let calls = match order {
+            None => 4,
+            Some("client") => 3,
+            _ => 1,
+        };
+        assert_eq!(refusals.len(), calls, "{order:?}");
+        for (expected, code, details) in refusals {
+            assert_eq!(code.as_deref(), Some("Conflict"), "{order:?} {details}");
+            let wanted = match order {
+                None => json!({ "reason": "sync-disabled" }),
+                Some(actual) => {
+                    json!({ "reason": "wrong-sync-order", "expected": expected, "actual": actual })
+                }
+            };
+            assert_eq!(details, wanted, "{order:?}");
+        }
+        doc.close().unwrap();
+    }
+}
+
+// One case of `sync-keys-as-opened.test.ts` on the same document helpers:
+// the reason `mixed-base-change` end to end.
+// ts: packages/engine/main/test/sync-keys-as-opened.test.ts:645
+#[test]
+fn a_server_batch_cannot_hide_edits_behind_a_page_change_in_either_order() {
+    let doc = Doc::open(OpenSync::Server);
+    let square = doc.square();
+    // Settle the square, so no submission waits (`pending-submissions`
+    // would answer first).
+    let pending = block_on(doc.host.sync_pending(doc.id.clone(), CancelToken::new())).unwrap();
+    let submission = &pending[0];
+    let answer = crate::sync::SyncAnswer {
+        base: submission.change.base.clone(),
+        submission_id: submission.submission_id.clone(),
+        records: submission.change.records.clone(),
+        none: Vec::new(),
+        resources: submission.change.resources.clone(),
+    };
+    block_on(doc.host.sync_answer(doc.id.clone(), answer, CancelToken::new())).unwrap();
+    let pages = block_on(doc.host.pages(doc.id.clone())).unwrap();
+    let second =
+        json!({ "kind": "objectNumber", "objectNumber": pages[1].page.page_object_number });
+    let rotate = json!({ "type": "pages.rotate", "pages": [second], "rotation": 90 });
+    let edit =
+        json!({ "type": "annotations.update", "ref": square, "patch": { "contents": "lost" } });
+    for ops in [json!([rotate, edit]), json!([edit, rotate])] {
+        doc.on(move |handle, _| {
+            hold("batch", handle.call("apply", None, vec![json!({ "ops": ops }), json!({})]));
+        });
+        let ViewerError::Kernel { code, .. } = doc.wait("batch").unwrap_err() else {
+            panic!("closed")
+        };
+        assert_eq!(code.as_deref(), Some("mixed-base-change"));
+    }
+    let rotations: Vec<u32> = block_on(doc.host.pages(doc.id.clone()))
+        .unwrap()
+        .iter()
+        .map(|page| page.rotation)
+        .collect();
+    assert!(rotations.iter().all(|rotation| *rotation == 0), "{rotations:?}");
+    assert!(
+        block_on(doc.host.sync_pending(doc.id.clone(), CancelToken::new())).unwrap().is_empty()
+    );
+    doc.close().unwrap();
 }

@@ -864,6 +864,11 @@ impl ViewerHost {
     /// A paused exchange (`sync_apply`) neither refuses this call nor ends a subscription:
     /// the listener gets nothing more. The page and redaction events tell of the edits that pause
     /// it, and `syncSnapshot` refuses with `needs-new-base` while it is.
+    ///
+    /// Each subscription is its own listening: one listener object subscribed twice hears each
+    /// change twice, until both are cancelled. Upstream calls a function added twice once
+    /// (`LocalSyncTable.listen`, `LocalDocumentSync.ts:107-110`), but a foreign object crosses
+    /// as a new handle each time, so the host cannot tell it is the same one.
     pub async fn subscribe_sync(
         &self,
         document_id: String,
@@ -1235,6 +1240,35 @@ mod tests {
         }))
         .unwrap();
         (started, go)
+    }
+
+    /// Every handle of a document shares one close (`this.doc.closing`): a
+    /// second `close` asked for while the first runs sends no second close
+    /// job, and both resolve once the worker answers it.
+    #[test]
+    fn a_second_close_joins_the_close_already_running() {
+        let host = annotated_host();
+        let doc = open_synced(&host);
+        let (started, go) = stop_at(&host, "close");
+        let (tx, answered) = std::sync::mpsc::channel();
+        // A call the open left running may still be in the count.
+        let before = pending_calls(&host);
+        let jobs = block_on(host.call(move |s| {
+            let doc = handle(s, &doc)?;
+            for _ in 0..2 {
+                let tx = tx.clone();
+                doc.call("close", None, vec![]).on_settle(move |closed| {
+                    let _ = tx.send(closed.is_ok());
+                });
+            }
+            Ok(crate::native_engine::pending_calls())
+        }))
+        .unwrap();
+        assert_eq!(jobs - before, 1, "one close job for both calls");
+        started.recv().unwrap();
+        go.send(()).unwrap();
+        assert!(answered.recv().unwrap());
+        assert!(answered.recv().unwrap());
     }
 
     fn pending_calls(host: &ViewerHost) -> usize {

@@ -46,11 +46,13 @@ impl From<epdf_kernel::Error> for ViewerError {
     }
 }
 
-/// The `details.reason` values a sync refusal carries (`Conflict`), which
-/// cross as the error's code: `doc.sync`'s own (`DocumentSync.ts`), and those
-/// of server order and its storage (`LocalDocumentSync.ts`,
-/// `StorageBinding.ts`, `CheckpointWriter.ts`, `WorkerQueue.ts` and the
-/// worker's sync tracker).
+/// The `details.reason` values a sync refusal carries, which cross as the
+/// error's code whatever its class: most are `Conflict`, `sync-too-complex`
+/// is `PayloadTooLarge` (`plan.ts:205-209`) and `invalid-checkpoint` is
+/// `InvalidArg` (`readCheckpoint.ts:43-44`). They are `doc.sync`'s own
+/// (`DocumentSync.ts`), and those of server order and its storage
+/// (`LocalDocumentSync.ts`, `StorageBinding.ts`, `CheckpointWriter.ts`,
+/// `WorkerQueue.ts` and the worker's sync tracker).
 pub const SYNC_REASONS: [&str; 20] = [
     "sync-disabled",
     "other-version",

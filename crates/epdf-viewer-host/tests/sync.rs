@@ -340,7 +340,7 @@ fn invalid_sync_option_fails_before_opening() {
 
 // ts: packages/engine/main/test/sync-opt-in.test.ts:193
 #[test]
-fn calls_outside_the_chosen_order_report_a_sync_conflict() {
+fn javascript_calls_outside_the_chosen_order_report_a_sync_conflict() {
     let host = host();
     for (order, expected) in [
         (OpenSync::Off, None),
@@ -560,4 +560,27 @@ fn the_viewer_identity_attributes_what_a_document_makes() {
     let record: serde_json::Value = serde_json::from_str(&snapshot.records[0].json).unwrap();
     assert_eq!(record["data"]["userId"], "alice", "{record}");
     assert_eq!(record["data"]["author"], "Alice", "{record}");
+}
+
+/// A server's rows are checked whole before they go to the worker, author
+/// or not (`LocalDocumentSync.apply`: `assertSyncInput(change)`). A change
+/// carrying bytes no record names is refused as the change it is; the worker's
+/// own check would refuse it later, as a snapshot of its rows.
+#[test]
+fn a_server_ordered_apply_checks_the_whole_change() {
+    let host = host();
+    let first = open(&host, true);
+    let (mut change, _) = change_of_a_square(&host, &first);
+    let id = format!("sha256-{}", "0".repeat(64));
+    change.resources.insert(id.clone(), b"bytes no record names".to_vec());
+    let refused = block_on(host.sync_apply(
+        open_in(&host, Some(OpenSync::Server)),
+        change,
+        SyncApplyOptions::default(),
+        CancelToken::new(),
+    ))
+    .unwrap_err();
+    let ViewerError::Kernel { code, detail, .. } = refused else { panic!("closed") };
+    assert_eq!(code.as_deref(), Some("invalid-input"), "{detail}");
+    assert_eq!(detail, format!("sync change: resource {id} is named by no record"));
 }

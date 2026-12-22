@@ -713,15 +713,22 @@ impl SyncChangeInput {
     /// What `apply` checks of its input before anything runs, for a client
     /// that builds the `sync.apply` request itself (a native engine): an
     /// author given as `null` (an unsuccessful lookup) is refused, an
-    /// author's input is checked whole (`assertSyncInput`), and without one
-    /// only its envelope and limits are, and every resource a record names
-    /// must be in the input (`assertEveryResource`).
-    pub fn check(&self, author: Option<&Value>) -> Result<(), EngineError> {
+    /// author's input and a server-ordered document's rows are checked whole
+    /// (`assertSyncInput`), and a trusted client apply has only its envelope
+    /// and limits checked, and every resource a record names must be in the
+    /// input (`assertEveryResource`). `server`: the document's order is
+    /// `'server'` (`LocalDocumentSync.apply`).
+    pub fn check(&self, author: Option<&Value>, server: bool) -> Result<(), EngineError> {
         match author {
             Some(Value::Null) => {
                 Err(EngineError::with_message(EngineErrorCode::InvalidArg, "missing sync author"))
             }
             Some(_) => crate::sync::codec::assert_sync_input(
+                &self.envelope(),
+                Some(self.resources()),
+                SyncInputCheck::Manifest,
+            ),
+            None if server => crate::sync::codec::assert_sync_input(
                 &self.envelope(),
                 Some(self.resources()),
                 SyncInputCheck::Manifest,

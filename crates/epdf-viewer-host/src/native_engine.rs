@@ -167,11 +167,14 @@ impl NativeEngine {
     }
 
     /// The engine with `identity` (an `Identity` as JSON) for every open
-    /// that names none of its own. Called before it opens anything.
+    /// that names none of its own. Called on the engine `new` returned,
+    /// before anything shares it: a shared engine panics rather than open
+    /// documents without the identity.
     pub fn identified(mut self, identity: Option<Value>) -> NativeEngine {
-        if let Some(inner) = Rc::get_mut(&mut self.inner) {
-            inner.identity = identity.filter(|identity| !identity.is_null());
-        }
+        let Some(inner) = Rc::get_mut(&mut self.inner) else {
+            panic!("NativeEngine::identified on an engine already shared");
+        };
+        inner.identity = identity.filter(|identity| !identity.is_null());
         self
     }
 }
@@ -1469,7 +1472,7 @@ impl NativeDocument {
         let member =
             |name: &str| options.get(name).filter(|v| !epdf_kernel::is_undefined(v)).cloned();
         let author = member("author");
-        input.check(author.as_ref()).map_err(engine_refusal)?;
+        input.check(author.as_ref(), order == SyncOrder::Server).map_err(engine_refusal)?;
         let op_id = match &input {
             SyncChangeInput::Change(change) => change.op_id.clone(),
             SyncChangeInput::Snapshot(_) => {
