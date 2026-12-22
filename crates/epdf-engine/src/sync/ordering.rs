@@ -15,13 +15,13 @@ use super::state::{Rec, SyncServerState, SyncUnansweredWrite};
 /// by revision, or a server whose answers stand.
 #[derive(Debug)]
 pub(crate) enum SyncOrder<'s> {
-    Peer,
+    Client,
     Server(ServerOrder<'s>),
 }
 
 /// `orderFor`: a server order when the state keeps one.
 pub(crate) fn order_for(server: Option<&SyncServerState>) -> SyncOrder<'_> {
-    server.map_or(SyncOrder::Peer, |server| SyncOrder::Server(ServerOrder::new(server)))
+    server.map_or(SyncOrder::Client, |server| SyncOrder::Server(ServerOrder::new(server)))
 }
 
 impl<'s> SyncOrder<'s> {
@@ -29,7 +29,7 @@ impl<'s> SyncOrder<'s> {
     /// arrives for it is kept aside rather than shown.
     pub fn is_unanswered(&self, key: &str) -> bool {
         match self {
-            Self::Peer => false,
+            Self::Client => false,
             Self::Server(order) => order.unanswered().contains_key(key),
         }
     }
@@ -51,22 +51,22 @@ impl<'s> SyncOrder<'s> {
     /// `kept`: whether `record` is what this plan kept aside for `key`.
     pub fn kept(&self, key: &str, record: &Rec) -> bool {
         match self {
-            Self::Peer => false,
+            Self::Client => false,
             Self::Server(order) => order.kept(key, record),
         }
     }
 
-    /// `finish`: the server state after the plan; `None` for a peer.
+    /// `finish`: the server state after the plan; `None` in client order.
     pub fn finish(&self) -> Option<SyncServerState> {
         match self {
-            Self::Peer => None,
+            Self::Client => None,
             Self::Server(order) => Some(order.finish()),
         }
     }
 
     pub fn server_mut(&mut self) -> Option<&mut ServerOrder<'s>> {
         match self {
-            Self::Peer => None,
+            Self::Client => None,
             Self::Server(order) => Some(order),
         }
     }
@@ -179,21 +179,21 @@ impl<'s> ServerOrder<'s> {
         self.confirmed.insert(key.to_owned(), Some(row));
     }
 
-    /// The answer to `op_id` for `key`: [`Answered::Keeps`] when the key has
+    /// The answer to `submission_id` for `key`: [`Answered::Keeps`] when the key has
     /// no such write, or a later one still unanswered (the row is kept
     /// aside); otherwise the newest of the row and what was kept aside.
     pub fn answer(
         &mut self,
         key: &str,
-        op_id: &str,
+        submission_id: &str,
         row_of: impl FnOnce() -> Option<Rec>,
     ) -> Answered {
         let Some(pending) = self.unanswered().get(key) else { return Answered::Keeps };
-        if !pending.iter().any(|write| write.op_id == op_id) {
+        if !pending.iter().any(|write| write.submission_id == submission_id) {
             return Answered::Keeps;
         }
         let remaining: Vec<SyncUnansweredWrite> =
-            pending.iter().filter(|write| write.op_id != op_id).cloned().collect();
+            pending.iter().filter(|write| write.submission_id != submission_id).cloned().collect();
         self.writes_mut();
         let row = row_of();
         if !remaining.is_empty() {

@@ -15,7 +15,7 @@ pub(crate) type Rec = Rc<SyncRecord>;
 /// A local write whose server hasn't answered yet (`SyncUnansweredWrite`).
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct SyncUnansweredWrite {
-    pub op_id: String,
+    pub submission_id: String,
     /// What the device sent; never compared with incoming records.
     pub rev: SyncRevision,
 }
@@ -64,8 +64,8 @@ pub(crate) struct SyncState {
 /// Who decides the order of a document's records.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SyncOrdering {
-    /// Each device sets its own `n`.
-    Peer,
+    /// Each device sets its own `n` (`'client'`).
+    Client,
     /// A server sets `n` and answers every change.
     Server,
 }
@@ -125,4 +125,11 @@ pub(crate) trait SyncDocumentView {
     /// The annotation under `key` as the file as opened holds it; `None`
     /// when it holds none.
     fn file_of(&self, key: &str) -> Option<SyncShown>;
+    /// The length of a retained or incoming buffer, when the engine holds
+    /// resource bytes (`resourceBytesOf`); `None` when it holds none for
+    /// `id`.
+    #[cfg_attr(test, allow(dead_code))]
+    fn resource_bytes_of(&self, _id: &str) -> Option<u64> {
+        None
+    }
 }

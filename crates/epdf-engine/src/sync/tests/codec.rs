@@ -237,25 +237,28 @@ fn named(name: &str) -> SyncKey {
     SyncKey::from_value(&json!({ "kind": "named", "page": page(), "name": name })).unwrap()
 }
 
+/// What an answer's text carries until the codec writes its envelope.
+fn rows_of(answer: SyncAnswer) -> (Vec<SyncRecord>, Vec<SyncKey>, SyncResources) {
+    (answer.records, answer.none, answer.resources)
+}
+
 // ts: packages/engine/core/test/sync/codec.test.ts:179
 #[test]
 fn stringify_and_parse_answer_give_back_the_answer_with_or_without_resources() {
     let SyncChange { records, resources, .. } = change();
-    let answer = SyncAnswer {
-        records: records.clone(),
-        none: vec![named("gone")],
-        resources: Some(resources),
-    };
+    let answer = SyncAnswer::new(
+        base(),
+        "submission".into(),
+        records.clone(),
+        vec![named("gone")],
+        resources,
+    );
     let text = stringify_sync_answer(&answer, defaults()).unwrap();
-    assert_eq!(parse_sync_answer(&text, defaults()).unwrap(), answer);
+    assert_eq!(rows_of(parse_sync_answer(&text, defaults()).unwrap()), rows_of(answer));
     let bare = json_text(&json!({ "records": [records[1].as_value()], "none": [] }));
     assert_eq!(
-        parse_sync_answer(&bare, defaults()).unwrap(),
-        SyncAnswer {
-            records: vec![records[1].clone()],
-            none: vec![],
-            resources: Some(SyncResources::new())
-        }
+        rows_of(parse_sync_answer(&bare, defaults()).unwrap()),
+        (vec![records[1].clone()], vec![], SyncResources::new())
     );
 }
 

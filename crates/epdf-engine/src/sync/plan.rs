@@ -1000,6 +1000,6 @@ impl<'a> SyncPlanner<'a> {
 }
 
 /// `SyncUnansweredWrite` for a local write to a key.
-pub(crate) fn unanswered_write(op_id: &str, rev: &SyncRevision) -> SyncUnansweredWrite {
-    SyncUnansweredWrite { op_id: op_id.to_owned(), rev: rev.clone() }
+pub(crate) fn unanswered_write(submission_id: &str, rev: &SyncRevision) -> SyncUnansweredWrite {
+    SyncUnansweredWrite { submission_id: submission_id.to_owned(), rev: rev.clone() }
 }

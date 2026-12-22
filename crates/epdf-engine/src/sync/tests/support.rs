@@ -7,13 +7,21 @@ use crate::auth::scope::permission_flags::permission_flags_of;
 use crate::sync::plan::SyncWrite;
 use crate::sync::rights::{Identity, SyncAuthor, SyncAuthorContext};
 use crate::sync::{
-    SyncApplyResult, SyncDropReason, SyncRecord, SyncRevision, decode_sync_key, encode_sync_key,
+    SyncAnswer, SyncApplyResult, SyncBase, SyncDropReason, SyncKey, SyncRecord, SyncRevision,
+    decode_sync_key, encode_sync_key,
 };
 
 use super::devices::SimDevice;
 
 pub(crate) const SELF_ONLY: [&str; 3] =
     ["doc.annotate.modify", "annotations:update:self", "annotations:delete:self"];
+
+/// A server's answer of `records` and `none`, on a file the tests name
+/// once; the planners read only its rows.
+pub(crate) fn answer_of(records: Vec<SyncRecord>, none: Vec<SyncKey>) -> SyncAnswer {
+    let base = SyncBase { sha256: "0".repeat(64), size_bytes: 0, layer_sha256: None };
+    SyncAnswer::new(base, "submission".into(), records, none, Default::default())
+}
 
 /// A record under `key` (`record`): `fields` spread over a square on page
 /// 3, or a delete for `None`.

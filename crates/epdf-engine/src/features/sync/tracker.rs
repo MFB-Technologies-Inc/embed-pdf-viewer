@@ -750,7 +750,7 @@ impl SyncTracker {
         let plan = plan_local_change(SyncLocalChangeInput {
             state: &store.state,
             change: &change,
-            op_id,
+            submission_id: op_id,
             document: &view,
             limits: None,
         });

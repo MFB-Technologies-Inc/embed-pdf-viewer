@@ -5,7 +5,7 @@ use std::rc::Rc;
 use serde_json::{Value, json};
 
 use super::devices::{CreateSpec, SimDevice, SimFile};
-use super::support::last_writes;
+use super::support::{answer_of, last_writes};
 use crate::error::EngineErrorCode;
 use crate::sync::answer::{SyncAnswerInput, answered_record_of, plan_sync_answer};
 use crate::sync::{SyncAnswer, SyncKey, SyncRecord, decode_sync_key};
@@ -34,7 +34,7 @@ fn answered() -> SimDevice {
 }
 
 fn answer(records: Vec<SyncRecord>, none: Vec<SyncKey>) -> SyncAnswer {
-    SyncAnswer { records, none, resources: None }
+    answer_of(records, none)
 }
 
 fn contents(device: &SimDevice, key: &str) -> Option<Value> {
@@ -57,7 +57,7 @@ fn keeps_peer_state_free_of_server_queues_and_rejects_a_server_answer() {
     assert!(peer.state.server.is_none());
     let error = plan_sync_answer(SyncAnswerInput {
         state: &peer.state,
-        op_id: &local.op_id,
+        submission_id: &local.op_id,
         keys: &[note_key()],
         answer: &answer(vec![row(7.0, "remote")], vec![]),
         document: &peer,
@@ -125,7 +125,7 @@ fn refuses_an_answer_that_leaves_a_key_of_the_change_out_or_holds_a_record_that_
     let plan = |answer: &SyncAnswer| {
         plan_sync_answer(SyncAnswerInput {
             state: &device.state,
-            op_id: &change.op_id,
+            submission_id: &change.op_id,
             keys: &keys,
             answer,
             document: &device,
@@ -185,7 +185,7 @@ fn changes_nothing_when_an_answer_arrives_a_second_time() {
     device.answer(&second.op_id, &answer(vec![row(2.0, "two")], vec![]));
     let again = plan_sync_answer(SyncAnswerInput {
         state: &device.state,
-        op_id: &first.op_id,
+        submission_id: &first.op_id,
         keys: &[note_key()],
         answer: &answer(vec![row(1.0, "one")], vec![]),
         document: &device,

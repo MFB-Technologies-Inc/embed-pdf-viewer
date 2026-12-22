@@ -31,7 +31,7 @@ pub(crate) struct SyncRecordStore {
 impl Default for SyncRecordStore {
     fn default() -> Self {
         Self {
-            state: empty_sync_state(SyncOrdering::Peer),
+            state: empty_sync_state(SyncOrdering::Client),
             references: IndexMap::new(),
             open: false,
             records_log: MapLog::default(),

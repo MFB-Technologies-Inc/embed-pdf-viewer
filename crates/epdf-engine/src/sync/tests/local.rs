@@ -92,16 +92,16 @@ fn batch(
         ..SyncLocalChange::default()
     };
     plan_local_change(SyncLocalChangeInput {
-        state: &empty_sync_state(SyncOrdering::Peer),
+        state: &empty_sync_state(SyncOrdering::Client),
         change: &change,
-        op_id: "batch",
+        submission_id: "batch",
         document: &Bare,
         limits: Some(limits),
     })
 }
 
 fn committed(plan: &SyncPlan) -> SyncState {
-    let mut state = empty_sync_state(SyncOrdering::Peer);
+    let mut state = empty_sync_state(SyncOrdering::Client);
     commit_sync_plan(&mut state, plan);
     state
 }

@@ -23,8 +23,8 @@ use crate::features::transfer::limits::{BundleLimits, DEFAULT_BUNDLE_LIMITS};
 /// A server's answer to plan (`SyncAnswerInput`).
 pub(crate) struct SyncAnswerInput<'a> {
     pub state: &'a SyncState,
-    /// The change answered: its `opId` and the keys of its records.
-    pub op_id: &'a str,
+    /// The submission answered: its id and the keys of its records.
+    pub submission_id: &'a str,
     pub keys: &'a [SyncKey],
     pub answer: &'a SyncAnswer,
     pub document: &'a dyn SyncDocumentView,
@@ -52,7 +52,7 @@ pub(crate) fn answered_record_of<'a>(
     }
 }
 
-/// Plan taking a server's answer to the local change `op_id`
+/// Plan taking a server's answer to the submission `submission_id`
 /// (`planSyncAnswer`). For each key of the change the write is answered; a
 /// key with a later unanswered write keeps showing it, and keeps the answer
 /// aside. Every other key shows [`answered_record_of`]: where the server has
@@ -100,7 +100,7 @@ pub(crate) fn plan_sync_answer(input: SyncAnswerInput<'_>) -> Result<SyncPlan, E
     for key in &keys {
         let row_of = || rows.get(key).cloned().or_else(|| file_record_of(key, document));
         let answered = match planner.order.server_mut() {
-            Some(order) => order.answer(key, input.op_id, row_of),
+            Some(order) => order.answer(key, input.submission_id, row_of),
             None => unreachable!("an answer plans with a server order"),
         };
         match answered {

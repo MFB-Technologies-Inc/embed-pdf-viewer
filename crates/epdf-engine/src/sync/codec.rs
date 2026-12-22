@@ -13,8 +13,8 @@ use serde_json::{Map, Value};
 use super::key::is_sync_key;
 use super::owner::is_sync_owner;
 use super::types::{
-    SYNC_CHANGE_FORMAT, SYNC_CHANGE_VERSION, SyncAnswer, SyncBase, SyncChange, SyncKey, SyncRecord,
-    SyncResources,
+    SYNC_ANSWER_FORMAT, SYNC_ANSWER_VERSION, SYNC_CHANGE_FORMAT, SYNC_CHANGE_VERSION, SyncAnswer,
+    SyncBase, SyncChange, SyncKey, SyncRecord, SyncResources,
 };
 use crate::error::{EngineError, EngineErrorCode};
 use crate::features::measure::derive::js_string;
@@ -172,8 +172,7 @@ pub fn stringify_sync_answer(
     options: SyncTransferOptions,
 ) -> Result<String, EngineError> {
     let limits = options.limits.unwrap_or(DEFAULT_BUNDLE_LIMITS);
-    let empty = SyncResources::new();
-    let resources = answer.resources.as_ref().unwrap_or(&empty);
+    let resources = &answer.resources;
     let mut map = Map::new();
     map.insert("records".into(), records_value(&answer.records));
     map.insert("none".into(), Value::Array(answer.none.iter().map(SyncKey::to_value).collect()));
@@ -206,10 +205,33 @@ pub fn parse_sync_answer(
         .and_then(Value::as_array)
         .map(|keys| keys.iter().filter_map(SyncKey::from_value).collect())
         .unwrap_or_default();
+    // Until answers are written with their envelope, what the text carries
+    // is taken as it is, and what it leaves out reads as this format on a
+    // base nothing names.
+    let base = value
+        .get("base")
+        .and_then(|base| serde_json::from_value(base.clone()).ok())
+        .unwrap_or(SyncBase { sha256: String::new(), size_bytes: 0, layer_sha256: None });
     Ok(SyncAnswer {
+        format: value
+            .get("format")
+            .and_then(Value::as_str)
+            .unwrap_or(SYNC_ANSWER_FORMAT)
+            .to_owned(),
+        version: value
+            .get("version")
+            .and_then(Value::as_u64)
+            .and_then(|version| u32::try_from(version).ok())
+            .unwrap_or(SYNC_ANSWER_VERSION),
+        base,
+        submission_id: value
+            .get("submissionId")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned(),
         records: records_of(value.get("records").unwrap_or(&Value::Null)),
         none,
-        resources: Some(resources),
+        resources,
     })
 }
 

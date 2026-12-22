@@ -15,7 +15,7 @@ pub(crate) struct SyncLocalChangeInput<'a> {
     pub state: &'a SyncState,
     /// What [`super::records::records_of`] made of the change.
     pub change: &'a SyncLocalChange,
-    pub op_id: &'a str,
+    pub submission_id: &'a str,
     /// The document after the change, its new keys included.
     pub document: &'a dyn SyncDocumentView,
     pub limits: Option<BundleLimits>,
@@ -62,7 +62,7 @@ pub(crate) fn plan_local_change(input: SyncLocalChangeInput<'_>) -> Result<SyncP
         planner.unwait(&key);
         let rev = record.rev().cloned().unwrap_or_else(super::revision::file_revision);
         let previous = input.state.records.get(&key);
-        planner.order.submit(&key, unanswered_write(input.op_id, &rev), previous);
+        planner.order.submit(&key, unanswered_write(input.submission_id, &rev), previous);
         let data = record.data().filter(|_| !record.is_delete()).cloned();
         if let Some(data) = &data {
             if removed_keys.contains(&key) && !planner.overlay.is_shown(&key) {

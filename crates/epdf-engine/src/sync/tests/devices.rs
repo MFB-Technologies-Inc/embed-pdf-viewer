@@ -20,6 +20,7 @@ use std::rc::Rc;
 use indexmap::{IndexMap, IndexSet};
 use serde_json::{Map, Value, json};
 
+use super::support::answer_of;
 use crate::features::annotation::read::relationship::deleted_with;
 use crate::features::annotation::write::appearance::semantic_equal;
 use crate::identity::{AnnotationRef, PageObjectNumber, PageRef};
@@ -393,7 +394,7 @@ impl SimDevice {
             state: empty_sync_state(if answered {
                 SyncOrdering::Server
             } else {
-                SyncOrdering::Peer
+                SyncOrdering::Client
             }),
             unanswered_ops: IndexMap::new(),
             plans: Vec::new(),
@@ -509,7 +510,7 @@ impl SimDevice {
         };
         let plan = plan_sync_answer(SyncAnswerInput {
             state: &self.state,
-            op_id,
+            submission_id: op_id,
             keys: &keys,
             answer,
             document: &*self,
@@ -779,7 +780,7 @@ impl SimDevice {
         let plan = plan_local_change(SyncLocalChangeInput {
             state: &self.state,
             change: &change,
-            op_id: &op_id,
+            submission_id: &op_id,
             document: &*self,
             limits: None,
         })
@@ -1456,7 +1457,7 @@ impl SimServer {
                 None => none.push(record.key().unwrap().clone()),
             }
         }
-        (SyncAnswer { records: rows, none, resources: None }, stored)
+        (answer_of(rows, none), stored)
     }
 }
 

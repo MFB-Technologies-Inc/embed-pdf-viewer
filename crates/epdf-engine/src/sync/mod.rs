@@ -73,7 +73,8 @@ pub use revision::{
 };
 pub use rights::{SyncAuthor, SyncAuthorContext, SyncRightsVerdict, check_sync_record};
 pub use types::{
-    ResourceId, SYNC_CHANGE_FORMAT, SYNC_CHANGE_VERSION, SyncAnnotation, SyncAnswer,
-    SyncApplyResult, SyncBase, SyncChange, SyncDrop, SyncDropReason, SyncExisting, SyncKey,
-    SyncOwner, SyncRecord, SyncReply, SyncResourceRoles, SyncResources, SyncRevision, SyncSnapshot,
+    ResourceId, SYNC_ANSWER_FORMAT, SYNC_ANSWER_VERSION, SYNC_CHANGE_FORMAT, SYNC_CHANGE_VERSION,
+    SyncAnnotation, SyncAnswer, SyncAnswerRows, SyncApplyResult, SyncBase, SyncChange, SyncDrop,
+    SyncDropReason, SyncExisting, SyncKey, SyncOwner, SyncRecord, SyncReply, SyncResourceRoles,
+    SyncResources, SyncRevision, SyncSnapshot, SyncSubmission,
 };

@@ -18,6 +18,16 @@ use crate::features::signature::protection::protected_capabilities;
 use crate::features::signature::types::DocumentProtection;
 pub use crate::host::WireAuthorityIdentity as Identity;
 
+/// Sending pending work reads and exports it
+/// (`SYNC_OUTGOING_CAPABILITIES`).
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) const SYNC_OUTGOING_CAPABILITIES: [&str; 2] = ["doc.annotate.read", "doc.download"];
+/// Receiving answers can replace annotations
+/// (`SYNC_INCOMING_CAPABILITIES`).
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) const SYNC_INCOMING_CAPABILITIES: [&str; 2] =
+    ["doc.annotate.modify", "doc.annotate.import"];
+
 /// The person a change is applied as (`SyncAuthor`).
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
