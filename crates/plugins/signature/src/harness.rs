@@ -48,7 +48,10 @@ use serde_json::{Value, json};
 
 use crate::contract::*;
 use crate::controller::SignatureCapability;
-use crate::model::{SignatureState, set_busy, set_target, set_verdicts};
+use crate::model::{
+    SignatureState, mark_validation_failed, mark_verdicts_pending, newly_invalidated, set_busy,
+    set_target, set_verdicts,
+};
 use crate::services::settings::PortTable;
 use crate::write::finish::SignatureFinishOptions;
 use crate::{initial_signature_state, same_field_ref, signature_plugin, signature_plugin_with};
@@ -78,6 +81,9 @@ pub const MEMBERS: &[&str] = &[
     "listUnsignedFields",
     "getSignature",
     "listVerdicts",
+    "getDocumentVerdict",
+    "hasPendingVerdicts",
+    "hasValidationFailed",
     "getVerdict",
     "getProtection",
     "getPending",
@@ -567,6 +573,11 @@ fn call_signature(
             Some(verdicts) => Outcome::Text(cap.0.printed.verdicts.get_or_print(&verdicts)),
             None => Outcome::Returned(Value::Null),
         },
+        "getDocumentVerdict" => {
+            Outcome::Returned(cap.get_document_verdict().map_or(Value::Null, |v| (*v).clone()))
+        }
+        "hasPendingVerdicts" => Outcome::Returned(json!(cap.has_pending_verdicts())),
+        "hasValidationFailed" => Outcome::Returned(json!(cap.has_validation_failed())),
         "getVerdict" => Outcome::Returned(optional(cap.get_verdict(&field()))),
         "getProtection" => Outcome::Returned(optional(cap.get_protection())),
         "getPending" => Outcome::Returned(cap.get_pending_json()),
@@ -765,7 +776,20 @@ fn member(value: Option<&Value>) -> Option<Rc<Value>> {
 }
 
 fn set_verdicts_fn(a: &[Value]) -> Result<Value, Error> {
-    Ok(to_value(&*set_verdicts(&state_arg(&a[0])?, member(a.get(1)))))
+    Ok(to_value(&*set_verdicts(&state_arg(&a[0])?, member(a.get(1)), member(a.get(2)))))
+}
+
+fn mark_verdicts_pending_fn(a: &[Value]) -> Result<Value, Error> {
+    Ok(to_value(&*mark_verdicts_pending(&state_arg(&a[0])?)))
+}
+
+fn mark_validation_failed_fn(a: &[Value]) -> Result<Value, Error> {
+    Ok(to_value(&*mark_validation_failed(&state_arg(&a[0])?)))
+}
+
+fn newly_invalidated_fn(a: &[Value]) -> Result<Value, Error> {
+    let previous = a.first().filter(|v| !v.is_null() && !is_undefined(v));
+    Ok(Value::Array(newly_invalidated(previous, &a[1])))
 }
 
 fn set_busy_fn(a: &[Value]) -> Result<Value, Error> {
@@ -794,6 +818,9 @@ pub fn functions() -> FunctionTable {
     vec![
         ("initialSignatureState", initial_signature_state_fn),
         ("setVerdicts", set_verdicts_fn),
+        ("markVerdictsPending", mark_verdicts_pending_fn),
+        ("markValidationFailed", mark_validation_failed_fn),
+        ("newlyInvalidated", newly_invalidated_fn),
         ("setBusy", set_busy_fn),
         ("setTarget", set_target_fn),
         ("markRoleOf", mark_role_of_fn),

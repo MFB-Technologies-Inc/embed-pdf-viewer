@@ -2562,6 +2562,9 @@ const shapes: ScenarioCase[] = [
 const functions = {
   initialSignatureState: () => initialSignatureState(),
   setVerdicts: model.setVerdicts,
+  markVerdictsPending: model.markVerdictsPending,
+  markValidationFailed: model.markValidationFailed,
+  newlyInvalidated: model.newlyInvalidated,
   setBusy: model.setBusy,
   markRoleOf: (asset: { name: string }) => markRoleOf(asset),
   setTarget: (
@@ -2576,9 +2579,60 @@ const functions = {
 };
 
 const S0 = initialSignatureState();
+/** A verdict as `newlyInvalidated` reads it: the index, the summary and the save prediction. */
+const judged = (index: number, summary: string, invalidationPredicted: unknown) => ({
+  signature: { index, field: ref(9) },
+  summary,
+  invalidationPredicted,
+});
+const VERDICTS = [judged(0, 'valid', false)];
+const PENDING = { ...S0, verdictsPending: true };
+const FAILED = { ...S0, validationFailed: true };
 const functionCases: FunctionCase[] = [
   { name: 'initial-state', fn: 'initialSignatureState', args: [] },
-  { name: 'set-verdicts', fn: 'setVerdicts', args: [S0, []] },
+  { name: 'set-verdicts', fn: 'setVerdicts', args: [S0, [], null] },
+  {
+    name: 'set-verdicts-clears-flags',
+    fn: 'setVerdicts',
+    args: [
+      { ...S0, verdictsPending: true, validationFailed: true },
+      VERDICTS,
+      { summary: 'valid' },
+    ],
+  },
+  { name: 'set-verdicts-unchanged', fn: 'setVerdicts', args: [S0, null, null] },
+  { name: 'mark-verdicts-pending', fn: 'markVerdictsPending', args: [S0] },
+  { name: 'mark-verdicts-pending-already-pending', fn: 'markVerdictsPending', args: [PENDING] },
+  { name: 'mark-verdicts-pending-after-a-failure', fn: 'markVerdictsPending', args: [FAILED] },
+  { name: 'mark-validation-failed', fn: 'markValidationFailed', args: [S0] },
+  {
+    name: 'mark-validation-failed-with-current-verdicts',
+    fn: 'markValidationFailed',
+    args: [{ ...S0, verdicts: VERDICTS }],
+  },
+  {
+    name: 'mark-validation-failed-with-pending-verdicts',
+    fn: 'markValidationFailed',
+    args: [{ ...S0, verdicts: VERDICTS, verdictsPending: true }],
+  },
+  {
+    name: 'newly-invalidated-predicted',
+    fn: 'newlyInvalidated',
+    args: [null, [judged(0, 'invalid', true), judged(1, 'invalid', false)]],
+  },
+  {
+    name: 'newly-invalidated-once-per-edge',
+    fn: 'newlyInvalidated',
+    args: [
+      [judged(0, 'valid', false), judged(1, 'invalid', true)],
+      [judged(0, 'invalid', true), judged(1, 'invalid', true)],
+    ],
+  },
+  {
+    name: 'newly-invalidated-truthy-prediction',
+    fn: 'newlyInvalidated',
+    args: [null, [judged(0, 'invalid', 1), judged(1, 'invalid', 0), judged(2, 'invalid', null)]],
+  },
   { name: 'set-target', fn: 'setTarget', args: [null, ref(2)] },
   { name: 'set-busy', fn: 'setBusy', args: [S0, true] },
   { name: 'mark-role-initials', fn: 'markRoleOf', args: [{ name: 'initials' }] },
@@ -2614,7 +2668,7 @@ export const suites: Suite[] = [
     kind: 'function',
     file: 'plugins/signature-functions.json',
     describes:
-      'packages/plugin/signature: session transitions, the blank page, markRoleOf, setTarget and sameFieldRef.',
+      'packages/plugin/signature: session transitions, pending and failed checks, newlyInvalidated, the blank page, markRoleOf, setTarget and sameFieldRef.',
     functions,
     cases: functionCases,
   },

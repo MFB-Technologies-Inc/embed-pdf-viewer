@@ -129,7 +129,7 @@ impl SignatureCapability {
     /// `publish(verdicts)`: commit them and fire `onValidated`, unless a
     /// store subscriber closed the document as they landed.
     fn publish(&self, verdicts: &Rc<Value>) {
-        self.update_state(|s| set_verdicts(s, Some(verdicts.clone())));
+        self.update_state(|s| set_verdicts(s, Some(verdicts.clone()), None));
         if self.cx().is_open() {
             self.0
                 .events
