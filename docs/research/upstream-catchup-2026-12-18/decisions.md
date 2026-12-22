@@ -7,9 +7,10 @@ One entry per decision or known-red item, in job order. Details are in each job'
 
 | Entry | What stays red | Owner |
 |---|---|---|
-| CU-C2-D1 | Four `@embedpdf/engine` wasm signature cases | the first wasm payload built on R1218 (CU-C12's train, or a local build before it) |
+| CU-C2-D1 | Four `@embedpdf/engine` wasm signature cases | the first wasm payload built on R1218 (CU-C12's train); a local one passes them, see CU-C8-D3 |
 | CU-C2-D2 | Harness case `a-failed-open-rejects-on-its-turn` | CU-C6c (resolved, see CU-C6c-D5) |
 | CU-C6c-D5 | `crates/plugin-conformance/tests/kernel.rs` against the committed `kernel/turns.json` and `kernel/lifecycle.json` | CU-C6d |
+| CU-C8-D4 | `tooling/dotnet-parity` gate: its manifest pins a binding source and payload the tree no longer has | CU-C12, once a payload built on R1218 is published |
 
 ## Decisions
 
@@ -362,6 +363,16 @@ document until it answers or the close deadline passes, and after the close ever
 place, beside the kernel, that says which documents exist. The alternative was letting
 `Kernel::document_handle` answer during `Opening`, which changes what every plugin can see.
 
+`Connecting` drops a closed id only when the kernel holds no tab under it. That check is
+defensive. The `is_current` branch at `crates/epdf-kernel/src/kernel.rs:886-891` would let the
+kernel emit `closed` for a session a retry has already replaced, and without the check that
+older close would wipe the newer connection's entry, so its `subscribe_sync_sends` would fall
+back to the unwaited path. No path through the kernel's API reaches that branch: `retry` and
+`close` both act synchronously up to their first await (`crates/epdf-kernel/src/rt.rs:136-140`).
+A close that comes first moves the tab to closing, and the retry is refused. A retry that comes
+first takes the old session out of `sessions`, so the close finds and closes the new one. No
+test covers the branch for that reason.
+
 ### CU-C6e-D2: the connect signal tells the app through `SyncConnectAbortListener`
 
 Map-wrappers §5.1 names `SyncConnectSignal` but not its members. It has `is_aborted()` and
@@ -400,13 +411,6 @@ and the edit with it, on every copy. The cost falls on a server-order app withou
 must keep its transport open until `end`, as the `SyncConnector::connect` doc says, or lose the
 last edit made before the close. A `SyncPendingSendListener` on the `SyncSendListener` model
 would close the gap.
-
-`Connecting` drops a closed id only when the kernel holds no tab under it. The kernel emits
-`closed` for a session a retry has already replaced, and without that check the older close
-would wipe the newer connection's entry, so its `subscribe_sync_sends` would fall back to the
-unwaited path. No test covers that race (a retry of a failed tab while its close is in flight):
-We found no way to drive it through `ViewerHost`, because `retry_document` needs the tab in its
-error phase and a close moves it to closing at once (`crates/epdf-kernel/src/kernel.rs:849`).
 
 ### CU-C6e-D4: the connector's foreign methods answer `Result<_, HostError>`
 
@@ -547,3 +551,61 @@ it is made, so a bad entry fails that call with upstream's `InvalidArg` text, as
 `trustedCertificates()` does; the host's error carries it as `EngineError`, code `invalid-input`.
 A native port has no `qualification` member: native verdicts carry `qualification: None` unless a
 Rust host builds its port with `SignatureTrustPort::from_builder`.
+
+### CU-C8-D1: the Rust kernel's viewer can show a change a frame after the call that made it
+
+`packages/core-wasm/src/kernel.ts:255-287` tells the viewer of store changes at most once a
+frame: a change after a quiet frame flushes at once, the rest of that frame's changes at its end.
+So when `signature.validate()` resolves, the capability already answers `hasPendingVerdicts()`
+false, but the signatures panel and the inspector can still read "Validating…" until the next
+frame. Upstream's TypeScript store notifies at once.
+
+Upstream's `packages/viewer/main/test/signature-unsaved-edits.test.ts` reads the panels right after
+an awaited call. Run against the Rust kernel's snippet build (CU-C8 Step 3), three of its twelve
+cases time out: `a changed signed byte` (`signature-unsaved-edits.test.ts:442`), `a forbidden change
+saved in the file, taken back and not saved` (`signature-unsaved-edits.test.ts:513`) and `a
+withdrawn certificate` (`signature-unsaved-edits.test.ts:540`). Each awaits `validate()` after an
+edit, finds no headline in the panel, and its `headlines` helper then runs `tool:signature`, which
+closes the open panel, so the headline never shows. The verdict itself matches: the `factsOf` checks
+before each timeout pass, and a debug run of the case at `signature-unsaved-edits.test.ts:442` found
+the panel reading "Validating…" after `validate()` resolved and the verdict a frame later. All 24
+cases pass against the TypeScript snippet.
+
+We keep the throttle. It is what keeps a document's open from running every hook once per page
+(the comment at `packages/core-wasm/src/kernel.ts:255-259`). The cost is that an app reading the
+viewer's DOM straight after an awaited capability call can see the state from before it, for up
+to one frame. Reading the capability instead, or waiting a frame, gives the new state.
+
+### CU-C8-D2: upstream's viewer trust test meets CU-SC5-D2 in four cases
+
+Run against the Rust kernel's snippet build, upstream's
+`packages/viewer/main/test/signature-trust.test.ts` passes 8 of its 12 cases, and the case CU-C8
+adds (`combineTrust()` of nothing reads "Not checked") passes. The four that fail are the four whose
+app ports delegate to `trustedCertificates()`'s result: `switchable` and `held` call
+`named.trustAnchors(request)`. In the browser bundle that result is a description with no members
+(CU-SC5-D2), so the call throws, the port reads as a gap, and the signer reads "Not checked"
+where upstream shows "Valid" or "Validation failed". No new divergence: CU-SC5-D2 already names
+this and the way around it, `combineTrust(trustedCertificates(x), port)`.
+
+### CU-C8-D3: the four `%%EOF` cases pass on a payload built from R1218
+
+A wasm payload linked locally from the R1218 `wasm32-eh` slice (`e7735d392`, emsdk 4.0.0, the Rust
+core included) passes `packages/engine/main/test/signatures.test.ts` 61 of 61. The shipped payload
+`432e73ec0ae8452c` fails the same four cases as CU-C2-D1, 57 of 61. The local payload was not
+kept in the tree: the shipped one was put back, byte for byte, so CU-C2-D1 stays red until CU-C12
+publishes a payload.
+
+### CU-C8-D4: the .NET parity gate is not re-pinned
+
+The plan's Step 6 says the binding source gained `FPDF_SetEntropySource`, so its pinned sha256 no
+longer matches. It did not match before this catch-up either. `tooling/dotnet-parity/manifest.json`
+pins `packages/engine/runtime/src/core/pdf-functions.generated.ts` at `5b3fd6dd`, 503,169 bytes;
+the file at `b4a7ff6d73`, before the catch-up, is `e1024c0a`, 119,383 bytes, and now `2a51be95`.
+`tooling/dotnet-parity/README.md:1-16` says the committed manifest is a baseline for runtime
+`1461b0c5` and that a new pin needs a fresh gate run over a native and WASM graph that match the
+selected runtime. That graph does not exist here: the tree's wasm payload is `432e73ec0ae8452c`,
+built before R1218, and the gate's native library path `/opt/pdfium/linux-arm64` is absent. Writing
+only the new hash would make the guard pass over records taken on another runtime, which is what
+the guard is there to refuse. CU-C12 re-pins once its train publishes an R1218 payload: the cost is
+that the gate stays red until then.
+

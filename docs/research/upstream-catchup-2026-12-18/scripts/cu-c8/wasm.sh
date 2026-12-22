@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # CU-C1R (2026-12-18): copied from ../../upstream-catchup-2026-12-14/scripts/cu-c8/wasm.sh, unchanged but for this line.
+# CU-C8 (2026-12-18): paths moved to this run (main clone /workspaces/embed-pdf-viewer, linux-arm64,
+# logs in /workspaces/logs/CU-C8-1218, the clone's own target/).
 # CU-C8 (2026-12-14), from ../cu-c7/wasm.sh, worktree and log dir changed.
 # CU-C7 (2026-12-14), from 2026-12-07 cu-c6/wasm.sh, the rows that need wasm or the Node addon,
 # without the payload builds (this job changes no runtime): the epdf-node release addon first,
@@ -7,17 +9,17 @@
 # then epdf-web for core-wasm, the whole core-wasm vitest suite, test:gc, typecheck, the epdf-web
 # wasm tests, and the addon's own test. <checkout>/target is a symlink to T: the epdf-web build
 # script and addon.mjs read <repo>/target.
-# usage: wasm.sh <checkout> <label>   logs in /workspaces/logs/CU-C8/<label>
+# usage: wasm.sh <checkout> <label>   logs in /workspaces/logs/CU-C8-1218/<label>
 set -uo pipefail
-W=$1; LB=$2; OUT=/workspaces/logs/CU-C8/$LB
+W=$1; LB=$2; OUT=/workspaces/logs/CU-C8-1218/$LB
 mkdir -p "$OUT"; : > "$OUT/wasm.all"
 cd "$W" || exit 2
-T=${T:-/workspaces/target}
-ln -sfn "$T" "$W/target"
+T=${T:-$W/target}
+[[ "$T" == "$W/target" ]] || ln -sfn "$T" "$W/target"
 export PATH="/workspaces/bin:/home/node/.cargo/bin:$PATH" CI=true NPM_TOKEN="" TZ=UTC
 export PDF_RUNTIME_LIB_DIR=$W/packages/engine/runtime/build/libpdfium
-export LD_LIBRARY_PATH=$W/packages/engine/runtime/build/libpdfium/linux-x64/lib
-export CARGO_TARGET_DIR=$T CARGO_BUILD_JOBS=6 CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
+export LD_LIBRARY_PATH=$W/packages/engine/runtime/build/libpdfium/linux-arm64/lib
+export CARGO_TARGET_DIR=$T CARGO_BUILD_JOBS=6
 export EPDF_NODE_ADDON=$T/release/libepdf_node.so
 row() { local name=$1; shift; "$@" > "$OUT/$name.log" 2>&1; local e=$?; echo "$name exit=$e" | tee -a "$OUT/wasm.all"; return $e; }
 git rev-parse HEAD > "$OUT/head.txt"
