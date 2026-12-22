@@ -3,14 +3,17 @@
 //!
 //! Only changed entries join the worker's transaction: a commit notes, for
 //! each key the plan touches, what the tables held before, and a dropped
-//! job puts exactly those entries back. The tracker puts the counters back.
+//! job puts exactly those entries back. The tracker puts the server state
+//! back.
 
 use indexmap::{IndexMap, IndexSet};
 
 use super::journal::MapLog;
 use crate::sync::plan::{SyncPlan, commit_sync_plan};
 use crate::sync::revision::file_revision;
-use crate::sync::state::{Rec, SyncOrdering, SyncState, SyncUnconfirmedRecord, empty_sync_state};
+use crate::sync::state::{
+    Rec, SyncOrdering, SyncState, SyncUnconfirmedRecord, WaitingUsage, empty_sync_state,
+};
 use crate::sync::types::{ResourceId, SyncRecord};
 
 /// The tables of [`SyncState`] and the count of waiting records naming each
@@ -25,6 +28,9 @@ pub(crate) struct SyncRecordStore {
     waiting_log: MapLog<String, Rec>,
     links_log: MapLog<String, IndexSet<String>>,
     unconfirmed_log: MapLog<String, Vec<SyncUnconfirmedRecord>>,
+    unresolved_log: MapLog<String, bool>,
+    usage_log: MapLog<String, WaitingUsage>,
+    waiting_references_log: MapLog<String, i64>,
     references_log: MapLog<ResourceId, i64>,
 }
 
@@ -38,6 +44,9 @@ impl Default for SyncRecordStore {
             waiting_log: MapLog::default(),
             links_log: MapLog::default(),
             unconfirmed_log: MapLog::default(),
+            unresolved_log: MapLog::default(),
+            usage_log: MapLog::default(),
+            waiting_references_log: MapLog::default(),
             references_log: MapLog::default(),
         }
     }
@@ -75,12 +84,16 @@ impl SyncRecordStore {
         self.forget();
     }
 
-    /// Put back every entry the job changed. The counters are the caller's.
+    /// Put back every entry the job changed. The server state is the
+    /// caller's.
     pub fn take_back(&mut self) {
         self.records_log.take_back(&mut self.state.records);
         self.waiting_log.take_back(&mut self.state.waiting);
         self.links_log.take_back(&mut self.state.waiting_by_link);
         self.unconfirmed_log.take_back(&mut self.state.unconfirmed);
+        self.unresolved_log.take_back(&mut self.state.unresolved);
+        self.usage_log.take_back(&mut self.state.waiting_usage);
+        self.waiting_references_log.take_back(&mut self.state.waiting_references);
         self.references_log.take_back(&mut self.references);
         self.open = false;
     }
@@ -90,6 +103,9 @@ impl SyncRecordStore {
         self.waiting_log.clear();
         self.links_log.clear();
         self.unconfirmed_log.clear();
+        self.unresolved_log.clear();
+        self.usage_log.clear();
+        self.waiting_references_log.clear();
         self.references_log.clear();
         self.open = false;
     }
@@ -131,6 +147,17 @@ impl SyncRecordStore {
             }
             for key in plan.unconfirmed.keys() {
                 self.unconfirmed_log.note(&self.state.unconfirmed, key);
+            }
+            if let Some(capacity) = &plan.capacity {
+                for key in capacity.unresolved.keys() {
+                    self.unresolved_log.note(&self.state.unresolved, key);
+                }
+                for key in capacity.usage.keys() {
+                    self.usage_log.note(&self.state.waiting_usage, key);
+                }
+                for key in capacity.references.keys() {
+                    self.waiting_references_log.note(&self.state.waiting_references, key);
+                }
             }
         }
         commit_sync_plan(&mut self.state, plan);

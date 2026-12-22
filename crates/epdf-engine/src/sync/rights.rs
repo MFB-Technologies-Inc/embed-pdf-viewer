@@ -57,6 +57,53 @@ pub struct SyncAuthorContext {
     pub protection: Option<DocumentProtection>,
 }
 
+impl SyncAuthorContext {
+    /// The context as the engine builds it (`syncAuthorContext`), for its
+    /// UTF-8 JSON size: `author`, `permissionFlags`, `protection`, with the
+    /// identity's absent fields and an absent name prefix left out, as
+    /// `JSON.stringify` leaves out `undefined`.
+    pub(crate) fn to_value(&self) -> Value {
+        let identity = &self.author.identity;
+        let mut named = Map::new();
+        for (field, value) in [
+            ("userId", &identity.user_id),
+            ("displayName", &identity.display_name),
+            ("email", &identity.email),
+            ("title", &identity.title),
+            ("organization", &identity.organization),
+            ("organizationalUnit", &identity.organizational_unit),
+            ("groupId", &identity.group_id),
+        ] {
+            if let Some(value) = value {
+                named.insert(field.to_owned(), Value::String(value.clone()));
+            }
+        }
+        let mut author = Map::new();
+        author.insert("identity".to_owned(), Value::Object(named));
+        author.insert(
+            "scope".to_owned(),
+            Value::Array(self.author.scope.iter().cloned().map(Value::String).collect()),
+        );
+        if let Some(prefix) = &self.author.name_prefix {
+            author.insert("namePrefix".to_owned(), Value::String(prefix.clone()));
+        }
+        let mut context = Map::new();
+        context.insert("author".to_owned(), Value::Object(author));
+        context.insert(
+            "permissionFlags".to_owned(),
+            serde_json::to_value(self.permission_flags).unwrap_or(Value::Null),
+        );
+        context.insert(
+            "protection".to_owned(),
+            self.protection
+                .as_ref()
+                .and_then(|protection| serde_json::to_value(protection).ok())
+                .unwrap_or(Value::Null),
+        );
+        Value::Object(context)
+    }
+}
+
 /// What a record may become as its author's write (`SyncRightsVerdict`).
 #[derive(Debug, Clone, PartialEq)]
 pub enum SyncRightsVerdict {

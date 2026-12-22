@@ -311,8 +311,8 @@ pub(crate) struct SyncTracker {
     bytes: RefCell<JournaledMap<String, Vec<u8>>>,
     /// What the last local write sent, until its job takes it.
     pending: Option<SyncLocalWrite>,
-    /// The counters as the running job found them.
-    state_before_job: Option<(i64, i64, Option<SyncServerState>)>,
+    /// The server state as the running job found it.
+    state_before_job: Option<Option<SyncServerState>>,
     /// No listener was present when this job was requested.
     sends_nothing: bool,
     /// The hash of the saved layer the document was opened with: `None`
@@ -543,7 +543,7 @@ impl SyncTracker {
     pub fn begin_job(&mut self, sends_nothing: bool) {
         let store = self.store.borrow();
         let state = &store.state;
-        let before = (state.waiting_count, state.waiting_bytes, state.server.clone());
+        let before = state.server.clone();
         drop(store);
         self.state_before_job = Some(before);
         self.sends_nothing = sends_nothing;
@@ -582,12 +582,9 @@ impl SyncTracker {
         self.sends_nothing = false;
         self.pending = None;
         match before {
-            Some((waiting_count, waiting_bytes, server)) if !kept => {
+            Some(server) if !kept => {
                 self.journal_take_back();
-                let mut store = self.store.borrow_mut();
-                store.state.waiting_count = waiting_count;
-                store.state.waiting_bytes = waiting_bytes;
-                store.state.server = server;
+                self.store.borrow_mut().state.server = server;
             }
             _ => self.journal_keep(),
         }
@@ -750,7 +747,7 @@ impl SyncTracker {
         let plan = plan_local_change(SyncLocalChangeInput {
             state: &store.state,
             change: &change,
-            submission_id: op_id,
+            submission_id: Some(op_id),
             document: &view,
             limits: None,
         });
@@ -982,9 +979,9 @@ impl SyncTracker {
                 }
             }
         }
+        // Each writer's waiting allowance counts these buffers now
+        // (`sync::waiting`); only a buffer's own size is checked here.
         let kind = BundleKind::Annotation;
-        assert_within_limit(kind, &limits, Limit::Resources, named.len() as u64)?;
-        let mut total = store.state.waiting_bytes.max(0) as u64;
         drop(store);
         let mut held = self.bytes.borrow_mut();
         for id in &named {
@@ -999,8 +996,6 @@ impl SyncTracker {
                     )
                 })?;
             assert_within_limit(kind, &limits, Limit::ResourceBytes, bytes.len() as u64)?;
-            total += bytes.len() as u64;
-            assert_within_limit(kind, &limits, Limit::BundleBytes, total)?;
             held.set(id.clone(), bytes);
         }
         let unnamed: Vec<String> = held.keys().filter(|id| !named.contains(*id)).cloned().collect();

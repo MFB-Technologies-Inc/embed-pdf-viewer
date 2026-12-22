@@ -6,7 +6,7 @@ use serde_json::{Map, Value, json};
 
 use super::devices::{CreateSpec, SimDevice, page_a, page_json};
 use super::support::last_writes;
-use crate::error::{EngineError, EngineErrorCode};
+use crate::error::EngineError;
 use crate::features::transfer::limits::DEFAULT_BUNDLE_LIMITS;
 use crate::sync::local::{SyncLocalChangeInput, plan_local_change};
 use crate::sync::plan::{SyncPlan, commit_sync_plan};
@@ -94,7 +94,7 @@ fn batch(
     plan_local_change(SyncLocalChangeInput {
         state: &empty_sync_state(SyncOrdering::Client),
         change: &change,
-        submission_id: "batch",
+        submission_id: None,
         document: &Bare,
         limits: Some(limits),
     })
@@ -119,7 +119,7 @@ fn deletion(key: &str) -> SyncRecord {
     }))
 }
 
-// ts: packages/engine/core/test/sync/local.test.ts:64
+// ts: packages/engine/core/test/sync/local.test.ts:62
 #[test]
 fn retains_the_final_revision_link_and_bytes_of_each_child_removed_with_its_parent() {
     let edited = reply("file-reply", NOTE);
@@ -137,9 +137,9 @@ fn retains_the_final_revision_link_and_bytes_of_each_child_removed_with_its_pare
     assert!(state.records[NOTE].is_delete());
 }
 
-// ts: packages/engine/core/test/sync/local.test.ts:78
+// ts: packages/engine/core/test/sync/local.test.ts:76
 #[test]
-fn preserves_an_explicit_child_delete_and_refuses_to_lose_an_accepted_child_at_capacity() {
+fn keeps_an_accepted_child_at_capacity_unless_the_child_was_explicitly_deleted() {
     let edited = reply("file-reply", NOTE);
     let tombstone = tombstone_of(&edited);
     let state = committed(
@@ -148,11 +148,12 @@ fn preserves_an_explicit_child_delete_and_refuses_to_lose_an_accepted_child_at_c
     assert_eq!(state.waiting.len(), 0);
     assert!(state.records[REPLY].is_delete());
     assert_eq!(state.records[REPLY].rev(), tombstone.rev());
-    let error = batch(&[edited.clone(), deleted()], &[edited], 0).expect_err("refused");
-    assert_eq!(error.code, EngineErrorCode::PayloadTooLarge);
+    let kept =
+        committed(&batch(&[edited.clone(), deleted()], std::slice::from_ref(&edited), 0).unwrap());
+    assert_eq!(kept.waiting.get(REPLY).map(|waiting| (**waiting).clone()), Some(edited));
 }
 
-// ts: packages/engine/core/test/sync/local.test.ts:89
+// ts: packages/engine/core/test/sync/local.test.ts:86
 #[test]
 fn lets_what_a_delete_took_with_it_wait_for_it_as_it_stands() {
     let mut on = SimDevice::me();
@@ -167,7 +168,7 @@ fn lets_what_a_delete_took_with_it_wait_for_it_as_it_stands() {
     );
 }
 
-// ts: packages/engine/core/test/sync/local.test.ts:100
+// ts: packages/engine/core/test/sync/local.test.ts:97
 #[test]
 fn puts_back_what_an_undo_brought_back_as_it_stands_now_deleted_elsewhere_since_it_goes_again() {
     let mut on = SimDevice::me();
@@ -179,7 +180,7 @@ fn puts_back_what_an_undo_brought_back_as_it_stands_now_deleted_elsewhere_since_
     assert!(on.annotation_at(REPLY).is_none());
 }
 
-// ts: packages/engine/core/test/sync/local.test.ts:118
+// ts: packages/engine/core/test/sync/local.test.ts:115
 #[test]
 fn writes_what_an_undo_brought_back_only_where_what_stands_for_it_differs_from_what_came_back() {
     let mut on = SimDevice::me();
@@ -198,7 +199,7 @@ fn writes_what_an_undo_brought_back_only_where_what_stands_for_it_differs_from_w
     assert!(on.annotation_at(NOTE_POPUP).is_some());
 }
 
-// ts: packages/engine/core/test/sync/local.test.ts:134
+// ts: packages/engine/core/test/sync/local.test.ts:131
 #[test]
 fn lets_an_annotation_an_undo_brought_back_wait_when_what_it_links_to_has_gone_since() {
     let mut on = SimDevice::me();
@@ -211,7 +212,7 @@ fn lets_an_annotation_an_undo_brought_back_wait_when_what_it_links_to_has_gone_s
     assert_eq!(on.state.waiting[REPLY].rev(), change.records[0].rev());
 }
 
-// ts: packages/engine/core/test/sync/local.test.ts:152
+// ts: packages/engine/core/test/sync/local.test.ts:149
 #[test]
 fn gives_the_place_of_a_deleted_popup_to_one_that_waits_for_it() {
     let mut on = SimDevice::me();
@@ -221,7 +222,7 @@ fn gives_the_place_of_a_deleted_popup_to_one_that_waits_for_it() {
     assert!(on.annotation_at("named:3:waiting").is_some());
 }
 
-// ts: packages/engine/core/test/sync/local.test.ts:160
+// ts: packages/engine/core/test/sync/local.test.ts:157
 #[test]
 fn keeps_the_place_of_a_popup_given_a_new_name_which_sorts_after_a_waiting_one_its_key_stays() {
     let mut on = SimDevice::me();
@@ -240,7 +241,7 @@ fn keeps_the_place_of_a_popup_given_a_new_name_which_sorts_after_a_waiting_one_i
     assert!(on.state.waiting.contains_key("named:3:n-other"));
 }
 
-// ts: packages/engine/core/test/sync/local.test.ts:173
+// ts: packages/engine/core/test/sync/local.test.ts:170
 #[test]
 fn counts_each_local_update_to_the_same_key_once() {
     let mut on = SimDevice::me();

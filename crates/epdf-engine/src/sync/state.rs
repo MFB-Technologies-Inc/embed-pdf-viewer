@@ -12,6 +12,18 @@ use super::types::{SyncAnnotation, SyncRecord, SyncResourceRoles, SyncRevision};
 /// identity where upstream compares objects with `===`.
 pub(crate) type Rec = Rc<SyncRecord>;
 
+/// What a writer's waiting records take, in the limits' terms
+/// (`WaitingUsage`): the `items`, `manifestBytes`, `resources` and
+/// `bundleBytes` of a [`crate::features::transfer::limits::BundleLimits`].
+/// Signed, as a change is applied and taken back through zero.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct WaitingUsage {
+    pub items: i64,
+    pub manifest_bytes: i64,
+    pub resources: i64,
+    pub bundle_bytes: i64,
+}
+
 /// A local write whose server hasn't answered yet (`SyncUnansweredWrite`).
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct SyncUnansweredWrite {
@@ -21,7 +33,7 @@ pub(crate) struct SyncUnansweredWrite {
 }
 
 /// What a document whose server decides the order keeps (`SyncServerState`).
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct SyncServerState {
     /// Pending local changes by key in submission order.
     pub unanswered: IndexMap<String, Vec<SyncUnansweredWrite>>,
@@ -31,7 +43,7 @@ pub(crate) struct SyncServerState {
 
 /// A record its author may not create, waiting for its annotation to be
 /// there, and who it is checked as (`SyncUnconfirmedRecord`).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct SyncUnconfirmedRecord {
     pub record: Rec,
     pub author: SyncAuthorContext,
@@ -46,19 +58,22 @@ pub(crate) struct SyncUnconfirmedRecord {
 /// records an author may not create, waiting for the annotation they
 /// change. `server`: only documents awaiting server decisions keep pending
 /// writes.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct SyncState {
     pub records: IndexMap<String, Rec>,
     pub waiting: IndexMap<String, Rec>,
     /// The waiting keys that can move when their parent or target changes.
     pub waiting_by_link: IndexMap<String, IndexSet<String>>,
     pub unconfirmed: IndexMap<String, Vec<SyncUnconfirmedRecord>>,
+    /// Derived client indexes. A writer's unresolved work is a subset of
+    /// all their waits: the waiting keys with a missing link
+    /// (`unresolved`), each writer's usage by `all:<writer>` and
+    /// `missing:<writer>` (`waitingUsage`), and how many of those records
+    /// name each buffer, by `<id>:<usage name>` (`waitingReferences`).
+    pub unresolved: IndexMap<String, bool>,
+    pub waiting_usage: IndexMap<String, WaitingUsage>,
+    pub waiting_references: IndexMap<String, i64>,
     pub server: Option<SyncServerState>,
-    /// Waiting and unconfirmed records together, including multiple
-    /// candidates for one key.
-    pub waiting_count: i64,
-    /// The size of the waiting and unconfirmed records, as UTF-8 JSON.
-    pub waiting_bytes: i64,
 }
 
 /// Who decides the order of a document's records.
@@ -128,7 +143,6 @@ pub(crate) trait SyncDocumentView {
     /// The length of a retained or incoming buffer, when the engine holds
     /// resource bytes (`resourceBytesOf`); `None` when it holds none for
     /// `id`.
-    #[cfg_attr(test, allow(dead_code))]
     fn resource_bytes_of(&self, _id: &str) -> Option<u64> {
         None
     }

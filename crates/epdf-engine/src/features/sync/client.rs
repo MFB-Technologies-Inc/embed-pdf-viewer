@@ -308,6 +308,11 @@ impl LocalDocumentSync {
                 Some(context)
             }
             None => {
+                // PERF: `envelope()` deep-clones every record into a new JSON
+                // value on each trusted apply, only to check it; a snapshot
+                // replay of thousands of rows pays that copy once more on top
+                // of the request below. Checking a borrowed view of the
+                // records would avoid it.
                 crate::sync::codec::assert_sync_input(
                     &change.envelope(),
                     Some(change.resources()),

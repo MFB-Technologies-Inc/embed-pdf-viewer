@@ -6,8 +6,8 @@ use indexmap::IndexMap;
 use serde_json::{Value, json};
 
 use super::devices::{
-    NetworkOptions, Random, SimDevice, SyncNetwork, expected_of, latest_of, page_b, page_json,
-    random_edit,
+    NetworkOptions, Random, SimDevice, SimFile, SyncNetwork, expected_of, latest_of, page_b,
+    page_json, random_edit,
 };
 use super::support::{
     SELF_ONLY, as_author, keys_of, last_writes, popup_of, reasons_of, record, reply_to,
@@ -128,10 +128,104 @@ fn refuses_a_call_with_more_records_than_the_items_limit_before_it_changes_anyth
     assert_eq!(error.code, EngineErrorCode::PayloadTooLarge);
 }
 
+/// `keeps every trusted %s row across transfers at the waiting limit`, for
+/// one order.
+fn keeps_every_trusted_row_across_transfers_at_the_waiting_limit(answered: bool) {
+    let on = SimDevice::new("me", Rc::new(SimFile::new(None)), answered, None, None);
+    let mut limits = DEFAULT_BUNDLE_LIMITS;
+    limits.items = 2;
+    let parent = record("named:3:missing", (1.0, "s"), Some(json!({})));
+    let children: Vec<SyncRecord> = ["a", "b", "c"]
+        .iter()
+        .map(|name| record(&format!("named:3:{name}"), (1.0, "s"), reply_to("named:3:missing")))
+        .collect();
+    let other = record("named:3:other", (1.0, "s"), Some(json!({})));
+    let mut state = on.state.clone();
+    let mut deliver = |records: &[SyncRecord]| {
+        let plan = plan_sync_apply(SyncApplyInput {
+            state: &state,
+            records,
+            document: &on,
+            author: None,
+            limits: Some(limits),
+        })
+        .unwrap();
+        commit_sync_plan(&mut state, &plan);
+        assert!(plan.result.dropped.is_empty());
+        (plan, state.clone())
+    };
+    assert_eq!(deliver(&children[..2]).0.result.waiting.len(), 2);
+    let (second, _) = deliver(&[other.clone(), children[2].clone()]);
+    assert_eq!(second.result.applied, vec![other]);
+    assert_eq!(second.result.waiting, vec![children[2].clone()]);
+    let (last, state) = deliver(&[parent]);
+    assert_eq!(last.writes.len(), 4);
+    assert!(state.waiting.is_empty());
+    assert!(state.waiting_by_link.is_empty());
+    assert_eq!(state.records.len(), 5);
+}
+
 // ts: packages/engine/core/test/sync/plan.test.ts:135
 #[test]
-fn drops_what_would_wait_once_the_waiting_records_reach_the_limits_as_waiting_full() {
+fn keeps_every_trusted_client_row_across_transfers_at_the_waiting_limit() {
+    keeps_every_trusted_row_across_transfers_at_the_waiting_limit(false);
+}
+
+// ts: packages/engine/core/test/sync/plan.test.ts:135
+#[test]
+fn keeps_every_trusted_server_row_across_transfers_at_the_waiting_limit() {
+    keeps_every_trusted_row_across_transfers_at_the_waiting_limit(true);
+}
+
+/// An author with every right and only a user id (the tests' inline
+/// author).
+fn writer_named(user_id: &str) -> SyncAuthorContext {
+    SyncAuthorContext {
+        author: SyncAuthor {
+            identity: Identity { user_id: Some(user_id.into()), ..Identity::default() },
+            scope: vec!["*".into()],
+            name_prefix: None,
+        },
+        permission_flags: permission_flags_of(None),
+        protection: None,
+    }
+}
+
+// ts: packages/engine/core/test/sync/plan.test.ts:166
+#[test]
+fn places_each_checked_early_reply_directly_after_its_parent_within_a_transfer() {
+    let mut on = SimDevice::me();
+    let author = writer_named("Ann");
+    let records: Vec<SyncRecord> = ["a", "b"]
+        .iter()
+        .flat_map(|name| {
+            [
+                record(
+                    &format!("named:3:{name}-reply"),
+                    (1.0, "s"),
+                    reply_to(&format!("named:3:{name}")),
+                ),
+                record(&format!("named:3:{name}"), (1.0, "s"), Some(json!({}))),
+            ]
+        })
+        .collect();
+    assert_eq!(on.receive(&records, Some(&author)).applied, records);
+    assert_eq!(
+        last_writes(&on),
+        vec![
+            vec!["create", "named:3:a"],
+            vec!["create", "named:3:a-reply"],
+            vec!["create", "named:3:b"],
+            vec!["create", "named:3:b-reply"],
+        ]
+    );
+}
+
+// ts: packages/engine/core/test/sync/plan.test.ts:186
+#[test]
+fn drops_a_checked_input_that_exceeds_the_waiting_limits_as_waiting_full() {
     let on = SimDevice::me();
+    let author = writer_named("writer");
     let mut state: SyncState = on.state.clone();
     let mut limits = DEFAULT_BUNDLE_LIMITS;
     limits.items = 3;
@@ -142,7 +236,7 @@ fn drops_what_would_wait_once_the_waiting_records_reach_the_limits_as_waiting_fu
             state: &state,
             records: &records,
             document: &on,
-            author: None,
+            author: Some(&author),
             limits: Some(limits),
         })
         .unwrap();
@@ -161,14 +255,14 @@ fn drops_what_would_wait_once_the_waiting_records_reach_the_limits_as_waiting_fu
         state: &on.state,
         records: &records,
         document: &on,
-        author: None,
+        author: Some(&author),
         limits: Some(tight),
     })
     .unwrap();
     assert_eq!(reasons_of(&big.result), vec![WaitingFull]);
 }
 
-// ts: packages/engine/core/test/sync/plan.test.ts:169
+// ts: packages/engine/core/test/sync/plan.test.ts:227
 #[test]
 fn makes_an_annotation_whose_record_has_no_name_under_its_key_and_finds_it_by_the_key_after() {
     let mut on = SimDevice::me();
@@ -185,7 +279,7 @@ fn makes_an_annotation_whose_record_has_no_name_under_its_key_and_finds_it_by_th
     assert_eq!(contents_of(&on, "named:3:k"), json!("two"));
 }
 
-// ts: packages/engine/core/test/sync/plan.test.ts:178
+// ts: packages/engine/core/test/sync/plan.test.ts:236
 #[test]
 fn applies_a_record_whose_name_is_not_its_keys_for_a_named_key_and_a_base_key() {
     let mut on = SimDevice::me();
@@ -205,7 +299,7 @@ fn applies_a_record_whose_name_is_not_its_keys_for_a_named_key_and_a_base_key() 
     assert_eq!(on.annotation_at("named:3:made").unwrap()["nm"], json!("not-made"));
 }
 
-// ts: packages/engine/core/test/sync/plan.test.ts:193
+// ts: packages/engine/core/test/sync/plan.test.ts:251
 #[test]
 fn removes_a_deleted_annotation_with_what_links_to_it_which_waits_for_it_and_comes_back_with_it() {
     let mut on = SimDevice::me();
@@ -238,7 +332,7 @@ fn removes_a_deleted_annotation_with_what_links_to_it_which_waits_for_it_and_com
     assert_eq!(on.state.waiting.len(), 0);
 }
 
-// ts: packages/engine/core/test/sync/plan.test.ts:215
+// ts: packages/engine/core/test/sync/plan.test.ts:273
 #[test]
 fn shows_no_annotations_that_link_in_a_circle_they_wait() {
     let mut on = SimDevice::me();
@@ -263,7 +357,7 @@ fn shows_no_annotations_that_link_in_a_circle_they_wait() {
     assert!(pair.annotation_at("named:3:b").is_none());
 }
 
-// ts: packages/engine/core/test/sync/plan.test.ts:233
+// ts: packages/engine/core/test/sync/plan.test.ts:291
 #[test]
 fn gives_an_annotation_one_popup_the_files_first_then_the_one_whose_key_sorts_first() {
     let mut on = SimDevice::me();
@@ -278,7 +372,7 @@ fn gives_an_annotation_one_popup_the_files_first_then_the_one_whose_key_sorts_fi
     assert!(on.state.waiting.contains_key("named:3:a"));
 }
 
-// ts: packages/engine/core/test/sync/plan.test.ts:249
+// ts: packages/engine/core/test/sync/plan.test.ts:307
 #[test]
 fn keeps_aside_what_arrives_for_an_annotation_with_an_unanswered_write_the_latest_of_it() {
     let on = SimDevice::me();
@@ -324,7 +418,7 @@ fn shuffled(items: &[SyncRecord], random: &mut Random) -> Vec<SyncRecord> {
     items
 }
 
-// ts: packages/engine/core/test/sync/plan.test.ts:272
+// ts: packages/engine/core/test/sync/plan.test.ts:330
 #[test]
 fn ends_the_same_when_a_snapshot_is_applied_in_parts_in_any_order_of_the_parts() {
     let mut random = Random::new(77);
@@ -353,7 +447,7 @@ fn owner() -> Value {
     json!({ "author": "Ann", "userId": "ann", "createdBy": "ann", "groupId": null })
 }
 
-// ts: packages/engine/core/test/sync/plan.test.ts:293
+// ts: packages/engine/core/test/sync/plan.test.ts:351
 #[test]
 fn keeps_the_owner_a_trusted_delete_names() {
     let mut on = SimDevice::me();
@@ -368,7 +462,7 @@ fn keeps_the_owner_a_trusted_delete_names() {
     assert_eq!(stored.field("data"), Some(&Value::Null));
 }
 
-// ts: packages/engine/core/test/sync/plan.test.ts:308
+// ts: packages/engine/core/test/sync/plan.test.ts:366
 #[test]
 fn takes_the_owner_of_a_delete_applied_as_an_author_from_what_is_there_not_from_the_record() {
     let mut on = SimDevice::me();
@@ -399,7 +493,7 @@ fn bens(rev: (f64, &str)) -> SyncRecord {
     )
 }
 
-// ts: packages/engine/core/test/sync/plan.test.ts:342
+// ts: packages/engine/core/test/sync/plan.test.ts:400
 #[test]
 fn applies_an_admins_delete_of_someone_elses_annotation() {
     let mut on = SimDevice::me();
@@ -410,7 +504,7 @@ fn applies_an_admins_delete_of_someone_elses_annotation() {
     assert!(on.annotation_at("named:3:bens").is_none());
 }
 
-// ts: packages/engine/core/test/sync/plan.test.ts:350
+// ts: packages/engine/core/test/sync/plan.test.ts:408
 #[test]
 fn drops_a_self_authors_change_to_someone_elses_annotation() {
     let mut on = SimDevice::me();
@@ -426,7 +520,7 @@ fn drops_a_self_authors_change_to_someone_elses_annotation() {
     assert_eq!(contents_of(&on, "named:3:bens"), json!("ben"));
 }
 
-// ts: packages/engine/core/test/sync/plan.test.ts:367
+// ts: packages/engine/core/test/sync/plan.test.ts:425
 #[test]
 fn stamps_what_an_author_writes_as_their_own_write_would_be() {
     let mut on = SimDevice::me();
@@ -462,7 +556,7 @@ fn stamps_what_an_author_writes_as_their_own_write_would_be() {
     );
 }
 
-// ts: packages/engine/core/test/sync/plan.test.ts:393
+// ts: packages/engine/core/test/sync/plan.test.ts:451
 #[test]
 fn refuses_every_record_in_a_document_whose_signatures_forbid_annotating() {
     let mut on = SimDevice::me();
@@ -477,7 +571,7 @@ fn refuses_every_record_in_a_document_whose_signatures_forbid_annotating() {
     assert_eq!(reasons_of(&result), vec![ProtectedDocument]);
 }
 
-// ts: packages/engine/core/test/sync/plan.test.ts:406
+// ts: packages/engine/core/test/sync/plan.test.ts:464
 #[test]
 fn refuses_an_author_with_no_user_id_with_invalid_arg_once_before_any_record_is_looked_at() {
     let on = SimDevice::me();

@@ -48,6 +48,7 @@ pub mod revision;
 pub mod rights;
 pub(crate) mod state;
 pub mod types;
+pub(crate) mod waiting;
 
 #[cfg(test)]
 mod tests;

@@ -18,7 +18,7 @@ use super::revision::file_revision;
 use super::state::{Rec, SyncDocumentView, SyncState};
 use super::types::{SyncAnswerRows, SyncKey, SyncRecord};
 use crate::error::{EngineError, EngineErrorCode};
-use crate::features::transfer::limits::{BundleLimits, DEFAULT_BUNDLE_LIMITS};
+use crate::features::transfer::limits::BundleLimits;
 
 /// A server's answer to plan (`SyncAnswerInput`).
 pub(crate) struct SyncAnswerInput<'a> {
@@ -84,7 +84,7 @@ pub(crate) fn plan_sync_answer(input: SyncAnswerInput<'_>) -> Result<SyncPlan, E
         ));
     };
     let order = SyncOrder::Server(ServerOrder::new(server));
-    let mut planner = SyncPlanner::new(input.state, document, DEFAULT_BUNDLE_LIMITS, Some(order));
+    let mut planner = SyncPlanner::new(input.state, document, Some(order));
     // Apply decisions in submission order even if the server reordered the
     // rows.
     for submitted in input.keys {
@@ -103,12 +103,12 @@ pub(crate) fn plan_sync_answer(input: SyncAnswerInput<'_>) -> Result<SyncPlan, E
             Answered::Original => None,
         };
         match shown {
-            Some(shown) => planner.accept(&key, shown, None)?,
+            Some(shown) => planner.accept(&key, shown),
             None => {
                 planner.accepted.insert(key.clone(), None);
                 planner.unwait(&key);
                 if planner.overlay.is_shown(&key) {
-                    planner.remove(&key)?;
+                    planner.remove(&key);
                 }
             }
         }

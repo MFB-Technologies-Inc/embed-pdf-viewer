@@ -35,3 +35,12 @@ measured `1:12:@@settled`, pinned `1:11:@@settled` at
 now awaits on the open path for the viewer sync connection. The regenerated `kernel/turns.json`
 shows the same shift. CU-C6c re-baselines the pin with the Rust kernel's sync connection; CU-C6d
 regenerates the kernel vectors. Until then the harness has one known failure.
+
+### CU-C3c-D1: `answer-bare.json` stays, as an answer with `resources: {}`
+
+Map-core §3.2 drops the sync fixture `answer-bare.json` because no bare answer exists any more:
+upstream refuses an answer without `resources` (`packages/engine/core/test/sync/codec.test.ts:440`)
+and reads one with `resources: {}` (`codec.test.ts:415-416`).
+CU-C3c kept the file and redefined it as the answer that leaves out the bytes its submission holds,
+`resources: {}`, which is the new answer form a bare answer maps to. The round trip still checks
+it against upstream's own writer. See [`reports/CU-C3c-codec-round-trip.tsv`](reports/CU-C3c-codec-round-trip.tsv).
