@@ -6,8 +6,9 @@
 //! annotations were listed (`RawAnnotationReader.listOne` spied on in
 //! `sync-refusal.test.ts` and `sync-remote-reads.test.ts`); and the size the
 //! submissions retain, made to answer once (`SyncSubmissions.retain`
-//! mocked in `sync-refusal.test.ts`). Compiled only with the `call-count`
-//! feature.
+//! mocked in `sync-refusal.test.ts`); and what each restore answered before
+//! its commit (`SyncTracker.prototype.restore` spied on in
+//! `sync-restore.test.ts`). Compiled only with the `call-count` feature.
 
 use std::cell::{Cell, RefCell};
 
@@ -22,6 +23,7 @@ thread_local! {
     static PAGES_READ: RefCell<Vec<u64>> = const { RefCell::new(Vec::new()) };
     static PAGE_LISTS: Cell<u64> = const { Cell::new(0) };
     static RETAIN_ONCE: Cell<Option<u64>> = const { Cell::new(None) };
+    static RESTORES: RefCell<Vec<bool>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Zeroes both counters and disarms both faults on this thread.
@@ -36,6 +38,18 @@ pub fn reset() {
     PAGES_READ.with(|read| read.borrow_mut().clear());
     PAGE_LISTS.with(|n| n.set(0));
     RETAIN_ONCE.with(|once| once.set(None));
+    RESTORES.with(|restores| restores.borrow_mut().clear());
+}
+
+/// Whether each restore on this thread wrote the PDF, as it answered
+/// before its commit (`restore.apply(this, args)`), in order.
+pub fn restores() -> Vec<bool> {
+    RESTORES.with(|restores| restores.borrow().clone())
+}
+
+/// A restore's answer, before its commit: whether it wrote.
+pub(crate) fn restored(changed: bool) {
+    RESTORES.with(|restores| restores.borrow_mut().push(changed));
 }
 
 /// How many times a page's annotations were listed whole

@@ -103,7 +103,7 @@ impl Reply {
     /// payloads, as upstream transfers them after the result's.
     fn print(mut self) -> HostResponse {
         let checkpoint =
-            self.checkpoint.map(|changes| checkpoint_wire(changes.as_ref(), &mut self.payloads));
+            self.checkpoint.map(|changes| checkpoint_wire(changes, &mut self.payloads));
         let json = serde_json::to_string(&Envelope {
             result: Some(self.result),
             error: None,
@@ -1067,7 +1067,7 @@ impl Host {
                     && (checkpoint.is_some()
                         || sync
                             .as_ref()
-                            .is_some_and(|sync| sync.borrow().checkpoint_changes().is_some()));
+                            .is_some_and(|sync| sync.borrow().has_checkpoint_changes()));
                 // A failed commit can itself be a refusal a retry must get
                 // again, such as a full layer (`settleChange`).
                 session.settle_change(Some(&refused));
@@ -3686,7 +3686,11 @@ impl Host {
             let restored = tracker
                 .borrow_mut()
                 .restore(session, checkpoint, resources.as_ref(), &user_id, cancel, &services)
-                .and_then(|changed| session.commit_transaction().map(|()| changed));
+                .and_then(|changed| {
+                    #[cfg(feature = "call-count")]
+                    crate::features::sync::probe::restored(changed);
+                    session.commit_transaction().map(|()| changed)
+                });
             let restored = match restored {
                 Ok(changed) => {
                     tracker.borrow_mut().end_job(true);
@@ -3767,16 +3771,17 @@ impl Host {
     }
 
     /// The open answer (`{ tag: 'open', docId, security, protection,
-    /// objectNumbers?, lastObjectNumber? }`), once the session for `key`
-    /// exists, open or parked.
+    /// recoveryBase?, objectNumbers?, lastObjectNumber? }`), once the
+    /// session for `key` exists, open or parked.
     ///
     /// `WorkerHost.handleOpen` sets the session's object number authority
     /// and signed-document policy before it loads, so a parked session keeps
     /// them; and only an open that loaded hands out the numbers it asked
-    /// for and reports the layer's last object number. A failed reserve
-    /// fails the open and leaves the session open, as upstream's does. A
-    /// parked open answers the security probe alone (no `protection`), and
-    /// `passwordRejected` when a password was given and was wrong.
+    /// for and reports the layer's last object number. Any failure once the
+    /// session exists, a refused recovery or a failed reserve, fails the
+    /// open and disposes the session (`disposeSession`), as upstream's does.
+    /// A parked open answers the security probe alone (no `protection`),
+    /// and `passwordRejected` when a password was given and was wrong.
     fn open_answer(
         &mut self,
         key: &SessionKey,
@@ -4111,7 +4116,7 @@ fn unidentified_writer() -> EngineError {
 /// bytes, appended to `payloads`; `released` as a list. `None` is
 /// upstream's `checkpoint: null`.
 fn checkpoint_wire(
-    changes: Option<&crate::sync::SyncCheckpointChanges>,
+    changes: Option<crate::sync::SyncCheckpointChanges>,
     payloads: &mut Payloads,
 ) -> serde_json::Value {
     let Some(changes) = changes else { return serde_json::Value::Null };
@@ -4131,9 +4136,10 @@ fn checkpoint_wire(
         })
         .collect();
     let mut resources = serde_json::Map::new();
-    for (id, bytes) in &changes.resources {
-        resources.insert(id.clone(), serde_json::json!({ "payload": payloads.len() }));
-        payloads.push(bytes.clone());
+    // The bytes move from the batch to the payloads: no copy.
+    for (id, bytes) in changes.resources {
+        resources.insert(id, serde_json::json!({ "payload": payloads.len() }));
+        payloads.push(bytes);
     }
     serde_json::json!({
         "effective": rows(&changes.effective),

@@ -867,14 +867,25 @@ impl SyncTracker {
         writer.full(&scope, generation, &store, &mut bytes_of)
     }
 
-    /// What the running job changes in storage, read before the native
-    /// commit; dropped with the job if its transaction aborts. `None` for a
-    /// job that changes the base, whose claim ends (`checkpointChanges`).
+    /// What the running job changes in storage, taken once its native
+    /// commit kept it; dropped with the job if its transaction aborts.
+    /// `None` for a job that changes the base, whose claim ends
+    /// (`checkpointChanges`). The bytes move out to the caller, which
+    /// sends them; [`Self::end_job`] reads only the rows.
     pub fn checkpoint_changes(&self) -> Option<SyncCheckpointChanges> {
         if self.pause_on_commit {
             return None;
         }
-        self.prepared.borrow().clone()
+        let mut prepared = self.prepared.borrow_mut();
+        let prepared = prepared.as_mut()?;
+        let resources = std::mem::take(&mut prepared.resources);
+        Some(SyncCheckpointChanges { resources, ..prepared.clone() })
+    }
+
+    /// Whether the running job has changes for storage
+    /// (`checkpointChanges() !== null`), without taking them.
+    pub fn has_checkpoint_changes(&self) -> bool {
+        !self.pause_on_commit && self.prepared.borrow().is_some()
     }
 
     // --- the job a write runs in

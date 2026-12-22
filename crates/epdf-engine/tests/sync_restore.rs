@@ -5,9 +5,9 @@
 //! Upstream runs each case on wasm and on native, some through a worker;
 //! there is one engine here, and the open's storage is the test: it saves
 //! the generation the engine counts and restores it with `sync.restore`.
-//! Upstream's `state` also hashes rendered pixels; here a device's state is
-//! what each annotation shows by key, the page's stacking order by key, the
-//! queue and the confirmed records.
+//! A device's state is what each annotation shows by key, the page's
+//! stacking order by key, the queue, the confirmed records, and the hash of
+//! the page rendered at 0.6 (upstream's `pixels`).
 
 mod common;
 
@@ -41,12 +41,23 @@ struct State {
     order: Vec<String>,
     pending: Vec<(String, String)>,
     confirmed: Value,
+    pixels: String,
 }
 
 fn state(doc: &mut Doc, page: &Value) -> State {
     let annotations = serde_json::to_value(doc.annotations_by_key(page)).unwrap();
     let order = doc.list(page).iter().map(|shown| doc.key_text(&shown["ref"])).collect();
-    State { annotations, order, pending: fingerprints(doc), confirmed: confirmed(doc) }
+    let (pending, confirmed) = (fingerprints(doc), confirmed(doc));
+    State { annotations, order, pending, confirmed, pixels: pixels(doc, page) }
+}
+
+/// The SHA-256 of `page` rendered at 0.6 (`pixels`): what an appearance
+/// draws, which the annotation list does not carry.
+fn pixels(doc: &mut Doc, page: &Value) -> String {
+    let request = json!({ "kind": "pages.render", "page": page,
+        "options": { "viewport": { "kind": "scale", "scale": 0.6 } } });
+    let (_, payloads) = doc.raw(request, Vec::new()).expect("render");
+    pdfium::sha256(&payloads[0]).expect("sha256").iter().map(|b| format!("{b:02x}")).collect()
 }
 
 fn fingerprints(doc: &mut Doc) -> Vec<(String, String)> {
@@ -169,6 +180,7 @@ fn the_first_read_restores_an_out_of_order_answer_with_no_synthetic_edits_then_a
     assert_ne!(rev.session, row.rev().expect("a rev").session);
     let mut downloaded = plain(&engine, &again.download());
     assert_eq!(downloaded.list(&page)[0]["contents"], "D");
+    assert_eq!(pixels(&mut downloaded, &page), pixels(&mut again, &page));
 }
 
 #[test]
@@ -314,26 +326,7 @@ fn restores_the_file_note_popup_and_reply_after_two_refusals(saved_layer: bool) 
     }
     assert_eq!(state(&mut again, &file.page), before);
     let mut copy = plain(&engine, &again.download());
-    let mut restored = plain(
-        &engine,
-        &match &layer {
-            Some(_) => {
-                let mut fresh = open(&engine, input(), None, "ann", &["*"], None).expect("open");
-                fresh.download()
-            }
-            None => file.bytes.clone(),
-        },
-    );
-    assert_eq!(look(&mut copy, &file.page), look(&mut restored, &file.page));
-}
-
-/// What a page shows, without refs: each annotation's kind, box and text,
-/// bottom first.
-fn look(doc: &mut Doc, page: &Value) -> Vec<Value> {
-    doc.list(page)
-        .iter()
-        .map(|shown| json!([shown["subtype"], shown["rect"], shown["contents"], shown["nm"]]))
-        .collect()
+    assert_eq!(pixels(&mut copy, &file.page), before.pixels);
 }
 
 #[test]
@@ -370,15 +363,18 @@ fn a_file_edit_undone_before_closing_can_still_be_refused_after_reopening() {
     assert_eq!(state(&mut again, &file.page), before);
 }
 
-#[test]
-// ts: packages/engine/main/test/sync-restore.test.ts:283
-fn an_inline_annotation_regains_its_file_key_and_appearance_after_a_refused_delete() {
+/// `an inline annotation regains its file key and appearance after a
+/// refused delete`, on a page whose one annotation is `annotation`, with
+/// `rest` the file's objects after the page.
+fn regains_its_file_key_and_appearance(annotation: &str, rest: &[&str]) {
     let engine = Engine::default();
-    let bytes = mini_pdf(&[
-        "<< /Type /Catalog /Pages 2 0 R >>",
-        "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
-        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Annots [<< /Type /Annot /Subtype /Square /Rect [100 100 150 150] /C [0 0 1] >>] >>",
-    ]);
+    let page_object =
+        format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Annots [{annotation}] >>");
+    let mut objects =
+        vec!["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Count 1 /Kids [3 0 R] >>"];
+    objects.push(&page_object);
+    objects.extend_from_slice(rest);
+    let bytes = mini_pdf(&objects);
     let mut doc = open(&engine, Source::Bytes(&bytes), None, "ann", &["*"], None).expect("open");
     let page = doc.first_page();
     let before = state(&mut doc, &page);
@@ -391,6 +387,31 @@ fn an_inline_annotation_regains_its_file_key_and_appearance_after_a_refused_dele
     let deletion = again.pending().expect("pending").remove(0);
     again.answer(&refuse(&deletion)).expect("refuse");
     assert_eq!(state(&mut again, &page), before);
+}
+
+#[test]
+// ts: packages/engine/main/test/sync-restore.test.ts:283
+fn an_inline_annotation_regains_its_file_key_and_appearance_after_a_refused_delete() {
+    regains_its_file_key_and_appearance(
+        "<< /Type /Annot /Subtype /Square /Rect [100 100 150 150] /C [0 0 1] >>",
+        &[],
+    );
+}
+
+/// Not upstream's. Its file's square has no appearance stream, and PDFium
+/// draws one regenerated from the dictionary exactly as it draws the
+/// original, so its pixel hash cannot tell a re-imported original from a
+/// regenerated one. Here the square's own appearance (a red fill) differs
+/// from what its dictionary (a blue border) generates, so a restore that
+/// regenerates instead of re-importing changes the hash.
+#[test]
+fn an_inline_annotation_with_its_own_appearance_regains_it_after_a_refused_delete() {
+    regains_its_file_key_and_appearance(
+        "<< /Type /Annot /Subtype /Square /Rect [100 100 150 150] /C [0 0 1] /AP << /N 4 0 R >> >>",
+        &[
+            "<< /Type /XObject /Subtype /Form /BBox [0 0 50 50] /Length 26 >>\nstream\n1 0 0 rg 0 0 50 50 re f\nendstream",
+        ],
+    );
 }
 
 #[test]
@@ -499,7 +520,11 @@ fn a_failed_restore_leaves_the_same_id_reusable_and_the_saved_generation_intact(
         .expect("open");
     assert!(answer.get("recoveryBase").is_some());
     fail_next_commit(&failing);
+    epdf_engine::features::sync::probe::reset();
     assert!(restore(&mut failing, Some(&saved)).is_err());
+    // The failure came after the restore wrote, as upstream's injected one
+    // does (`expect(restore.apply(this, args)).toBe(true)`).
+    assert_eq!(epdf_engine::features::sync::probe::restores(), [true]);
     drop(failing);
     assert_eq!(saved, copy);
     let mut again = open_same(Some(&saved), "ann", &["*"], &bytes).expect("reopen");
@@ -645,10 +670,7 @@ fn a_refused_deletion_restores_the_stack(kind: &str) {
     again.answer(&refuse(&deletion)).expect("refuse");
     assert_eq!(state(&mut again, &page), before);
     let mut copy = plain(&engine, &again.download());
-    let colors = |doc: &mut Doc| -> Vec<Value> {
-        doc.list(&page).iter().map(|shown| shown["interiorColor"].clone()).collect()
-    };
-    assert_eq!(colors(&mut copy), ["#ff0000", "#00ff00", "#0000ff"]);
+    assert_eq!(pixels(&mut copy, &page), before.pixels);
 }
 
 #[test]

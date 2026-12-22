@@ -211,9 +211,15 @@ fn a_batch_with_one_accepted_creation_and_one_refusal_restores_only_the_accepted
     let pending = stored.doc.pending().expect("pending");
     let [entry] = &pending[..] else { panic!("one submission") };
     let [accepted, refused] = &entry.change.records[..] else { panic!("two records") };
-    stored.check();
-    let unanswered: std::collections::BTreeSet<String> =
-        entry.change.records.iter().map(encode).collect();
+    let mut before = stored.check();
+    // `before.state.server.unanswered.size`: the keys the restored copy's
+    // queue waits on an answer for.
+    let unanswered: std::collections::BTreeSet<String> = before
+        .pending()
+        .expect("pending")
+        .iter()
+        .flat_map(|waiting| waiting.change.records.iter().map(encode))
+        .collect();
     assert_eq!(unanswered.len(), 2);
     let answer = SyncAnswer {
         records: vec![accepted.clone()],

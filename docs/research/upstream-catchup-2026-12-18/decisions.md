@@ -137,8 +137,10 @@ Upstream's `SyncCheckpointWriter.changes` copies `resources[id]` from what `byte
 id it did not find becomes `undefined` in the batch (`internal/SyncCheckpointWriter.ts`). The Rust
 `SyncCheckpointWriter::changes` in `crates/epdf-engine/src/features/sync/checkpoint_writer.rs`
 refuses instead, with `Unknown` "sync: missing retained resource <id>", before the native commit.
-A batch that names a resource it cannot carry would store a generation that cannot restore. No
-ported case reaches this path.
+A batch that names a resource it cannot carry would store a generation that cannot restore. The
+check is defensive and no input reaches it today: every id left to look up belongs to a row the
+writer reads, and `SyncTracker::bytes_of` already refuses an id it cannot find, with `Unknown`
+"sync: the bytes of resource <id> are not known".
 
 ### CU-C4d-D3: a parked open's unlock check runs inside the unlock
 
