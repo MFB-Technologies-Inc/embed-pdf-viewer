@@ -13,17 +13,36 @@ import java.security.cert.X509Certificate
  * [PdfViewer.setTrust]. The system's own roots aren't consulted. Without anchors a good signature
  * reads [uniffi.epdf_plugin_signature.SignatureSummary.VALID_UNTRUSTED].
  *
+ * [PdfViewer.setTrust] reads them through [port], so a verdict names [name] as the source that
+ * vouched. Passed as a plain [SignatureTrust], they vouch for every use under the viewer's
+ * default name.
+ *
  * @property certificates the anchors, in the order given. A chain can end at any supplied
  *   certificate, including an intermediate. The verifier checks the path at the validation time.
+ * @property uses what the anchors may vouch for; `null` for every use.
+ * @property name the source a verdict names; `null` for the name in each certificate.
  * @sample com.embedpdf.samples.validateSignatures
  */
-public class TrustAnchors(public val certificates: List<X509Certificate>) : SignatureTrust {
+public class TrustAnchors @JvmOverloads constructor(
+    public val certificates: List<X509Certificate>,
+    public val uses: List<SignatureTrustUse>? = null,
+    public val name: String? = null,
+) : SignatureTrust {
     /**
      * Encodes each of the [certificates] as DER for validation.
      *
      * @throws java.security.cert.CertificateEncodingException if a certificate can't be encoded.
      */
     override fun anchors(): List<ByteArray> = certificates.map { it.encoded }
+
+    /**
+     * The anchors as a [SignatureTrustPort]: one [trustedCertificates] entry each, with [uses]
+     * and [name].
+     *
+     * @throws java.security.cert.CertificateEncodingException if a certificate can't be encoded.
+     */
+    public fun port(): SignatureTrustPort =
+        trustedCertificates(certificates.map { SignatureTrustedCertificate(it.encoded, uses, null, name) })
 
     /**
      * Builds trust anchors from asset files, PEM text or DER bytes.
@@ -92,3 +111,27 @@ public class TrustAnchors(public val certificates: List<X509Certificate>) : Sign
         }
     }
 }
+
+/**
+ * A port of your own certificates, each with what it may vouch for and for which signers. An
+ * entry without `uses` vouches for every use; one without `name` is called by the name in its
+ * certificate. Throws `invalid-input` for an entry whose certificate can't be read
+ * (`trustedCertificates(): entry N holds no certificate that can be read: ...`).
+ */
+public fun trustedCertificates(entries: List<SignatureTrustedCertificate>): SignatureTrustPort = try {
+    uniffi.epdf_plugin_signature.trustedCertificates(entries)
+} catch (e: Exception) {
+    throw PdfException.from(e)
+}
+
+/**
+ * One port for several. Every anchor keeps its own source, uses and limits; the order decides
+ * only which source a verdict names when several vouch. A port that fails is a gap, and the
+ * others still answer. With none, trust is unknown.
+ */
+public fun combineTrust(ports: List<SignatureTrustPort>): SignatureTrustPort =
+    uniffi.epdf_plugin_signature.combineTrust(ports)
+
+/** A port over your own [provider], asked for every signature and every timestamp checked. */
+public fun foreignTrust(provider: SignatureTrustProvider): SignatureTrustPort =
+    uniffi.epdf_plugin_signature.foreignTrust(provider)

@@ -14,6 +14,8 @@ import com.embedpdf.SaveMode
 import com.embedpdf.SignatureConfig
 import com.embedpdf.SignatureMarkSource
 import com.embedpdf.SignatureSignInput
+import com.embedpdf.SignatureTrustUse
+import com.embedpdf.SignatureTrustedCertificate
 import com.embedpdf.TrustAnchors
 import com.embedpdf.ViewerConfig
 import com.embedpdf.ViewerConfigBuilder
@@ -21,6 +23,7 @@ import com.embedpdf.form
 import com.embedpdf.setSigner
 import com.embedpdf.setTrust
 import com.embedpdf.signatures
+import com.embedpdf.trustedCertificates
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -116,5 +119,28 @@ suspend fun validateSignatures(context: Context, viewer: PdfViewer, document: Do
     for (verdict in signatures.validate()) {
         println("${verdict.signature.fieldName}: ${verdict.summary}")
     }
+    // endregion
+}
+
+/**
+ * Validates every signature against anchors the app's server sends as DER certificates, read
+ * there from the EU trusted lists.
+ */
+suspend fun trustFromYourServer(viewer: PdfViewer, document: DocumentInfo, fetchAnchors: suspend () -> List<ByteArray>) {
+    // region trust-from-server
+    // Your server reads the lists and answers with the DER certificates to trust.
+    val certificates = withContext(Dispatchers.IO) { fetchAnchors() }
+    viewer.setTrust(
+        trustedCertificates(
+            certificates.map { der ->
+                SignatureTrustedCertificate(der, uses = listOf(SignatureTrustUse.SIGNATURES), name = "EU trusted lists")
+            },
+        ),
+    )
+    val signatures = viewer.signatures(document)
+    signatures.refresh()
+    signatures.validate()
+    val verdict = signatures.documentVerdict()
+    println("${verdict?.shownSummary}, trusted through ${verdict?.decidedBy?.trustedThrough}")
     // endregion
 }

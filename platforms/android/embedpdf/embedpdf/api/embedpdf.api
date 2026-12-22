@@ -3520,9 +3520,12 @@ public final class com/embedpdf/SignatureCapability {
 	public final fun cancelPending (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun clearField (Luniffi/epdf_ffi/FormFieldRef;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun completeSignature (Ljava/lang/String;[BLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun documentVerdict (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun fill (Luniffi/epdf_ffi/FormFieldRef;Luniffi/epdf_plugin_signature/SignatureMark;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun finish (Luniffi/epdf_plugin_signature/SignatureFinishOptions;Luniffi/epdf_plugin_signature/SignatureSigner;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun finish$default (Lcom/embedpdf/SignatureCapability;Luniffi/epdf_plugin_signature/SignatureFinishOptions;Luniffi/epdf_plugin_signature/SignatureSigner;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public final fun hasPendingVerdicts (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun hasValidationFailed (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun isBusy (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun mode (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun observeEvents ()Lkotlinx/coroutines/flow/Flow;
@@ -3557,7 +3560,10 @@ public final class com/embedpdf/SignatureKt {
 	public static final fun fail (Luniffi/epdf_plugin_signature/SignatureSignCompletion;Ljava/lang/Throwable;)V
 	public static final fun setSignatureTransport (Lcom/embedpdf/PdfViewer;Luniffi/epdf_plugin_signature/SignatureTransport;)V
 	public static final fun setSigner (Lcom/embedpdf/PdfViewer;Luniffi/epdf_plugin_signature/SignatureSigner;)V
+	public static final fun setTimestampTrust (Lcom/embedpdf/PdfViewer;Luniffi/epdf_plugin_signature/SignatureTrustPort;)V
+	public static final fun setTrust (Lcom/embedpdf/PdfViewer;Lcom/embedpdf/TrustAnchors;)V
 	public static final fun setTrust (Lcom/embedpdf/PdfViewer;Luniffi/epdf_plugin_signature/SignatureTrust;)V
+	public static final fun setTrust (Lcom/embedpdf/PdfViewer;Luniffi/epdf_plugin_signature/SignatureTrustPort;)V
 	public static final fun signatures (Lcom/embedpdf/PdfViewer;Luniffi/epdf_viewer_host/DocumentInfo;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
@@ -4092,14 +4098,26 @@ public final class com/embedpdf/ToolSwitcher {
 public final class com/embedpdf/TrustAnchors : uniffi/epdf_plugin_signature/SignatureTrust {
 	public static final field Companion Lcom/embedpdf/TrustAnchors$Companion;
 	public fun <init> (Ljava/util/List;)V
+	public fun <init> (Ljava/util/List;Ljava/util/List;)V
+	public fun <init> (Ljava/util/List;Ljava/util/List;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/util/List;Ljava/util/List;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun anchors ()Ljava/util/List;
 	public final fun getCertificates ()Ljava/util/List;
+	public final fun getName ()Ljava/lang/String;
+	public final fun getUses ()Ljava/util/List;
+	public final fun port ()Luniffi/epdf_plugin_signature/SignatureTrustPort;
 }
 
 public final class com/embedpdf/TrustAnchors$Companion {
 	public final fun fromAssets (Landroid/content/res/AssetManager;Ljava/util/List;)Lcom/embedpdf/TrustAnchors;
 	public final fun fromBytes ([B)Lcom/embedpdf/TrustAnchors;
 	public final fun fromPem (Ljava/lang/String;)Lcom/embedpdf/TrustAnchors;
+}
+
+public final class com/embedpdf/TrustAnchorsKt {
+	public static final fun combineTrust (Ljava/util/List;)Luniffi/epdf_plugin_signature/SignatureTrustPort;
+	public static final fun foreignTrust (Luniffi/epdf_plugin_signature/SignatureTrustProvider;)Luniffi/epdf_plugin_signature/SignatureTrustPort;
+	public static final fun trustedCertificates (Ljava/util/List;)Luniffi/epdf_plugin_signature/SignatureTrustPort;
 }
 
 public final class com/embedpdf/UnderlineAnnotationDraft : com/embedpdf/AnnotationDraft {

@@ -410,7 +410,8 @@ public typealias SignatureEventFilled = uniffi.epdf_plugin_signature.SignatureEv
  */
 public typealias SignatureEventCleared = uniffi.epdf_plugin_signature.SignatureEvent.Cleared
 /**
- * A [SignatureEvent]: the signatures were checked, with one verdict per signature.
+ * A [SignatureEvent]: the signatures were checked, with one verdict per signature and the
+ * document's verdict (`null` when nothing is signed).
  */
 public typealias SignatureEventValidated = uniffi.epdf_plugin_signature.SignatureEvent.Validated
 /**
@@ -550,9 +551,95 @@ public typealias SignatureSignCompletion = uniffi.epdf_plugin_signature.Signatur
 
 /**
  * The anchors validation trusts, DER. Called on the kernel thread.
- * [TrustAnchors] is the one this package ships.
+ * [TrustAnchors] is the one this package ships. Each anchor vouches for every use; for
+ * anchors with uses and names, set a [SignatureTrustPort] instead.
  */
 public typealias SignatureTrust = uniffi.epdf_plugin_signature.SignatureTrust
+
+/**
+ * Where validation's anchors come from, as one value: [trustedCertificates], [combineTrust],
+ * [foreignTrust], [TrustAnchors.port], or `SignatureTrustPort.fromTrust` over a
+ * [SignatureTrust]. Set it with [PdfViewer.setTrust] or [PdfViewer.setTimestampTrust]. A port
+ * holds no native resource worth closing early; the viewer keeps what it was given.
+ */
+public typealias SignatureTrustPort = uniffi.epdf_plugin_signature.SignatureTrustPort
+/** One of your own certificates for [trustedCertificates], with what it may vouch for, for which signers, and the name a verdict shows. */
+public typealias SignatureTrustedCertificate = uniffi.epdf_plugin_signature.SignatureTrustedCertificate
+/** What an anchor may vouch for: `SIGNATURES`, `CERTIFICATION` or `TIMESTAMPS`. */
+public typealias SignatureTrustUse = uniffi.epdf_plugin_signature.SignatureTrustUse
+/**
+ * Your own source of anchors, asked for every signature and timestamp checked. `trustAnchors`
+ * is called on the kernel thread: return at once and answer the [SignatureTrustCompletion] from
+ * any thread. Wrap it with [foreignTrust].
+ */
+public typealias SignatureTrustProvider = uniffi.epdf_plugin_signature.SignatureTrustProvider
+/** The answer to one [SignatureTrustProvider] ask: `finish(answer)`, or a failure, which makes the provider a gap. The first answer wins. */
+public typealias SignatureTrustCompletion = uniffi.epdf_plugin_signature.SignatureTrustCompletion
+/** What a [SignatureTrustProvider] is asked: the certificate, the use, and the time it is judged at. */
+public typealias SignatureTrustRequest = uniffi.epdf_plugin_signature.SignatureTrustRequest
+/** Whether a [SignatureTrustRequest]'s time is now, a timestamp's, or a time the caller asked for. */
+public typealias SignatureValidationTimeKind = uniffi.epdf_plugin_signature.SignatureValidationTimeKind
+/** A [SignatureTrustProvider]'s answer: the anchors, and what it couldn't say. */
+public typealias SignatureTrustAnswer = uniffi.epdf_plugin_signature.SignatureTrustAnswer
+/** One anchor a [SignatureTrustProvider] names: its certificate, uses, source, and the limits on what it vouches for. */
+public typealias SignatureTrustAnchor = uniffi.epdf_plugin_signature.SignatureTrustAnchor
+/** A time an anchor vouched, for a [SignatureTrustAnchor]. */
+public typealias SignatureTrustPeriod = uniffi.epdf_plugin_signature.SignatureTrustPeriod
+/** Whether an anchor's policies apply to the signer's certificate or to the whole path. */
+public typealias SignaturePoliciesOn = uniffi.epdf_plugin_signature.SignaturePoliciesOn
+/**
+ * Where an anchor comes from, as a verdict's `trustedThrough` names it. Every kind has a `name`
+ * that can be shown without knowing the kind; a kind this version doesn't know reads as
+ * [SignatureTrustSourceOther].
+ */
+public typealias SignatureTrustSource = uniffi.epdf_plugin_signature.SignatureTrustSource
+/** A [SignatureTrustSource]: the app's own anchors, such as [trustedCertificates] and [TrustAnchors]. */
+public typealias SignatureTrustSourceApp = uniffi.epdf_plugin_signature.SignatureTrustSource.App
+/** A [SignatureTrustSource]: an EU member state's trusted list. */
+public typealias SignatureTrustSourceEuTrustedList = uniffi.epdf_plugin_signature.SignatureTrustSource.EuTrustedList
+/** A [SignatureTrustSource]: the Adobe Approved Trust List. */
+public typealias SignatureTrustSourceAdobeApproved = uniffi.epdf_plugin_signature.SignatureTrustSource.AdobeApproved
+/** A [SignatureTrustSource]: the EU trusted lists as Adobe publishes them. */
+public typealias SignatureTrustSourceAdobeEu = uniffi.epdf_plugin_signature.SignatureTrustSource.AdobeEu
+/** A [SignatureTrustSource]: another trust list. */
+public typealias SignatureTrustSourceTrustList = uniffi.epdf_plugin_signature.SignatureTrustSource.TrustList
+/** A [SignatureTrustSource]: any other source, or a kind this version doesn't know. */
+public typealias SignatureTrustSourceOther = uniffi.epdf_plugin_signature.SignatureTrustSource.Other
+/** A source that couldn't answer for a verdict, and why. */
+public typealias SignatureTrustSourceGap = uniffi.epdf_plugin_signature.SignatureTrustSourceGap
+/** Why a source couldn't answer. A reason this version doesn't know reads as `OTHER`. */
+public typealias SignatureTrustGapReason = uniffi.epdf_plugin_signature.SignatureTrustGapReason
+/** Why a certificate isn't trusted, as a value to branch on. A value this version doesn't know reads as `OTHER`. */
+public typealias SignatureTrustProblem = uniffi.epdf_plugin_signature.SignatureTrustProblem
+/**
+ * What EU law makes of a signature, from the EU's trusted lists. Native verdicts carry none:
+ * the native viewer doesn't run the EU qualification procedure, so a verdict's `qualification`
+ * is `null`.
+ */
+public typealias SignatureQualification = uniffi.epdf_plugin_signature.SignatureQualification
+/** What EU law makes of a timestamp. Native verdicts carry none, as [SignatureQualification]. */
+public typealias SignatureTimestampQualification = uniffi.epdf_plugin_signature.SignatureTimestampQualification
+/** What the lists make of the certificate that signed. */
+public typealias SignatureCertificateQualification = uniffi.epdf_plugin_signature.SignatureCertificateQualification
+/** What the lists said about a certificate at one time. */
+public typealias SignatureQualifiedFor = uniffi.epdf_plugin_signature.SignatureQualifiedFor
+/** An authority's answer at one time. */
+public typealias SignatureAuthorityAt = uniffi.epdf_plugin_signature.SignatureAuthorityAt
+/** Each answer of the qualification procedure. */
+public typealias SignatureQualifiedStatus = uniffi.epdf_plugin_signature.SignatureQualifiedStatus
+/** What a signature is, or would be, under EU law. */
+public typealias SignatureQualifiedKind = uniffi.epdf_plugin_signature.SignatureQualifiedKind
+/** Why a signature or timestamp isn't qualified. A value this version doesn't know reads as `OTHER`. */
+public typealias SignatureQualificationProblem = uniffi.epdf_plugin_signature.SignatureQualificationProblem
+/** What doesn't fit and changes no answer. A value this version doesn't know reads as `OTHER`. */
+public typealias SignatureQualificationWarning = uniffi.epdf_plugin_signature.SignatureQualificationWarning
+/**
+ * The verdict of the whole document: the summary to show, the signature that decided it, how
+ * far the signatures cover the file, and its certification.
+ */
+public typealias SignatureDocumentVerdict = uniffi.epdf_plugin_signature.SignatureDocumentVerdict
+/** How far the signatures cover the file: the last signature, and whether it covers every byte. */
+public typealias SignatureDocumentCoverage = uniffi.epdf_plugin_signature.SignatureDocumentCoverage
 
 /**
  * The viewer's HTTP stack for timestamps and revocation answers. `post` is
@@ -667,6 +754,24 @@ public class SignatureCapability internal constructor(
 
     /** The last verdicts, `null` before the first validation. */
     public suspend fun verdicts(): List<SignatureVerdict>? = viewer.call { handle.verdicts() }
+
+    /**
+     * The verdict of the whole document from the last validation: what to show for the file,
+     * the signature that decided it, and how far the signatures cover it. `null` before the
+     * first validation and for a document with nothing signed. [SignatureEventValidated]
+     * carries the same value as each check ends.
+     */
+    public suspend fun documentVerdict(): SignatureDocumentVerdict? = viewer.call { handle.documentVerdict() }
+
+    /**
+     * Whether a document or trust change still needs current verdicts: the ones held may be out
+     * of date. True at once after [PdfViewer.setTrust], until the check that follows publishes a
+     * [SignatureEventValidated]. Read it again when the viewer's state changes.
+     */
+    public suspend fun hasPendingVerdicts(): Boolean = viewer.call { handle.hasPendingVerdicts() }
+
+    /** Whether a check failed before any verdicts for the current document and trust could be published. */
+    public suspend fun hasValidationFailed(): Boolean = viewer.call { handle.hasValidationFailed() }
 
     /**
      * One signature's last verdict. It doesn't validate: call [validate] for a fresh one.
@@ -909,6 +1014,36 @@ public fun PdfViewer.setSigner(signer: SignatureSigner?) {
 public fun PdfViewer.setTrust(trust: SignatureTrust?) {
     if (isReleased) return
     host.setSignatureTrust(trust)
+}
+
+/**
+ * The anchors validation trusts, as a port: each anchor vouches only for its uses, and a verdict
+ * names the source that vouched ([SignatureVerdict]'s `trustedThrough`). Replaces anchors set
+ * with the other overloads. Every held verdict goes pending at once
+ * ([SignatureCapability.hasPendingVerdicts]) and is checked again. Ignored after the viewer shut
+ * down.
+ */
+public fun PdfViewer.setTrust(port: SignatureTrustPort) {
+    if (isReleased) return
+    host.setSignatureTrustPort(port)
+}
+
+/**
+ * [anchors] as validation's trust, through [TrustAnchors.port], so their `uses` and `name`
+ * hold. Otherwise as the overload that takes a port.
+ */
+public fun PdfViewer.setTrust(anchors: TrustAnchors) {
+    setTrust(anchors.port())
+}
+
+/**
+ * The authorities that may timestamp what the viewer seals, apart from the trust that judges
+ * signatures. Setting it checks nothing again: it applies from the next signing. `null` hands
+ * the authorities back to the trust ([setTrust]). Ignored after the viewer shut down.
+ */
+public fun PdfViewer.setTimestampTrust(port: SignatureTrustPort?) {
+    if (isReleased) return
+    host.setSignatureTimestampTrust(port)
 }
 
 /**
