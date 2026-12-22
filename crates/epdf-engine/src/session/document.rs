@@ -442,6 +442,24 @@ impl DocumentSession {
         &self.authority
     }
 
+    /// Take the file's permission word that `password` grants, as
+    /// `pdf.permissions` reads it (`ScopeGuard.setPdfPermissions`): the
+    /// owner password lifts the file's restrictions. A password the document
+    /// rejects changes nothing.
+    pub fn take_password_permissions(&mut self, password: &str) -> Result<(), EngineError> {
+        let checked = self.document()?.document().check_password_permissions(password);
+        if let Some(checked) = checked {
+            self.set_permission_word(Some(checked.effective_permissions));
+        }
+        Ok(())
+    }
+
+    /// Take `word` as the file's permission word (`setPdfPermissions`);
+    /// `None` is the most restrictive reading.
+    pub fn set_permission_word(&mut self, word: Option<u32>) {
+        self.authority.set_permission_flags(permission_flags_of(word.map(i64::from)));
+    }
+
     /// Refuse unless the capability is granted. The native enforcement point.
     pub fn require(&self, capability: DocCapability) -> Result<(), EngineError> {
         self.authority.require(capability)
@@ -482,6 +500,9 @@ impl DocumentSession {
             ));
         }
         let document = open_bytes_as_layer(bytes, password)?;
+        // What `pdf.permissions` expands from: the word the password that
+        // opened the document grants. Read before the elevation below.
+        let word = password_permission_word(&document, password.unwrap_or(""));
 
         // PDFium's own subsystems, forms especially, consult the permission
         // bits and would otherwise refuse work this engine has already
@@ -494,13 +515,8 @@ impl DocumentSession {
             document.set_runtime_owner_permissions(true);
         }
 
-        // The declared permission word, for `pdf.permissions` expansion. Read
-        // before the elevation above would make it meaningless: after it,
-        // `permissions()` reports the owner word for every encrypted document.
         let mut authority = authority;
-        authority.set_permission_flags(permission_flags_of(Some(i64::from(
-            document.user_permissions(),
-        ))));
+        authority.set_permission_flags(permission_flags_of(Some(i64::from(word))));
         authority.set_protection(document_protection(&document));
 
         self.open = Some(OpenState {
@@ -1445,6 +1461,16 @@ fn document_protection(
     document: &Document,
 ) -> Option<crate::features::signature::types::DocumentProtection> {
     crate::features::signature::reader::read_protection(document).ok()
+}
+
+/// The permission word `password` opens `document` with
+/// (`checkPasswordPermissions`'s effective word, which the open answers): the
+/// owner password lifts the file's restrictions. The declared user word
+/// when the check is refused.
+fn password_permission_word(document: &Document, password: &str) -> u32 {
+    document
+        .check_password_permissions(password)
+        .map_or_else(|| document.user_permissions(), |checked| checked.effective_permissions)
 }
 
 #[cfg(test)]

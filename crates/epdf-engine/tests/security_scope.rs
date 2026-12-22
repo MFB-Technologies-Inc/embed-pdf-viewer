@@ -605,7 +605,7 @@ fn a_document_allows_what_the_file_allows_everything_for_a_file_without_restrict
 // ts: packages/engine/main/test/opening.test.ts:187
 #[test]
 fn a_protected_file_keeps_its_restrictions_and_the_owner_password_lifts_them() {
-    let (host, doc) = open_unscoped("encrypted.pdf", json!({ "password": "1234" }));
+    let (mut host, doc) = open_unscoped("encrypted.pdf", json!({ "password": "1234" }));
     assert!(!allows(&host, &doc, "doc.print"));
     assert!(!allows(&host, &doc, "doc.text.copy"));
     // Finding and selecting text aren't copying it, as in Acrobat.
@@ -614,10 +614,27 @@ fn a_protected_file_keeps_its_restrictions_and_the_owner_password_lifts_them() {
     for capability in UNFLAGGED {
         assert!(allows(&host, &doc, capability), "{capability}");
     }
-    // Not ported: the owner half. Upstream unlocks the handle in owner mode
-    // and `pdf.permissions` follows the owner's word. This engine reads the
-    // file's user permission word at every open, whatever password opened
-    // it, so the owner password does not lift the restrictions here.
+
+    // `doc.security.unlock({ password: '5678', mode: 'owner' })`.
+    common::sig_call(
+        &mut host,
+        json!({ "kind": "document.checkPasswordPermissions", "docId": doc,
+            "password": "5678", "mode": "owner" }),
+    );
+    assert!(allows(&host, &doc, "doc.print"));
+    assert!(allows(&host, &doc, "doc.text.copy"));
+}
+
+/// The owner password at the open lifts the file's restrictions as an
+/// unlock with it does: the open answers, and the session enforces, the
+/// word that password grants.
+#[test]
+fn an_open_with_the_owner_password_allows_what_the_owner_may_do() {
+    let (host, doc) = open_unscoped("encrypted.pdf", json!({ "password": "5678" }));
+    assert!(allows(&host, &doc, "doc.print"));
+    assert!(allows(&host, &doc, "doc.text.copy"));
+    let (host, doc) = open_unscoped("encrypted.pdf", json!({ "password": "1234" }));
+    assert!(!allows(&host, &doc, "doc.print"));
 }
 
 // ts: packages/engine/main/test/opening.test.ts:209

@@ -1875,6 +1875,10 @@ impl Host {
                     mode,
                     self.clock.as_ref(),
                 )?;
+                // The unlock applies from the next call on: the file's
+                // permission word is the one this password grants, every
+                // permission for the owner's (`setPdfPermissions`).
+                self.sessions.session_mut(&key)?.set_permission_word(probe.pdf_permissions_bits);
                 // `{ tag: 'document.checkPasswordPermissions', security,
                 // protection }`: the protection beside the probe, so a host
                 // that just unlocked knows what the signatures forbid.
@@ -3395,7 +3399,7 @@ impl Host {
         }
         let mut answer = serde_json::json!({
             "docId": key.doc_id,
-            "security": value(&self.security_on_open(key)?)?,
+            "security": value(&self.security_on_open(key, password)?)?,
         });
         if self.sessions.is_locked(key) {
             if password.is_some_and(|password| !password.is_empty()) {
@@ -3452,11 +3456,17 @@ impl Host {
     /// failing the open. That is a STATE, not an error: the session holds its
     /// key and its bytes, and a later `document.checkPasswordPermissions`
     /// does the actual load without transferring the document again.
+    ///
+    /// An open session reports what its password grants
+    /// (`checkPasswordPermissions(session, password ?? '')`): the owner
+    /// password, every permission.
     fn security_on_open(
         &self,
         key: &SessionKey,
+        password: Option<&str>,
     ) -> Result<crate::features::security::state::SecurityProbeInfo, EngineError> {
-        use crate::features::security::{reader::read_live, state::password_blocked};
+        use crate::features::security::reader::{PasswordMode, check_password, read_live};
+        use crate::features::security::state::password_blocked;
 
         let session = match self.sessions.session(key) {
             Ok(session) => session,
@@ -3468,7 +3478,10 @@ impl Host {
             }
             Err(error) => return Err(error),
         };
-        Ok(read_live(session.document()?.document(), self.clock.as_ref()))
+        let document = session.document()?.document();
+        let clock = self.clock.as_ref();
+        Ok(check_password(document, password.unwrap_or(""), PasswordMode::Any, clock)
+            .unwrap_or_else(|_| read_live(document, clock)))
     }
 
     /// `WorkerHost.handleClose`: every session of the document, answered

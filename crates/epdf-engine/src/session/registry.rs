@@ -188,7 +188,7 @@ impl SessionRegistry {
         match session.open_layer_from(base, &layer.source, authority) {
             Ok(()) => {
                 session.set_password(Some(password));
-                Ok(())
+                session.take_password_permissions(password)
             }
             Err(error) => {
                 self.bases.release(&layer.base_key);
@@ -294,6 +294,7 @@ impl SessionRegistry {
         match session.open_layer_from(base, source, authority) {
             Ok(()) => {
                 session.set_password(password);
+                session.take_password_permissions(password.unwrap_or(""))?;
                 self.sessions.insert(key, session);
                 Ok(())
             }
