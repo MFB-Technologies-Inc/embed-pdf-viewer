@@ -170,12 +170,16 @@ impl SignatureCapability {
     }
 
     /// `settings.get()`, as the areas read it. A trust port that stands for
-    /// no setting (a host's empty slot) reads as `trust: null`, so the
-    /// gates, validation and sealing see what upstream sees with none.
+    /// no setting (a host's empty slot) reads as `null`, for `trust` and
+    /// `timestampTrust` alike, so the gates, validation and sealing see what
+    /// upstream sees with none.
     pub(crate) fn settings(&self) -> SignatureSettings {
         let mut settings = self.get_settings();
         if settings.trust.as_ref().is_some_and(|trust| !trust.is_set()) {
             settings.trust = None;
+        }
+        if settings.timestamp_trust.as_ref().is_some_and(|trust| !trust.is_set()) {
+            settings.timestamp_trust = None;
         }
         settings
     }

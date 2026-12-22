@@ -320,13 +320,45 @@ pub fn timestamp_authority_of(spec: &Value, h: &Harness) -> Result<CmsSigner, Er
 /// `httpRevocationSource`'s options), a port whose `fetch` is a `$fn`, or
 /// else scripted as `revocation.fetch`.
 pub fn revocation_source_of(spec: &Value, h: &Harness) -> Result<Rc<dyn RevocationSource>, Error> {
+    revocation_source_named(spec, "revocation.fetch", h)
+}
+
+/// [`revocation_source_of`], scripted as `name` when the spec names no
+/// transport and no `fetch`.
+fn revocation_source_named(
+    spec: &Value,
+    name: &str,
+    h: &Harness,
+) -> Result<Rc<dyn RevocationSource>, Error> {
     if let Some(transport) = transport_of(spec, h) {
         return Ok(revocation_source(transport, revocation_options_from_json(spec)?));
     }
     if let Some(fetch) = spec.get("fetch").filter(|f| f.get("$fn").is_some()) {
         return Ok(Rc::new(ScriptedRevocation(h.callback(fetch))));
     }
-    Ok(Rc::new(ScriptedRevocation(scripted("revocation.fetch", spec, h))))
+    Ok(Rc::new(ScriptedRevocation(scripted(name, spec, h))))
+}
+
+/// A registered trust port from a spec: its `anchors` scripted as `name`
+/// with the answer `anchors` gives, and its own `timestampAnchors`, a
+/// `$fn`, when the spec has one.
+fn registered_trust(spec: &Value, name: &str, h: &Harness) -> Rc<dyn TrustPort> {
+    let mut anchors = json!({ "$fn": name });
+    if let (Some(Value::Object(answer)), Value::Object(out)) = (spec.get("anchors"), &mut anchors) {
+        for (k, v) in answer {
+            out.insert(k.clone(), v.clone());
+        }
+    }
+    let timestamp = present(spec.get("timestampAnchors")).map(|a| h.callback(a));
+    Rc::new(ScriptedTrust(h.callback(&anchors), timestamp))
+}
+
+/// A trust port `updateSettings` names: its `anchors` a `$fn`, and its own
+/// `timestampAnchors`, a `$fn`, when it has one.
+fn changed_trust(spec: &Value, h: &Harness) -> Rc<dyn TrustPort> {
+    let anchors = h.callback(spec.get("anchors").unwrap_or(&Value::Null));
+    let timestamp = present(spec.get("timestampAnchors")).map(|a| h.callback(a));
+    Rc::new(ScriptedTrust(anchors, timestamp))
 }
 
 /// A per-call timestamp authority: `null` for none, a host transport, or a
@@ -343,20 +375,16 @@ fn call_authority(value: Option<&Value>, h: &Harness) -> Result<Option<Option<Cm
     Ok(Some(Some(cms_signer(h.callback(value.get("sign").unwrap_or(&Value::Null)), &value))))
 }
 
-/// `configOf(spec, env)`: only the settings the spec names.
+/// `configOf(spec, env)`: only the settings the spec names. `timestampTrust`
+/// is scripted as `timestampTrust.anchors` and `validationRevocation` as
+/// `validationRevocation.fetch`, apart from `trust` and `revocation`.
 fn config_of(spec: &Value, h: &Harness) -> Result<SignatureConfig, Error> {
-    let trust = present(spec.get("trust")).map(|t| {
-        let mut anchors = json!({ "$fn": "trust.anchors" });
-        if let (Some(Value::Object(answer)), Value::Object(out)) = (t.get("anchors"), &mut anchors)
-        {
-            for (k, v) in answer {
-                out.insert(k.clone(), v.clone());
-            }
-        }
-        // A registered port's own `timestampAnchors`, a `$fn`.
-        let timestamp = present(t.get("timestampAnchors")).map(|a| h.callback(a));
-        Some(Rc::new(ScriptedTrust(h.callback(&anchors), timestamp)) as Rc<dyn TrustPort>)
-    });
+    let trust = present(spec.get("trust")).map(|t| Some(registered_trust(t, "trust.anchors", h)));
+    let timestamp_trust = present(spec.get("timestampTrust"))
+        .map(|t| Some(registered_trust(t, "timestampTrust.anchors", h)));
+    let validation_revocation = present(spec.get("validationRevocation"))
+        .map(|r| revocation_source_named(r, "validationRevocation.fetch", h).map(Some))
+        .transpose()?;
     let timestamp_authority = present(spec.get("timestampAuthority"))
         .map(|a| timestamp_authority_of(a, h).map(Some))
         .transpose()?;
@@ -375,16 +403,19 @@ fn config_of(spec: &Value, h: &Harness) -> Result<SignatureConfig, Error> {
         }
         .map(Some),
         trust,
+        timestamp_trust,
         timestamp_authority,
         revocation,
+        validation_revocation,
         document_timestamp: spec.get("documentTimestamp").and_then(Value::as_bool),
     })
 }
 
 /// `updateSettings(changes)`'s argument: only the settings it names, each
-/// `null` for none. A key is a per-call key ([`call_key`]), `trust` a port
-/// whose `anchors` is a `$fn`, and an authority or a revocation source is
-/// read as the registration reads one. The plain settings read as
+/// `null` for none. A key is a per-call key ([`call_key`]), `trust` and
+/// `timestampTrust` a port whose `anchors` is a `$fn`, and an authority or a
+/// revocation source (`revocation` or `validationRevocation`) is read as the
+/// registration reads one. The plain settings read as
 /// [`config_of`] reads them.
 fn changes_of(value: Option<&Value>, h: &Harness) -> Result<SignatureConfig, Error> {
     let Some(changes) = present(value) else { return Ok(SignatureConfig::default()) };
@@ -401,14 +432,12 @@ fn changes_of(value: Option<&Value>, h: &Harness) -> Result<SignatureConfig, Err
         revocation: nullable("revocation")
             .map(|r| r.map(|r| revocation_source_of(&r, h)).transpose())
             .transpose()?,
+        validation_revocation: nullable("validationRevocation")
+            .map(|r| r.map(|r| revocation_source_of(&r, h)).transpose())
+            .transpose()?,
         document_timestamp: changes.get("documentTimestamp").and_then(Value::as_bool),
-        trust: nullable("trust").map(|t| {
-            t.map(|t| {
-                let anchors = h.callback(t.get("anchors").unwrap_or(&Value::Null));
-                let timestamp = present(t.get("timestampAnchors")).map(|a| h.callback(a));
-                Rc::new(ScriptedTrust(anchors, timestamp)) as Rc<dyn TrustPort>
-            })
-        }),
+        trust: nullable("trust").map(|t| t.map(|t| changed_trust(&t, h))),
+        timestamp_trust: nullable("timestampTrust").map(|t| t.map(|t| changed_trust(&t, h))),
         allow_certify: changes.get("allowCertify").and_then(Value::as_bool),
     })
 }

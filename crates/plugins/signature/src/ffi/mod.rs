@@ -165,6 +165,10 @@ pub fn host_plugin(
         timestamp_authority: config.timestamp_authority.map(|a| Some(a.signer(http.clone()))),
         revocation: config.revocation.map(|r| Some(r.source(http))),
         document_timestamp: config.document_timestamp,
+        // A native host sets neither yet: no lookups while checking, and
+        // timestamps judged against `trust`.
+        validation_revocation: None,
+        timestamp_trust: None,
     })
 }
 

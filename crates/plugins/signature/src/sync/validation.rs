@@ -131,10 +131,10 @@ impl SignatureCapability {
     fn publish(&self, verdicts: &Rc<Value>) {
         self.update_state(|s| set_verdicts(s, Some(verdicts.clone()), None));
         if self.cx().is_open() {
-            self.0
-                .events
-                .validated
-                .emit(&SignatureValidatedEvent { verdicts: (**verdicts).clone() });
+            self.0.events.validated.emit(&SignatureValidatedEvent {
+                verdicts: (**verdicts).clone(),
+                document_verdict: Value::Null,
+            });
         }
     }
 

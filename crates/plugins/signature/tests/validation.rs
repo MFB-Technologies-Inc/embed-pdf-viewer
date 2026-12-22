@@ -393,3 +393,32 @@ fn validate_field_resolves_its_own_checks_verdict_when_another_check_publishes_a
     resolved(&other);
     assert_eq!(rig.signature.get_verdict(&sig).expect("a verdict")["summary"], "invalid");
 }
+
+// ── settings ─────────────────────────────────────────────────────────────────
+
+// ts: packages/plugin/signature/test/sync/validation.test.ts:99
+#[test]
+fn a_complete_settings_object_can_omit_timestamp_trust_and_validation_lookups() {
+    let rig = Rig::open();
+    // Every member the settings had before the two lookups arrived.
+    rig.signature.update_settings(&SignatureConfig {
+        signing_key: Some(None),
+        mode: Some(None),
+        timestamp_authority: Some(None),
+        revocation: Some(None),
+        document_timestamp: Some(false),
+        trust: Some(None),
+        allow_certify: Some(false),
+        ..Default::default()
+    });
+    let settings = rig.signature.get_settings();
+    assert!(settings.timestamp_trust.is_none());
+    assert!(settings.validation_revocation.is_none());
+    let printed = rig.signature.settings_json();
+    assert_eq!(printed["timestampTrust"], Value::Null);
+    assert_eq!(printed["validationRevocation"], Value::Null);
+    assert!(
+        printed.get("timestampTrust").is_some() && printed.get("validationRevocation").is_some()
+    );
+    rig.assert_quiet();
+}

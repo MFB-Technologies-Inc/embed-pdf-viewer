@@ -634,3 +634,106 @@ fn signature_list_printed_once_per_change() {
     assert!(!Rc::ptr_eq(&before, &after));
     assert_eq!(&*after, s.settings_json().to_string());
 }
+
+/// `timestampTrust()`: the `timestampTrust` setting when there is one, else
+/// `trust`. A port that stands for no setting (a host's empty slot) is no
+/// `timestampTrust`, so `trust` answers.
+#[test]
+fn timestamp_trust_falls_back_to_trust() {
+    struct Anchors(bool);
+    impl epdf_signature_core::trust::TrustPort for Anchors {
+        fn has_qualification(&self) -> bool {
+            false
+        }
+
+        fn anchors(&self) -> Promise<Vec<Vec<u8>>> {
+            Promise::resolved(Vec::new())
+        }
+
+        fn is_set(&self) -> bool {
+            self.0
+        }
+    }
+    type Port = Rc<dyn epdf_signature_core::trust::TrustPort>;
+    let same = |a: Option<Port>, b: &Port| a.is_some_and(|a| Rc::ptr_eq(&a, b));
+    let rig = Rig::open(SignatureConfig::default(), engine_of("nothing-signed-reads"));
+    let signature = &rig.signature;
+    assert!(signature.timestamp_trust().is_none(), "nothing set, no one may timestamp");
+
+    let trust: Port = Rc::new(Anchors(true));
+    signature.update_settings(&SignatureConfig {
+        trust: Some(Some(trust.clone())),
+        ..Default::default()
+    });
+    assert!(same(signature.timestamp_trust(), &trust), "trust answers without its own");
+
+    let own: Port = Rc::new(Anchors(true));
+    signature.update_settings(&SignatureConfig {
+        timestamp_trust: Some(Some(own.clone())),
+        ..Default::default()
+    });
+    assert!(same(signature.timestamp_trust(), &own), "its own setting wins");
+    assert!(same(signature.get_settings().trust, &trust), "trust itself is unchanged");
+
+    let empty: Port = Rc::new(Anchors(false));
+    signature.update_settings(&SignatureConfig {
+        timestamp_trust: Some(Some(empty)),
+        ..Default::default()
+    });
+    assert!(same(signature.timestamp_trust(), &trust), "an empty slot is no setting");
+
+    signature
+        .update_settings(&SignatureConfig { timestamp_trust: Some(None), ..Default::default() });
+    assert!(same(signature.timestamp_trust(), &trust));
+    signature.update_settings(&SignatureConfig { trust: Some(None), ..Default::default() });
+    assert!(signature.timestamp_trust().is_none());
+}
+
+/// The port table counts the two lookups beside `trust` and `revocation`:
+/// a port the settings name under either is held, one named under both is
+/// held once, and one no setting names any more is released.
+#[test]
+fn the_port_table_counts_timestamp_trust_and_validation_lookups() {
+    struct NoAnchors;
+    impl epdf_signature_core::trust::TrustPort for NoAnchors {
+        fn has_qualification(&self) -> bool {
+            false
+        }
+
+        fn anchors(&self) -> Promise<Vec<Vec<u8>>> {
+            Promise::resolved(Vec::new())
+        }
+    }
+    struct NoAnswers;
+    impl epdf_signature_core::RevocationSource for NoAnswers {
+        fn fetch(&self, _: epdf_signature_core::RevocationRequest) -> Promise<Vec<u8>> {
+            Promise::resolved(Vec::new())
+        }
+    }
+    let rig = Rig::open(SignatureConfig::default(), engine_of("nothing-signed-reads"));
+    let signature = &rig.signature;
+    let source: Rc<dyn epdf_signature_core::RevocationSource> = Rc::new(NoAnswers);
+    signature.update_settings(&SignatureConfig {
+        timestamp_trust: Some(Some(Rc::new(NoAnchors))),
+        validation_revocation: Some(Some(source.clone())),
+        ..Default::default()
+    });
+    assert_eq!(signature.retained_ports(), 2, "the timestamp trust and the lookups");
+    assert!(
+        signature.get_settings().validation_revocation.is_some_and(|s| Rc::ptr_eq(&s, &source))
+    );
+    assert!(signature.get_settings().revocation.is_none(), "revocation is its own setting");
+    signature.update_settings(&SignatureConfig {
+        revocation: Some(Some(source.clone())),
+        ..Default::default()
+    });
+    assert_eq!(signature.retained_ports(), 2, "one source under both names is one port");
+    signature.update_settings(&SignatureConfig {
+        timestamp_trust: Some(None),
+        validation_revocation: Some(None),
+        ..Default::default()
+    });
+    assert_eq!(signature.retained_ports(), 1, "only revocation still names a port");
+    signature.reset_settings();
+    assert_eq!(signature.retained_ports(), 0);
+}
