@@ -467,12 +467,13 @@ fn read_text(
             "limit": "bundleBytes", "max": limits.bundle_bytes, "fileLength": length,
         })));
     }
-    let mut value: Value = serde_json::from_str(text).map_err(|error| {
+    // Upstream passes the parse error as `cause`, which its serialized error
+    // leaves out (`EngineError.toJSON`): the error carries no detail.
+    let mut value: Value = serde_json::from_str(text).map_err(|_| {
         EngineError::with_message(
             EngineErrorCode::InvalidArg,
             format!("the text is not a sync {}", payload.as_str()),
         )
-        .with_details(serde_json::json!({ "cause": error.to_string() }))
     })?;
     if payload == Payload::Snapshot {
         let Some(map) = value.as_object_mut() else {

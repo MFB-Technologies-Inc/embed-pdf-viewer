@@ -732,3 +732,25 @@ fn stringify_and_parse_answer_refuses_invalid_keys_and_counts_none_toward_the_it
     two["none"] = json!([named("a").to_value(), named("b").to_value()]);
     assert_too_large(parse_sync_answer(&json_text(&two), with_limits(|l| l.items = 1)), "items");
 }
+
+/// Upstream passes the parse error as the `cause` of its `InvalidArg`, and
+/// `EngineError.toJSON` leaves the cause out, so the serialized error is the
+/// code and the message alone, for each of the three readers.
+// ts: packages/engine/core/src/sync/codec.ts:283
+// ts: packages/engine/core/src/errors/EngineError.ts:37
+#[test]
+fn a_text_that_is_not_json_is_refused_with_no_details() {
+    let wire = |result: Result<(), EngineError>| result.unwrap_err().to_wire();
+    assert_eq!(
+        wire(parse_sync_change("{", defaults()).map(drop)),
+        json!({ "code": "InvalidArg", "message": "the text is not a sync change" })
+    );
+    assert_eq!(
+        wire(parse_sync_snapshot("{", defaults()).map(drop)),
+        json!({ "code": "InvalidArg", "message": "the text is not a sync snapshot" })
+    );
+    assert_eq!(
+        wire(parse_sync_answer("{", defaults()).map(drop)),
+        json!({ "code": "InvalidArg", "message": "the text is not a sync answer" })
+    );
+}
