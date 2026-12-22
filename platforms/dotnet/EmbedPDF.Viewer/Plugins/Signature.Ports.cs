@@ -56,29 +56,44 @@ public interface ISignatureSigner
 /// <see cref="GetAnchors"/> runs on the viewer's kernel thread,
 /// synchronously; a throw is handled as <see cref="ISignatureSigner"/>'s
 /// synchronous members' is. Its anchors vouch for every use and come from the
-/// app. With no anchors from either member, every verdict tops out at
-/// <see cref="SignatureSummary.ValidUntrusted"/>.
+/// app. An empty list is no trust configured: every verdict tops out at
+/// <see cref="SignatureSummary.ValidUntrusted"/>, with
+/// <see cref="SignatureTrustStatus.Unknown"/> and
+/// <see cref="SignatureTrustProblem.NoneConfigured"/>.
 /// </para>
 /// <para>
-/// <see cref="TrustAnchorsAsync"/> runs on the thread pool, once for each
-/// signature and timestamp checked, beside <see cref="GetAnchors"/>: implement
-/// it for trust that takes a while, such as anchors from the app's server. A
-/// throw makes this trust a source that couldn't answer: the verdict lists it
-/// among <see cref="SignatureVerdict.TrustGaps"/>, and trust is unknown unless
-/// another anchor vouches.
+/// For trust that takes a while, such as anchors from the app's server,
+/// implement <see cref="ISignatureTrustProvider"/>.
 /// </para>
 /// </remarks>
 public interface ISignatureTrust
 {
     /// <summary>The anchor certificates, DER.</summary>
     IReadOnlyList<ReadOnlyMemory<byte>> GetAnchors();
+}
 
+/// <summary>
+/// Trust that answers each check: a list the app fetches, a store it asks.
+/// The native provider behind it is the engine's <c>SignatureTrustProvider</c>.
+/// </summary>
+/// <remarks>
+/// <see cref="TrustAnchorsAsync"/> runs on the thread pool, once for each
+/// signature and timestamp checked, beside <see cref="ISignatureTrust.GetAnchors"/>.
+/// A provider is configured trust even when it names no anchor: a check it
+/// answers with none reads <see cref="SignatureTrustProblem.NoPath"/>, not
+/// <see cref="SignatureTrustProblem.NoneConfigured"/>. A throw makes it a
+/// source that couldn't answer: the verdict lists it among
+/// <see cref="SignatureVerdict.TrustGaps"/>, and trust is unknown unless
+/// another anchor vouches.
+/// </remarks>
+public interface ISignatureTrustProvider : ISignatureTrust
+{
     /// <summary>
     /// The anchors that could end the path of <paramref name="request"/>'s
     /// certificate, each with what it may vouch for, where it comes from and
-    /// within which limits. <see langword="null"/>, the default, names none.
+    /// within which limits.
     /// </summary>
-    Task<SignatureTrustAnswer?> TrustAnchorsAsync(SignatureTrustRequest request) => Task.FromResult<SignatureTrustAnswer?>(null);
+    Task<SignatureTrustAnswer> TrustAnchorsAsync(SignatureTrustRequest request);
 }
 
 /// <summary>What one <see cref="ISignatureTransport.PostAsync"/> came to.</summary>

@@ -185,14 +185,14 @@ internal sealed class SyncStorageAdapter(ISyncStorage storage, KernelMark mark, 
     }
 
     /// <summary>
-    /// A deadline in whole milliseconds, rounded up. One outside what the
-    /// boundary carries throws here; the engine checks the rest at the open.
+    /// A deadline in whole milliseconds, rounded up, checked against the
+    /// engine's range here so the open fails with the deadline's name.
     /// </summary>
     static uint? Milliseconds(TimeSpan? deadline, string name)
     {
         if (deadline is not { } value) return null;
         var milliseconds = Math.Ceiling(value.TotalMilliseconds);
-        if (milliseconds is < 0 or > uint.MaxValue)
+        if (milliseconds is < 1 or > int.MaxValue)
         {
             throw new PdfException("TypeError", PdfErrorCode.InvalidInput, $"{name} must be from 1 to 2147483647 milliseconds");
         }
@@ -201,8 +201,8 @@ internal sealed class SyncStorageAdapter(ISyncStorage storage, KernelMark mark, 
 
     public GH.SyncStorageCancellation Acquire(GH.SyncCheckpointScope scope, GH.SyncStorageAcquireCompletion completion)
     {
-        var asked = new SyncCheckpointScope(Ffi.ToPublic(scope.Base), scope.UserId);
-        return Answer(completion, logger, "acquire", token => storage.AcquireAsync(asked, token), session =>
+        // The conversion runs inside the call, so a throw there settles the completion too.
+        return Answer(completion, logger, "acquire", token => storage.AcquireAsync(new SyncCheckpointScope(Ffi.ToPublic(scope.Base), scope.UserId), token), session =>
         {
             if (session is null) completion.Busy();
             else completion.Acquired(new SessionAdapter(session, mark, logger));
@@ -255,8 +255,7 @@ internal sealed class SyncStorageAdapter(ISyncStorage storage, KernelMark mark, 
 
         public GH.SyncStorageCancellation Commit(GH.SyncStorageBatch batch, GH.SyncStorageCommitCompletion completion)
         {
-            var asked = Ffi.ToPublic(batch);
-            return Answer(completion, logger, "commit", token => session.CommitAsync(asked, token), outcome => completion.Committed(outcome switch
+            return Answer(completion, logger, "commit", token => session.CommitAsync(Ffi.ToPublic(batch), token), outcome => completion.Committed(outcome switch
             {
                 SyncCommitOutcome.Stored => GH.SyncCommitOutcome.Stored,
                 SyncCommitOutcome.Stale => GH.SyncCommitOutcome.Stale,

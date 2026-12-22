@@ -833,7 +833,7 @@ public sealed class SignatureTests
         Assert.NotNull(limited.TrustProblem);
 
         // A provider's own source, and a provider that fails is a gap.
-        viewer.SetTrust(new ProviderTrust(request => Task.FromResult<SignatureTrustAnswer?>(new SignatureTrustAnswer(
+        viewer.SetTrust(new ProviderTrust(request => Task.FromResult(new SignatureTrustAnswer(
             [new SignatureTrustAnchor(TestCertificate(), [SignatureTrustUse.Signatures], new SignatureTrustSource.TrustList("Server list", "https://lists.example/"))]))));
         Assert.Equal(new SignatureTrustSource.TrustList("Server list", "https://lists.example/"), (await signatures.ValidateFieldAsync(field)).TrustedThrough);
         viewer.SetTrust(new ProviderTrust(_ => throw new InvalidOperationException("the list server is down")));
@@ -846,11 +846,46 @@ public sealed class SignatureTests
         Assert.Equal(PdfErrorCode.InvalidInput, error.Code);
     }
 
-    /// <summary>Trust from the app's server: <see cref="ISignatureTrust.TrustAnchorsAsync"/> answers, its anchors left empty.</summary>
-    sealed class ProviderTrust(Func<SignatureTrustRequest, Task<SignatureTrustAnswer?>> answer) : ISignatureTrust
+    /// <summary>Trust from the app's server: <see cref="ISignatureTrustProvider.TrustAnchorsAsync"/> answers, its anchors left empty.</summary>
+    sealed class ProviderTrust(Func<SignatureTrustRequest, Task<SignatureTrustAnswer>> answer) : ISignatureTrustProvider
     {
         public IReadOnlyList<ReadOnlyMemory<byte>> GetAnchors() => [];
-        public Task<SignatureTrustAnswer?> TrustAnchorsAsync(SignatureTrustRequest request) => answer(request);
+        public Task<SignatureTrustAnswer> TrustAnchorsAsync(SignatureTrustRequest request) => answer(request);
+    }
+
+    sealed class EmptyTrust : ISignatureTrust
+    {
+        public IReadOnlyList<ReadOnlyMemory<byte>> GetAnchors() => [];
+    }
+
+    /// <summary>
+    /// Trust with no anchors is no trust configured: <see cref="SignatureTrustStatus.Unknown"/>
+    /// and <see cref="SignatureTrustProblem.NoneConfigured"/>, as before any trust is set.
+    /// A <see cref="SignatureTrustPort.TrustedCertificates"/> of nothing is configured and names no path.
+    /// </summary>
+    [Fact]
+    public async Task TrustWithoutAnchorsReadsNoneConfigured()
+    {
+        var (viewer, signatures, field) = await SignedWithTheTestKey();
+        await using var _v = viewer;
+        var unset = await signatures.ValidateFieldAsync(field);
+        Assert.Equal((SignatureTrustStatus.Unknown, SignatureTrustProblem.NoneConfigured), (unset.Trust, unset.TrustProblem));
+        foreach (var trust in new ISignatureTrust[] { new EmptyTrust(), new TrustAnchors([]), new TrustAnchors([]) { Name = "Nobody" } })
+        {
+            viewer.SetTrust(trust);
+            var verdict = await signatures.ValidateFieldAsync(field);
+            Assert.Equal((SignatureTrustStatus.Unknown, SignatureTrustProblem.NoneConfigured), (verdict.Trust, verdict.TrustProblem));
+            Assert.Null(verdict.TrustedThrough);
+        }
+        viewer.SetTrust(SignatureTrustPort.Combine([]));
+        Assert.Equal(SignatureTrustProblem.NoneConfigured, (await signatures.ValidateFieldAsync(field)).TrustProblem);
+        viewer.SetTrust(SignatureTrustPort.TrustedCertificates([]));
+        var none = await signatures.ValidateFieldAsync(field);
+        Assert.Equal((SignatureTrustStatus.Untrusted, SignatureTrustProblem.NoPath), (none.Trust, none.TrustProblem));
+        // Without uses or a name, an unreadable anchor is not read when it is set.
+        viewer.SetTrust(new TrustAnchors([new byte[] { 1, 2, 3 }]));
+        var named = Assert.Throws<PdfException>(() => viewer.SetTrust(new TrustAnchors([new byte[] { 1, 2, 3 }]) { Name = "Broken" }));
+        Assert.Equal(PdfErrorCode.InvalidInput, named.Code);
     }
 
     [Fact]

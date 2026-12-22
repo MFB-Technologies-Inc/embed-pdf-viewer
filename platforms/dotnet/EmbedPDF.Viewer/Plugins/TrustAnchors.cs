@@ -8,10 +8,14 @@ namespace EmbedPDF;
 /// <summary>
 /// Trust anchors the app supplies, DER: its organisation's root, say. The
 /// package bundles none, so a viewer without anchors tops every verdict out
-/// at <see cref="SignatureSummary.ValidUntrusted"/>. Set as trust, they are
+/// at <see cref="SignatureSummary.ValidUntrusted"/>. Set as trust with
+/// <see cref="Uses"/> or <see cref="Name"/>, they are
 /// <see cref="SignatureTrustPort.TrustedCertificates"/> of
-/// <see cref="Certificates"/>, each with <see cref="Uses"/> and
-/// <see cref="Name"/>.
+/// <see cref="Certificates"/>, and a certificate that can't be read throws
+/// <see cref="PdfErrorCode.InvalidInput"/> from <c>SetTrust</c>. Without
+/// either, or with no certificates, they are anchors as
+/// <see cref="ISignatureTrust"/> gives them, and no certificates read
+/// <see cref="SignatureTrustProblem.NoneConfigured"/>.
 /// </summary>
 public sealed class TrustAnchors : ISignatureTrust
 {

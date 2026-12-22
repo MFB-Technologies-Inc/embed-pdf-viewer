@@ -15331,7 +15331,6 @@ static EmbedPDF.SyncSubmission.operator !=(EmbedPDF.SyncSubmission? left, EmbedP
 static EmbedPDF.SyncSubmission.operator ==(EmbedPDF.SyncSubmission? left, EmbedPDF.SyncSubmission? right) -> bool
 static EmbedPDF.ViewerSyncOptions.operator !=(EmbedPDF.ViewerSyncOptions? left, EmbedPDF.ViewerSyncOptions? right) -> bool
 static EmbedPDF.ViewerSyncOptions.operator ==(EmbedPDF.ViewerSyncOptions? left, EmbedPDF.ViewerSyncOptions? right) -> bool
-EmbedPDF.ISignatureTrust.TrustAnchorsAsync(EmbedPDF.SignatureTrustRequest! request) -> System.Threading.Tasks.Task<EmbedPDF.SignatureTrustAnswer?>!
 EmbedPDF.PdfViewer.SetTimestampTrust(EmbedPDF.SignatureTrustPort? trust) -> void
 EmbedPDF.PdfViewer.SetTrust(EmbedPDF.SignatureTrustPort? trust) -> void
 EmbedPDF.SignatureAuthorityAt
@@ -15826,3 +15825,5 @@ static EmbedPDF.SignatureTrustedCertificate.operator ==(EmbedPDF.SignatureTruste
 virtual EmbedPDF.SignatureTrustSource.EqualityContract.get -> System.Type!
 virtual EmbedPDF.SignatureTrustSource.Equals(EmbedPDF.SignatureTrustSource? other) -> bool
 virtual EmbedPDF.SignatureTrustSource.PrintMembers(System.Text.StringBuilder! builder) -> bool
+EmbedPDF.ISignatureTrustProvider
+EmbedPDF.ISignatureTrustProvider.TrustAnchorsAsync(EmbedPDF.SignatureTrustRequest! request) -> System.Threading.Tasks.Task<EmbedPDF.SignatureTrustAnswer!>!

@@ -295,10 +295,20 @@ public sealed class SyncTests
             await sent.Task;
         });
         var annotations = await viewer.GetAnnotationAsync(document);
+        // The plugins are torn down before the connection ends, so this stream
+        // ends first: then the close is at the connection's end.
+        var torndown = Task.Run(async () =>
+        {
+            await foreach (var _ in annotations.ObserveEvents()) { }
+        });
         await annotations.CreateAsync(Square, (await viewer.GetPagesAsync(document))[0].Page);
         Assert.Single((await sending.Task.WaitAsync(TimeSpan.FromSeconds(10))).Records);
         var closing = viewer.CloseAsync(document);
-        await Task.Delay(300);
+        await torndown.WaitAsync(TimeSpan.FromSeconds(10));
+        // One more call through the kernel: anything the close did after the
+        // teardown without waiting, the abort included, has happened by now.
+        await viewer.GetDocumentsAsync();
+        Assert.False(closing.IsCompleted, "the close waits for the send");
         Assert.False(connector.Aborted.Task.IsCompleted, "the connection ended before the send finished");
         Assert.False(connector.Ended.Task.IsCompleted);
         sent.SetResult();

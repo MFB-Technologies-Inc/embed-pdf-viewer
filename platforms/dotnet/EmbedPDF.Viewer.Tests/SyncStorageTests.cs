@@ -138,7 +138,8 @@ public sealed class SyncStorageTests : IDisposable
         Assert.Equal(new SyncRecoveryStatus(SyncRecoveryState.Active, false, false), await recovery.GetStatusAsync());
         var failures = await recovery.ObserveFailuresAsync();
         var annotations = await viewer.GetAnnotationAsync(document);
-        storage.FailCommits = 2;
+        storage.Faults.Enqueue(CommitFault.Throw);
+        storage.Faults.Enqueue(CommitFault.Throw);
         var creating = annotations.CreateAsync(Square, (await viewer.GetPagesAsync(document))[0].Page);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         await using (var reading = failures.GetAsyncEnumerator(timeout.Token))
@@ -158,20 +159,134 @@ public sealed class SyncStorageTests : IDisposable
         var again = await viewer.OpenAsync(Fixture.Data("report"), new OpenDocumentOptions { Sync = OpenSync.Server, SyncStorage = storage });
         Assert.Single(await viewer.GetServerSync(again).PendingAsync());
     }
+
+    /// <summary>
+    /// A server-ordered document over <paramref name="storage"/> with a failure
+    /// observer, and the page's annotations.
+    /// </summary>
+    static async Task<(PdfViewer Viewer, DocumentSync.Server Sync, SyncRecovery Recovery, IAsyncEnumerator<SyncFailureOutcome> Failures, AnnotationCapability Annotations, PageRef Page)> OpenStored(FileSyncStorage storage)
+    {
+        var viewer = await PdfViewer.CreateAsync(new PdfViewerOptions { Interaction = true, Annotation = "", Identity = new SyncIdentity("ann") });
+        var document = await viewer.OpenAsync(Fixture.Data("report"), new OpenDocumentOptions { Sync = OpenSync.Server, SyncStorage = storage });
+        var sync = viewer.GetServerSync(document);
+        var recovery = await sync.GetRecoveryAsync() ?? throw new InvalidOperationException("a storage-backed document has a recovery");
+        var failures = (await recovery.ObserveFailuresAsync()).GetAsyncEnumerator();
+        return (viewer, sync, recovery, failures, await viewer.GetAnnotationAsync(document), (await viewer.GetPagesAsync(document))[0].Page);
+    }
+
+    /// <summary>
+    /// Review Focus 2: a commit that answers <paramref name="fault"/> twice (the
+    /// automatic retry included) leaves the document as it was, recovery goes
+    /// from <see cref="SyncRecoveryState.Retrying"/> to
+    /// <see cref="SyncRecoveryState.Failed"/>, and <see cref="SyncRecovery.RetryAsync"/>
+    /// stores the very batch that failed without making the edit again.
+    /// </summary>
+    [Theory]
+    [InlineData(CommitFault.Aborted, SyncFailureOutcome.Aborted)]
+    [InlineData(CommitFault.Hang, SyncFailureOutcome.Unknown)]
+    public async Task AFailedStoreLeavesTheDocumentAndRetryStoresTheSameBatch(CommitFault fault, SyncFailureOutcome heard)
+    {
+        // A hung commit fails at the storage deadline.
+        var storage = new FileSyncStorage(directory) { StorageTimeout = fault == CommitFault.Hang ? TimeSpan.FromMilliseconds(300) : null };
+        var (viewer, sync, recovery, failures, annotations, page) = await OpenStored(storage);
+        await using var _v = viewer;
+        await using var _f = failures;
+        var before = (await annotations.ListAsync()).Count;
+        var states = new System.Collections.Concurrent.ConcurrentQueue<SyncRecoveryState>();
+        storage.DuringFault = async () => states.Enqueue((await recovery.GetStatusAsync()).State);
+        storage.Faults.Enqueue(fault);
+        storage.Faults.Enqueue(fault);
+        var creating = annotations.CreateAsync(Square, page);
+        Assert.True(await failures.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal(heard, failures.Current);
+        // The first attempt runs while the edit is active, the automatic retry while it is retrying.
+        Assert.Equal([SyncRecoveryState.Active, SyncRecoveryState.Retrying], states);
+        var status = await recovery.GetStatusAsync();
+        Assert.Equal((SyncRecoveryState.Failed, true), (status.State, status.CanRetry));
+        Assert.False(creating.IsCompleted, "the edit waits for the decision");
+        // A waiting edit is in the document, not yet answered.
+        Assert.Equal(before + 1, (await annotations.ListAsync()).Count);
+
+        await recovery.RetryAsync();
+        await creating.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(SyncRecoveryState.Active, (await recovery.GetStatusAsync()).State);
+        Assert.Equal(before + 1, (await annotations.ListAsync()).Count);
+        Assert.Single(await sync.PendingAsync());
+        // Three attempts of one update: the first, the automatic retry and the
+        // app's retry, all of one generation and one batch, and the edit is in
+        // the document once.
+        var updates = storage.Updates.ToArray();
+        Assert.Equal(3, updates.Length);
+        Assert.Single(updates.Select(update => JsonNode.Parse(update)!["Generation"]!.GetValue<string>()).Distinct());
+        Assert.All(updates, update => Assert.Equal(updates[0], update));
+    }
+
+    /// <summary>
+    /// A stale commit means another writer holds the slot. The engine drops the
+    /// batch, so nothing is left to retry: the edit is refused at once, the
+    /// document stays as it was, and recovery says reopen without passing
+    /// through retrying or failed, even with a failure observer open
+    /// (<c>crates/epdf-viewer-host/src/sync_storage/checkpoint_writer.rs:189-191</c>).
+    /// </summary>
+    [Fact]
+    public async Task AStaleStoreRefusesTheEditAndLeavesNothingToRetry()
+    {
+        var storage = new FileSyncStorage(directory);
+        var (viewer, sync, recovery, failures, annotations, page) = await OpenStored(storage);
+        await using var _v = viewer;
+        await using var _f = failures;
+        var before = (await annotations.ListAsync()).Count;
+        var states = new System.Collections.Concurrent.ConcurrentQueue<SyncRecoveryState>();
+        storage.DuringFault = async () => states.Enqueue((await recovery.GetStatusAsync()).State);
+        storage.Faults.Enqueue(CommitFault.Stale);
+        var refused = await Assert.ThrowsAsync<PdfException>(() => annotations.CreateAsync(Square, page).WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal(PdfErrorCode.RecoveryRequired, refused.Code);
+        Assert.Single(storage.Updates);
+        Assert.Equal([SyncRecoveryState.Active], states);
+        Assert.Equal(before, (await annotations.ListAsync()).Count);
+        Assert.Equal(new SyncRecoveryStatus(SyncRecoveryState.Reopen, false, false), await recovery.GetStatusAsync());
+        Assert.Equal(PdfErrorCode.NoStorageRetry, (await Assert.ThrowsAsync<PdfException>(() => recovery.RetryAsync())).Code);
+        Assert.Single(storage.Updates);
+        Assert.Equal(before, (await annotations.ListAsync()).Count);
+        // The document itself asks to be reopened.
+        Assert.Equal(PdfErrorCode.RecoveryRequired, (await Assert.ThrowsAsync<PdfException>(() => sync.PendingAsync())).Code);
+    }
+}
+
+/// <summary>What one faulted commit does instead of storing.</summary>
+public enum CommitFault
+{
+    /// <summary>Throws.</summary>
+    Throw,
+    /// <summary>Answers <see cref="SyncCommitOutcome.Stale"/>.</summary>
+    Stale,
+    /// <summary>Answers <see cref="SyncCommitOutcome.Aborted"/>.</summary>
+    Aborted,
+    /// <summary>Never answers; ends when the viewer cancels it.</summary>
+    Hang,
 }
 
 /// <summary>
 /// A storage that keeps each slot in a JSON file of its own. A slot is held by
-/// one session at a time in this process. <see cref="FailCommits"/> makes the
-/// next commits throw.
+/// one session at a time in this process. Each commit takes the next of
+/// <see cref="Faults"/>, if any, instead of storing.
 /// </summary>
 sealed class FileSyncStorage(string directory) : ISyncStorage
 {
     static readonly HashSet<string> Held = [];
     static readonly Lock HeldGate = new();
 
-    /// <summary>How many of the next commits throw before storing anything.</summary>
-    public int FailCommits;
+    /// <summary>What the next commits do instead of storing, one per commit.</summary>
+    public readonly System.Collections.Concurrent.ConcurrentQueue<CommitFault> Faults = new();
+
+    /// <summary>Awaited inside each faulted commit, before it answers.</summary>
+    public Func<Task>? DuringFault;
+
+    /// <summary>Every update batch (one with changes) as it was asked, in JSON, faulted or not.</summary>
+    public readonly System.Collections.Concurrent.ConcurrentQueue<string> Updates = new();
+
+    /// <inheritdoc/>
+    public TimeSpan? StorageTimeout { get; init; }
 
     public Task<ISyncStorageSession?> AcquireAsync(SyncCheckpointScope scope, CancellationToken cancellationToken)
     {
@@ -240,25 +355,42 @@ sealed class FileSyncStorage(string directory) : ISyncStorage
             }
         }
 
-        public Task<SyncCommitOutcome> CommitAsync(SyncStorageBatch batch, CancellationToken cancellationToken)
+        public async Task<SyncCommitOutcome> CommitAsync(SyncStorageBatch batch, CancellationToken cancellationToken)
+        {
+            if (batch.Changes is not null) storage.Updates.Enqueue(JsonSerializer.Serialize(batch));
+            if (storage.Faults.TryDequeue(out var fault))
+            {
+                if (storage.DuringFault is { } during) await during();
+                switch (fault)
+                {
+                    case CommitFault.Stale:
+                        return SyncCommitOutcome.Stale;
+                    case CommitFault.Aborted:
+                        return SyncCommitOutcome.Aborted;
+                    case CommitFault.Hang:
+                        await Task.Delay(Timeout.Infinite, cancellationToken);
+                        throw new InvalidOperationException("unreachable");
+                    default:
+                        throw new IOException("the disk is full");
+                }
+            }
+            return Store(batch);
+        }
+
+        SyncCommitOutcome Store(SyncStorageBatch batch)
         {
             lock (gate)
             {
                 if (released) throw new InvalidOperationException("released");
-                if (storage.FailCommits > 0)
-                {
-                    storage.FailCommits--;
-                    throw new IOException("the disk is full");
-                }
                 var slot = Read();
                 // A retry of the generation the slot holds is stored.
                 if (slot is not null && slot.Generation == batch.Generation && slot.Owner == batch.Owner && slot.Version == batch.Version)
                 {
-                    return Task.FromResult(SyncCommitOutcome.Stored);
+                    return SyncCommitOutcome.Stored;
                 }
-                if (slot is not null && slot.Version != batch.Version) return Task.FromResult(SyncCommitOutcome.Stale);
-                if (slot?.Generation != batch.Expected) return Task.FromResult(SyncCommitOutcome.Stale);
-                if (batch.Changes is { } changes && slot?.Owner != batch.Owner) return Task.FromResult(SyncCommitOutcome.Stale);
+                if (slot is not null && slot.Version != batch.Version) return SyncCommitOutcome.Stale;
+                if (slot?.Generation != batch.Expected) return SyncCommitOutcome.Stale;
+                if (batch.Changes is { } changes && slot?.Owner != batch.Owner) return SyncCommitOutcome.Stale;
                 slot ??= new Slot();
                 slot.Version = batch.Version;
                 slot.Owner = batch.Owner;
@@ -277,7 +409,7 @@ sealed class FileSyncStorage(string directory) : ISyncStorage
                 var written = path + ".new";
                 File.WriteAllText(written, JsonSerializer.Serialize(slot));
                 File.Move(written, path, overwrite: true);
-                return Task.FromResult(SyncCommitOutcome.Stored);
+                return SyncCommitOutcome.Stored;
             }
         }
 

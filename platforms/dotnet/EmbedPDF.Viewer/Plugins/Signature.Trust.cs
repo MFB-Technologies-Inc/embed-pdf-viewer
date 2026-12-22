@@ -264,7 +264,7 @@ public sealed record SignatureTrustedCertificate(ReadOnlyMemory<byte> Certificat
     public string? Name { get; init; }
 }
 
-/// <summary>What <see cref="ISignatureTrust.TrustAnchorsAsync"/> is asked.</summary>
+/// <summary>What <see cref="ISignatureTrustProvider.TrustAnchorsAsync"/> is asked.</summary>
 /// <param name="Use">What is being judged.</param>
 /// <param name="At">The time it is judged at, ISO 8601.</param>
 /// <param name="AtKind">How <paramref name="At"/> was set.</param>
@@ -300,7 +300,7 @@ public sealed record SignatureTrustAnchor(ReadOnlyMemory<byte> Certificate, IRea
     public IReadOnlyList<SignatureTrustPeriod>? Periods { get; init; }
 }
 
-/// <summary>What <see cref="ISignatureTrust.TrustAnchorsAsync"/> answers.</summary>
+/// <summary>What <see cref="ISignatureTrustProvider.TrustAnchorsAsync"/> answers.</summary>
 /// <param name="Anchors">The anchors that could end the path.</param>
 public sealed record SignatureTrustAnswer(IReadOnlyList<SignatureTrustAnchor> Anchors)
 {
@@ -332,8 +332,11 @@ public sealed class SignatureTrustPort
     /// Your own certificates, each with what it may vouch for and for which
     /// signers. An entry without <see cref="SignatureTrustedCertificate.Uses"/>
     /// vouches for every use; one without a name is called by the name in its
-    /// certificate. No entries is no trust: verdicts say
-    /// <see cref="SignatureTrustProblem.NoneConfigured"/>.
+    /// certificate. A port made from no entries is still configured trust:
+    /// verdicts read <see cref="SignatureTrustStatus.Untrusted"/> with
+    /// <see cref="SignatureTrustProblem.NoPath"/>. For no trust at all, set
+    /// <see langword="null"/> or <see cref="Combine"/> of no ports, which
+    /// read <see cref="SignatureTrustProblem.NoneConfigured"/>.
     /// </summary>
     /// <exception cref="PdfException"><see cref="PdfErrorCode.InvalidInput"/> for an entry whose certificate can't be read.</exception>
     public static SignatureTrustPort TrustedCertificates(IEnumerable<SignatureTrustedCertificate> entries)
@@ -382,48 +385,52 @@ public sealed class SignatureTrustPort
     }
 
     /// <summary>
-    /// <paramref name="trust"/> as a port. <see cref="TrustAnchors"/> becomes
-    /// <see cref="TrustedCertificates"/> of its certificates with its
-    /// <see cref="TrustAnchors.Uses"/> and <see cref="TrustAnchors.Name"/>.
-    /// Another trust's <see cref="ISignatureTrust.GetAnchors"/> vouch for every
-    /// use and come from the app, and its
-    /// <see cref="ISignatureTrust.TrustAnchorsAsync"/> answers each request
-    /// beside them.
+    /// <paramref name="trust"/> as a port. A plain <see cref="ISignatureTrust"/>
+    /// is the engine's <c>from_trust</c> port over
+    /// <see cref="ISignatureTrust.GetAnchors"/>: each anchor vouches for every
+    /// use and comes from the app, and no anchors read
+    /// <see cref="SignatureTrustProblem.NoneConfigured"/>. A
+    /// <see cref="TrustAnchors"/> with <see cref="TrustAnchors.Uses"/> or
+    /// <see cref="TrustAnchors.Name"/> and at least one certificate becomes
+    /// <see cref="TrustedCertificates"/> of its certificates, and throws as it
+    /// does. An <see cref="ISignatureTrustProvider"/> is that port and the
+    /// provider's, combined.
     /// </summary>
+    /// <exception cref="PdfException"><see cref="PdfErrorCode.InvalidInput"/> for a <see cref="TrustAnchors"/> with <see cref="TrustAnchors.Uses"/> or <see cref="TrustAnchors.Name"/> whose certificate can't be read.</exception>
     public static SignatureTrustPort FromTrust(ISignatureTrust trust)
     {
         ArgumentNullException.ThrowIfNull(trust);
-        if (trust is TrustAnchors anchors) return anchors.ToPort();
-        return Combine([
-            new(mark => GSg.SignatureTrustPort.FromTrust(new TrustAdapter(trust, mark))),
-            new(_ => GSg.EpdfPluginSignatureMethods.ForeignTrust(new TrustProviderAdapter(trust))),
-        ]);
+        if (trust is TrustAnchors { Certificates.Count: > 0 } anchors && (anchors.Uses is not null || anchors.Name is not null))
+        {
+            return anchors.ToPort();
+        }
+        var plain = new SignatureTrustPort(mark => GSg.SignatureTrustPort.FromTrust(new TrustAdapter(trust, mark)));
+        if (trust is not ISignatureTrustProvider provider) return plain;
+        return Combine([plain, new(_ => GSg.EpdfPluginSignatureMethods.ForeignTrust(new TrustProviderAdapter(provider)))]);
     }
 
     internal GSg.SignatureTrustPort Build(KernelMark mark) => build(mark);
 }
 
 /// <summary>
-/// <see cref="ISignatureTrust.TrustAnchorsAsync"/> behind the generated
-/// provider. The kernel calls it on its own thread: the call starts on the
-/// thread pool and answers its completion exactly once. A throw is a source
-/// that couldn't answer, and <see langword="null"/> names no anchors.
+/// <see cref="ISignatureTrustProvider.TrustAnchorsAsync"/> behind the
+/// generated provider. The kernel calls it on its own thread: the call starts
+/// on the thread pool and answers its completion exactly once. A throw, the
+/// request's conversion included, is a source that couldn't answer.
 /// </summary>
-internal sealed class TrustProviderAdapter(ISignatureTrust trust) : GSg.SignatureTrustProvider
+internal sealed class TrustProviderAdapter(ISignatureTrustProvider trust) : GSg.SignatureTrustProvider
 {
-    static readonly GSg.SignatureTrustAnswer Nothing = new([], [], [], []);
-
     public void TrustAnchors(GSg.SignatureTrustRequest request, GSg.SignatureTrustCompletion completion)
     {
-        var asked = Ffi.ToPublic(request);
         _ = Task.Run(async () =>
         {
             GSg.SignatureTrustAnswer? answer = null;
             GF.HostFailure? failure = null;
             try
             {
+                var asked = Ffi.ToPublic(request);
                 var answering = trust.TrustAnchorsAsync(asked) ?? throw new InvalidOperationException("The trust returned no task.");
-                answer = await answering.ConfigureAwait(false) is { } given ? Ffi.ToFfi(given) : Nothing;
+                answer = Ffi.ToFfi(await answering.ConfigureAwait(false) ?? throw new InvalidOperationException("The trust answered nothing."));
             }
             catch (Exception error)
             {

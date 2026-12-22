@@ -89,8 +89,8 @@ viewer.SetTrust(port);
 Here `ourRoots` is a list of DER certificates the app ships, and `fromServer` the entries your
 server sent. A verdict names the source that vouched in `TrustedThrough`, and lists the sources
 that couldn't answer in `TrustGaps`. When the list must be asked per signature, implement
-<xref:EmbedPDF.ISignatureTrust.TrustAnchorsAsync*> instead: it runs on the thread pool for each
-signature and timestamp checked, and a throw shows up as a gap rather than a failed check.
+<xref:EmbedPDF.ISignatureTrustProvider> instead: its `TrustAnchorsAsync` runs on the thread pool
+for each signature and timestamp checked, and a throw shows up as a gap rather than a failed check.
 
 `SetTrust` marks every open document's verdicts pending and checks its signatures again;
 <xref:EmbedPDF.SignatureCapability.HasPendingVerdictsAsync*> is `true` until a
