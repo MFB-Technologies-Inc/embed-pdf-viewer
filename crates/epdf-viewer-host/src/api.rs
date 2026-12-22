@@ -26,7 +26,8 @@ pub(crate) use epdf_ffi::page::decode_pages;
 pub struct ViewerConfig {
     /// The capability scope every document opens with, as the engine
     /// parses it (`doc.open`, `doc.annotate.modify`, `pdf.permissions`,
-    /// ...). `None` is `["*"]`: everything.
+    /// ...). `None` follows the file's permission flags and allows what
+    /// they do not govern (`DEFAULT_LOCAL_SCOPE`); `["*"]` is everything.
     #[uniffi(default = None)]
     pub scope: Option<Vec<String>>,
     /// Install `metadataPlugin()`: the document Info dict, read and edited.

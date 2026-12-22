@@ -106,7 +106,8 @@ struct Inner {
     /// `LAYOUTS` are per kernel thread and keyed by id, and the asset engine
     /// shares the thread with the viewer's engine, so their ids must differ.
     prefix: &'static str,
-    /// The scope every `open.fatMem` carries. `["*"]` when none was set.
+    /// The scope every `open.fatMem` carries. What the file allows
+    /// (`DEFAULT_LOCAL_SCOPE`) when none was set.
     scope: Vec<String>,
 }
 
@@ -134,7 +135,12 @@ impl NativeEngine {
     ) -> NativeEngine {
         let prefix = if encoded_renders { "asset" } else { "doc" };
         let documents = Cell::new(0);
-        let scope = scope.unwrap_or_else(|| vec!["*".to_string()]);
+        let scope = scope.unwrap_or_else(|| {
+            epdf_engine::session::authority::DEFAULT_LOCAL_SCOPE
+                .iter()
+                .map(|s| s.to_string())
+                .collect()
+        });
         NativeEngine {
             inner: Rc::new(Inner { worker, post, documents, encoded_renders, prefix, scope }),
         }
@@ -1812,8 +1818,10 @@ mod tests {
     fn the_fill_and_sign_checks_answer_as_the_write_does() {
         use epdf_kernel::engine::DocumentSecurity;
         let worker = EngineWorker::spawn();
+        // Every permission, as the conformance suite's `withDoc` opens.
+        let scope = Some(vec!["*".to_string()]);
         let thread =
-            KernelThread::spawn(move |post| Ok(NativeEngine::new(worker, post, None))).unwrap();
+            KernelThread::spawn(move |post| Ok(NativeEngine::new(worker, post, scope))).unwrap();
         let answers = futures::executor::block_on(thread.call(move |engine: &mut NativeEngine| {
             let state = Rc::new(super::NativeDocumentState::new(
                 "field-locks".into(),
