@@ -68,6 +68,39 @@ thenable (three turns, not one), which reordered two concurrent opens in `open-a
 until it did. The guarded handle in `guarded.rs` reads an abortable engine call the same way. And
 a promise an `async` function returns costs the adoption turn (`documents.retry`).
 
+## Connecting annotation sync
+
+`src/sync_connection.rs` ports `packages/core/main/src/sync-connection.ts`, the app's half of
+annotation sync. An open's `sync` is a `ViewerSync`: no sync (`ViewerSync::None`), an order alone
+(`Client`, `Server`), or an order with the app's connection, built by `client_sync` or `server_sync`:
+
+```rust
+let sync = ViewerSync::ServerConnection(server_sync(|doc: SyncDocument<ServerSyncView>| {
+    // The kernel stops this subscription when the document closes.
+    let _ = doc.sync.on_pending(Rc::new(|| { /* send what waits */ Ok(None) }))?;
+    Ok(Connected::Now(None))
+}));
+```
+
+The kernel calls `connect` once per open document, before it creates that document's plugins, and
+the document stays loading until `connect` returns or its `Connected::Later` promise resolves. An
+`Err` or a rejection fails the open. `SyncDocument` carries the id, an `AbortSignal` and the
+engine's `doc.sync` for that document (`ClientSyncView` or `ServerSyncView`). On close the kernel
+stops the connection's subscriptions, waits up to 10 seconds (`SYNC_CLOSE_WAIT_MS`,
+`src/kernel.rs:51`) for the promises its handlers returned, aborts the signal, then runs the
+cleanup.
+
+The viewer's own `sync` is a setting, as upstream's `createKernel({ settings: { sync } })` is.
+`Kernel::new_with_viewer_sync` registers it, `set_viewer_sync` changes it, and `viewer_sync` reads
+it back typed. An open whose `OpenOptions.sync` is `None` takes the viewer's, and
+`Some(ViewerSync::None)` opts that document out. The settings are one JSON value, so a connection
+is stored there as `{"order", "$syncConnection": n}` in a handle table, and `sync_setting` gives
+that value for an `update_settings` change. Connections compare by identity, as `Object.is` does:
+giving the viewer the connection it has changes nothing, and a new `client_sync` call is a new
+connection even with the same function. The table drops a connection once neither the registered
+nor the current settings name it. `SyncConnection::following` models `createSyncFollower()`: its
+`connect` is read when each document starts to open (`sync_at_open`).
+
 ## Deliberate differences
 
 `ctx.geometry` doesn't cache page spaces. The TypeScript caches one per registry revision and page,
