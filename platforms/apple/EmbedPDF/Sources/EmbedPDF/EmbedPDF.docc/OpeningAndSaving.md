@@ -154,7 +154,9 @@ Three things aren't in the file unless you commit them first:
 - Text in a form layer's open editor. Call `commitDrafts()` on the `FormLayerModel`, which is
   `session.form` in a `PDFReaderModel` reader.
 - A polygon or polyline still being clicked. Call
-  ``AnnotationDraftsCapability/finishCreationDraft()``, or leave the shape out.
+  ``AnnotationDraftsCapability/finishCreationDraft()``, or leave the shape out. A callout or a distance
+  line waiting for its next click is left out too, and only that click finishes it.
+  ``AnnotationDraftsCapability/hasCreationAwaitingClick()`` is `true` while any of them waits.
 - Text in an editor of your own that you haven't sent to
   ``AnnotationDraftsCapability/draftContents(_:of:)`` yet.
 

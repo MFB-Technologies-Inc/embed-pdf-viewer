@@ -113,7 +113,8 @@ To put a picture of a signature in a field and seal nothing, set the mode to `.v
 signature box makes that field the target, and ``SignatureCapability/events`` delivers
 `.targetChanged` with it. Ask for the mark then, and pass it to
 ``SignatureCapability/place(_:at:)``. Placing it clears the target, which arrives as `.targetChanged`
-with `nil`.
+with `nil`. When the user cancels instead, call ``SignatureCapability/setTarget(_:)`` with `nil`
+yourself: a tap on the box that's already the target reports nothing.
 
 ``SignatureMode`` decides what `place` does with a mark in a field:
 

@@ -100,9 +100,21 @@ An edit starts in one of two ways:
 - Your app calls ``AnnotationDraftsCapability/beginTextEdit(_:)``, from a button for the selected
   annotation, say. A double tap in the reader zooms and never starts an edit.
 
+> Important: Placing a box in an `EmbedPDFUI` reader with a quick tap can end the edit as soon as it
+> starts, because the reader can pass such a tap to the engine twice. The empty box stays, selected.
+> Keep a button that calls ``AnnotationDraftsCapability/beginTextEdit(_:)`` for the selected
+> annotation, as the snippet does. Dragging out the box, or a slightly longer press, keeps the edit
+> open.
+
 Send the whole text to ``AnnotationDraftsCapability/draftContents(_:of:)`` on each keystroke. The
 annotation takes it at once, and the engine writes it after a 250 ms pause in typing or when the edit
-ends. ``AnnotationDraftsCapability/endTextEdit()`` ends it, and so does a tap outside the box.
+ends. ``AnnotationDraftsCapability/endTextEdit()`` ends it, and so does any tap that reaches the page,
+inside the box or outside it.
+
+That's why the snippet lays its editor over the whole reader and not in the page overlay, whose taps
+go on to the page too: there, tapping to move the cursor would close the editor. In a
+`StageReaderView` of your own you can keep the editor in the overlay and claim its taps with
+`overlayTakesTap`.
 
 To style part of the text, report the editor's selection with
 ``AnnotationDraftsCapability/setTextSelection(_:in:)``, in UTF-16 units as `NSRange` counts them. Then
@@ -134,14 +146,15 @@ repeats `key`, `control`, `label` and `labelKey`, and adds what the control need
 |---|---|---|
 | `color` | `allowsNone`, `true` when the color can be removed | a hex string such as `"#e5484d"` |
 | `number` | `min`, `max`, `step` | a number |
-| `choice` | `options`, each a `value`, `label` and `labelKey` | one option's `value` |
+| `choice` | `options`, each a `value`, `label` and `labelKey` | one option's `value`, or for `lineEndings` an object with one for each end: `{"start":"none","end":"open-arrow"}` |
 | `flag` | nothing | `true` or `false` |
 | `text` | nothing | a string |
 | `textFormat` | `format`: `bold`, `italic` or `underline` | `true` or `false` |
 | `link` | nothing | the link target, or `null` |
 
 `valuesJson` is one object keyed by `key`. A value that's none is `null`, and one that isn't set is
-`{"$undefined":true}`. It can also hold a companion field no property lists, such as `dashArray`
+`{"$undefined":true}`. The `borderStyle` property also has a `cloudy` member, `true` when its options
+include the cloudy border. `valuesJson` can hold a companion field no property lists, such as `dashArray`
 beside `borderStyle`.
 
 > Important: This JSON is the engine's, so a release can add a control or a member. Skip a `control`

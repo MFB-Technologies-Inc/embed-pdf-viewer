@@ -46,7 +46,10 @@ struct VisualSignatureScreen: View {
     Binding {
       target != nil
     } set: { isPresented in
-      if !isPresented { target = nil }
+      guard !isPresented else { return }
+      target = nil
+      // The engine keeps its target, and a tap on the same box again would report nothing.
+      Task { try? await signatures?.setTarget(nil) }
     }
   }
 

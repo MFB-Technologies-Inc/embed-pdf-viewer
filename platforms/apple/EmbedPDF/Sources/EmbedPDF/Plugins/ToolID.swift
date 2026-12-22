@@ -33,7 +33,8 @@ public struct ToolID: RawRepresentable, Hashable, Sendable, Codable,
   ///
   /// That's what it does with the pointer samples it gets. An `EmbedPDFUI`
   /// reader sends it taps but not drags, which pan the page: a tap selects
-  /// an annotation, and moving or resizing one by a drag needs ``pan``.
+  /// an annotation, and moving or resizing one by a drag needs another tool,
+  /// such as ``pan``.
   public static let pointer = ToolID("pointer")
   /// `pan`: a drag scrolls, like a hand tool. It still edits annotations, fills
   /// forms and follows links, but doesn't select text.

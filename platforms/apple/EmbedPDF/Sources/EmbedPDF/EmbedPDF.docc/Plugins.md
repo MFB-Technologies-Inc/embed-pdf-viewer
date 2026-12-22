@@ -136,8 +136,8 @@ clipboard and the files:
 | `.render` | `tool:snapshot`, `snapshot:copy`, `snapshot:save`, `snapshot:clear` |
 | `.document` | `document:download`, `document:print` |
 
-A list doesn't install its plugin. Without the plugin its commands are there but disabled, so name
-only the lists whose plugins you install. `document:print` is always hidden, because printing isn't
+A list doesn't install its plugin. Without the plugin its commands are there but disabled or
+hidden, so name only the lists whose plugins you install. `document:print` is always hidden, because printing isn't
 implemented.
 
 ``CommandsCapability/commands(document:)`` gives each command's label, shortcuts and whether it's

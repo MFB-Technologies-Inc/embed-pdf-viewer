@@ -82,8 +82,9 @@ Made with an `InteractionCapability`, it sends touches to the document's pointer
 interaction plugin, so the active tool draws. Under the default tool a drag pans; under any other tool the drag goes to the
 tool, and the route is chosen when the drag starts. A tap reaches the hub once either way. A
 pinch still zooms under a tool and cancels the drag its first finger opened, so a pinch draws
-nothing. A tap selects the annotation under it. A drag moves or resizes one only under a tool that
-edits annotations and isn't the default, which is the built-in `pan` tool.
+nothing. A tap selects the annotation under it. A drag never moves or resizes one under the default
+tool. Under `pan`, and under most tools that draw or place annotations, a drag that starts on an
+annotation moves it.
 
 A tool's annotation reaches the page image once its gesture commits, and an ink stroke only after the
 800 ms it waits for the next stroke. To show it while it's drawn, draw the items of an

@@ -68,7 +68,21 @@ On a ready document, a drag pans, a pinch zooms and a double tap zooms.
 With `.tools`, a tap on an annotation selects it under the default `pointer` tool, and a tap on empty
 page clears the selection. Under `pointer` a drag always pans the page, so it can't move anything.
 Offer the `pan` tool in your picker for that: while it's active, a drag that starts on an annotation
-moves it, a drag from an edge or corner of a selected one resizes it, and a drag anywhere else pans.
+moves it, a drag from an edge or corner of a selected one resizes it, and a drag on empty page pans.
+
+Most tools that draw or place annotations do the same with a drag that starts on an annotation: it
+moves that annotation, and nothing is drawn. An ink stroke begun on top of a square drags the square.
+The ink eraser is an exception. `pan` is the tool for editing because it never draws.
+
+A selected annotation that can turn has one more handle, 32 points out from its edge, and a drag that
+starts there rotates it. The reader doesn't draw that handle either, so a pan begun at that spot turns the
+annotation instead. Turn it off if you don't draw one:
+
+```swift
+PDFReaderModel(configure: {
+  $0.annotation(settingsJSON: #"{"chrome":{"rotationHandle":{"enabled":false}}}"#)
+})
+```
 
 The reader draws nothing around a selected annotation, so without an outline of your own the user
 can't tell what's selected. Listen for `.selectionChanged` and `.updated` on the document's

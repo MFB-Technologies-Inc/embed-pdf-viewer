@@ -15,20 +15,25 @@ struct FreeTextReaderScreen: View {
   var body: some View {
     NavigationStack {
       PDFReaderView(model: model) { page, session in
+        // Marks where the box is. The editor itself goes over the reader, below.
         if let edited, edited.page == page.page, let info = session.pageInfo(for: page) {
           let box = page.localRect(edited.rect, info: info)
-          TextEditor(text: $text)
-            .focused($isTyping)
-            // Opaque: the page image under the editor still shows the text.
-            .scrollContentBackground(.hidden)
-            .background(.white)
+          Color.clear
             .frame(width: box.width, height: box.height)
+            .anchorPreference(key: EditedBoxKey.self, value: .bounds) { $0 }
             .offset(x: box.minX, y: box.minY)
-            .onAppear { isTyping = true }
-            .onChange(of: text) {
-              Task { try? await annotations?.drafts.draftContents(text, of: edited.annotationRef) }
-            }
-            .id(edited.annotationRef)
+            .allowsHitTesting(false)
+        }
+      }
+      // Not in the page overlay: a tap there also reaches the page, which ends the edit.
+      .overlayPreferenceValue(EditedBoxKey.self) { anchor in
+        GeometryReader { geometry in
+          if let edited, let anchor {
+            let box = geometry[anchor]
+            editor(for: edited)
+              .frame(width: box.width, height: box.height)
+              .offset(x: box.minX, y: box.minY)
+          }
         }
       }
       .toolbar {
@@ -59,6 +64,20 @@ struct FreeTextReaderScreen: View {
     }
   }
 
+  private func editor(for edited: AnnotationInfo) -> some View {
+    TextEditor(text: $text)
+      .focused($isTyping)
+      // Opaque: the page image under the editor still shows the text.
+      .scrollContentBackground(.hidden)
+      .foregroundStyle(.black)
+      .background(.white)
+      .onAppear { isTyping = true }
+      .onChange(of: text) {
+        Task { try? await annotations?.drafts.draftContents(text, of: edited.annotationRef) }
+      }
+      .id(edited.annotationRef)
+  }
+
   private func editSelected() async {
     guard let annotations, let selected = try? await annotations.selected().first,
       selected.subtype == .freeText
@@ -68,5 +87,12 @@ struct FreeTextReaderScreen: View {
 
   private var session: PDFReaderModel.Session? {
     if case let .ready(session) = model.phase { session } else { nil }
+  }
+}
+
+private struct EditedBoxKey: PreferenceKey {
+  static var defaultValue: Anchor<CGRect>? { nil }
+  static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+    value = value ?? nextValue()
   }
 }
