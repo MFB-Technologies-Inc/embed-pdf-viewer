@@ -641,3 +641,65 @@ only the new hash would make the guard pass over records taken on another runtim
 the guard is there to refuse. CU-C12 re-pins once its train publishes an R1218 payload: the cost is
 that the gate stays red until then.
 
+
+### CU-C10-D1: .NET `DocumentSync` is an abstract class with three nested subtypes, and `GetSync` goes
+
+Map-wrappers §5.4 asks for an abstract `DocumentSync` record. It holds a live `PdfViewer` and a
+document id, so record equality would compare viewers, and a `with` copy would be a second handle
+to the same document. It is an abstract class with `private protected` construction and three
+sealed nested classes: `DocumentSync.Client` (observe, `OnChangeAsync`, apply with an author),
+`DocumentSync.Server` (apply without an author, `PendingAsync`, `AnswerAsync`,
+`ObservePendingAsync`, `GetRecoveryAsync`) and `DocumentSync.Disabled`. The snapshot, key, ref and
+codec members stay on the base. `PdfViewer.GetSyncAsync` asks the viewer for the order and returns
+the matching subtype; `GetClientSync` and `GetServerSync` (by `DocumentInfo` or by id, which a
+connector has) build one without asking, and their calls throw `wrong-sync-order` for the other
+order. `PdfViewer.GetSync` is removed rather than kept as an alias, because its type had every
+member of both orders. The cost is a source break for every caller of `GetSync` and of
+`OpenDocumentOptions.Sync = true`, which is now `OpenSync.Client` (carry 6).
+
+### CU-C10-D2: the sends a close waits for are `DocumentSync.Client.OnChangeAsync`
+
+`subscribe_sync_sends` (CU-C6e-D3) is exposed as `OnChangeAsync(Func<SyncChange, Task>)`, which
+returns an `IDisposable`. The task each call returns is the send the close waits for; a task that
+fails is logged and reported as the handler's failure. `ObserveChangesAsync` keeps its stream
+shape and is not waited for, and the docs on `ISyncConnector`, `DocumentSync.Client` and
+`DocumentSync.Server` say which one is. The server-order gap of CU-C6e-D3 is unchanged: the close
+does not wait for a pending handler, and the `ISyncConnector` docs tell a server-order app to keep
+its transport open until the connection is disposed. The cost is two ways to watch client-order
+changes.
+
+### CU-C10-D3: `ISyncStorage` answers busy with a `null` session, and deadlines are `TimeSpan?`
+
+`AcquireAsync` returns `Task<ISyncStorageSession?>`, `null` for a slot another editor holds, so
+the three acquire outcomes map to a value, `null` and a throw, as `FetcherAdapter` maps fetches.
+The four storage options are default interface members (`RequireExisting` and three `TimeSpan?`
+deadlines) read once per open and rounded up to whole milliseconds; a deadline past `uint.MaxValue`
+milliseconds throws `invalid-input` in the wrapper, and the engine checks the rest. Integer fields
+are `int` (`SyncCheckpoint.Version`) and `long` (`StoredSyncSubmission.Position`), as the wrapper's
+other wire integers are, with `WireInteger` refusing what doesn't fit. `ISyncStorageSession.Release`
+runs marked on the kernel thread; a throw reaches Rust as the release failure (CU-C6e-D4).
+
+### CU-C10-D4: every .NET trust goes through `set_signature_trust_port`, and `ISignatureTrust` gains `TrustAnchorsAsync`
+
+The brief gives `ISignatureTrust` an async `TrustAnchorsAsync` rather than a separate
+`SignatureTrustProvider` interface, so .NET does not expose the provider under CU-SC7-D1's name:
+the member is a default interface method that answers `null` (no anchors). Telling whether an app
+overrode it would need reflection, which the AOT-compatible library avoids, so
+`SignatureTrustPort.FromTrust` builds every trust the same way: `combine_trust` of
+`SignatureTrustPort::from_trust` over `GetAnchors` and `foreign_trust` over `TrustAnchorsAsync`.
+`TrustAnchors`, which now has `Uses` and `Name`, becomes `trusted_certificates` of its
+certificates instead, so the core names it as upstream does. `SetTrust(ISignatureTrust?)` calls
+`SetTrust(SignatureTrustPort?)`, and `ViewerHost::set_signature_trust` is no longer called from
+.NET. The cost is one thread-pool hop per signature and timestamp checked for a trust that
+answers only `GetAnchors`, and a combined port where there was a bare one; no existing .NET test
+changed its verdict.
+
+### CU-C10-D5: a .NET `SignatureTrustPort` is a description, built per set
+
+The native `SignatureTrustPort` from `from_trust` holds the adapter that marks the viewer's kernel
+thread, and a port made before any viewer has no mark. The public `SignatureTrustPort` keeps a
+builder instead: `SetTrust` and `SetTimestampTrust` build the native port with that viewer's mark,
+pass it, and dispose their handle (Rust keeps its own). `TrustedCertificates` builds once at once,
+so a certificate that can't be read throws `invalid-input` from the factory, as upstream's does.
+One port can be set on several viewers. The cost is that the port is not `IDisposable` and the
+certificates are copied into each build.
