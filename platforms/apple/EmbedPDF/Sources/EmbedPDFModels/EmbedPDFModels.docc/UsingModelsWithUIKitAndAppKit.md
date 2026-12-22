@@ -82,8 +82,12 @@ Made with an `InteractionCapability`, it sends touches to the document's pointer
 interaction plugin, so the active tool draws. Under the default tool a drag pans; under any other tool the drag goes to the
 tool, and the route is chosen when the drag starts. A tap reaches the hub once either way. A
 pinch still zooms under a tool and cancels the drag its first finger opened, so a pinch draws
-nothing. A tool's annotation appears when its gesture commits: an ink stroke shows when the
-finger lifts, with no live preview.
+nothing. A tap selects the annotation under it. A drag moves or resizes one only under a tool that
+edits annotations and isn't the default, which is the built-in `pan` tool.
+
+A tool's annotation reaches the page image once its gesture commits, and an ink stroke only after the
+800 ms it waits for the next stroke. To show it while it's drawn, draw the items of an
+``AnnotationOverlayModel`` over each page, as `EmbedPDFUI`'s `AnnotationOverlay` does.
 
 Made with a `LinkCapability` too, it activates the link under a tap, and each activation arrives
 on ``StageReaderModel/linkActivations``. A link to a place in the document moves the stage there

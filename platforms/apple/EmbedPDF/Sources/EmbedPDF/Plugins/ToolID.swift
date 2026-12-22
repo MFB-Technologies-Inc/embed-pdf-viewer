@@ -30,6 +30,10 @@ public struct ToolID: RawRepresentable, Hashable, Sendable, Codable,
   // The hub's own.
   /// `pointer`: selects text, edits annotations, fills forms and follows
   /// links. The default tool.
+  ///
+  /// That's what it does with the pointer samples it gets. An `EmbedPDFUI`
+  /// reader sends it taps but not drags, which pan the page: a tap selects
+  /// an annotation, and moving or resizing one by a drag needs ``pan``.
   public static let pointer = ToolID("pointer")
   /// `pan`: a drag scrolls, like a hand tool. It still edits annotations, fills
   /// forms and follows links, but doesn't select text.

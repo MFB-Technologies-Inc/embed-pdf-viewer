@@ -98,7 +98,8 @@ public final class PDFReaderModel {
     /// The open document, as it was when it became ready. Pass it to the
     /// viewer's capability getters.
     public let document: DocumentInfo
-    /// The document's pages as they were when it opened.
+    /// The document's pages as they were when it opened. A page edit doesn't
+    /// change it; read `PDFViewer.pages(of:)` for the pages now.
     public let pages: [PageInfo]
     /// The model of the document's stage: its visible pages, camera and
     /// gestures, which `StageReaderView` (EmbedPDFUI) draws.
@@ -120,7 +121,8 @@ public final class PDFReaderModel {
     public let overlay: AnnotationOverlayModel?
 
     /// The `PageInfo` of a page the stage shows, or `nil` for a page added
-    /// after the document opened.
+    /// after the document opened. `PDFViewer.page(_:in:)` reads an added
+    /// page's.
     public func pageInfo(for visiblePage: StageVisiblePage) -> PageInfo? {
       let index = Int(visiblePage.pageIndex)
       if pages.indices.contains(index), pages[index].page == visiblePage.page { return pages[index] }
@@ -196,15 +198,18 @@ public final class PDFReaderModel {
     await load(.data(data, name: name, password: password))
   }
 
-  /// Opens the PDF at `url`, a file or a remote address, closing the
-  /// document that was open as ``open(_:name:password:)`` does. Ends as ``open(_:name:password:)`` does; a
-  /// download that fails ends in ``Phase/failed(_:)``.
+  /// Opens the PDF at `url`, a file or a remote address. It closes the
+  /// document that was open, and ends in the same phases, as
+  /// ``open(_:name:password:)`` does. A download that fails ends in
+  /// ``Phase/failed(_:)``.
   ///
   /// The URL is read with the app's own access. A sandboxed macOS app needs
   /// User Selected File for a file the user picked, the folder's own
   /// entitlement for a protected folder such as Downloads, and Outgoing
   /// Connections (Client) for a remote URL. Without them the open ends in
-  /// ``Phase/failed(_:)``.
+  /// ``Phase/failed(_:)``. For a security-scoped URL, such as one from
+  /// `fileImporter`, start access before the call and stop it once the call
+  /// returns.
   public func open(_ url: URL, name: String? = nil) async {
     await load(.url(url, name: name))
   }
@@ -221,10 +226,10 @@ public final class PDFReaderModel {
 
   /// Closes the document and destroys the viewer, after writing the text
   /// typed into its form fields (``FormLayerModel/commitDrafts()``).
-  /// ``phase`` is ``Phase/idle`` at once, and the engine has shut down when this returns
-  /// unless an open made before the close ran superseded it: the close then
-  /// returns with the viewer still running, and that open uses it. An open
-  /// made after the close has run starts a new viewer.
+  /// ``phase`` is ``Phase/idle`` at once, and the engine has shut down when
+  /// this returns unless an open made before the close ran superseded it: the
+  /// close then returns with the viewer still running, and that open uses it.
+  /// An open made after the close has run starts a new viewer.
   public func close() async {
     let form = shownForm
     let mine = supersede()

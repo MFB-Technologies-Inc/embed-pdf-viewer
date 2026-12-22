@@ -87,6 +87,11 @@ selection and i18n; attachment uses annotation and stage.
 > Note: Printing isn't implemented. It needs a native `HostPrinter`, with prepared PDF or picture
 > representations and their disposal, which the package doesn't have yet.
 
+> Note: Flattening, which draws annotations and form fields into the page itself, has no call in the
+> package either. ``PageEditCapability/extract(_:)`` copies pages with their annotations still
+> editable. ``DocumentPermission/downloadFlattened`` names a permission the engine checks, but no Swift
+> call makes the flattened copy it allows.
+
 ## From plugin to view
 
 `EmbedPDFModels` turns a capability into observable state, and `EmbedPDFUI` draws that state. A
@@ -110,6 +115,38 @@ viewer, as <doc:GettingStarted> does for the outline.
 `PDFReaderView` shows the views for its features itself, except `ToolPicker`. For a thumbnail
 strip, make a `ThumbnailModel` from `session.viewer.render(for: session.document)` and
 `session.pages`.
+
+## Standard commands
+
+The commands plugin can install ready-made commands for the other plugins' actions, for your menus,
+buttons and command palette. Name the lists you want with
+``ViewerConfigBuilder/standardCommands(_:)``, beside
+``ViewerConfigBuilder/commands(_:)``, and give the viewer a ``StandardCommandsPlatform`` for the
+clipboard and the files:
+
+@Snippet(path: "EmbedPDF/Snippets/Plugins/RunStandardCommands")
+
+| List | Commands |
+|---|---|
+| `.stage` | `zoom:in`, `zoom:out`, `zoom:fit-width`, `zoom:fit-page`, `page:next`, `page:previous`, `page:first`, `page:last`, `view:rotate-clockwise`, `view:rotate-counterclockwise` |
+| `.interaction` | `tool:pointer`, `tool:pan`, `tool:zoom`, and `tool:<id>` for every other registered tool |
+| `.selection` | `selection:copy` |
+| `.annotation` | `annotation:delete` |
+| `.history` | `history:undo`, `history:redo` |
+| `.render` | `tool:snapshot`, `snapshot:copy`, `snapshot:save`, `snapshot:clear` |
+| `.document` | `document:download`, `document:print` |
+
+A list doesn't install its plugin. Without the plugin its commands are there but disabled, so name
+only the lists whose plugins you install. `document:print` is always hidden, because printing isn't
+implemented.
+
+``CommandsCapability/commands(document:)`` gives each command's label, shortcuts and whether it's
+enabled, and ``CommandsCapability/execute(_:document:args:)`` runs one. The package binds no keys. Pass
+a key press to ``CommandsCapability/matchStroke(_:isMac:inTextField:)`` to find its command, or give
+your own menu items the shortcuts.
+
+> Important: Without ``PDFViewer/setCommandsPlatform(_:)``, a copy throws
+> ``PDFError/Code/invalidInput``, but `document:download` reports `.executed` and saves nothing.
 
 ## Task-named entry points
 
@@ -141,8 +178,11 @@ A few calls take the engine's own JSON payload, for a field the typed layer does
 ``FormCapability/create(draftJSON:)``, ``FormCapability/update(_:patchJSON:)`` and
 ``FormCapability/addWidget(to:placementJSON:)``.
 
-The generated layer under the package isn't a product, so you can't import it. If you need
-something only it has, ask us for a typed member.
+The generated layer under the package, `EmbedPDFBindings`, isn't a product and isn't an API to build
+on: its shape follows the engine and can change in any release. `import EmbedPDFBindings` does
+compile, and a target that turns on `MemberImportVisibility` needs it (see <doc:GettingStarted>). Even
+there, use the names `EmbedPDF` gives you. If you need something only the generated layer has, ask us
+for a typed member.
 
 ## Scripts
 

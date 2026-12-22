@@ -30,6 +30,12 @@ There are three ways in:
 > such as Downloads. A remote URL takes Outgoing Connections (Client). Without them the open
 > leaves a failed tab. <doc:GettingStarted> lists them.
 
+> Important: A URL from `fileImporter` or a document picker is security-scoped. On iOS, reading it
+> fails until you call `startAccessingSecurityScopedResource()`. Call it before the open and
+> `stopAccessingSecurityScopedResource()` after the open returns; the whole file has been read by then.
+
+@Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/OpenAPickedFile")
+
 `activate` makes the new tab the active one, which the calls that take an optional document act
 on when you pass `nil`.
 
@@ -101,8 +107,45 @@ Saving needs the ``DocumentPermission/download`` permission, which
 needs its original PDF to open again. It's smaller to store than a full save when the base PDF
 is kept elsewhere anyway. The cost is that the artifact is useless without that exact base.
 
-> Note: Text still open in a form layer's editor isn't in the document yet. When you show forms
-> with `EmbedPDFUI`'s form layer, call `commitDrafts()` on its `FormLayerModel` before you save.
+A save doesn't end the editing. The document stays open with its undo history, and every save writes
+the document as it stands then. A second `.incremental` save holds the first one's edits too: it
+appends everything changed since the open to the bytes you opened, not to the file you saved last.
+
+A password-protected document stays protected in both modes, with the same password. The package has
+no call that adds, changes or removes a password.
+
+### Finish what's in progress
+
+Both saves first wait for the changes already on their way to the engine, such as an undo you just
+called. They also finish two kinds of work themselves, so you don't have to: an ink drawing that waits
+for its next stroke, and text sent with ``AnnotationDraftsCapability/draftContents(_:of:)``.
+
+Three things aren't in the file unless you commit them first:
+
+- Text in a form layer's open editor. Call `commitDrafts()` on the `FormLayerModel`, which is
+  `session.form` in a `PDFReaderModel` reader.
+- A polygon or polyline still being clicked. Call
+  ``AnnotationDraftsCapability/finishCreationDraft()``, or leave the shape out.
+- Text in an editor of your own that you haven't sent to
+  ``AnnotationDraftsCapability/draftContents(_:of:)`` yet.
+
+A stroke whose finger or pen is still down isn't in the file either, and no call commits it.
+
+> Note: A change the engine refuses doesn't fail the save. The file is written without it, and an
+> annotation's refusal arrives as `.writeFailed` on ``AnnotationCapability/events``.
+
+### Know when there's something to save
+
+The package has no unsaved-changes flag. ``PDFViewer/observeStateRevisions()`` isn't one, because a
+scroll is a revision too, and neither is ``HistoryCapability/canUndo()``, which stays `true` after a
+save. Keep a flag of your own from the change events of the plugins you install:
+
+@Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/TrackUnsavedChanges")
+
+Add a stream for each other plugin that edits: outline, attachments, metadata, redaction and
+signatures each have their own `events`. The flag errs on the side of asking. A drawing the save
+itself finishes can report `.created` after the flag was cleared, and an undo back to the saved state
+still counts as a change.
 
 ### Send the bytes back
 
@@ -134,5 +177,6 @@ viewer calls when the loading tab closes. The viewer decides what each status me
 fetcher never checks it.
 
 > Note: ``DocumentFetcher``, ``DocumentFetchCompletion`` and ``DocumentFetchCancellation`` come
-> from the engine's generated interface, so a conformer imports only `EmbedPDF`. The cost is that
-> their shape follows the engine's interface, not a protocol written for Swift.
+> from the engine's generated interface, so a conformer imports only `EmbedPDF`, unless your target
+> turns on `MemberImportVisibility` (see <doc:GettingStarted>). The cost is that their shape follows
+> the engine's interface, not a protocol written for Swift.

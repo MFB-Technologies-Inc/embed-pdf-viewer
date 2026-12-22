@@ -100,7 +100,8 @@ public typealias CommandExecuted = EmbedPDFBindings.CommandExecuted
 public typealias CommandExecutionFailure = EmbedPDFBindings.CommandExecutionFailure
 /// One owner's standard command list, for `ViewerConfig.standardCommands`.
 /// The commands plugin joins the named lists in upstream's order: stage,
-/// interaction, selection, annotation, history, render, document.
+/// interaction, selection, annotation, history, render, document. The
+/// <doc:Plugins> article lists each one's command ids.
 public typealias StandardCommandList = EmbedPDFBindings.StandardCommandList
 /// The clipboard and a file for the user: what the standard commands need
 /// from the app. Called on the viewer's kernel thread.

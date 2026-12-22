@@ -52,6 +52,17 @@ works out from it, `"18.00 ft"`, in `contents`.
 A link and a stamp have no `blendMode`. The engine writes a blend mode while it draws an
 appearance, and it draws neither.
 
+## Authors
+
+``AnnotationInfo/author`` is read-only. An annotation made in this viewer has no author, and nothing
+in the package sets one: the drafts and patches have no member for it, and an `author` in the JSON
+field bag, or in a tool's defaults, is dropped without an error.
+
+An import does keep authors. ``AnnotationCapability/import(_:optionsJSON:)`` writes each
+annotation's `author` as the bundle has it, so names from another copy of the document survive the
+trip. To show who made an annotation created here, keep the name in your app's own store, keyed by
+the annotation's `nm`, its name in the file. ``AnnotationInfo/fieldsJSON`` holds it.
+
 ## Links
 
 A link target is an ``AnnotationLinkTarget``: `.goto` with a ``PageDestination``, `.uri`, or
@@ -63,6 +74,68 @@ page's visible box with y pointing down.
 threads part through ``AnnotationCapability/threads``. ``LinkCapability`` takes the same type in
 ``LinkCapability/resolve(_:)``, ``LinkCapability/activate(_:)-(AnnotationLinkTarget)`` and
 ``LinkCapability/label(for:)-(AnnotationLinkTarget)``.
+
+## Edit free text on the page
+
+The engine keeps the state of a text edit, and your app supplies the editor. No view in `EmbedPDFUI`
+draws one, `PDFReaderView` included. Listen for `.editingChanged` on ``AnnotationCapability/events``:
+show an editor over the annotation it names, and take the editor down when it names none.
+
+@Snippet(path: "EmbedPDF/Snippets/Annotations/EditFreeText")
+
+An edit starts in one of two ways:
+
+- The user places a box with the `freeText` tool. The engine begins the edit itself, so a reader
+  that offers this tool needs an editor, or the user gets an empty box and nowhere to type.
+- Your app calls ``AnnotationDraftsCapability/beginTextEdit(_:)``, from a button for the selected
+  annotation, say. A double tap in the reader zooms and never starts an edit.
+
+Send the whole text to ``AnnotationDraftsCapability/draftContents(_:of:)`` on each keystroke. The
+annotation takes it at once, and the engine writes it after a 250 ms pause in typing or when the edit
+ends. ``AnnotationDraftsCapability/endTextEdit()`` ends it, and so does a tap outside the box.
+
+To style part of the text, report the editor's selection with
+``AnnotationDraftsCapability/setTextSelection(_:in:)``, in UTF-16 units as `NSRange` counts them. Then
+``AnnotationSelectionCapability/toggle(_:)`` applies to that range instead of the whole box.
+A `UITextView` or `NSTextView` gives you the range directly. SwiftUI's `TextEditor` reports its
+selection only from iOS 18 and macOS 15.
+
+> Note: The page image still draws the annotation while it's edited, so give the editor an opaque
+> background. The editor in the snippet uses the system font at its own size, not the annotation's.
+
+## Tool defaults and style panels
+
+``AnnotationToolsCapability/updateDefaults(_:for:)-(AnnotationPatch,_)`` sets what a tool draws with
+next, from the patch of the tool's subtype. ``AnnotationToolsCapability/defaults(for:as:)`` reads it
+back typed:
+
+@Snippet(path: "EmbedPDF/Snippets/Annotations/SetToolDefaults")
+
+For the annotations already selected, pass the same kind of patch to
+``AnnotationSelectionCapability/update(_:)-(AnnotationPatch)``. Those calls are enough for a panel
+whose controls you choose yourself.
+
+To build a panel from the engine's own list of controls, read
+``AnnotationToolsCapability/properties(for:)`` for a tool or ``AnnotationSelectionCapability/props()``
+for the selection. Each ``AnnotationProperty`` names a field and its `control`. Its `propertyJson`
+repeats `key`, `control`, `label` and `labelKey`, and adds what the control needs:
+
+| `control` | Added in `propertyJson` | Value in `valuesJson` |
+|---|---|---|
+| `color` | `allowsNone`, `true` when the color can be removed | a hex string such as `"#e5484d"` |
+| `number` | `min`, `max`, `step` | a number |
+| `choice` | `options`, each a `value`, `label` and `labelKey` | one option's `value` |
+| `flag` | nothing | `true` or `false` |
+| `text` | nothing | a string |
+| `textFormat` | `format`: `bold`, `italic` or `underline` | `true` or `false` |
+| `link` | nothing | the link target, or `null` |
+
+`valuesJson` is one object keyed by `key`. A value that's none is `null`, and one that isn't set is
+`{"$undefined":true}`. It can also hold a companion field no property lists, such as `dashArray`
+beside `borderStyle`.
+
+> Important: This JSON is the engine's, so a release can add a control or a member. Skip a `control`
+> you don't know instead of failing on it.
 
 ## The parts of the capability
 
@@ -80,7 +153,8 @@ threads part through ``AnnotationCapability/threads``. ``LinkCapability`` takes 
 
 Pointer editing goes through the interaction plugin: forward pointer samples with
 ``InteractionCapability/dispatchPointer(_:)`` and the plugin's handlers draw, select and move
-annotations under the active tool.
+annotations under the active tool. `EmbedPDFUI`'s reader forwards only some of them; its article on
+the reader says which gestures edit an annotation there.
 
 ## Measurement, stamps and redaction
 
@@ -102,6 +176,11 @@ it aborts the search, or stops between marks and keeps the ones it made.
 A `PDFReaderModel` with `.tools`, one of its default features, installs the interaction and
 annotation plugins, and its ready session's `tools` is a `ToolModel` over them. Give it to
 `EmbedPDFUI`'s `ToolPicker` to let the user pick a drawing or markup tool; <doc:GettingStarted>
-shows one above the reader. `AnnotationModel` in `EmbedPDFModels` reads and edits a document's
-annotations for a list or an inspector of your own: make it from
-``PDFViewer/annotations(for:)``.
+shows one above the reader.
+
+For a list or an inspector of your own, use the ``AnnotationCapability`` itself. Read the rows with
+``AnnotationCapability/list(_:)``, read them again after `.created`, `.updated`, `.deleted`,
+`.reordered` and `.resynced` on ``AnnotationCapability/events``, and edit with
+``AnnotationCapability/update(_:_:history:)-(AnnotationRef,AnnotationPatch,Bool)``. `AnnotationModel`
+in `EmbedPDFModels` holds only whether the user may read and create annotations, for enabling your
+controls.

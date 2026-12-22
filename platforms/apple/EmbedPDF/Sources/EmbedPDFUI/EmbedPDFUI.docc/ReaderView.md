@@ -63,6 +63,48 @@ On a ready document, a drag pans, a pinch zooms and a double tap zooms.
 > longer stops a fling. A reader without `.selection` pans from touch-down and stops a fling
 > where the touch lands.
 
+## Select, move and resize annotations
+
+With `.tools`, a tap on an annotation selects it under the default `pointer` tool, and a tap on empty
+page clears the selection. Under `pointer` a drag always pans the page, so it can't move anything.
+Offer the `pan` tool in your picker for that: while it's active, a drag that starts on an annotation
+moves it, a drag from an edge or corner of a selected one resizes it, and a drag anywhere else pans.
+
+The reader draws nothing around a selected annotation, so without an outline of your own the user
+can't tell what's selected. Listen for `.selectionChanged` and `.updated` on the document's
+`AnnotationCapability.events`, read `selected()`, and draw a box in the page overlay at
+`page.localRect(info.rect, info: pageInfo)`. Handles you draw at its corners are only a picture: give
+them `allowsHitTesting(false)`, so the drag reaches the tool under them.
+
+A move or a resize shows once the page image redraws, not while the finger moves. You can also edit
+from your own controls: `AnnotationCapability.selection` updates, rotates, duplicates and deletes what's
+selected. A markup that sits on text, such as a highlight, can be selected but not moved.
+
+## Select and copy with a mouse
+
+On the Mac the reader takes the same gestures: press, hold and then drag to select text. A plain drag
+pans. For selection on a plain drag, build the reader yourself and use a ``TextSelectionOverlay`` with
+`activation: .drag`; <doc:Components> describes it.
+
+The reader doesn't handle Command-C and has no context menu. Add both around it:
+
+@Snippet(path: "EmbedPDF/Snippets/ReaderView/CopySelectedText")
+
+The button is disabled while nothing is selected, so it leaves Command-C to the search field. While
+text is selected on the page, the button can take the shortcut from the field.
+
+## Return to where the reader was
+
+Read the position with `StageCapability.viewpoint()` and pass it back in `goToPageIndex(_:options:)`.
+It holds the page's index, a spot on that page and the zoom. None of these types is `Codable`, so copy
+the values into a type of your own:
+
+@Snippet(path: "EmbedPDF/Snippets/ReaderView/RestoreAPosition")
+
+The snippet keeps one position. Key yours by document. A page index stops matching once pages are
+added, moved or removed before it. If the user can change stage settings, such as the page layout,
+store the ones you offer and set them with `updateSettings(_:)` before you restore the position.
+
 ## Search and tools
 
 The view scrolls to each search hit the bar reports active. Each page shows the hits with a
@@ -87,9 +129,9 @@ shows the new render, so the mark never blinks out. In a ``StageReaderView`` of 
 `StageReaderView` records as each render lands.
 
 Each annotation change reads every page the overlay shows again, a commit on another page
-included. Selection handles and a live move, resize or rotate aren't drawn by the overlay: they
-show once the page re-renders. A form-field tool's preview draws without the field's tint or
-placeholder.
+included. The overlay never draws selection handles, and it doesn't draw a move, resize or rotate
+while it happens: the result shows once the page re-renders. A form-field tool's preview draws
+without the field's tint or placeholder.
 
 > Important: ``PDFReaderView`` runs the reader's and the search bar's `task()`, and the form
 > layer's and the annotation overlay's `start()`. Don't run them again.
@@ -138,10 +180,10 @@ The page image paints the fields. The layer draws only the viewer's highlighting
 - For VoiceOver each box carries the field's label, and a text or choice box its value.
 
 A box takes a tap over at least 44 points each way where there's room, centred on it, but never
-more than halfway to its neighbour and never past the page's edge. Without that, a 13-point
-checkbox at a phone's fitted zoom never takes a tap. The cost is that a touch up to 15.5 points
-outside a small box lands on the box instead of the page under it. While a tool other than the
-default is active, the layer passes every touch on.
+more than halfway to its neighbour and never past the page's edge. The 44 points are the minimum of
+Apple's Human Interface Guidelines. The cost is that a touch up to 15.5 points outside a small box
+lands on the box instead of the page under it. While a tool other than the default is active, the
+layer passes every touch on.
 
 `PDFReaderView` keeps a tap in one of those areas off the page. If you lay a ``FormLayer`` over your
 own ``StageReaderView``, pass ``FormLayer/takesTap(at:on:info:model:passesTouches:)`` as its

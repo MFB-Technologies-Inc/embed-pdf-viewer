@@ -27,6 +27,17 @@ and ``PageEditCapability/insert(_:from:at:)`` on the document it copies from.
 After a page edit, read ``PDFViewer/pages(of:)`` again: ``PDFViewer/documentEvents`` delivers
 `.pagesChanged` when the list changes.
 
+A `PDFReaderModel` reader follows a page edit by itself: its pages move, turn, appear and disappear.
+Its session's `pages` doesn't. It's the list from when the document opened, so `pageInfo(for:)` is
+`nil` for an added page, and `PDFReaderView` draws no search highlight, text selection, form field or
+live drawing over that page. Its image still shows. In an overlay of your own, read a page's info with
+``PDFViewer/page(_:in:)`` instead.
+
+To get those layers on an added page, open the document again: ``PDFViewer/save(_:mode:)`` it and pass
+the bytes to the model's `open(_:name:password:)`, with the password if it has one. The cost is a full
+reload that loses the undo history and the reader's position. Moved, rotated and deleted pages need none
+of this.
+
 ## Outline
 
 ``OutlineCapability`` reads the document's bookmarks as a tree and edits them.
