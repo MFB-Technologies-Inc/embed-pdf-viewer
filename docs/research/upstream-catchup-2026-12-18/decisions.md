@@ -698,3 +698,84 @@ coroutine. `end` runs the returned `SyncCleanup` on a scope of its own, so a des
 weakly. The raw `SyncConnector` typealias stays for a `ViewerSyncConfig` built by hand. The cost:
 `ViewerConfigBuilder.sync`'s second parameter changed type from `SyncConnector?` to
 `SyncConnect?` since `bc7ee360d`, which no release shipped.
+
+### CU-C10-D1: .NET `DocumentSync` is an abstract class with three nested subtypes, and `GetSync` goes
+
+Map-wrappers §5.4 asks for an abstract `DocumentSync` record. It holds a live `PdfViewer` and a
+document id, so record equality would compare viewers, and a `with` copy would be a second handle
+to the same document. It is an abstract class with `private protected` construction and three
+sealed nested classes: `DocumentSync.Client` (observe, `OnChangeAsync`, apply with an author),
+`DocumentSync.Server` (apply without an author, `PendingAsync`, `AnswerAsync`,
+`ObservePendingAsync`, `GetRecoveryAsync`) and `DocumentSync.Disabled`. The snapshot, key, ref and
+codec members stay on the base. `PdfViewer.GetSyncAsync` asks the viewer for the order and returns
+the matching subtype; `GetClientSync` and `GetServerSync` (by `DocumentInfo` or by id, which a
+connector has) build one without asking, and their calls throw `wrong-sync-order` for the other
+order. `PdfViewer.GetSync` is removed rather than kept as an alias, because its type had every
+member of both orders. The cost is a source break for every caller of `GetSync` and of
+`OpenDocumentOptions.Sync = true`, which is now `OpenSync.Client` (carry 6).
+
+### CU-C10-D2: the sends a close waits for are `DocumentSync.Client.OnChangeAsync`
+
+`subscribe_sync_sends` (CU-C6e-D3) is exposed as `OnChangeAsync(Func<SyncChange, Task>)`, which
+returns an `IDisposable`. The task each call returns is the send the close waits for; a task that
+fails is logged and reported as the handler's failure. `ObserveChangesAsync` keeps its stream
+shape and is not waited for, and the docs on `ISyncConnector`, `DocumentSync.Client` and
+`DocumentSync.Server` say which one is. The server-order gap of CU-C6e-D3 is unchanged: the close
+does not wait for a pending handler, and the `ISyncConnector` docs tell a server-order app to keep
+its transport open until the connection is disposed. The cost is two ways to watch client-order
+changes.
+
+### CU-C10-D3: `ISyncStorage` answers busy with a `null` session, and deadlines are `TimeSpan?`
+
+`AcquireAsync` returns `Task<ISyncStorageSession?>`, `null` for a slot another editor holds, so
+the three acquire outcomes map to a value, `null` and a throw, as `FetcherAdapter` maps fetches.
+The four storage options are default interface members (`RequireExisting` and three `TimeSpan?`
+deadlines) read once per open and rounded up to whole milliseconds; one outside 1 to 2,147,483,647
+milliseconds, the engine's range, throws `invalid-input` in the wrapper with the deadline's name. Integer fields
+are `int` (`SyncCheckpoint.Version`) and `long` (`StoredSyncSubmission.Position`), as the wrapper's
+other wire integers are, with `WireInteger` refusing what doesn't fit. `ISyncStorageSession.Release`
+runs marked on the kernel thread; a throw reaches Rust as the release failure (CU-C6e-D4).
+
+### CU-C10-D4: a plain .NET trust stays on `from_trust`, and the provider is `ISignatureTrustProvider`
+
+Fix round 1 rewrote this decision. The first version sent every `ISignatureTrust` through
+`combine_trust(from_trust, foreign_trust)`. The provider half answers through
+`SignatureTrustAnswer`, which has no way to say "unconfigured", so a trust with no anchors read
+`Untrusted`/`NoPath` instead of `Unknown`/`NoneConfigured`
+(`crates/plugins/signature-core/src/anchors.rs:564`, `crates/plugins/signature-core/src/trust.rs:810-814`),
+and could start an issuer fetch over a `ValidationRevocation` route.
+
+The .NET shape now follows CU-SC7-D1 and the Swift wrapper. `SignatureTrustPort.FromTrust` sends a
+plain `ISignatureTrust` to `SignatureTrustPort::from_trust` alone, so no anchors read
+`NoneConfigured` and nothing is fetched, as `set_signature_trust` did. The async member moved from
+`ISignatureTrust` to a derived `ISignatureTrustProvider : ISignatureTrust`
+(`Task<SignatureTrustAnswer> TrustAnchorsAsync(request)`), detected with a type test, which is
+AOT-safe. Only a provider gets `combine_trust(from_trust, foreign_trust)`; a provider is
+configured trust, so a check it answers with no anchors reads `NoPath`. A `TrustAnchors` goes to
+`trusted_certificates` only when it has `Uses` or `Name` and at least one certificate, so its
+source keeps the name the app gave; otherwise it is `from_trust` too, and `TrustAnchors([])`
+reads `NoneConfigured`. `SetTrust(ISignatureTrust?)` and `SetTrust(SignatureTrustPort?)` both go
+through `set_signature_trust_port`; marking verdicts pending and checking again are the same on
+either. `SignatureTests.TrustWithoutAnchorsReadsNoneConfigured` pins an empty `ISignatureTrust`,
+`TrustAnchors([])`, a named empty `TrustAnchors` and `Combine([])` at `Unknown`/`NoneConfigured`,
+and `TrustedCertificates([])` at `Untrusted`/`NoPath`.
+
+The cost: this departs from the brief's literal "`ISignatureTrust` gains an async
+`TrustAnchorsAsync`". The member is on the derived interface. The .NET name differs from the
+native `SignatureTrustProvider` by the interface prefix only.
+
+### CU-C10-D5: a .NET `SignatureTrustPort` is a description, built per set
+
+The native `SignatureTrustPort` from `from_trust` holds the adapter that marks the viewer's kernel
+thread, and a port made before any viewer has no mark. The public `SignatureTrustPort` keeps a
+builder instead: `SetTrust` and `SetTimestampTrust` build the native port with that viewer's mark,
+pass it, and dispose their handle (Rust keeps its own). `TrustedCertificates` builds once at once,
+so a certificate that can't be read throws `invalid-input` from the factory, as upstream's does.
+One port can be set on several viewers. The cost is that the port is not `IDisposable` and the
+certificates are copied into each build.
+
+`SetTrust` on a `TrustAnchors` with `Uses` or `Name` builds its `trusted_certificates` port
+when it is set, so a certificate that can't be read throws `invalid-input` from `SetTrust`.
+Before this task the same anchors went to `set_signature_trust`, and an unreadable one became a
+gap in the verdict. A `TrustAnchors` without `Uses` and `Name` still takes that route and does
+not throw. The release notes must say so.

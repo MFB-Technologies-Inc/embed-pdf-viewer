@@ -186,7 +186,9 @@ public sealed record SignatureSeedValue(int? ParserVersion, bool ParserVersionRe
 /// <param name="HasTimestampAuthority">A timestamp authority is set.</param>
 /// <param name="HasRevocation">A revocation source is set.</param>
 /// <param name="DocumentTimestamp">The document timestamp.</param>
-public sealed record SignatureSettings(SignatureMode? Mode, bool AllowCertify, bool HasTimestampAuthority, bool HasRevocation, bool DocumentTimestamp);
+/// <param name="HasValidationRevocation">A revocation route for checking signatures is set (<see cref="SignatureConfig.ValidationRevocation"/>).</param>
+/// <param name="HasTimestampTrust">Trust for the timestamp authorities of what this plugin seals is set apart from the trust anchors (<see cref="PdfViewer.SetTimestampTrust"/>).</param>
+public sealed record SignatureSettings(SignatureMode? Mode, bool AllowCertify, bool HasTimestampAuthority, bool HasRevocation, bool DocumentTimestamp, bool HasValidationRevocation, bool HasTimestampTrust);
 
 /// <summary>A signature settings patch.</summary>
 public sealed record SignatureSettingsPatch
@@ -207,6 +209,10 @@ public sealed record SignatureSettingsPatch
     public bool ClearRevocation { get; init; }
     /// <summary>The document timestamp.</summary>
     public bool? DocumentTimestamp { get; init; }
+    /// <summary>A new route to ask for missing issuer certificates and revocation answers when checking signatures, through the host's transport. Needs trust anchors; the answers serve that check only.</summary>
+    public SignatureRevocationRoute? ValidationRevocation { get; init; }
+    /// <summary><see langword="true"/> removes the route for checking. Wins over <see cref="ValidationRevocation"/>.</summary>
+    public bool ClearValidationRevocation { get; init; }
 }
 
 /// <summary>sign's input.</summary>
@@ -324,17 +330,23 @@ public sealed record SignatureTimestampAuthority(string Url)
 }
 
 /// <summary>What an RFC 3161 token is worth (TimestampVerdict).</summary>
-/// <param name="Cryptography">The cryptography.</param>
-/// <param name="Trust">The trust.</param>
-/// <param name="TrustReason">The trust reason.</param>
-/// <param name="ValidationTime">The validation time.</param>
-/// <param name="Revocation">The revocation.</param>
-/// <param name="RevocationReason">The revocation reason.</param>
-/// <param name="AuthorityName">The authority name.</param>
-/// <param name="Summary">The summary.</param>
+/// <param name="Cryptography">Whether the token verifies and stamps the bytes it belongs to.</param>
+/// <param name="Trust">Whether the authority chains to one of your timestamp anchors.</param>
+/// <param name="TrustReason">Why the authority isn't trusted, when it isn't.</param>
+/// <param name="TrustProblem">Why the authority isn't trusted, as a value to branch on; <see langword="null"/> when it is.</param>
+/// <param name="TrustedThrough">The source of the anchor <paramref name="Path"/> ends at; <see langword="null"/> unless trusted.</param>
+/// <param name="TrustGaps">The sources that couldn't answer. Empty when every source answered.</param>
+/// <param name="Path">The validated certificates (DER), the authority's first, the anchor last; <see langword="null"/> unless trusted.</param>
+/// <param name="ValidationTime">When the authority was judged: now, or at a later document timestamp.</param>
+/// <param name="Revocation">Whether a certificate between the authority and your anchor was withdrawn.</param>
+/// <param name="RevocationAnswered">Whether a revocation answer contributed to this result.</param>
+/// <param name="RevocationReason">Which certificate, and why, when <paramref name="Revocation"/> isn't good.</param>
+/// <param name="AuthorityName">The common name of the authority's certificate.</param>
+/// <param name="Qualification">Whether it is a qualified electronic timestamp in EU law; <see langword="null"/> when no source of trust can answer it, which is always so on this platform.</param>
+/// <param name="Summary">What the token is worth. Valid only when it verifies and you trust its authority.</param>
 /// <param name="StampedAt">The token's time, ISO 8601.</param>
 /// <param name="AuthorityCertificate">DER of the authority's certificate.</param>
-public sealed record SignatureTimestampVerdict(SignatureCryptography Cryptography, SignatureTrustStatus Trust, string? TrustReason, SignatureValidationTime ValidationTime, SignatureRevocationStatus Revocation, string? RevocationReason, string? AuthorityName, SignatureSummary Summary, string? StampedAt, ReadOnlyMemory<byte>? AuthorityCertificate);
+public sealed record SignatureTimestampVerdict(SignatureCryptography Cryptography, SignatureTrustStatus Trust, string? TrustReason, SignatureTrustProblem? TrustProblem, SignatureTrustSource? TrustedThrough, IReadOnlyList<SignatureTrustSourceGap> TrustGaps, IReadOnlyList<ReadOnlyMemory<byte>>? Path, SignatureValidationTime ValidationTime, SignatureRevocationStatus Revocation, bool RevocationAnswered, string? RevocationReason, string? AuthorityName, SignatureTimestampQualification? Qualification, SignatureSummary Summary, string? StampedAt, ReadOnlyMemory<byte>? AuthorityCertificate);
 
 /// <summary>One request header, in the order sent.</summary>
 /// <param name="Name">The name.</param>
@@ -374,16 +386,26 @@ public sealed record SignatureValidationInfoCounts(int Certificates, int OcspRes
 /// <param name="Signature">The signature.</param>
 /// <param name="Integrity">The integrity.</param>
 /// <param name="Cryptography">The cryptography.</param>
-/// <param name="Trust">The trust.</param>
-/// <param name="TrustReason">The trust reason.</param>
+/// <param name="Trust">Whether the signer chains to a trust anchor.</param>
+/// <param name="TrustReason">Why the signer isn't trusted, when it isn't, in words.</param>
+/// <param name="TrustProblem">Why the signer isn't trusted, as a value to branch on; <see langword="null"/> when it is.</param>
+/// <param name="TrustedThrough">The source of the anchor <paramref name="Path"/> ends at: the first source, in the order you gave them, whose path holds. <see langword="null"/> unless trusted.</param>
+/// <param name="TrustGaps">The sources that couldn't answer, also when another one vouched. Empty when every source answered.</param>
+/// <param name="Path">The validated certificates (DER), the signer's first, the anchor last. <see langword="null"/> unless trusted.</param>
+/// <param name="SignerName">Who the certificate that signed belongs to: its common name, else its organization. Not the signer's claimed name; it names who signed only when <paramref name="Summary"/> is <see cref="SignatureSummary.Valid"/>.</param>
 /// <param name="ValidationTime">The validation time.</param>
 /// <param name="Modifications">The modifications.</param>
-/// <param name="Summary">The summary.</param>
+/// <param name="Summary">The one answer, for what a save would write.</param>
+/// <param name="PersistedSummary"><paramref name="Summary"/> for the loaded file alone. The two differ only when unsaved edits were judged and change the answer.</param>
+/// <param name="InvalidationPredicted">A save would invalidate this signature: <paramref name="Summary"/> is invalid and <paramref name="PersistedSummary"/> isn't.</param>
+/// <param name="ShownSummary">The answer to show: the worse of <paramref name="Summary"/> and <paramref name="PersistedSummary"/>, so it never reads better than the loaded file.</param>
 /// <param name="Revocation">The signer's certificates at validation_time, from the answers the file holds and those the revocation setting fetched.</param>
+/// <param name="RevocationAnswered">Whether a revocation answer contributed to this result. <see langword="false"/> when none was needed.</param>
 /// <param name="RevocationReason">The revocation reason.</param>
 /// <param name="Timestamp">The signature's own RFC 3161 timestamp, when it carries one.</param>
 /// <param name="LongTerm">Whether the file alone lets a reader check it with no network.</param>
-public sealed record SignatureVerdict(SignatureInfo Signature, SignatureIntegrity Integrity, SignatureCryptography Cryptography, SignatureTrustStatus Trust, string? TrustReason, SignatureValidationTime ValidationTime, SignatureModifications Modifications, SignatureSummary Summary, SignatureRevocationStatus Revocation, string? RevocationReason, SignatureTimestampVerdict? Timestamp, SignatureLongTermVerdict LongTerm);
+/// <param name="Qualification">Whether it is a qualified electronic signature or seal in EU law. <see langword="null"/> when no source of trust can answer it, which is always so on this platform: no native source reads the EU's lists.</param>
+public sealed record SignatureVerdict(SignatureInfo Signature, SignatureIntegrity Integrity, SignatureCryptography Cryptography, SignatureTrustStatus Trust, string? TrustReason, SignatureTrustProblem? TrustProblem, SignatureTrustSource? TrustedThrough, IReadOnlyList<SignatureTrustSourceGap> TrustGaps, IReadOnlyList<ReadOnlyMemory<byte>>? Path, string? SignerName, SignatureValidationTime ValidationTime, SignatureModifications Modifications, SignatureSummary Summary, SignatureSummary PersistedSummary, bool InvalidationPredicted, SignatureSummary ShownSummary, SignatureRevocationStatus Revocation, bool RevocationAnswered, string? RevocationReason, SignatureTimestampVerdict? Timestamp, SignatureLongTermVerdict LongTerm, SignatureQualification? Qualification);
 
 /// <summary>What a signing candidate was built on.</summary>
 /// <param name="BaseSha256">The base sha256.</param>
@@ -430,7 +452,8 @@ public abstract record SignatureEvent
 
     /// <summary>Validated.</summary>
     /// <param name="Verdicts">The verdicts.</param>
-    public sealed record Validated(IReadOnlyList<SignatureVerdict> Verdicts) : SignatureEvent;
+    /// <param name="DocumentVerdict">The whole document's verdict after this check, as <see cref="SignatureCapability.GetDocumentVerdictAsync"/> reads it; <see langword="null"/> when nothing is signed.</param>
+    public sealed record Validated(IReadOnlyList<SignatureVerdict> Verdicts, SignatureDocumentVerdict? DocumentVerdict) : SignatureEvent;
 
     /// <summary>Protection changed.</summary>
     /// <param name="Protection">The protection.</param>

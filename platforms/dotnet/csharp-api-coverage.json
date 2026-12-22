@@ -11135,6 +11135,57 @@
     },
     {
       "crate": "signature",
+      "path": "crates/plugins/signature/src/read/signatures.rs",
+      "owner": "SignatureCapability",
+      "symbol": "has_validation_failed",
+      "export": {
+        "path": "crates/plugins/signature/src/ffi/mod.rs",
+        "symbol": "has_validation_failed"
+      },
+      "csharp": {
+        "type": "EmbedPDF.SignatureCapability",
+        "member": "HasValidationFailedAsync",
+        "parameters": [
+          "System.Threading.CancellationToken"
+        ]
+      }
+    },
+    {
+      "crate": "signature",
+      "path": "crates/plugins/signature/src/read/signatures.rs",
+      "owner": "SignatureCapability",
+      "symbol": "has_pending_verdicts",
+      "export": {
+        "path": "crates/plugins/signature/src/ffi/mod.rs",
+        "symbol": "has_pending_verdicts"
+      },
+      "csharp": {
+        "type": "EmbedPDF.SignatureCapability",
+        "member": "HasPendingVerdictsAsync",
+        "parameters": [
+          "System.Threading.CancellationToken"
+        ]
+      }
+    },
+    {
+      "crate": "signature",
+      "path": "crates/plugins/signature/src/read/signatures.rs",
+      "owner": "SignatureCapability",
+      "symbol": "get_document_verdict",
+      "export": {
+        "path": "crates/plugins/signature/src/ffi/mod.rs",
+        "symbol": "document_verdict"
+      },
+      "csharp": {
+        "type": "EmbedPDF.SignatureCapability",
+        "member": "GetDocumentVerdictAsync",
+        "parameters": [
+          "System.Threading.CancellationToken"
+        ]
+      }
+    },
+    {
+      "crate": "signature",
       "path": "crates/plugins/signature/src/services/authority.rs",
       "owner": "SignatureCapability",
       "symbol": "get_mode",
@@ -11236,6 +11287,14 @@
           "System.Threading.CancellationToken"
         ]
       }
+    },
+    {
+      "crate": "signature",
+      "path": "crates/plugins/signature/src/services/authority.rs",
+      "owner": "SignatureCapability",
+      "symbol": "timestamp_trust",
+      "exclusion": "Hidden read the plugin seals with (timestampTrust setting, else trust); apps set it with PdfViewer.SetTimestampTrust and read SignatureSettings.HasTimestampTrust.",
+      "classification": "internal-resource"
     },
     {
       "crate": "signature",
@@ -14985,6 +15044,38 @@
           "System.Threading.CancellationToken"
         ]
       }
+    },
+    {
+      "crate": "epdf-kernel",
+      "path": "crates/epdf-kernel/src/kernel.rs",
+      "owner": "Kernel",
+      "symbol": "new_with_viewer_sync",
+      "exclusion": "Kernel construction, scope, dependency resolution, store or serialization resource; ViewerHost owns lifetime and exports typed app capabilities and observeStateRevisions.",
+      "classification": "internal-resource"
+    },
+    {
+      "crate": "epdf-kernel",
+      "path": "crates/epdf-kernel/src/kernel.rs",
+      "owner": "Kernel",
+      "symbol": "sync_setting",
+      "exclusion": "The viewer sync setting the host registers at construction (CU-C6e-D1); .NET sets it once with PdfViewerOptions.Sync, and the connector table is the host's.",
+      "classification": "internal-resource"
+    },
+    {
+      "crate": "epdf-kernel",
+      "path": "crates/epdf-kernel/src/kernel.rs",
+      "owner": "Kernel",
+      "symbol": "set_viewer_sync",
+      "exclusion": "The viewer sync setting the host registers at construction (CU-C6e-D1); .NET sets it once with PdfViewerOptions.Sync, and the connector table is the host's.",
+      "classification": "internal-resource"
+    },
+    {
+      "crate": "epdf-kernel",
+      "path": "crates/epdf-kernel/src/kernel.rs",
+      "owner": "Kernel",
+      "symbol": "viewer_sync",
+      "exclusion": "The viewer sync setting the host registers at construction (CU-C6e-D1); .NET sets it once with PdfViewerOptions.Sync, and the connector table is the host's.",
+      "classification": "internal-resource"
     }
   ]
 }

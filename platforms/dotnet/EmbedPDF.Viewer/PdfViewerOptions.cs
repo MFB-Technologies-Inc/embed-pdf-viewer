@@ -10,15 +10,43 @@ namespace EmbedPDF;
 /// <remarks>
 /// An unset field is the engine's default for an absent field: a plugin is
 /// left out (<see langword="false"/> or <see langword="null"/>), and
-/// <see cref="Scope"/> is <see langword="null"/>, which the engine takes as
-/// <c>["*"]</c>. A plugin left out answers <c>unsupported</c> at its accessor.
+/// <see cref="Scope"/> is <see langword="null"/>, which follows the file's
+/// permission flags. A plugin left out answers <c>unsupported</c> at its accessor.
 /// Options are a value: <c>with</c> or <see cref="PdfViewerOptionsBuilder"/>
 /// makes a changed copy.
 /// </remarks>
 public sealed record PdfViewerOptions
 {
-    /// <summary>The capability scope every document opens with (<c>doc.open</c>, <c>doc.annotate.modify</c>, ...). <see langword="null"/> is <c>["*"]</c>: everything.</summary>
+    /// <summary>
+    /// The capability scope every document opens with (<c>doc.open</c>,
+    /// <c>doc.annotate.modify</c>, ...). <see langword="null"/> follows the
+    /// file's permission flags and allows what they do not govern, the engine's
+    /// default local scope; <c>["*"]</c> is everything.
+    /// </summary>
     public IReadOnlyList<string>? Scope { get; init; }
+
+    /// <summary>
+    /// Who opens every document: what annotations are attributed to, what
+    /// <c>:self</c> and <c>:group=</c> scopes and collaboration rights are
+    /// checked against, and the account a server-ordered document's
+    /// <see cref="OpenDocumentOptions.SyncStorage"/> belongs to.
+    /// <see langword="null"/> opens as nobody.
+    /// </summary>
+    public SyncIdentity? Identity { get; init; }
+
+    /// <summary>
+    /// The annotation sync every document keeps unless its
+    /// <see cref="OpenDocumentOptions.Sync"/> says otherwise, and the connector
+    /// that connects each one. <see langword="null"/> keeps no sync.
+    /// </summary>
+    public ViewerSyncOptions? Sync { get; init; }
+
+    /// <summary>
+    /// What the names of the annotations every document makes start with,
+    /// unless its <see cref="OpenDocumentOptions.AnnotationNamePrefix"/> says
+    /// otherwise. <see langword="null"/> for the engine's own names.
+    /// </summary>
+    public string? AnnotationNamePrefix { get; init; }
 
     /// <summary>Installs the metadata plugin: the document Info dict, read and edited.</summary>
     public bool Metadata { get; init; }
@@ -103,6 +131,10 @@ public sealed record PdfViewerOptions
 
     G.ViewerConfig ToFfi(PluginContext context) => new(
         Scope: Scope?.ToArray(),
+        Identity: Identity is null ? null : Ffi.ToFfi(Identity),
+        Sync: Sync is null ? null : new G.ViewerSyncConfig(
+            Ffi.ToFfi(Sync.Order), Sync.Connector is null ? null : new SyncConnectorAdapter(Sync.Connector, context.Mark, context.Logger)),
+        AnnotationNamePrefix: AnnotationNamePrefix,
         Metadata: Metadata,
         Search: Search?.ToFfi(),
         Render: Render?.ToFfi(),

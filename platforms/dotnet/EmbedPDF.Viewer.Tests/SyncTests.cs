@@ -9,16 +9,16 @@ public sealed class SyncTests
 
     static Task<PdfViewer> Viewer() => PdfViewer.CreateAsync(new PdfViewerOptions { Interaction = true, Annotation = "", PageEdit = true });
 
-    static async Task<(DocumentInfo Document, DocumentSync Sync, AnnotationCapability Annotations)> Copy(
-        PdfViewer viewer, bool sync, string file = "report", string? namePrefix = null)
+    static async Task<(DocumentInfo Document, DocumentSync.Client Sync, AnnotationCapability Annotations)> Copy(
+        PdfViewer viewer, OpenSync? sync, string file = "report", string? namePrefix = null)
     {
         var document = await viewer.OpenAsync(Fixture.Data(file), new OpenDocumentOptions { Sync = sync, AnnotationNamePrefix = namePrefix });
-        return (document, viewer.GetSync(document), await viewer.GetAnnotationAsync(document));
+        return (document, viewer.GetClientSync(document), await viewer.GetAnnotationAsync(document));
     }
 
     /// <summary>The change a square drawn on <paramref name="document"/> sends, and the square.</summary>
     static async Task<(SyncChange Change, AnnotationRef Square)> SquareChange(
-        PdfViewer viewer, DocumentInfo document, DocumentSync sync, AnnotationCapability annotations)
+        PdfViewer viewer, DocumentInfo document, DocumentSync.Client sync, AnnotationCapability annotations)
     {
         var changes = await sync.ObserveChangesAsync();
         var page = (await viewer.GetPagesAsync(document))[0].Page;
@@ -32,7 +32,7 @@ public sealed class SyncTests
     public async Task OptInOffAnswersSyncDisabled()
     {
         await using var viewer = await Viewer();
-        var (_, sync, _) = await Copy(viewer, sync: false);
+        var (_, sync, _) = await Copy(viewer, sync: null);
         Assert.Equal(PdfErrorCode.SyncDisabled, (await Assert.ThrowsAsync<PdfException>(() => sync.SnapshotAsync())).Code);
         Assert.Equal(PdfErrorCode.SyncDisabled, (await Assert.ThrowsAsync<PdfException>(() => sync.ObserveChangesAsync())).Code);
     }
@@ -41,8 +41,8 @@ public sealed class SyncTests
     public async Task ARecordFromOneDocumentAppliedToASecondCopyShowsTheAnnotation()
     {
         await using var viewer = await Viewer();
-        var first = await Copy(viewer, sync: true);
-        var second = await Copy(viewer, sync: true);
+        var first = await Copy(viewer, sync: OpenSync.Client);
+        var second = await Copy(viewer, sync: OpenSync.Client);
         var (change, square) = await SquareChange(viewer, first.Document, first.Sync, first.Annotations);
         Assert.Single(change.Records);
         var key = await first.Sync.KeyOfAsync(square);
@@ -63,8 +63,8 @@ public sealed class SyncTests
     public async Task AnAuthorWithoutRightsIsRefused()
     {
         await using var viewer = await Viewer();
-        var first = await Copy(viewer, sync: true);
-        var second = await Copy(viewer, sync: true);
+        var first = await Copy(viewer, sync: OpenSync.Client);
+        var second = await Copy(viewer, sync: OpenSync.Client);
         var (change, _) = await SquareChange(viewer, first.Document, first.Sync, first.Annotations);
         var reader = new SyncAuthor(new SyncIdentity("reader"), ["annotations:update:self"]);
         var result = await second.Sync.ApplyAsync(change, new SyncApplyOptions { Author = reader });
@@ -78,8 +78,8 @@ public sealed class SyncTests
     public async Task TheStreamEndsWhenItsDocumentCloses()
     {
         await using var viewer = await Viewer();
-        var closing = await Copy(viewer, sync: true);
-        var other = await Copy(viewer, sync: true);
+        var closing = await Copy(viewer, sync: OpenSync.Client);
+        var other = await Copy(viewer, sync: OpenSync.Client);
         var live = viewer.StreamCountForTests;
         var changes = await closing.Sync.ObserveChangesAsync();
         var others = await other.Sync.ObserveChangesAsync();
@@ -95,8 +95,8 @@ public sealed class SyncTests
     public async Task ASnapshotAppliedToASecondCopyShowsTheAnnotation()
     {
         await using var viewer = await Viewer();
-        var first = await Copy(viewer, sync: true);
-        var second = await Copy(viewer, sync: true);
+        var first = await Copy(viewer, sync: OpenSync.Client);
+        var second = await Copy(viewer, sync: OpenSync.Client);
         var (_, square) = await SquareChange(viewer, first.Document, first.Sync, first.Annotations);
         var key = await first.Sync.KeyOfAsync(square);
         Assert.NotNull(key);
@@ -112,7 +112,7 @@ public sealed class SyncTests
     public async Task TheNamePrefixStartsTheNameOfAnAnnotationTheDocumentMakes()
     {
         await using var viewer = await Viewer();
-        var copy = await Copy(viewer, sync: true, namePrefix: "alice:");
+        var copy = await Copy(viewer, sync: OpenSync.Client, namePrefix: "alice:");
         var square = await copy.Annotations.CreateAsync(Square, (await viewer.GetPagesAsync(copy.Document))[0].Page);
         var key = Assert.IsType<SyncKey.Named>(await copy.Sync.KeyOfAsync(square));
         Assert.Matches("^alice:.", key.Name);
@@ -122,8 +122,8 @@ public sealed class SyncTests
     public async Task AChangeOfAnotherFileIsRefusedAsOtherVersion()
     {
         await using var viewer = await Viewer();
-        var first = await Copy(viewer, sync: true);
-        var other = await Copy(viewer, sync: true, file: "colors");
+        var first = await Copy(viewer, sync: OpenSync.Client);
+        var other = await Copy(viewer, sync: OpenSync.Client, file: "colors");
         var (change, _) = await SquareChange(viewer, first.Document, first.Sync, first.Annotations);
         Assert.Equal(PdfErrorCode.OtherVersion, (await Assert.ThrowsAsync<PdfException>(() => other.Sync.ApplyAsync(change))).Code);
     }
@@ -132,8 +132,8 @@ public sealed class SyncTests
     public async Task APageEditRefusesEveryExchangeAsNeedsNewBase()
     {
         await using var viewer = await Viewer();
-        var first = await Copy(viewer, sync: true);
-        var second = await Copy(viewer, sync: true);
+        var first = await Copy(viewer, sync: OpenSync.Client);
+        var second = await Copy(viewer, sync: OpenSync.Client);
         var (change, _) = await SquareChange(viewer, first.Document, first.Sync, first.Annotations);
         var edit = await viewer.GetPageEditAsync(second.Document);
         _ = await edit.RotateAsync([(await viewer.GetPagesAsync(second.Document))[0].Page], PageEditTurn.Clockwise);
@@ -145,8 +145,8 @@ public sealed class SyncTests
     public async Task AnApplyWithAnOriginPublishesTheAnnotation()
     {
         await using var viewer = await Viewer();
-        var first = await Copy(viewer, sync: true);
-        var second = await Copy(viewer, sync: true);
+        var first = await Copy(viewer, sync: OpenSync.Client);
+        var second = await Copy(viewer, sync: OpenSync.Client);
         var (change, _) = await SquareChange(viewer, first.Document, first.Sync, first.Annotations);
         var events = second.Annotations.ObserveEvents();
         var options = new SyncApplyOptions { Origin = new() { SessionId = "peer-1", At = "2026-12-14T10:00:00.000Z", ServerSequence = 7 } };
@@ -167,10 +167,153 @@ public sealed class SyncTests
         Assert.Throws<ArgumentNullException>("Author", () => new SyncApplyOptions { Author = FailedLookup()! });
         Assert.Throws<ArgumentNullException>("Author", () => new SyncApplyOptions() with { Author = FailedLookup()! });
         await using var viewer = await Viewer();
-        var first = await Copy(viewer, sync: true);
-        var second = await Copy(viewer, sync: true);
+        var first = await Copy(viewer, sync: OpenSync.Client);
+        var second = await Copy(viewer, sync: OpenSync.Client);
         var (change, _) = await SquareChange(viewer, first.Document, first.Sync, first.Annotations);
         // Left out altogether it is the trusted restore.
         Assert.Single((await second.Sync.ApplyAsync(change, new SyncApplyOptions())).Applied);
+    }
+
+    static async Task<DocumentInfo> OpenIn(PdfViewer viewer, OpenSync? sync) =>
+        await viewer.OpenAsync(Fixture.Data("report"), new OpenDocumentOptions { Sync = sync });
+
+    /// <summary>The server's answer that confirms every record of <paramref name="submission"/> as sent.</summary>
+    static SyncAnswer Confirm(SyncSubmission submission) =>
+        new(submission.Change.Base, submission.SubmissionId, submission.Change.Records, [], submission.Change.Resources);
+
+    /// <summary>The pending submissions once a hint says there are some.</summary>
+    static async Task<IReadOnlyList<SyncSubmission>> NextPending(DocumentSync.Server sync, IAsyncEnumerator<SyncPendingSignal> hints)
+    {
+        while (await hints.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10)))
+        {
+            var pending = await sync.PendingAsync();
+            if (pending.Count > 0) return pending;
+        }
+        throw new InvalidOperationException("the hints ended first");
+    }
+
+    // ts: packages/engine/main/test/sync-opt-in.test.ts:193
+    [Fact]
+    public async Task CallsOutsideTheChosenOrderAreRefusedWithWrongSyncOrder()
+    {
+        await using var viewer = await Viewer();
+        var server = await OpenIn(viewer, OpenSync.Server);
+        var client = await OpenIn(viewer, OpenSync.Client);
+        var off = await OpenIn(viewer, OpenSync.Off);
+        Assert.Equal(SyncOrder.Server, Assert.IsType<DocumentSync.Server>(await viewer.GetSyncAsync(server)).Order);
+        Assert.Equal(SyncOrder.Client, Assert.IsType<DocumentSync.Client>(await viewer.GetSyncAsync(client)).Order);
+        Assert.Null(Assert.IsType<DocumentSync.Disabled>(await viewer.GetSyncAsync(off)).Order);
+        Assert.Equal(PdfErrorCode.WrongSyncOrder, (await Assert.ThrowsAsync<PdfException>(() => viewer.GetClientSync(server).ObserveChangesAsync())).Code);
+        Assert.Equal(PdfErrorCode.WrongSyncOrder, (await Assert.ThrowsAsync<PdfException>(() => viewer.GetServerSync(client).PendingAsync())).Code);
+        Assert.Equal(PdfErrorCode.WrongSyncOrder, (await Assert.ThrowsAsync<PdfException>(() => viewer.GetServerSync(client).ObservePendingAsync())).Code);
+        Assert.Equal(PdfErrorCode.SyncDisabled, (await Assert.ThrowsAsync<PdfException>(() => viewer.GetServerSync(off).PendingAsync())).Code);
+        Assert.Equal(PdfErrorCode.SyncDisabled, (await Assert.ThrowsAsync<PdfException>(() => viewer.GetClientSync(off).SnapshotAsync())).Code);
+        // In-memory server order keeps nothing in storage.
+        Assert.Null(await viewer.GetServerSync(server).GetRecoveryAsync());
+    }
+
+    /// <summary>
+    /// Server order: an edit waits as a submission until the server answers. An
+    /// answer that confirms it settles it, once; one that keeps the server's row
+    /// refuses a later delete, and the annotation comes back.
+    /// </summary>
+    [Fact]
+    public async Task AnAnswerSettlesASubmissionAndARefusedDeleteBringsTheAnnotationBack()
+    {
+        await using var viewer = await Viewer();
+        var document = await OpenIn(viewer, OpenSync.Server);
+        var sync = viewer.GetServerSync(document);
+        var annotations = await viewer.GetAnnotationAsync(document);
+        await using var hints = (await sync.ObservePendingAsync()).GetAsyncEnumerator();
+        Assert.Empty(await sync.PendingAsync());
+        var square = await annotations.CreateAsync(Square, (await viewer.GetPagesAsync(document))[0].Page);
+        var created = Assert.Single(await NextPending(sync, hints));
+        // The answer crosses as text and back.
+        var confirmed = DocumentSync.ParseAnswer(DocumentSync.StringifyAnswer(Confirm(created)));
+        Assert.Equal(created.SubmissionId, confirmed.SubmissionId);
+        Assert.Equal(SyncAnswerOutcome.Settled, await sync.AnswerAsync(confirmed));
+        Assert.Equal(SyncAnswerOutcome.Ignored, await sync.AnswerAsync(confirmed));
+        Assert.Empty(await sync.PendingAsync());
+        Assert.Single((await sync.SnapshotAsync()).Records);
+
+        await annotations.DeleteAsync(square);
+        Assert.Empty(await annotations.ListAsync());
+        var deleted = Assert.Single(await NextPending(sync, hints));
+        Assert.True(Assert.Single(deleted.Change.Records).Deleted);
+        // The server keeps its row: the delete is refused.
+        var refused = new SyncAnswer(deleted.Change.Base, deleted.SubmissionId, created.Change.Records, [], created.Change.Resources);
+        Assert.Equal(SyncAnswerOutcome.Settled, await sync.AnswerAsync(refused));
+        Assert.Empty(await sync.PendingAsync());
+        var back = Assert.Single(await annotations.ListAsync());
+        Assert.Equal(await sync.KeyOfAsync(back.AnnotationRef), created.Change.Records[0].Key);
+    }
+
+    /// <summary>A connector that records its connections, and a send held until the test lets it go.</summary>
+    sealed class Connector : ISyncConnector
+    {
+        public readonly TaskCompletionSource<string> Connected = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public readonly TaskCompletionSource Aborted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public readonly TaskCompletionSource Ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<IAsyncDisposable?> ConnectAsync(string documentId, CancellationToken connectionEnded)
+        {
+            connectionEnded.Register(() => Aborted.TrySetResult());
+            Connected.TrySetResult(documentId);
+            return Task.FromResult<IAsyncDisposable?>(new Connection(Ended));
+        }
+
+        sealed class Connection(TaskCompletionSource ended) : IAsyncDisposable
+        {
+            public ValueTask DisposeAsync()
+            {
+                ended.TrySetResult();
+                return ValueTask.CompletedTask;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Closing a connected client-order document while a change is being sent
+    /// waits for the send before the connection's token fires and it ends.
+    /// </summary>
+    [Fact]
+    public async Task AClosingDocumentWaitsForTheChangeBeingSent()
+    {
+        var connector = new Connector();
+        await using var viewer = await PdfViewer.CreateAsync(new PdfViewerOptions
+        {
+            Interaction = true, Annotation = "", Sync = new ViewerSyncOptions(SyncOrder.Client) { Connector = connector },
+        });
+        var document = await viewer.OpenAsync(Fixture.Data("report"));
+        Assert.Equal(document.Id, await connector.Connected.Task);
+        var sync = Assert.IsType<DocumentSync.Client>(await viewer.GetSyncAsync(document));
+        var sending = new TaskCompletionSource<SyncChange>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var sent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var _ = await sync.OnChangeAsync(async change =>
+        {
+            sending.TrySetResult(change);
+            await sent.Task;
+        });
+        var annotations = await viewer.GetAnnotationAsync(document);
+        // The plugins are torn down before the connection ends, so this stream
+        // ends first: then the close is at the connection's end.
+        var torndown = Task.Run(async () =>
+        {
+            await foreach (var _ in annotations.ObserveEvents()) { }
+        });
+        await annotations.CreateAsync(Square, (await viewer.GetPagesAsync(document))[0].Page);
+        Assert.Single((await sending.Task.WaitAsync(TimeSpan.FromSeconds(10))).Records);
+        var closing = viewer.CloseAsync(document);
+        await torndown.WaitAsync(TimeSpan.FromSeconds(10));
+        // One more call through the kernel: anything the close did after the
+        // teardown without waiting, the abort included, has happened by now.
+        await viewer.GetDocumentsAsync();
+        Assert.False(closing.IsCompleted, "the close waits for the send");
+        Assert.False(connector.Aborted.Task.IsCompleted, "the connection ended before the send finished");
+        Assert.False(connector.Ended.Task.IsCompleted);
+        sent.SetResult();
+        await closing.WaitAsync(TimeSpan.FromSeconds(10));
+        await connector.Aborted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await connector.Ended.Task.WaitAsync(TimeSpan.FromSeconds(10));
     }
 }

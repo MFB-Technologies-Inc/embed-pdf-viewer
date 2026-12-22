@@ -8,7 +8,14 @@ namespace EmbedPDF;
 /// <summary>
 /// Trust anchors the app supplies, DER: its organisation's root, say. The
 /// package bundles none, so a viewer without anchors tops every verdict out
-/// at <see cref="SignatureSummary.ValidUntrusted"/>.
+/// at <see cref="SignatureSummary.ValidUntrusted"/>. Set as trust with
+/// <see cref="Uses"/> or <see cref="Name"/>, they are
+/// <see cref="SignatureTrustPort.TrustedCertificates"/> of
+/// <see cref="Certificates"/>, and a certificate that can't be read throws
+/// <see cref="PdfErrorCode.InvalidInput"/> from <c>SetTrust</c>. Without
+/// either, or with no certificates, they are anchors as
+/// <see cref="ISignatureTrust"/> gives them, and no certificates read
+/// <see cref="SignatureTrustProblem.NoneConfigured"/>.
 /// </summary>
 public sealed class TrustAnchors : ISignatureTrust
 {
@@ -21,6 +28,15 @@ public sealed class TrustAnchors : ISignatureTrust
 
     /// <summary>The anchor certificates, DER.</summary>
     public IReadOnlyList<ReadOnlyMemory<byte>> Certificates { get; }
+
+    /// <summary>What every anchor may vouch for. <see langword="null"/>: all three uses.</summary>
+    public IReadOnlyList<SignatureTrustUse>? Uses { get; init; }
+
+    /// <summary>What a verdict calls the source of every anchor. <see langword="null"/>: the name in each certificate.</summary>
+    public string? Name { get; init; }
+
+    internal SignatureTrustPort ToPort() =>
+        SignatureTrustPort.TrustedCertificates(Certificates.Select(c => new SignatureTrustedCertificate(c) { Uses = Uses, Name = Name }));
 
     /// <inheritdoc/>
     public IReadOnlyList<ReadOnlyMemory<byte>> GetAnchors() => Certificates;

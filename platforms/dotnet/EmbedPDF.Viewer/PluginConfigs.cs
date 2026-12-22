@@ -119,9 +119,18 @@ public sealed record SignatureConfig
     /// <summary>Whether a long-term fill ends with a document timestamp.</summary>
     public bool? DocumentTimestamp { get; init; }
 
+    /// <summary>
+    /// The route checking signatures asks for missing issuer certificates and
+    /// revocation answers, on open too, over the same transport. Needs trust
+    /// anchors; the answers serve that check only. <see langword="null"/>, the
+    /// default, asks nothing.
+    /// </summary>
+    public SignatureRevocationRoute? ValidationRevocation { get; init; }
+
     internal GSg.SignatureConfig ToFfi() => new(
         Mode is { } mode ? (GSg.SignatureMode)(int)Ffi.Defined(mode, "signature mode") : null, AllowCertify,
-        TimestampAuthority is null ? null : Ffi.ToFfi(TimestampAuthority), Revocation is null ? null : Ffi.ToFfi(Revocation), DocumentTimestamp);
+        TimestampAuthority is null ? null : Ffi.ToFfi(TimestampAuthority), Revocation is null ? null : Ffi.ToFfi(Revocation), DocumentTimestamp,
+        ValidationRevocation is null ? null : Ffi.ToFfi(ValidationRevocation));
 }
 
 /// <summary>An owner's standard command list, for <see cref="PdfViewerOptions.StandardCommands"/>.</summary>

@@ -7459,9 +7459,7 @@ EmbedPDF.SignatureEvent.TargetChanged.Field.get -> EmbedPDF.FormFieldRef?
 EmbedPDF.SignatureEvent.TargetChanged.Field.init -> void
 EmbedPDF.SignatureEvent.TargetChanged.TargetChanged(EmbedPDF.FormFieldRef? Field) -> void
 EmbedPDF.SignatureEvent.Validated
-EmbedPDF.SignatureEvent.Validated.Deconstruct(out System.Collections.Generic.IReadOnlyList<EmbedPDF.SignatureVerdict!>! Verdicts) -> void
 EmbedPDF.SignatureEvent.Validated.Equals(EmbedPDF.SignatureEvent.Validated? other) -> bool
-EmbedPDF.SignatureEvent.Validated.Validated(System.Collections.Generic.IReadOnlyList<EmbedPDF.SignatureVerdict!>! Verdicts) -> void
 EmbedPDF.SignatureEvent.Validated.Verdicts.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.SignatureVerdict!>!
 EmbedPDF.SignatureEvent.Validated.Verdicts.init -> void
 EmbedPDF.SignatureFailure
@@ -7847,7 +7845,6 @@ EmbedPDF.SignatureSettings
 EmbedPDF.SignatureSettings.<Clone>$() -> EmbedPDF.SignatureSettings!
 EmbedPDF.SignatureSettings.AllowCertify.get -> bool
 EmbedPDF.SignatureSettings.AllowCertify.init -> void
-EmbedPDF.SignatureSettings.Deconstruct(out EmbedPDF.SignatureMode? Mode, out bool AllowCertify, out bool HasTimestampAuthority, out bool HasRevocation, out bool DocumentTimestamp) -> void
 EmbedPDF.SignatureSettings.DocumentTimestamp.get -> bool
 EmbedPDF.SignatureSettings.DocumentTimestamp.init -> void
 EmbedPDF.SignatureSettings.Equals(EmbedPDF.SignatureSettings? other) -> bool
@@ -7857,7 +7854,6 @@ EmbedPDF.SignatureSettings.HasTimestampAuthority.get -> bool
 EmbedPDF.SignatureSettings.HasTimestampAuthority.init -> void
 EmbedPDF.SignatureSettings.Mode.get -> EmbedPDF.SignatureMode?
 EmbedPDF.SignatureSettings.Mode.init -> void
-EmbedPDF.SignatureSettings.SignatureSettings(EmbedPDF.SignatureMode? Mode, bool AllowCertify, bool HasTimestampAuthority, bool HasRevocation, bool DocumentTimestamp) -> void
 EmbedPDF.SignatureSettingsPatch
 EmbedPDF.SignatureSettingsPatch.<Clone>$() -> EmbedPDF.SignatureSettingsPatch!
 EmbedPDF.SignatureSettingsPatch.AllowCertify.get -> bool?
@@ -7969,13 +7965,11 @@ EmbedPDF.SignatureTimestampVerdict.AuthorityName.get -> string?
 EmbedPDF.SignatureTimestampVerdict.AuthorityName.init -> void
 EmbedPDF.SignatureTimestampVerdict.Cryptography.get -> EmbedPDF.SignatureCryptography
 EmbedPDF.SignatureTimestampVerdict.Cryptography.init -> void
-EmbedPDF.SignatureTimestampVerdict.Deconstruct(out EmbedPDF.SignatureCryptography Cryptography, out EmbedPDF.SignatureTrustStatus Trust, out string? TrustReason, out EmbedPDF.SignatureValidationTime! ValidationTime, out EmbedPDF.SignatureRevocationStatus Revocation, out string? RevocationReason, out string? AuthorityName, out EmbedPDF.SignatureSummary Summary, out string? StampedAt, out System.ReadOnlyMemory<byte>? AuthorityCertificate) -> void
 EmbedPDF.SignatureTimestampVerdict.Equals(EmbedPDF.SignatureTimestampVerdict? other) -> bool
 EmbedPDF.SignatureTimestampVerdict.Revocation.get -> EmbedPDF.SignatureRevocationStatus
 EmbedPDF.SignatureTimestampVerdict.Revocation.init -> void
 EmbedPDF.SignatureTimestampVerdict.RevocationReason.get -> string?
 EmbedPDF.SignatureTimestampVerdict.RevocationReason.init -> void
-EmbedPDF.SignatureTimestampVerdict.SignatureTimestampVerdict(EmbedPDF.SignatureCryptography Cryptography, EmbedPDF.SignatureTrustStatus Trust, string? TrustReason, EmbedPDF.SignatureValidationTime! ValidationTime, EmbedPDF.SignatureRevocationStatus Revocation, string? RevocationReason, string? AuthorityName, EmbedPDF.SignatureSummary Summary, string? StampedAt, System.ReadOnlyMemory<byte>? AuthorityCertificate) -> void
 EmbedPDF.SignatureTimestampVerdict.StampedAt.get -> string?
 EmbedPDF.SignatureTimestampVerdict.StampedAt.init -> void
 EmbedPDF.SignatureTimestampVerdict.Summary.get -> EmbedPDF.SignatureSummary
@@ -8081,7 +8075,6 @@ EmbedPDF.SignatureVerdict
 EmbedPDF.SignatureVerdict.<Clone>$() -> EmbedPDF.SignatureVerdict!
 EmbedPDF.SignatureVerdict.Cryptography.get -> EmbedPDF.SignatureCryptography
 EmbedPDF.SignatureVerdict.Cryptography.init -> void
-EmbedPDF.SignatureVerdict.Deconstruct(out EmbedPDF.SignatureInfo! Signature, out EmbedPDF.SignatureIntegrity Integrity, out EmbedPDF.SignatureCryptography Cryptography, out EmbedPDF.SignatureTrustStatus Trust, out string? TrustReason, out EmbedPDF.SignatureValidationTime! ValidationTime, out EmbedPDF.SignatureModifications! Modifications, out EmbedPDF.SignatureSummary Summary, out EmbedPDF.SignatureRevocationStatus Revocation, out string? RevocationReason, out EmbedPDF.SignatureTimestampVerdict? Timestamp, out EmbedPDF.SignatureLongTermVerdict! LongTerm) -> void
 EmbedPDF.SignatureVerdict.Equals(EmbedPDF.SignatureVerdict? other) -> bool
 EmbedPDF.SignatureVerdict.Integrity.get -> EmbedPDF.SignatureIntegrity
 EmbedPDF.SignatureVerdict.Integrity.init -> void
@@ -8095,7 +8088,6 @@ EmbedPDF.SignatureVerdict.RevocationReason.get -> string?
 EmbedPDF.SignatureVerdict.RevocationReason.init -> void
 EmbedPDF.SignatureVerdict.Signature.get -> EmbedPDF.SignatureInfo!
 EmbedPDF.SignatureVerdict.Signature.init -> void
-EmbedPDF.SignatureVerdict.SignatureVerdict(EmbedPDF.SignatureInfo! Signature, EmbedPDF.SignatureIntegrity Integrity, EmbedPDF.SignatureCryptography Cryptography, EmbedPDF.SignatureTrustStatus Trust, string? TrustReason, EmbedPDF.SignatureValidationTime! ValidationTime, EmbedPDF.SignatureModifications! Modifications, EmbedPDF.SignatureSummary Summary, EmbedPDF.SignatureRevocationStatus Revocation, string? RevocationReason, EmbedPDF.SignatureTimestampVerdict? Timestamp, EmbedPDF.SignatureLongTermVerdict! LongTerm) -> void
 EmbedPDF.SignatureVerdict.Summary.get -> EmbedPDF.SignatureSummary
 EmbedPDF.SignatureVerdict.Summary.init -> void
 EmbedPDF.SignatureVerdict.Timestamp.get -> EmbedPDF.SignatureTimestampVerdict?
@@ -14792,17 +14784,12 @@ virtual EmbedPDF.ZoomSpec.PrintMembers(System.Text.StringBuilder! builder) -> bo
 ~override EmbedPDF.ViewAnchor.Equals(object obj) -> bool
 ~override EmbedPDF.ViewAnchor.ToString() -> string
 EmbedPDF.DocumentSync
-EmbedPDF.DocumentSync.ApplyAsync(EmbedPDF.SyncChange! change, EmbedPDF.SyncApplyOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.SyncApplyResult!>!
-EmbedPDF.DocumentSync.ApplySnapshotAsync(EmbedPDF.SyncSnapshot! snapshot, EmbedPDF.SyncApplyOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.SyncApplyResult!>!
 EmbedPDF.DocumentSync.KeyOfAsync(EmbedPDF.AnnotationRef! annotation, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.SyncKey?>!
-EmbedPDF.DocumentSync.ObserveChangesAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IAsyncEnumerable<EmbedPDF.SyncChange!>!>!
 EmbedPDF.DocumentSync.RefOfAsync(EmbedPDF.SyncKey! key, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.AnnotationRef?>!
 EmbedPDF.DocumentSync.SnapshotAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.SyncSnapshot!>!
 EmbedPDF.OpenDocumentOptions.AnnotationNamePrefix.get -> string?
 EmbedPDF.OpenDocumentOptions.AnnotationNamePrefix.init -> void
-EmbedPDF.OpenDocumentOptions.Sync.get -> bool
 EmbedPDF.OpenDocumentOptions.Sync.init -> void
-EmbedPDF.PdfViewer.GetSync(EmbedPDF.DocumentInfo! document) -> EmbedPDF.DocumentSync!
 EmbedPDF.SyncApplyOptions
 EmbedPDF.SyncApplyOptions.<Clone>$() -> EmbedPDF.SyncApplyOptions!
 EmbedPDF.SyncApplyOptions.Author.get -> EmbedPDF.SyncAuthor?
@@ -15035,3 +15022,808 @@ static EmbedPDF.InkToolBehavior.operator !=(EmbedPDF.InkToolBehavior left, Embed
 static EmbedPDF.InkToolBehavior.operator ==(EmbedPDF.InkToolBehavior left, EmbedPDF.InkToolBehavior right) -> bool
 ~override EmbedPDF.InkToolBehavior.Equals(object obj) -> bool
 ~override EmbedPDF.InkToolBehavior.ToString() -> string
+EmbedPDF.DocumentSync.Client
+EmbedPDF.DocumentSync.Client.ApplyAsync(EmbedPDF.SyncChange! change, EmbedPDF.SyncApplyOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.SyncApplyResult!>!
+EmbedPDF.DocumentSync.Client.ApplySnapshotAsync(EmbedPDF.SyncSnapshot! snapshot, EmbedPDF.SyncApplyOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.SyncApplyResult!>!
+EmbedPDF.DocumentSync.Client.ObserveChangesAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IAsyncEnumerable<EmbedPDF.SyncChange!>!>!
+EmbedPDF.DocumentSync.Client.OnChangeAsync(System.Func<EmbedPDF.SyncChange!, System.Threading.Tasks.Task!>! send, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.IDisposable!>!
+EmbedPDF.DocumentSync.Disabled
+EmbedPDF.DocumentSync.Server
+EmbedPDF.DocumentSync.Server.AnswerAsync(EmbedPDF.SyncAnswer! answer, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.SyncAnswerOutcome>!
+EmbedPDF.DocumentSync.Server.ApplyAsync(EmbedPDF.SyncChange! change, EmbedPDF.SyncApplyOrigin? origin = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.SyncApplyResult!>!
+EmbedPDF.DocumentSync.Server.ApplySnapshotAsync(EmbedPDF.SyncSnapshot! snapshot, EmbedPDF.SyncApplyOrigin? origin = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.SyncApplyResult!>!
+EmbedPDF.DocumentSync.Server.GetRecoveryAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.SyncRecovery?>!
+EmbedPDF.DocumentSync.Server.ObservePendingAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IAsyncEnumerable<EmbedPDF.SyncPendingSignal!>!>!
+EmbedPDF.DocumentSync.Server.PendingAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncSubmission!>!>!
+EmbedPDF.ISyncConnector
+EmbedPDF.ISyncConnector.ConnectAsync(string! documentId, System.Threading.CancellationToken connectionEnded) -> System.Threading.Tasks.Task<System.IAsyncDisposable?>!
+EmbedPDF.ISyncStorage
+EmbedPDF.ISyncStorage.AcquireAsync(EmbedPDF.SyncCheckpointScope! scope, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<EmbedPDF.ISyncStorageSession?>!
+EmbedPDF.ISyncStorage.RequireExisting.get -> bool
+EmbedPDF.ISyncStorage.RetryDecisionTimeout.get -> System.TimeSpan?
+EmbedPDF.ISyncStorage.StorageTimeout.get -> System.TimeSpan?
+EmbedPDF.ISyncStorage.WorkerTimeout.get -> System.TimeSpan?
+EmbedPDF.ISyncStorageSession
+EmbedPDF.ISyncStorageSession.CommitAsync(EmbedPDF.SyncStorageBatch! batch, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<EmbedPDF.SyncCommitOutcome>!
+EmbedPDF.ISyncStorageSession.LoadAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<EmbedPDF.SyncCheckpoint?>!
+EmbedPDF.ISyncStorageSession.Release() -> void
+EmbedPDF.OpenDocumentOptions.Sync.get -> EmbedPDF.OpenSync?
+EmbedPDF.OpenDocumentOptions.SyncStorage.get -> EmbedPDF.ISyncStorage?
+EmbedPDF.OpenDocumentOptions.SyncStorage.init -> void
+EmbedPDF.OpenSync
+EmbedPDF.OpenSync.Client = 1 -> EmbedPDF.OpenSync
+EmbedPDF.OpenSync.Off = 0 -> EmbedPDF.OpenSync
+EmbedPDF.OpenSync.Server = 2 -> EmbedPDF.OpenSync
+EmbedPDF.PdfViewer.GetClientSync(EmbedPDF.DocumentInfo! document) -> EmbedPDF.DocumentSync.Client!
+EmbedPDF.PdfViewer.GetClientSync(string! documentId) -> EmbedPDF.DocumentSync.Client!
+EmbedPDF.PdfViewer.GetServerSync(EmbedPDF.DocumentInfo! document) -> EmbedPDF.DocumentSync.Server!
+EmbedPDF.PdfViewer.GetServerSync(string! documentId) -> EmbedPDF.DocumentSync.Server!
+EmbedPDF.PdfViewer.GetSyncAsync(EmbedPDF.DocumentInfo! document, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.DocumentSync!>!
+EmbedPDF.PdfViewerOptions.AnnotationNamePrefix.get -> string?
+EmbedPDF.PdfViewerOptions.AnnotationNamePrefix.init -> void
+EmbedPDF.PdfViewerOptions.Identity.get -> EmbedPDF.SyncIdentity?
+EmbedPDF.PdfViewerOptions.Identity.init -> void
+EmbedPDF.PdfViewerOptions.Sync.get -> EmbedPDF.ViewerSyncOptions?
+EmbedPDF.PdfViewerOptions.Sync.init -> void
+EmbedPDF.PdfViewerOptionsBuilder.AnnotationNamePrefix(string? prefix) -> EmbedPDF.PdfViewerOptionsBuilder!
+EmbedPDF.PdfViewerOptionsBuilder.Identity(EmbedPDF.SyncIdentity? identity) -> EmbedPDF.PdfViewerOptionsBuilder!
+EmbedPDF.PdfViewerOptionsBuilder.Sync(EmbedPDF.ViewerSyncOptions? sync) -> EmbedPDF.PdfViewerOptionsBuilder!
+EmbedPDF.StoredSyncSubmission
+EmbedPDF.StoredSyncSubmission.<Clone>$() -> EmbedPDF.StoredSyncSubmission!
+EmbedPDF.StoredSyncSubmission.ChangeJson.get -> string!
+EmbedPDF.StoredSyncSubmission.ChangeJson.init -> void
+EmbedPDF.StoredSyncSubmission.Deconstruct(out long Position, out string! SubmissionId, out string! ChangeJson) -> void
+EmbedPDF.StoredSyncSubmission.Equals(EmbedPDF.StoredSyncSubmission? other) -> bool
+EmbedPDF.StoredSyncSubmission.Position.get -> long
+EmbedPDF.StoredSyncSubmission.Position.init -> void
+EmbedPDF.StoredSyncSubmission.StoredSyncSubmission(long Position, string! SubmissionId, string! ChangeJson) -> void
+EmbedPDF.StoredSyncSubmission.SubmissionId.get -> string!
+EmbedPDF.StoredSyncSubmission.SubmissionId.init -> void
+EmbedPDF.SyncAnswer
+EmbedPDF.SyncAnswer.<Clone>$() -> EmbedPDF.SyncAnswer!
+EmbedPDF.SyncAnswer.Base.get -> EmbedPDF.SyncBase!
+EmbedPDF.SyncAnswer.Base.init -> void
+EmbedPDF.SyncAnswer.Deconstruct(out EmbedPDF.SyncBase! Base, out string! SubmissionId, out System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncRecord!>! Records, out System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncKey!>! None, out System.Collections.Generic.IReadOnlyDictionary<string!, System.ReadOnlyMemory<byte>>! Resources) -> void
+EmbedPDF.SyncAnswer.Equals(EmbedPDF.SyncAnswer? other) -> bool
+EmbedPDF.SyncAnswer.None.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncKey!>!
+EmbedPDF.SyncAnswer.None.init -> void
+EmbedPDF.SyncAnswer.Records.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncRecord!>!
+EmbedPDF.SyncAnswer.Records.init -> void
+EmbedPDF.SyncAnswer.Resources.get -> System.Collections.Generic.IReadOnlyDictionary<string!, System.ReadOnlyMemory<byte>>!
+EmbedPDF.SyncAnswer.Resources.init -> void
+EmbedPDF.SyncAnswer.SubmissionId.get -> string!
+EmbedPDF.SyncAnswer.SubmissionId.init -> void
+EmbedPDF.SyncAnswer.SyncAnswer(EmbedPDF.SyncBase! Base, string! SubmissionId, System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncRecord!>! Records, System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncKey!>! None, System.Collections.Generic.IReadOnlyDictionary<string!, System.ReadOnlyMemory<byte>>! Resources) -> void
+EmbedPDF.SyncAnswerOutcome
+EmbedPDF.SyncAnswerOutcome.Ignored = 1 -> EmbedPDF.SyncAnswerOutcome
+EmbedPDF.SyncAnswerOutcome.Settled = 0 -> EmbedPDF.SyncAnswerOutcome
+EmbedPDF.SyncCheckpoint
+EmbedPDF.SyncCheckpoint.<Clone>$() -> EmbedPDF.SyncCheckpoint!
+EmbedPDF.SyncCheckpoint.Base.get -> EmbedPDF.SyncBase!
+EmbedPDF.SyncCheckpoint.Base.init -> void
+EmbedPDF.SyncCheckpoint.Deconstruct(out int Version, out EmbedPDF.SyncBase! Base, out string! UserId, out string! Generation, out System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncRecord!>! Effective, out System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncRecord!>! KeptAside, out System.Collections.Generic.IReadOnlyList<EmbedPDF.StoredSyncSubmission!>! Pending, out System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncResource!>! Resources) -> void
+EmbedPDF.SyncCheckpoint.Effective.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncRecord!>!
+EmbedPDF.SyncCheckpoint.Effective.init -> void
+EmbedPDF.SyncCheckpoint.Equals(EmbedPDF.SyncCheckpoint? other) -> bool
+EmbedPDF.SyncCheckpoint.Format.get -> string!
+EmbedPDF.SyncCheckpoint.Format.init -> void
+EmbedPDF.SyncCheckpoint.Generation.get -> string!
+EmbedPDF.SyncCheckpoint.Generation.init -> void
+EmbedPDF.SyncCheckpoint.KeptAside.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncRecord!>!
+EmbedPDF.SyncCheckpoint.KeptAside.init -> void
+EmbedPDF.SyncCheckpoint.Pending.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.StoredSyncSubmission!>!
+EmbedPDF.SyncCheckpoint.Pending.init -> void
+EmbedPDF.SyncCheckpoint.Resources.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncResource!>!
+EmbedPDF.SyncCheckpoint.Resources.init -> void
+EmbedPDF.SyncCheckpoint.SyncCheckpoint(int Version, EmbedPDF.SyncBase! Base, string! UserId, string! Generation, System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncRecord!>! Effective, System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncRecord!>! KeptAside, System.Collections.Generic.IReadOnlyList<EmbedPDF.StoredSyncSubmission!>! Pending, System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncResource!>! Resources) -> void
+EmbedPDF.SyncCheckpoint.UserId.get -> string!
+EmbedPDF.SyncCheckpoint.UserId.init -> void
+EmbedPDF.SyncCheckpoint.Version.get -> int
+EmbedPDF.SyncCheckpoint.Version.init -> void
+EmbedPDF.SyncCheckpointChanges
+EmbedPDF.SyncCheckpointChanges.<Clone>$() -> EmbedPDF.SyncCheckpointChanges!
+EmbedPDF.SyncCheckpointChanges.Deconstruct(out System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncCheckpointEntry!>! Effective, out System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncCheckpointEntry!>! KeptAside, out System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncStoredSubmissionEntry!>! Pending, out System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncResource!>! Resources, out System.Collections.Generic.IReadOnlyList<string!>! Released) -> void
+EmbedPDF.SyncCheckpointChanges.Effective.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncCheckpointEntry!>!
+EmbedPDF.SyncCheckpointChanges.Effective.init -> void
+EmbedPDF.SyncCheckpointChanges.Equals(EmbedPDF.SyncCheckpointChanges? other) -> bool
+EmbedPDF.SyncCheckpointChanges.KeptAside.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncCheckpointEntry!>!
+EmbedPDF.SyncCheckpointChanges.KeptAside.init -> void
+EmbedPDF.SyncCheckpointChanges.Pending.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncStoredSubmissionEntry!>!
+EmbedPDF.SyncCheckpointChanges.Pending.init -> void
+EmbedPDF.SyncCheckpointChanges.Released.get -> System.Collections.Generic.IReadOnlyList<string!>!
+EmbedPDF.SyncCheckpointChanges.Released.init -> void
+EmbedPDF.SyncCheckpointChanges.Resources.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncResource!>!
+EmbedPDF.SyncCheckpointChanges.Resources.init -> void
+EmbedPDF.SyncCheckpointChanges.SyncCheckpointChanges(System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncCheckpointEntry!>! Effective, System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncCheckpointEntry!>! KeptAside, System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncStoredSubmissionEntry!>! Pending, System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncResource!>! Resources, System.Collections.Generic.IReadOnlyList<string!>! Released) -> void
+EmbedPDF.SyncCheckpointEntry
+EmbedPDF.SyncCheckpointEntry.<Clone>$() -> EmbedPDF.SyncCheckpointEntry!
+EmbedPDF.SyncCheckpointEntry.Deconstruct(out string! Key, out EmbedPDF.SyncRecord? Record) -> void
+EmbedPDF.SyncCheckpointEntry.Equals(EmbedPDF.SyncCheckpointEntry? other) -> bool
+EmbedPDF.SyncCheckpointEntry.Key.get -> string!
+EmbedPDF.SyncCheckpointEntry.Key.init -> void
+EmbedPDF.SyncCheckpointEntry.Record.get -> EmbedPDF.SyncRecord?
+EmbedPDF.SyncCheckpointEntry.Record.init -> void
+EmbedPDF.SyncCheckpointEntry.SyncCheckpointEntry(string! Key, EmbedPDF.SyncRecord? Record) -> void
+EmbedPDF.SyncCheckpointScope
+EmbedPDF.SyncCheckpointScope.<Clone>$() -> EmbedPDF.SyncCheckpointScope!
+EmbedPDF.SyncCheckpointScope.Base.get -> EmbedPDF.SyncBase!
+EmbedPDF.SyncCheckpointScope.Base.init -> void
+EmbedPDF.SyncCheckpointScope.Deconstruct(out EmbedPDF.SyncBase! Base, out string! UserId) -> void
+EmbedPDF.SyncCheckpointScope.Equals(EmbedPDF.SyncCheckpointScope? other) -> bool
+EmbedPDF.SyncCheckpointScope.SyncCheckpointScope(EmbedPDF.SyncBase! Base, string! UserId) -> void
+EmbedPDF.SyncCheckpointScope.UserId.get -> string!
+EmbedPDF.SyncCheckpointScope.UserId.init -> void
+EmbedPDF.SyncCommitOutcome
+EmbedPDF.SyncCommitOutcome.Aborted = 2 -> EmbedPDF.SyncCommitOutcome
+EmbedPDF.SyncCommitOutcome.Stale = 1 -> EmbedPDF.SyncCommitOutcome
+EmbedPDF.SyncCommitOutcome.Stored = 0 -> EmbedPDF.SyncCommitOutcome
+EmbedPDF.SyncFailureOutcome
+EmbedPDF.SyncFailureOutcome.Aborted = 0 -> EmbedPDF.SyncFailureOutcome
+EmbedPDF.SyncFailureOutcome.Unknown = 1 -> EmbedPDF.SyncFailureOutcome
+EmbedPDF.SyncOrder
+EmbedPDF.SyncOrder.Client = 0 -> EmbedPDF.SyncOrder
+EmbedPDF.SyncOrder.Server = 1 -> EmbedPDF.SyncOrder
+EmbedPDF.SyncPendingSignal
+EmbedPDF.SyncPendingSignal.<Clone>$() -> EmbedPDF.SyncPendingSignal!
+EmbedPDF.SyncPendingSignal.Equals(EmbedPDF.SyncPendingSignal? other) -> bool
+EmbedPDF.SyncRecovery
+EmbedPDF.SyncRecovery.DownloadCopyAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.ReadOnlyMemory<byte>>!
+EmbedPDF.SyncRecovery.GetStatusAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.SyncRecoveryStatus!>!
+EmbedPDF.SyncRecovery.ObserveFailuresAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IAsyncEnumerable<EmbedPDF.SyncFailureOutcome>!>!
+EmbedPDF.SyncRecovery.RetryAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+EmbedPDF.SyncRecoveryState
+EmbedPDF.SyncRecoveryState.Active = 1 -> EmbedPDF.SyncRecoveryState
+EmbedPDF.SyncRecoveryState.Closed = 5 -> EmbedPDF.SyncRecoveryState
+EmbedPDF.SyncRecoveryState.Failed = 3 -> EmbedPDF.SyncRecoveryState
+EmbedPDF.SyncRecoveryState.Opening = 0 -> EmbedPDF.SyncRecoveryState
+EmbedPDF.SyncRecoveryState.Reopen = 4 -> EmbedPDF.SyncRecoveryState
+EmbedPDF.SyncRecoveryState.Retrying = 2 -> EmbedPDF.SyncRecoveryState
+EmbedPDF.SyncRecoveryStatus
+EmbedPDF.SyncRecoveryStatus.<Clone>$() -> EmbedPDF.SyncRecoveryStatus!
+EmbedPDF.SyncRecoveryStatus.CanDownloadCopy.get -> bool
+EmbedPDF.SyncRecoveryStatus.CanDownloadCopy.init -> void
+EmbedPDF.SyncRecoveryStatus.CanRetry.get -> bool
+EmbedPDF.SyncRecoveryStatus.CanRetry.init -> void
+EmbedPDF.SyncRecoveryStatus.Deconstruct(out EmbedPDF.SyncRecoveryState State, out bool CanRetry, out bool CanDownloadCopy) -> void
+EmbedPDF.SyncRecoveryStatus.Equals(EmbedPDF.SyncRecoveryStatus? other) -> bool
+EmbedPDF.SyncRecoveryStatus.State.get -> EmbedPDF.SyncRecoveryState
+EmbedPDF.SyncRecoveryStatus.State.init -> void
+EmbedPDF.SyncRecoveryStatus.SyncRecoveryStatus(EmbedPDF.SyncRecoveryState State, bool CanRetry, bool CanDownloadCopy) -> void
+EmbedPDF.SyncResource
+EmbedPDF.SyncResource.<Clone>$() -> EmbedPDF.SyncResource!
+EmbedPDF.SyncResource.Bytes.get -> System.ReadOnlyMemory<byte>
+EmbedPDF.SyncResource.Bytes.init -> void
+EmbedPDF.SyncResource.Deconstruct(out string! Id, out System.ReadOnlyMemory<byte> Bytes) -> void
+EmbedPDF.SyncResource.Equals(EmbedPDF.SyncResource? other) -> bool
+EmbedPDF.SyncResource.Id.get -> string!
+EmbedPDF.SyncResource.Id.init -> void
+EmbedPDF.SyncResource.SyncResource(string! Id, System.ReadOnlyMemory<byte> Bytes) -> void
+EmbedPDF.SyncStorageBatch
+EmbedPDF.SyncStorageBatch.<Clone>$() -> EmbedPDF.SyncStorageBatch!
+EmbedPDF.SyncStorageBatch.Changes.get -> EmbedPDF.SyncCheckpointChanges?
+EmbedPDF.SyncStorageBatch.Changes.init -> void
+EmbedPDF.SyncStorageBatch.Deconstruct(out int Version, out string! Owner, out string! Generation, out string? Expected, out EmbedPDF.SyncCheckpointChanges? Changes) -> void
+EmbedPDF.SyncStorageBatch.Equals(EmbedPDF.SyncStorageBatch? other) -> bool
+EmbedPDF.SyncStorageBatch.Expected.get -> string?
+EmbedPDF.SyncStorageBatch.Expected.init -> void
+EmbedPDF.SyncStorageBatch.Generation.get -> string!
+EmbedPDF.SyncStorageBatch.Generation.init -> void
+EmbedPDF.SyncStorageBatch.Owner.get -> string!
+EmbedPDF.SyncStorageBatch.Owner.init -> void
+EmbedPDF.SyncStorageBatch.SyncStorageBatch(int Version, string! Owner, string! Generation, string? Expected, EmbedPDF.SyncCheckpointChanges? Changes) -> void
+EmbedPDF.SyncStorageBatch.Version.get -> int
+EmbedPDF.SyncStorageBatch.Version.init -> void
+EmbedPDF.SyncStoredSubmissionEntry
+EmbedPDF.SyncStoredSubmissionEntry.<Clone>$() -> EmbedPDF.SyncStoredSubmissionEntry!
+EmbedPDF.SyncStoredSubmissionEntry.Deconstruct(out string! Key, out EmbedPDF.StoredSyncSubmission? Submission) -> void
+EmbedPDF.SyncStoredSubmissionEntry.Equals(EmbedPDF.SyncStoredSubmissionEntry? other) -> bool
+EmbedPDF.SyncStoredSubmissionEntry.Key.get -> string!
+EmbedPDF.SyncStoredSubmissionEntry.Key.init -> void
+EmbedPDF.SyncStoredSubmissionEntry.Submission.get -> EmbedPDF.StoredSyncSubmission?
+EmbedPDF.SyncStoredSubmissionEntry.Submission.init -> void
+EmbedPDF.SyncStoredSubmissionEntry.SyncStoredSubmissionEntry(string! Key, EmbedPDF.StoredSyncSubmission? Submission) -> void
+EmbedPDF.SyncSubmission
+EmbedPDF.SyncSubmission.<Clone>$() -> EmbedPDF.SyncSubmission!
+EmbedPDF.SyncSubmission.Change.get -> EmbedPDF.SyncChange!
+EmbedPDF.SyncSubmission.Change.init -> void
+EmbedPDF.SyncSubmission.Deconstruct(out string! SubmissionId, out EmbedPDF.SyncChange! Change) -> void
+EmbedPDF.SyncSubmission.Equals(EmbedPDF.SyncSubmission? other) -> bool
+EmbedPDF.SyncSubmission.SubmissionId.get -> string!
+EmbedPDF.SyncSubmission.SubmissionId.init -> void
+EmbedPDF.SyncSubmission.SyncSubmission(string! SubmissionId, EmbedPDF.SyncChange! Change) -> void
+EmbedPDF.ViewerSyncOptions
+EmbedPDF.ViewerSyncOptions.<Clone>$() -> EmbedPDF.ViewerSyncOptions!
+EmbedPDF.ViewerSyncOptions.Connector.get -> EmbedPDF.ISyncConnector?
+EmbedPDF.ViewerSyncOptions.Connector.init -> void
+EmbedPDF.ViewerSyncOptions.Deconstruct(out EmbedPDF.SyncOrder Order) -> void
+EmbedPDF.ViewerSyncOptions.Equals(EmbedPDF.ViewerSyncOptions? other) -> bool
+EmbedPDF.ViewerSyncOptions.Order.get -> EmbedPDF.SyncOrder
+EmbedPDF.ViewerSyncOptions.Order.init -> void
+EmbedPDF.ViewerSyncOptions.ViewerSyncOptions(EmbedPDF.SyncOrder Order) -> void
+abstract EmbedPDF.DocumentSync.Order.get -> EmbedPDF.SyncOrder?
+override EmbedPDF.DocumentSync.Client.Order.get -> EmbedPDF.SyncOrder?
+override EmbedPDF.DocumentSync.Disabled.Order.get -> EmbedPDF.SyncOrder?
+override EmbedPDF.DocumentSync.Server.Order.get -> EmbedPDF.SyncOrder?
+override EmbedPDF.StoredSyncSubmission.Equals(object? obj) -> bool
+override EmbedPDF.StoredSyncSubmission.GetHashCode() -> int
+override EmbedPDF.StoredSyncSubmission.ToString() -> string!
+override EmbedPDF.SyncAnswer.Equals(object? obj) -> bool
+override EmbedPDF.SyncAnswer.GetHashCode() -> int
+override EmbedPDF.SyncAnswer.ToString() -> string!
+override EmbedPDF.SyncCheckpoint.Equals(object? obj) -> bool
+override EmbedPDF.SyncCheckpoint.GetHashCode() -> int
+override EmbedPDF.SyncCheckpoint.ToString() -> string!
+override EmbedPDF.SyncCheckpointChanges.Equals(object? obj) -> bool
+override EmbedPDF.SyncCheckpointChanges.GetHashCode() -> int
+override EmbedPDF.SyncCheckpointChanges.ToString() -> string!
+override EmbedPDF.SyncCheckpointEntry.Equals(object? obj) -> bool
+override EmbedPDF.SyncCheckpointEntry.GetHashCode() -> int
+override EmbedPDF.SyncCheckpointEntry.ToString() -> string!
+override EmbedPDF.SyncCheckpointScope.Equals(object? obj) -> bool
+override EmbedPDF.SyncCheckpointScope.GetHashCode() -> int
+override EmbedPDF.SyncCheckpointScope.ToString() -> string!
+override EmbedPDF.SyncPendingSignal.Equals(object? obj) -> bool
+override EmbedPDF.SyncPendingSignal.GetHashCode() -> int
+override EmbedPDF.SyncPendingSignal.ToString() -> string!
+override EmbedPDF.SyncRecoveryStatus.Equals(object? obj) -> bool
+override EmbedPDF.SyncRecoveryStatus.GetHashCode() -> int
+override EmbedPDF.SyncRecoveryStatus.ToString() -> string!
+override EmbedPDF.SyncResource.Equals(object? obj) -> bool
+override EmbedPDF.SyncResource.GetHashCode() -> int
+override EmbedPDF.SyncResource.ToString() -> string!
+override EmbedPDF.SyncStorageBatch.Equals(object? obj) -> bool
+override EmbedPDF.SyncStorageBatch.GetHashCode() -> int
+override EmbedPDF.SyncStorageBatch.ToString() -> string!
+override EmbedPDF.SyncStoredSubmissionEntry.Equals(object? obj) -> bool
+override EmbedPDF.SyncStoredSubmissionEntry.GetHashCode() -> int
+override EmbedPDF.SyncStoredSubmissionEntry.ToString() -> string!
+override EmbedPDF.SyncSubmission.Equals(object? obj) -> bool
+override EmbedPDF.SyncSubmission.GetHashCode() -> int
+override EmbedPDF.SyncSubmission.ToString() -> string!
+override EmbedPDF.ViewerSyncOptions.Equals(object? obj) -> bool
+override EmbedPDF.ViewerSyncOptions.GetHashCode() -> int
+override EmbedPDF.ViewerSyncOptions.ToString() -> string!
+static EmbedPDF.DocumentSync.ParseAnswer(string! text) -> EmbedPDF.SyncAnswer!
+static EmbedPDF.DocumentSync.ParseSnapshot(string! text) -> EmbedPDF.SyncSnapshot!
+static EmbedPDF.DocumentSync.SplitSnapshot(EmbedPDF.SyncSnapshot! snapshot) -> System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncSnapshot!>!
+static EmbedPDF.DocumentSync.StringifyAnswer(EmbedPDF.SyncAnswer! answer) -> string!
+static EmbedPDF.DocumentSync.StringifySnapshot(EmbedPDF.SyncSnapshot! snapshot) -> string!
+static EmbedPDF.PdfErrorCode.InvalidCheckpoint.get -> EmbedPDF.PdfErrorCode
+static EmbedPDF.PdfErrorCode.MissingCheckpoint.get -> EmbedPDF.PdfErrorCode
+static EmbedPDF.PdfErrorCode.MixedBaseChange.get -> EmbedPDF.PdfErrorCode
+static EmbedPDF.PdfErrorCode.NoRecoveryCopy.get -> EmbedPDF.PdfErrorCode
+static EmbedPDF.PdfErrorCode.NoStorageRetry.get -> EmbedPDF.PdfErrorCode
+static EmbedPDF.PdfErrorCode.PendingFull.get -> EmbedPDF.PdfErrorCode
+static EmbedPDF.PdfErrorCode.PendingSubmissions.get -> EmbedPDF.PdfErrorCode
+static EmbedPDF.PdfErrorCode.RecoveryCopyTimeout.get -> EmbedPDF.PdfErrorCode
+static EmbedPDF.PdfErrorCode.RecoveryRequired.get -> EmbedPDF.PdfErrorCode
+static EmbedPDF.PdfErrorCode.RestoreTimeout.get -> EmbedPDF.PdfErrorCode
+static EmbedPDF.PdfErrorCode.StaleCheckpoint.get -> EmbedPDF.PdfErrorCode
+static EmbedPDF.PdfErrorCode.StorageBusy.get -> EmbedPDF.PdfErrorCode
+static EmbedPDF.PdfErrorCode.StorageReleaseFailed.get -> EmbedPDF.PdfErrorCode
+static EmbedPDF.PdfErrorCode.StorageTimeout.get -> EmbedPDF.PdfErrorCode
+static EmbedPDF.PdfErrorCode.StorageUnavailable.get -> EmbedPDF.PdfErrorCode
+static EmbedPDF.PdfErrorCode.SyncTooComplex.get -> EmbedPDF.PdfErrorCode
+static EmbedPDF.PdfErrorCode.WrongSyncOrder.get -> EmbedPDF.PdfErrorCode
+static EmbedPDF.StoredSyncSubmission.operator !=(EmbedPDF.StoredSyncSubmission? left, EmbedPDF.StoredSyncSubmission? right) -> bool
+static EmbedPDF.StoredSyncSubmission.operator ==(EmbedPDF.StoredSyncSubmission? left, EmbedPDF.StoredSyncSubmission? right) -> bool
+static EmbedPDF.SyncAnswer.operator !=(EmbedPDF.SyncAnswer? left, EmbedPDF.SyncAnswer? right) -> bool
+static EmbedPDF.SyncAnswer.operator ==(EmbedPDF.SyncAnswer? left, EmbedPDF.SyncAnswer? right) -> bool
+static EmbedPDF.SyncCheckpoint.operator !=(EmbedPDF.SyncCheckpoint? left, EmbedPDF.SyncCheckpoint? right) -> bool
+static EmbedPDF.SyncCheckpoint.operator ==(EmbedPDF.SyncCheckpoint? left, EmbedPDF.SyncCheckpoint? right) -> bool
+static EmbedPDF.SyncCheckpointChanges.operator !=(EmbedPDF.SyncCheckpointChanges? left, EmbedPDF.SyncCheckpointChanges? right) -> bool
+static EmbedPDF.SyncCheckpointChanges.operator ==(EmbedPDF.SyncCheckpointChanges? left, EmbedPDF.SyncCheckpointChanges? right) -> bool
+static EmbedPDF.SyncCheckpointEntry.operator !=(EmbedPDF.SyncCheckpointEntry? left, EmbedPDF.SyncCheckpointEntry? right) -> bool
+static EmbedPDF.SyncCheckpointEntry.operator ==(EmbedPDF.SyncCheckpointEntry? left, EmbedPDF.SyncCheckpointEntry? right) -> bool
+static EmbedPDF.SyncCheckpointScope.operator !=(EmbedPDF.SyncCheckpointScope? left, EmbedPDF.SyncCheckpointScope? right) -> bool
+static EmbedPDF.SyncCheckpointScope.operator ==(EmbedPDF.SyncCheckpointScope? left, EmbedPDF.SyncCheckpointScope? right) -> bool
+static EmbedPDF.SyncPendingSignal.operator !=(EmbedPDF.SyncPendingSignal? left, EmbedPDF.SyncPendingSignal? right) -> bool
+static EmbedPDF.SyncPendingSignal.operator ==(EmbedPDF.SyncPendingSignal? left, EmbedPDF.SyncPendingSignal? right) -> bool
+static EmbedPDF.SyncRecoveryStatus.operator !=(EmbedPDF.SyncRecoveryStatus? left, EmbedPDF.SyncRecoveryStatus? right) -> bool
+static EmbedPDF.SyncRecoveryStatus.operator ==(EmbedPDF.SyncRecoveryStatus? left, EmbedPDF.SyncRecoveryStatus? right) -> bool
+static EmbedPDF.SyncResource.operator !=(EmbedPDF.SyncResource? left, EmbedPDF.SyncResource? right) -> bool
+static EmbedPDF.SyncResource.operator ==(EmbedPDF.SyncResource? left, EmbedPDF.SyncResource? right) -> bool
+static EmbedPDF.SyncStorageBatch.operator !=(EmbedPDF.SyncStorageBatch? left, EmbedPDF.SyncStorageBatch? right) -> bool
+static EmbedPDF.SyncStorageBatch.operator ==(EmbedPDF.SyncStorageBatch? left, EmbedPDF.SyncStorageBatch? right) -> bool
+static EmbedPDF.SyncStoredSubmissionEntry.operator !=(EmbedPDF.SyncStoredSubmissionEntry? left, EmbedPDF.SyncStoredSubmissionEntry? right) -> bool
+static EmbedPDF.SyncStoredSubmissionEntry.operator ==(EmbedPDF.SyncStoredSubmissionEntry? left, EmbedPDF.SyncStoredSubmissionEntry? right) -> bool
+static EmbedPDF.SyncSubmission.operator !=(EmbedPDF.SyncSubmission? left, EmbedPDF.SyncSubmission? right) -> bool
+static EmbedPDF.SyncSubmission.operator ==(EmbedPDF.SyncSubmission? left, EmbedPDF.SyncSubmission? right) -> bool
+static EmbedPDF.ViewerSyncOptions.operator !=(EmbedPDF.ViewerSyncOptions? left, EmbedPDF.ViewerSyncOptions? right) -> bool
+static EmbedPDF.ViewerSyncOptions.operator ==(EmbedPDF.ViewerSyncOptions? left, EmbedPDF.ViewerSyncOptions? right) -> bool
+EmbedPDF.PdfViewer.SetTimestampTrust(EmbedPDF.SignatureTrustPort? trust) -> void
+EmbedPDF.PdfViewer.SetTrust(EmbedPDF.SignatureTrustPort? trust) -> void
+EmbedPDF.SignatureAuthorityAt
+EmbedPDF.SignatureAuthorityAt.<Clone>$() -> EmbedPDF.SignatureAuthorityAt!
+EmbedPDF.SignatureAuthorityAt.At.get -> string!
+EmbedPDF.SignatureAuthorityAt.At.init -> void
+EmbedPDF.SignatureAuthorityAt.Authority.get -> EmbedPDF.SignatureQualifiedStatus
+EmbedPDF.SignatureAuthorityAt.Authority.init -> void
+EmbedPDF.SignatureAuthorityAt.Deconstruct(out string! At, out EmbedPDF.SignatureQualifiedStatus Authority) -> void
+EmbedPDF.SignatureAuthorityAt.Equals(EmbedPDF.SignatureAuthorityAt? other) -> bool
+EmbedPDF.SignatureAuthorityAt.SignatureAuthorityAt(string! At, EmbedPDF.SignatureQualifiedStatus Authority) -> void
+EmbedPDF.SignatureCapability.GetDocumentVerdictAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.SignatureDocumentVerdict?>!
+EmbedPDF.SignatureCapability.HasPendingVerdictsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+EmbedPDF.SignatureCapability.HasValidationFailedAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+EmbedPDF.SignatureCertificateQualification
+EmbedPDF.SignatureCertificateQualification.<Clone>$() -> EmbedPDF.SignatureCertificateQualification!
+EmbedPDF.SignatureCertificateQualification.Deconstruct(out EmbedPDF.SignatureQualifiedStatus ForSignatures, out EmbedPDF.SignatureQualifiedStatus ForSeals, out EmbedPDF.SignatureQualifiedStatus ForWebsites, out EmbedPDF.SignatureQualifiedFor! WhenJudged, out EmbedPDF.SignatureQualifiedFor! WhenIssued, out System.Collections.Generic.IReadOnlyList<EmbedPDF.SignatureTrustSource!>! Services) -> void
+EmbedPDF.SignatureCertificateQualification.Equals(EmbedPDF.SignatureCertificateQualification? other) -> bool
+EmbedPDF.SignatureCertificateQualification.ForSeals.get -> EmbedPDF.SignatureQualifiedStatus
+EmbedPDF.SignatureCertificateQualification.ForSeals.init -> void
+EmbedPDF.SignatureCertificateQualification.ForSignatures.get -> EmbedPDF.SignatureQualifiedStatus
+EmbedPDF.SignatureCertificateQualification.ForSignatures.init -> void
+EmbedPDF.SignatureCertificateQualification.ForWebsites.get -> EmbedPDF.SignatureQualifiedStatus
+EmbedPDF.SignatureCertificateQualification.ForWebsites.init -> void
+EmbedPDF.SignatureCertificateQualification.Services.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.SignatureTrustSource!>!
+EmbedPDF.SignatureCertificateQualification.Services.init -> void
+EmbedPDF.SignatureCertificateQualification.SignatureCertificateQualification(EmbedPDF.SignatureQualifiedStatus ForSignatures, EmbedPDF.SignatureQualifiedStatus ForSeals, EmbedPDF.SignatureQualifiedStatus ForWebsites, EmbedPDF.SignatureQualifiedFor! WhenJudged, EmbedPDF.SignatureQualifiedFor! WhenIssued, System.Collections.Generic.IReadOnlyList<EmbedPDF.SignatureTrustSource!>! Services) -> void
+EmbedPDF.SignatureCertificateQualification.WhenIssued.get -> EmbedPDF.SignatureQualifiedFor!
+EmbedPDF.SignatureCertificateQualification.WhenIssued.init -> void
+EmbedPDF.SignatureCertificateQualification.WhenJudged.get -> EmbedPDF.SignatureQualifiedFor!
+EmbedPDF.SignatureCertificateQualification.WhenJudged.init -> void
+EmbedPDF.SignatureConfig.ValidationRevocation.get -> EmbedPDF.SignatureRevocationRoute?
+EmbedPDF.SignatureConfig.ValidationRevocation.init -> void
+EmbedPDF.SignatureDocumentCoverage
+EmbedPDF.SignatureDocumentCoverage.<Clone>$() -> EmbedPDF.SignatureDocumentCoverage!
+EmbedPDF.SignatureDocumentCoverage.Complete.get -> bool
+EmbedPDF.SignatureDocumentCoverage.Complete.init -> void
+EmbedPDF.SignatureDocumentCoverage.Deconstruct(out EmbedPDF.SignatureVerdict! Last, out bool Complete) -> void
+EmbedPDF.SignatureDocumentCoverage.Equals(EmbedPDF.SignatureDocumentCoverage? other) -> bool
+EmbedPDF.SignatureDocumentCoverage.Last.get -> EmbedPDF.SignatureVerdict!
+EmbedPDF.SignatureDocumentCoverage.Last.init -> void
+EmbedPDF.SignatureDocumentCoverage.SignatureDocumentCoverage(EmbedPDF.SignatureVerdict! Last, bool Complete) -> void
+EmbedPDF.SignatureDocumentVerdict
+EmbedPDF.SignatureDocumentVerdict.<Clone>$() -> EmbedPDF.SignatureDocumentVerdict!
+EmbedPDF.SignatureDocumentVerdict.Certification.get -> EmbedPDF.SignatureVerdict?
+EmbedPDF.SignatureDocumentVerdict.Certification.init -> void
+EmbedPDF.SignatureDocumentVerdict.Coverage.get -> EmbedPDF.SignatureDocumentCoverage!
+EmbedPDF.SignatureDocumentVerdict.Coverage.init -> void
+EmbedPDF.SignatureDocumentVerdict.DecidedBy.get -> EmbedPDF.SignatureVerdict!
+EmbedPDF.SignatureDocumentVerdict.DecidedBy.init -> void
+EmbedPDF.SignatureDocumentVerdict.Deconstruct(out EmbedPDF.SignatureSummary Summary, out EmbedPDF.SignatureSummary PersistedSummary, out EmbedPDF.SignatureSummary ShownSummary, out bool InvalidationPredicted, out EmbedPDF.SignatureVerdict! DecidedBy, out EmbedPDF.SignatureDocumentCoverage! Coverage, out EmbedPDF.SignatureVerdict? Certification) -> void
+EmbedPDF.SignatureDocumentVerdict.Equals(EmbedPDF.SignatureDocumentVerdict? other) -> bool
+EmbedPDF.SignatureDocumentVerdict.InvalidationPredicted.get -> bool
+EmbedPDF.SignatureDocumentVerdict.InvalidationPredicted.init -> void
+EmbedPDF.SignatureDocumentVerdict.PersistedSummary.get -> EmbedPDF.SignatureSummary
+EmbedPDF.SignatureDocumentVerdict.PersistedSummary.init -> void
+EmbedPDF.SignatureDocumentVerdict.ShownSummary.get -> EmbedPDF.SignatureSummary
+EmbedPDF.SignatureDocumentVerdict.ShownSummary.init -> void
+EmbedPDF.SignatureDocumentVerdict.SignatureDocumentVerdict(EmbedPDF.SignatureSummary Summary, EmbedPDF.SignatureSummary PersistedSummary, EmbedPDF.SignatureSummary ShownSummary, bool InvalidationPredicted, EmbedPDF.SignatureVerdict! DecidedBy, EmbedPDF.SignatureDocumentCoverage! Coverage, EmbedPDF.SignatureVerdict? Certification) -> void
+EmbedPDF.SignatureDocumentVerdict.Summary.get -> EmbedPDF.SignatureSummary
+EmbedPDF.SignatureDocumentVerdict.Summary.init -> void
+EmbedPDF.SignatureEvent.Validated.Deconstruct(out System.Collections.Generic.IReadOnlyList<EmbedPDF.SignatureVerdict!>! Verdicts, out EmbedPDF.SignatureDocumentVerdict? DocumentVerdict) -> void
+EmbedPDF.SignatureEvent.Validated.DocumentVerdict.get -> EmbedPDF.SignatureDocumentVerdict?
+EmbedPDF.SignatureEvent.Validated.DocumentVerdict.init -> void
+EmbedPDF.SignatureEvent.Validated.Validated(System.Collections.Generic.IReadOnlyList<EmbedPDF.SignatureVerdict!>! Verdicts, EmbedPDF.SignatureDocumentVerdict? DocumentVerdict) -> void
+EmbedPDF.SignaturePoliciesOn
+EmbedPDF.SignaturePoliciesOn.Path = 0 -> EmbedPDF.SignaturePoliciesOn
+EmbedPDF.SignaturePoliciesOn.Signer = 1 -> EmbedPDF.SignaturePoliciesOn
+EmbedPDF.SignatureQualification
+EmbedPDF.SignatureQualification.<Clone>$() -> EmbedPDF.SignatureQualification!
+EmbedPDF.SignatureQualification.Certificate.get -> EmbedPDF.SignatureCertificateQualification!
+EmbedPDF.SignatureQualification.Certificate.init -> void
+EmbedPDF.SignatureQualification.Deconstruct(out EmbedPDF.SignatureQualifiedStatus Signature, out EmbedPDF.SignatureQualifiedKind? Kind, out EmbedPDF.SignatureCertificateQualification! Certificate, out EmbedPDF.SignatureQualifiedStatus? Device, out EmbedPDF.SignatureQualificationProblem? Problem, out System.Collections.Generic.IReadOnlyList<EmbedPDF.SignatureQualificationWarning>! Warnings, out System.Collections.Generic.IReadOnlyList<EmbedPDF.SignatureTrustSourceGap!>! Gaps) -> void
+EmbedPDF.SignatureQualification.Device.get -> EmbedPDF.SignatureQualifiedStatus?
+EmbedPDF.SignatureQualification.Device.init -> void
+EmbedPDF.SignatureQualification.Equals(EmbedPDF.SignatureQualification? other) -> bool
+EmbedPDF.SignatureQualification.Gaps.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.SignatureTrustSourceGap!>!
+EmbedPDF.SignatureQualification.Gaps.init -> void
+EmbedPDF.SignatureQualification.Kind.get -> EmbedPDF.SignatureQualifiedKind?
+EmbedPDF.SignatureQualification.Kind.init -> void
+EmbedPDF.SignatureQualification.Problem.get -> EmbedPDF.SignatureQualificationProblem?
+EmbedPDF.SignatureQualification.Problem.init -> void
+EmbedPDF.SignatureQualification.Signature.get -> EmbedPDF.SignatureQualifiedStatus
+EmbedPDF.SignatureQualification.Signature.init -> void
+EmbedPDF.SignatureQualification.SignatureQualification(EmbedPDF.SignatureQualifiedStatus Signature, EmbedPDF.SignatureQualifiedKind? Kind, EmbedPDF.SignatureCertificateQualification! Certificate, EmbedPDF.SignatureQualifiedStatus? Device, EmbedPDF.SignatureQualificationProblem? Problem, System.Collections.Generic.IReadOnlyList<EmbedPDF.SignatureQualificationWarning>! Warnings, System.Collections.Generic.IReadOnlyList<EmbedPDF.SignatureTrustSourceGap!>! Gaps) -> void
+EmbedPDF.SignatureQualification.Warnings.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.SignatureQualificationWarning>!
+EmbedPDF.SignatureQualification.Warnings.init -> void
+EmbedPDF.SignatureQualificationProblem
+EmbedPDF.SignatureQualificationProblem.CertificateInconsistent = 12 -> EmbedPDF.SignatureQualificationProblem
+EmbedPDF.SignatureQualificationProblem.DeviceNotQualified = 3 -> EmbedPDF.SignatureQualificationProblem
+EmbedPDF.SignatureQualificationProblem.KindsConflict = 13 -> EmbedPDF.SignatureQualificationProblem
+EmbedPDF.SignatureQualificationProblem.ListInconsistent = 9 -> EmbedPDF.SignatureQualificationProblem
+EmbedPDF.SignatureQualificationProblem.ListNotUnderstood = 11 -> EmbedPDF.SignatureQualificationProblem
+EmbedPDF.SignatureQualificationProblem.NotAQualifiedCertificate = 2 -> EmbedPDF.SignatureQualificationProblem
+EmbedPDF.SignatureQualificationProblem.NotGranted = 1 -> EmbedPDF.SignatureQualificationProblem
+EmbedPDF.SignatureQualificationProblem.NotListed = 0 -> EmbedPDF.SignatureQualificationProblem
+EmbedPDF.SignatureQualificationProblem.Other = 16 -> EmbedPDF.SignatureQualificationProblem
+EmbedPDF.SignatureQualificationProblem.ProviderNameDiffers = 10 -> EmbedPDF.SignatureQualificationProblem
+EmbedPDF.SignatureQualificationProblem.RevocationNotChecked = 6 -> EmbedPDF.SignatureQualificationProblem
+EmbedPDF.SignatureQualificationProblem.SignatureInvalid = 4 -> EmbedPDF.SignatureQualificationProblem
+EmbedPDF.SignatureQualificationProblem.SignatureNotChecked = 5 -> EmbedPDF.SignatureQualificationProblem
+EmbedPDF.SignatureQualificationProblem.SourceOutOfDate = 8 -> EmbedPDF.SignatureQualificationProblem
+EmbedPDF.SignatureQualificationProblem.SourceUnavailable = 7 -> EmbedPDF.SignatureQualificationProblem
+EmbedPDF.SignatureQualificationProblem.SourcesDisagree = 15 -> EmbedPDF.SignatureQualificationProblem
+EmbedPDF.SignatureQualificationProblem.TimesDisagree = 14 -> EmbedPDF.SignatureQualificationProblem
+EmbedPDF.SignatureQualificationWarning
+EmbedPDF.SignatureQualificationWarning.KindUnknown = 2 -> EmbedPDF.SignatureQualificationWarning
+EmbedPDF.SignatureQualificationWarning.Other = 3 -> EmbedPDF.SignatureQualificationWarning
+EmbedPDF.SignatureQualificationWarning.ServiceListedTwice = 0 -> EmbedPDF.SignatureQualificationWarning
+EmbedPDF.SignatureQualificationWarning.SeveralTypes = 1 -> EmbedPDF.SignatureQualificationWarning
+EmbedPDF.SignatureQualifiedFor
+EmbedPDF.SignatureQualifiedFor.<Clone>$() -> EmbedPDF.SignatureQualifiedFor!
+EmbedPDF.SignatureQualifiedFor.At.get -> string!
+EmbedPDF.SignatureQualifiedFor.At.init -> void
+EmbedPDF.SignatureQualifiedFor.Deconstruct(out string! At, out EmbedPDF.SignatureQualifiedStatus ForSignatures, out EmbedPDF.SignatureQualifiedStatus ForSeals, out EmbedPDF.SignatureQualifiedStatus ForWebsites) -> void
+EmbedPDF.SignatureQualifiedFor.Equals(EmbedPDF.SignatureQualifiedFor? other) -> bool
+EmbedPDF.SignatureQualifiedFor.ForSeals.get -> EmbedPDF.SignatureQualifiedStatus
+EmbedPDF.SignatureQualifiedFor.ForSeals.init -> void
+EmbedPDF.SignatureQualifiedFor.ForSignatures.get -> EmbedPDF.SignatureQualifiedStatus
+EmbedPDF.SignatureQualifiedFor.ForSignatures.init -> void
+EmbedPDF.SignatureQualifiedFor.ForWebsites.get -> EmbedPDF.SignatureQualifiedStatus
+EmbedPDF.SignatureQualifiedFor.ForWebsites.init -> void
+EmbedPDF.SignatureQualifiedFor.SignatureQualifiedFor(string! At, EmbedPDF.SignatureQualifiedStatus ForSignatures, EmbedPDF.SignatureQualifiedStatus ForSeals, EmbedPDF.SignatureQualifiedStatus ForWebsites) -> void
+EmbedPDF.SignatureQualifiedKind
+EmbedPDF.SignatureQualifiedKind.Seal = 1 -> EmbedPDF.SignatureQualifiedKind
+EmbedPDF.SignatureQualifiedKind.Signature = 0 -> EmbedPDF.SignatureQualifiedKind
+EmbedPDF.SignatureQualifiedStatus
+EmbedPDF.SignatureQualifiedStatus.NotQualified = 1 -> EmbedPDF.SignatureQualifiedStatus
+EmbedPDF.SignatureQualifiedStatus.Qualified = 0 -> EmbedPDF.SignatureQualifiedStatus
+EmbedPDF.SignatureQualifiedStatus.Unknown = 2 -> EmbedPDF.SignatureQualifiedStatus
+EmbedPDF.SignatureSettings.Deconstruct(out EmbedPDF.SignatureMode? Mode, out bool AllowCertify, out bool HasTimestampAuthority, out bool HasRevocation, out bool DocumentTimestamp, out bool HasValidationRevocation, out bool HasTimestampTrust) -> void
+EmbedPDF.SignatureSettings.HasTimestampTrust.get -> bool
+EmbedPDF.SignatureSettings.HasTimestampTrust.init -> void
+EmbedPDF.SignatureSettings.HasValidationRevocation.get -> bool
+EmbedPDF.SignatureSettings.HasValidationRevocation.init -> void
+EmbedPDF.SignatureSettings.SignatureSettings(EmbedPDF.SignatureMode? Mode, bool AllowCertify, bool HasTimestampAuthority, bool HasRevocation, bool DocumentTimestamp, bool HasValidationRevocation, bool HasTimestampTrust) -> void
+EmbedPDF.SignatureSettingsPatch.ClearValidationRevocation.get -> bool
+EmbedPDF.SignatureSettingsPatch.ClearValidationRevocation.init -> void
+EmbedPDF.SignatureSettingsPatch.ValidationRevocation.get -> EmbedPDF.SignatureRevocationRoute?
+EmbedPDF.SignatureSettingsPatch.ValidationRevocation.init -> void
+EmbedPDF.SignatureTimestampQualification
+EmbedPDF.SignatureTimestampQualification.<Clone>$() -> EmbedPDF.SignatureTimestampQualification!
+EmbedPDF.SignatureTimestampQualification.Authority.get -> EmbedPDF.SignatureQualifiedStatus
+EmbedPDF.SignatureTimestampQualification.Authority.init -> void
+EmbedPDF.SignatureTimestampQualification.Deconstruct(out EmbedPDF.SignatureQualifiedStatus Timestamp, out EmbedPDF.SignatureQualifiedStatus Authority, out EmbedPDF.SignatureAuthorityAt! WhenJudged, out EmbedPDF.SignatureAuthorityAt! WhenStamped, out System.Collections.Generic.IReadOnlyList<EmbedPDF.SignatureTrustSource!>! Services, out EmbedPDF.SignatureQualificationProblem? Problem, out System.Collections.Generic.IReadOnlyList<EmbedPDF.SignatureQualificationWarning>! Warnings, out System.Collections.Generic.IReadOnlyList<EmbedPDF.SignatureTrustSourceGap!>! Gaps) -> void
+EmbedPDF.SignatureTimestampQualification.Equals(EmbedPDF.SignatureTimestampQualification? other) -> bool
+EmbedPDF.SignatureTimestampQualification.Gaps.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.SignatureTrustSourceGap!>!
+EmbedPDF.SignatureTimestampQualification.Gaps.init -> void
+EmbedPDF.SignatureTimestampQualification.Problem.get -> EmbedPDF.SignatureQualificationProblem?
+EmbedPDF.SignatureTimestampQualification.Problem.init -> void
+EmbedPDF.SignatureTimestampQualification.Services.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.SignatureTrustSource!>!
+EmbedPDF.SignatureTimestampQualification.Services.init -> void
+EmbedPDF.SignatureTimestampQualification.SignatureTimestampQualification(EmbedPDF.SignatureQualifiedStatus Timestamp, EmbedPDF.SignatureQualifiedStatus Authority, EmbedPDF.SignatureAuthorityAt! WhenJudged, EmbedPDF.SignatureAuthorityAt! WhenStamped, System.Collections.Generic.IReadOnlyList<EmbedPDF.SignatureTrustSource!>! Services, EmbedPDF.SignatureQualificationProblem? Problem, System.Collections.Generic.IReadOnlyList<EmbedPDF.SignatureQualificationWarning>! Warnings, System.Collections.Generic.IReadOnlyList<EmbedPDF.SignatureTrustSourceGap!>! Gaps) -> void
+EmbedPDF.SignatureTimestampQualification.Timestamp.get -> EmbedPDF.SignatureQualifiedStatus
+EmbedPDF.SignatureTimestampQualification.Timestamp.init -> void
+EmbedPDF.SignatureTimestampQualification.Warnings.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.SignatureQualificationWarning>!
+EmbedPDF.SignatureTimestampQualification.Warnings.init -> void
+EmbedPDF.SignatureTimestampQualification.WhenJudged.get -> EmbedPDF.SignatureAuthorityAt!
+EmbedPDF.SignatureTimestampQualification.WhenJudged.init -> void
+EmbedPDF.SignatureTimestampQualification.WhenStamped.get -> EmbedPDF.SignatureAuthorityAt!
+EmbedPDF.SignatureTimestampQualification.WhenStamped.init -> void
+EmbedPDF.SignatureTimestampVerdict.Deconstruct(out EmbedPDF.SignatureCryptography Cryptography, out EmbedPDF.SignatureTrustStatus Trust, out string? TrustReason, out EmbedPDF.SignatureTrustProblem? TrustProblem, out EmbedPDF.SignatureTrustSource? TrustedThrough, out System.Collections.Generic.IReadOnlyList<EmbedPDF.SignatureTrustSourceGap!>! TrustGaps, out System.Collections.Generic.IReadOnlyList<System.ReadOnlyMemory<byte>>? Path, out EmbedPDF.SignatureValidationTime! ValidationTime, out EmbedPDF.SignatureRevocationStatus Revocation, out bool RevocationAnswered, out string? RevocationReason, out string? AuthorityName, out EmbedPDF.SignatureTimestampQualification? Qualification, out EmbedPDF.SignatureSummary Summary, out string? StampedAt, out System.ReadOnlyMemory<byte>? AuthorityCertificate) -> void
+EmbedPDF.SignatureTimestampVerdict.Path.get -> System.Collections.Generic.IReadOnlyList<System.ReadOnlyMemory<byte>>?
+EmbedPDF.SignatureTimestampVerdict.Path.init -> void
+EmbedPDF.SignatureTimestampVerdict.Qualification.get -> EmbedPDF.SignatureTimestampQualification?
+EmbedPDF.SignatureTimestampVerdict.Qualification.init -> void
+EmbedPDF.SignatureTimestampVerdict.RevocationAnswered.get -> bool
+EmbedPDF.SignatureTimestampVerdict.RevocationAnswered.init -> void
+EmbedPDF.SignatureTimestampVerdict.SignatureTimestampVerdict(EmbedPDF.SignatureCryptography Cryptography, EmbedPDF.SignatureTrustStatus Trust, string? TrustReason, EmbedPDF.SignatureTrustProblem? TrustProblem, EmbedPDF.SignatureTrustSource? TrustedThrough, System.Collections.Generic.IReadOnlyList<EmbedPDF.SignatureTrustSourceGap!>! TrustGaps, System.Collections.Generic.IReadOnlyList<System.ReadOnlyMemory<byte>>? Path, EmbedPDF.SignatureValidationTime! ValidationTime, EmbedPDF.SignatureRevocationStatus Revocation, bool RevocationAnswered, string? RevocationReason, string? AuthorityName, EmbedPDF.SignatureTimestampQualification? Qualification, EmbedPDF.SignatureSummary Summary, string? StampedAt, System.ReadOnlyMemory<byte>? AuthorityCertificate) -> void
+EmbedPDF.SignatureTimestampVerdict.TrustGaps.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.SignatureTrustSourceGap!>!
+EmbedPDF.SignatureTimestampVerdict.TrustGaps.init -> void
+EmbedPDF.SignatureTimestampVerdict.TrustProblem.get -> EmbedPDF.SignatureTrustProblem?
+EmbedPDF.SignatureTimestampVerdict.TrustProblem.init -> void
+EmbedPDF.SignatureTimestampVerdict.TrustedThrough.get -> EmbedPDF.SignatureTrustSource?
+EmbedPDF.SignatureTimestampVerdict.TrustedThrough.init -> void
+EmbedPDF.SignatureTrustAnchor
+EmbedPDF.SignatureTrustAnchor.<Clone>$() -> EmbedPDF.SignatureTrustAnchor!
+EmbedPDF.SignatureTrustAnchor.Certificate.get -> System.ReadOnlyMemory<byte>
+EmbedPDF.SignatureTrustAnchor.Certificate.init -> void
+EmbedPDF.SignatureTrustAnchor.Deconstruct(out System.ReadOnlyMemory<byte> Certificate, out System.Collections.Generic.IReadOnlyList<EmbedPDF.SignatureTrustUse>! Uses, out EmbedPDF.SignatureTrustSource! Source) -> void
+EmbedPDF.SignatureTrustAnchor.Equals(EmbedPDF.SignatureTrustAnchor? other) -> bool
+EmbedPDF.SignatureTrustAnchor.Periods.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.SignatureTrustPeriod!>?
+EmbedPDF.SignatureTrustAnchor.Periods.init -> void
+EmbedPDF.SignatureTrustAnchor.Policies.get -> System.Collections.Generic.IReadOnlyList<string!>?
+EmbedPDF.SignatureTrustAnchor.Policies.init -> void
+EmbedPDF.SignatureTrustAnchor.PoliciesOn.get -> EmbedPDF.SignaturePoliciesOn?
+EmbedPDF.SignatureTrustAnchor.PoliciesOn.init -> void
+EmbedPDF.SignatureTrustAnchor.SignatureTrustAnchor(System.ReadOnlyMemory<byte> Certificate, System.Collections.Generic.IReadOnlyList<EmbedPDF.SignatureTrustUse>! Uses, EmbedPDF.SignatureTrustSource! Source) -> void
+EmbedPDF.SignatureTrustAnchor.Signers.get -> System.Collections.Generic.IReadOnlyList<System.ReadOnlyMemory<byte>>?
+EmbedPDF.SignatureTrustAnchor.Signers.init -> void
+EmbedPDF.SignatureTrustAnchor.Source.get -> EmbedPDF.SignatureTrustSource!
+EmbedPDF.SignatureTrustAnchor.Source.init -> void
+EmbedPDF.SignatureTrustAnchor.Uses.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.SignatureTrustUse>!
+EmbedPDF.SignatureTrustAnchor.Uses.init -> void
+EmbedPDF.SignatureTrustAnswer
+EmbedPDF.SignatureTrustAnswer.<Clone>$() -> EmbedPDF.SignatureTrustAnswer!
+EmbedPDF.SignatureTrustAnswer.Anchors.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.SignatureTrustAnchor!>!
+EmbedPDF.SignatureTrustAnswer.Anchors.init -> void
+EmbedPDF.SignatureTrustAnswer.Candidates.get -> System.Collections.Generic.IReadOnlyList<System.ReadOnlyMemory<byte>>!
+EmbedPDF.SignatureTrustAnswer.Candidates.init -> void
+EmbedPDF.SignatureTrustAnswer.Deconstruct(out System.Collections.Generic.IReadOnlyList<EmbedPDF.SignatureTrustAnchor!>! Anchors) -> void
+EmbedPDF.SignatureTrustAnswer.Equals(EmbedPDF.SignatureTrustAnswer? other) -> bool
+EmbedPDF.SignatureTrustAnswer.Missing.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.SignatureTrustSourceGap!>!
+EmbedPDF.SignatureTrustAnswer.Missing.init -> void
+EmbedPDF.SignatureTrustAnswer.Restrictions.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.SignatureTrustAnchor!>!
+EmbedPDF.SignatureTrustAnswer.Restrictions.init -> void
+EmbedPDF.SignatureTrustAnswer.SignatureTrustAnswer(System.Collections.Generic.IReadOnlyList<EmbedPDF.SignatureTrustAnchor!>! Anchors) -> void
+EmbedPDF.SignatureTrustGapReason
+EmbedPDF.SignatureTrustGapReason.NotAuthentic = 2 -> EmbedPDF.SignatureTrustGapReason
+EmbedPDF.SignatureTrustGapReason.NotLoaded = 0 -> EmbedPDF.SignatureTrustGapReason
+EmbedPDF.SignatureTrustGapReason.NotUnderstood = 3 -> EmbedPDF.SignatureTrustGapReason
+EmbedPDF.SignatureTrustGapReason.Other = 4 -> EmbedPDF.SignatureTrustGapReason
+EmbedPDF.SignatureTrustGapReason.OutOfDate = 1 -> EmbedPDF.SignatureTrustGapReason
+EmbedPDF.SignatureTrustPeriod
+EmbedPDF.SignatureTrustPeriod.<Clone>$() -> EmbedPDF.SignatureTrustPeriod!
+EmbedPDF.SignatureTrustPeriod.Deconstruct(out string! From) -> void
+EmbedPDF.SignatureTrustPeriod.Equals(EmbedPDF.SignatureTrustPeriod? other) -> bool
+EmbedPDF.SignatureTrustPeriod.From.get -> string!
+EmbedPDF.SignatureTrustPeriod.From.init -> void
+EmbedPDF.SignatureTrustPeriod.SignatureTrustPeriod(string! From) -> void
+EmbedPDF.SignatureTrustPeriod.Until.get -> string?
+EmbedPDF.SignatureTrustPeriod.Until.init -> void
+EmbedPDF.SignatureTrustPort
+EmbedPDF.SignatureTrustProblem
+EmbedPDF.SignatureTrustProblem.NoPath = 3 -> EmbedPDF.SignatureTrustProblem
+EmbedPDF.SignatureTrustProblem.NoneConfigured = 0 -> EmbedPDF.SignatureTrustProblem
+EmbedPDF.SignatureTrustProblem.NotForSigning = 6 -> EmbedPDF.SignatureTrustProblem
+EmbedPDF.SignatureTrustProblem.NotForTimestamping = 7 -> EmbedPDF.SignatureTrustProblem
+EmbedPDF.SignatureTrustProblem.Other = 8 -> EmbedPDF.SignatureTrustProblem
+EmbedPDF.SignatureTrustProblem.OutsideDates = 4 -> EmbedPDF.SignatureTrustProblem
+EmbedPDF.SignatureTrustProblem.OutsideLimits = 5 -> EmbedPDF.SignatureTrustProblem
+EmbedPDF.SignatureTrustProblem.SourceOutOfDate = 2 -> EmbedPDF.SignatureTrustProblem
+EmbedPDF.SignatureTrustProblem.SourceUnavailable = 1 -> EmbedPDF.SignatureTrustProblem
+EmbedPDF.SignatureTrustRequest
+EmbedPDF.SignatureTrustRequest.<Clone>$() -> EmbedPDF.SignatureTrustRequest!
+EmbedPDF.SignatureTrustRequest.At.get -> string!
+EmbedPDF.SignatureTrustRequest.At.init -> void
+EmbedPDF.SignatureTrustRequest.AtKind.get -> EmbedPDF.SignatureValidationTimeKind
+EmbedPDF.SignatureTrustRequest.AtKind.init -> void
+EmbedPDF.SignatureTrustRequest.Candidates.get -> System.Collections.Generic.IReadOnlyList<System.ReadOnlyMemory<byte>>!
+EmbedPDF.SignatureTrustRequest.Candidates.init -> void
+EmbedPDF.SignatureTrustRequest.Certificate.get -> System.ReadOnlyMemory<byte>
+EmbedPDF.SignatureTrustRequest.Certificate.init -> void
+EmbedPDF.SignatureTrustRequest.Check.get -> long
+EmbedPDF.SignatureTrustRequest.Check.init -> void
+EmbedPDF.SignatureTrustRequest.Deconstruct(out EmbedPDF.SignatureTrustUse Use, out string! At, out EmbedPDF.SignatureValidationTimeKind AtKind, out long Check, out System.ReadOnlyMemory<byte> Certificate, out System.Collections.Generic.IReadOnlyList<System.ReadOnlyMemory<byte>>! Candidates) -> void
+EmbedPDF.SignatureTrustRequest.Equals(EmbedPDF.SignatureTrustRequest? other) -> bool
+EmbedPDF.SignatureTrustRequest.SignatureTrustRequest(EmbedPDF.SignatureTrustUse Use, string! At, EmbedPDF.SignatureValidationTimeKind AtKind, long Check, System.ReadOnlyMemory<byte> Certificate, System.Collections.Generic.IReadOnlyList<System.ReadOnlyMemory<byte>>! Candidates) -> void
+EmbedPDF.SignatureTrustRequest.Use.get -> EmbedPDF.SignatureTrustUse
+EmbedPDF.SignatureTrustRequest.Use.init -> void
+EmbedPDF.SignatureTrustSource
+EmbedPDF.SignatureTrustSource.AdobeApproved
+EmbedPDF.SignatureTrustSource.AdobeApproved.AdobeApproved(string! Name, bool PublisherChecked, string! IssuedAt, string! RefreshedAt) -> void
+EmbedPDF.SignatureTrustSource.AdobeApproved.Deconstruct(out string! Name, out bool PublisherChecked, out string! IssuedAt, out string! RefreshedAt) -> void
+EmbedPDF.SignatureTrustSource.AdobeApproved.Equals(EmbedPDF.SignatureTrustSource.AdobeApproved? other) -> bool
+EmbedPDF.SignatureTrustSource.AdobeApproved.IssuedAt.get -> string!
+EmbedPDF.SignatureTrustSource.AdobeApproved.IssuedAt.init -> void
+EmbedPDF.SignatureTrustSource.AdobeApproved.Name.get -> string!
+EmbedPDF.SignatureTrustSource.AdobeApproved.Name.init -> void
+EmbedPDF.SignatureTrustSource.AdobeApproved.PublisherChecked.get -> bool
+EmbedPDF.SignatureTrustSource.AdobeApproved.PublisherChecked.init -> void
+EmbedPDF.SignatureTrustSource.AdobeApproved.RefreshedAt.get -> string!
+EmbedPDF.SignatureTrustSource.AdobeApproved.RefreshedAt.init -> void
+EmbedPDF.SignatureTrustSource.AdobeEu
+EmbedPDF.SignatureTrustSource.AdobeEu.AdobeEu(string! Name, string? Country, bool PublisherChecked, string! IssuedAt, string! RefreshedAt) -> void
+EmbedPDF.SignatureTrustSource.AdobeEu.Country.get -> string?
+EmbedPDF.SignatureTrustSource.AdobeEu.Country.init -> void
+EmbedPDF.SignatureTrustSource.AdobeEu.Deconstruct(out string! Name, out string? Country, out bool PublisherChecked, out string! IssuedAt, out string! RefreshedAt) -> void
+EmbedPDF.SignatureTrustSource.AdobeEu.Equals(EmbedPDF.SignatureTrustSource.AdobeEu? other) -> bool
+EmbedPDF.SignatureTrustSource.AdobeEu.IssuedAt.get -> string!
+EmbedPDF.SignatureTrustSource.AdobeEu.IssuedAt.init -> void
+EmbedPDF.SignatureTrustSource.AdobeEu.Name.get -> string!
+EmbedPDF.SignatureTrustSource.AdobeEu.Name.init -> void
+EmbedPDF.SignatureTrustSource.AdobeEu.PublisherChecked.get -> bool
+EmbedPDF.SignatureTrustSource.AdobeEu.PublisherChecked.init -> void
+EmbedPDF.SignatureTrustSource.AdobeEu.RefreshedAt.get -> string!
+EmbedPDF.SignatureTrustSource.AdobeEu.RefreshedAt.init -> void
+EmbedPDF.SignatureTrustSource.App
+EmbedPDF.SignatureTrustSource.App.App(string! Name) -> void
+EmbedPDF.SignatureTrustSource.App.Deconstruct(out string! Name) -> void
+EmbedPDF.SignatureTrustSource.App.Equals(EmbedPDF.SignatureTrustSource.App? other) -> bool
+EmbedPDF.SignatureTrustSource.App.Name.get -> string!
+EmbedPDF.SignatureTrustSource.App.Name.init -> void
+EmbedPDF.SignatureTrustSource.EuTrustedList
+EmbedPDF.SignatureTrustSource.EuTrustedList.Country.get -> string!
+EmbedPDF.SignatureTrustSource.EuTrustedList.Country.init -> void
+EmbedPDF.SignatureTrustSource.EuTrustedList.Deconstruct(out string! Name, out string! Country, out string! Provider, out string! Service, out string! ServiceType, out bool PublisherChecked, out string! IssuedAt, out string! RefreshedAt) -> void
+EmbedPDF.SignatureTrustSource.EuTrustedList.Equals(EmbedPDF.SignatureTrustSource.EuTrustedList? other) -> bool
+EmbedPDF.SignatureTrustSource.EuTrustedList.EuTrustedList(string! Name, string! Country, string! Provider, string! Service, string! ServiceType, bool PublisherChecked, string! IssuedAt, string! RefreshedAt) -> void
+EmbedPDF.SignatureTrustSource.EuTrustedList.IssuedAt.get -> string!
+EmbedPDF.SignatureTrustSource.EuTrustedList.IssuedAt.init -> void
+EmbedPDF.SignatureTrustSource.EuTrustedList.Name.get -> string!
+EmbedPDF.SignatureTrustSource.EuTrustedList.Name.init -> void
+EmbedPDF.SignatureTrustSource.EuTrustedList.Provider.get -> string!
+EmbedPDF.SignatureTrustSource.EuTrustedList.Provider.init -> void
+EmbedPDF.SignatureTrustSource.EuTrustedList.PublisherChecked.get -> bool
+EmbedPDF.SignatureTrustSource.EuTrustedList.PublisherChecked.init -> void
+EmbedPDF.SignatureTrustSource.EuTrustedList.RefreshedAt.get -> string!
+EmbedPDF.SignatureTrustSource.EuTrustedList.RefreshedAt.init -> void
+EmbedPDF.SignatureTrustSource.EuTrustedList.Service.get -> string!
+EmbedPDF.SignatureTrustSource.EuTrustedList.Service.init -> void
+EmbedPDF.SignatureTrustSource.EuTrustedList.ServiceType.get -> string!
+EmbedPDF.SignatureTrustSource.EuTrustedList.ServiceType.init -> void
+EmbedPDF.SignatureTrustSource.Other
+EmbedPDF.SignatureTrustSource.Other.Deconstruct(out string! Name) -> void
+EmbedPDF.SignatureTrustSource.Other.Equals(EmbedPDF.SignatureTrustSource.Other? other) -> bool
+EmbedPDF.SignatureTrustSource.Other.Name.get -> string!
+EmbedPDF.SignatureTrustSource.Other.Name.init -> void
+EmbedPDF.SignatureTrustSource.Other.Other(string! Name) -> void
+EmbedPDF.SignatureTrustSource.SignatureTrustSource(EmbedPDF.SignatureTrustSource! original) -> void
+EmbedPDF.SignatureTrustSource.TrustList
+EmbedPDF.SignatureTrustSource.TrustList.Deconstruct(out string! Name, out string! List) -> void
+EmbedPDF.SignatureTrustSource.TrustList.Equals(EmbedPDF.SignatureTrustSource.TrustList? other) -> bool
+EmbedPDF.SignatureTrustSource.TrustList.List.get -> string!
+EmbedPDF.SignatureTrustSource.TrustList.List.init -> void
+EmbedPDF.SignatureTrustSource.TrustList.Name.get -> string!
+EmbedPDF.SignatureTrustSource.TrustList.Name.init -> void
+EmbedPDF.SignatureTrustSource.TrustList.TrustList(string! Name, string! List) -> void
+EmbedPDF.SignatureTrustSourceGap
+EmbedPDF.SignatureTrustSourceGap.<Clone>$() -> EmbedPDF.SignatureTrustSourceGap!
+EmbedPDF.SignatureTrustSourceGap.Deconstruct(out EmbedPDF.SignatureTrustSource! Source, out EmbedPDF.SignatureTrustGapReason Reason, out string? Detail) -> void
+EmbedPDF.SignatureTrustSourceGap.Detail.get -> string?
+EmbedPDF.SignatureTrustSourceGap.Detail.init -> void
+EmbedPDF.SignatureTrustSourceGap.Equals(EmbedPDF.SignatureTrustSourceGap? other) -> bool
+EmbedPDF.SignatureTrustSourceGap.Reason.get -> EmbedPDF.SignatureTrustGapReason
+EmbedPDF.SignatureTrustSourceGap.Reason.init -> void
+EmbedPDF.SignatureTrustSourceGap.SignatureTrustSourceGap(EmbedPDF.SignatureTrustSource! Source, EmbedPDF.SignatureTrustGapReason Reason, string? Detail) -> void
+EmbedPDF.SignatureTrustSourceGap.Source.get -> EmbedPDF.SignatureTrustSource!
+EmbedPDF.SignatureTrustSourceGap.Source.init -> void
+EmbedPDF.SignatureTrustUse
+EmbedPDF.SignatureTrustUse.Certification = 1 -> EmbedPDF.SignatureTrustUse
+EmbedPDF.SignatureTrustUse.Signatures = 0 -> EmbedPDF.SignatureTrustUse
+EmbedPDF.SignatureTrustUse.Timestamps = 2 -> EmbedPDF.SignatureTrustUse
+EmbedPDF.SignatureTrustedCertificate
+EmbedPDF.SignatureTrustedCertificate.<Clone>$() -> EmbedPDF.SignatureTrustedCertificate!
+EmbedPDF.SignatureTrustedCertificate.Certificate.get -> System.ReadOnlyMemory<byte>
+EmbedPDF.SignatureTrustedCertificate.Certificate.init -> void
+EmbedPDF.SignatureTrustedCertificate.Deconstruct(out System.ReadOnlyMemory<byte> Certificate) -> void
+EmbedPDF.SignatureTrustedCertificate.Equals(EmbedPDF.SignatureTrustedCertificate? other) -> bool
+EmbedPDF.SignatureTrustedCertificate.Name.get -> string?
+EmbedPDF.SignatureTrustedCertificate.Name.init -> void
+EmbedPDF.SignatureTrustedCertificate.SignatureTrustedCertificate(System.ReadOnlyMemory<byte> Certificate) -> void
+EmbedPDF.SignatureTrustedCertificate.Signers.get -> System.Collections.Generic.IReadOnlyList<System.ReadOnlyMemory<byte>>?
+EmbedPDF.SignatureTrustedCertificate.Signers.init -> void
+EmbedPDF.SignatureTrustedCertificate.Uses.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.SignatureTrustUse>?
+EmbedPDF.SignatureTrustedCertificate.Uses.init -> void
+EmbedPDF.SignatureValidationTimeKind
+EmbedPDF.SignatureValidationTimeKind.Now = 0 -> EmbedPDF.SignatureValidationTimeKind
+EmbedPDF.SignatureValidationTimeKind.Timestamp = 1 -> EmbedPDF.SignatureValidationTimeKind
+EmbedPDF.SignatureVerdict.Deconstruct(out EmbedPDF.SignatureInfo! Signature, out EmbedPDF.SignatureIntegrity Integrity, out EmbedPDF.SignatureCryptography Cryptography, out EmbedPDF.SignatureTrustStatus Trust, out string? TrustReason, out EmbedPDF.SignatureTrustProblem? TrustProblem, out EmbedPDF.SignatureTrustSource? TrustedThrough, out System.Collections.Generic.IReadOnlyList<EmbedPDF.SignatureTrustSourceGap!>! TrustGaps, out System.Collections.Generic.IReadOnlyList<System.ReadOnlyMemory<byte>>? Path, out string? SignerName, out EmbedPDF.SignatureValidationTime! ValidationTime, out EmbedPDF.SignatureModifications! Modifications, out EmbedPDF.SignatureSummary Summary, out EmbedPDF.SignatureSummary PersistedSummary, out bool InvalidationPredicted, out EmbedPDF.SignatureSummary ShownSummary, out EmbedPDF.SignatureRevocationStatus Revocation, out bool RevocationAnswered, out string? RevocationReason, out EmbedPDF.SignatureTimestampVerdict? Timestamp, out EmbedPDF.SignatureLongTermVerdict! LongTerm, out EmbedPDF.SignatureQualification? Qualification) -> void
+EmbedPDF.SignatureVerdict.InvalidationPredicted.get -> bool
+EmbedPDF.SignatureVerdict.InvalidationPredicted.init -> void
+EmbedPDF.SignatureVerdict.Path.get -> System.Collections.Generic.IReadOnlyList<System.ReadOnlyMemory<byte>>?
+EmbedPDF.SignatureVerdict.Path.init -> void
+EmbedPDF.SignatureVerdict.PersistedSummary.get -> EmbedPDF.SignatureSummary
+EmbedPDF.SignatureVerdict.PersistedSummary.init -> void
+EmbedPDF.SignatureVerdict.Qualification.get -> EmbedPDF.SignatureQualification?
+EmbedPDF.SignatureVerdict.Qualification.init -> void
+EmbedPDF.SignatureVerdict.RevocationAnswered.get -> bool
+EmbedPDF.SignatureVerdict.RevocationAnswered.init -> void
+EmbedPDF.SignatureVerdict.ShownSummary.get -> EmbedPDF.SignatureSummary
+EmbedPDF.SignatureVerdict.ShownSummary.init -> void
+EmbedPDF.SignatureVerdict.SignatureVerdict(EmbedPDF.SignatureInfo! Signature, EmbedPDF.SignatureIntegrity Integrity, EmbedPDF.SignatureCryptography Cryptography, EmbedPDF.SignatureTrustStatus Trust, string? TrustReason, EmbedPDF.SignatureTrustProblem? TrustProblem, EmbedPDF.SignatureTrustSource? TrustedThrough, System.Collections.Generic.IReadOnlyList<EmbedPDF.SignatureTrustSourceGap!>! TrustGaps, System.Collections.Generic.IReadOnlyList<System.ReadOnlyMemory<byte>>? Path, string? SignerName, EmbedPDF.SignatureValidationTime! ValidationTime, EmbedPDF.SignatureModifications! Modifications, EmbedPDF.SignatureSummary Summary, EmbedPDF.SignatureSummary PersistedSummary, bool InvalidationPredicted, EmbedPDF.SignatureSummary ShownSummary, EmbedPDF.SignatureRevocationStatus Revocation, bool RevocationAnswered, string? RevocationReason, EmbedPDF.SignatureTimestampVerdict? Timestamp, EmbedPDF.SignatureLongTermVerdict! LongTerm, EmbedPDF.SignatureQualification? Qualification) -> void
+EmbedPDF.SignatureVerdict.SignerName.get -> string?
+EmbedPDF.SignatureVerdict.SignerName.init -> void
+EmbedPDF.SignatureVerdict.TrustGaps.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.SignatureTrustSourceGap!>!
+EmbedPDF.SignatureVerdict.TrustGaps.init -> void
+EmbedPDF.SignatureVerdict.TrustProblem.get -> EmbedPDF.SignatureTrustProblem?
+EmbedPDF.SignatureVerdict.TrustProblem.init -> void
+EmbedPDF.SignatureVerdict.TrustedThrough.get -> EmbedPDF.SignatureTrustSource?
+EmbedPDF.SignatureVerdict.TrustedThrough.init -> void
+EmbedPDF.TrustAnchors.Name.get -> string?
+EmbedPDF.TrustAnchors.Name.init -> void
+EmbedPDF.TrustAnchors.Uses.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.SignatureTrustUse>?
+EmbedPDF.TrustAnchors.Uses.init -> void
+abstract EmbedPDF.SignatureTrustSource.<Clone>$() -> EmbedPDF.SignatureTrustSource!
+override EmbedPDF.SignatureAuthorityAt.Equals(object? obj) -> bool
+override EmbedPDF.SignatureAuthorityAt.GetHashCode() -> int
+override EmbedPDF.SignatureAuthorityAt.ToString() -> string!
+override EmbedPDF.SignatureCertificateQualification.Equals(object? obj) -> bool
+override EmbedPDF.SignatureCertificateQualification.GetHashCode() -> int
+override EmbedPDF.SignatureCertificateQualification.ToString() -> string!
+override EmbedPDF.SignatureDocumentCoverage.Equals(object? obj) -> bool
+override EmbedPDF.SignatureDocumentCoverage.GetHashCode() -> int
+override EmbedPDF.SignatureDocumentCoverage.ToString() -> string!
+override EmbedPDF.SignatureDocumentVerdict.Equals(object? obj) -> bool
+override EmbedPDF.SignatureDocumentVerdict.GetHashCode() -> int
+override EmbedPDF.SignatureDocumentVerdict.ToString() -> string!
+override EmbedPDF.SignatureQualification.Equals(object? obj) -> bool
+override EmbedPDF.SignatureQualification.GetHashCode() -> int
+override EmbedPDF.SignatureQualification.ToString() -> string!
+override EmbedPDF.SignatureQualifiedFor.Equals(object? obj) -> bool
+override EmbedPDF.SignatureQualifiedFor.GetHashCode() -> int
+override EmbedPDF.SignatureQualifiedFor.ToString() -> string!
+override EmbedPDF.SignatureTimestampQualification.Equals(object? obj) -> bool
+override EmbedPDF.SignatureTimestampQualification.GetHashCode() -> int
+override EmbedPDF.SignatureTimestampQualification.ToString() -> string!
+override EmbedPDF.SignatureTrustAnchor.Equals(object? obj) -> bool
+override EmbedPDF.SignatureTrustAnchor.GetHashCode() -> int
+override EmbedPDF.SignatureTrustAnchor.ToString() -> string!
+override EmbedPDF.SignatureTrustAnswer.Equals(object? obj) -> bool
+override EmbedPDF.SignatureTrustAnswer.GetHashCode() -> int
+override EmbedPDF.SignatureTrustAnswer.ToString() -> string!
+override EmbedPDF.SignatureTrustPeriod.Equals(object? obj) -> bool
+override EmbedPDF.SignatureTrustPeriod.GetHashCode() -> int
+override EmbedPDF.SignatureTrustPeriod.ToString() -> string!
+override EmbedPDF.SignatureTrustRequest.Equals(object? obj) -> bool
+override EmbedPDF.SignatureTrustRequest.GetHashCode() -> int
+override EmbedPDF.SignatureTrustRequest.ToString() -> string!
+override EmbedPDF.SignatureTrustSource.AdobeApproved.<Clone>$() -> EmbedPDF.SignatureTrustSource.AdobeApproved!
+override EmbedPDF.SignatureTrustSource.AdobeApproved.Equals(object? obj) -> bool
+override EmbedPDF.SignatureTrustSource.AdobeApproved.GetHashCode() -> int
+override EmbedPDF.SignatureTrustSource.AdobeApproved.ToString() -> string!
+override EmbedPDF.SignatureTrustSource.AdobeEu.<Clone>$() -> EmbedPDF.SignatureTrustSource.AdobeEu!
+override EmbedPDF.SignatureTrustSource.AdobeEu.Equals(object? obj) -> bool
+override EmbedPDF.SignatureTrustSource.AdobeEu.GetHashCode() -> int
+override EmbedPDF.SignatureTrustSource.AdobeEu.ToString() -> string!
+override EmbedPDF.SignatureTrustSource.App.<Clone>$() -> EmbedPDF.SignatureTrustSource.App!
+override EmbedPDF.SignatureTrustSource.App.Equals(object? obj) -> bool
+override EmbedPDF.SignatureTrustSource.App.GetHashCode() -> int
+override EmbedPDF.SignatureTrustSource.App.ToString() -> string!
+override EmbedPDF.SignatureTrustSource.Equals(object? obj) -> bool
+override EmbedPDF.SignatureTrustSource.EuTrustedList.<Clone>$() -> EmbedPDF.SignatureTrustSource.EuTrustedList!
+override EmbedPDF.SignatureTrustSource.EuTrustedList.Equals(object? obj) -> bool
+override EmbedPDF.SignatureTrustSource.EuTrustedList.GetHashCode() -> int
+override EmbedPDF.SignatureTrustSource.EuTrustedList.ToString() -> string!
+override EmbedPDF.SignatureTrustSource.GetHashCode() -> int
+override EmbedPDF.SignatureTrustSource.Other.<Clone>$() -> EmbedPDF.SignatureTrustSource.Other!
+override EmbedPDF.SignatureTrustSource.Other.Equals(object? obj) -> bool
+override EmbedPDF.SignatureTrustSource.Other.GetHashCode() -> int
+override EmbedPDF.SignatureTrustSource.Other.ToString() -> string!
+override EmbedPDF.SignatureTrustSource.ToString() -> string!
+override EmbedPDF.SignatureTrustSource.TrustList.<Clone>$() -> EmbedPDF.SignatureTrustSource.TrustList!
+override EmbedPDF.SignatureTrustSource.TrustList.Equals(object? obj) -> bool
+override EmbedPDF.SignatureTrustSource.TrustList.GetHashCode() -> int
+override EmbedPDF.SignatureTrustSource.TrustList.ToString() -> string!
+override EmbedPDF.SignatureTrustSourceGap.Equals(object? obj) -> bool
+override EmbedPDF.SignatureTrustSourceGap.GetHashCode() -> int
+override EmbedPDF.SignatureTrustSourceGap.ToString() -> string!
+override EmbedPDF.SignatureTrustedCertificate.Equals(object? obj) -> bool
+override EmbedPDF.SignatureTrustedCertificate.GetHashCode() -> int
+override EmbedPDF.SignatureTrustedCertificate.ToString() -> string!
+override sealed EmbedPDF.SignatureTrustSource.AdobeApproved.Equals(EmbedPDF.SignatureTrustSource? other) -> bool
+override sealed EmbedPDF.SignatureTrustSource.AdobeEu.Equals(EmbedPDF.SignatureTrustSource? other) -> bool
+override sealed EmbedPDF.SignatureTrustSource.App.Equals(EmbedPDF.SignatureTrustSource? other) -> bool
+override sealed EmbedPDF.SignatureTrustSource.EuTrustedList.Equals(EmbedPDF.SignatureTrustSource? other) -> bool
+override sealed EmbedPDF.SignatureTrustSource.Other.Equals(EmbedPDF.SignatureTrustSource? other) -> bool
+override sealed EmbedPDF.SignatureTrustSource.TrustList.Equals(EmbedPDF.SignatureTrustSource? other) -> bool
+static EmbedPDF.SignatureAuthorityAt.operator !=(EmbedPDF.SignatureAuthorityAt? left, EmbedPDF.SignatureAuthorityAt? right) -> bool
+static EmbedPDF.SignatureAuthorityAt.operator ==(EmbedPDF.SignatureAuthorityAt? left, EmbedPDF.SignatureAuthorityAt? right) -> bool
+static EmbedPDF.SignatureCertificateQualification.operator !=(EmbedPDF.SignatureCertificateQualification? left, EmbedPDF.SignatureCertificateQualification? right) -> bool
+static EmbedPDF.SignatureCertificateQualification.operator ==(EmbedPDF.SignatureCertificateQualification? left, EmbedPDF.SignatureCertificateQualification? right) -> bool
+static EmbedPDF.SignatureDocumentCoverage.operator !=(EmbedPDF.SignatureDocumentCoverage? left, EmbedPDF.SignatureDocumentCoverage? right) -> bool
+static EmbedPDF.SignatureDocumentCoverage.operator ==(EmbedPDF.SignatureDocumentCoverage? left, EmbedPDF.SignatureDocumentCoverage? right) -> bool
+static EmbedPDF.SignatureDocumentVerdict.operator !=(EmbedPDF.SignatureDocumentVerdict? left, EmbedPDF.SignatureDocumentVerdict? right) -> bool
+static EmbedPDF.SignatureDocumentVerdict.operator ==(EmbedPDF.SignatureDocumentVerdict? left, EmbedPDF.SignatureDocumentVerdict? right) -> bool
+static EmbedPDF.SignatureQualification.operator !=(EmbedPDF.SignatureQualification? left, EmbedPDF.SignatureQualification? right) -> bool
+static EmbedPDF.SignatureQualification.operator ==(EmbedPDF.SignatureQualification? left, EmbedPDF.SignatureQualification? right) -> bool
+static EmbedPDF.SignatureQualifiedFor.operator !=(EmbedPDF.SignatureQualifiedFor? left, EmbedPDF.SignatureQualifiedFor? right) -> bool
+static EmbedPDF.SignatureQualifiedFor.operator ==(EmbedPDF.SignatureQualifiedFor? left, EmbedPDF.SignatureQualifiedFor? right) -> bool
+static EmbedPDF.SignatureTimestampQualification.operator !=(EmbedPDF.SignatureTimestampQualification? left, EmbedPDF.SignatureTimestampQualification? right) -> bool
+static EmbedPDF.SignatureTimestampQualification.operator ==(EmbedPDF.SignatureTimestampQualification? left, EmbedPDF.SignatureTimestampQualification? right) -> bool
+static EmbedPDF.SignatureTrustAnchor.operator !=(EmbedPDF.SignatureTrustAnchor? left, EmbedPDF.SignatureTrustAnchor? right) -> bool
+static EmbedPDF.SignatureTrustAnchor.operator ==(EmbedPDF.SignatureTrustAnchor? left, EmbedPDF.SignatureTrustAnchor? right) -> bool
+static EmbedPDF.SignatureTrustAnswer.operator !=(EmbedPDF.SignatureTrustAnswer? left, EmbedPDF.SignatureTrustAnswer? right) -> bool
+static EmbedPDF.SignatureTrustAnswer.operator ==(EmbedPDF.SignatureTrustAnswer? left, EmbedPDF.SignatureTrustAnswer? right) -> bool
+static EmbedPDF.SignatureTrustPeriod.operator !=(EmbedPDF.SignatureTrustPeriod? left, EmbedPDF.SignatureTrustPeriod? right) -> bool
+static EmbedPDF.SignatureTrustPeriod.operator ==(EmbedPDF.SignatureTrustPeriod? left, EmbedPDF.SignatureTrustPeriod? right) -> bool
+static EmbedPDF.SignatureTrustPort.Combine(System.Collections.Generic.IEnumerable<EmbedPDF.SignatureTrustPort!>! ports) -> EmbedPDF.SignatureTrustPort!
+static EmbedPDF.SignatureTrustPort.FromTrust(EmbedPDF.ISignatureTrust! trust) -> EmbedPDF.SignatureTrustPort!
+static EmbedPDF.SignatureTrustPort.TrustedCertificates(System.Collections.Generic.IEnumerable<EmbedPDF.SignatureTrustedCertificate!>! entries) -> EmbedPDF.SignatureTrustPort!
+static EmbedPDF.SignatureTrustRequest.operator !=(EmbedPDF.SignatureTrustRequest? left, EmbedPDF.SignatureTrustRequest? right) -> bool
+static EmbedPDF.SignatureTrustRequest.operator ==(EmbedPDF.SignatureTrustRequest? left, EmbedPDF.SignatureTrustRequest? right) -> bool
+static EmbedPDF.SignatureTrustSource.AdobeApproved.operator !=(EmbedPDF.SignatureTrustSource.AdobeApproved? left, EmbedPDF.SignatureTrustSource.AdobeApproved? right) -> bool
+static EmbedPDF.SignatureTrustSource.AdobeApproved.operator ==(EmbedPDF.SignatureTrustSource.AdobeApproved? left, EmbedPDF.SignatureTrustSource.AdobeApproved? right) -> bool
+static EmbedPDF.SignatureTrustSource.AdobeEu.operator !=(EmbedPDF.SignatureTrustSource.AdobeEu? left, EmbedPDF.SignatureTrustSource.AdobeEu? right) -> bool
+static EmbedPDF.SignatureTrustSource.AdobeEu.operator ==(EmbedPDF.SignatureTrustSource.AdobeEu? left, EmbedPDF.SignatureTrustSource.AdobeEu? right) -> bool
+static EmbedPDF.SignatureTrustSource.App.operator !=(EmbedPDF.SignatureTrustSource.App? left, EmbedPDF.SignatureTrustSource.App? right) -> bool
+static EmbedPDF.SignatureTrustSource.App.operator ==(EmbedPDF.SignatureTrustSource.App? left, EmbedPDF.SignatureTrustSource.App? right) -> bool
+static EmbedPDF.SignatureTrustSource.EuTrustedList.operator !=(EmbedPDF.SignatureTrustSource.EuTrustedList? left, EmbedPDF.SignatureTrustSource.EuTrustedList? right) -> bool
+static EmbedPDF.SignatureTrustSource.EuTrustedList.operator ==(EmbedPDF.SignatureTrustSource.EuTrustedList? left, EmbedPDF.SignatureTrustSource.EuTrustedList? right) -> bool
+static EmbedPDF.SignatureTrustSource.Other.operator !=(EmbedPDF.SignatureTrustSource.Other? left, EmbedPDF.SignatureTrustSource.Other? right) -> bool
+static EmbedPDF.SignatureTrustSource.Other.operator ==(EmbedPDF.SignatureTrustSource.Other? left, EmbedPDF.SignatureTrustSource.Other? right) -> bool
+static EmbedPDF.SignatureTrustSource.TrustList.operator !=(EmbedPDF.SignatureTrustSource.TrustList? left, EmbedPDF.SignatureTrustSource.TrustList? right) -> bool
+static EmbedPDF.SignatureTrustSource.TrustList.operator ==(EmbedPDF.SignatureTrustSource.TrustList? left, EmbedPDF.SignatureTrustSource.TrustList? right) -> bool
+static EmbedPDF.SignatureTrustSource.operator !=(EmbedPDF.SignatureTrustSource? left, EmbedPDF.SignatureTrustSource? right) -> bool
+static EmbedPDF.SignatureTrustSource.operator ==(EmbedPDF.SignatureTrustSource? left, EmbedPDF.SignatureTrustSource? right) -> bool
+static EmbedPDF.SignatureTrustSourceGap.operator !=(EmbedPDF.SignatureTrustSourceGap? left, EmbedPDF.SignatureTrustSourceGap? right) -> bool
+static EmbedPDF.SignatureTrustSourceGap.operator ==(EmbedPDF.SignatureTrustSourceGap? left, EmbedPDF.SignatureTrustSourceGap? right) -> bool
+static EmbedPDF.SignatureTrustedCertificate.operator !=(EmbedPDF.SignatureTrustedCertificate? left, EmbedPDF.SignatureTrustedCertificate? right) -> bool
+static EmbedPDF.SignatureTrustedCertificate.operator ==(EmbedPDF.SignatureTrustedCertificate? left, EmbedPDF.SignatureTrustedCertificate? right) -> bool
+virtual EmbedPDF.SignatureTrustSource.EqualityContract.get -> System.Type!
+virtual EmbedPDF.SignatureTrustSource.Equals(EmbedPDF.SignatureTrustSource? other) -> bool
+virtual EmbedPDF.SignatureTrustSource.PrintMembers(System.Text.StringBuilder! builder) -> bool
+EmbedPDF.ISignatureTrustProvider
+EmbedPDF.ISignatureTrustProvider.TrustAnchorsAsync(EmbedPDF.SignatureTrustRequest! request) -> System.Threading.Tasks.Task<EmbedPDF.SignatureTrustAnswer!>!
