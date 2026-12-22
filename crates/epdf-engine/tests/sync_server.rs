@@ -419,3 +419,28 @@ fn server_rows_are_checked_whole_where_a_client_snapshot_is_checked_as_an_envelo
         }
     }
 }
+
+/// The client checks server rows whole before it asks the host
+/// (`LocalDocumentSync.apply`'s `assertSyncInput(change)` for
+/// `table.order === 'server'`), so a snapshot with a resource no record
+/// names is refused as malformed even when it names another file. Without
+/// that check the host's base check would answer first, with
+/// `other-version`. Not an upstream case.
+#[test]
+fn a_server_snapshot_is_checked_whole_before_the_host_checks_its_base() {
+    let f = fixture();
+    let mut doc = f.open(&f.ann);
+    let bytes = vec![1u8, 2, 3];
+    let id = epdf_engine::features::transfer::bundle::resource_id_of(&bytes).unwrap();
+    let mut resources = SyncResources::new();
+    resources.insert(id, bytes);
+    let other_file = epdf_engine::sync::types::SyncBase {
+        sha256: "b".repeat(64),
+        size_bytes: 1,
+        layer_sha256: None,
+    };
+    let snapshot = SyncSnapshot { base: other_file, records: Vec::new(), resources };
+    let refused = doc.apply_snapshot(&snapshot).unwrap_err();
+    assert_eq!(refused.code, EngineErrorCode::InvalidArg, "{refused:?}");
+    assert!(refused.message.contains("is named by no record"), "{refused:?}");
+}

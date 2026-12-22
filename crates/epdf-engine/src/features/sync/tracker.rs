@@ -1056,8 +1056,7 @@ impl SyncTracker {
         }
         // A row held behind another edit must be writable when that later
         // edit settles.
-        let (written, _) =
-            self.carry_out(
+        let (written, _) = self.carry_out(
             session,
             &plan,
             view,
