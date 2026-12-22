@@ -836,11 +836,13 @@ a consumer that never answers a `SyncSend` slows every close of that document by
 `trustedCertificates(_:)`, `combineTrust(_:)` and `foreignTrust(_:)` are free functions in
 `EmbedPDF`, as the generated bindings name them, and each returns a `SignatureTrustPort`.
 `PDFViewer.setTrust(_:)` gains a `SignatureTrustPort` overload; the old `(any SignatureTrust)?`
-one stays. `TrustAnchors(der:name:uses:)` and `TrustAnchors(pem:name:uses:)` build their port
-eagerly and throw, so certificate bytes that don't read fail at the call that names them, not at the
-next validation. `setTrust` sends such a `TrustAnchors` through `set_signature_trust_port`, and a
-`TrustAnchors(der:)` or `(pem:)` without `uses:` keeps the 0.0.0-swift.20 path. DocC can't resolve a
-link to the existential overload by its type (`-((SignatureTrust)?)`, the spelling it suggests,
+one stays. `TrustAnchors(der:name:uses:)` and `TrustAnchors(pem:name:uses:)` given `uses` or
+`name` and at least one certificate build their port eagerly and throw, so certificate bytes that
+don't read fail at the call that names them, not at the next validation. `setTrust` sends such a
+`TrustAnchors` through `set_signature_trust_port`. Without `uses` and `name`, or with no
+certificates, they build no port and check nothing, and `setTrust` keeps the 0.0.0-swift.20 path, as
+it does for `TrustAnchors(der:)` and `(pem:)` (see "One trust rule for `TrustAnchors`" below). DocC
+can't resolve a link to the existential overload by its type (`-((SignatureTrust)?)`, the spelling it suggests,
 then fails), so `FormsAndSignatures.md` names `PDFViewer.setTrust(_:)` in code voice instead.
 
 One trust rule for `TrustAnchors` (final review, 2026-12-22). CU-C9-D4, CU-C10-D4 and this entry

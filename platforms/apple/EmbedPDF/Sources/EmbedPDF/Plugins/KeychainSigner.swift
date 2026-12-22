@@ -252,8 +252,7 @@ public final class TrustAnchors: SignatureTrust, Sendable {
   ///   - name: What a verdict calls the source, or `nil` for the name in
   ///     each certificate.
   ///   - uses: What they may vouch for, or `nil` for every use. It has no
-  ///     default, so `init(der:)` stays the unchecked one: pass `nil` to
-  ///     set only a name.
+  ///     default, so a call names it: pass `nil` to set only a name.
   /// - Throws: ``PDFError/Code/invalidInput`` for a certificate that can't
   ///   be read, when `uses` or `name` is set. Without either, the
   ///   certificates are kept unchecked, as `init(der:)` keeps them.
