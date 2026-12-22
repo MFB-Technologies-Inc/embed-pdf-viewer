@@ -361,6 +361,29 @@ pub(crate) fn assert_sync_answer(
     assert_manifest(Payload::Answer, &value, &sizes_of(&answer.resources), limits, submitted)
 }
 
+/// The answer a request carries: `value` without its bytes, which are
+/// `resources`, checked as [`assert_sync_answer`] checks it against the
+/// bytes of the submission it answers, `submitted`.
+pub(crate) fn sync_answer_of(
+    value: &Value,
+    resources: SyncResources,
+    limits: &BundleLimits,
+    submitted: Option<&SyncResources>,
+) -> Result<SyncAnswer, EngineError> {
+    assert_envelope(Payload::Answer, value, true)?;
+    assert_manifest(Payload::Answer, value, &sizes_of(&resources), limits, submitted)?;
+    let none = value["none"].as_array().map(Vec::as_slice).unwrap_or_default();
+    Ok(SyncAnswer {
+        format: SYNC_ANSWER_FORMAT.to_owned(),
+        version: SYNC_ANSWER_VERSION,
+        base: base_of(&value["base"]),
+        submission_id: value["submissionId"].as_str().unwrap_or_default().to_owned(),
+        records: records_of(&value["records"]),
+        none: none.iter().filter_map(SyncKey::from_value).collect(),
+        resources,
+    })
+}
+
 /// The JSON of `answer` (`stringifySyncAnswer`). Resources already in this
 /// submission need not travel twice.
 pub fn stringify_sync_answer(

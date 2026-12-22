@@ -42,12 +42,16 @@ pub fn pages_read() -> Vec<u64> {
     PAGES_READ.with(|read| read.borrow().clone())
 }
 
-/// Whether a write of `request` reads every page's keys before it runs
-/// (`pagesWrittenBy(request) === 'every'`).
-pub fn writes_every_page(request: &serde_json::Value) -> bool {
+/// The object numbers of the pages a write of `request` reads the keys of
+/// before it runs, in order: `None` for every page (`pagesWrittenBy`).
+pub fn pages_written_by(request: &serde_json::Value) -> Option<Vec<u32>> {
     let kind = request["kind"].as_str().unwrap_or_default();
-    super::pages_written_by::pages_written_by(kind, request)
-        == super::pages_written_by::WrittenPages::Every
+    match super::pages_written_by::pages_written_by(kind, request) {
+        super::pages_written_by::WrittenPages::Every => None,
+        super::pages_written_by::WrittenPages::Pages(pages) => {
+            Some(pages.into_iter().map(|page| page.get()).collect())
+        }
+    }
 }
 
 /// How often a layer opened as bytes was hashed (`sha256HexOf` of the

@@ -140,6 +140,7 @@ impl RequestHeader {
 /// and an optional `objectNumberFloor`.
 pub const WRITE_KINDS: &[&str] = &[
     "sync.apply",
+    "sync.answer",
     "annotations.create",
     "annotations.delete",
     "annotations.flatten",
@@ -314,8 +315,10 @@ impl RequestEffect {
             "signatures.revisionBytes" => Read,
             "signatures.validationInfo" => Read,
             "signatures.addValidationInfo" => Write,
+            "sync.answer" => Write,
             "sync.apply" => Write,
             "sync.keyOf" => Read,
+            "sync.pending" => Snapshot,
             "sync.refOf" => Read,
             "sync.snapshot" => Snapshot,
             _ => return None,
@@ -539,6 +542,7 @@ pub struct Host {
 struct SyncOpen {
     session: String,
     layer: crate::features::sync::LayerHashSource,
+    order: crate::sync::state::SyncOrdering,
 }
 
 impl Default for Host {
@@ -720,6 +724,25 @@ impl Host {
         let session = self.sessions.session(&key)?;
         session.require(DocCapability::DocAnnotateRead)?;
         session.require(DocCapability::DocDownload)
+    }
+
+    /// Whether the session's authority may take a server's answers
+    /// (`LocalDocumentSync.answer`'s `assertIncoming`): an answer can
+    /// replace annotations, as an import does, so it needs
+    /// `doc.annotate.modify` and `doc.annotate.import`. `NotFound` for a
+    /// document not open.
+    pub fn require_sync_receiver(
+        &self,
+        doc_id: &str,
+        layer: Option<&str>,
+    ) -> Result<(), EngineError> {
+        let key = match layer {
+            Some(layer) => SessionKey::layer(doc_id, layer),
+            None => SessionKey::document(doc_id),
+        };
+        let session = self.sessions.session(&key)?;
+        session.require(DocCapability::DocAnnotateModify)?;
+        session.require(DocCapability::DocAnnotateImport)
     }
 
     /// [`Host::call`] with the envelope filled in ([`Host::fill_envelope`]).
@@ -909,7 +932,8 @@ impl Host {
                 == Some(&serde_json::Value::Bool(true))
                 || session.require(DocCapability::DocAnnotateRead).is_err()
                 || session.require(DocCapability::DocDownload).is_err();
-            sync.borrow_mut().begin_job(sends_nothing);
+            let delivery_error = sync_delivery_error(session, &sync.borrow(), header, body)?;
+            sync.borrow_mut().begin_job(sends_nothing, delivery_error);
         }
         Ok(Some(key))
     }
@@ -943,7 +967,7 @@ impl Host {
         // ends.
         if written && let Some(sync) = session.sync_tracker().cloned() {
             let pages = crate::features::sync::pages_written_by(&header.kind, body);
-            sync.borrow().before_write(session, &pages, cancel)?;
+            sync.borrow_mut().before_write(session, &pages, cancel)?;
         }
         if TRANSACTED_KINDS.contains(&header.kind.as_str()) {
             crate::features::changes::applier::clear_missing_characters(session);
@@ -1360,6 +1384,12 @@ impl Host {
                 let names_field = raw.get("field").is_some_and(js_truthy);
                 let certifies = raw.get("certify").is_some_and(js_truthy);
                 let session = self.sessions.session(&key)?;
+                // Signing puts the document on new bytes: the server's
+                // outstanding answers would have no base left
+                // (`handleSignaturesPrepare`).
+                if let Some(sync) = session.sync_tracker() {
+                    sync.borrow().assert_no_pending()?;
+                }
                 // A timestamp with no field gets one made for it, which takes
                 // the right to sign the document itself (ba5f54d5f).
                 if names_field {
@@ -1430,6 +1460,12 @@ impl Host {
                 let op_id = self.op_id_of(&job)?;
                 let session = self.sessions.session_mut(&key)?;
                 require_some_signing(session)?;
+                // A replay of an earlier completion installs nothing.
+                let installs =
+                    session.signing().borrow().pending_id() == Some(input.signing_id.as_str());
+                if installs && let Some(sync) = session.sync_tracker() {
+                    sync.borrow().assert_no_pending()?;
+                }
                 let authority = job.change_authority()?;
                 let result =
                     f::signature::mutator::complete(session, &input, cms, &op_id, &authority)?;
@@ -1864,7 +1900,11 @@ impl Host {
                 if self.sessions.is_locked(&key) {
                     self.sessions.unlock_parked(&key, &password)?;
                     if let Some(sync) = self.locked_sync.remove(&key) {
-                        self.sessions.session_mut(&key)?.keep_sync(sync.session, sync.layer);
+                        self.sessions.session_mut(&key)?.keep_sync(
+                            sync.session,
+                            sync.layer,
+                            sync.order,
+                        );
                     }
                 }
                 let mode: crate::features::security::reader::PasswordMode =
@@ -2186,22 +2226,8 @@ impl Host {
                 session.require(DocCapability::DocAnnotateModify)?;
                 session.require(DocCapability::DocAnnotateImport)?;
                 let tracker = require_sync_tracker(session, &key)?;
-                // Records of another file name other annotations: none is
-                // applied. A copy opened with another saved layer, or with
-                // none, is another file.
                 let expected: crate::sync::types::SyncBase = field(body, "base")?;
-                let base = tracker.borrow_mut().base(session)?;
-                if base != expected {
-                    return Err(EngineError::with_message(
-                        EngineErrorCode::Conflict,
-                        "sync: the records belong to another version of the file",
-                    )
-                    .with_details(serde_json::json!({
-                        "reason": "other-version",
-                        "expected": value(&expected)?,
-                        "actual": value(&base)?,
-                    })));
-                }
+                tracker.borrow_mut().check_base(session, &expected)?;
                 let author = sync_author_field(body)?;
                 let records = sync_records_field(body)?;
                 let resources = sync_resources_field(body, &payloads)?;
@@ -2232,6 +2258,81 @@ impl Host {
                     self.finish_write(&key, crate::session::save::MutationFamily::Ordinary)?;
                 answer["mutationSequence"] = serde_json::json!(finished.sequence);
                 Ok(finished.respond(answer))
+            }
+            // `WorkerHost.handleSyncPending`: a copy of every unanswered
+            // submission, in commit order. Bytes two submissions share go
+            // once, as upstream transfers each buffer once.
+            "sync.pending" => {
+                let session = self.sessions.session(&key)?;
+                // A submission carries what a change does (`assertOutgoing`).
+                session.require(DocCapability::DocAnnotateRead)?;
+                session.require(DocCapability::DocDownload)?;
+                let tracker = require_sync_tracker(session, &key)?;
+                let submissions = tracker.borrow().pending_submissions(cancel)?;
+                let mut payloads: Payloads = Vec::new();
+                let mut named: std::collections::HashMap<String, usize> =
+                    std::collections::HashMap::new();
+                let mut listed = Vec::with_capacity(submissions.len());
+                for submission in submissions {
+                    let mut change = crate::sync::codec::change_envelope(&submission.change);
+                    let mut resources = serde_json::Map::new();
+                    for (id, bytes) in submission.change.resources {
+                        let index = *named.entry(id.clone()).or_insert_with(|| {
+                            payloads.push(bytes);
+                            payloads.len() - 1
+                        });
+                        resources.insert(id, serde_json::json!({ "payload": index }));
+                    }
+                    change["resources"] = serde_json::Value::Object(resources);
+                    listed.push(serde_json::json!({
+                        "submissionId": submission.submission_id,
+                        "change": change,
+                    }));
+                }
+                Ok(Reply::new(serde_json::json!({ "submissions": listed }), payloads))
+            }
+            // `WorkerHost.handleSyncAnswer`: the server's answer to one
+            // submission, taken in the job's transaction. An answer that
+            // writes nothing saves nothing.
+            "sync.answer" => {
+                let session = self.sessions.session(&key)?;
+                // The server's rows are another person's edits
+                // (`assertIncoming`).
+                session.require(DocCapability::DocAnnotateModify)?;
+                session.require(DocCapability::DocAnnotateImport)?;
+                let tracker = require_sync_tracker(session, &key)?;
+                let mut answer =
+                    body.get("answer").filter(|a| a.is_object()).cloned().ok_or_else(|| {
+                        EngineError::with_message(
+                            EngineErrorCode::WireFormat,
+                            "'answer' is not a SyncAnswer",
+                        )
+                    })?;
+                let resources = sync_resources_field(&answer, &payloads)?;
+                if let Some(map) = answer.as_object_mut() {
+                    map.remove("resources");
+                }
+                let services = f::sync::tracker::SyncServices {
+                    fonts: self.fonts.as_ref(),
+                    clock: self.clock.as_ref(),
+                    ids: self.ids.as_ref(),
+                };
+                let answered =
+                    tracker.borrow_mut().answer(session, &answer, resources, cancel, &services)?;
+                let has_pending = tracker.borrow().has_pending();
+                let written = written_in_page_space(session, answered.written)?;
+                let mut reply = serde_json::json!({
+                    "status": answered.status.as_str(),
+                    "written": written,
+                    "hasPending": has_pending,
+                });
+                if reply["written"].as_array().is_some_and(Vec::is_empty) {
+                    return Ok(ok(reply));
+                }
+                let finished =
+                    self.finish_write(&key, crate::session::save::MutationFamily::Ordinary)?;
+                reply["mutationSequence"] = serde_json::json!(finished.sequence);
+                Ok(finished.respond(reply))
             }
             // `WorkerHost.handleSyncSnapshot`: everything that differs from
             // the file as opened, as records, their bytes the payloads.
@@ -2868,7 +2969,7 @@ impl Host {
         // The transaction decides whether the new base is required,
         // including a failed artifact save.
         if let Some(sync) = session.sync_tracker() {
-            sync.borrow_mut().require_new_base();
+            sync.borrow_mut().require_new_base()?;
         }
         self.commit_final_change(key)?;
         let written = self.finish_write(key, save::MutationFamily::Ordinary)?;
@@ -3320,12 +3421,14 @@ impl Host {
                 sync.as_ref().and_then(|sync| sync.prefix.clone()).unwrap_or_default(),
             );
         }
-        let Some(SyncOpenRequest { session: Some(sync_session), .. }) = sync else { return };
-        let sync = SyncOpen { session: sync_session, layer };
+        let Some(SyncOpenRequest { session: Some(sync_session), order, .. }) = sync else {
+            return;
+        };
+        let sync = SyncOpen { session: sync_session, layer, order };
         if self.sessions.is_locked(key) {
             self.locked_sync.insert(key.clone(), sync);
         } else if let Some(session) = self.sessions.configure(key) {
-            session.keep_sync(sync.session, sync.layer);
+            session.keep_sync(sync.session, sync.layer, sync.order);
         }
     }
 
@@ -3588,10 +3691,19 @@ fn sync_write_of(
     let (resources, payloads) = resources_as_payloads(local.resources, 0);
     let mut facts = serde_json::json!({
         "opId": local.op_id,
+    });
+    // A server submission waits for `sync.pending` (`enqueued`).
+    if local.enqueued {
+        facts["enqueued"] = serde_json::json!(true);
+    }
+    let rest = serde_json::json!({
         "records": value(&local.records)?,
         "resources": resources,
         "settled": written_in_page_space(session, local.settled)?,
     });
+    if let (Some(facts), serde_json::Value::Object(rest)) = (facts.as_object_mut(), rest) {
+        facts.extend(rest);
+    }
     if let Some(base) = &local.base {
         facts["base"] = value(base)?;
     }
@@ -3631,6 +3743,42 @@ fn resources_as_payloads(
         payloads.push(bytes);
     }
     (serde_json::Value::Object(named), payloads)
+}
+
+/// Why a write to a server-ordered document may not queue a submission
+/// (`syncDeliveryError`): the one its caller sent, or, as `withSyncAsk`
+/// works it out, the first right to send or settle one the session lacks.
+/// Only for a write, and never for `sync.answer` or `sync.apply`, which
+/// queue nothing.
+fn sync_delivery_error(
+    session: &crate::session::document::DocumentSession,
+    tracker: &crate::features::sync::SyncTracker,
+    header: &RequestHeader,
+    body: &serde_json::Value,
+) -> Result<Option<EngineError>, EngineError> {
+    if let Some(sent) = body.get("syncDeliveryError").filter(|e| !e.is_null()) {
+        return serde_json::from_value(sent.clone()).map(Some).map_err(|e| {
+            EngineError::with_message(
+                EngineErrorCode::WireFormat,
+                format!("'syncDeliveryError' is not an error: {e}"),
+            )
+        });
+    }
+    if !tracker.is_server_ordered() || matches!(header.kind.as_str(), "sync.answer" | "sync.apply")
+    {
+        return Ok(None);
+    }
+    for capability in [
+        DocCapability::DocAnnotateRead,
+        DocCapability::DocDownload,
+        DocCapability::DocAnnotateModify,
+        DocCapability::DocAnnotateImport,
+    ] {
+        if let Err(refused) = session.require(capability) {
+            return Ok(Some(refused));
+        }
+    }
+    Ok(None)
 }
 
 /// A `sync.apply`'s `records`, each as it came.
@@ -4257,6 +4405,7 @@ const TRANSACTED_KINDS: &[&str] = &[
     "pieceInfo.delete",
     "signatures.addValidationInfo",
     "sync.apply",
+    "sync.answer",
 ];
 
 /// What the three open kinds ask of the session beside the document
@@ -4289,11 +4438,15 @@ impl OpenOptions {
 /// What an open asks of the annotations it writes: `annotationNamePrefix`,
 /// checked as `assertAnnotationNamePrefix` checks it (upstream checks it in
 /// `LocalEngine.open`, above the worker; a native host has no such layer),
-/// and `sync: { session }` (`SyncOpenRequest`). `None` when it asks neither.
+/// and `sync: { session, order }` (`SyncOpenRequest`). `None` when it asks
+/// neither.
 #[derive(Debug, Clone)]
 struct SyncOpenRequest {
     prefix: Option<String>,
     session: Option<String>,
+    /// Who decides the order of the records: the client when the request
+    /// names none, as `SyncTracker.keep` defaults it.
+    order: crate::sync::state::SyncOrdering,
 }
 
 impl SyncOpenRequest {
@@ -4312,12 +4465,31 @@ impl SyncOpenRequest {
         #[derive(Deserialize)]
         struct Wire {
             session: String,
+            #[serde(default)]
+            order: Option<String>,
         }
-        let session = match body.get("sync") {
-            None | Some(serde_json::Value::Null) => None,
-            Some(_) => Some(field::<Wire>(body, "sync")?.session),
+        let (session, order) = match body.get("sync") {
+            None | Some(serde_json::Value::Null) => (None, None),
+            Some(_) => {
+                let wire = field::<Wire>(body, "sync")?;
+                (Some(wire.session), wire.order)
+            }
         };
-        Ok((prefix.is_some() || session.is_some()).then_some(Self { prefix, session }))
+        use crate::sync::state::SyncOrdering;
+        let order = match order.as_deref() {
+            None | Some("client") => SyncOrdering::Client,
+            Some("server") => SyncOrdering::Server,
+            // A native host has no `LocalEngine.open` above it to refuse
+            // an order it doesn't know.
+            Some(_) => {
+                return Err(EngineError::with_message(
+                    EngineErrorCode::InvalidArg,
+                    "sync must be 'client', 'server' or null when specified",
+                )
+                .with_details(serde_json::json!({ "field": "sync.order" })));
+            }
+        };
+        Ok((prefix.is_some() || session.is_some()).then_some(Self { prefix, session, order }))
     }
 }
 

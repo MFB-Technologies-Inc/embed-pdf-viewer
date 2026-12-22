@@ -386,8 +386,9 @@ impl DocumentSession {
         &mut self,
         sync_session: String,
         layer: crate::features::sync::LayerHashSource,
+        order: crate::sync::state::SyncOrdering,
     ) {
-        self.sync = Some(crate::features::sync::SyncTracker::keep(sync_session, layer));
+        self.sync = Some(crate::features::sync::SyncTracker::keep(sync_session, layer, order));
     }
 
     pub(crate) fn set_fonts_seen(&mut self, seen: crate::features::fonts::document::FontsSeen) {

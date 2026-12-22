@@ -23,8 +23,11 @@ fn rect(x: f64) -> Value {
 
 fn open(engine: &Engine) -> (Doc, Value) {
     let bytes = test_support::fixture(HELLO);
-    let options =
-        OpenOptions { sync: true, scope: Some(vec!["*".into()]), ..OpenOptions::default() };
+    let options = OpenOptions {
+        sync: Some(SyncOrder::Client),
+        scope: Some(vec!["*".into()]),
+        ..OpenOptions::default()
+    };
     let mut doc = engine.open("tx", Source::Bytes(&bytes), &options).expect("open");
     let first = doc.first_page();
     (doc, first)

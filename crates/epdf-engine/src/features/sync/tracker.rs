@@ -8,11 +8,13 @@ use std::rc::Rc;
 use indexmap::IndexMap;
 use serde_json::{Map, Value};
 
+use super::client::SyncAnswerStatus;
 use super::journal::JournaledMap;
 use super::pages_written_by::WrittenPages;
 use super::read_page_keys::read_page_keys;
 use super::record_store::SyncRecordStore;
 use super::session_view::SessionView;
+use super::submissions::SyncSubmissions;
 use super::watch::{AnnotationWriteWatch, SyncGone};
 use super::write_plan::{SyncWritten, WritePlanInput, WriteServices, write_sync_plan};
 use crate::cancel::CancelToken;
@@ -25,6 +27,8 @@ use crate::features::transfer::limits::{
 };
 use crate::identity::{AnnotationRef, PageObjectNumber};
 use crate::session::document::DocumentSession;
+use crate::sync::answer::{SyncAnswerInput, plan_sync_answer};
+use crate::sync::codec::{SyncInputCheck, assert_sync_input, base_value, sync_answer_of};
 use crate::sync::key::{decode_sync_key, encode_sync_key, page_of_sync_key};
 use crate::sync::local::{SyncLocalChangeInput, plan_local_change};
 use crate::sync::plan::{SyncApplyInput, SyncPlan, plan_sync_apply};
@@ -33,8 +37,11 @@ use crate::sync::records::{
     records_of,
 };
 use crate::sync::rights::SyncAuthorContext;
-use crate::sync::state::SyncServerState;
-use crate::sync::types::{SyncApplyResult, SyncBase, SyncKey, SyncRecord, SyncResourceRoles};
+use crate::sync::state::{SyncOrdering, SyncServerState};
+use crate::sync::types::{
+    SyncApplyResult, SyncBase, SyncKey, SyncRecord, SyncResourceRoles, SyncResources,
+    SyncSubmission,
+};
 
 /// The records a snapshot holds and the bytes they name.
 type Snapshot = (Vec<SyncRecord>, IndexMap<String, Vec<u8>>);
@@ -43,6 +50,9 @@ type Snapshot = (Vec<SyncRecord>, IndexMap<String, Vec<u8>>);
 #[derive(Debug, Clone)]
 pub(crate) struct SyncLocalWrite {
     pub op_id: String,
+    /// A server submission committed: the sender reads its bytes with
+    /// `sync.pending` (`enqueued`).
+    pub enqueued: bool,
     /// The base is hashed only if a listener will receive the records.
     pub base: Option<SyncBase>,
     pub records: Vec<SyncRecord>,
@@ -50,6 +60,25 @@ pub(crate) struct SyncLocalWrite {
     /// The writes that brought the document in line with what stands after
     /// it, in the file's space.
     pub settled: Vec<SyncWritten>,
+}
+
+/// How a plan is carried out (`carryOut`'s `options`).
+#[derive(Default)]
+struct CarryOut<'a> {
+    /// The limits the bytes kept for waiting records are held to; the
+    /// bundles' when `None`.
+    limits: Option<BundleLimits>,
+    /// Records that could write later, checked before they are kept: what
+    /// waits and what was kept aside when `None`.
+    to_validate: Option<&'a [SyncRecord]>,
+}
+
+/// What one answer did (`answer`'s `{ status, written }`).
+#[derive(Debug, Clone)]
+pub(crate) struct SyncAnswered {
+    pub status: SyncAnswerStatus,
+    /// Each write it made, in order, in the file's space.
+    pub written: Vec<SyncWritten>,
 }
 
 /// What one apply did (`SyncApplied`).
@@ -315,6 +344,11 @@ pub(crate) struct SyncTracker {
     state_before_job: Option<Option<SyncServerState>>,
     /// No listener was present when this job was requested.
     sends_nothing: bool,
+    /// Why this job may not enqueue a submission: its caller could not
+    /// deliver one (`deliveryError`).
+    delivery_error: Option<EngineError>,
+    /// Who decides the order of the records (`order`).
+    order: SyncOrdering,
     /// The hash of the saved layer the document was opened with: `None`
     /// until first needed.
     layer_sha256: Option<Option<String>>,
@@ -338,6 +372,7 @@ impl SyncTracker {
     pub fn keep(
         sync_session: impl Into<String>,
         layer: LayerHashSource,
+        order: SyncOrdering,
     ) -> (Rc<RefCell<SyncTracker>>, AnnotationWriteWatch) {
         let watch = AnnotationWriteWatch::default();
         watch.state.borrow_mut().collect_removed = true;
@@ -345,11 +380,13 @@ impl SyncTracker {
             paused: false,
             pause_on_commit: false,
             keys: RefCell::default(),
-            store: RefCell::default(),
+            store: RefCell::new(SyncRecordStore::new(order)),
             bytes: RefCell::default(),
             pending: None,
             state_before_job: None,
             sends_nothing: false,
+            delivery_error: None,
+            order,
             layer_sha256: None,
             layer,
             sync_session: sync_session.into(),
@@ -380,7 +417,7 @@ impl SyncTracker {
     /// Let go of everything kept of the file (`forget`).
     fn forget(&mut self) {
         self.journal_keep();
-        *self.store.borrow_mut() = SyncRecordStore::default();
+        *self.store.borrow_mut() = SyncRecordStore::new(self.order);
         self.state_before_job = None;
         self.pending = None;
         self.keys.borrow_mut().clear();
@@ -449,11 +486,17 @@ impl SyncTracker {
     /// annotations (`beforeWrite`). A lookup on an unread page during the
     /// write fails the transaction.
     pub fn before_write(
-        &self,
+        &mut self,
         session: &DocumentSession,
         pages: &WrittenPages,
         cancel: &CancelToken,
     ) -> Result<(), EngineError> {
+        // A layer includes its base hash in captures once it knows it. Read
+        // it before the first server write so undo and refusal compare the
+        // same bytes.
+        if self.order == SyncOrdering::Server && !self.paused && self.layer_sha256.is_none() {
+            self.base(session)?;
+        }
         SyncKeys::read_keys_of(&self.keys, session, pages, cancel)?;
         self.keys.borrow_mut().writing = true;
         Ok(())
@@ -540,7 +583,9 @@ impl SyncTracker {
 
     /// A write job opens its transaction: what the job changes in the table
     /// from now on is noted, for a dropped one to take back (`beginJob`).
-    pub fn begin_job(&mut self, sends_nothing: bool) {
+    /// `delivery_error`: why its caller could not deliver a submission.
+    pub fn begin_job(&mut self, sends_nothing: bool, delivery_error: Option<EngineError>) {
+        self.delivery_error = delivery_error;
         let store = self.store.borrow();
         let state = &store.state;
         let before = state.server.clone();
@@ -551,12 +596,37 @@ impl SyncTracker {
         self.begin_write();
     }
 
+    /// Whether the server decides the order of the records.
+    pub fn is_server_ordered(&self) -> bool {
+        self.order == SyncOrdering::Server
+    }
+
+    /// Whether a server submission waits for its answer (`hasPending`).
+    pub fn has_pending(&self) -> bool {
+        self.store.borrow().submissions.as_ref().is_some_and(|queue| queue.len() > 0)
+    }
+
+    /// A change of base would discard the server's outstanding answers
+    /// (`assertNoPending`).
+    pub fn assert_no_pending(&self) -> Result<(), EngineError> {
+        if self.has_pending() {
+            return Err(EngineError::with_message(
+                EngineErrorCode::Conflict,
+                "sync: settle pending edits before changing the file",
+            )
+            .with_details(serde_json::json!({ "reason": "pending-submissions" })));
+        }
+        Ok(())
+    }
+
     /// Mark a structural write while it can still roll back
     /// (`requireNewBase`).
-    pub fn require_new_base(&mut self) {
+    pub fn require_new_base(&mut self) -> Result<(), EngineError> {
+        self.assert_no_pending()?;
         self.pause_on_commit = true;
         self.pending = None;
         self.set_collecting();
+        Ok(())
     }
 
     /// The job's transaction ended: kept, or dropped, which puts the table
@@ -567,7 +637,7 @@ impl SyncTracker {
             // replay a waiting annotation or its bytes into a different page
             // or a redaction.
             self.paused = true;
-            *self.store.borrow_mut() = SyncRecordStore::default();
+            *self.store.borrow_mut() = SyncRecordStore::new(self.order);
             self.bytes.borrow_mut().clear();
         }
         self.keys.borrow_mut().gone.clear();
@@ -580,6 +650,7 @@ impl SyncTracker {
         self.set_collecting();
         let before = self.state_before_job.take();
         self.sends_nothing = false;
+        self.delivery_error = None;
         self.pending = None;
         match before {
             Some(server) if !kept => {
@@ -655,11 +726,18 @@ impl SyncTracker {
                 )
             )
         }) {
-            self.require_new_base();
+            self.require_new_base()?;
         }
         if !events.iter().any(|event| type_of(event).is_some_and(|t| t.starts_with("annotations.")))
         {
             return Ok(());
+        }
+        if self.order == SyncOrdering::Server && self.pause_on_commit {
+            return Err(EngineError::with_message(
+                EngineErrorCode::Conflict,
+                "sync: separate annotation edits from page changes",
+            )
+            .with_details(serde_json::json!({ "reason": "mixed-base-change" })));
         }
         let (minted, changed_notes) = {
             let watch = self.watch.state.borrow();
@@ -682,6 +760,10 @@ impl SyncTracker {
             self.keys.borrow_mut().assign(&assignments);
             return Ok(());
         }
+        // The base a server submission names, read before the view borrows
+        // the tracker.
+        let queued = self.store.borrow().submissions.is_some();
+        let server_base = if queued { Some(self.base(session)?) } else { None };
         let view = SessionView::new(session, &self.keys, cancel);
         // A simple write already has the final values. A popup, import or
         // mixed batch can also change an earlier item's linked objects.
@@ -743,11 +825,25 @@ impl SyncTracker {
             return Err(error);
         }
         self.keys.borrow_mut().assign(&change.keys);
+        let mut submission_id = None;
+        if let Some(base) = server_base.filter(|_| !change.records.is_empty()) {
+            // Only the worker knows whether a batch or undo actually produced
+            // a submission.
+            if let Some(error) = &self.delivery_error {
+                return Err(error.clone());
+            }
+            let resources = self.bytes_seen_by(session, &change.records, &view)?;
+            let mut store = self.store.borrow_mut();
+            let queue = store.submissions.as_mut().expect("a server-ordered store");
+            submission_id =
+                Some(queue.add(op_id, base, &change.records, resources, services.ids)?);
+        }
         let store = self.store.borrow();
         let plan = plan_local_change(SyncLocalChangeInput {
             state: &store.state,
             change: &change,
-            submission_id: Some(op_id),
+            // Client order keeps the operation id, which enters no index.
+            submission_id: if queued { submission_id.as_deref() } else { Some(op_id) },
             document: &view,
             limits: None,
         });
@@ -757,7 +853,20 @@ impl SyncTracker {
             return Err(error);
         }
         let (settled, mut collected) =
-            self.carry_out(session, &plan, view, cancel, None, services)?;
+            self.carry_out(session, &plan, view, cancel, CarryOut::default(), services)?;
+        if queued {
+            if submission_id.is_some() || !settled.is_empty() {
+                self.pending = Some(SyncLocalWrite {
+                    op_id: op_id.to_owned(),
+                    enqueued: submission_id.is_some(),
+                    base: None,
+                    records: Vec::new(),
+                    resources: IndexMap::new(),
+                    settled,
+                });
+            }
+            return Ok(());
+        }
         if (self.sends_nothing || change.records.is_empty()) && settled.is_empty() {
             return Ok(());
         }
@@ -769,6 +878,7 @@ impl SyncTracker {
         };
         self.pending = Some(SyncLocalWrite {
             op_id: op_id.to_owned(),
+            enqueued: false,
             base,
             records: if self.sends_nothing { Vec::new() } else { change.records.clone() },
             resources,
@@ -799,23 +909,24 @@ impl SyncTracker {
         services: &SyncServices<'_>,
     ) -> Result<SyncApplied, EngineError> {
         self.pending = None;
-        // A duplicate or superseded change cannot replace bytes already held.
-        for (id, bytes) in resources {
+        let queued = self.store.borrow().submissions.is_some();
+        if queued {
             if author.is_some() {
-                cancel.check()?;
-                if *id != crate::features::transfer::bundle::resource_id_of(bytes)? {
-                    return Err(EngineError::with_message(
-                        EngineErrorCode::InvalidArg,
-                        "sync resource does not match its id",
-                    )
-                    .with_details(serde_json::json!({ "field": "resources", "id": id })));
-                }
+                return Err(EngineError::with_message(
+                    EngineErrorCode::InvalidArg,
+                    "sync: server rows must be authoritative",
+                ));
             }
-            let mut held = self.bytes.borrow_mut();
-            if !held.contains_key(id) {
-                held.set(id.clone(), bytes.clone());
-            }
+            // Broadcasts are self-contained even when this device holds a
+            // matching pending resource.
+            let base = self.base(session)?;
+            let input = serde_json::json!({
+                "base": base_value(&base),
+                "records": records.iter().map(|record| record.as_value().clone()).collect::<Vec<_>>(),
+            });
+            assert_sync_input(&input, Some(resources), SyncInputCheck::Manifest)?;
         }
+        self.receive_resources(resources, author.is_some() || queued, cancel)?;
         let view = SessionView::new(session, &self.keys, cancel);
         let store = self.store.borrow();
         let plan = plan_sync_apply(SyncApplyInput {
@@ -830,8 +941,131 @@ impl SyncTracker {
         if let Some(error) = view.take_error() {
             return Err(error);
         }
-        let (written, _) = self.carry_out(session, &plan, view, cancel, limits, services)?;
+        let (written, _) = self.carry_out(
+            session,
+            &plan,
+            view,
+            cancel,
+            CarryOut { limits, to_validate: None },
+            services,
+        )?;
         Ok(SyncApplied { result: plan.result, written })
+    }
+
+    /// The submissions of a server-ordered document (`requireSubmissions`).
+    fn require_submissions(&self) -> Result<(), EngineError> {
+        if self.store.borrow().submissions.is_none() {
+            return Err(EngineError::with_message(
+                EngineErrorCode::InvalidArg,
+                "sync: this document uses client ordering",
+            ));
+        }
+        Ok(())
+    }
+
+    /// A copy of every unanswered submission, in commit order
+    /// (`pendingSubmissions`).
+    pub fn pending_submissions(
+        &self,
+        cancel: &CancelToken,
+    ) -> Result<Vec<SyncSubmission>, EngineError> {
+        cancel.check()?;
+        self.require_submissions()?;
+        let store = self.store.borrow();
+        Ok(store.submissions.as_ref().map(SyncSubmissions::pending).unwrap_or_default())
+    }
+
+    /// Records of another file name other annotations: none is applied. A
+    /// copy opened with another saved layer, or with none, is another file
+    /// (`checkBase`).
+    pub fn check_base(
+        &mut self,
+        session: &DocumentSession,
+        expected: &SyncBase,
+    ) -> Result<(), EngineError> {
+        let actual = self.base(session)?;
+        if actual != *expected {
+            return Err(EngineError::with_message(
+                EngineErrorCode::Conflict,
+                "sync: the records belong to another version of the file",
+            )
+            .with_details(serde_json::json!({
+                "reason": "other-version",
+                "expected": base_value(expected),
+                "actual": base_value(&actual),
+            })));
+        }
+        Ok(())
+    }
+
+    /// A server's answer to one submission, as a request carries it:
+    /// `answer` without its bytes, which are `resources` (`answer`). A
+    /// broadcast never settles a submission; only an answer for this exact
+    /// base and id can. One for no waiting submission is ignored.
+    pub fn answer(
+        &mut self,
+        session: &DocumentSession,
+        answer: &Value,
+        resources: SyncResources,
+        cancel: &CancelToken,
+        services: &SyncServices<'_>,
+    ) -> Result<SyncAnswered, EngineError> {
+        cancel.check()?;
+        self.require_submissions()?;
+        let submission_id = answer.get("submissionId").and_then(Value::as_str).unwrap_or_default();
+        let change = self
+            .store
+            .borrow()
+            .submissions
+            .as_ref()
+            .and_then(|queue| queue.get(submission_id).cloned());
+        let answer = sync_answer_of(
+            answer,
+            resources,
+            &DEFAULT_BUNDLE_LIMITS,
+            change.as_ref().map(|change| &change.resources),
+        )?;
+        self.check_base(session, &answer.base)?;
+        let Some(change) = change else {
+            return Ok(SyncAnswered { status: SyncAnswerStatus::Ignored, written: Vec::new() });
+        };
+        let keys: Vec<SyncKey> =
+            change.records.iter().filter_map(|record| record.key().cloned()).collect();
+        let view = SessionView::new(session, &self.keys, cancel);
+        let store = self.store.borrow();
+        let plan = plan_sync_answer(SyncAnswerInput {
+            state: &store.state,
+            submission_id: &answer.submission_id,
+            keys: &keys,
+            answer: answer.rows(),
+            document: &view,
+            limits: None,
+        });
+        drop(store);
+        let plan = plan?;
+        if let Some(error) = view.take_error() {
+            return Err(error);
+        }
+        self.receive_resources(&answer.resources, true, cancel)?;
+        // An answer can leave out bytes its submission sent: the submission
+        // holds them until it is answered (upstream retains them in the
+        // tracker's bytes).
+        self.receive_resources(&change.resources, false, cancel)?;
+        if let Some(queue) = self.store.borrow_mut().submissions.as_mut() {
+            queue.remove(&answer.submission_id);
+        }
+        // A row held behind another edit must be writable when that later
+        // edit settles.
+        let (written, _) =
+            self.carry_out(
+            session,
+            &plan,
+            view,
+            cancel,
+            CarryOut { limits: None, to_validate: Some(&answer.records) },
+            services,
+        )?;
+        Ok(SyncAnswered { status: SyncAnswerStatus::Settled, written })
     }
 
     /// Everything that differs from the file as opened: a record for each
@@ -864,10 +1098,20 @@ impl SyncTracker {
         plan: &SyncPlan,
         view: SessionView<'_>,
         cancel: &CancelToken,
-        limits: Option<BundleLimits>,
+        options: CarryOut<'_>,
         services: &SyncServices<'_>,
     ) -> Result<(Vec<SyncWritten>, Option<ResourceCollector>), EngineError> {
-        let to_validate = &plan.result.waiting;
+        let CarryOut { limits, to_validate } = options;
+        // What waits, and what a server row kept aside, by default.
+        let held: Vec<SyncRecord>;
+        let to_validate = match to_validate {
+            Some(records) => records,
+            None if plan.result.kept_aside.is_empty() => &plan.result.waiting,
+            None => {
+                held = plan.result.waiting.iter().chain(&plan.result.kept_aside).cloned().collect();
+                &held
+            }
+        };
         let mut written = Vec::new();
         if !plan.writes.is_empty() || !to_validate.is_empty() {
             let store = self.store.borrow();
@@ -915,6 +1159,52 @@ impl SyncTracker {
         self.store.borrow_mut().commit(plan);
         self.keep_waiting_bytes(&collected, limits.unwrap_or(DEFAULT_BUNDLE_LIMITS))?;
         Ok((written, Some(collected)))
+    }
+
+    /// Bytes sent beside records, each kept unless bytes are held under its
+    /// id already: a duplicate or superseded change cannot replace them
+    /// (`receiveResources`). With `check`, each must hash to its id.
+    fn receive_resources(
+        &self,
+        resources: &SyncResources,
+        check: bool,
+        cancel: &CancelToken,
+    ) -> Result<(), EngineError> {
+        for (id, bytes) in resources {
+            if check {
+                cancel.check()?;
+                if *id != crate::features::transfer::bundle::resource_id_of(bytes)? {
+                    return Err(EngineError::with_message(
+                        EngineErrorCode::InvalidArg,
+                        "sync resource does not match its id",
+                    )
+                    .with_details(serde_json::json!({ "field": "resources", "id": id })));
+                }
+            }
+            let mut held = self.bytes.borrow_mut();
+            if !held.contains_key(id) {
+                held.set(id.clone(), bytes.clone());
+            }
+        }
+        Ok(())
+    }
+
+    /// [`Self::bytes_of`] with what `view` read so far (`bytesOf(records,
+    /// view, 'retain')`).
+    fn bytes_seen_by(
+        &self,
+        session: &DocumentSession,
+        records: &[SyncRecord],
+        view: &SessionView<'_>,
+    ) -> Result<IndexMap<String, Vec<u8>>, EngineError> {
+        let seen =
+            std::mem::replace(&mut *view.resources.borrow_mut(), ResourceCollector::unlimited());
+        let mut collector = Some(seen);
+        let found = self.bytes_of(session, records, &mut collector);
+        if let Some(seen) = collector {
+            *view.resources.borrow_mut() = seen;
+        }
+        found
     }
 
     /// The bytes `records` name, each once, from the document or from what

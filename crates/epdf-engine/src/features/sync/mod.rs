@@ -15,6 +15,7 @@ pub mod probe;
 pub(crate) mod read_page_keys;
 pub(crate) mod record_store;
 pub(crate) mod session_view;
+pub(crate) mod submissions;
 pub(crate) mod tracker;
 pub mod watch;
 pub(crate) mod write_plan;

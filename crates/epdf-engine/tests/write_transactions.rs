@@ -22,7 +22,7 @@
 
 mod common;
 
-use common::sync_network::{Doc, Engine, OpenOptions, Source};
+use common::sync_network::{Doc, Engine, OpenOptions, Source, SyncOrder};
 use epdf_engine::cancel::CancelToken;
 use epdf_engine::error::{EngineError, EngineErrorCode};
 use epdf_engine::host::Host;
@@ -799,8 +799,11 @@ const FORCED: &str = "the layer transaction is no longer open";
 /// and its first page.
 fn open_synced() -> (Doc, Value) {
     let bytes = test_support::fixture(HELLO);
-    let options =
-        OpenOptions { sync: true, scope: Some(vec!["*".into()]), ..OpenOptions::default() };
+    let options = OpenOptions {
+        sync: Some(SyncOrder::Client),
+        scope: Some(vec!["*".into()]),
+        ..OpenOptions::default()
+    };
     let mut doc = Engine::default().open("tx", Source::Bytes(&bytes), &options).expect("open");
     let first = doc.first_page();
     (doc, first)

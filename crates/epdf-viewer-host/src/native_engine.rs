@@ -490,8 +490,11 @@ impl Engine for NativeEngine {
             .unwrap_or_else(|| self.inner.scope.clone());
         let prefix = option("annotationNamePrefix");
         let session = match sync {
+            // The viewer's own option stays `sync: true` until its host
+            // takes an order; it keeps client order (CU-C5a).
             true => match epdf_engine::features::sync::client::LocalDocumentSync::open_fields(
                 &epdf_engine::ids::SystemIdSource,
+                epdf_engine::features::sync::client::SyncOrder::Client,
             ) {
                 Ok(fields) => Some(fields),
                 Err(error) => return Promise::rejected(engine_refusal(error)),

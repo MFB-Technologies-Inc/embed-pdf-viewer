@@ -134,7 +134,7 @@ fn ctx() -> Ctx {
 impl Ctx {
     fn options() -> OpenOptions {
         OpenOptions {
-            sync: true,
+            sync: Some(SyncOrder::Client),
             user_id: Some("user".into()),
             display_name: Some("user".into()),
             scope: Some(vec!["*".into()]),
@@ -207,10 +207,12 @@ type Write = fn(&Ctx, &mut Doc) -> Result<Value, EngineError>;
 
 enum Writes {
     Cases(Vec<Write>),
-    /// A kind the local engine never sends: it must read every page.
+    /// A kind the local engine never sends: it must read the pages it
+    /// needs, every page unless `pages` names them.
     NeverSent {
         why: &'static str,
         request: Value,
+        pages: Option<Vec<u32>>,
     },
 }
 
@@ -317,6 +319,7 @@ fn writes() -> Vec<(&'static str, Writes)> {
             NeverSent {
                 why: "a server runs it, for the changes of its editing sessions",
                 request: json!({ "kind": "document.applyChanges", "effect": "write", "changes": [] }),
+                pages: None,
             },
         ),
         (
@@ -339,6 +342,21 @@ fn writes() -> Vec<(&'static str, Writes)> {
         (
             "annotations.import",
             Cases(vec![|ctx, doc| doc.import(ctx.annotation_bundle.clone(), "restore")]),
+        ),
+        (
+            "sync.answer",
+            NeverSent {
+                why: "the worker takes server answers before the public open option is available",
+                request: json!({
+                    "kind": "sync.answer",
+                    "effect": "write",
+                    "answer": {
+                        "records": [{ "key": { "kind": "named", "page": p(3), "name": "only" }, "data": null }],
+                        "none": [{ "kind": "named", "page": p(4), "name": "twin" }],
+                    },
+                }),
+                pages: Some(vec![4, 3]),
+            },
         ),
         (
             "sync.apply",
@@ -511,6 +529,7 @@ fn writes() -> Vec<(&'static str, Writes)> {
             NeverSent {
                 why: "the local engine sets a page's scale as a change op",
                 request: json!({ "kind": "measure.setScale", "effect": "write", "page": p(3) }),
+                pages: None,
             },
         ),
         (
@@ -628,12 +647,14 @@ fn the_file_shows_a_wrong_read_its_names_give_these_keys() {
 }
 
 #[test]
-fn a_kind_never_sent_locally_reads_every_page() {
+fn a_kind_never_sent_locally_reads_the_pages_it_needs() {
+    // ts: packages/engine/main/test/sync-keys-as-opened.test.ts:430
     for (kind, writes) in writes() {
-        if let Writes::NeverSent { why, request } = writes {
-            assert!(
-                probe::writes_every_page(&request),
-                "{kind}: never sent locally ({why}); it reads every page"
+        if let Writes::NeverSent { why, request, pages } = writes {
+            assert_eq!(
+                probe::pages_written_by(&request),
+                pages,
+                "{kind} reads the pages it needs ({why})"
             );
         }
     }
@@ -848,10 +869,10 @@ fn needs_new_base(error: &EngineError) {
     assert_eq!(error.details.as_ref().unwrap()["reason"], "needs-new-base", "{error:?}");
 }
 
-#[test]
-fn each_change_to_the_working_copy_pauses_exchange_while_editing_and_key_lookup_continue() {
-    let ctx = ctx();
-    let changes: Vec<(&str, Write)> = vec![
+/// Each change to the working copy that needs a new base
+/// (`changes`).
+fn working_copy_changes() -> Vec<(&'static str, Write)> {
+    vec![
         ("delete", |_, doc| {
             doc.apply(json!({ "ops": [{ "type": "pages.delete", "pages": [p(4)] }] }))
         }),
@@ -879,8 +900,110 @@ fn each_change_to_the_working_copy_pauses_exchange_while_editing_and_key_lookup_
             let redaction = ctx.annotation_of(5, |a| a["subtype"] == "redact");
             call(doc, json!({ "kind": "redaction.apply", "scope": { "annotations": [redaction] } }))
         }),
-    ];
-    for (name, write) in changes {
+    ]
+}
+
+/// A copy of the file opened in server order.
+fn open_server(ctx: &Ctx) -> Doc {
+    let options = OpenOptions { sync: Some(SyncOrder::Server), ..Ctx::options() };
+    ctx.one.open("server-order", Source::Bytes(&ctx.file), &options).expect("open")
+}
+
+#[test]
+fn each_change_rolls_back_with_pending_server_edits_then_succeeds_after_settlement() {
+    // ts: packages/engine/main/test/sync-keys-as-opened.test.ts:611
+    let ctx = ctx();
+    for (name, write) in working_copy_changes() {
+        let mut doc = open_server(&ctx);
+        doc.update(&ctx.named(3, "only", None), json!({ "contents": "pending" })).unwrap();
+        let pending = doc.pending().unwrap();
+        assert_eq!(pending.len(), 1, "{name}");
+        let before = doc.call(json!({ "kind": "pages.list" })).unwrap();
+        let page = doc.list(&p(4));
+        let third = doc.list(&p(5));
+        call(&mut doc, json!({ "kind": "redaction.apply", "scope": { "pages": [p(4)] } }))
+            .unwrap_or_else(|error| panic!("{name}: applying no redactions: {error:?}"));
+        let refused = write(&ctx, &mut doc).unwrap_err();
+        assert_eq!(refused.code, EngineErrorCode::Conflict, "{name}: {refused:?}");
+        assert_eq!(
+            refused.details.as_ref().unwrap(),
+            &json!({ "reason": "pending-submissions" }),
+            "{name}"
+        );
+        assert_eq!(doc.call(json!({ "kind": "pages.list" })).unwrap(), before, "{name}");
+        assert_eq!(doc.list(&p(4)), page, "{name}");
+        assert_eq!(doc.list(&p(5)), third, "{name}");
+        assert_eq!(doc.pending().unwrap(), pending, "{name}");
+        // Upstream refuses the edit. Putting back a refused edit of an
+        // annotation the file came with reads the file's own state, which
+        // comes with refusal restore (CU-C4c); the server confirms it here,
+        // which settles it all the same.
+        let mut confirmed = refuse(&pending[0]);
+        confirmed.records = pending[0].change.records.clone();
+        confirmed.none.clear();
+        doc.answer(&confirmed).unwrap();
+        write(&ctx, &mut doc).unwrap_or_else(|error| panic!("{name}: {error:?}"));
+        needs_new_base(&doc.snapshot().unwrap_err());
+        assert!(doc.pending().unwrap().is_empty(), "{name}");
+    }
+}
+
+/// Signing puts the document on new bytes, as the changes above do
+/// (`handleSignaturesPrepare`'s `assertNoPending`). Not an upstream case.
+#[test]
+fn signing_refuses_with_pending_server_edits_then_succeeds_after_settlement() {
+    let ctx = ctx();
+    let mut doc = open_server(&ctx);
+    doc.update(&ctx.named(3, "only", None), json!({ "contents": "pending" })).unwrap();
+    let pending = doc.pending().unwrap();
+    let prepare = json!({ "kind": "signatures.prepare", "input": { "field": fqn("sig") } });
+    let refused = call(&mut doc, prepare.clone()).unwrap_err();
+    assert_eq!(refused.code, EngineErrorCode::Conflict, "{refused:?}");
+    assert_eq!(refused.details.as_ref().unwrap(), &json!({ "reason": "pending-submissions" }));
+    assert_eq!(doc.pending().unwrap(), pending);
+    let mut confirmed = refuse(&pending[0]);
+    confirmed.records = pending[0].change.records.clone();
+    confirmed.none.clear();
+    doc.answer(&confirmed).unwrap();
+    let prepared = call(&mut doc, prepare).unwrap();
+    doc.raw(
+        json!({ "kind": "signatures.complete", "input": { "signingId": prepared["signingId"],
+            "expectedVersion": prepared["expectedVersion"] } }),
+        vec![FAKE_CMS.to_vec()],
+    )
+    .unwrap();
+    assert!(doc.pending().unwrap().is_empty());
+}
+
+#[test]
+fn a_server_batch_cannot_hide_edits_behind_a_page_change_in_either_order() {
+    // ts: packages/engine/main/test/sync-keys-as-opened.test.ts:645
+    let ctx = ctx();
+    let mut doc = open_server(&ctx);
+    let rotate = json!({ "type": "pages.rotate", "pages": [p(4)], "rotation": 90 });
+    let edit = json!({
+        "type": "annotations.update",
+        "ref": ctx.named(3, "only", None),
+        "patch": { "contents": "lost" },
+    });
+    let before = doc.list(&p(3));
+    let layout = doc.call(json!({ "kind": "pages.list" })).unwrap();
+    for ops in [[rotate.clone(), edit.clone()], [edit.clone(), rotate.clone()]] {
+        let refused = doc.apply(json!({ "ops": ops })).unwrap_err();
+        assert_eq!(refused.code, EngineErrorCode::Conflict, "{refused:?}");
+        assert_eq!(refused.details.as_ref().unwrap(), &json!({ "reason": "mixed-base-change" }));
+        assert_eq!(doc.call(json!({ "kind": "pages.list" })).unwrap(), layout);
+        assert_eq!(doc.list(&p(3)), before);
+    }
+    doc.apply(json!({ "ops": [] })).unwrap();
+    assert!(doc.pending().unwrap().is_empty());
+    assert!(doc.snapshot().unwrap().records.is_empty());
+}
+
+#[test]
+fn each_change_to_the_working_copy_pauses_exchange_while_editing_and_key_lookup_continue() {
+    let ctx = ctx();
+    for (name, write) in working_copy_changes() {
         let change = ctx.records_of(|ctx, doc| {
             doc.apply(json!({ "ops": [
                 { "type": "annotations.update", "ref": ctx.named(3, "only", None), "patch": { "contents": "late" } },
@@ -1007,7 +1130,7 @@ fn reading_keys_needs_no_download_permission_but_exporting_records_does() {
 #[test]
 fn on_a_document_without_sync_no_write_kind_reads_a_key() {
     let ctx = ctx();
-    let options = OpenOptions { sync: false, ..Ctx::options() };
+    let options = OpenOptions { sync: None, ..Ctx::options() };
     let mut failures = Vec::new();
     for (kind, writes) in writes() {
         let Writes::Cases(cases) = writes else { continue };
