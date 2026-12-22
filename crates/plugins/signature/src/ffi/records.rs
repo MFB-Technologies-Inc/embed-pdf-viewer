@@ -198,7 +198,8 @@ impl SignatureFieldLock {
 pub struct SignatureRevision {
     /// 0 is the original document.
     pub index: u32,
-    /// The file offset just past the revision's `%%EOF` line ending.
+    /// The file offset just past the line ending after `%%EOF`, or just past
+    /// `%%EOF` when the file ends there.
     pub end: u64,
     /// The file offset of the revision's cross-reference section.
     pub xref_offset: u64,

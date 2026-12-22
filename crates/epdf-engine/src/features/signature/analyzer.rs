@@ -372,6 +372,8 @@ fn analyze_target(
         restrictions: Some(step_restrictions.clone()),
         level_override,
     };
+    // PERF: this clones the whole step input whenever a timestamp candidate
+    // exists, even when the verdict below is permitted and the retry is unused.
     let retry = (at > since_revision).then(|| net_input.clone());
     let mut net = evaluate_step(net_input, None);
     if let Some(net_input) = retry
