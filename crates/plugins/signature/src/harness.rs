@@ -304,6 +304,10 @@ impl TrustPort for ScriptedTrust {
         self.timestamp_anchors.as_ref().map(anchors_of)
     }
 
+    fn has_timestamp_anchors(&self) -> bool {
+        self.timestamp_anchors.is_some()
+    }
+
     fn trust_anchors(&self, request: &TrustRequest) -> Option<Promise<TrustAnchors>> {
         let callback = self.trust_anchors.as_ref()?;
         let asked = callback.call(vec![self.request_json(request, &request.check)]);

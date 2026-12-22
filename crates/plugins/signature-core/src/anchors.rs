@@ -192,11 +192,28 @@ pub enum PoliciesOn {
 }
 
 /// One of an anchor's `periods`: it counts at or after `from` and before
-/// `until` (ISO 8601). `until: None` has no end.
+/// `until` (ISO 8601).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Period {
     pub from: String,
-    pub until: Option<String>,
+    /// `Some(None)`, upstream's `until: null`, has no end. `None` is a host
+    /// answer without the member, which breaks upstream's type:
+    /// `Date.parse(undefined)` is `NaN`, so such a period never counts
+    /// (`trust.ts:853-857`). It stays absent when written back.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    pub until: Option<Option<String>>,
+}
+
+/// A member that is there, `null` or not: `Some`, so that only an absent one
+/// is `None`. A host's `undefined` is absent.
+fn present<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Option<String>>, D::Error> {
+    let value = Value::deserialize(deserializer)?;
+    if epdf_kernel::is_undefined(&value) {
+        return Ok(None);
+    }
+    Option::<String>::deserialize(value).map(Some).map_err(serde::de::Error::custom)
 }
 
 /// `TrustAnchor`: a certificate trusted to end a path: for what, from where,
@@ -504,6 +521,10 @@ impl TrustPort for TrustedCertificates {
         Some(Promise::resolved(Vec::new()))
     }
 
+    fn has_timestamp_anchors(&self) -> bool {
+        true
+    }
+
     fn trust_anchors(&self, _request: &TrustRequest) -> Option<Promise<TrustAnchors>> {
         Some(Promise::resolved(TrustAnchors::new(self.0.clone(), Vec::new())))
     }
@@ -544,6 +565,10 @@ impl TrustPort for CombinedTrust {
 
     fn timestamp_anchors(&self) -> Option<Promise<Vec<Vec<u8>>>> {
         Some(Promise::resolved(Vec::new()))
+    }
+
+    fn has_timestamp_anchors(&self) -> bool {
+        true
     }
 
     fn trust_anchors(&self, request: &TrustRequest) -> Option<Promise<TrustAnchors>> {
@@ -722,22 +747,24 @@ pub(crate) async fn anchors_for(trust: &Rc<dyn TrustPort>, request: &TrustReques
 /// `certificateAnchorsFor`: a bare list, asked even when there is no
 /// readable signer certificate. A port with timestamp anchors of its own
 /// keeps its two lists apart: for a timestamp its `timestamp_anchors()` is
-/// asked, and `anchors()` only when it has none.
-///
-/// Upstream gives a bare anchor the one use asked for whenever the port has
-/// `timestampAnchors`, and every use otherwise. Whether a port has it is
-/// known here only by asking, and only a timestamp asks, so a port with
-/// timestamp anchors asked for a signature gives its anchors every use. The
-/// anchors are judged for the use they were asked for, so no verdict changes.
+/// asked, and `anchors()` only when it has none, and each bare anchor gets
+/// the one use asked for. Any other port's anchors get every use.
 pub(crate) async fn certificate_anchors_for(
     trust: &Rc<dyn TrustPort>,
     r#use: TrustUse,
 ) -> PortAnswer {
     let timestamp_anchors =
         if r#use == TrustUse::Timestamps { trust.timestamp_anchors() } else { None };
+    if r#use == TrustUse::Timestamps {
+        debug_assert_eq!(
+            timestamp_anchors.is_some(),
+            trust.has_timestamp_anchors(),
+            "a port's has_timestamp_anchors must say whether timestamp_anchors answers"
+        );
+    }
     let separate = timestamp_anchors.is_some();
     let member = if separate { "timestampAnchors()" } else { "anchors()" };
-    let uses = if separate { vec![r#use] } else { EVERY_USE.to_vec() };
+    let uses = if trust.has_timestamp_anchors() { vec![r#use] } else { EVERY_USE.to_vec() };
     let asked = timestamp_anchors.unwrap_or_else(|| trust.anchors());
     let certificates = match asked.await {
         Ok(certificates) => certificates,
@@ -949,7 +976,7 @@ mod tests {
                 signers: None,
                 policies: Some(vec!["2.5.29.32.0".into()]),
                 policies_on: Some(PoliciesOn::Signer),
-                periods: Some(vec![Period { from: "2020-01-01".into(), until: None }]),
+                periods: Some(vec![Period { from: "2020-01-01".into(), until: Some(None) }]),
             }],
             vec![],
         );

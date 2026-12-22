@@ -431,6 +431,10 @@ impl TrustPort for ScriptedTrust {
         }))
     }
 
+    fn has_timestamp_anchors(&self) -> bool {
+        self.timestamp_anchors.is_some()
+    }
+
     fn has_trust_anchors(&self) -> bool {
         self.trust_anchors.is_some()
     }

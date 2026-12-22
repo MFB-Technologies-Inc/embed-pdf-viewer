@@ -44,6 +44,15 @@ pub trait TrustPort {
     fn timestamp_anchors(&self) -> Option<Promise<Vec<Vec<u8>>>> {
         None
     }
+    /// Whether the port has `timestampAnchors`, asked without calling it:
+    /// a port that has it gives a bare anchor only the use it was asked for
+    /// ([`crate::anchors::certificate_anchors_for`]). It pairs with
+    /// [`TrustPort::timestamp_anchors`]: a port that answers `Some` there says
+    /// `true` here, and one that answers `None` says `false`. A debug build
+    /// asserts it when the port is asked for timestamp anchors.
+    fn has_timestamp_anchors(&self) -> bool {
+        false
+    }
     /// Whether the port stands for a `trust` setting at all. A host's slot
     /// that holds no trust yet is no setting, as upstream's `trust: null`.
     fn is_set(&self) -> bool {
@@ -1096,10 +1105,16 @@ fn policies_of(certificate: &Certificate) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// `within`: `from <= at < until`, an `until` of `None` having no end.
+/// `within`: `from <= at < until`, an `until` of `null` having no end. An
+/// absent `until` is `Date.parse(undefined)`, `NaN`, so the period never
+/// counts.
 fn within(period: &Period, at: f64) -> bool {
     let from = der::date_from_iso(&period.from);
-    let until = period.until.as_deref().map_or(f64::INFINITY, der::date_from_iso);
+    let until = match &period.until {
+        None => f64::NAN,
+        Some(None) => f64::INFINITY,
+        Some(Some(until)) => der::date_from_iso(until),
+    };
     from <= at && at < until
 }
 

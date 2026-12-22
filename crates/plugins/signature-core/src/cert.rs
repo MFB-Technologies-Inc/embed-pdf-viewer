@@ -67,7 +67,8 @@ impl Name {
     /// `stringPrep` (trimmed, inner spaces collapsed, lower-cased), anything
     /// else by its encoding. pkijs compares the prepared strings with
     /// `localeCompare`, which holds a composed and a decomposed spelling
-    /// equal, so they are compared in NFC.
+    /// equal and passes over the code points collation ignores, so they are
+    /// compared in NFC without those code points ([`COLLATION_IGNORABLE`]).
     pub fn is_equal(&self, other: &Name) -> bool {
         #[cfg(feature = "harness")]
         crate::issuers::counted::bump(|c| c.names_compared += 1);
@@ -77,11 +78,60 @@ impl Name {
                     return false;
                 }
                 match (va.text(), vb.text()) {
-                    (Some(a), Some(b)) => string_prep(&a).nfc().eq(string_prep(&b).nfc()),
+                    (Some(a), Some(b)) => collated(&a) == collated(&b),
                     _ => va.raw == vb.raw,
                 }
             })
     }
+}
+
+/// A string as `localeCompare` compares it after `stringPrep`: the code
+/// points collation ignores dropped, then NFC.
+fn collated(text: &str) -> String {
+    string_prep(text).chars().filter(|c| !collation_ignorable(*c)).nfc().collect()
+}
+
+/// The code points `localeCompare` passes over, as inclusive ranges: those
+/// for which `("a" + c + "b").localeCompare("ab")` is `0` in Node 26.13.1
+/// (ICU 78.3, root collation). Most are `Default_Ignorable_Code_Point`, such
+/// as U+00AD SOFT HYPHEN and U+200B ZERO WIDTH SPACE; the rest are controls
+/// and marks the root collation gives no weight.
+#[rustfmt::skip]
+const COLLATION_IGNORABLE: &[(u32, u32)] = &[
+    (0x0000, 0x0008), (0x000E, 0x001F), (0x007F, 0x0084), (0x0086, 0x009F), (0x00AD, 0x00AD),
+    (0x034F, 0x034F), (0x0488, 0x0489), (0x0591, 0x05AF), (0x05BD, 0x05BD), (0x05C4, 0x05C5),
+    (0x0600, 0x0605), (0x0610, 0x061A), (0x061C, 0x061C), (0x0640, 0x0640), (0x06D6, 0x06DD),
+    (0x06DF, 0x06E4), (0x06E7, 0x06E8), (0x06EA, 0x06ED), (0x070F, 0x070F), (0x0740, 0x0740),
+    (0x0743, 0x0744), (0x0747, 0x074A), (0x07FA, 0x07FA), (0x0890, 0x0891), (0x0898, 0x089D),
+    (0x08CA, 0x08E2), (0x08EA, 0x08EF), (0x08F3, 0x08F3), (0x0951, 0x0952), (0x0F18, 0x0F19),
+    (0x0F35, 0x0F35), (0x0F37, 0x0F37), (0x0F3E, 0x0F3F), (0x0F86, 0x0F87), (0x0FC6, 0x0FC6),
+    (0x17B4, 0x17B5), (0x17D3, 0x17D3), (0x180A, 0x180F), (0x1A7F, 0x1A7F), (0x1B6B, 0x1B73),
+    (0x1CD0, 0x1CE8), (0x1CF4, 0x1CF4), (0x1CF7, 0x1CF9), (0x200B, 0x200F), (0x202A, 0x202E),
+    (0x2060, 0x2064), (0x2066, 0x206F), (0x2D7F, 0x2D7F), (0xA670, 0xA672), (0xA8E0, 0xA8F1),
+    (0xFE00, 0xFE0F), (0xFE21, 0xFE21), (0xFE23, 0xFE26), (0xFE28, 0xFE28), (0xFE2A, 0xFE2D),
+    (0xFE2F, 0xFE2F), (0xFE73, 0xFE73), (0xFEFF, 0xFEFF), (0xFFF9, 0xFFFB), (0x102E0, 0x102E0),
+    (0x10EFB, 0x10EFB), (0x10EFD, 0x10EFF), (0x110BD, 0x110BD), (0x110CD, 0x110CD),
+    (0x11366, 0x1136C), (0x11370, 0x11374), (0x113E1, 0x113E2), (0x13430, 0x13440),
+    (0x13447, 0x13455), (0x16FE4, 0x16FE4), (0x1BCA0, 0x1BCA3), (0x1CF00, 0x1CF2D),
+    (0x1CF30, 0x1CF46), (0x1D165, 0x1D169), (0x1D16D, 0x1D182), (0x1D185, 0x1D18B),
+    (0x1D1AA, 0x1D1AD), (0x1D242, 0x1D244), (0x1DA00, 0x1DA36), (0x1DA3B, 0x1DA6C),
+    (0x1DA75, 0x1DA75), (0x1DA84, 0x1DA84), (0x1DA9B, 0x1DA9F), (0x1DAA1, 0x1DAAF),
+    (0x1E8D0, 0x1E8D6), (0xE0001, 0xE0001), (0xE0020, 0xE007F), (0xE0100, 0xE01EF),
+];
+
+fn collation_ignorable(c: char) -> bool {
+    let c = u32::from(c);
+    COLLATION_IGNORABLE
+        .binary_search_by(|&(first, last)| {
+            if last < c {
+                std::cmp::Ordering::Less
+            } else if first > c {
+                std::cmp::Ordering::Greater
+            } else {
+                std::cmp::Ordering::Equal
+            }
+        })
+        .is_ok()
 }
 
 /// pkijs's `stringPrep`.

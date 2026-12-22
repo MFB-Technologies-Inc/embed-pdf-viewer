@@ -100,6 +100,18 @@ impl Issuer {
 
     /// `issue()`.
     pub fn issue(&self, spec: Spec) -> Vec<u8> {
+        self.issue_with_key_ids(spec, None, None)
+    }
+
+    /// `issue()` with its `ownKeyId` and `issuerKeyId`: a subject key
+    /// identifier and an authority key identifier, each twenty bytes of the
+    /// one value (`keyIdOf`).
+    pub fn issue_with_key_ids(
+        &self,
+        spec: Spec,
+        own_key_id: Option<u8>,
+        issuer_key_id: Option<u8>,
+    ) -> Vec<u8> {
         let mut extensions = Vec::new();
         if let Some(authority) = spec.authority {
             let members = if authority { vec![der::boolean(true)] } else { Vec::new() };
@@ -107,6 +119,20 @@ impl Issuer {
                 der::oid("2.5.29.19"),
                 der::boolean(true),
                 der::octet_string(&der::sequence(&members)),
+            ]));
+        }
+        if let Some(fill) = own_key_id {
+            extensions.push(der::sequence(&[
+                der::oid("2.5.29.14"),
+                der::octet_string(&der::octet_string(&[fill; 20])),
+            ]));
+        }
+        if let Some(fill) = issuer_key_id {
+            // `keyIdentifier [0] IMPLICIT OCTET STRING`.
+            let identifier = der::tlv(0x80, &[fill; 20]);
+            extensions.push(der::sequence(&[
+                der::oid("2.5.29.35"),
+                der::octet_string(&der::sequence(&[identifier])),
             ]));
         }
         let algorithm = der::sequence(&[der::oid(SHA256_WITH_RSA), der::null()]);

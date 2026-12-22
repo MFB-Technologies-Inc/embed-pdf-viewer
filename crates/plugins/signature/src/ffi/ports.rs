@@ -310,7 +310,8 @@ impl From<SignatureTrustAnchor> for TrustAnchor {
             periods: anchor.periods.map(|periods| {
                 periods
                     .into_iter()
-                    .map(|period| Period { from: period.from, until: period.until })
+                    // A native `None` is upstream's `null`: no end.
+                    .map(|period| Period { from: period.from, until: Some(period.until) })
                     .collect()
             }),
         }
@@ -656,6 +657,10 @@ impl TrustPort for ProviderTrust {
         Some(Promise::resolved(Vec::new()))
     }
 
+    fn has_timestamp_anchors(&self) -> bool {
+        true
+    }
+
     fn trust_anchors(&self, request: &TrustRequest) -> Option<Promise<TrustAnchors>> {
         let (promise, resolver) = Promise::pending();
         let completion = Arc::new(SignatureTrustCompletion {
@@ -739,6 +744,10 @@ impl TrustPort for SlotTrust {
 
     fn timestamp_anchors(&self) -> Option<Promise<Vec<Vec<u8>>>> {
         self.current()?.timestamp_anchors()
+    }
+
+    fn has_timestamp_anchors(&self) -> bool {
+        self.current().is_some_and(|port| port.has_timestamp_anchors())
     }
 
     /// An empty slot is no `trust` setting.

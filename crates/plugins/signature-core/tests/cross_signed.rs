@@ -41,6 +41,10 @@ impl TrustPort for TimestampAnchors {
     fn timestamp_anchors(&self) -> Option<Promise<Vec<Vec<u8>>>> {
         Some(Promise::resolved(self.0.clone()))
     }
+
+    fn has_timestamp_anchors(&self) -> bool {
+        true
+    }
 }
 
 #[test]
@@ -103,6 +107,10 @@ impl TrustPort for Logging {
     fn timestamp_anchors(&self) -> Option<Promise<Vec<Vec<u8>>>> {
         self.asked.borrow_mut().push("timestampAnchors");
         Some(Promise::resolved(self.timestamp_anchors.clone()))
+    }
+
+    fn has_timestamp_anchors(&self) -> bool {
+        true
     }
 }
 

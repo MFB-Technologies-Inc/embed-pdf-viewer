@@ -56,6 +56,10 @@ impl TrustPort for Trusting {
         self.port.timestamp_anchors()
     }
 
+    fn has_timestamp_anchors(&self) -> bool {
+        self.port.has_timestamp_anchors()
+    }
+
     fn trust_anchors(&self, request: &TrustRequest) -> Option<Promise<TrustAnchors>> {
         self.asked.set(self.asked.get() + 1);
         let answer = self.port.trust_anchors(request)?;
