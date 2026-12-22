@@ -44,3 +44,12 @@ and reads one with `resources: {}` (`codec.test.ts:415-416`).
 CU-C3c kept the file and redefined it as the answer that leaves out the bytes its submission holds,
 `resources: {}`, which is the new answer form a bare answer maps to. The round trip still checks
 it against upstream's own writer. See [`reports/CU-C3c-codec-round-trip.tsv`](reports/CU-C3c-codec-round-trip.tsv).
+
+### CU-C4a-D1: `epdf-capi` keeps forcing `["*"]`
+
+P-7 changed the default scope of an open that names none, on the engine
+(`crates/epdf-engine/src/host.rs`, `open_fat_memory`) and in the viewer host
+(`crates/epdf-viewer-host/src/native_engine.rs`, `NativeEngine::with`).
+`crates/epdf-capi/src/operations.rs:54` sets `["*"]` on every open itself. That is a fixed
+choice for a read-only surface (open, list, text, geometry, render, search), not a default, so
+P-7 leaves it as it is.
