@@ -36,6 +36,7 @@ use crate::access::OwnedDocument;
 use crate::auth::scope::{DocCapability, permission_flags_of};
 use crate::error::{EngineError, EngineErrorCode};
 use crate::features::changes::ledger::ChangeLedger;
+use crate::features::changes::transaction::{StagedChange, is_kept_refusal};
 use crate::features::signature::types::SignedDocumentPolicy;
 use crate::identity::{
     OBJECT_NUMBER_CEILING, OBJECT_NUMBER_ISSUE_LIMIT, ObjectNumberRange, PageObjectNumber,
@@ -186,6 +187,9 @@ pub struct DocumentSession {
     /// What this session keeps of its changes: every answer under its
     /// `opId`, and the records that undo them (`changeLedgerOf`).
     ledger: ChangeLedger,
+    /// The change the open transaction ran, kept in the ledger only once
+    /// the transaction commits (`stagedChanges`).
+    staged_change: Option<StagedChange>,
     /// Whether a write on a layer session also answers the layer artifact
     /// (`persistLayerArtifact`). False for a session opened from bytes,
     /// whose caller holds the document and never asked for artifacts.
@@ -223,6 +227,10 @@ pub enum CommitFailure {
     InTransactionCheck,
     /// `EPDFLayer_CommitTransaction` itself: the session becomes unusable.
     Commit,
+    /// `EPDFLayer_GetLastObjectNumber`, which the commit reads to check the
+    /// ceiling, answers this number once, as upstream's tests force a
+    /// native call to return one.
+    LastObjectNumber(u32),
 }
 
 /// `COMMIT_FAILED`.
@@ -319,6 +327,7 @@ impl DocumentSession {
             held_object_numbers: Vec::new(),
             transaction: None,
             ledger: ChangeLedger::new(),
+            staged_change: None,
             persist_layer_artifact: true,
             unusable_reason: None,
             residency: None,
@@ -1055,6 +1064,7 @@ impl DocumentSession {
         self.transaction = None;
         self.unusable_reason = None;
         self.ledger.clear();
+        self.staged_change = None;
         self.sync = None;
         // Back to granting nothing, so a closed session cannot be read through
         // even if a caller holds a reference to it.
@@ -1145,7 +1155,10 @@ impl DocumentSession {
                 "the layer transaction is no longer open",
             ));
         }
-        let last_object_number = document.layer_last_object_number();
+        let last_object_number = match forced {
+            Some(CommitFailure::LastObjectNumber(number)) => number,
+            _ => document.layer_last_object_number(),
+        };
         if last_object_number > OBJECT_NUMBER_CEILING {
             return Err(EngineError::with_message(
                 EngineErrorCode::LayerFull,
@@ -1166,6 +1179,9 @@ impl DocumentSession {
         // What the transaction wrote is kept whether or not the write goes
         // on to finish, so caches built before it are stale from here.
         self.invalidate_derived();
+        // Its change answers retries and counts for undo from here
+        // (`commitWrite`).
+        self.settle_change(None);
         Ok(())
     }
 
@@ -1249,6 +1265,9 @@ impl DocumentSession {
         if self.transaction.take().is_none() {
             return;
         }
+        // The caller settles a staged change with the refusal before it
+        // aborts; one left unsettled kept nothing and may run again.
+        self.staged_change = None;
         // A cache may have been built from what the transaction wrote.
         self.invalidate_derived();
         let Some(state) = self.open.as_mut() else { return };
@@ -1259,6 +1278,32 @@ impl DocumentSession {
         let reindexed = state.document.reindex().is_ok();
         if !aborted || !reindexed {
             self.unusable_reason = Some("a layer transaction failed to abort");
+        }
+    }
+
+    /// Hold the change the open transaction ran until the transaction
+    /// commits: until then it must not answer a retry or push an older undo
+    /// record out of the ledger.
+    pub(crate) fn stage_change(&mut self, change: StagedChange) {
+        self.staged_change = Some(change);
+    }
+
+    /// Settle the staged change, if any (`settleChange`): kept as applied
+    /// once its transaction committed (`error` `None`), or as the refusal
+    /// that failed the write when that refusal is one a change keeps, such
+    /// as a full layer at the commit. Any other failure keeps nothing, so
+    /// the same `opId` may run again.
+    pub(crate) fn settle_change(&mut self, error: Option<&EngineError>) {
+        let Some(StagedChange { op_id, fingerprint, result, record }) = self.staged_change.take()
+        else {
+            return;
+        };
+        match error {
+            None => self.ledger.keep_applied(&op_id, fingerprint, result, record),
+            Some(error) if is_kept_refusal(error.code) => {
+                self.ledger.keep_refused(&op_id, fingerprint, error.clone());
+            }
+            Some(_) => {}
         }
     }
 

@@ -954,7 +954,9 @@ impl Host {
     /// `WorkerHost.run`, after the arm: a write that is done but saved
     /// nothing (it had nothing to do) commits here; any refusal aborts the
     /// transaction, leaving the document as it was. A write that committed
-    /// before its artifact was saved stays committed whatever followed.
+    /// before its artifact was saved stays committed whatever followed. The
+    /// change a write staged is kept once its transaction commits, or kept
+    /// as the refusal that failed it (`settleChange`).
     fn end_write(
         &mut self,
         transacted: Option<&SessionKey>,
@@ -974,8 +976,11 @@ impl Host {
         let sync = session.sync_tracker().cloned();
         let kept = match &committed {
             Ok(_) => true,
-            Err(_) => {
+            Err(refused) => {
                 let dropped = session.in_transaction();
+                // A failed commit can itself be a refusal a retry must get
+                // again, such as a full layer (`settleChange`).
+                session.settle_change(Some(refused));
                 session.abort_transaction();
                 !dropped
             }

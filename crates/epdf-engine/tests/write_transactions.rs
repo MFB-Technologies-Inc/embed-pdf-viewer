@@ -7,16 +7,24 @@
 //! that fails makes the session unusable.
 //!
 //! Upstream forces the failure by making a native call throw; this engine
-//! has no proxy over its runtime, so a test arms the same two points on the
+//! has no proxy over its runtime, so a test arms the same points on the
 //! session ([`DocumentSession::force_commit_failure`]): the
 //! `EPDFLayer_IsInTransaction` check a commit makes before it keeps
-//! anything, and `EPDFLayer_CommitTransaction` itself. The batch case
-//! upstream fails inside `EPDFPage_Flatten` and `EPDFPage_ApplyRedactions` on
-//! the second page; here the second page fails by a cancel at its check,
-//! after the first page was written (see `redaction_apply.rs`), and by a
-//! page the scope names that is not there.
+//! anything, `EPDFLayer_CommitTransaction` itself, and the
+//! `EPDFLayer_GetLastObjectNumber` the commit's ceiling check reads. The
+//! batch case upstream fails inside `EPDFPage_Flatten` and
+//! `EPDFPage_ApplyRedactions` on the second page; here the second page fails
+//! by a cancel at its check, after the first page was written (see
+//! `redaction_apply.rs`), and by a page the scope names that is not there.
+//!
+//! The cases on retries under one `opId` open with sync, as upstream's
+//! suite does, to read the records a rolled back change must not leave.
 
+mod common;
+
+use common::sync_network::{Doc, Engine, OpenOptions, Source};
 use epdf_engine::cancel::CancelToken;
+use epdf_engine::error::{EngineError, EngineErrorCode};
 use epdf_engine::host::Host;
 use epdf_engine::session::document::{CommitFailure, DocumentSession};
 use epdf_engine::session::registry::SessionKey;
@@ -782,4 +790,135 @@ fn a_refused_numbered_create_leaves_its_number_held() {
     let created = call(&mut host, create);
     assert_eq!(created["result"]["annotation"]["ref"]["objectNumber"], json!(number));
     assert!(!session(&host).holds_object_number(number), "the commit did not spend it");
+}
+
+/// What the forced `EPDFLayer_IsInTransaction` failure answers.
+const FORCED: &str = "the layer transaction is no longer open";
+
+/// The suite's `open()`: `hello_world.pdf` with sync, everything in scope,
+/// and its first page.
+fn open_synced() -> (Doc, Value) {
+    let bytes = test_support::fixture(HELLO);
+    let options =
+        OpenOptions { sync: true, scope: Some(vec!["*".into()]), ..OpenOptions::default() };
+    let mut doc = Engine::default().open("tx", Source::Bytes(&bytes), &options).expect("open");
+    let first = doc.first_page();
+    (doc, first)
+}
+
+/// Arm `doc`'s next commit to fail at `at`.
+fn arm(doc: &Doc, at: CommitFailure) {
+    let host = doc.engine.host.borrow();
+    host.sessions()
+        .session(&SessionKey::document(&doc.id))
+        .expect("the session")
+        .force_commit_failure(at);
+}
+
+/// Whether the armed failure fired.
+fn fired(doc: &Doc) -> bool {
+    let host = doc.engine.host.borrow();
+    host.sessions()
+        .session(&SessionKey::document(&doc.id))
+        .expect("the session")
+        .pending_commit_failure()
+        .is_none()
+}
+
+/// `page.create({ subtype: 'square', box: rect(20) }, { opId })`.
+fn create_square(doc: &mut Doc, page: &Value, op_id: &str) -> Result<Value, EngineError> {
+    let request = json!({ "kind": "annotations.create", "page": page, "opId": op_id,
+        "draft": { "subtype": "square", "box": rect(20.0) } });
+    Ok(doc.call(request)?["result"].clone())
+}
+
+/// `doc.apply({ undoOf }, { opId })`.
+fn undo_as(doc: &mut Doc, undo_of: &str, op_id: &str) -> Result<Value, EngineError> {
+    let request =
+        json!({ "kind": "document.apply", "change": { "undoOf": undo_of }, "opId": op_id });
+    Ok(doc.call(request)?["result"].clone())
+}
+
+// ts: packages/engine/main/test/write-transactions.test.ts:107
+#[test]
+fn a_direct_create_can_retry_the_same_operation_id_after_rollback() {
+    let (mut doc, first) = open_synced();
+    let op_id = "retry-create";
+    arm(&doc, CommitFailure::InTransactionCheck);
+    let refused = create_square(&mut doc, &first, op_id).expect_err("forced failure");
+    assert_eq!(refused.message, FORCED);
+    assert!(doc.list(&first).is_empty());
+    assert!(doc.snapshot().unwrap().records.is_empty());
+    let undone = doc.undo(op_id).expect_err("nothing to undo");
+    assert_eq!(undone.code, EngineErrorCode::UndoUnavailable, "{}", undone.message);
+
+    let created = create_square(&mut doc, &first, op_id).expect("the retry applies");
+    assert_eq!(doc.list(&first), vec![created["annotation"].clone()]);
+    assert_eq!(doc.snapshot().unwrap().records.len(), 1);
+    let again = create_square(&mut doc, &first, op_id).expect("a replay");
+    assert_eq!(again["annotation"]["ref"], created["annotation"]["ref"]);
+    assert_eq!(doc.list(&first).len(), 1);
+    doc.undo(op_id).expect("the committed create undoes");
+    assert!(doc.list(&first).is_empty());
+}
+
+// ts: packages/engine/main/test/write-transactions.test.ts:133
+#[test]
+fn a_refusal_at_commit_is_kept_instead_of_the_staged_success() {
+    let (mut doc, first) = open_synced();
+    let past = epdf_engine::identity::OBJECT_NUMBER_CEILING + 1;
+    arm(&doc, CommitFailure::LastObjectNumber(past));
+    let full = create_square(&mut doc, &first, "full").expect_err("past the ceiling");
+    assert_eq!(full.code, EngineErrorCode::LayerFull, "{}", full.message);
+    assert!(fired(&doc));
+    // The native call now succeeds. Only a new operation can use it.
+    let again = create_square(&mut doc, &first, "full").expect_err("the kept refusal");
+    assert_eq!(again.code, EngineErrorCode::LayerFull, "{}", again.message);
+    assert!(doc.list(&first).is_empty());
+    assert!(doc.snapshot().unwrap().records.is_empty());
+    create_square(&mut doc, &first, "next").expect("a new operation");
+    assert_eq!(doc.list(&first).len(), 1);
+}
+
+// ts: packages/engine/main/test/write-transactions.test.ts:153
+#[test]
+fn undo_and_redo_can_each_retry_a_rolled_back_change_and_replay_a_committed_one() {
+    let (mut doc, first) = open_synced();
+    let created = create_square(&mut doc, &first, "created").expect("create");
+    let mut undo_of = created["meta"]["opId"].as_str().expect("an opId").to_owned();
+    for (op_id, count) in [("undo", 0), ("redo", 1)] {
+        let before = doc.snapshot().unwrap();
+        arm(&doc, CommitFailure::InTransactionCheck);
+        let refused = undo_as(&mut doc, &undo_of, op_id).expect_err("forced failure");
+        assert_eq!(refused.message, FORCED, "{op_id}");
+        assert_eq!(doc.snapshot().unwrap(), before, "{op_id}");
+        assert_eq!(doc.list(&first).len(), 1 - count, "{op_id}");
+        let result = undo_as(&mut doc, &undo_of, op_id).expect("the retry applies");
+        assert_eq!(doc.list(&first).len(), count, "{op_id}");
+        let after = doc.snapshot().unwrap();
+        assert_eq!(
+            after.records[0].rev().unwrap().n,
+            before.records[0].rev().unwrap().n + 1.0,
+            "{op_id}"
+        );
+        assert_eq!(undo_as(&mut doc, &undo_of, op_id).expect("a replay"), result, "{op_id}");
+        assert_eq!(doc.snapshot().unwrap(), after, "{op_id}");
+        undo_of = op_id.to_owned();
+    }
+}
+
+// ts: packages/engine/main/test/write-transactions.test.ts:182
+#[test]
+fn a_rolled_back_no_op_cannot_reserve_the_operation_id_of_a_later_edit() {
+    let (mut doc, first) = open_synced();
+    let created = create_square(&mut doc, &first, "created").expect("create");
+    doc.update(&created["annotation"]["ref"], json!({ "contents": "changed" })).expect("update");
+    arm(&doc, CommitFailure::InTransactionCheck);
+    let refused = undo_as(&mut doc, "created", "skip").expect_err("forced failure");
+    assert_eq!(refused.message, FORCED);
+    let undone = doc.undo("skip").expect_err("nothing kept");
+    assert_eq!(undone.code, EngineErrorCode::UndoUnavailable, "{}", undone.message);
+    let skipped = undo_as(&mut doc, "created", "skip").expect("the retry runs");
+    assert_eq!(skipped["items"][0]["type"], "skipped", "{skipped}");
+    assert_eq!(doc.undo("skip").expect("an undo of nothing")["items"], json!([]));
 }
