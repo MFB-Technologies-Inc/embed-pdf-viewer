@@ -53,3 +53,51 @@ P-7 changed the default scope of an open that names none, on the engine
 `crates/epdf-capi/src/operations.rs:54` sets `["*"]` on every open itself. That is a fixed
 choice for a read-only surface (open, list, text, geometry, render, search), not a default, so
 P-7 leaves it as it is.
+
+### CU-C4b-D1: the host works out a server write's delivery error itself
+
+Upstream's main thread decides whether a server-ordered write may queue a submission
+(`withSyncAsk`, `packages/engine/main/src/document/LocalDocumentSync.ts:591-611`) and sends the
+answer to the worker as `syncDeliveryError`, which `SyncTracker.beginJob` keeps
+(`packages/engine/services/src/worker-host/WorkerHost.ts:628-630`). A native host has no main
+thread in front of it, so `sync_delivery_error` in `crates/epdf-engine/src/host.rs` takes a
+`syncDeliveryError` the request carries, and otherwise refuses with the first of the four sync
+rights (`doc.annotate.read`, `doc.download`, `doc.annotate.modify`, `doc.annotate.import`) the
+session lacks. It never applies to `sync.answer` or `sync.apply`. The cost: the rule lives in two
+places, and a caller can't let a server write through without those rights by leaving the field
+out.
+
+### CU-C4b-D2: `onPending` fires at once when a submission already waits
+
+Upstream calls a new `onPending` handler on a later microtask when work is already pending
+(`LocalSyncTable.onPending`, `LocalDocumentSync.ts:112-129`). The Rust `LocalSyncTable::on_pending`
+in `crates/epdf-engine/src/features/sync/client.rs` calls it before it returns: a host answers each
+call before the next starts, and there is no microtask queue to defer to. A handler that sends
+synchronously now runs inside the `on_pending` call.
+
+### CU-C4b-D3: a closed document asked for the wrong order says `wrong-sync-order`
+
+Upstream's `requireTable` checks that the view is open first and answers `DocNotOpen`
+(`LocalDocumentSync.ts:305-307`), then the order. `LocalDocumentSync` in Rust has no closed flag;
+it checks the order, then the host refuses a closed document with `DocNotOpen`. So a call of the
+right order on a closed document still answers `DocNotOpen`
+(`crates/epdf-engine/tests/sync_server.rs`, the port of `sync-server.test.ts:367`), and only a
+call of the wrong order answers `wrong-sync-order` instead.
+
+### CU-C4b-D4: submissions own their bytes
+
+Upstream's `SyncSubmissions` entries are views on the tracker's byte map, and `retainResources`
+keeps those bytes while a submission names them (`SyncTracker.ts:1093`,
+`internal/SyncSubmissions.ts`). `crates/epdf-engine/src/features/sync/submissions.rs` keeps a copy
+of each submission's bytes in its `SyncChange.resources`, and `SyncTracker::answer` puts them back
+in the tracker's map before it writes, so an answer that leaves out bytes its submission sent still
+writes them. CU-C4c's `retain_resources` charges the queue through `SyncSubmissions::retain`. The
+cost is a second copy of a submitted resource while the tracker also holds it.
+
+### CU-C4b-D5: `null` and an absent `sync` both mean no sync
+
+Upstream's `OpenOptions.sync` tells `undefined` from `null`, and `doc.sync.order` is `null` for
+both (`packages/engine/main/test/opening.test.ts:39`, `sync-opt-in.test.ts:192`). The Rust
+`OpenOptions.sync` is an `Option<SyncOrder>`, and `SyncOrder::from_option` maps both an absent
+option and JSON `null` to `None`; the open then sends no `sync`. The two upstream cases are two
+Rust tests on the same input (`crates/epdf-engine/tests/sync_opening.rs`).
