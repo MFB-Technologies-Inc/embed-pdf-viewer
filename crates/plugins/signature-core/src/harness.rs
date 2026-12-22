@@ -21,7 +21,7 @@ use serde_json::{Map, Value, json};
 
 use crate::anchors::{
     TrustAnchors, TrustCheck, TrustRequest, TrustUse, TrustedCertificate, combine_trust,
-    trusted_certificates,
+    qualification_for, trusted_certificates,
 };
 use crate::attach::attach_signature_timestamp;
 use crate::cert::Certificate;
@@ -35,6 +35,11 @@ use crate::issuers::SignatureChecks;
 use crate::judgement::Requested;
 use crate::oids::Digest;
 use crate::parse::{bytes_json, parse_detached_cms};
+use crate::qualification::{
+    QualificationAnswer, QualificationRequest, QualificationUse, agreed_qualification,
+    is_qualification_answer, is_qualification_time, signature_qualification_of,
+    timestamp_qualification_of,
+};
 use crate::revocation::answer::{AnswerKind, RevocationAnswer, check_revocation_answer};
 use crate::revocation::http_source::{HttpRevocationSourceOptions, http_revocation_source};
 use crate::revocation::source::{RevocationRequest, RevocationSource};
@@ -53,8 +58,8 @@ use crate::transport::{
     HttpTransport, RecordedTransport, TransportHeader, TransportOutcome, TransportRequest,
 };
 use crate::trust::{
-    CmsInput, TimestampAuthorityInput, TrustPort, ValidationTime, validate_chain,
-    validate_chain_among, validate_timestamp_authority,
+    CmsInput, TimestampAuthorityInput, TrustPort, ValidationTime, validate_certificate_path,
+    validate_chain, validate_chain_among, validate_timestamp_authority,
 };
 use crate::verdict::{ValidateOptions, validate_signatures, verify_timestamp_token};
 use crate::verify_timestamp::{Stamped, check_timestamp_token};
@@ -353,6 +358,15 @@ struct ScriptedTrust {
     timestamp_anchors: Option<Callback>,
     /// `trustAnchors`, when the port has the member.
     trust_anchors: Option<Callback>,
+    /// `qualification`, when the port has the member.
+    qualification: Option<ScriptedQualification>,
+}
+
+/// A scripted `qualification`: one callback, or `{ $byUse: { signatures,
+/// timestamps } }`, a callback for each use a request names.
+enum ScriptedQualification {
+    One(Callback),
+    ByUse(Vec<(String, Callback)>),
 }
 
 thread_local! {
@@ -375,15 +389,15 @@ fn check_ordinal(check: &TrustCheck) -> usize {
     })
 }
 
-/// A request as the scripted `trustAnchors` is told it: its members in
-/// upstream's order, `check` as an ordinal after `atKind`.
-fn request_json(request: &TrustRequest) -> Value {
+/// A request as the scripted `trustAnchors` or `qualification` is told it:
+/// its members in upstream's order, `check` as an ordinal after `atKind`.
+fn request_json(request: &impl serde::Serialize, check: &TrustCheck) -> Value {
     let plain = serde_json::to_value(request).unwrap_or(Value::Null);
     let mut out = Map::new();
     for (key, value) in plain.as_object().into_iter().flatten() {
         out.insert(key.clone(), value.clone());
         if key == "atKind" {
-            out.insert("check".into(), json!(check_ordinal(&request.check)));
+            out.insert("check".into(), json!(check_ordinal(check)));
         }
     }
     Value::Object(out)
@@ -409,7 +423,7 @@ impl TrustPort for ScriptedTrust {
 
     fn trust_anchors(&self, request: &TrustRequest) -> Option<Promise<TrustAnchors>> {
         let callback = self.trust_anchors.as_ref()?;
-        Some(answer(callback.call(vec![request_json(request)])).map(|answer| {
+        Some(answer(callback.call(vec![request_json(request, &request.check)])).map(|answer| {
             serde_json::from_value(answer).map_err(|error| {
                 Error::new(format!("[signature-core] not a trustAnchors answer: {error}"))
             })
@@ -418,6 +432,34 @@ impl TrustPort for ScriptedTrust {
 
     fn has_trust_anchors(&self) -> bool {
         self.trust_anchors.is_some()
+    }
+
+    fn qualification(&self, request: &QualificationRequest) -> Option<Promise<Value>> {
+        let callback = match self.qualification.as_ref()? {
+            ScriptedQualification::One(callback) => callback,
+            ScriptedQualification::ByUse(callbacks) => {
+                let named = callbacks.iter().find(|(r#use, _)| r#use == request.r#use.name());
+                match named {
+                    Some((_, callback)) => callback,
+                    None => {
+                        return Some(Promise::rejected(Error::named(
+                            "TypeError",
+                            "asked is not a function",
+                        )));
+                    }
+                }
+            }
+        };
+        Some(answer(callback.call(vec![request_json(request, &request.check)])))
+    }
+}
+
+fn scripted_qualification(h: &Harness, spec: &Value) -> ScriptedQualification {
+    match spec.get("$byUse").and_then(Value::as_object) {
+        Some(by_use) => ScriptedQualification::ByUse(
+            by_use.iter().map(|(r#use, spec)| (r#use.clone(), h.callback(spec))).collect(),
+        ),
+        None => ScriptedQualification::One(h.callback(spec)),
     }
 }
 
@@ -442,13 +484,15 @@ fn trust_spec(h: &Harness, value: Option<&Value>) -> Result<Option<Rc<dyn TrustP
     }
     let spec = present(value.get("anchors")).cloned();
     let trust_anchors_spec = present(value.get("trustAnchors")).cloned();
-    if spec.is_none() && trust_anchors_spec.is_none() {
+    let qualification_spec = present(value.get("qualification")).cloned();
+    if spec.is_none() && trust_anchors_spec.is_none() && qualification_spec.is_none() {
         return Ok(None);
     }
     Ok(Some(Rc::new(ScriptedTrust {
         anchors: spec.map(|spec| h.callback(&spec)),
         timestamp_anchors: present(value.get("timestampAnchors")).map(|spec| h.callback(spec)),
         trust_anchors: trust_anchors_spec.map(|spec| h.callback(&spec)),
+        qualification: qualification_spec.map(|spec| scripted_qualification(h, &spec)),
     })))
 }
 
@@ -769,6 +813,83 @@ impl SignatureCapability {
                         "anchors": ders(anchors),
                         "timestampAnchors": timestamp_anchors.map(ders),
                         "trustAnchors": trust_anchors,
+                    }))
+                })
+            }
+            // The five synchronous functions of `qualification.ts`.
+            "signatureQualificationOf" => returned((|| {
+                let QualificationAnswer::Signatures(answer) = qualification_answer(arg(0))? else {
+                    return Err(Error::new("[signature-core] not a signer's answer"));
+                };
+                let summaries = arg(1);
+                let summary = |i: usize| summaries[i].as_str().unwrap_or_default().to_string();
+                let (first, second) = (summary(0), summary(1));
+                let revocation = revocation_named(&arg(2));
+                Ok(json!(signature_qualification_of(&answer, [&first, &second], revocation)))
+            })()),
+            "timestampQualificationOf" => returned((|| {
+                let QualificationAnswer::Timestamps(answer) = qualification_answer(arg(0))? else {
+                    return Err(Error::new("[signature-core] not an authority's answer"));
+                };
+                let summary = arg(1);
+                let summary = summary.as_str().unwrap_or_default();
+                Ok(json!(timestamp_qualification_of(&answer, summary, revocation_named(&arg(2)))))
+            })()),
+            "agreedQualification" => returned((|| {
+                let request = qualification_request(arg(0))?;
+                let answers = arg(1)
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .cloned()
+                    .map(qualification_answer)
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok(json!(agreed_qualification(&request, &answers)))
+            })()),
+            "isQualificationAnswer" => returned((|| {
+                let r#use: QualificationUse = serde_json::from_value(arg(1))
+                    .map_err(|error| Error::new(error.to_string()))?;
+                Ok(json!(is_qualification_answer(&arg(0), r#use)))
+            })()),
+            "isQualificationTime" => Outcome::Returned(json!(is_qualification_time(&arg(0)))),
+            "qualificationFor" | "askQualification" => {
+                let trust = trust_spec(&h, args.first());
+                let request = arg(1);
+                let raw = method == "askQualification";
+                spawn(async move {
+                    let Some(port) = trust? else {
+                        return Err(Error::named(
+                            "TypeError",
+                            "Cannot read properties of null (reading 'qualification')",
+                        ));
+                    };
+                    let request = qualification_request(request)?;
+                    if raw {
+                        // The member itself, where `qualificationFor` would read its answer.
+                        return match port.qualification(&request) {
+                            Some(asked) => asked.await,
+                            None => Ok(Value::Null),
+                        };
+                    }
+                    Ok(json!(qualification_for(&port, &request).await))
+                })
+            }
+            "validateCertificatePath" => {
+                let input = arg(0);
+                spawn(async move {
+                    let intermediates: Vec<Vec<u8>> = present(input.get("intermediates"))
+                        .and_then(Value::as_array)
+                        .map(|all| all.iter().map(bytes).collect())
+                        .unwrap_or_default();
+                    let path = validate_certificate_path(
+                        &bytes(&input["certificate"]),
+                        &bytes(&input["anchor"]),
+                        &intermediates,
+                        input["at"].as_str().unwrap_or_default(),
+                    )
+                    .await?;
+                    Ok(path.map_or(Value::Null, |path| {
+                        path.iter().map(|der| bytes_json(der)).collect()
                     }))
                 })
             }
@@ -1174,7 +1295,48 @@ const MEMBERS: &[&str] = &[
     "certificateCommonName",
     "holderNameOf",
     "createTestTimestampAuthority",
+    "signatureQualificationOf",
+    "timestampQualificationOf",
+    "agreedQualification",
+    "isQualificationAnswer",
+    "isQualificationTime",
+    "qualificationFor",
+    "askQualification",
+    "validateCertificatePath",
 ];
+
+/// A synchronous function's outcome.
+fn returned(result: Out) -> Outcome {
+    match result {
+        Ok(value) => Outcome::Returned(value),
+        Err(error) => Outcome::Threw(error),
+    }
+}
+
+/// A case's qualification answer, as a function case hands it over.
+fn qualification_answer(value: Value) -> Result<QualificationAnswer, Error> {
+    serde_json::from_value(value).map_err(|error| {
+        Error::new(format!("[signature-core] not a qualification answer: {error}"))
+    })
+}
+
+/// A case's qualification request. Its `check` is a fresh one, as the
+/// TypeScript adapter's `{}` is.
+fn qualification_request(value: Value) -> Result<QualificationRequest, Error> {
+    serde_json::from_value(value).map_err(|error| {
+        Error::new(format!("[signature-core] not a qualification request: {error}"))
+    })
+}
+
+/// A revocation verdict by its name.
+fn revocation_named(value: &Value) -> crate::revocation::status::Status {
+    use crate::revocation::status::Status;
+    match value.as_str() {
+        Some("good") => Status::Good,
+        Some("revoked") => Status::Revoked,
+        _ => Status::Unknown,
+    }
+}
 
 /// A [`CertificateSubject`] as upstream's `CertificateSubject` object.
 fn subject_json(subject: &CertificateSubject) -> Value {

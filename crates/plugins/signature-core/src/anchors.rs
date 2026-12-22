@@ -19,6 +19,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::cert::Certificate;
+use crate::qualification::{
+    QualificationAnswer, QualificationRequest, agreed_qualification, failed_qualification,
+    is_qualification_answer,
+};
 use crate::signers::holder_name_of;
 use crate::trust::TrustPort;
 
@@ -516,10 +520,12 @@ impl TrustPort for TrustedCertificates {
 /// verdict names when several vouch. A port that fails is a gap, and the
 /// others still answer.
 ///
+/// It has `qualification` when one of the ports has it. The answers of
+/// those ports that agree count once; two that differ decide nothing, so
+/// there too the order decides nothing.
+///
 /// Its `anchors()` and `timestamp_anchors()` return nothing, as
 /// [`trusted_certificates`]'s do.
-// The `qualification` arm (`agreedQualification` over the ports that have
-// the member) arrives with the qualification port.
 pub fn combine_trust(ports: Vec<Rc<dyn TrustPort>>) -> Rc<dyn TrustPort> {
     Rc::new(CombinedTrust(ports))
 }
@@ -575,6 +581,86 @@ impl TrustPort for CombinedTrust {
 
     fn has_trust_anchors(&self) -> bool {
         true
+    }
+
+    fn qualification(&self, request: &QualificationRequest) -> Option<Promise<Value>> {
+        // `Promise.all` over the ports that have the member: each is asked
+        // before any answer is read. A port answers `None` when it has none.
+        let asked: Vec<Promise<Value>> =
+            self.0.iter().filter_map(|port| port.qualification(request)).collect();
+        if asked.is_empty() {
+            return None;
+        }
+        let request = request.clone();
+        Some(Promise::spawn(async move {
+            let mut answers = Vec::with_capacity(asked.len());
+            for answer in asked {
+                answers.push(read_qualification(answer.await, &request));
+            }
+            serde_json::to_value(agreed_qualification(&request, &answers))
+                .map_err(|error| Error::new(error.to_string()))
+        }))
+    }
+}
+
+/// `qualificationFor`: ask `trust` what the EU's lists make of a
+/// certificate. `None` when the port has no `qualification`. A port that
+/// rejects, answers for the other use, or answers with something that isn't
+/// an answer, decides nothing and is a gap. It never fails.
+pub async fn qualification_for(
+    trust: &Rc<dyn TrustPort>,
+    request: &QualificationRequest,
+) -> Option<QualificationAnswer> {
+    let asked = trust.qualification(request)?;
+    Some(read_qualification(asked.await, request))
+}
+
+/// What a port's `qualification` settled with, read as [`qualification_for`]
+/// reads it.
+fn read_qualification(
+    settled: Result<Value, Error>,
+    request: &QualificationRequest,
+) -> QualificationAnswer {
+    let answer = match settled {
+        Ok(answer) => answer,
+        Err(error) => return failed_qualification(request, &error.message),
+    };
+    let r#use = answer.get("use").filter(|_| !epdf_kernel::is_undefined(&answer));
+    if r#use.and_then(Value::as_str) != Some(request.r#use.name()) {
+        return failed_qualification(
+            request,
+            &format!("qualification() answered for {}", js_string(r#use)),
+        );
+    }
+    let malformed = || {
+        failed_qualification(request, "qualification() returned a malformed or inconsistent answer")
+    };
+    if !is_qualification_answer(&answer, request.r#use) {
+        return malformed();
+    }
+    serde_json::from_value(answer).unwrap_or_else(|_| malformed())
+}
+
+/// A host's value as JavaScript's `String(value)` prints it; `None` is
+/// `undefined`.
+fn js_string(value: Option<&Value>) -> String {
+    match value {
+        None => "undefined".into(),
+        Some(value) if epdf_kernel::is_undefined(value) => "undefined".into(),
+        Some(Value::Null) => "null".into(),
+        Some(Value::Bool(b)) => b.to_string(),
+        Some(Value::Number(n)) => crate::number_text(n.as_f64().unwrap_or(f64::NAN)),
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Array(items)) => items
+            .iter()
+            .map(|item| match item {
+                Value::Null => String::new(),
+                item if epdf_kernel::is_undefined(item) => String::new(),
+                item => js_string(Some(item)),
+            })
+            .collect::<Vec<_>>()
+            .join(","),
+        Some(Value::Object(_)) => "[object Object]".into(),
     }
 }
 

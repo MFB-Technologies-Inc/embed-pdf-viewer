@@ -79,8 +79,9 @@ pub use oids::Digest;
 pub use parse::{CmsContent, ParseError, ParsedCms, parse_detached_cms};
 pub use qualification::{
     AuthorityAt, AuthorityQualificationAnswer, CertificateQualification, QualificationAnswer,
-    QualificationProblem, QualificationRequest, QualificationWarning, QualifiedFor,
-    QualifiedStatus, SignerQualificationAnswer,
+    QualificationKind, QualificationProblem, QualificationRequest, QualificationUse,
+    QualificationWarning, QualifiedFor, QualifiedStatus, SignatureQualification,
+    SignerQualificationAnswer, TimestampQualification,
 };
 pub use revocation::http_source::{HttpRevocationSourceOptions, http_revocation_source};
 pub use revocation::source::{RevocationRequest, RevocationSource};

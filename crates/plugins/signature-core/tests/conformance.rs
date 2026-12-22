@@ -28,6 +28,11 @@ fn anchors_match_the_typescript() {
 }
 
 #[test]
+fn qualification_matches_the_typescript() {
+    replay("core/signature-qualification.json");
+}
+
+#[test]
 fn path_limits_match_the_typescript() {
     replay("core/signature-paths.json");
 }

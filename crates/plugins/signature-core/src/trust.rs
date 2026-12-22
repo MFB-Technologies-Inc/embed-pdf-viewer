@@ -33,7 +33,7 @@ use crate::issuers::{
 };
 use crate::oids;
 use crate::parse::{Internal, bytes_json, parse_cms_internal};
-use crate::qualification::{QualificationAnswer, QualificationRequest, is_qualification_time};
+use crate::qualification::{QualificationRequest, qualification_instant};
 
 /// `TrustPort`: where anchors come from.
 pub trait TrustPort {
@@ -68,12 +68,12 @@ pub trait TrustPort {
         false
     }
     /// `qualification?(request)`: what the EU's trusted lists make of a
-    /// certificate. `None` for a source that isn't such a list. A port that
-    /// rejects is a source that couldn't answer.
-    fn qualification(
-        &self,
-        request: &QualificationRequest,
-    ) -> Option<Promise<QualificationAnswer>> {
+    /// certificate, a [`crate::qualification::QualificationAnswer`] as JSON.
+    /// `None` for a source that isn't such a list. The answer is read as a
+    /// host's value: one that rejects, answers for the other use, or isn't
+    /// such an answer is a source that couldn't answer
+    /// ([`crate::anchors::qualification_for`]).
+    fn qualification(&self, request: &QualificationRequest) -> Option<Promise<Value>> {
         let _ = request;
         None
     }
@@ -1206,9 +1206,7 @@ pub async fn validate_certificate_path(
     intermediates: &[Vec<u8>],
     at: &str,
 ) -> Result<Option<Vec<Vec<u8>>>, Error> {
-    if !is_qualification_time(at) {
-        return Ok(None);
-    }
+    let Some(at) = qualification_instant(at) else { return Ok(None) };
     let Ok(target) = Certificate::from_ber(certificate) else { return Ok(None) };
     if certificate == anchor {
         return Ok(Some(vec![certificate.to_vec()]));
@@ -1237,8 +1235,7 @@ pub async fn validate_certificate_path(
     let offered = OfferedCertificates::new(&pool, &ids, HashSet::from([anchor_id]));
     let graph = IssuerGraph::of(TARGET, &offered, &SignatureChecks::new())
         .map_err(|limit| Error::new(limit.0))?;
-    let attempt =
-        validate_path(&pool, anchor_id, &graph.path_to(TARGET, anchor_id), der::date_from_iso(at));
+    let attempt = validate_path(&pool, anchor_id, &graph.path_to(TARGET, anchor_id), at);
     Ok(match attempt {
         Attempt::Held { mut path, .. } => {
             path.pop();

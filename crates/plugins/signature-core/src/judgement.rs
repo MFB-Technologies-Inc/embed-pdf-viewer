@@ -12,12 +12,18 @@ use epdf_kernel::engine::DocumentHandle;
 use epdf_kernel::rt::Promise;
 use serde_json::{Map, Value, json};
 
-use crate::anchors::{TrustCheck, TrustProblem, TrustSource, TrustSourceGap, TrustUse};
+use crate::anchors::{
+    TrustCheck, TrustProblem, TrustSource, TrustSourceGap, TrustUse, qualification_for,
+};
 use crate::cert::Certificate;
 use crate::cms::{Cryptography, verify_parsed};
 use crate::long_term::{LongTermInput, ProvenDocumentTimestamp, ProvenTime};
 use crate::oids::Digest;
 use crate::parse::{Internal, ParseError, bytes_json, parse_cms_internal};
+use crate::qualification::{
+    QualificationAnswer, QualificationRequest, QualificationUse, TimestampQualification,
+    timestamp_qualification_of,
+};
 use crate::revocation::pool::{
     AnswersFrom, CertificateRevocation, PathsRevocation, ValidationPool, paths_revocation,
     summarize_revocation,
@@ -61,6 +67,9 @@ pub struct TimestampVerdict {
     pub revocation_answered: bool,
     pub revocation_reason: Option<String>,
     pub authority_name: Option<String>,
+    /// Whether it is a qualified electronic timestamp in EU law, from the
+    /// EU's trusted lists. `None` without a source that answers.
+    pub qualification: Option<TimestampQualification>,
     /// `valid`, `valid-untrusted`, `invalid` or `indeterminate`.
     pub summary: &'static str,
     pub stamped_at: Option<String>,
@@ -69,7 +78,7 @@ pub struct TimestampVerdict {
 
 impl TimestampVerdict {
     /// The verdict as JSON, its members in the order of upstream's object
-    /// literal. `qualification` is `null` until qualification is ported.
+    /// literal.
     pub fn to_json(&self) -> Value {
         json!({
             "cryptography": self.cryptography.name(),
@@ -84,7 +93,7 @@ impl TimestampVerdict {
             "revocationAnswered": self.revocation_answered,
             "revocationReason": self.revocation_reason,
             "authorityName": self.authority_name,
-            "qualification": Value::Null,
+            "qualification": self.qualification,
             "summary": self.summary,
             "stampedAt": self.stamped_at,
             "authorityCertificate": self.authority_certificate.as_deref().map_or(Value::Null, bytes_json),
@@ -788,6 +797,7 @@ pub async fn judge_token(
         None => None,
     };
     let authority_certificate = check.token.as_ref().map(|t| t.parsed.signer_certificate.clone());
+    let qualifying = trust.clone();
     // A token that can't be read far enough has no authority to judge.
     let authority = if let Some(limit) = &pool.store_limit {
         beyond_limits(limit.clone(), Vec::new())
@@ -856,6 +866,17 @@ pub async fn judge_token(
     } else {
         "indeterminate"
     };
+    let qualification = authority_qualification(
+        qualifying,
+        trust_check,
+        check,
+        at,
+        certificates,
+        pool,
+        summary,
+        if revocation_checked { Status::Good } else { Status::Unknown },
+    )
+    .await?;
     Ok(JudgedToken {
         verdict: TimestampVerdict {
             cryptography: check.verdict,
@@ -870,6 +891,7 @@ pub async fn judge_token(
             revocation_answered: revocation.answered,
             revocation_reason: revocation.reason,
             authority_name,
+            qualification,
             summary,
             stamped_at: gen_time,
             authority_certificate,
@@ -879,6 +901,56 @@ pub async fn judge_token(
         held,
         without_issuer: authority.without_issuer,
     })
+}
+
+/// `authorityQualification`: what the EU's lists make of a token's
+/// authority, asked at the time the authority is judged and at the token's
+/// own time, with the certificates trust had. `None` without a source that
+/// answers, and for a token without an authority's certificate or a time.
+#[allow(clippy::too_many_arguments)]
+async fn authority_qualification(
+    trust: Option<Rc<dyn TrustPort>>,
+    trust_check: &TrustCheck,
+    check: &TimestampCheck,
+    at: &ValidationTime,
+    certificates: &[Certificate],
+    pool: &ValidationPool,
+    summary: &str,
+    revocation: Status,
+) -> Result<Option<TimestampQualification>, Error> {
+    let (Some(trust), Some(token), Some(info)) = (trust, &check.token, &check.info) else {
+        return Ok(None);
+    };
+    let authority = &token.parsed.signer_certificate;
+    let pooled = pool.certificates();
+    let candidates = token
+        .certificates
+        .iter()
+        .chain(certificates)
+        .chain(&pooled)
+        .map(|certificate| certificate.raw.clone())
+        .filter(|der| der != authority)
+        .collect();
+    let request = QualificationRequest {
+        r#use: QualificationUse::Timestamps,
+        at: iso(at.time())?,
+        at_kind: at.at_kind(),
+        check: trust_check.clone(),
+        certificate: authority.clone(),
+        candidates,
+        stamped_at: Some(iso(info.gen_time)?),
+    };
+    Ok(match qualification_for(&trust, &request).await {
+        Some(QualificationAnswer::Timestamps(answer)) => {
+            Some(timestamp_qualification_of(&answer, summary, revocation))
+        }
+        _ => None,
+    })
+}
+
+/// `toISOString`, which refuses a time that isn't one.
+pub(crate) fn iso(ms: f64) -> Result<String, Error> {
+    crate::der::iso_string(ms).ok_or_else(|| Error::named("RangeError", "Invalid time value"))
 }
 
 /// The members a reading's judgement gives its verdict, in the order of

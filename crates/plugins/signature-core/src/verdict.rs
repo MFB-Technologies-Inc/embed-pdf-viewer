@@ -10,14 +10,18 @@ use epdf_kernel::Error;
 use epdf_kernel::engine::DocumentHandle;
 use serde_json::{Map, Value, json};
 
-use crate::anchors::TrustCheck;
+use crate::anchors::{TrustCheck, qualification_for};
 use crate::cms::Cryptography;
 use crate::judgement::{
-    Reading, Requested, SealedAnalysis, TimestampVerdict, judge, judge_token, judgement_members,
-    long_term_input_of, read,
+    Judgement, Reading, Requested, SealedAnalysis, TimestampVerdict, iso, judge, judge_token,
+    judgement_members, long_term_input_of, read,
 };
 use crate::long_term::{LongTermFindings, long_term_findings};
 use crate::oids::Digest;
+use crate::qualification::{
+    QualificationAnswer, QualificationRequest, QualificationUse, SignatureQualification,
+    signature_qualification_of,
+};
 use crate::revocation::fill::{DEFAULT_MAX_CRL_BYTES, fill_pool};
 use crate::revocation::pool::{AnswersFrom, PoolPurpose, ValidationPool, read_validation_pool};
 use crate::revocation::source::RevocationSource;
@@ -222,12 +226,63 @@ pub async fn validate_with_pool(
             judgement.timestamp.as_ref().map_or(Value::Null, TimestampVerdict::to_json),
         );
         out.insert("longTerm".into(), findings.verdict.to_json());
-        // What the EU's lists make of the signature arrives with
-        // qualification.
-        out.insert("qualification".into(), Value::Null);
+        let qualification = signer_qualification(
+            trust.clone(),
+            &trust_check,
+            reading,
+            judgement,
+            &pool,
+            [summary, persisted_summary],
+        )
+        .await?;
+        out.insert("qualification".into(), json!(qualification));
         verdicts.push(Value::Object(out));
     }
     Ok(Value::Array(verdicts))
+}
+
+/// `signerQualification`: what the EU's lists make of a signature, asked at
+/// the time its certificate was judged with the same certificates trust
+/// had. `None` without a source that answers, and for a document timestamp.
+async fn signer_qualification(
+    trust: Option<Rc<dyn TrustPort>>,
+    trust_check: &TrustCheck,
+    reading: &Reading,
+    judgement: &Judgement,
+    pool: &ValidationPool,
+    summaries: [&str; 2],
+) -> Result<Option<SignatureQualification>, Error> {
+    let (Some(trust), false, Some(internal)) = (trust, reading.is_timestamp, &reading.internal)
+    else {
+        return Ok(None);
+    };
+    let signer = &internal.signer_certificate.raw;
+    let pooled = pool.certificates();
+    let candidates = internal
+        .certificates
+        .iter()
+        .chain(&pooled)
+        .map(|certificate| certificate.raw.clone())
+        .filter(|der| der != signer)
+        .collect();
+    let request = QualificationRequest {
+        r#use: QualificationUse::Signatures,
+        at: iso(judgement.validation_time.time())?,
+        at_kind: judgement.validation_time.at_kind(),
+        check: trust_check.clone(),
+        certificate: signer.clone(),
+        candidates,
+        stamped_at: None,
+    };
+    let Some(QualificationAnswer::Signatures(answer)) = qualification_for(&trust, &request).await
+    else {
+        return Ok(None);
+    };
+    let revocation = match &judgement.relies_on {
+        Some(relied) if !relied.revocation_checked => Status::Unknown,
+        _ => judgement.revocation,
+    };
+    Ok(Some(signature_qualification_of(&answer, summaries, revocation)))
 }
 
 /// The summaries from the worst to the best (`document-verdict.ts`).
