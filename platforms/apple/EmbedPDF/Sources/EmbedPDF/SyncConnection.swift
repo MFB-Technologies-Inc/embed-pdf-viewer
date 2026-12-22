@@ -34,6 +34,7 @@ public struct SyncConnection: Sendable {
   /// you haven't answered before the connection aborts.
   public let sync: DocumentSync
   let signal: SyncConnectSignal
+  let waiters = AbortWaiters()
 
   /// Whether the connection is over: its setup failed or was cancelled, or
   /// the document is closing and the last edits have reached their streams.
@@ -41,29 +42,53 @@ public struct SyncConnection: Sendable {
 
   /// Returns once the connection is over, as ``isAborted`` says, just
   /// before the cleanup runs. Close your transport here.
+  ///
+  /// Cancelling the waiting task returns at once and leaves nothing
+  /// waiting. A viewer destroyed before the connection aborts never tells
+  /// it, so tie a long wait to a task you cancel with the viewer.
   public func aborted() async {
     if signal.isAborted() { return }
-    await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-      signal.onAbort(listener: AbortResumer(continuation))
-    }
+    await waiters.wait(on: signal)
   }
 }
 
-/// Resumes one waiter when the signal aborts.
-private final class AbortResumer: SyncConnectAbortListener, @unchecked Sendable {
+/// The waits on one connection's abort, behind one listener: the signal
+/// can't drop a listener, so a cancelled wait leaves only its own entry,
+/// which it removes.
+final class AbortWaiters: SyncConnectAbortListener, @unchecked Sendable {
   private let lock = NSLock()
-  private var continuation: CheckedContinuation<Void, Never>?
+  private var listening = false
+  private var waiting: [UUID: CheckedContinuation<Void, Never>] = [:]
 
-  init(_ continuation: CheckedContinuation<Void, Never>) {
-    self.continuation = continuation
+  func wait(on signal: SyncConnectSignal) async {
+    let id = UUID()
+    await withTaskCancellationHandler {
+      await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+        let listen = lock.withLock {
+          waiting[id] = continuation
+          defer { listening = true }
+          return !listening
+        }
+        // The waiters don't keep the signal: it holds them until it aborts.
+        if listen { signal.onAbort(listener: self) }
+        // An abort or a cancel before the entry was in has already passed.
+        if signal.isAborted() || Task.isCancelled { resume(id) }
+      }
+    } onCancel: {
+      resume(id)
+    }
+  }
+
+  private func resume(_ id: UUID) {
+    lock.withLock { waiting.removeValue(forKey: id) }?.resume()
   }
 
   func onAbort() throws {
-    let waiting = lock.withLock {
-      defer { continuation = nil }
-      return continuation
+    let all = lock.withLock {
+      defer { waiting = [:] }
+      return Array(waiting.values)
     }
-    waiting?.resume()
+    for continuation in all { continuation.resume() }
   }
 }
 

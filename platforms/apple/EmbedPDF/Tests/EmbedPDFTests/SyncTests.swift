@@ -357,5 +357,45 @@ extension BaseSuite {
       let entries = await log.entries
       expectNoDifference(entries, ["connecting", "cancelled"])
     }
+
+    /// A connect that throws fails the open with `operationFailed`, whatever
+    /// it threw.
+    @Test(arguments: [
+      PDFError(.permissionDenied, detail: "the room is closed") as any Error,
+      URLError(.cannotConnectToHost),
+    ])
+    func aConnectThatThrowsFailsTheOpenWithOperationFailed(thrown: any Error) async throws {
+      let viewer = try PDFViewer(
+        ViewerConfigBuilder().interaction().annotation().sync(.client) { _ in throw thrown })
+      try await viewer.start()
+      let refused = await #expect(throws: PDFError.self) { try await viewer.open(Fixture.data("report")) }
+      expectNoDifference(refused?.code, .operationFailed)
+      #expect(refused?.detail.hasPrefix("initial sync of") == true, "\(String(describing: refused))")
+      try await viewer.destroy()
+    }
+
+    /// A cancelled `aborted()` returns at once, and a wait after it still
+    /// returns when the connection aborts.
+    @Test func aCancelledAbortWaitReturnsAndALaterOneStillSeesTheAbort() async throws {
+      let connected = AsyncStream.makeStream(of: SyncConnection.self)
+      let viewer = try PDFViewer(
+        ViewerConfigBuilder().interaction().annotation().sync(.client) { connection in
+          connected.continuation.yield(connection)
+          return nil
+        })
+      try await viewer.start()
+      let document = try await viewer.open(Fixture.data("report"))
+      var connections = connected.stream.makeAsyncIterator()
+      let connection = try #require(await connections.next())
+      let cancelled = Task { await connection.aborted() }
+      cancelled.cancel()
+      await cancelled.value
+      #expect(!connection.isAborted)
+      let waiting = Task { await connection.aborted() }
+      try await viewer.close(document)
+      await waiting.value
+      #expect(connection.isAborted)
+      try await viewer.destroy()
+    }
   }
 }

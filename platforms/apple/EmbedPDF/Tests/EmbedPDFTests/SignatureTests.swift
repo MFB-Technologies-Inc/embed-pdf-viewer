@@ -688,6 +688,15 @@ extension BaseSuite {
       let notForSigning = try await signatures.validate(field)
       #expect(notForSigning.summary != .valid)
       expectNoDifference(notForSigning.trustedThrough, nil)
+      // No certificate, named or limited, is no trust at all.
+      for empty in [
+        try TrustAnchors(der: [], name: "Nobody", uses: nil), try TrustAnchors(der: [], uses: [.signatures]),
+      ] {
+        viewer.setTrust(empty)
+        let none = try await signatures.validate(field)
+        expectNoDifference(none.trust, .unknown)
+        expectNoDifference(none.trustProblem, .noneConfigured)
+      }
       let unreadable = #expect(throws: PDFError.self) {
         try trustedCertificates([SignatureTrustedCertificate(certificate: Data([1, 2, 3]))])
       }

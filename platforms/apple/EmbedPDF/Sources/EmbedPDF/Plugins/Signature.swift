@@ -814,8 +814,10 @@ extension PDFViewer {
   /// `nil` makes every verdict top out at `.validUntrusted`. Every open
   /// document marks its verdicts pending and checks its signatures again.
   ///
-  /// A ``TrustAnchors`` built with `uses` or `name` is set as its
-  /// ``TrustAnchors/port()``, so those hold.
+  /// A ``TrustAnchors`` built with `uses` or `name` and at least one
+  /// certificate is set as its ``TrustAnchors/port()``, so those hold. With
+  /// no anchors, named or not, a verdict reads `.unknown` with
+  /// `.noneConfigured`.
   public func setTrust(_ trust: (any SignatureTrust)?) {
     if let anchors = trust as? TrustAnchors, let port = anchors.restricted {
       host.setSignatureTrustPort(port: port)

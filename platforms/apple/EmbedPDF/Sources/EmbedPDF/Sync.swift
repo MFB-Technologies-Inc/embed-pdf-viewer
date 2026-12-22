@@ -471,12 +471,13 @@ public struct SyncRecovery: Sendable {
   /// Where the storage stands now.
   ///
   /// - Throws: ``PDFError/Code/notFound`` once the document is gone, or
-  ///   ``PDFError/Code/invalidState`` if it no longer keeps a storage.
+  ///   ``PDFError/Code/unsupported`` if it no longer keeps anything in
+  ///   storage.
   public func status() async throws(PDFError) -> SyncRecoveryStatus {
     let calls = calls
     let status = try await bridged { try await calls.viewer.host.syncRecovery(documentId: calls.documentID) }
     guard let status else {
-      throw PDFError(.invalidState, detail: "the document no longer keeps a sync storage")
+      throw PDFError(.unsupported, detail: "the document keeps nothing in storage")
     }
     return status
   }

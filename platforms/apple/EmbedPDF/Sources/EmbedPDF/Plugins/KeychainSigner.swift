@@ -213,10 +213,12 @@ struct DERReader {
 /// Trust anchors the app supplies, DER. iOS can't list the system's roots,
 /// so anchors are the app's own (its organisation's CA, say).
 ///
-/// Built with `uses` or `name`, the anchors vouch only for those uses, and
-/// a verdict calls them by that name: `PDFViewer.setTrust(_:)` sets them as
-/// their ``port()``. Without them each anchor vouches for every use, under
-/// the name in its certificate. For a name alone, pass `uses: nil`:
+/// Built with `uses` or `name` and at least one certificate, the anchors
+/// vouch only for those uses, and a verdict calls them by that name:
+/// `PDFViewer.setTrust(_:)` sets them as their ``port()``. Otherwise each
+/// anchor vouches for every use, under the name in its certificate, and an
+/// empty list, named or not, is no trust at all (`.unknown` with
+/// `.noneConfigured`). For a name alone, pass `uses: nil`:
 /// `TrustAnchors(der: roots, name: "Our CA", uses: nil)`.
 public final class TrustAnchors: SignatureTrust, Sendable {
   /// The anchors, as DER, in the order given.
@@ -226,8 +228,8 @@ public final class TrustAnchors: SignatureTrust, Sendable {
   /// What a verdict calls these anchors, or `nil` for the name in each
   /// certificate.
   public let name: String?
-  /// The port of anchors built with `uses` or `name`, made when they were
-  /// built.
+  /// The port of anchors built with `uses` or `name` and at least one
+  /// certificate, made when they were built.
   let restricted: SignatureTrustPort?
 
   /// Anchors from DER certificates, kept as they are: this initializer
@@ -253,11 +255,18 @@ public final class TrustAnchors: SignatureTrust, Sendable {
   ///     default, so `init(der:)` stays the unchecked one: pass `nil` to
   ///     set only a name.
   /// - Throws: ``PDFError/Code/invalidInput`` for a certificate that can't
-  ///   be read.
+  ///   be read, when `uses` or `name` is set. Without either, the
+  ///   certificates are kept unchecked, as `init(der:)` keeps them.
   public init(der: [Data], name: String? = nil, uses: [SignatureTrustUse]?) throws(PDFError) {
     certificates = der
     self.uses = uses
     self.name = name
+    // No port for an empty list: `trustedCertificates([])` is configured
+    // trust with no path, where no anchors at all is none configured.
+    guard uses != nil || name != nil, !der.isEmpty else {
+      restricted = nil
+      return
+    }
     restricted = try trustedCertificates(
       der.map { SignatureTrustedCertificate(certificate: $0, uses: uses, signers: nil, name: name) })
   }
