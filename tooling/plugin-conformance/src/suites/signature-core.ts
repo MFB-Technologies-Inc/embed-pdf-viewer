@@ -3136,6 +3136,33 @@ await withPki(async () => {
     judge(await signedWith(signer, signerKeys.privateKey), trusting(anchor)),
   ]);
 });
+// Not an upstream case: pkijs compares prepared names with `localeCompare`, which passes over
+// the code points collation ignores, such as U+00AD SOFT HYPHEN. The intermediate names its
+// issuer with one and links to the anchor by key identifier; a filler of the same name that
+// names the anchor plainly lets the search reach the anchor, which it finds by name.
+await withPki(async () => {
+  const anchor = await anchorNamed('TestRoot', 7);
+  const middle = await pathKeys();
+  const intermediate = await issue({
+    subject: 'Soft hyphen intermediate',
+    issuer: 'Test\u00ADRoot',
+    publicKey: middle.publicKey,
+    signingKey: anchor.keys.privateKey,
+    authority: true,
+    issuerKeyId: 7,
+  });
+  const signerKeys = await pathKeys();
+  const signer = await issue({
+    subject: 'Soft hyphen signer',
+    issuer: 'Soft hyphen intermediate',
+    publicKey: signerKeys.publicKey,
+    signingKey: middle.privateKey,
+  });
+  const filler = junk('Soft hyphen intermediate', 'TestRoot');
+  pathCase('an issuer name with a soft hyphen chains to the anchor named without it', 'AttributeTypeAndValue.isEqual', [
+    judge(await signedWith(signer, signerKeys.privateKey, [intermediate, filler]), trusting(anchor)),
+  ]);
+});
 
 // ── held paths asked about withdrawal (long-term.test.ts, collect.test.ts) ──
 
