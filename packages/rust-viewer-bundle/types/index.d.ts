@@ -29,6 +29,18 @@ export interface LocalEngineConfig {
   [key: string]: unknown;
 }
 
+/** One font for `fonts`: `url` or `data`, and the rest optional. */
+export interface ViewerFont {
+  key: string;
+  url?: string;
+  data?: Uint8Array | ArrayBuffer;
+  familyName?: string;
+  weight?: number;
+  italic?: boolean;
+  /** What the style panel calls it; else its family's name. */
+  label?: string;
+}
+
 export interface CreateViewerOptions {
   /** The element, or a selector for it, the viewer is appended to. Give it a height. */
   target: HTMLElement | string;
@@ -43,10 +55,8 @@ export interface CreateViewerOptions {
   readOnly?: boolean | Record<string, unknown>;
   /** Features to turn off, e.g. `['forms', 'redaction']`. */
   disable?: readonly string[];
-  annotations?: {
-    fonts?: readonly { key: string; url: string; label: string; familyName: string }[];
-    [key: string]: unknown;
-  };
+  /** Fonts beyond the standard 14, registered under `key`, the name a `fontFamily` takes. */
+  fonts?: readonly ViewerFont[];
   onReady?: (viewer: Viewer) => void;
   onDocumentChange?: (documentId: string | null) => void;
   /** Every other `EmbedPDF.init` option, passed through as is. */
