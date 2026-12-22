@@ -309,6 +309,22 @@ impl Counted {
         Rc::new(Counted { answer: Some(answer), asked: Cell::new(0) })
     }
 
+    /// The authority's answer once it withdrew the signer, a minute before
+    /// the day: the bytes the case's `revoked.fetch` step answers.
+    fn withdrawn() -> Rc<Counted> {
+        let case = unstored_case();
+        let answer = case["steps"]
+            .as_array()
+            .expect("steps")
+            .iter()
+            .find_map(|step| {
+                let fetch = &step["args"][0]["validationRevocation"]["fetch"];
+                (fetch["$fn"] == "revoked.fetch").then(|| decoded(&fetch["resolves"]))
+            })
+            .expect("the revoked.fetch step");
+        Rc::new(Counted { answer: Some(answer), asked: Cell::new(0) })
+    }
+
     fn silent() -> Rc<Counted> {
         Rc::new(Counted { answer: None, asked: Cell::new(0) })
     }
@@ -385,6 +401,15 @@ fn uses_only_the_opt_in_validation_source_for_a_signed_file_and_leaves_the_file_
         ..Default::default()
     });
     assert_eq!(check(&rig)["revocation"], "unknown");
+    let withdrawn = Counted::withdrawn();
+    rig.signature.update_settings(&SignatureConfig {
+        validation_revocation: Some(Some(withdrawn.clone() as Rc<dyn RevocationSource>)),
+        ..Default::default()
+    });
+    let verdict = check(&rig);
+    assert_eq!(verdict["revocation"], "revoked", "{verdict}");
+    assert_eq!(verdict["summary"], "invalid");
+    assert!(withdrawn.asked.get() > 0);
     rig.signature.update_settings(&SignatureConfig {
         validation_revocation: Some(None),
         ..Default::default()

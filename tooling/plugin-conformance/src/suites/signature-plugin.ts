@@ -1851,30 +1851,38 @@ const trustChanges: ScenarioCase[] = [
   {
     name: 'trust-change-marks-pending-and-rejudges',
     covers:
-      'A change of trust marks the verdicts pending at once and judges again in the background, without the 300 ms wait; the new verdicts clear the flag and onValidated carries them with the document verdict. A change of mode, of the signing revocation source or of timestampTrust judges nothing. resetSettings, which puts the registered trust back, judges again (#1273).',
+      'A change of trust marks the verdicts pending at once and judges again in the background, without the 300 ms wait; the new verdicts clear the flag and onValidated carries them with the document verdict, and a check after it asks the new port, which trusts the signer the old one did not. A change of mode, of the signing revocation source or of timestampTrust judges nothing. resetSettings, which puts the registered trust back, judges again (#1273).',
     plugins: FORM_SIG({ trust: { anchors: { resolves: [] } } }),
     engine: {
       documents: {
-        a: docOf({
-          responses: [
-            listed([SIG1, SIG2], {}, { times: 2 }),
-            listed([SIG1, SIG2], {}, { times: 1, defer: 'rejudging' }),
-          ],
-        }),
+        a: LONG_TERM_UNSTORED([
+          broken(2),
+          intact(1),
+          { ...broken(1), defer: 'rejudging' },
+          intact(1),
+        ]),
       },
     },
     snapshot: ['signature::a'],
+    awaitCalls: true,
     steps: [
-      ...boot,
+      ...LONG_TERM_BOOT,
       listen('onValidated'),
+      drain,
+      sig('validate'),
+      drain,
       sig('updateSettings', { mode: 'visual' }),
       sig('updateSettings', { revocation: { fetch: fn('signing.fetch') } }),
       sig('updateSettings', { timestampTrust: trustPort('timestampTrust.anchors') }),
       sig('hasPendingVerdicts'),
-      sig('updateSettings', { trust: trustPort('another.anchors') }),
+      sig('updateSettings', {
+        trust: trustPort('another.anchors', [$b(LONG_TERM.root), $b(LONG_TERM.tsa)]),
+      }),
       sig('hasPendingVerdicts'),
-      settle('rejudging', listed([SIG1, SIG2]).value),
+      settle('rejudging', broken(1).value),
       sig('hasPendingVerdicts'),
+      sig('validate'),
+      drain,
       sig('resetSettings'),
       sig('hasPendingVerdicts'),
     ],
@@ -1882,14 +1890,23 @@ const trustChanges: ScenarioCase[] = [
   {
     name: 'validation-revocation-opt-in',
     covers:
-      'validationRevocation is the one source a check asks for an answer the file lacks: with only the signing source set the revocation reads unknown and that source is never asked; with validationRevocation the check asks it and reads good, and canAddValidationInfo stays false, so nothing is written to the file; set to null the check reads unknown again. Each change of it judges again (#1282).',
+      'validationRevocation is the one source a check asks for an answer the file lacks: with only the signing source set the revocation reads unknown and that source is never asked; with validationRevocation the check asks it and reads good, and canAddValidationInfo stays false, so nothing is written to the file; a source that answers the signer withdrawn makes the verdict invalid; set to null the check reads unknown again. Each change of it judges again (#1282).',
     plugins: FORM_SIG({
       trust: { anchors: { resolves: [$b(LONG_TERM.root), $b(LONG_TERM.tsa)] } },
       revocation: { answer: { resolves: $b(LONG_TERM.ocspGood) } },
     }),
     engine: {
       documents: {
-        a: LONG_TERM_UNSTORED([broken(2), intact(1), broken(1), intact(1), broken(1), intact(1)]),
+        a: LONG_TERM_UNSTORED([
+          broken(2),
+          intact(1),
+          broken(1),
+          intact(1),
+          broken(1),
+          intact(1),
+          broken(1),
+          intact(1),
+        ]),
       },
     },
     snapshot: ['signature::a'],
@@ -1906,6 +1923,14 @@ const trustChanges: ScenarioCase[] = [
       }),
       drain,
       sig('canAddValidationInfo'),
+      sig('validate'),
+      drain,
+      sig('updateSettings', {
+        validationRevocation: {
+          fetch: fn('revoked.fetch', { resolves: $b(LONG_TERM.ocspRevoked) }),
+        },
+      }),
+      drain,
       sig('validate'),
       drain,
       sig('updateSettings', { validationRevocation: null }),

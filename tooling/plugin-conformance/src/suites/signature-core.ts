@@ -1725,7 +1725,7 @@ const authority = await withWebCrypto(() => {}, async () => {
     });
   const digest = digestBytes(32, 21);
   const cmsBy = (signer: typeof good) => buildDetachedCms({ digest, hash: 'sha256', profile: 'cades-b', signer });
-  return {
+  const made = {
     root: ca.certificate,
     good: good.certificate,
     ocspGood: await ocspFor(good.certificate),
@@ -1737,6 +1737,10 @@ const authority = await withWebCrypto(() => {}, async () => {
     cmsGood: await cmsBy(good),
     cmsWithdrawn: await cmsBy(withdrawn),
   };
+  // Made last, so every answer above keeps its bytes: the signer withdrawn a minute before
+  // the day, as upstream's `signature.test.ts:2254` revokes it.
+  ca.revoke(good, { at: new Date(JAN_2026 - 60_000), reason: 'key-compromise' });
+  return { ...made, ocspRevoked: await ocspFor(good.certificate) };
 });
 const $bytesOf = (b64text: string) => bytesOf(b64text);
 const ltvTrust = { anchors: { $fn: 'trust.anchors', resolves: [$b(b64(authority.root))] } };
@@ -1854,15 +1858,16 @@ const sigToken = await stamp();
 const cmsStamped = addUnsignedAttribute(authority.cmsGood, timestampTokenAttribute(sigToken));
 /**
  * The long-term fixtures `signature-plugin.ts` reuses: the authority's root, its signer and the
- * timestamp authority's certificate (base64), its OCSP answer for the signer, the signed digest,
- * the CAdES signature over it without and with the authority's timestamp, that token, and the
- * signature it is listed as.
+ * timestamp authority's certificate (base64), its OCSP answers for the signer (good, and once
+ * withdrawn), the signed digest, the CAdES signature over it without and with the authority's
+ * timestamp, that token, and the signature it is listed as.
  */
 export const LONG_TERM = {
   root: b64(authority.root),
   good: b64(authority.good),
   tsa: fixtures.certs.tsa!,
   ocspGood: b64(authority.ocspGood),
+  ocspRevoked: b64(authority.ocspRevoked),
   digest: b64(authority.digest),
   cms: b64(authority.cmsGood),
   token: b64(sigToken),
