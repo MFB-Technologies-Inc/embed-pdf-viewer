@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 use crate::cancel::CancelToken;
 use crate::error::{EngineError, EngineErrorCode};
 use crate::host::{Host, HostResponse};
+use crate::sync::codec::SyncInputCheck;
 use crate::sync::types::{
     SyncApplyResult, SyncBase, SyncChange, SyncKey, SyncRecord, SyncResources, SyncSnapshot,
 };
@@ -294,6 +295,7 @@ impl LocalDocumentSync {
                 crate::sync::codec::assert_sync_input(
                     &change.envelope(),
                     Some(change.resources()),
+                    SyncInputCheck::Manifest,
                 )?;
                 let context = host
                     .sync_author_context(&self.doc_id, self.layer_name.as_deref(), author)
@@ -306,6 +308,11 @@ impl LocalDocumentSync {
                 Some(context)
             }
             None => {
+                crate::sync::codec::assert_sync_input(
+                    &change.envelope(),
+                    Some(change.resources()),
+                    SyncInputCheck::Envelope,
+                )?;
                 assert_every_resource(change.records(), change.resources())?;
                 None
             }
@@ -389,17 +396,26 @@ impl SyncChangeInput {
     /// that builds the `sync.apply` request itself (a native engine): an
     /// author given as `null` (an unsuccessful lookup) is refused, an
     /// author's input is checked whole (`assertSyncInput`), and without one
-    /// every resource a record names must be in the input
-    /// (`assertEveryResource`).
+    /// only its envelope and limits are, and every resource a record names
+    /// must be in the input (`assertEveryResource`).
     pub fn check(&self, author: Option<&Value>) -> Result<(), EngineError> {
         match author {
             Some(Value::Null) => {
                 Err(EngineError::with_message(EngineErrorCode::InvalidArg, "missing sync author"))
             }
-            Some(_) => {
-                crate::sync::codec::assert_sync_input(&self.envelope(), Some(self.resources()))
+            Some(_) => crate::sync::codec::assert_sync_input(
+                &self.envelope(),
+                Some(self.resources()),
+                SyncInputCheck::Manifest,
+            ),
+            None => {
+                crate::sync::codec::assert_sync_input(
+                    &self.envelope(),
+                    Some(self.resources()),
+                    SyncInputCheck::Envelope,
+                )?;
+                assert_every_resource(self.records(), self.resources())
             }
-            None => assert_every_resource(self.records(), self.resources()),
         }
     }
 

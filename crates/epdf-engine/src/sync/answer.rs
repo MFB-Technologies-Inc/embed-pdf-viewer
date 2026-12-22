@@ -29,7 +29,7 @@ pub(crate) struct SyncAnswerInput<'a> {
     pub answer: SyncAnswerRows<'a>,
     pub document: &'a dyn SyncDocumentView,
     /// Declared as upstream declares it; the answer planner reads no limit.
-    #[allow(dead_code)]
+    #[cfg_attr(test, allow(dead_code))]
     pub limits: Option<BundleLimits>,
 }
 

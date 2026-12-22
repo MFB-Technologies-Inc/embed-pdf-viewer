@@ -64,8 +64,8 @@ pub fn project_sync_annotation(
 }
 
 pub use codec::{
-    SyncTransferOptions, parse_sync_answer, parse_sync_change, stringify_sync_answer,
-    stringify_sync_change,
+    SyncTransferOptions, parse_sync_answer, parse_sync_change, parse_sync_snapshot,
+    split_sync_snapshot, stringify_sync_answer, stringify_sync_change, stringify_sync_snapshot,
 };
 pub use key::{decode_sync_key, encode_sync_key, is_sync_key, page_of_sync_key};
 pub use owner::{is_sync_owner, sync_owner_of};

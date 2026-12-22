@@ -1,0 +1,7 @@
+change.json	rust-equals-upstream=true	upstream-reads-rust-to-same-bytes=true
+answer.json	rust-equals-upstream=true	upstream-reads-rust-to-same-bytes=true
+answer-bare.json	rust-equals-upstream=true	upstream-reads-rust-to-same-bytes=true
+snapshot.json	rust-equals-upstream=true	upstream-reads-rust-to-same-bytes=true
+snapshot-text.json	rust-equals-upstream=true	upstream-reads-rust-to-same-bytes=true
+change-base-reordered.json	rust-equals-upstream=false	upstream-reads-rust-to-same-bytes=true
+change-doubles.json	rust-equals-upstream=true	upstream-reads-rust-to-same-bytes=true
