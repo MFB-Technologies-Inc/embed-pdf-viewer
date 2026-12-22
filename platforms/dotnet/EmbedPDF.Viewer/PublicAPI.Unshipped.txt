@@ -14792,17 +14792,12 @@ virtual EmbedPDF.ZoomSpec.PrintMembers(System.Text.StringBuilder! builder) -> bo
 ~override EmbedPDF.ViewAnchor.Equals(object obj) -> bool
 ~override EmbedPDF.ViewAnchor.ToString() -> string
 EmbedPDF.DocumentSync
-EmbedPDF.DocumentSync.ApplyAsync(EmbedPDF.SyncChange! change, EmbedPDF.SyncApplyOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.SyncApplyResult!>!
-EmbedPDF.DocumentSync.ApplySnapshotAsync(EmbedPDF.SyncSnapshot! snapshot, EmbedPDF.SyncApplyOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.SyncApplyResult!>!
 EmbedPDF.DocumentSync.KeyOfAsync(EmbedPDF.AnnotationRef! annotation, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.SyncKey?>!
-EmbedPDF.DocumentSync.ObserveChangesAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IAsyncEnumerable<EmbedPDF.SyncChange!>!>!
 EmbedPDF.DocumentSync.RefOfAsync(EmbedPDF.SyncKey! key, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.AnnotationRef?>!
 EmbedPDF.DocumentSync.SnapshotAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.SyncSnapshot!>!
 EmbedPDF.OpenDocumentOptions.AnnotationNamePrefix.get -> string?
 EmbedPDF.OpenDocumentOptions.AnnotationNamePrefix.init -> void
-EmbedPDF.OpenDocumentOptions.Sync.get -> bool
 EmbedPDF.OpenDocumentOptions.Sync.init -> void
-EmbedPDF.PdfViewer.GetSync(EmbedPDF.DocumentInfo! document) -> EmbedPDF.DocumentSync!
 EmbedPDF.SyncApplyOptions
 EmbedPDF.SyncApplyOptions.<Clone>$() -> EmbedPDF.SyncApplyOptions!
 EmbedPDF.SyncApplyOptions.Author.get -> EmbedPDF.SyncAuthor?
@@ -15035,3 +15030,312 @@ static EmbedPDF.InkToolBehavior.operator !=(EmbedPDF.InkToolBehavior left, Embed
 static EmbedPDF.InkToolBehavior.operator ==(EmbedPDF.InkToolBehavior left, EmbedPDF.InkToolBehavior right) -> bool
 ~override EmbedPDF.InkToolBehavior.Equals(object obj) -> bool
 ~override EmbedPDF.InkToolBehavior.ToString() -> string
+EmbedPDF.DocumentSync.Client
+EmbedPDF.DocumentSync.Client.ApplyAsync(EmbedPDF.SyncChange! change, EmbedPDF.SyncApplyOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.SyncApplyResult!>!
+EmbedPDF.DocumentSync.Client.ApplySnapshotAsync(EmbedPDF.SyncSnapshot! snapshot, EmbedPDF.SyncApplyOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.SyncApplyResult!>!
+EmbedPDF.DocumentSync.Client.ObserveChangesAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IAsyncEnumerable<EmbedPDF.SyncChange!>!>!
+EmbedPDF.DocumentSync.Client.OnChangeAsync(System.Func<EmbedPDF.SyncChange!, System.Threading.Tasks.Task!>! send, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.IDisposable!>!
+EmbedPDF.DocumentSync.Disabled
+EmbedPDF.DocumentSync.Server
+EmbedPDF.DocumentSync.Server.AnswerAsync(EmbedPDF.SyncAnswer! answer, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.SyncAnswerOutcome>!
+EmbedPDF.DocumentSync.Server.ApplyAsync(EmbedPDF.SyncChange! change, EmbedPDF.SyncApplyOrigin? origin = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.SyncApplyResult!>!
+EmbedPDF.DocumentSync.Server.ApplySnapshotAsync(EmbedPDF.SyncSnapshot! snapshot, EmbedPDF.SyncApplyOrigin? origin = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.SyncApplyResult!>!
+EmbedPDF.DocumentSync.Server.GetRecoveryAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.SyncRecovery?>!
+EmbedPDF.DocumentSync.Server.ObservePendingAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IAsyncEnumerable<EmbedPDF.SyncPendingSignal!>!>!
+EmbedPDF.DocumentSync.Server.PendingAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncSubmission!>!>!
+EmbedPDF.ISyncConnector
+EmbedPDF.ISyncConnector.ConnectAsync(string! documentId, System.Threading.CancellationToken connectionEnded) -> System.Threading.Tasks.Task<System.IAsyncDisposable?>!
+EmbedPDF.ISyncStorage
+EmbedPDF.ISyncStorage.AcquireAsync(EmbedPDF.SyncCheckpointScope! scope, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<EmbedPDF.ISyncStorageSession?>!
+EmbedPDF.ISyncStorage.RequireExisting.get -> bool
+EmbedPDF.ISyncStorage.RetryDecisionTimeout.get -> System.TimeSpan?
+EmbedPDF.ISyncStorage.StorageTimeout.get -> System.TimeSpan?
+EmbedPDF.ISyncStorage.WorkerTimeout.get -> System.TimeSpan?
+EmbedPDF.ISyncStorageSession
+EmbedPDF.ISyncStorageSession.CommitAsync(EmbedPDF.SyncStorageBatch! batch, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<EmbedPDF.SyncCommitOutcome>!
+EmbedPDF.ISyncStorageSession.LoadAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<EmbedPDF.SyncCheckpoint?>!
+EmbedPDF.ISyncStorageSession.Release() -> void
+EmbedPDF.OpenDocumentOptions.Sync.get -> EmbedPDF.OpenSync?
+EmbedPDF.OpenDocumentOptions.SyncStorage.get -> EmbedPDF.ISyncStorage?
+EmbedPDF.OpenDocumentOptions.SyncStorage.init -> void
+EmbedPDF.OpenSync
+EmbedPDF.OpenSync.Client = 1 -> EmbedPDF.OpenSync
+EmbedPDF.OpenSync.Off = 0 -> EmbedPDF.OpenSync
+EmbedPDF.OpenSync.Server = 2 -> EmbedPDF.OpenSync
+EmbedPDF.PdfViewer.GetClientSync(EmbedPDF.DocumentInfo! document) -> EmbedPDF.DocumentSync.Client!
+EmbedPDF.PdfViewer.GetClientSync(string! documentId) -> EmbedPDF.DocumentSync.Client!
+EmbedPDF.PdfViewer.GetServerSync(EmbedPDF.DocumentInfo! document) -> EmbedPDF.DocumentSync.Server!
+EmbedPDF.PdfViewer.GetServerSync(string! documentId) -> EmbedPDF.DocumentSync.Server!
+EmbedPDF.PdfViewer.GetSyncAsync(EmbedPDF.DocumentInfo! document, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.DocumentSync!>!
+EmbedPDF.PdfViewerOptions.AnnotationNamePrefix.get -> string?
+EmbedPDF.PdfViewerOptions.AnnotationNamePrefix.init -> void
+EmbedPDF.PdfViewerOptions.Identity.get -> EmbedPDF.SyncIdentity?
+EmbedPDF.PdfViewerOptions.Identity.init -> void
+EmbedPDF.PdfViewerOptions.Sync.get -> EmbedPDF.ViewerSyncOptions?
+EmbedPDF.PdfViewerOptions.Sync.init -> void
+EmbedPDF.PdfViewerOptionsBuilder.AnnotationNamePrefix(string? prefix) -> EmbedPDF.PdfViewerOptionsBuilder!
+EmbedPDF.PdfViewerOptionsBuilder.Identity(EmbedPDF.SyncIdentity? identity) -> EmbedPDF.PdfViewerOptionsBuilder!
+EmbedPDF.PdfViewerOptionsBuilder.Sync(EmbedPDF.ViewerSyncOptions? sync) -> EmbedPDF.PdfViewerOptionsBuilder!
+EmbedPDF.StoredSyncSubmission
+EmbedPDF.StoredSyncSubmission.<Clone>$() -> EmbedPDF.StoredSyncSubmission!
+EmbedPDF.StoredSyncSubmission.ChangeJson.get -> string!
+EmbedPDF.StoredSyncSubmission.ChangeJson.init -> void
+EmbedPDF.StoredSyncSubmission.Deconstruct(out long Position, out string! SubmissionId, out string! ChangeJson) -> void
+EmbedPDF.StoredSyncSubmission.Equals(EmbedPDF.StoredSyncSubmission? other) -> bool
+EmbedPDF.StoredSyncSubmission.Position.get -> long
+EmbedPDF.StoredSyncSubmission.Position.init -> void
+EmbedPDF.StoredSyncSubmission.StoredSyncSubmission(long Position, string! SubmissionId, string! ChangeJson) -> void
+EmbedPDF.StoredSyncSubmission.SubmissionId.get -> string!
+EmbedPDF.StoredSyncSubmission.SubmissionId.init -> void
+EmbedPDF.SyncAnswer
+EmbedPDF.SyncAnswer.<Clone>$() -> EmbedPDF.SyncAnswer!
+EmbedPDF.SyncAnswer.Base.get -> EmbedPDF.SyncBase!
+EmbedPDF.SyncAnswer.Base.init -> void
+EmbedPDF.SyncAnswer.Deconstruct(out EmbedPDF.SyncBase! Base, out string! SubmissionId, out System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncRecord!>! Records, out System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncKey!>! None, out System.Collections.Generic.IReadOnlyDictionary<string!, System.ReadOnlyMemory<byte>>! Resources) -> void
+EmbedPDF.SyncAnswer.Equals(EmbedPDF.SyncAnswer? other) -> bool
+EmbedPDF.SyncAnswer.None.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncKey!>!
+EmbedPDF.SyncAnswer.None.init -> void
+EmbedPDF.SyncAnswer.Records.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncRecord!>!
+EmbedPDF.SyncAnswer.Records.init -> void
+EmbedPDF.SyncAnswer.Resources.get -> System.Collections.Generic.IReadOnlyDictionary<string!, System.ReadOnlyMemory<byte>>!
+EmbedPDF.SyncAnswer.Resources.init -> void
+EmbedPDF.SyncAnswer.SubmissionId.get -> string!
+EmbedPDF.SyncAnswer.SubmissionId.init -> void
+EmbedPDF.SyncAnswer.SyncAnswer(EmbedPDF.SyncBase! Base, string! SubmissionId, System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncRecord!>! Records, System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncKey!>! None, System.Collections.Generic.IReadOnlyDictionary<string!, System.ReadOnlyMemory<byte>>! Resources) -> void
+EmbedPDF.SyncAnswerOutcome
+EmbedPDF.SyncAnswerOutcome.Ignored = 1 -> EmbedPDF.SyncAnswerOutcome
+EmbedPDF.SyncAnswerOutcome.Settled = 0 -> EmbedPDF.SyncAnswerOutcome
+EmbedPDF.SyncCheckpoint
+EmbedPDF.SyncCheckpoint.<Clone>$() -> EmbedPDF.SyncCheckpoint!
+EmbedPDF.SyncCheckpoint.Base.get -> EmbedPDF.SyncBase!
+EmbedPDF.SyncCheckpoint.Base.init -> void
+EmbedPDF.SyncCheckpoint.Deconstruct(out int Version, out EmbedPDF.SyncBase! Base, out string! UserId, out string! Generation, out System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncRecord!>! Effective, out System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncRecord!>! KeptAside, out System.Collections.Generic.IReadOnlyList<EmbedPDF.StoredSyncSubmission!>! Pending, out System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncResource!>! Resources) -> void
+EmbedPDF.SyncCheckpoint.Effective.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncRecord!>!
+EmbedPDF.SyncCheckpoint.Effective.init -> void
+EmbedPDF.SyncCheckpoint.Equals(EmbedPDF.SyncCheckpoint? other) -> bool
+EmbedPDF.SyncCheckpoint.Format.get -> string!
+EmbedPDF.SyncCheckpoint.Format.init -> void
+EmbedPDF.SyncCheckpoint.Generation.get -> string!
+EmbedPDF.SyncCheckpoint.Generation.init -> void
+EmbedPDF.SyncCheckpoint.KeptAside.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncRecord!>!
+EmbedPDF.SyncCheckpoint.KeptAside.init -> void
+EmbedPDF.SyncCheckpoint.Pending.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.StoredSyncSubmission!>!
+EmbedPDF.SyncCheckpoint.Pending.init -> void
+EmbedPDF.SyncCheckpoint.Resources.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncResource!>!
+EmbedPDF.SyncCheckpoint.Resources.init -> void
+EmbedPDF.SyncCheckpoint.SyncCheckpoint(int Version, EmbedPDF.SyncBase! Base, string! UserId, string! Generation, System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncRecord!>! Effective, System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncRecord!>! KeptAside, System.Collections.Generic.IReadOnlyList<EmbedPDF.StoredSyncSubmission!>! Pending, System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncResource!>! Resources) -> void
+EmbedPDF.SyncCheckpoint.UserId.get -> string!
+EmbedPDF.SyncCheckpoint.UserId.init -> void
+EmbedPDF.SyncCheckpoint.Version.get -> int
+EmbedPDF.SyncCheckpoint.Version.init -> void
+EmbedPDF.SyncCheckpointChanges
+EmbedPDF.SyncCheckpointChanges.<Clone>$() -> EmbedPDF.SyncCheckpointChanges!
+EmbedPDF.SyncCheckpointChanges.Deconstruct(out System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncCheckpointEntry!>! Effective, out System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncCheckpointEntry!>! KeptAside, out System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncStoredSubmissionEntry!>! Pending, out System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncResource!>! Resources, out System.Collections.Generic.IReadOnlyList<string!>! Released) -> void
+EmbedPDF.SyncCheckpointChanges.Effective.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncCheckpointEntry!>!
+EmbedPDF.SyncCheckpointChanges.Effective.init -> void
+EmbedPDF.SyncCheckpointChanges.Equals(EmbedPDF.SyncCheckpointChanges? other) -> bool
+EmbedPDF.SyncCheckpointChanges.KeptAside.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncCheckpointEntry!>!
+EmbedPDF.SyncCheckpointChanges.KeptAside.init -> void
+EmbedPDF.SyncCheckpointChanges.Pending.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncStoredSubmissionEntry!>!
+EmbedPDF.SyncCheckpointChanges.Pending.init -> void
+EmbedPDF.SyncCheckpointChanges.Released.get -> System.Collections.Generic.IReadOnlyList<string!>!
+EmbedPDF.SyncCheckpointChanges.Released.init -> void
+EmbedPDF.SyncCheckpointChanges.Resources.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncResource!>!
+EmbedPDF.SyncCheckpointChanges.Resources.init -> void
+EmbedPDF.SyncCheckpointChanges.SyncCheckpointChanges(System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncCheckpointEntry!>! Effective, System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncCheckpointEntry!>! KeptAside, System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncStoredSubmissionEntry!>! Pending, System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncResource!>! Resources, System.Collections.Generic.IReadOnlyList<string!>! Released) -> void
+EmbedPDF.SyncCheckpointEntry
+EmbedPDF.SyncCheckpointEntry.<Clone>$() -> EmbedPDF.SyncCheckpointEntry!
+EmbedPDF.SyncCheckpointEntry.Deconstruct(out string! Key, out EmbedPDF.SyncRecord? Record) -> void
+EmbedPDF.SyncCheckpointEntry.Equals(EmbedPDF.SyncCheckpointEntry? other) -> bool
+EmbedPDF.SyncCheckpointEntry.Key.get -> string!
+EmbedPDF.SyncCheckpointEntry.Key.init -> void
+EmbedPDF.SyncCheckpointEntry.Record.get -> EmbedPDF.SyncRecord?
+EmbedPDF.SyncCheckpointEntry.Record.init -> void
+EmbedPDF.SyncCheckpointEntry.SyncCheckpointEntry(string! Key, EmbedPDF.SyncRecord? Record) -> void
+EmbedPDF.SyncCheckpointScope
+EmbedPDF.SyncCheckpointScope.<Clone>$() -> EmbedPDF.SyncCheckpointScope!
+EmbedPDF.SyncCheckpointScope.Base.get -> EmbedPDF.SyncBase!
+EmbedPDF.SyncCheckpointScope.Base.init -> void
+EmbedPDF.SyncCheckpointScope.Deconstruct(out EmbedPDF.SyncBase! Base, out string! UserId) -> void
+EmbedPDF.SyncCheckpointScope.Equals(EmbedPDF.SyncCheckpointScope? other) -> bool
+EmbedPDF.SyncCheckpointScope.SyncCheckpointScope(EmbedPDF.SyncBase! Base, string! UserId) -> void
+EmbedPDF.SyncCheckpointScope.UserId.get -> string!
+EmbedPDF.SyncCheckpointScope.UserId.init -> void
+EmbedPDF.SyncCommitOutcome
+EmbedPDF.SyncCommitOutcome.Aborted = 2 -> EmbedPDF.SyncCommitOutcome
+EmbedPDF.SyncCommitOutcome.Stale = 1 -> EmbedPDF.SyncCommitOutcome
+EmbedPDF.SyncCommitOutcome.Stored = 0 -> EmbedPDF.SyncCommitOutcome
+EmbedPDF.SyncFailureOutcome
+EmbedPDF.SyncFailureOutcome.Aborted = 0 -> EmbedPDF.SyncFailureOutcome
+EmbedPDF.SyncFailureOutcome.Unknown = 1 -> EmbedPDF.SyncFailureOutcome
+EmbedPDF.SyncOrder
+EmbedPDF.SyncOrder.Client = 0 -> EmbedPDF.SyncOrder
+EmbedPDF.SyncOrder.Server = 1 -> EmbedPDF.SyncOrder
+EmbedPDF.SyncPendingSignal
+EmbedPDF.SyncPendingSignal.<Clone>$() -> EmbedPDF.SyncPendingSignal!
+EmbedPDF.SyncPendingSignal.Equals(EmbedPDF.SyncPendingSignal? other) -> bool
+EmbedPDF.SyncRecovery
+EmbedPDF.SyncRecovery.DownloadCopyAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.ReadOnlyMemory<byte>>!
+EmbedPDF.SyncRecovery.GetStatusAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.SyncRecoveryStatus!>!
+EmbedPDF.SyncRecovery.ObserveFailuresAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IAsyncEnumerable<EmbedPDF.SyncFailureOutcome>!>!
+EmbedPDF.SyncRecovery.RetryAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+EmbedPDF.SyncRecoveryState
+EmbedPDF.SyncRecoveryState.Active = 1 -> EmbedPDF.SyncRecoveryState
+EmbedPDF.SyncRecoveryState.Closed = 5 -> EmbedPDF.SyncRecoveryState
+EmbedPDF.SyncRecoveryState.Failed = 3 -> EmbedPDF.SyncRecoveryState
+EmbedPDF.SyncRecoveryState.Opening = 0 -> EmbedPDF.SyncRecoveryState
+EmbedPDF.SyncRecoveryState.Reopen = 4 -> EmbedPDF.SyncRecoveryState
+EmbedPDF.SyncRecoveryState.Retrying = 2 -> EmbedPDF.SyncRecoveryState
+EmbedPDF.SyncRecoveryStatus
+EmbedPDF.SyncRecoveryStatus.<Clone>$() -> EmbedPDF.SyncRecoveryStatus!
+EmbedPDF.SyncRecoveryStatus.CanDownloadCopy.get -> bool
+EmbedPDF.SyncRecoveryStatus.CanDownloadCopy.init -> void
+EmbedPDF.SyncRecoveryStatus.CanRetry.get -> bool
+EmbedPDF.SyncRecoveryStatus.CanRetry.init -> void
+EmbedPDF.SyncRecoveryStatus.Deconstruct(out EmbedPDF.SyncRecoveryState State, out bool CanRetry, out bool CanDownloadCopy) -> void
+EmbedPDF.SyncRecoveryStatus.Equals(EmbedPDF.SyncRecoveryStatus? other) -> bool
+EmbedPDF.SyncRecoveryStatus.State.get -> EmbedPDF.SyncRecoveryState
+EmbedPDF.SyncRecoveryStatus.State.init -> void
+EmbedPDF.SyncRecoveryStatus.SyncRecoveryStatus(EmbedPDF.SyncRecoveryState State, bool CanRetry, bool CanDownloadCopy) -> void
+EmbedPDF.SyncResource
+EmbedPDF.SyncResource.<Clone>$() -> EmbedPDF.SyncResource!
+EmbedPDF.SyncResource.Bytes.get -> System.ReadOnlyMemory<byte>
+EmbedPDF.SyncResource.Bytes.init -> void
+EmbedPDF.SyncResource.Deconstruct(out string! Id, out System.ReadOnlyMemory<byte> Bytes) -> void
+EmbedPDF.SyncResource.Equals(EmbedPDF.SyncResource? other) -> bool
+EmbedPDF.SyncResource.Id.get -> string!
+EmbedPDF.SyncResource.Id.init -> void
+EmbedPDF.SyncResource.SyncResource(string! Id, System.ReadOnlyMemory<byte> Bytes) -> void
+EmbedPDF.SyncStorageBatch
+EmbedPDF.SyncStorageBatch.<Clone>$() -> EmbedPDF.SyncStorageBatch!
+EmbedPDF.SyncStorageBatch.Changes.get -> EmbedPDF.SyncCheckpointChanges?
+EmbedPDF.SyncStorageBatch.Changes.init -> void
+EmbedPDF.SyncStorageBatch.Deconstruct(out int Version, out string! Owner, out string! Generation, out string? Expected, out EmbedPDF.SyncCheckpointChanges? Changes) -> void
+EmbedPDF.SyncStorageBatch.Equals(EmbedPDF.SyncStorageBatch? other) -> bool
+EmbedPDF.SyncStorageBatch.Expected.get -> string?
+EmbedPDF.SyncStorageBatch.Expected.init -> void
+EmbedPDF.SyncStorageBatch.Generation.get -> string!
+EmbedPDF.SyncStorageBatch.Generation.init -> void
+EmbedPDF.SyncStorageBatch.Owner.get -> string!
+EmbedPDF.SyncStorageBatch.Owner.init -> void
+EmbedPDF.SyncStorageBatch.SyncStorageBatch(int Version, string! Owner, string! Generation, string? Expected, EmbedPDF.SyncCheckpointChanges? Changes) -> void
+EmbedPDF.SyncStorageBatch.Version.get -> int
+EmbedPDF.SyncStorageBatch.Version.init -> void
+EmbedPDF.SyncStoredSubmissionEntry
+EmbedPDF.SyncStoredSubmissionEntry.<Clone>$() -> EmbedPDF.SyncStoredSubmissionEntry!
+EmbedPDF.SyncStoredSubmissionEntry.Deconstruct(out string! Key, out EmbedPDF.StoredSyncSubmission? Submission) -> void
+EmbedPDF.SyncStoredSubmissionEntry.Equals(EmbedPDF.SyncStoredSubmissionEntry? other) -> bool
+EmbedPDF.SyncStoredSubmissionEntry.Key.get -> string!
+EmbedPDF.SyncStoredSubmissionEntry.Key.init -> void
+EmbedPDF.SyncStoredSubmissionEntry.Submission.get -> EmbedPDF.StoredSyncSubmission?
+EmbedPDF.SyncStoredSubmissionEntry.Submission.init -> void
+EmbedPDF.SyncStoredSubmissionEntry.SyncStoredSubmissionEntry(string! Key, EmbedPDF.StoredSyncSubmission? Submission) -> void
+EmbedPDF.SyncSubmission
+EmbedPDF.SyncSubmission.<Clone>$() -> EmbedPDF.SyncSubmission!
+EmbedPDF.SyncSubmission.Change.get -> EmbedPDF.SyncChange!
+EmbedPDF.SyncSubmission.Change.init -> void
+EmbedPDF.SyncSubmission.Deconstruct(out string! SubmissionId, out EmbedPDF.SyncChange! Change) -> void
+EmbedPDF.SyncSubmission.Equals(EmbedPDF.SyncSubmission? other) -> bool
+EmbedPDF.SyncSubmission.SubmissionId.get -> string!
+EmbedPDF.SyncSubmission.SubmissionId.init -> void
+EmbedPDF.SyncSubmission.SyncSubmission(string! SubmissionId, EmbedPDF.SyncChange! Change) -> void
+EmbedPDF.ViewerSyncOptions
+EmbedPDF.ViewerSyncOptions.<Clone>$() -> EmbedPDF.ViewerSyncOptions!
+EmbedPDF.ViewerSyncOptions.Connector.get -> EmbedPDF.ISyncConnector?
+EmbedPDF.ViewerSyncOptions.Connector.init -> void
+EmbedPDF.ViewerSyncOptions.Deconstruct(out EmbedPDF.SyncOrder Order) -> void
+EmbedPDF.ViewerSyncOptions.Equals(EmbedPDF.ViewerSyncOptions? other) -> bool
+EmbedPDF.ViewerSyncOptions.Order.get -> EmbedPDF.SyncOrder
+EmbedPDF.ViewerSyncOptions.Order.init -> void
+EmbedPDF.ViewerSyncOptions.ViewerSyncOptions(EmbedPDF.SyncOrder Order) -> void
+abstract EmbedPDF.DocumentSync.Order.get -> EmbedPDF.SyncOrder?
+override EmbedPDF.DocumentSync.Client.Order.get -> EmbedPDF.SyncOrder?
+override EmbedPDF.DocumentSync.Disabled.Order.get -> EmbedPDF.SyncOrder?
+override EmbedPDF.DocumentSync.Server.Order.get -> EmbedPDF.SyncOrder?
+override EmbedPDF.StoredSyncSubmission.Equals(object? obj) -> bool
+override EmbedPDF.StoredSyncSubmission.GetHashCode() -> int
+override EmbedPDF.StoredSyncSubmission.ToString() -> string!
+override EmbedPDF.SyncAnswer.Equals(object? obj) -> bool
+override EmbedPDF.SyncAnswer.GetHashCode() -> int
+override EmbedPDF.SyncAnswer.ToString() -> string!
+override EmbedPDF.SyncCheckpoint.Equals(object? obj) -> bool
+override EmbedPDF.SyncCheckpoint.GetHashCode() -> int
+override EmbedPDF.SyncCheckpoint.ToString() -> string!
+override EmbedPDF.SyncCheckpointChanges.Equals(object? obj) -> bool
+override EmbedPDF.SyncCheckpointChanges.GetHashCode() -> int
+override EmbedPDF.SyncCheckpointChanges.ToString() -> string!
+override EmbedPDF.SyncCheckpointEntry.Equals(object? obj) -> bool
+override EmbedPDF.SyncCheckpointEntry.GetHashCode() -> int
+override EmbedPDF.SyncCheckpointEntry.ToString() -> string!
+override EmbedPDF.SyncCheckpointScope.Equals(object? obj) -> bool
+override EmbedPDF.SyncCheckpointScope.GetHashCode() -> int
+override EmbedPDF.SyncCheckpointScope.ToString() -> string!
+override EmbedPDF.SyncPendingSignal.Equals(object? obj) -> bool
+override EmbedPDF.SyncPendingSignal.GetHashCode() -> int
+override EmbedPDF.SyncPendingSignal.ToString() -> string!
+override EmbedPDF.SyncRecoveryStatus.Equals(object? obj) -> bool
+override EmbedPDF.SyncRecoveryStatus.GetHashCode() -> int
+override EmbedPDF.SyncRecoveryStatus.ToString() -> string!
+override EmbedPDF.SyncResource.Equals(object? obj) -> bool
+override EmbedPDF.SyncResource.GetHashCode() -> int
+override EmbedPDF.SyncResource.ToString() -> string!
+override EmbedPDF.SyncStorageBatch.Equals(object? obj) -> bool
+override EmbedPDF.SyncStorageBatch.GetHashCode() -> int
+override EmbedPDF.SyncStorageBatch.ToString() -> string!
+override EmbedPDF.SyncStoredSubmissionEntry.Equals(object? obj) -> bool
+override EmbedPDF.SyncStoredSubmissionEntry.GetHashCode() -> int
+override EmbedPDF.SyncStoredSubmissionEntry.ToString() -> string!
+override EmbedPDF.SyncSubmission.Equals(object? obj) -> bool
+override EmbedPDF.SyncSubmission.GetHashCode() -> int
+override EmbedPDF.SyncSubmission.ToString() -> string!
+override EmbedPDF.ViewerSyncOptions.Equals(object? obj) -> bool
+override EmbedPDF.ViewerSyncOptions.GetHashCode() -> int
+override EmbedPDF.ViewerSyncOptions.ToString() -> string!
+static EmbedPDF.DocumentSync.ParseAnswer(string! text) -> EmbedPDF.SyncAnswer!
+static EmbedPDF.DocumentSync.ParseSnapshot(string! text) -> EmbedPDF.SyncSnapshot!
+static EmbedPDF.DocumentSync.SplitSnapshot(EmbedPDF.SyncSnapshot! snapshot) -> System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncSnapshot!>!
+static EmbedPDF.DocumentSync.StringifyAnswer(EmbedPDF.SyncAnswer! answer) -> string!
+static EmbedPDF.DocumentSync.StringifySnapshot(EmbedPDF.SyncSnapshot! snapshot) -> string!
+static EmbedPDF.PdfErrorCode.InvalidCheckpoint.get -> EmbedPDF.PdfErrorCode
+static EmbedPDF.PdfErrorCode.MissingCheckpoint.get -> EmbedPDF.PdfErrorCode
+static EmbedPDF.PdfErrorCode.MixedBaseChange.get -> EmbedPDF.PdfErrorCode
+static EmbedPDF.PdfErrorCode.NoRecoveryCopy.get -> EmbedPDF.PdfErrorCode
+static EmbedPDF.PdfErrorCode.NoStorageRetry.get -> EmbedPDF.PdfErrorCode
+static EmbedPDF.PdfErrorCode.PendingFull.get -> EmbedPDF.PdfErrorCode
+static EmbedPDF.PdfErrorCode.PendingSubmissions.get -> EmbedPDF.PdfErrorCode
+static EmbedPDF.PdfErrorCode.RecoveryCopyTimeout.get -> EmbedPDF.PdfErrorCode
+static EmbedPDF.PdfErrorCode.RecoveryRequired.get -> EmbedPDF.PdfErrorCode
+static EmbedPDF.PdfErrorCode.RestoreTimeout.get -> EmbedPDF.PdfErrorCode
+static EmbedPDF.PdfErrorCode.StaleCheckpoint.get -> EmbedPDF.PdfErrorCode
+static EmbedPDF.PdfErrorCode.StorageBusy.get -> EmbedPDF.PdfErrorCode
+static EmbedPDF.PdfErrorCode.StorageReleaseFailed.get -> EmbedPDF.PdfErrorCode
+static EmbedPDF.PdfErrorCode.StorageTimeout.get -> EmbedPDF.PdfErrorCode
+static EmbedPDF.PdfErrorCode.StorageUnavailable.get -> EmbedPDF.PdfErrorCode
+static EmbedPDF.PdfErrorCode.SyncTooComplex.get -> EmbedPDF.PdfErrorCode
+static EmbedPDF.PdfErrorCode.WrongSyncOrder.get -> EmbedPDF.PdfErrorCode
+static EmbedPDF.StoredSyncSubmission.operator !=(EmbedPDF.StoredSyncSubmission? left, EmbedPDF.StoredSyncSubmission? right) -> bool
+static EmbedPDF.StoredSyncSubmission.operator ==(EmbedPDF.StoredSyncSubmission? left, EmbedPDF.StoredSyncSubmission? right) -> bool
+static EmbedPDF.SyncAnswer.operator !=(EmbedPDF.SyncAnswer? left, EmbedPDF.SyncAnswer? right) -> bool
+static EmbedPDF.SyncAnswer.operator ==(EmbedPDF.SyncAnswer? left, EmbedPDF.SyncAnswer? right) -> bool
+static EmbedPDF.SyncCheckpoint.operator !=(EmbedPDF.SyncCheckpoint? left, EmbedPDF.SyncCheckpoint? right) -> bool
+static EmbedPDF.SyncCheckpoint.operator ==(EmbedPDF.SyncCheckpoint? left, EmbedPDF.SyncCheckpoint? right) -> bool
+static EmbedPDF.SyncCheckpointChanges.operator !=(EmbedPDF.SyncCheckpointChanges? left, EmbedPDF.SyncCheckpointChanges? right) -> bool
+static EmbedPDF.SyncCheckpointChanges.operator ==(EmbedPDF.SyncCheckpointChanges? left, EmbedPDF.SyncCheckpointChanges? right) -> bool
+static EmbedPDF.SyncCheckpointEntry.operator !=(EmbedPDF.SyncCheckpointEntry? left, EmbedPDF.SyncCheckpointEntry? right) -> bool
+static EmbedPDF.SyncCheckpointEntry.operator ==(EmbedPDF.SyncCheckpointEntry? left, EmbedPDF.SyncCheckpointEntry? right) -> bool
+static EmbedPDF.SyncCheckpointScope.operator !=(EmbedPDF.SyncCheckpointScope? left, EmbedPDF.SyncCheckpointScope? right) -> bool
+static EmbedPDF.SyncCheckpointScope.operator ==(EmbedPDF.SyncCheckpointScope? left, EmbedPDF.SyncCheckpointScope? right) -> bool
+static EmbedPDF.SyncPendingSignal.operator !=(EmbedPDF.SyncPendingSignal? left, EmbedPDF.SyncPendingSignal? right) -> bool
+static EmbedPDF.SyncPendingSignal.operator ==(EmbedPDF.SyncPendingSignal? left, EmbedPDF.SyncPendingSignal? right) -> bool
+static EmbedPDF.SyncRecoveryStatus.operator !=(EmbedPDF.SyncRecoveryStatus? left, EmbedPDF.SyncRecoveryStatus? right) -> bool
+static EmbedPDF.SyncRecoveryStatus.operator ==(EmbedPDF.SyncRecoveryStatus? left, EmbedPDF.SyncRecoveryStatus? right) -> bool
+static EmbedPDF.SyncResource.operator !=(EmbedPDF.SyncResource? left, EmbedPDF.SyncResource? right) -> bool
+static EmbedPDF.SyncResource.operator ==(EmbedPDF.SyncResource? left, EmbedPDF.SyncResource? right) -> bool
+static EmbedPDF.SyncStorageBatch.operator !=(EmbedPDF.SyncStorageBatch? left, EmbedPDF.SyncStorageBatch? right) -> bool
+static EmbedPDF.SyncStorageBatch.operator ==(EmbedPDF.SyncStorageBatch? left, EmbedPDF.SyncStorageBatch? right) -> bool
+static EmbedPDF.SyncStoredSubmissionEntry.operator !=(EmbedPDF.SyncStoredSubmissionEntry? left, EmbedPDF.SyncStoredSubmissionEntry? right) -> bool
+static EmbedPDF.SyncStoredSubmissionEntry.operator ==(EmbedPDF.SyncStoredSubmissionEntry? left, EmbedPDF.SyncStoredSubmissionEntry? right) -> bool
+static EmbedPDF.SyncSubmission.operator !=(EmbedPDF.SyncSubmission? left, EmbedPDF.SyncSubmission? right) -> bool
+static EmbedPDF.SyncSubmission.operator ==(EmbedPDF.SyncSubmission? left, EmbedPDF.SyncSubmission? right) -> bool
+static EmbedPDF.ViewerSyncOptions.operator !=(EmbedPDF.ViewerSyncOptions? left, EmbedPDF.ViewerSyncOptions? right) -> bool
+static EmbedPDF.ViewerSyncOptions.operator ==(EmbedPDF.ViewerSyncOptions? left, EmbedPDF.ViewerSyncOptions? right) -> bool

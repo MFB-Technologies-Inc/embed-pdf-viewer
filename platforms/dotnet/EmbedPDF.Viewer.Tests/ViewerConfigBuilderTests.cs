@@ -21,6 +21,9 @@ public sealed partial class ViewerConfigBuilderTests
     public static readonly IReadOnlyList<Row> Rows =
     [
         new("Scope", b => b.Scope(["doc.open"])),
+        new("Identity", b => b.Identity(new SyncIdentity("ann"))),
+        new("Sync", b => b.Sync(new ViewerSyncOptions(SyncOrder.Server))),
+        new("AnnotationNamePrefix", b => b.AnnotationNamePrefix("ann:")),
         new("Metadata", b => b.Metadata()),
         new("Search", b => b.Search(new SearchConfig())),
         new("Render", b => b.Render(new RenderConfig())),
