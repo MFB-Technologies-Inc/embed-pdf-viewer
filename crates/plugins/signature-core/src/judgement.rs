@@ -12,20 +12,22 @@ use epdf_kernel::engine::DocumentHandle;
 use epdf_kernel::rt::Promise;
 use serde_json::{Map, Value, json};
 
-use crate::anchors::{TrustCheck, TrustUse};
+use crate::anchors::{TrustCheck, TrustProblem, TrustSource, TrustSourceGap, TrustUse};
 use crate::cert::Certificate;
 use crate::cms::{Cryptography, verify_parsed};
 use crate::long_term::{LongTermInput, ProvenDocumentTimestamp, ProvenTime};
 use crate::oids::Digest;
 use crate::parse::{Internal, ParseError, bytes_json, parse_cms_internal};
 use crate::revocation::pool::{
-    AnswersFrom, PathsRevocation, ValidationPool, paths_revocation, summarize_revocation,
+    AnswersFrom, CertificateRevocation, PathsRevocation, ValidationPool, paths_revocation,
+    summarize_revocation,
 };
 use crate::revocation::status::Status;
 use crate::trust::{
     ChainJudgement, CmsInput, HeldPath, TimestampAuthorityInput, TrustPort, TrustStatus,
     ValidationTime, beyond_limits, validate_chain_among, validate_timestamp_authority,
 };
+use crate::verdict::{Analyses, truthy};
 use crate::verify_timestamp::{
     Stamped, TimestampCheck, TimestampProblem, check_timestamp_token, check_timestamp_token_async,
     signature_value_of,
@@ -44,8 +46,19 @@ pub struct TimestampVerdict {
     pub cryptography: Cryptography,
     pub trust: TrustStatus,
     pub trust_reason: Option<String>,
+    /// `trustProblem`: why the authority isn't trusted; `None` when it is.
+    pub trust_problem: Option<TrustProblem>,
+    /// `trustedThrough`: the source of the anchor `path` ends at.
+    pub trusted_through: Option<TrustSource>,
+    /// `trustGaps`: the sources that couldn't answer.
+    pub trust_gaps: Vec<TrustSourceGap>,
+    /// The validated certificates, the authority's first, the anchor last;
+    /// `None` unless trusted.
+    pub path: Option<Vec<Vec<u8>>>,
     pub validation_time: ValidationTime,
     pub revocation: Status,
+    /// `revocationAnswered`: whether a revocation answer contributed.
+    pub revocation_answered: bool,
     pub revocation_reason: Option<String>,
     pub authority_name: Option<String>,
     /// `valid`, `valid-untrusted`, `invalid` or `indeterminate`.
@@ -55,20 +68,33 @@ pub struct TimestampVerdict {
 }
 
 impl TimestampVerdict {
+    /// The verdict as JSON, its members in the order of upstream's object
+    /// literal. `qualification` is `null` until qualification is ported.
     pub fn to_json(&self) -> Value {
         json!({
             "cryptography": self.cryptography.name(),
             "trust": self.trust.name(),
             "trustReason": self.trust_reason,
+            "trustProblem": self.trust_problem.map(TrustProblem::name),
+            "trustedThrough": self.trusted_through,
+            "trustGaps": self.trust_gaps,
+            "path": path_json(self.path.as_deref()),
             "validationTime": self.validation_time.to_json(),
             "revocation": self.revocation.name(),
+            "revocationAnswered": self.revocation_answered,
             "revocationReason": self.revocation_reason,
             "authorityName": self.authority_name,
+            "qualification": Value::Null,
             "summary": self.summary,
             "stampedAt": self.stamped_at,
             "authorityCertificate": self.authority_certificate.as_deref().map_or(Value::Null, bytes_json),
         })
     }
+}
+
+/// A path of DER certificates as JSON, `null` for none.
+fn path_json(path: Option<&[Vec<u8>]>) -> Value {
+    path.map_or(Value::Null, |path| path.iter().map(|der| bytes_json(der)).collect())
 }
 
 /// `Reading`: what one signature says before any certificate is judged.
@@ -83,6 +109,9 @@ pub struct Reading {
     pub cms: Option<Value>,
     pub tokens: Vec<TimestampCheck>,
     pub token: Option<TimestampCheck>,
+    /// Whether the signature is its document's certification, as the
+    /// revision it seals says.
+    pub certification: bool,
 }
 
 impl Reading {
@@ -90,15 +119,32 @@ impl Reading {
         self.signature.get("revisionIndex").and_then(Value::as_f64)
     }
 
+    /// The signature's `/ByteRange`, when it has one. A member that isn't a
+    /// number reads as NaN, as JavaScript's arithmetic would make it.
+    fn byte_range(&self) -> Option<[f64; 4]> {
+        let range = self.signature.get("byteRange")?.as_array()?;
+        let at = |i: usize| range.get(i).and_then(Value::as_f64).unwrap_or(f64::NAN);
+        Some([at(0), at(1), at(2), at(3)])
+    }
+
+    /// DER of the CMS's signer certificate, when the CMS was read.
+    fn signer_certificate(&self) -> Option<Vec<u8>> {
+        self.cms.as_ref().and_then(|cms| Bytes::from_json(&cms["signerCertificate"])).map(|b| b.0)
+    }
+
     /// The common name of the CMS's signer, for a gap about the signature.
     fn subject(&self) -> Result<Option<String>, Error> {
-        let der = self
-            .cms
-            .as_ref()
-            .and_then(|cms| Bytes::from_json(&cms["signerCertificate"]))
-            .map(|b| b.0);
-        match der {
+        match self.signer_certificate() {
             Some(der) => crate::signers::certificate_common_name(&der),
+            None => Ok(None),
+        }
+    }
+
+    /// `signerName`: who the certificate that signed belongs to, `None`
+    /// when no certificate can be read.
+    pub fn signer_name(&self) -> Result<Option<String>, Error> {
+        match self.signer_certificate() {
+            Some(der) => crate::signers::holder_name_of(&der),
             None => Ok(None),
         }
     }
@@ -109,12 +155,17 @@ impl Reading {
 pub struct Judgement {
     pub trust: TrustStatus,
     pub trust_reason: Option<String>,
+    pub trust_problem: Option<TrustProblem>,
+    pub trusted_through: Option<TrustSource>,
+    pub trust_gaps: Vec<TrustSourceGap>,
     pub validation_time: ValidationTime,
+    /// The validated path, anchor last, when trusted.
     pub path: Option<Vec<Vec<u8>>>,
     /// Every path that holds, `path` first: one for each anchor that
     /// vouches.
     pub held: Vec<HeldPath>,
     pub revocation: Status,
+    pub revocation_answered: bool,
     pub revocation_reason: Option<String>,
     pub timestamp: Option<TimestampVerdict>,
     pub relies_on: Option<ProvenTime>,
@@ -146,6 +197,22 @@ pub struct JudgedToken {
     pub without_issuer: Option<Vec<u8>>,
 }
 
+/// A time a timestamp proves, for the revisions before `prefix`.
+struct Proof {
+    time: ProvenTime,
+    revision: f64,
+    /// `byteRange[1]` of a range from byte 0: every byte before it is sealed.
+    prefix: f64,
+}
+
+/// One answer about withdrawal: its status, whether an answer contributed,
+/// and why when it isn't `good`.
+struct Revocation {
+    status: Status,
+    answered: bool,
+    reason: Option<String>,
+}
+
 const NO_ISSUER: &str =
     "the signer is not trusted, so there is no issuer to check an answer against";
 
@@ -169,30 +236,34 @@ fn proven_time_of(token: &JudgedToken) -> Option<ProvenTime> {
 
 /// `revocationOf`: one answer about withdrawal for the paths that hold. A
 /// path nobody can be asked about is a certificate trusted as it is whose
-/// issuer isn't at hand: its answer is `unknown`, never `good`. (Upstream's
-/// `answered` arrives with the verdict members that report it.)
+/// issuer isn't at hand: its answer is `unknown`, never `good`.
 fn revocation_of(
     result: PathsRevocation<'_, HeldPath>,
     at: &ValidationTime,
-) -> Result<(Status, Option<String>), Error> {
+) -> Result<Revocation, Error> {
     if let Some(rows) = &result.rows {
-        return Ok(summarize_revocation(rows, &at.name()));
+        let (status, reason) = summarize_revocation(rows, &at.name());
+        let answered = rows.iter().any(|row| row.evidence.is_some());
+        return Ok(Revocation { status, answered, reason });
     }
     let name = match result.path.and_then(|p| p.path.first()) {
         Some(der) => crate::signers::certificate_common_name(der)?,
         None => None,
     };
     let name = name.as_deref().unwrap_or("a certificate without a name");
-    Ok((
-        Status::Unknown,
-        Some(format!(
+    Ok(Revocation {
+        status: Status::Unknown,
+        answered: false,
+        reason: Some(format!(
             "\"{name}\" is trusted as it is, and the certificate that issued it isn't at hand, so nobody was asked whether it was withdrawn"
         )),
-    ))
+    })
 }
 
-/// `judge`: the certificates behind every reading, each timestamp's
-/// authority first, then each signer. `trust_check` is the check every
+/// `judge`: the certificates behind every reading at `requested`, newest
+/// revision first: each timestamp's authority, then each signer. Under
+/// `earliest-timestamp` a certificate is judged at the earliest trusted
+/// timestamp that covers what it signed. `trust_check` is the check every
 /// request of this validation carries to the port.
 pub async fn judge(
     readings: &[Reading],
@@ -203,76 +274,89 @@ pub async fn judge(
 ) -> Result<Judged, Error> {
     let earliest = *requested == Requested::Earliest;
     let mut proven: Vec<ProvenDocumentTimestamp> = Vec::new();
-    let covered_by = |proven: &[ProvenDocumentTimestamp], revision: Option<f64>| {
-        let revision = revision.filter(|_| earliest)?;
-        proven
-            .iter()
-            .filter(|s| s.revision_index > revision)
-            .fold(None, |first: Option<&ProvenDocumentTimestamp>, stamp| match first {
-                Some(first) if stamp.time.gen_time >= first.time.gen_time => Some(first),
-                _ => Some(stamp),
-            })
-            .cloned()
-    };
-
+    // A timestamp on a signature covers its value. Only a verified,
+    // certificate-bound signature can extend that proof to the revision
+    // bytes before its /Contents.
+    let mut proofs: Vec<Proof> = Vec::new();
     let mut judgements = HashMap::new();
-    let mut stamps: Vec<usize> =
-        (0..readings.len()).filter(|&i| readings[i].is_timestamp).collect();
-    stamps.sort_by(|&a, &b| {
+    let mut newest_first: Vec<usize> = (0..readings.len()).collect();
+    newest_first.sort_by(|&a, &b| {
         let key = |i: usize| readings[i].revision_index().unwrap_or(-1.0);
         key(b).partial_cmp(&key(a)).unwrap_or(std::cmp::Ordering::Equal)
     });
-    for index in stamps {
+    for index in newest_first {
         let reading = &readings[index];
-        let covered = covered_by(&proven, reading.revision_index());
-        let at = covered.as_ref().map_or(ValidationTime::Now, |c| timestamp_time(&c.time.gen_time));
-        let token = match &reading.token {
-            Some(check) => Some(
-                judge_token(
-                    check,
-                    trust.clone(),
-                    trust_check,
-                    covered.as_ref().map(|c| &c.time),
-                    pool,
-                    &[],
-                )
-                .await?,
-            ),
-            None => None,
-        };
-        let timestamp = token.as_ref().map(|t| t.verdict.clone());
-        let time = token.as_ref().filter(|_| reading.integrity == "valid").and_then(proven_time_of);
-        if let (Some(time), Some(revision_index)) = (&time, reading.revision_index()) {
-            proven.push(ProvenDocumentTimestamp { time: time.clone(), revision_index });
+        let revision_index = reading.revision_index();
+        let byte_range = reading.byte_range();
+        let mut covered: Option<&ProvenTime> = None;
+        if earliest && let (Some(revision), Some(range)) = (revision_index, &byte_range) {
+            let end = range[2] + range[3];
+            for proof in &proofs {
+                if proof.revision <= revision || proof.prefix < end {
+                    continue;
+                }
+                if covered.is_none_or(|c| proof.time.gen_time < c.gen_time) {
+                    covered = Some(&proof.time);
+                }
+            }
         }
-        let sound = timestamp
-            .as_ref()
-            .is_some_and(|t| reading.integrity == "valid" && t.cryptography == Cryptography::Valid);
-        judgements.insert(
-            index,
-            Judgement {
-                trust: timestamp.as_ref().map_or(TrustStatus::Unknown, |t| t.trust),
-                trust_reason: timestamp.as_ref().and_then(|t| t.trust_reason.clone()),
-                validation_time: at,
-                path: token.as_ref().and_then(|t| t.path.clone()),
-                held: token.as_ref().map(|t| t.held.clone()).unwrap_or_default(),
-                revocation: timestamp.as_ref().map_or(Status::Unknown, |t| t.revocation),
-                revocation_reason: timestamp.as_ref().and_then(|t| t.revocation_reason.clone()),
-                timestamp,
-                relies_on: time,
-                without_time: if sound { "untrusted" } else { "no-timestamp" },
-                timestamp_path: None,
-                timestamp_held: Vec::new(),
-                without_issuer: token.and_then(|t| t.without_issuer).into_iter().collect(),
-            },
-        );
-    }
+        let covered = covered.cloned();
 
-    for (index, reading) in readings.iter().enumerate() {
         if reading.is_timestamp {
+            let at = covered.as_ref().map_or(ValidationTime::Now, |c| timestamp_time(&c.gen_time));
+            let token = match &reading.token {
+                Some(check) => Some(
+                    judge_token(check, trust.clone(), trust_check, covered.as_ref(), pool, &[])
+                        .await?,
+                ),
+                None => None,
+            };
+            let timestamp = token.as_ref().map(|t| t.verdict.clone());
+            let time =
+                token.as_ref().filter(|_| reading.integrity == "valid").and_then(proven_time_of);
+            if let (Some(time), Some(revision), Some(range)) = (&time, revision_index, &byte_range)
+                && range[0] == 0.0
+            {
+                proven
+                    .push(ProvenDocumentTimestamp { time: time.clone(), revision_index: revision });
+                proofs.push(Proof { time: time.clone(), revision, prefix: range[1] });
+            }
+            // A sound token over these bytes whose authority isn't trusted
+            // proves no time to you.
+            let sound = timestamp.as_ref().is_some_and(|t| {
+                reading.integrity == "valid" && t.cryptography == Cryptography::Valid
+            });
+            judgements.insert(
+                index,
+                Judgement {
+                    trust: timestamp.as_ref().map_or(TrustStatus::Unknown, |t| t.trust),
+                    trust_reason: timestamp.as_ref().and_then(|t| t.trust_reason.clone()),
+                    trust_problem: match &timestamp {
+                        Some(t) => t.trust_problem,
+                        None => Some(TrustProblem::Other),
+                    },
+                    trusted_through: timestamp.as_ref().and_then(|t| t.trusted_through.clone()),
+                    trust_gaps: timestamp
+                        .as_ref()
+                        .map(|t| t.trust_gaps.clone())
+                        .unwrap_or_default(),
+                    validation_time: at,
+                    path: token.as_ref().and_then(|t| t.path.clone()),
+                    held: token.as_ref().map(|t| t.held.clone()).unwrap_or_default(),
+                    revocation: timestamp.as_ref().map_or(Status::Unknown, |t| t.revocation),
+                    revocation_answered: timestamp.as_ref().is_some_and(|t| t.revocation_answered),
+                    revocation_reason: timestamp.as_ref().and_then(|t| t.revocation_reason.clone()),
+                    timestamp,
+                    relies_on: time,
+                    without_time: if sound { "untrusted" } else { "no-timestamp" },
+                    timestamp_path: None,
+                    timestamp_held: Vec::new(),
+                    without_issuer: token.and_then(|t| t.without_issuer).into_iter().collect(),
+                },
+            );
             continue;
         }
-        let covered = covered_by(&proven, reading.revision_index());
+
         let certificates =
             reading.internal.as_ref().map(|i| i.certificates.clone()).unwrap_or_default();
         let mut tokens = Vec::new();
@@ -282,7 +366,7 @@ pub async fn judge(
                     check,
                     trust.clone(),
                     trust_check,
-                    covered.as_ref().map(|c| &c.time),
+                    covered.as_ref(),
                     pool,
                     &certificates,
                 )
@@ -292,16 +376,19 @@ pub async fn judge(
         let own = earliest_valid(&tokens);
         let chosen = own.or_else(|| tokens.first());
         let timestamp = chosen.map(|t| t.verdict.clone());
+        // A signature's own timestamp or the earliest proof covering its
+        // entire revision.
         let own_time = own.and_then(proven_time_of);
-        let relies_on = if earliest {
-            match (own_time, covered.map(|c| c.time)) {
-                (Some(own), Some(covered)) => {
-                    Some(if own.gen_time <= covered.gen_time { own } else { covered })
+        let (relies_on, relies_on_own) = if earliest {
+            match (&own_time, covered) {
+                (Some(own), Some(covered)) if own.gen_time > covered.gen_time => {
+                    (Some(covered), false)
                 }
-                (own, covered) => own.or(covered),
+                (Some(own), _) => (Some(own.clone()), true),
+                (None, covered) => (covered, false),
             }
         } else {
-            None
+            (None, false)
         };
         let at = match requested {
             Requested::Earliest => {
@@ -310,59 +397,117 @@ pub async fn judge(
             Requested::At(time) => time.clone(),
         };
         let chain = if let Some(limit) = &pool.store_limit {
-            Some(beyond_limits(limit.clone(), Vec::new()))
+            beyond_limits(limit.clone(), Vec::new())
+        } else if let Some(internal) = &reading.internal {
+            validate_chain_among(
+                CmsInput::Parsed(internal.clone()),
+                trust.clone(),
+                &at,
+                &pool.certificates(),
+                pool.checks(),
+                trust_check,
+                if reading.certification { TrustUse::Certification } else { TrustUse::Signatures },
+            )
+            .await?
         } else {
-            match &reading.internal {
-                Some(internal) => Some(
-                    validate_chain_among(
-                        CmsInput::Parsed(internal.clone()),
-                        trust.clone(),
-                        &at,
-                        &pool.certificates(),
-                        pool.checks(),
-                        trust_check,
-                        TrustUse::Signatures,
-                    )
-                    .await?,
-                ),
-                None => None,
+            // Nothing to judge: the signature's certificates can't be read.
+            ChainJudgement {
+                status: TrustStatus::Unknown,
+                reason: None,
+                path: None,
+                without_issuer: None,
+                problem: Some(TrustProblem::Other),
+                trusted_through: None,
+                gaps: Vec::new(),
+                paths: Vec::new(),
             }
         };
-        let trusted_path = chain
-            .as_ref()
-            .filter(|c| c.status == TrustStatus::Trusted)
-            .and_then(|c| c.path.clone());
-        let held = chain.as_ref().map(|c| c.paths.clone()).unwrap_or_default();
         // Asked along every path that holds, also for a signer refused for
         // its own certificate.
-        let (revocation, revocation_reason) = if held.is_empty() {
-            (Status::Unknown, Some(pool.store_limit.clone().unwrap_or_else(|| NO_ISSUER.into())))
+        let revocation = if chain.paths.is_empty() {
+            Revocation {
+                status: Status::Unknown,
+                answered: false,
+                reason: Some(pool.store_limit.clone().unwrap_or_else(|| NO_ISSUER.into())),
+            }
         } else {
-            revocation_of(paths_revocation(pool, &held, at.time(), AnswersFrom::Anywhere)?, &at)?
+            revocation_of(
+                paths_revocation(pool, &chain.paths, at.time(), AnswersFrom::Anywhere)?,
+                &at,
+            )?
         };
-        let mut without_issuer: Vec<Vec<u8>> =
-            chain.as_ref().and_then(|c| c.without_issuer.clone()).into_iter().collect();
+        let mut without_issuer: Vec<Vec<u8>> = chain.without_issuer.clone().into_iter().collect();
         without_issuer.extend(tokens.iter().filter_map(|t| t.without_issuer.clone()));
-        judgements.insert(
-            index,
-            Judgement {
-                trust: chain.as_ref().map_or(TrustStatus::Unknown, |c| c.status),
-                trust_reason: chain.as_ref().and_then(|c| c.reason.clone()),
-                validation_time: at,
-                path: trusted_path,
-                held,
-                revocation,
-                revocation_reason,
-                timestamp,
-                relies_on,
-                without_time: "no-timestamp",
-                timestamp_path: chosen.and_then(|t| t.path.clone()),
-                timestamp_held: chosen.map(|t| t.held.clone()).unwrap_or_default(),
-                without_issuer,
-            },
-        );
+        let judgement = Judgement {
+            trust: chain.status,
+            trust_reason: chain.reason,
+            trust_problem: chain.problem,
+            trusted_through: chain.trusted_through,
+            trust_gaps: chain.gaps,
+            validation_time: at,
+            path: chain.path.filter(|_| chain.status == TrustStatus::Trusted),
+            held: chain.paths,
+            revocation: revocation.status,
+            revocation_answered: revocation.answered,
+            revocation_reason: revocation.reason,
+            timestamp,
+            relies_on,
+            without_time: "no-timestamp",
+            timestamp_path: chosen.and_then(|t| t.path.clone()),
+            timestamp_held: chosen.map(|t| t.held.clone()).unwrap_or_default(),
+            without_issuer,
+        };
+        if let (Some(revision), Some(range), Some(own_time)) =
+            (revision_index, &byte_range, &own_time)
+            && range[0] == 0.0
+            && relies_on_own
+            && proves_revision(reading, &judgement, own_time, pool)?
+        {
+            proofs.push(Proof { time: own_time.clone(), revision, prefix: range[1] });
+        }
+        judgements.insert(index, judgement);
     }
     Ok(Judged { judgements, document_timestamps: proven })
+}
+
+/// `provesRevision`: a signature timestamp proves earlier bytes only
+/// through the signed digest and certificate.
+fn proves_revision(
+    reading: &Reading,
+    judgement: &Judgement,
+    time: &ProvenTime,
+    pool: &ValidationPool,
+) -> Result<bool, Error> {
+    let Some(internal) = &reading.internal else { return Ok(false) };
+    if reading.integrity != "valid" || reading.cryptography != Cryptography::Valid {
+        return Ok(false);
+    }
+    if internal.parsed.digest_algorithm == Digest::Sha1
+        || !internal
+            .bindings
+            .iter()
+            .any(|b| b.version == 2 && b.algorithm.is_some_and(|a| a != Digest::Sha1))
+    {
+        return Ok(false);
+    }
+    let Some(timestamp) = &judgement.timestamp else { return Ok(false) };
+    if !time.revocation_checked
+        || crate::der::date_from_iso(&time.gen_time) > epdf_kernel::rt::now()
+        || judgement.trust != TrustStatus::Trusted
+        || judgement.revocation != Status::Good
+    {
+        return Ok(false);
+    }
+    // Only extend the proof to other revisions if the file itself supplies
+    // the answers.
+    let at = judgement.validation_time.time();
+    let signer = paths_revocation(pool, &judgement.held, at, AnswersFrom::File)?;
+    let at = timestamp.validation_time.time();
+    let clock = paths_revocation(pool, &time.held, at, AnswersFrom::File)?;
+    let good = |rows: &Option<Vec<CertificateRevocation>>| {
+        rows.as_ref().is_some_and(|rows| rows.iter().all(|row| row.status == Status::Good))
+    };
+    Ok(good(&signer.rows) && good(&clock.rows))
 }
 
 /// `earliestValid`: the earliest of the tokens whose verdict is `valid`.
@@ -406,12 +551,37 @@ fn field_of(signature: &Value) -> Value {
     signature.get("field").cloned().unwrap_or(Value::Null)
 }
 
+/// `SealedAnalysis`: the engine's analysis of what changed after the
+/// revision a signature seals.
+pub enum SealedAnalysis<'a> {
+    /// `doc.signatures.analyze({ since: { signatureIndex } })`, asked for
+    /// each signature that needs it.
+    Asked(&'a Rc<dyn DocumentHandle>),
+    /// The analysis for `until` a verdict asks for anyway, asked once.
+    Shared(&'a Analyses, &'a str),
+}
+
+impl SealedAnalysis<'_> {
+    async fn of(&self, signature: &Value) -> Result<Value, Error> {
+        match self {
+            SealedAnalysis::Asked(doc) => {
+                let index = signature.get("index").cloned().unwrap_or(Value::Null);
+                let input = json!({ "since": { "signatureIndex": index } });
+                doc.call("signatures.analyze", None, vec![input]).await
+            }
+            SealedAnalysis::Shared(analyses, until) => analyses.of(signature, until).await,
+        }
+    }
+}
+
 /// `read`: one signature, and what its CMS carries offered to `pool`.
+/// `analysis` gives the engine's analysis from the revision it seals.
 pub async fn read(
     doc: &Rc<dyn DocumentHandle>,
     snapshot: &Value,
     signature: &Value,
     pool: &ValidationPool,
+    analysis: &SealedAnalysis<'_>,
 ) -> Result<Reading, Error> {
     let mut reading = Reading {
         signature: signature.clone(),
@@ -422,11 +592,15 @@ pub async fn read(
         cms: None,
         tokens: Vec::new(),
         token: None,
+        certification: false,
     };
     let chain_valid = snapshot.get("chainValid").and_then(Value::as_bool) == Some(true);
     if !chain_valid || signature.get("coverage").and_then(Value::as_str) == Some("malformed") {
         reading.integrity = if chain_valid { "invalid" } else { "indeterminate" };
         return Ok(reading);
+    }
+    if signature.get("kind").and_then(Value::as_str) == Some("signature") {
+        reading.certification = certifies_as_sealed(snapshot, signature, analysis).await;
     }
     if reading.is_timestamp {
         read_document_timestamp(doc, &mut reading).await?;
@@ -442,6 +616,51 @@ pub async fn read(
         }
     }
     Ok(reading)
+}
+
+/// `certifiesAsSealed`: whether `signature` is its document's
+/// certification, as the revision it seals says: that revision's catalog
+/// names it, and its dictionary carries a DocMDP reference. A later
+/// revision can neither take that away nor give it. When the engine can't
+/// say what that revision says, the signature's own DocMDP reference
+/// decides.
+async fn certifies_as_sealed(
+    snapshot: &Value,
+    signature: &Value,
+    analysis: &SealedAnalysis<'_>,
+) -> bool {
+    let revision = signature.get("revisionIndex");
+    let has_doc_mdp = !matches!(signature.get("docMdp"), Some(Value::Null));
+    let revisions = snapshot.get("revisions").and_then(Value::as_array).map_or(0, Vec::len) as f64;
+    if revision.and_then(Value::as_f64) == Some(revisions - 1.0) {
+        return signature.get("catalogCertification").is_some_and(truthy) && has_doc_mdp;
+    }
+    if !matches!(revision, Some(Value::Null)) {
+        // The sealed revision couldn't be read: its signature's dictionary
+        // is what is left.
+        if let Ok(answer) = analysis.of(signature).await
+            && let Some(certifies) = certifies_in(&answer)
+        {
+            return certifies;
+        }
+    }
+    has_doc_mdp
+}
+
+/// Whether an analysis's restrictions hold the signature's own DocMDP
+/// reference; `None` where upstream's `restrictions.some(..)` would throw.
+fn certifies_in(analysis: &Value) -> Option<bool> {
+    for anchor in analysis.get("restrictions")?.as_array()? {
+        if anchor.is_null() || epdf_kernel::is_undefined(anchor) {
+            return None;
+        }
+        if anchor.get("source").and_then(Value::as_str) == Some("docmdp")
+            && anchor.get("own").is_some_and(truthy)
+        {
+            return Some(true);
+        }
+    }
+    Some(false)
 }
 
 fn whole_revision(reading: &Reading) -> bool {
@@ -569,18 +788,13 @@ pub async fn judge_token(
         None => None,
     };
     let authority_certificate = check.token.as_ref().map(|t| t.parsed.signer_certificate.clone());
-    let mut status = TrustStatus::Unknown;
-    let mut reason = check.detail.clone();
-    let mut path = None;
-    let mut held = Vec::new();
-    let mut without_issuer = None;
-    let mut authority: Option<ChainJudgement> = None;
-    if let Some(limit) = &pool.store_limit {
-        authority = Some(beyond_limits(limit.clone(), Vec::new()));
+    // A token that can't be read far enough has no authority to judge.
+    let authority = if let Some(limit) = &pool.store_limit {
+        beyond_limits(limit.clone(), Vec::new())
     } else if let (Some(token), Some(info)) = (&check.token, &check.info) {
         let mut offered = certificates.to_vec();
         offered.extend(pool.certificates());
-        let judged = validate_timestamp_authority(TimestampAuthorityInput {
+        validate_timestamp_authority(TimestampAuthorityInput {
             token,
             certificates: &offered,
             trust,
@@ -589,46 +803,54 @@ pub async fn judge_token(
             gen_time: info.gen_time,
             checks: Some(pool.checks()),
         })
-        .await?;
-        authority = Some(judged);
-    }
-    if let Some(authority) = authority {
-        status = authority.status;
-        reason = authority.reason;
-        if authority.status == TrustStatus::Trusted {
-            path = authority.path;
-            held = authority.paths;
+        .await?
+    } else {
+        ChainJudgement {
+            status: TrustStatus::Unknown,
+            reason: check.detail.clone(),
+            path: None,
+            without_issuer: None,
+            problem: Some(TrustProblem::Other),
+            trusted_through: None,
+            gaps: Vec::new(),
+            paths: Vec::new(),
         }
-        without_issuer = authority.without_issuer;
-    }
-    let (revocation, revocation_reason) = match &path {
+    };
+    let status = authority.status;
+    let trusted = status == TrustStatus::Trusted;
+    let path = authority.path.filter(|_| trusted);
+    let held = if trusted { authority.paths } else { Vec::new() };
+    let revocation = match &path {
         Some(_) => {
             revocation_of(paths_revocation(pool, &held, at.time(), AnswersFrom::Anywhere)?, at)?
         }
-        None => (
-            Status::Unknown,
-            Some(pool.store_limit.clone().unwrap_or_else(|| {
+        None => Revocation {
+            status: Status::Unknown,
+            answered: false,
+            reason: Some(pool.store_limit.clone().unwrap_or_else(|| {
                 "the authority is not trusted, so there is no issuer to check an answer against"
                     .to_string()
             })),
-        ),
+        },
     };
     let authority_name = match &authority_certificate {
         Some(der) => crate::signers::certificate_common_name(der)?,
         None => None,
     };
-    let revoked = status == TrustStatus::Trusted && revocation == Status::Revoked;
+    // Proof that the authority's certificate was withdrawn by the time it is
+    // judged at.
+    let revoked = trusted && revocation.status == Status::Revoked;
     // A valid token can establish a time for trust even when its
     // authority's revocation is unknown. Qualification needs evidence for
     // every timestamp that establishes that time.
     let revocation_checked =
-        revocation == Status::Good && covered.is_none_or(|c| c.revocation_checked);
+        revocation.status == Status::Good && covered.is_none_or(|c| c.revocation_checked);
     let summary = if check.verdict == Cryptography::Valid
         && !revoked
         && gen_time.is_some()
         && authority_certificate.is_some()
     {
-        if status == TrustStatus::Trusted { "valid" } else { "valid-untrusted" }
+        if trusted { "valid" } else { "valid-untrusted" }
     } else if check.verdict == Cryptography::Invalid || revoked {
         "invalid"
     } else {
@@ -638,10 +860,15 @@ pub async fn judge_token(
         verdict: TimestampVerdict {
             cryptography: check.verdict,
             trust: status,
-            trust_reason: reason,
+            trust_reason: authority.reason,
+            trust_problem: authority.problem,
+            trusted_through: authority.trusted_through,
+            trust_gaps: authority.gaps,
+            path: path.clone(),
             validation_time: at.clone(),
-            revocation,
-            revocation_reason,
+            revocation: revocation.status,
+            revocation_answered: revocation.answered,
+            revocation_reason: revocation.reason,
             authority_name,
             summary,
             stamped_at: gen_time,
@@ -650,19 +877,31 @@ pub async fn judge_token(
         revocation_checked,
         path,
         held,
-        without_issuer,
+        without_issuer: authority.without_issuer,
     })
 }
 
-/// The verdict of a reading's judgement for JSON (`trustReason` and
-/// `revocationReason` only when present, as the TypeScript spreads them).
-pub fn judgement_members(judgement: &Judgement, out: &mut Map<String, Value>) {
+/// The members a reading's judgement gives its verdict, in the order of
+/// upstream's object literal: from `trust` to `revocationReason`, with
+/// `signerName` among them. `trustReason` and `revocationReason` only when
+/// present, as the TypeScript leaves them out.
+pub fn judgement_members(
+    judgement: &Judgement,
+    signer_name: Option<String>,
+    out: &mut Map<String, Value>,
+) {
     out.insert("trust".into(), json!(judgement.trust.name()));
     if let Some(reason) = &judgement.trust_reason {
         out.insert("trustReason".into(), json!(reason));
     }
+    out.insert("trustProblem".into(), json!(judgement.trust_problem.map(TrustProblem::name)));
+    out.insert("trustedThrough".into(), json!(judgement.trusted_through));
+    out.insert("trustGaps".into(), json!(judgement.trust_gaps));
+    out.insert("path".into(), path_json(judgement.path.as_deref()));
+    out.insert("signerName".into(), json!(signer_name));
     out.insert("validationTime".into(), judgement.validation_time.to_json());
     out.insert("revocation".into(), json!(judgement.revocation.name()));
+    out.insert("revocationAnswered".into(), json!(judgement.revocation_answered));
     if let Some(reason) = judgement.revocation_reason.as_ref().filter(|r| !r.is_empty()) {
         out.insert("revocationReason".into(), json!(reason));
     }

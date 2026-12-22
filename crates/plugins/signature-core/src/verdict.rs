@@ -2,6 +2,8 @@
 //! timestamp, long-term validation and modifications for every signature
 //! of a document.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use epdf_kernel::Error;
@@ -11,10 +13,10 @@ use serde_json::{Map, Value, json};
 use crate::anchors::TrustCheck;
 use crate::cms::Cryptography;
 use crate::judgement::{
-    Reading, Requested, TimestampVerdict, judge, judge_token, judgement_members,
+    Reading, Requested, SealedAnalysis, TimestampVerdict, judge, judge_token, judgement_members,
     long_term_input_of, read,
 };
-use crate::long_term::long_term_verdict;
+use crate::long_term::{LongTermFindings, long_term_findings};
 use crate::oids::Digest;
 use crate::revocation::fill::{DEFAULT_MAX_CRL_BYTES, fill_pool};
 use crate::revocation::pool::{AnswersFrom, PoolPurpose, ValidationPool, read_validation_pool};
@@ -51,22 +53,32 @@ fn text(value: &Value, key: &str) -> Option<String> {
     value.get(key).and_then(Value::as_str).map(str::to_string)
 }
 
-/// Read every signed signature of a document and the pool its validation
-/// data and CMSs offer.
-pub(crate) async fn read_all(
-    doc: &Rc<dyn DocumentHandle>,
-) -> Result<(Value, ValidationPool, Vec<Reading>), Error> {
-    let snapshot = doc.call("signatures.list", None, vec![]).await?;
-    let pool = read_validation_pool(doc, PoolPurpose::Validate).await?;
-    let mut readings = Vec::new();
-    for signature in
-        snapshot.get("signatures").and_then(Value::as_array).cloned().unwrap_or_default()
-    {
-        if signature.get("signed").is_some_and(truthy) {
-            readings.push(read(doc, &snapshot, &signature, &pool).await?);
-        }
+/// The engine's analyses of a document's signatures, one for each
+/// signature and `until`: what one says of the revision a signature seals
+/// is the same either way, and reading the signature asks for it too. A
+/// failure is kept as well: each reader handles it itself.
+pub struct Analyses {
+    doc: Rc<dyn DocumentHandle>,
+    asked: RefCell<HashMap<String, Result<Value, Error>>>,
+}
+
+impl Analyses {
+    fn new(doc: Rc<dyn DocumentHandle>) -> Analyses {
+        Analyses { doc, asked: RefCell::new(HashMap::new()) }
     }
-    Ok((snapshot, pool, readings))
+
+    /// `analysisOf`: the analysis of `signature` until `basis`.
+    pub async fn of(&self, signature: &Value, basis: &str) -> Result<Value, Error> {
+        let index = signature.get("index").cloned().unwrap_or(Value::Null);
+        let key = format!("{} {basis}", value_text(&index));
+        if let Some(answer) = self.asked.borrow().get(&key) {
+            return answer.clone();
+        }
+        let input = json!({ "since": { "signatureIndex": index }, "until": basis });
+        let answer = self.doc.call("signatures.analyze", None, vec![input]).await;
+        self.asked.borrow_mut().insert(key, answer.clone());
+        answer
+    }
 }
 
 /// `validateSignatures`: one verdict per signed signature, as JSON.
@@ -78,11 +90,42 @@ pub async fn validate_signatures(
     doc: Rc<dyn DocumentHandle>,
     options: ValidateOptions,
 ) -> Result<Value, Error> {
-    let (snapshot, pool, readings) = read_all(&doc).await?;
+    validate_with_pool(doc, options, None, None).await
+}
+
+/// `check` in [`validate_with_pool`]: told each reading and what the file
+/// would hold for it; an error stops the validation.
+pub type FindingsCheck<'a> = &'a dyn Fn(&Reading, &LongTermFindings) -> Result<(), Error>;
+
+/// `validateWithPool`: read the persisted signatures against the file's
+/// validation data, or against `proposed`, an addition to it.
+pub async fn validate_with_pool(
+    doc: Rc<dyn DocumentHandle>,
+    options: ValidateOptions,
+    proposed: Option<ValidationPool>,
+    check: Option<FindingsCheck<'_>>,
+) -> Result<Value, Error> {
+    let snapshot = doc.call("signatures.list", None, vec![]).await?;
     let trust = options.trust.clone();
+    let pool = match proposed {
+        Some(pool) => pool,
+        None => read_validation_pool(&doc, PoolPurpose::Validate).await?,
+    };
+    let until = options.until.as_deref().unwrap_or("persisted");
+    let analyses = Analyses::new(doc.clone());
+    let mut readings = Vec::new();
+    for signature in
+        snapshot.get("signatures").and_then(Value::as_array).cloned().unwrap_or_default()
+    {
+        if signature.get("signed").is_some_and(truthy) {
+            let analysis = SealedAnalysis::Shared(&analyses, until);
+            readings.push(read(&doc, &snapshot, &signature, &pool, &analysis).await?);
+        }
+    }
 
     // Long-term validation always speaks for the times the timestamps
-    // prove, so that judgement is made whatever was asked for.
+    // prove, so that judgement is made whatever was asked for. It is the
+    // answer too unless another time was asked for.
     let requested = options.validation_time.clone().unwrap_or(Requested::Earliest);
     // Every request this call makes to the port carries this one check.
     let trust_check = TrustCheck::new();
@@ -114,59 +157,94 @@ pub async fn validate_signatures(
     for (index, reading) in readings.iter().enumerate() {
         let judgement = &judged.judgements[&index];
         let proof = &at_timestamps.judgements[&index];
-        let modifications = modifications_of(
-            &doc,
-            &snapshot,
-            &reading.signature,
-            options.until.as_deref().unwrap_or("persisted"),
-        )
-        .await;
-        let verdict =
-            modifications.get("verdict").and_then(Value::as_str).unwrap_or_default().to_string();
-        let revoked =
-            judgement.trust == TrustStatus::Trusted && judgement.revocation == Status::Revoked;
-        let summary = if reading.integrity == "invalid"
-            || reading.cryptography == Cryptography::Invalid
-            || verdict == "forbidden"
-        {
-            "invalid"
-        } else if reading.integrity == "indeterminate"
-            || reading.cryptography == Cryptography::Unsupported
-            || verdict == "indeterminate"
-        {
-            "indeterminate"
-        } else if revoked {
-            // Proof that the certificate was withdrawn by the time it is judged at.
-            "invalid"
-        } else if judgement.trust == TrustStatus::Trusted {
-            "valid"
-        } else {
-            "valid-untrusted"
+        let modifications = modifications_of(&snapshot, &reading.signature, until, &analyses).await;
+        // Unsaved edits reach a verdict through `modifications` only: the
+        // sealed bytes, the certificate, the trust in it and its revocation
+        // are the loaded file's either way. So the loaded file's own summary
+        // takes one more analysis, and only when such edits were judged.
+        let persisted =
+            if modifications.get("basis").and_then(Value::as_str) == Some("working-copy") {
+                modifications_of(&snapshot, &reading.signature, "persisted", &analyses).await
+            } else {
+                modifications.clone()
+            };
+        let summary_with = |changes: &Value| -> &'static str {
+            let changes = changes.get("verdict").and_then(Value::as_str);
+            if reading.integrity == "invalid"
+                || reading.cryptography == Cryptography::Invalid
+                || changes == Some("forbidden")
+            {
+                return "invalid";
+            }
+            if reading.integrity == "indeterminate"
+                || reading.cryptography == Cryptography::Unsupported
+                || changes == Some("indeterminate")
+            {
+                return "indeterminate";
+            }
+            // Proof that the certificate was withdrawn by the time it is
+            // judged at: an answer along a path that holds, whether or not
+            // that path vouches for the signer.
+            if judgement.revocation == Status::Revoked {
+                return "invalid";
+            }
+            if judgement.trust == TrustStatus::Trusted { "valid" } else { "valid-untrusted" }
         };
-        let long_term = long_term_verdict(&long_term_input_of(
+        let summary = summary_with(&modifications);
+        let persisted_summary = summary_with(&persisted);
+        // What the file holds: an answer that was only asked for is not in it.
+        let findings = long_term_findings(&long_term_input_of(
             reading,
             proof,
             &at_timestamps.document_timestamps,
             &pool,
-            // What the file holds: an answer that was only asked for is not in it.
             AnswersFrom::File,
         )?)?;
+        if let Some(check) = check {
+            check(reading, &findings)?;
+        }
         let mut out = Map::new();
         out.insert("signature".into(), reading.signature.clone());
         out.insert("integrity".into(), json!(reading.integrity));
         out.insert("cryptography".into(), json!(reading.cryptography.name()));
-        judgement_members(judgement, &mut out);
+        judgement_members(judgement, reading.signer_name()?, &mut out);
         out.insert("modifications".into(), modifications);
         out.insert("summary".into(), json!(summary));
+        out.insert("persistedSummary".into(), json!(persisted_summary));
+        out.insert(
+            "invalidationPredicted".into(),
+            json!(summary == "invalid" && persisted_summary != "invalid"),
+        );
+        out.insert("shownSummary".into(), json!(shown_summary_of(summary, persisted_summary)));
         out.insert("cms".into(), reading.cms.clone().unwrap_or(Value::Null));
         out.insert(
             "timestamp".into(),
             judgement.timestamp.as_ref().map_or(Value::Null, TimestampVerdict::to_json),
         );
-        out.insert("longTerm".into(), long_term.to_json());
+        out.insert("longTerm".into(), findings.verdict.to_json());
+        // What the EU's lists make of the signature arrives with
+        // qualification.
+        out.insert("qualification".into(), Value::Null);
         verdicts.push(Value::Object(out));
     }
     Ok(Value::Array(verdicts))
+}
+
+/// The summaries from the worst to the best (`document-verdict.ts`).
+const WORST_FIRST: [&str; 4] = ["invalid", "indeterminate", "valid-untrusted", "valid"];
+
+/// `shownSummaryOf`: the answer to show for a verdict's two summaries: the
+/// worse of the two, so it never reads better than the loaded file, but for
+/// a signature that holds in the loaded file and that a save would
+/// invalidate, which keeps the loaded file's answer.
+pub fn shown_summary_of(summary: &'static str, persisted_summary: &'static str) -> &'static str {
+    let holds = |s: &str| s == "valid" || s == "valid-untrusted";
+    let invalidation_predicted = summary == "invalid" && persisted_summary != "invalid";
+    if invalidation_predicted && holds(persisted_summary) {
+        return persisted_summary;
+    }
+    let rank = |s: &str| WORST_FIRST.iter().position(|w| *w == s);
+    if rank(persisted_summary) < rank(summary) { persisted_summary } else { summary }
 }
 
 /// `verifyTimestampToken`: an RFC 3161 token over any digest, its authority
@@ -191,11 +269,14 @@ pub async fn verify_timestamp_token(
     Ok(judged.verdict.to_json())
 }
 
+/// `modificationsOf`: what changed after the signature, from the engine's
+/// revision analysis. A signature that seals the last revision is
+/// `unchanged` without analysis.
 async fn modifications_of(
-    doc: &Rc<dyn DocumentHandle>,
     snapshot: &Value,
     signature: &Value,
     until: &str,
+    analyses: &Analyses,
 ) -> Value {
     let revision = signature.get("revisionIndex").and_then(Value::as_f64);
     let Some(revision) = revision else {
@@ -209,8 +290,7 @@ async fn modifications_of(
     if until == "persisted" && revision == revisions - 1.0 {
         return json!({ "verdict": "unchanged", "basis": "persisted" });
     }
-    let input = json!({ "since": { "signatureIndex": signature.get("index").cloned().unwrap_or(Value::Null) }, "until": until });
-    match doc.call("signatures.analyze", None, vec![input]).await {
+    match analyses.of(signature, until).await {
         Err(error) => json!({
             "verdict": "indeterminate",
             "detail": format!("analysis failed: {}", error.message),

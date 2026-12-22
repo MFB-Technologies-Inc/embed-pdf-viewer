@@ -101,7 +101,10 @@ pub use trust::{
     ChainJudgement, HeldPath, TrustPort, TrustStatus, TrustVerdict, ValidationTime,
     validate_certificate_path, validate_chain,
 };
-pub use verdict::{ValidateOptions, validate_signatures, verify_timestamp_token};
+pub use verdict::{
+    FindingsCheck, ValidateOptions, shown_summary_of, validate_signatures, validate_with_pool,
+    verify_timestamp_token,
+};
 
 /// A number as JavaScript's `String(n)` prints it.
 pub fn number_text(n: f64) -> String {

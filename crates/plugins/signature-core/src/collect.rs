@@ -10,14 +10,14 @@ use epdf_kernel::engine::DocumentHandle;
 use serde_json::{Value, json};
 
 use crate::anchors::TrustCheck;
-use crate::judgement::{Reading, Requested, judge, long_term_input_of, read};
+use crate::judgement::{Reading, Requested, SealedAnalysis, judge, long_term_input_of, read};
 use crate::long_term::{LongTermFindings, long_term_findings};
 use crate::revocation::answer::{AnswerCheck, AnswerKind};
 use crate::revocation::fill::{DEFAULT_MAX_CRL_BYTES, Problems, fill_pool_for};
 use crate::revocation::pool::{AnswersFrom, PoolPurpose, read_validation_pool};
 use crate::revocation::source::RevocationSource;
 use crate::trust::TrustPort;
-use crate::verdict::{ValidateOptions, truthy, validate_signatures};
+use crate::verdict::{ValidateOptions, truthy, validate_with_pool};
 
 /// `AddValidationInfoOptions`.
 #[derive(Clone, Default)]
@@ -73,7 +73,8 @@ pub async fn add_validation_info(
         snapshot.get("signatures").and_then(Value::as_array).cloned().unwrap_or_default()
     {
         if signature.get("signed").is_some_and(truthy) {
-            readings.push(read(&doc, &snapshot, &signature, &pool).await?);
+            let analysis = SealedAnalysis::Asked(&doc);
+            readings.push(read(&doc, &snapshot, &signature, &pool, &analysis).await?);
         }
     }
     let wanted = wanted_among(&readings, options.fields.as_deref())?;
@@ -112,6 +113,7 @@ pub async fn add_validation_info(
             continue;
         }
         let judgement = &judged.judgements[&index];
+        // With what is about to be stored: what a reader will find afterwards.
         let findings = long_term_findings(&long_term_input_of(
             reading,
             judgement,
@@ -129,6 +131,11 @@ pub async fn add_validation_info(
             }
         }
         for row in &findings.rows {
+            // What a reader checks the answer with. The rows may be of
+            // another path than `path`, and the issuer of a certificate
+            // trusted as it is is on no path.
+            certificates.keep(&row.certificate);
+            certificates.keep(&row.issuer);
             if let Some(evidence) = row.evidence.as_ref().filter(|e| !e.in_file) {
                 match evidence.answer.kind {
                     AnswerKind::Ocsp => ocsp_responses.keep(&evidence.answer.der),
@@ -146,6 +153,38 @@ pub async fn add_validation_info(
             }
         }
     }
+    // A reader sees the store before the CMS, and none of the unused
+    // answers or certificates we fetched. A port can offer different anchors
+    // once it sees the proposed certificates.
+    let proposed = read_validation_pool(&doc, PoolPurpose::Collect).await?;
+    for der in &certificates.0 {
+        proposed.add_certificate_der(der, true);
+    }
+    for der in &ocsp_responses.0 {
+        proposed.add_answer(AnswerKind::Ocsp, der, true);
+    }
+    for der in &crls.0 {
+        proposed.add_answer(AnswerKind::Crl, der, true);
+    }
+    let selected: Vec<Value> = wanted
+        .iter()
+        .map(|&index| readings[index].signature.get("index").cloned().unwrap_or(Value::Null))
+        .collect();
+    let refuse = |reading: &Reading, findings: &LongTermFindings| -> Result<(), Error> {
+        let index = reading.signature.get("index").cloned().unwrap_or(Value::Null);
+        if !options.partial && selected.contains(&index) && !findings.verdict.enabled {
+            return Err(failure_of(reading, findings, &problems));
+        }
+        Ok(())
+    };
+    let verdicts = validate_with_pool(
+        doc.clone(),
+        ValidateOptions { trust: Some(trust), ..ValidateOptions::default() },
+        Some(proposed),
+        Some(&refuse),
+    )
+    .await?;
+
     let mut added = json!({ "certificates": 0, "ocspResponses": 0, "crls": 0 });
     if certificates.0.len() + ocsp_responses.0.len() + crls.0.len() > 0 {
         let stored = doc
@@ -160,42 +199,6 @@ pub async fn add_validation_info(
             )
             .await?;
         added = stored.get("added").cloned().unwrap_or_else(epdf_kernel::undefined);
-    }
-
-    // Read the result the way a reader would: success means the file reads complete.
-    let verdicts = validate_signatures(
-        doc.clone(),
-        ValidateOptions { trust: Some(trust), ..ValidateOptions::default() },
-    )
-    .await?;
-    if !options.partial {
-        for (index, reading) in readings.iter().enumerate() {
-            if !wanted.contains(&index) {
-                continue;
-            }
-            let verdict = verdicts.as_array().and_then(|list| {
-                list.iter().find(|v| v["signature"].get("index") == reading.signature.get("index"))
-            });
-            let enabled = verdict
-                .and_then(|v| v["longTerm"].get("enabled"))
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-            if !enabled {
-                let field = reading.signature.get("fieldName").cloned().unwrap_or(Value::Null);
-                let mut details = json!({ "field": field });
-                if let Some(missing) = verdict.and_then(|v| v["longTerm"].get("missing")) {
-                    details["missing"] = missing.clone();
-                }
-                return Err(Error::engine(
-                    "Unknown",
-                    format!(
-                        "the validation data was stored, and the signature in \"{}\" still does not read as complete",
-                        field.as_str().unwrap_or_default()
-                    ),
-                )
-                .with("details", details));
-            }
-        }
     }
     Ok(json!({ "added": added, "verdicts": verdicts }))
 }

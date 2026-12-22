@@ -342,15 +342,17 @@ fn revocation_source(h: &Harness, value: Option<&Value>) -> Option<Rc<dyn Revoca
     Some(Rc::new(ScriptedSource { fetch: h.callback(&spec) }))
 }
 
+/// A scripted trust port, each member made once for the port as the
+/// TypeScript `scriptedFn` is, so a `seq` answers each call with its next
+/// element.
 struct ScriptedTrust {
-    harness: Harness,
     /// `anchors`, when the spec gives it. A port that has only `trustAnchors`
     /// is asked for that, and its missing `anchors` fails as upstream's would.
-    spec: Option<Value>,
+    anchors: Option<Callback>,
     /// `timestampAnchors`, when the port has the member.
-    timestamp_spec: Option<Value>,
+    timestamp_anchors: Option<Callback>,
     /// `trustAnchors`, when the port has the member.
-    trust_anchors_spec: Option<Value>,
+    trust_anchors: Option<Callback>,
 }
 
 thread_local! {
@@ -389,25 +391,25 @@ fn request_json(request: &TrustRequest) -> Value {
 
 impl TrustPort for ScriptedTrust {
     fn anchors(&self) -> Promise<Vec<Vec<u8>>> {
-        let Some(spec) = &self.spec else {
+        let Some(callback) = &self.anchors else {
             return Promise::rejected(Error::named("TypeError", "trust.anchors is not a function"));
         };
-        scripted(&self.harness, spec, vec![])
+        answer(callback.call(vec![]))
             .map(|v| Ok(v.as_array().map(|a| a.iter().map(bytes).collect()).unwrap_or_default()))
     }
 
     fn timestamp_anchors(&self) -> Option<Promise<Vec<Vec<u8>>>> {
-        let spec = self.timestamp_spec.as_ref()?;
+        let callback = self.timestamp_anchors.as_ref()?;
         Some(
-            scripted(&self.harness, spec, vec![]).map(|v| {
+            answer(callback.call(vec![])).map(|v| {
                 Ok(v.as_array().map(|a| a.iter().map(bytes).collect()).unwrap_or_default())
             }),
         )
     }
 
     fn trust_anchors(&self, request: &TrustRequest) -> Option<Promise<TrustAnchors>> {
-        let spec = self.trust_anchors_spec.as_ref()?;
-        Some(scripted(&self.harness, spec, vec![request_json(request)]).map(|answer| {
+        let callback = self.trust_anchors.as_ref()?;
+        Some(answer(callback.call(vec![request_json(request)])).map(|answer| {
             serde_json::from_value(answer).map_err(|error| {
                 Error::new(format!("[signature-core] not a trustAnchors answer: {error}"))
             })
@@ -415,7 +417,7 @@ impl TrustPort for ScriptedTrust {
     }
 
     fn has_trust_anchors(&self) -> bool {
-        self.trust_anchors_spec.is_some()
+        self.trust_anchors.is_some()
     }
 }
 
@@ -444,10 +446,9 @@ fn trust_spec(h: &Harness, value: Option<&Value>) -> Result<Option<Rc<dyn TrustP
         return Ok(None);
     }
     Ok(Some(Rc::new(ScriptedTrust {
-        harness: h.clone(),
-        spec,
-        timestamp_spec: present(value.get("timestampAnchors")).cloned(),
-        trust_anchors_spec,
+        anchors: spec.map(|spec| h.callback(&spec)),
+        timestamp_anchors: present(value.get("timestampAnchors")).map(|spec| h.callback(spec)),
+        trust_anchors: trust_anchors_spec.map(|spec| h.callback(&spec)),
     })))
 }
 
