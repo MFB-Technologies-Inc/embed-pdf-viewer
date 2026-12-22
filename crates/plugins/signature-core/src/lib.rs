@@ -10,6 +10,8 @@
 //! - [`timestamp`]: an RFC 3161 token's TSTInfo, read and built.
 //! - [`trust`]: certificate chains, validated as pkijs's chain engine does,
 //!   with [`policy`] for its certificate-policy and name-constraint half.
+//! - [`anchors`]: whom an application trusts and for what; [`qualification`]:
+//!   what the EU's trusted lists make of a certificate.
 //! - [`sign`] and [`verdict`]: `sign()` and `validateSignatures()` over a
 //!   document handle's `signatures` service.
 //! - [`signers`]: the signer ports over a host's WebCrypto.
@@ -25,6 +27,7 @@
 //! as are trust anchors ([`trust::TrustPort`]) and key storage
 //! ([`signers::PersonalKeyStore`]).
 
+pub mod anchors;
 pub mod asn1js;
 pub mod attach;
 pub mod cert;
@@ -39,6 +42,7 @@ pub mod long_term;
 pub mod oids;
 pub mod parse;
 pub mod policy;
+pub mod qualification;
 pub mod revocation;
 pub mod room;
 pub mod sign;
@@ -55,6 +59,11 @@ pub mod verify_timestamp;
 #[cfg(feature = "harness")]
 pub mod harness;
 
+pub use anchors::{
+    AtKind, FromAList, GapReason, Period, PoliciesOn, TrustAnchor, TrustAnchors, TrustCheck,
+    TrustProblem, TrustRequest, TrustRestriction, TrustSource, TrustSourceGap, TrustUse,
+    TrustedCertificate,
+};
 pub use attach::attach_signature_timestamp;
 pub use cms::{
     BuildInput, Cryptography, Profile, RawAlgorithm, RawSigner, build_detached_cms,
@@ -66,6 +75,11 @@ pub use holds_value::{FieldValueFacts, field_holds_value, field_value_facts_of};
 pub use judgement::Requested;
 pub use oids::Digest;
 pub use parse::{CmsContent, ParseError, ParsedCms, parse_detached_cms};
+pub use qualification::{
+    AuthorityAt, AuthorityQualificationAnswer, CertificateQualification, QualificationAnswer,
+    QualificationProblem, QualificationRequest, QualificationWarning, QualifiedFor,
+    QualifiedStatus, SignerQualificationAnswer,
+};
 pub use revocation::http_source::{HttpRevocationSourceOptions, http_revocation_source};
 pub use revocation::source::{RevocationRequest, RevocationSource};
 pub use sign::{AfterPrepare, TimestampOptions, complete_signature, sign_after_prepare, sign_with};

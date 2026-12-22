@@ -19,10 +19,12 @@ use epdf_kernel::Error;
 use epdf_kernel::rt::Promise;
 use serde_json::{Value, json};
 
+use crate::anchors::{TrustAnchors, TrustRequest};
 use crate::cert::Certificate;
 use crate::crypto;
 use crate::oids;
 use crate::parse::{Internal, parse_cms_internal};
+use crate::qualification::{QualificationAnswer, QualificationRequest};
 
 /// `TrustPort`: where anchors come from.
 pub trait TrustPort {
@@ -37,6 +39,26 @@ pub trait TrustPort {
     /// that holds no trust yet is no setting, as upstream's `trust: null`.
     fn is_set(&self) -> bool {
         true
+    }
+    /// `trustAnchors?(request)`: the anchors that could end a path, each
+    /// with what it may vouch for, where it comes from and within which
+    /// limits, the candidates and restrictions the source names, and the
+    /// sources that couldn't answer. When present it is asked instead of
+    /// `anchors()` and `timestamp_anchors()`. A port that rejects is a
+    /// source that couldn't answer.
+    fn trust_anchors(&self, request: &TrustRequest) -> Option<Promise<TrustAnchors>> {
+        let _ = request;
+        None
+    }
+    /// `qualification?(request)`: what the EU's trusted lists make of a
+    /// certificate. `None` for a source that isn't such a list. A port that
+    /// rejects is a source that couldn't answer.
+    fn qualification(
+        &self,
+        request: &QualificationRequest,
+    ) -> Option<Promise<QualificationAnswer>> {
+        let _ = request;
+        None
     }
 }
 
