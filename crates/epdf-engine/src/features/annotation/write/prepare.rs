@@ -1234,6 +1234,23 @@ pub fn check_draft(mut draft: Map<String, Value>) -> Result<PreparedDraft, Engin
     Ok(PreparedDraft { subtype, fields })
 }
 
+/// [`check_draft`] of a page-space draft with no page to measure it on:
+/// the create schema alone (`AnnotationDraftSchema`), as upstream's
+/// `writableDraftOf` runs it with no PDF (decision P-2). The draft is moved
+/// into the file's coordinates against a stand-in visible box, its own page
+/// and every page a destination names alike. That move is a shift and a
+/// flip, so no box makes a valid draft invalid or the reverse; only where
+/// the annotation would land differs, and nothing here writes it.
+pub(crate) fn check_draft_schema(draft: &Map<String, Value>) -> Result<(), EngineError> {
+    const STAND_IN: PdfRect = PdfRect { left: 0.0, bottom: 0.0, right: 0.0, top: 0.0 };
+    let converted = crate::page_space::annotations::pdf_annotation_draft_of(
+        draft.clone(),
+        STAND_IN,
+        &mut |_| Ok(STAND_IN),
+    )?;
+    check_draft(converted).map(|_| ())
+}
+
 /// `standardStateModelOf`: the model a standard state belongs to.
 pub(crate) fn standard_state_model_of(state: &str) -> Option<&'static str> {
     match state {

@@ -37,11 +37,13 @@
 pub(crate) mod answer;
 pub(crate) mod answer_keys;
 pub mod codec;
+pub(crate) mod draft;
 pub mod key;
 pub(crate) mod local;
 pub(crate) mod ordering;
 pub mod owner;
 pub(crate) mod plan;
+pub mod reconcile;
 pub(crate) mod record_checks;
 pub(crate) mod records;
 pub mod revision;
@@ -70,6 +72,10 @@ pub use codec::{
 };
 pub use key::{decode_sync_key, encode_sync_key, is_sync_key, page_of_sync_key};
 pub use owner::{is_sync_owner, sync_owner_of};
+pub use reconcile::{
+    SyncOriginal, SyncReconcileInput, SyncReconcileResult, SyncRefusal, SyncRefusalReason,
+    reconcile_sync_change,
+};
 pub use revision::{
     compare_sync_revisions, file_revision, is_later_revision, is_valid_sync_revision,
     later_revision, next_sync_revision,

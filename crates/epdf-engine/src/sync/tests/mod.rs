@@ -12,6 +12,7 @@ mod gate_trace;
 mod key;
 mod local;
 mod plan;
+mod reconcile;
 mod records;
 mod revision;
 mod rights;

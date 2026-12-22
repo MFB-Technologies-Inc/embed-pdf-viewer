@@ -379,28 +379,13 @@ pub(crate) fn write_sync_plan(
     Ok(written)
 }
 
-/// The draft a record writes (`draftOfRecord`): its data, as an import
-/// writes a read, without its reply, which the write links itself. The
-/// draft schema checks a popup's parent ref, then discards it. While the
-/// parent is missing, a page-local ref stands in for that shape check only:
-/// the write links the parent by key.
+/// The draft a record writes (`syncDraftOf`), checked on the open
+/// document's page.
 fn draft_of_record(
     record: &SyncRecord,
     parent: Option<&AnnotationRef>,
     owned: &crate::access::OwnedDocument,
 ) -> Result<Map<String, Value>, EngineError> {
-    let key = record.key().ok_or_else(|| unknown("sync: a record with no key".into()))?;
-    let page = page_of_sync_key(key);
-    let mut fields = record.data().cloned().unwrap_or_default();
-    fields.insert("reply".into(), Value::Null);
-    if fields.get("subtype").and_then(Value::as_str) == Some("popup") {
-        let stand_in = match parent {
-            Some(parent) => serde_json::to_value(parent).unwrap_or_default(),
-            None => serde_json::json!({ "kind": "baseIndex", "page": page, "baseIndex": 0 }),
-        };
-        fields.insert("parent".into(), stand_in);
-    }
-    let label = format!("sync: {}", encode_sync_key(key));
     let box_of = |page: PageObjectNumber| crate::features::pages::visible_box_of(owned, page);
     let mut check = |page: crate::identity::PageRef, draft: &Map<String, Value>| {
         let converted = crate::page_space::annotations::pdf_annotation_draft_of(
@@ -410,12 +395,7 @@ fn draft_of_record(
         )?;
         crate::features::annotation::write::prepare::check_draft(converted).map(|_| ())
     };
-    crate::features::transfer::plan_annotation::writable_draft_of(
-        &Value::Object(fields),
-        &label,
-        page,
-        &mut check,
-    )
+    crate::sync::draft::sync_draft_of(record, parent, &mut check)
 }
 
 /// Who made an annotation and when, as its record says (`attributionOf`).

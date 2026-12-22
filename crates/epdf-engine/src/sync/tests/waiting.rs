@@ -856,6 +856,19 @@ fn can_replace_all_references_to_one_file_in_a_batch_at_the_distinct_file_limit(
     assert_eq!(on.send(Some(&ana()), &replacements).waiting, replacements.to_vec());
 }
 
+/// What a retained grant of `author` weighs: upstream's
+/// `manifestBytesOf(author)` of the test's writer objects (the UTF-8
+/// length of `JSON.stringify(author)`), so the count is checked against
+/// upstream and not against the engine's own serializer.
+fn grant_bytes(author: &SyncAuthorContext) -> u64 {
+    match author.author.identity.user_id.as_deref() {
+        Some("Ana" | "Ben") => 275,
+        Some("Carol") => 259,
+        Some("Dave") => 350,
+        other => panic!("no upstream size for {other:?}"),
+    }
+}
+
 // ts: packages/engine/core/test/sync/waiting.test.ts:526
 #[test]
 fn rebuilds_the_same_counts_from_current_records_after_moves_deletions_and_mixed_deliveries() {
@@ -951,7 +964,7 @@ fn rebuilds_the_same_counts_from_current_records_after_moves_deletions_and_mixed
                                 entry.author.author.identity.user_id.as_deref().unwrap()
                             );
                             groups.entry(name.clone()).or_default().push((*entry.record).clone());
-                            *grants.entry(name).or_default() += size(&entry.author.to_value());
+                            *grants.entry(name).or_default() += grant_bytes(&entry.author);
                         }
                     }
                 }

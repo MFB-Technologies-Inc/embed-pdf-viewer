@@ -155,9 +155,10 @@ fn keeps_every_trusted_row_across_transfers_at_the_waiting_limit(answered: bool)
         (plan, state.clone())
     };
     assert_eq!(deliver(&children[..2]).0.result.waiting.len(), 2);
-    let (second, _) = deliver(&[other.clone(), children[2].clone()]);
+    let (second, state) = deliver(&[other.clone(), children[2].clone()]);
     assert_eq!(second.result.applied, vec![other]);
     assert_eq!(second.result.waiting, vec![children[2].clone()]);
+    assert_eq!(state.waiting.len(), 3);
     let (last, state) = deliver(&[parent]);
     assert_eq!(last.writes.len(), 4);
     assert!(state.waiting.is_empty());
