@@ -263,3 +263,81 @@ fn a_decode_budget_refuses_rather_than_truncating() {
         .expect("a ten-byte file under a ten-byte ceiling");
     assert_eq!(allowed.bytes.len(), 10);
 }
+
+/// `data` as a zlib stream of stored blocks (`78 01`, no compression), so
+/// the test needs no deflate crate. Each stored block holds at most 65,535
+/// bytes.
+fn zlib_stored(data: &[u8]) -> Vec<u8> {
+    let mut out = vec![0x78, 0x01];
+    let mut blocks = data.chunks(0xffff).peekable();
+    while let Some(block) = blocks.next() {
+        out.push(u8::from(blocks.peek().is_none()));
+        let len = block.len() as u16;
+        out.extend_from_slice(&len.to_le_bytes());
+        out.extend_from_slice(&(!len).to_le_bytes());
+        out.extend_from_slice(block);
+    }
+    let (mut a, mut b) = (1u32, 0u32);
+    for &byte in data {
+        a = (a + u32::from(byte)) % 65521;
+        b = (b + a) % 65521;
+    }
+    out.extend_from_slice(&((b << 16) | a).to_be_bytes());
+    out
+}
+
+/// One page whose file-attachment annotation (6) holds the document's one
+/// embedded file, `big.bin` (4), which says it has 3 bytes and decodes to
+/// `stream`'s.
+fn pdf_with_file(stream: &[u8]) -> Vec<u8> {
+    let header = format!(
+        "<< /Type /EmbeddedFile /Filter /FlateDecode /Length {} /Params << /Size 3 >> >>\nstream\n",
+        stream.len()
+    );
+    let objects: [&[&[u8]]; 6] = [
+        &[b"<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles << /Names [(big.bin) 4 0 R] >> >> >>"],
+        &[b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>"],
+        &[b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [6 0 R] >>"],
+        &[b"<< /Type /Filespec /F (big.bin) /UF (big.bin) /EF << /F 5 0 R >> >>"],
+        &[header.as_bytes(), stream, b"\nendstream"],
+        &[b"<< /Type /Annot /Subtype /FileAttachment /Rect [20 20 40 40] /FS 4 0 R /P 3 0 R >>"],
+    ];
+    let mut pdf = b"%PDF-1.7\n".to_vec();
+    let mut offsets = Vec::new();
+    for (index, object) in objects.iter().enumerate() {
+        offsets.push(pdf.len());
+        pdf.extend_from_slice(format!("{} 0 obj\n", index + 1).as_bytes());
+        for part in *object {
+            pdf.extend_from_slice(part);
+        }
+        pdf.extend_from_slice(b"\nendobj\n");
+    }
+    let start = pdf.len();
+    let count = objects.len() + 1;
+    pdf.extend_from_slice(format!("xref\n0 {count}\n0000000000 65535 f \n").as_bytes());
+    for offset in offsets {
+        pdf.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    pdf.extend_from_slice(
+        format!("trailer\n<< /Size {count} /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n").as_bytes(),
+    );
+    pdf
+}
+
+#[test]
+fn a_decode_budget_reads_the_full_64_bit_limit() {
+    // ts: packages/engine/main/test/attachments.test.ts:118
+    // The buffer destination only; the file destination is a server path.
+    let size: u64 = 64 * 1024;
+    let bytes = pdf_with_file(&zlib_stored(&vec![0; size as usize]));
+    let document = Document::from_bytes(Library::acquire(), &bytes, None).expect("open");
+    let read =
+        |limit: u64| read_attachment_file(&document, "big.bin", Some(limit), &CancelToken::never());
+
+    let refused = read(size - 1).expect_err("one byte over the limit");
+    assert!(refused.is(EngineErrorCode::PayloadTooLarge), "{refused}");
+    assert_eq!(refused.details, Some(serde_json::json!({ "limit": size - 1 })));
+    assert_eq!(read(size).expect("at the limit").bytes.len() as u64, size);
+    // Truncating this limit to 32 bits would allow only one byte.
+    assert_eq!(read((1 << 32) + 1).expect("above 32 bits").bytes.len() as u64, size);
+}
