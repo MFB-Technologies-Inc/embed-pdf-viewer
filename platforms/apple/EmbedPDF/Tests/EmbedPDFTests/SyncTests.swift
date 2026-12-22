@@ -332,5 +332,30 @@ extension BaseSuite {
       expectNoDifference(entries, ["send", "sent", "end after abort"])
       try await viewer.destroy()
     }
+
+    /// A connect still running when the open is abandoned has its task
+    /// cancelled, so a connect that never reads `isAborted` stops too.
+    @Test func aConnectStillRunningIsCancelledWhenTheOpenIsAbandoned() async throws {
+      let log = Log()
+      let viewer = try PDFViewer(
+        ViewerConfigBuilder().interaction().annotation().sync(.client) { _ in
+          await log.add("connecting")
+          do {
+            try await Task.sleep(for: .seconds(30))
+            await log.add("slept")
+          } catch {
+            await log.add("cancelled")
+          }
+          return nil
+        })
+      try await viewer.start()
+      let opening = Task { try await viewer.open(Fixture.data("report")) }
+      while await !log.entries.contains("connecting") { try await Task.sleep(for: .milliseconds(10)) }
+      try await viewer.destroy()
+      _ = await opening.result
+      for _ in 0..<200 where await log.entries.count < 2 { try await Task.sleep(for: .milliseconds(10)) }
+      let entries = await log.entries
+      expectNoDifference(entries, ["connecting", "cancelled"])
+    }
   }
 }

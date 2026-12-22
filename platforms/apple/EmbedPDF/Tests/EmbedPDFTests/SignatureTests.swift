@@ -593,6 +593,29 @@ extension BaseSuite {
       SecCertificateCopyData(try KeychainSigner.certificate(pem: Fixture.text("TEST-ONLY-signer", ext: "pem"))) as Data
     }
 
+    /// The first `.validated` event's verdicts and document verdict, or
+    /// `nil` when none comes within `limit`, so a lost event fails the test
+    /// instead of hanging it.
+    static func firstValidated(
+      _ events: AsyncStream<SignatureEvent>, within limit: Duration = .seconds(10)
+    ) async -> ([SignatureVerdict], SignatureDocumentVerdict?)? {
+      await withTaskGroup(of: ([SignatureVerdict], SignatureDocumentVerdict?)?.self) { group in
+        group.addTask {
+          for await event in events {
+            if case let .validated(verdicts, document) = event { return (verdicts, document) }
+          }
+          return nil
+        }
+        group.addTask {
+          try? await Task.sleep(for: limit)
+          return nil
+        }
+        let first = await group.next() ?? nil
+        group.cancelAll()
+        return first
+      }
+    }
+
     /// A field of `unsigned_sigfield` sealed with the test signer, and its
     /// capability.
     func sealed() async throws -> (PDFViewer, SignatureCapability, FormFieldRef) {
@@ -615,11 +638,8 @@ extension BaseSuite {
       #expect(verdicts.contains(document.coverage.last))
       expectNoDifference(document.summary, document.decidedBy.summary)
       #expect(document.summary != .valid, "no anchors are set")
-      for await event in events {
-        guard case let .validated(_, carried) = event else { continue }
-        expectNoDifference(carried, document)
-        break
-      }
+      let carried = try #require(await Self.firstValidated(events), "a .validated event")
+      expectNoDifference(carried.1, document)
     }
 
     /// A trust change marks the verdicts pending at once, then checks them
@@ -634,13 +654,8 @@ extension BaseSuite {
       viewer.setTrust(try trustedCertificates([SignatureTrustedCertificate(certificate: Self.testCertificate())]))
       let pending = try await signatures.hasPendingVerdicts()
       #expect(pending, "pending at once")
-      var rechecked: [SignatureVerdict] = []
-      for await event in events {
-        guard case let .validated(verdicts, _) = event else { continue }
-        rechecked = verdicts
-        break
-      }
-      expectNoDifference(rechecked.map(\.summary), [.valid])
+      let rechecked = try #require(await Self.firstValidated(events), "a .validated event")
+      expectNoDifference(rechecked.0.map(\.summary), [.valid])
       let settled = try await signatures.hasPendingVerdicts()
       #expect(!settled)
       let failed = try await signatures.hasValidationFailed()
@@ -660,6 +675,11 @@ extension BaseSuite {
       let verdict = try await signatures.validate(field)
       expectNoDifference(verdict.summary, .valid)
       expectNoDifference(verdict.trustedThrough, .app(name: "Signing root"))
+      expectNoDifference(verdict.qualification, nil, "native verdicts carry no qualified status")
+
+      viewer.setTrust(combineTrust([combineTrust([])]))
+      let unconfigured = try await signatures.validate(field)
+      expectNoDifference(unconfigured.trustProblem, .noneConfigured, "no port configured is not a missing path")
 
       viewer.setTrust(try TrustAnchors(der: [certificate], name: "Our CA", uses: [.signatures]))
       let named = try await signatures.validate(field)

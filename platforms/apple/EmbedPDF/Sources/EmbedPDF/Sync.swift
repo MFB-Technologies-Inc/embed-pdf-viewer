@@ -470,7 +470,8 @@ public struct SyncRecovery: Sendable {
 
   /// Where the storage stands now.
   ///
-  /// - Throws: ``PDFError/Code/notFound`` once the document is gone.
+  /// - Throws: ``PDFError/Code/notFound`` once the document is gone, or
+  ///   ``PDFError/Code/invalidState`` if it no longer keeps a storage.
   public func status() async throws(PDFError) -> SyncRecoveryStatus {
     let calls = calls
     let status = try await bridged { try await calls.viewer.host.syncRecovery(documentId: calls.documentID) }

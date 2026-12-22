@@ -216,7 +216,8 @@ struct DERReader {
 /// Built with `uses` or `name`, the anchors vouch only for those uses, and
 /// a verdict calls them by that name: `PDFViewer.setTrust(_:)` sets them as
 /// their ``port()``. Without them each anchor vouches for every use, under
-/// the name in its certificate.
+/// the name in its certificate. For a name alone, pass `uses: nil`:
+/// `TrustAnchors(der: roots, name: "Our CA", uses: nil)`.
 public final class TrustAnchors: SignatureTrust, Sendable {
   /// The anchors, as DER, in the order given.
   public let certificates: [Data]
@@ -248,7 +249,9 @@ public final class TrustAnchors: SignatureTrust, Sendable {
   ///   - der: The certificates to trust.
   ///   - name: What a verdict calls the source, or `nil` for the name in
   ///     each certificate.
-  ///   - uses: What they may vouch for, or `nil` for every use.
+  ///   - uses: What they may vouch for, or `nil` for every use. It has no
+  ///     default, so `init(der:)` stays the unchecked one: pass `nil` to
+  ///     set only a name.
   /// - Throws: ``PDFError/Code/invalidInput`` for a certificate that can't
   ///   be read.
   public init(der: [Data], name: String? = nil, uses: [SignatureTrustUse]?) throws(PDFError) {

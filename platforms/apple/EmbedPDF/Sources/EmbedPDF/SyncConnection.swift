@@ -13,7 +13,8 @@ public typealias ViewerSyncConfig = EmbedPDFBindings.ViewerSyncConfig
 ///
 /// The document stays loading until it returns, so wait only for the
 /// initial setup: a connection that waits for the document to open never
-/// finishes. A throw fails the open with ``PDFError/Code/operationFailed``.
+/// finishes. Its task is cancelled when the open is cancelled or rolled
+/// back. A throw fails the open with ``PDFError/Code/operationFailed``.
 /// Return a ``SyncCleanup`` to end what it started, such as leaving a room.
 public typealias SyncConnect = @Sendable (SyncConnection) async throws -> SyncCleanup?
 
@@ -66,6 +67,17 @@ private final class AbortResumer: SyncConnectAbortListener, @unchecked Sendable 
   }
 }
 
+/// Cancels a connect's task when its signal aborts.
+private final class AbortCanceller: SyncConnectAbortListener, Sendable {
+  let task: Task<Void, Never>
+
+  init(_ task: Task<Void, Never>) {
+    self.task = task
+  }
+
+  func onAbort() throws { task.cancel() }
+}
+
 /// The viewer's ``SyncConnect`` as the engine calls it. The config holds an
 /// unbound one; each ``PDFViewer`` binds a copy of its own to itself.
 final class SyncConnectorBridge: SyncConnector, @unchecked Sendable {
@@ -95,7 +107,7 @@ final class SyncConnectorBridge: SyncConnector, @unchecked Sendable {
     case .server: .server(ServerDocumentSync(calls: calls))
     }
     let connection = SyncConnection(documentID: documentId, sync: sync, signal: signal)
-    Task {
+    let task = Task {
       do {
         let cleanup = try await connect(connection)
         lock.withLock { cleanups[documentId] = cleanup }
@@ -104,6 +116,9 @@ final class SyncConnectorBridge: SyncConnector, @unchecked Sendable {
         completion.failWith(failure: HostFailure(error))
       }
     }
+    // An open cancelled or rolled back stops a connect still running.
+    signal.onAbort(listener: AbortCanceller(task))
+    if signal.isAborted() { task.cancel() }
   }
 
   func end(documentId: String, completion: SyncConnectCompletion) throws {

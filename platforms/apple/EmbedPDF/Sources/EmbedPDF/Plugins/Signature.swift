@@ -253,9 +253,9 @@ public typealias SignaturePlaceResult = EmbedPDFBindings.SignaturePlaceResult
 ///
 /// `.signed`, `.filled` and `.cleared` follow a seal, a mark drawn in and
 /// a mark taken out. `.validated` carries new verdicts and the whole
-/// document's verdict after them, and `.protectionChanged` the document's protection. `.invalidationPredicted`
-/// fires once when an unsaved edit turns a signature into one a save would
-/// invalidate. `.signRequested` asks your app to decide, in `.ask` mode or
+/// document's verdict after them, and `.protectionChanged` the document's
+/// protection. `.invalidationPredicted` fires once when an unsaved edit
+/// turns a signature into one a save would invalidate. `.signRequested` asks your app to decide, in `.ask` mode or
 /// to offer a certification, and `.inspectionRequested` asks it to show a
 /// signed field's facts.
 public typealias SignatureEvent = EmbedPDFBindings.SignatureEvent
