@@ -104,13 +104,18 @@ FAKE_TAG=$(printf 'b%.0s' {1..40}) expect_exit "a stray tag stops the run" 1 bas
 expect_output "the stray tag is named" "tag $V already exists"
 grep -q "nuget push" "$TMP/calls" 2>/dev/null && fail "a stray tag still pushed packages" || pass "a stray tag pushes nothing"
 
-mkdir -p "$TMP/notes"
 rm -f "$TMP/calls"
 # A real run with the stand-ins: five pushes, then the tag and the release.
-NOTES="$HERE/../../../docs/releases/$V.md"
-touch "$NOTES"
-expect_exit "a real run passes" 0 bash "$S" "$TMP/good" "$V" "$SHA"
-rm -f "$NOTES"
+# It reads its notes from docs/releases under the repository root, so it runs
+# from a copy of the two scripts under a root in $TMP that holds the notes:
+# the checkout's own notes are never written or removed.
+root="$TMP/root"
+mkdir -p "$root/platforms/dotnet/packaging" "$root/scripts/release" "$root/docs/releases"
+cp "$S" "$root/platforms/dotnet/packaging/"
+cp "$HERE/../../../scripts/release/github-release.sh" "$root/scripts/release/"
+touch "$root/docs/releases/$V.md"
+expect_exit "a real run passes" 0 bash "$root/platforms/dotnet/packaging/release-viewer.sh" "$TMP/good" "$V" "$SHA"
+grep -q -- "--notes-file $root/docs/releases/$V.md" "$TMP/calls" && pass "a real run reads the notes under its root" || { fail "notes path"; cat "$TMP/calls"; }
 [[ $(grep -c "^dotnet nuget push" "$TMP/calls") == 5 ]] && pass "a real run pushes five packages" || { fail "five pushes"; cat "$TMP/calls"; }
 grep -q -- "--api-key secret-token-value --skip-duplicate" "$TMP/calls" && pass "a real push passes the token and skips duplicates" || fail "real push arguments"
 grep -q "^gh release create $V" "$TMP/calls" && pass "a real run creates the release" || fail "release create"
