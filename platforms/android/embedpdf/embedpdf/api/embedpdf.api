@@ -3575,6 +3575,10 @@ public final class com/embedpdf/SignatureProvider$Companion {
 	public final fun getDEFAULT ()Lcom/embedpdf/SignatureProvider;
 }
 
+public abstract interface class com/embedpdf/SignatureTrustProvider {
+	public abstract fun trustAnchors (Luniffi/epdf_plugin_signature/SignatureTrustRequest;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
 public final class com/embedpdf/SquareAnnotationDraft : com/embedpdf/AnnotationDraft {
 	public fun <init> (Luniffi/epdf_ffi/Rect;Lcom/embedpdf/Nullable;Ljava/lang/Double;Ljava/lang/Double;Lcom/embedpdf/AnnotationBorderStyle;Lcom/embedpdf/Nullable;Lcom/embedpdf/Nullable;Lcom/embedpdf/Nullable;Lcom/embedpdf/Nullable;Lcom/embedpdf/Nullable;Lcom/embedpdf/AnnotationBlendMode;Lcom/embedpdf/Nullable;Lcom/embedpdf/AnnotationCommonFields;)V
 	public synthetic fun <init> (Luniffi/epdf_ffi/Rect;Lcom/embedpdf/Nullable;Ljava/lang/Double;Ljava/lang/Double;Lcom/embedpdf/AnnotationBorderStyle;Lcom/embedpdf/Nullable;Lcom/embedpdf/Nullable;Lcom/embedpdf/Nullable;Lcom/embedpdf/Nullable;Lcom/embedpdf/Nullable;Lcom/embedpdf/AnnotationBlendMode;Lcom/embedpdf/Nullable;Lcom/embedpdf/AnnotationCommonFields;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -4130,7 +4134,7 @@ public final class com/embedpdf/TrustAnchors$Companion {
 
 public final class com/embedpdf/TrustAnchorsKt {
 	public static final fun combineTrust (Ljava/util/List;)Luniffi/epdf_plugin_signature/SignatureTrustPort;
-	public static final fun foreignTrust (Luniffi/epdf_plugin_signature/SignatureTrustProvider;)Luniffi/epdf_plugin_signature/SignatureTrustPort;
+	public static final fun foreignTrust (Lcom/embedpdf/SignatureTrustProvider;)Luniffi/epdf_plugin_signature/SignatureTrustPort;
 	public static final fun trustedCertificates (Ljava/util/List;)Luniffi/epdf_plugin_signature/SignatureTrustPort;
 }
 

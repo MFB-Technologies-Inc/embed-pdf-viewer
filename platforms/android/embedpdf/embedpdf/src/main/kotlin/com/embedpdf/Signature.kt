@@ -567,14 +567,6 @@ public typealias SignatureTrustPort = uniffi.epdf_plugin_signature.SignatureTrus
 public typealias SignatureTrustedCertificate = uniffi.epdf_plugin_signature.SignatureTrustedCertificate
 /** What an anchor may vouch for: `SIGNATURES`, `CERTIFICATION` or `TIMESTAMPS`. */
 public typealias SignatureTrustUse = uniffi.epdf_plugin_signature.SignatureTrustUse
-/**
- * Your own source of anchors, asked for every signature and timestamp checked. `trustAnchors`
- * is called on the kernel thread: return at once and answer the [SignatureTrustCompletion] from
- * any thread. Wrap it with [foreignTrust].
- */
-public typealias SignatureTrustProvider = uniffi.epdf_plugin_signature.SignatureTrustProvider
-/** The answer to one [SignatureTrustProvider] ask: `finish(answer)`, or a failure, which makes the provider a gap. The first answer wins. */
-public typealias SignatureTrustCompletion = uniffi.epdf_plugin_signature.SignatureTrustCompletion
 /** What a [SignatureTrustProvider] is asked: the certificate, the use, and the time it is judged at. */
 public typealias SignatureTrustRequest = uniffi.epdf_plugin_signature.SignatureTrustRequest
 /** Whether a [SignatureTrustRequest]'s time is now, a timestamp's, or a time the caller asked for. */
@@ -1008,19 +1000,26 @@ public fun PdfViewer.setSigner(signer: SignatureSigner?) {
 
 /**
  * The anchors validation trusts. `null` makes every verdict top out at
- * [uniffi.epdf_plugin_signature.SignatureSummary.VALID_UNTRUSTED]. Ignored after the viewer shut down.
+ * [uniffi.epdf_plugin_signature.SignatureSummary.VALID_UNTRUSTED]. A [TrustAnchors] with `uses`
+ * or `name` and at least one certificate is set as its [TrustAnchors.port], so those hold, and
+ * throws as `port()` does; any other trust vouches for every use, and one with no anchors reads
+ * `UNKNOWN` with `NONE_CONFIGURED`. Ignored after the viewer shut down.
  * @sample com.embedpdf.samples.validateSignatures
  */
 public fun PdfViewer.setTrust(trust: SignatureTrust?) {
     if (isReleased) return
+    if (trust is TrustAnchors && trust.certificates.isNotEmpty() && (trust.uses != null || trust.name != null)) {
+        host.setSignatureTrustPort(trust.port())
+        return
+    }
     host.setSignatureTrust(trust)
 }
 
 /**
  * The anchors validation trusts, as a port: each anchor vouches only for its uses, and a verdict
  * names the source that vouched ([SignatureVerdict]'s `trustedThrough`). Replaces anchors set
- * with the other overload, which stays the plain path: a [SignatureTrust] such as [TrustAnchors]
- * vouches for every use, and with no anchors a verdict reads `UNKNOWN` with `NONE_CONFIGURED`. Every held verdict goes pending at once
+ * with the other overload, whose plain path vouches for every use and with no anchors reads
+ * `UNKNOWN` with `NONE_CONFIGURED`. Every held verdict goes pending at once
  * ([SignatureCapability.hasPendingVerdicts]) and is checked again. Ignored after the viewer shut
  * down.
  */

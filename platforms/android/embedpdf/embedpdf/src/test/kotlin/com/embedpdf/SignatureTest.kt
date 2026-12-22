@@ -915,4 +915,66 @@ class SignatureTest {
         assertTrue(signatures.verdicts().orEmpty().all { it.qualification == null })
         viewer.destroy()
     }
+
+    /**
+     * [TrustAnchors] with `uses` or `name` keep them through [PdfViewer.setTrust], as on the other
+     * wrappers: anchors for timestamps alone vouch for no signer, and a name reaches the verdict.
+     * With no certificate a named list is still no trust.
+     */
+    @Test
+    fun trustAnchorsKeepTheirUsesAndNameThroughSetTrust() = viewerTest {
+        val (viewer, _, signatures) = opened("unsigned_sigfield")
+        val field = unsignedField(signatures)
+        signatures.sign(signInput(field))
+        viewer.setTrust(TrustAnchors(listOf(signerCertificate), uses = listOf(SignatureTrustUse.TIMESTAMPS)))
+        val limited = signatures.validate(field)
+        assertFalse(limited.trust == SignatureTrustStatus.TRUSTED)
+        assertNotNull(limited.trustProblem)
+        viewer.setTrust(TrustAnchors(listOf(signerCertificate), name = "Our signers"))
+        val named = signatures.validate(field)
+        assertEquals(SignatureTrustStatus.TRUSTED, named.trust)
+        assertEquals(SignatureTrustSourceApp("Our signers"), named.trustedThrough)
+        viewer.setTrust(TrustAnchors(emptyList(), name = "Nobody"))
+        val none = signatures.validate(field)
+        assertEquals(SignatureTrustStatus.UNKNOWN, none.trust)
+        assertEquals(SignatureTrustProblem.NONE_CONFIGURED, none.trustProblem)
+        assertNull(none.trustedThrough)
+        viewer.destroy()
+    }
+
+    /**
+     * A [SignatureTrustProvider] that throws, throws an [Error] or is cancelled is a source that
+     * couldn't answer: a gap in the verdict, never a crash of the viewer's thread. The viewer
+     * keeps working, and a provider that answers vouches after it.
+     */
+    @Test
+    fun aTrustProviderThatThrowsIsAGapAndTheViewerKeepsWorking() = viewerTest {
+        val (viewer, _, signatures) = opened("unsigned_sigfield")
+        val field = unsignedField(signatures)
+        signatures.sign(signInput(field))
+        viewer.setTrust(foreignTrust { throw IllegalStateException("the list server is down") })
+        val unavailable = signatures.validate(field)
+        assertEquals(SignatureTrustStatus.UNKNOWN, unavailable.trust)
+        assertTrue(
+            unavailable.trustGaps.toString(),
+            unavailable.trustGaps.any { it.reason == SignatureTrustGapReason.NOT_LOADED && it.detail.orEmpty().contains("the list server is down") },
+        )
+        for (provider in listOf(
+            SignatureTrustProvider { throw AssertionError("no answer") },
+            SignatureTrustProvider { throw CancellationException("gave up") },
+        )) {
+            viewer.setTrust(foreignTrust(provider))
+            val gap = signatures.validate(field)
+            assertEquals(SignatureTrustStatus.UNKNOWN, gap.trust)
+            assertTrue(gap.trustGaps.toString(), gap.trustGaps.any { it.reason == SignatureTrustGapReason.NOT_LOADED })
+        }
+        val source = SignatureTrustSourceTrustList("Server list", "https://lists.example/")
+        viewer.setTrust(
+            foreignTrust { SignatureTrustAnswer(listOf(SignatureTrustAnchor(TestKeys.certificate, listOf(SignatureTrustUse.SIGNATURES), source))) },
+        )
+        val trusted = signatures.validate(field)
+        assertEquals(SignatureTrustStatus.TRUSTED, trusted.trust)
+        assertEquals(source, trusted.trustedThrough)
+        viewer.destroy()
+    }
 }

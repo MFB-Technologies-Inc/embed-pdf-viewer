@@ -1,6 +1,11 @@
 package com.embedpdf
 
 import android.content.res.AssetManager
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import java.io.ByteArrayInputStream
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -13,9 +18,12 @@ import java.security.cert.X509Certificate
  * [PdfViewer.setTrust]. The system's own roots aren't consulted. Without anchors a good signature
  * reads [uniffi.epdf_plugin_signature.SignatureSummary.VALID_UNTRUSTED].
  *
- * [PdfViewer.setTrust] takes them as a plain [SignatureTrust]: each vouches for every use, and
- * an empty list is the same as none. [uses] and [name] apply only through [port], which
- * `setTrust` also takes.
+ * With [uses] or [name] and at least one certificate, [PdfViewer.setTrust] sets them as their
+ * [port], so the anchors vouch only for those uses and a verdict calls them by that name; a
+ * certificate the engine can't read then throws `invalid-input` from `setTrust`, where the plain
+ * path makes it a gap in the verdict. Otherwise `setTrust` takes them as a plain
+ * [SignatureTrust]: each vouches for every use, and an empty list, named or not, is the same as
+ * none (`UNKNOWN` with `NONE_CONFIGURED`).
  *
  * @property certificates the anchors, in the order given. A chain can end at any supplied
  *   certificate, including an intermediate. The verifier checks the path at the validation time.
@@ -132,6 +140,45 @@ public fun trustedCertificates(entries: List<SignatureTrustedCertificate>): Sign
 public fun combineTrust(ports: List<SignatureTrustPort>): SignatureTrustPort =
     uniffi.epdf_plugin_signature.combineTrust(ports)
 
+/**
+ * Your own source of anchors, asked for every signature and timestamp checked, such as a list
+ * your server keeps. Wrap it with [foreignTrust]. [trustAnchors] runs in a coroutine on
+ * [Dispatchers.Default], never on the viewer's thread, so it may suspend. A throw, an [Error] or
+ * a cancellation is a source that couldn't answer: the verdict names it among its gaps with the
+ * thrown message, and trust is unknown unless another source vouches. The viewer keeps working.
+ */
+public fun interface SignatureTrustProvider {
+    /** The anchors that could end the path of `request.certificate`, with what each may vouch for and where it comes from. */
+    public suspend fun trustAnchors(request: SignatureTrustRequest): SignatureTrustAnswer
+}
+
 /** A port over your own [provider], asked for every signature and every timestamp checked. */
 public fun foreignTrust(provider: SignatureTrustProvider): SignatureTrustPort =
-    uniffi.epdf_plugin_signature.foreignTrust(provider)
+    uniffi.epdf_plugin_signature.foreignTrust(SignatureTrustProviderBridge(provider))
+
+/**
+ * A [SignatureTrustProvider] as the engine calls it. The engine asks on its own thread and
+ * waits for the completion, so the call returns at once and the provider runs in a coroutine.
+ * Nothing it throws crosses back: that would end the viewer's thread.
+ */
+internal class SignatureTrustProviderBridge(
+    private val provider: SignatureTrustProvider,
+) : uniffi.epdf_plugin_signature.SignatureTrustProvider {
+    // Not a viewer's scope: one port can be set on several viewers and outlive each.
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    override fun trustAnchors(request: SignatureTrustRequest, completion: uniffi.epdf_plugin_signature.SignatureTrustCompletion) {
+        val job = scope.launch {
+            try {
+                completion.finish(provider.trustAnchors(request))
+            } catch (e: CancellationException) {
+                completion.failWith(HostFailure(e))
+                throw e
+            } catch (e: Throwable) {
+                completion.failWith(HostFailure(e))
+            }
+        }
+        // A job cancelled before it ran its body still answers.
+        job.invokeOnCompletion { cause -> if (cause != null) completion.failWith(HostFailure(cause)) }
+    }
+}
