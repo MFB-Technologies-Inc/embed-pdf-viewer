@@ -46,6 +46,11 @@ enum Mode {
     /// Commit only: answers through the C ABI with a `SyncCommitOutcome` that does not exist,
     /// as a foreign enum out of range would, then drops the completion.
     Garbage,
+    /// Commit only: answers `Stored` through the same C ABI path as `Garbage`, with a valid
+    /// discriminant.
+    AbiStored,
+    /// Acquire only: answers `busy`.
+    Busy,
     /// Commit only: answers `Aborted`.
     Aborted,
 }
@@ -284,7 +289,15 @@ impl SyncStorageSession for Session {
                     drop(completion);
                 });
             }
-            Mode::AfterCancel => unreachable!("not a commit mode"),
+            Mode::AbiStored => {
+                thread::spawn(move || {
+                    let decided = storage.store(reservation, &batch);
+                    assert_eq!(decided, SyncCommitOutcome::Stored);
+                    let code = commit_outcome_through_the_abi(&completion, 1);
+                    storage.with(|s| s.garbage.push(code));
+                });
+            }
+            Mode::AfterCancel | Mode::Busy => unreachable!("not a commit mode"),
         }
         Ok(Cancel::new(None))
     }
@@ -337,6 +350,10 @@ impl SyncStorage for ThreadStorage {
                 thread::spawn(move || drop(completion));
                 Ok(Cancel::new(None))
             }
+            Mode::Busy => {
+                thread::spawn(move || completion.busy());
+                Ok(Cancel::new(None))
+            }
             _ => {
                 thread::spawn(move || reserve(completion));
                 Ok(Cancel::new(None))
@@ -358,8 +375,18 @@ unsafe extern "C" {
 /// range lowers it (variant 9 of 3). Answers the call status code: the call is refused before it
 /// reaches the completion.
 fn commit_outcome_out_of_range(completion: &Arc<SyncStorageCommitCompletion>) -> i8 {
+    commit_outcome_through_the_abi(completion, 9)
+}
+
+/// `committed(outcome)` through the C ABI as a foreign binding calls it: the completion's handle
+/// (a strong reference the call consumes) and the outcome lowered as UniFFI lowers an enum, its
+/// 1-based variant as a big-endian `i32`. Answers the call status code.
+fn commit_outcome_through_the_abi(
+    completion: &Arc<SyncStorageCommitCompletion>,
+    variant: i32,
+) -> i8 {
     let handle = Arc::into_raw(completion.clone()) as u64;
-    let outcome = uniffi::RustBuffer::from_vec(9i32.to_be_bytes().to_vec());
+    let outcome = uniffi::RustBuffer::from_vec(variant.to_be_bytes().to_vec());
     let mut status = uniffi::RustCallStatus::default();
     unsafe {
         uniffi_epdf_viewer_host_fn_method_syncstoragecommitcompletion_committed(
@@ -622,6 +649,18 @@ fn a_commit_answer_that_is_not_a_decision_fences_the_document() {
 }
 
 #[test]
+fn a_valid_outcome_through_the_same_abi_path_is_stored() {
+    let host = host();
+    let storage = ThreadStorage::default();
+    let doc = open(&host, &storage, quick()).unwrap();
+    storage.with(|s| s.commit = Some(Mode::AbiStored));
+    draw(&host, &doc).unwrap();
+    assert_eq!(storage.with(|s| s.garbage.clone()), [0], "the call succeeded");
+    assert_eq!(state(&host, &doc), SyncRecoveryState::Active);
+    assert_eq!(storage.checkpoint().unwrap().pending.len(), 1);
+}
+
+#[test]
 fn a_dropped_or_unanswered_commit_needs_recovery_with_an_unknown_outcome() {
     for mode in [Mode::Drop, Mode::Hold] {
         let host = host();
@@ -788,4 +827,139 @@ fn a_commit_outcome_converts_to_each_decision() {
     for (name, (outcome, decision)) in cases {
         assert_eq!(StorageDecision::from(outcome), decision, "{name}");
     }
+}
+
+#[test]
+fn a_busy_slot_fails_the_open_and_a_retry_opens_with_a_fresh_binding_over_the_same_storage() {
+    let host = host();
+    let storage = ThreadStorage::default();
+    storage.with(|s| s.acquire = Some(Mode::Busy));
+    let refused = open(&host, &storage, quick()).unwrap_err();
+    assert_eq!(code(refused).as_deref(), Some("storage-busy"));
+    let tab = block_on(host.documents()).unwrap().remove(0);
+    assert_eq!(tab.status, epdf_viewer_host::DocumentStatus::Failed);
+
+    storage.with(|s| s.acquire = None);
+    let retried = block_on(host.retry_document(tab.id.clone())).unwrap();
+    assert_eq!(storage.with(|s| s.acquires), 2, "the retry acquired again");
+    assert_eq!(state(&host, &retried.id), SyncRecoveryState::Active);
+    draw(&host, &retried.id).unwrap();
+    assert_eq!(storage.checkpoint().unwrap().effective.len(), 1, "stored through the retry");
+}
+
+/// Wait until only the test holds `storage`: the viewer let go of it.
+fn let_go(storage: &ThreadStorage) {
+    until(|| Arc::strong_count(&storage.0) == 1);
+}
+
+#[test]
+fn the_viewer_lets_go_of_a_storage_once_its_tab_closes() {
+    let host = host();
+    // A failed open's tab keeps it for a retry, until the tab closes.
+    let storage = ThreadStorage::default();
+    storage.with(|s| s.acquire = Some(Mode::Busy));
+    open(&host, &storage, quick()).unwrap_err();
+    let tab = block_on(host.documents()).unwrap().remove(0);
+    thread::sleep(Duration::from_millis(20));
+    assert!(Arc::strong_count(&storage.0) > 1, "kept while the failed tab can retry");
+    block_on(host.close_document(tab.id)).unwrap();
+    let_go(&storage);
+
+    // An open document keeps it until it closes.
+    let storage = ThreadStorage::default();
+    let doc = open(&host, &storage, quick()).unwrap();
+    draw(&host, &doc).unwrap();
+    block_on(host.close_document(doc)).unwrap();
+    let_go(&storage);
+}
+
+/// Serves the report fixture for any URL, from another thread.
+struct Serve;
+
+impl epdf_viewer_host::DocumentFetcher for Serve {
+    fn fetch(
+        &self,
+        _url: String,
+        completion: Arc<epdf_viewer_host::DocumentFetchCompletion>,
+    ) -> Arc<dyn epdf_viewer_host::DocumentFetchCancellation> {
+        thread::spawn(move || {
+            completion.finish(200, test_support::fixture(test_support::REPORT));
+        });
+        Arc::new(NoCancel)
+    }
+}
+
+struct NoCancel;
+
+impl epdf_viewer_host::DocumentFetchCancellation for NoCancel {
+    fn cancel(&self) {}
+}
+
+#[test]
+fn a_url_open_takes_its_storage_and_retries_with_it() {
+    let config = ViewerConfig {
+        identity: Some(SyncIdentity {
+            user_id: "reviewer".into(),
+            display_name: None,
+            group_id: None,
+            groups: Vec::new(),
+        }),
+        interaction: true,
+        annotation: Some(String::new()),
+        ..Default::default()
+    };
+    let host =
+        ViewerHost::new_with_fetcher(config, Arc::new(NullDelegate), Arc::new(Serve)).unwrap();
+    block_on(host.start()).unwrap();
+    let storage = ThreadStorage::default();
+    storage.with(|s| s.acquire = Some(Mode::Busy));
+    let options = || OpenDocumentOptions {
+        sync: Some(OpenSync::Server),
+        sync_storage: Some(storage.config(quick())),
+        ..options()
+    };
+    let refused = block_on(host.open_url(
+        "https://example.test/report.pdf".into(),
+        options(),
+        CancelToken::new(),
+    ))
+    .unwrap_err();
+    assert_eq!(code(refused).as_deref(), Some("storage-busy"));
+    let tab = block_on(host.documents()).unwrap().remove(0);
+    storage.with(|s| s.acquire = None);
+    let doc = block_on(host.retry_document(tab.id)).unwrap().id;
+    assert_eq!(state(&host, &doc), SyncRecoveryState::Active);
+    draw(&host, &doc).unwrap();
+    assert_eq!(storage.checkpoint().unwrap().effective.len(), 1);
+}
+
+#[test]
+fn a_layer_open_takes_its_storage_for_the_file_and_its_layer() {
+    let host = host();
+    let plain =
+        block_on(host.open_document(test_support::fixture(test_support::REPORT), options()))
+            .unwrap()
+            .id;
+    let layer = block_on(host.save_layer(plain.clone(), CancelToken::new())).unwrap();
+    block_on(host.close_document(plain)).unwrap();
+
+    let storage = ThreadStorage::default();
+    let options = OpenDocumentOptions {
+        sync: Some(OpenSync::Server),
+        sync_storage: Some(storage.config(quick())),
+        ..options()
+    };
+    let doc = block_on(host.open_layer_document(
+        test_support::fixture(test_support::REPORT),
+        layer,
+        options,
+        CancelToken::new(),
+    ))
+    .unwrap()
+    .id;
+    let scope = storage.with(|s| s.scope.clone()).unwrap();
+    assert!(scope.base.layer_sha256.is_some(), "the slot is the file's and its layer's");
+    assert_eq!(state(&host, &doc), SyncRecoveryState::Active);
+    draw(&host, &doc).unwrap();
+    assert_eq!(storage.checkpoint().unwrap().effective.len(), 1);
 }

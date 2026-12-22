@@ -1286,7 +1286,7 @@ impl Engine for NativeEngine {
                     .and_then(Value::as_str)
                     .filter(|user_id| !user_id.trim().is_empty())
                     .map(str::to_owned);
-                let storage = sync_storage::take_storage(&handle);
+                let storage = sync_storage::storage_of(&handle);
                 let (Some(storage), Some(user_id), Some(EngineOrder::Server)) =
                     (storage, user_id, order)
                 else {

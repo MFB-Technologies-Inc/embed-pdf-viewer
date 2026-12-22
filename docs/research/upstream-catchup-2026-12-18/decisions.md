@@ -215,20 +215,37 @@ unchanged.
 ### CU-C5c-D2: an open names its foreign storage through `OpenDocumentOptions.sync_storage`
 
 map-wrappers §5.1 offers a separate `open_document_with_sync_storage` per open path, or one object
-in the options. The options carry `sync_storage: Option<Arc<SyncStorageConfig>>`, a UniFFI object
-built from the `SyncStorage` trait and its `SyncStorageOptions`, so `open_document`,
-`open_layer_document` and `open_url` take it alike and the record keeps its `Debug`, as
-`ViewerConfig.feedback` does. `engine_options` registers it on the kernel thread with CU-C5b's
-`register_storage`; the `$storage` table stays in `sync_storage/mod.rs` rather than moving to
-`host_table.rs`, as the brief places it. A URL open that fails after the engine took the storage
-and is then retried with `retry_document` finds no storage under its handle and is refused
-`invalid-input`; upstream retries with the same storage object. The cost is a reopen instead of a
-retry in that case.
+in the options that it calls `SyncStorageBinding`. The options carry `sync_storage:
+Option<Arc<SyncStorageConfig>>`, a UniFFI object built from the `SyncStorage` trait and its
+`SyncStorageOptions`, so `open_document`, `open_layer_document` and `open_url` take it alike and the
+record keeps its `Debug`, as `ViewerConfig.feedback` does. It is named `SyncStorageConfig`, not the
+map's `SyncStorageBinding`, because `StorageBinding` is already the per-open binding
+(`sync_storage/binding.rs`) and this object is only the storage and its options; CU-C9 to CU-C11
+build against `SyncStorageConfig`.
+
+`engine_options` registers the storage on the kernel thread with `register_storage` as
+`{"$host": "syncStorage", "$storage": n}`; the table stays in `sync_storage/mod.rs` rather than
+moving to `host_table.rs`, as the brief places it. The entry lives as long as the tab, not the
+engine open: the kernel now holds the `$host` values of an open's engine options with its record,
+as it held the input's (`HostHold::of`, `crates/epdf-kernel/src/kernel.rs`), so a failed tab's
+`retry_document` replays the same handle and `NativeEngine::open` builds a fresh binding over the
+same storage, as upstream's retry builds a new `StorageBinding` from the same object
+(`packages/core/main/src/kernel.ts:1813-1846`, `packages/engine/main/src/LocalEngine.ts:171-195`).
+When the tab closes, the kernel hands the value back through the host releaser, which drops the
+entry (`release_storage`). Tests: `a_busy_slot_fails_the_open_and_a_retry_opens_with_a_fresh_binding_over_the_same_storage`,
+`a_url_open_takes_its_storage_and_retries_with_it`,
+`the_viewer_lets_go_of_a_storage_once_its_tab_closes` in
+`crates/epdf-viewer-host/tests/sync_storage_foreign.rs`, and
+`host_values_in_engine_options_are_held_until_the_tab_closes` in
+`crates/epdf-kernel/tests/lifecycle_current.rs`. The cost: on the web, a `$host` value in open
+options was never handed back before and now is, at the tab's close, once no retry can use it.
 
 ### CU-C5c-D3: how the foreign storage answers
 
 Each foreign method returns at once and answers through a completion from any thread, on the
-`DocumentFetcher` model. Methods return `Result<_, HostError>`, so a throwing host fails the call
+`DocumentFetcher` model. The acquire completion has `acquired(session)` and `busy()` where
+map-wrappers §5.1 has one `acquired(Option<Arc<dyn SyncStorageSession>>)`: a named `busy()` says
+what upstream's `null` means. CU-C9 to CU-C11 build against the two methods. Methods return `Result<_, HostError>`, so a throwing host fails the call
 instead of panicking on the kernel thread. The first answer wins (`ForeignSettle`); a cancelled call
 fails at once with the cancel's reason, and a reservation offered after the acquire was answered,
 cancelled or timed out is released at once, which keeps upstream's "release a late acquisition"
@@ -246,3 +263,13 @@ Upstream's `doc.sync.recovery` is `null` for a document that keeps nothing in st
 nothing to call. `sync_recovery` answers `None` there; `sync_recovery_retry`,
 `sync_recovery_download_copy` and `subscribe_sync_failures` refuse with `unsupported`, one rule for
 all three. The cost is a code no upstream call produces for this case.
+
+### CU-C5c-D5: a locked document's recovery answers `not-ready`
+
+Upstream's `doc.sync.recovery` reads `opening` while a parked open waits for its password. The
+native recovery calls find the document through the kernel's engine handle, which the kernel gives
+out only once the document is up (`document_handle_of`, `crates/epdf-kernel/src/kernel.rs`), so on
+a locked document `sync_recovery` and the other three calls refuse with `not-ready`, as every other
+sync call does there. A host never sees `SyncRecoveryState::Opening` through them. Nothing is lost:
+before the unlock claims the slot there is nothing to retry or copy. The cost is a state the enum
+names that a host cannot observe today.

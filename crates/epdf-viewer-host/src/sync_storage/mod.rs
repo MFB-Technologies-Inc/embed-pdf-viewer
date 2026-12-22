@@ -120,8 +120,11 @@ thread_local! {
 }
 
 /// Hold `storage` for one open on this thread: the value to put in the
-/// open's options as `syncStorage` (`{"$storage": n}`), as bytes cross as
-/// `{"$host": n}`. The open takes it out again.
+/// open's options as `syncStorage` (`{"$host": "syncStorage", "$storage": n}`).
+/// Each engine open of the tab, a retry included, builds its own binding over
+/// it, as upstream builds a new `StorageBinding` from the same object. As a
+/// `$host` value the kernel holds it with the open's record and hands it back
+/// through the host releaser when the tab closes ([`release_storage`]).
 pub fn register_storage(storage: Rc<dyn StorageBackend>) -> Value {
     let id = STORAGES.with(|s| {
         let mut s = s.borrow_mut();
@@ -130,17 +133,25 @@ pub fn register_storage(storage: Rc<dyn StorageBackend>) -> Value {
         s.1.insert(id, storage);
         id
     });
-    json!({ "$storage": id })
+    json!({ "$host": "syncStorage", "$storage": id })
 }
 
-/// The storage `handle` names, taken out of the table: `None` for a
-/// handle that names none.
-pub(crate) fn take_storage(handle: &Value) -> Option<Rc<dyn StorageBackend>> {
+/// The storage `handle` names: `None` for a handle that names none, or one
+/// already let go of.
+pub(crate) fn storage_of(handle: &Value) -> Option<Rc<dyn StorageBackend>> {
     let id = handle.get("$storage").and_then(Value::as_u64)?;
-    STORAGES.with(|s| s.borrow_mut().1.remove(&id))
+    STORAGES.with(|s| s.borrow().1.get(&id).cloned())
 }
 
-/// How many storages wait for their open, on this thread.
+/// Let go of the storage a released `$host` value names, if it names one.
+/// What the host releaser calls for a closed tab's options.
+pub fn release_storage(handle: &Value) {
+    if let Some(id) = handle.get("$storage").and_then(Value::as_u64) {
+        let _ = STORAGES.try_with(|s| s.borrow_mut().1.remove(&id));
+    }
+}
+
+/// How many storages an open or a tab holds, on this thread.
 pub fn registered_storages() -> usize {
     STORAGES.with(|s| s.borrow().1.len())
 }

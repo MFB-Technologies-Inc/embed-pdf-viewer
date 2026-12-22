@@ -247,7 +247,8 @@ pub enum SyncAnswerOutcome {
 /// Where a storage-backed document stands (`SyncRecovery['state']`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum SyncRecoveryState {
-    /// The open, or the unlock, has not claimed the storage slot yet.
+    /// The open, or the unlock, has not claimed the storage slot yet. A locked document answers
+    /// `not-ready` instead, as its other sync calls do.
     Opening,
     /// Every edit is stored before it resolves.
     Active,

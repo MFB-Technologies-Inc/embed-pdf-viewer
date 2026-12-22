@@ -51,6 +51,7 @@ impl HostTable {
             if let Some(id) = value.get("$host").and_then(serde_json::Value::as_u64) {
                 HostTable::release(id);
             }
+            crate::sync_storage::release_storage(value);
         })));
         epdf_kernel::bytes::set_host_bytes_resolver(Some(std::rc::Rc::new(|id: u32| {
             HostTable::take(u64::from(id))
