@@ -92,7 +92,7 @@ pub use sign::{AfterPrepare, TimestampOptions, complete_signature, sign_after_pr
 pub use sign::{CmsSignRequest, CmsSigner, SignerPort, profile_for, sign, signing_refused};
 pub use signers::{
     CertificateSubject, TestTimestampAuthority, certificate_subject,
-    create_test_timestamp_authority, holder_name_of,
+    create_test_timestamp_authority,
 };
 pub use timestamp::{TimestampInfo, build_timestamp_token, read_timestamp_info};
 pub use timestamp_http::{
