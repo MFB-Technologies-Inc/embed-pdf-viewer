@@ -985,7 +985,7 @@ fn without_last_line_ending(bytes: &[u8]) -> Vec<u8> {
 }
 
 #[test]
-fn a_file_that_ends_at_eof_with_no_line_ending_is_signed() {
+fn sign_a_file_that_ends_at_eof_with_no_line_ending_is_signed() {
     // ts: packages/engine/core/src/conformance/runSignatureConformance.ts:908
     // Many files end right after `%%EOF`. The update a signature appends
     // starts on a line of its own, so the file keeps its revisions and the
@@ -1012,7 +1012,7 @@ fn a_file_that_ends_at_eof_with_no_line_ending_is_signed() {
 }
 
 #[test]
-fn a_saved_edit_of_such_a_file_keeps_its_revisions_and_is_signed_after() {
+fn sign_a_saved_edit_of_such_a_file_keeps_its_revisions_and_is_signed_after() {
     // ts: packages/engine/core/src/conformance/runSignatureConformance.ts:944
     let source = without_last_line_ending(&fixture("unsigned_sigfield.pdf"));
     let mut host = Host::new();

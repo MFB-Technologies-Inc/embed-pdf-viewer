@@ -325,7 +325,7 @@ fn pdf_with_file(stream: &[u8]) -> Vec<u8> {
 }
 
 #[test]
-fn a_decode_budget_reads_the_full_64_bit_limit() {
+fn native_extraction_to_a_buffer_enforces_the_full_64_bit_decoded_size_limit() {
     // ts: packages/engine/main/test/attachments.test.ts:118
     // The buffer destination only; the file destination is a server path.
     let size: u64 = 64 * 1024;
