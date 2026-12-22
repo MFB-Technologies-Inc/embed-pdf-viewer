@@ -112,9 +112,9 @@ thread_local! {
     static LINED: RefCell<HashMap<u64, LinedCall>> = RefCell::new(HashMap::new());
     /// Calls whose reply timer fired: a late answer is dropped whole.
     static TIMED_OUT: RefCell<HashSet<u64>> = RefCell::new(HashSet::new());
-    /// The unlock check each document's line holds until its restore is
-    /// done, by document.
-    static HELD: RefCell<HashMap<String, u64>> = RefCell::new(HashMap::new());
+    /// The unlock checks a document's line holds until their restore is
+    /// done: each check's job, and its document.
+    static HELD: RefCell<HashMap<u64, String>> = RefCell::new(HashMap::new());
     /// The restore each open or unlock waits for, by document: a shutdown,
     /// or the open's abort, stops it (`job.restoring`).
     static RESTORES: RefCell<HashMap<String, AbortSignal>> = RefCell::new(HashMap::new());
@@ -421,7 +421,7 @@ impl Inner {
                 }
             } else {
                 if held {
-                    HELD.with(|h| h.borrow_mut().insert(doc.to_owned(), id));
+                    HELD.with(|h| h.borrow_mut().insert(id, doc.to_owned()));
                 }
                 gate::enqueue(doc, id, barrier, cancel.clone(), Box::new(send));
             }
@@ -2710,7 +2710,10 @@ impl DocumentSecurity for NativeSecurity {
         let id = state.id.clone();
         // A storage-backed document's line waits for the check, and for
         // the restore its answer starts, before anything else is sent.
+        let check = Rc::new(Cell::new(0));
+        let job_of_check = check.clone();
         let checked = state.inner.send_as(&id, Route::Held, |job| {
+            job_of_check.set(job);
             Ok(WireCall {
                 request: json!({ "kind": "document.checkPasswordPermissions", "effect": "open",
                                  "jobId": job, "docId": id, "password": password, "mode": mode }),
@@ -2725,7 +2728,7 @@ impl DocumentSecurity for NativeSecurity {
             let (security, protection, answer) = match checked.await {
                 Ok(mut answer) => (answer["security"].take(), answer["protection"].take(), answer),
                 Err(error) => {
-                    release_held(&state.id);
+                    release_held(check.get());
                     if error.code() == Some("DocPasswordIncorrect") {
                         state.password_rejected.set(true);
                     }
@@ -2753,12 +2756,12 @@ impl DocumentSecurity for NativeSecurity {
                     }
                     Err(error) => {
                         binding.abandon();
-                        release_held(&state.id);
+                        release_held(check.get());
                         return resolver.reject(error);
                     }
                 }
             }
-            release_held(&state.id);
+            release_held(check.get());
             let pages = state
                 .inner
                 .send(&state.id, |job| state.translate("pages.list", None, &[], job))
@@ -2777,10 +2780,12 @@ impl DocumentSecurity for NativeSecurity {
     }
 }
 
-/// The unlock check `doc`'s line holds lets go: what waited may go.
-fn release_held(doc: &str) {
-    if let Some(id) = HELD.with(|h| h.borrow_mut().remove(doc)) {
-        finish_lined(doc, id);
+/// Unlock check `id` lets go of its document's line: what waited behind it
+/// may go. Keyed by the check's own job, so one unlock refused while
+/// another waits never lets go of the other's.
+fn release_held(id: u64) {
+    if let Some(doc) = HELD.with(|h| h.borrow_mut().remove(&id)) {
+        finish_lined(&doc, id);
     }
 }
 

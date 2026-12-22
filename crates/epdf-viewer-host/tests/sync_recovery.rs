@@ -677,3 +677,27 @@ fn apply_refuses_a_handle_without_the_incoming_rights_before_reading_its_input()
         close(&k, &doc);
     }
 }
+
+// Review fix (CU-C5b I1): an unlock refused while a second one waits in
+// line lets go of its own check only; the second resolves and later calls
+// run. The wait is bounded: `idle` returns once nothing arrives for a while.
+#[test]
+fn two_unlocks_in_one_turn_wrong_then_right_both_settle_and_later_calls_run() {
+    let k = Kernel::new();
+    let engine = engine(&k);
+    let store = Store::new();
+    let doc =
+        k.wait(&k.open(&engine, upstream_fixture("encrypted.pdf"), with_storage(store.storage())));
+    let wrong = doc.security().unlock(json!({ "password": "invalid" }));
+    let right = doc.security().unlock(json!({ "password": "5678" }));
+    k.idle();
+    let refused = wrong.peek().expect("the wrong unlock settled");
+    assert_eq!(code(&refused.unwrap_err()), "DocPasswordIncorrect");
+    assert!(right.peek().expect("the right unlock settled").is_ok());
+    let reading = doc.call("pages.list", None, vec![]);
+    k.idle();
+    assert!(reading.peek().expect("a later read ran").is_ok());
+    assert_eq!(sync_recovery(&doc.id()).unwrap().state(), RecoveryState::Active);
+    close(&k, &doc);
+    assert_eq!(store.releases.get(), 1);
+}
