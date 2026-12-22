@@ -30,6 +30,7 @@ use crate::cms::{
 };
 use crate::collect::{AddValidationInfoOptions, add_validation_info};
 use crate::der;
+use crate::document_verdict::{document_verdict, shown_summary_of};
 use crate::gate::{CompletionProfile, Prepared, verify_for_completion};
 use crate::issuers::SignatureChecks;
 use crate::judgement::Requested;
@@ -914,7 +915,10 @@ impl SignatureCapability {
                     sign_with(doc, input, port?, options).await
                 })
             }
-            "validateSignatures" => {
+            // `documentVerdictOf` is upstream's `judged`: the verdict of the
+            // whole document, from the verdicts `validateSignatures` gives.
+            "validateSignatures" | "documentVerdictOf" => {
+                let whole = method == "documentVerdictOf";
                 let doc = self.ctx.document_handle(arg(0).as_str());
                 let options = present(args.get(1)).cloned().unwrap_or(Value::Null);
                 let options = ValidateOptions {
@@ -931,9 +935,22 @@ impl SignatureCapability {
                 };
                 spawn(async move {
                     let doc = doc.ok_or_else(|| Error::new("[signature-core] no document"))?;
-                    validate_signatures(doc, options).await
+                    let verdicts = validate_signatures(doc, options).await?;
+                    if !whole {
+                        return Ok(verdicts);
+                    }
+                    let verdicts = verdicts.as_array().map_or(&[][..], Vec::as_slice);
+                    Ok(document_verdict(verdicts).unwrap_or(Value::Null))
                 })
             }
+            "documentVerdict" => Outcome::Returned(
+                document_verdict(arg(0).as_array().map_or(&[][..], Vec::as_slice))
+                    .unwrap_or(Value::Null),
+            ),
+            "shownSummaryOf" => Outcome::Returned(json!(shown_summary_of(
+                arg(0).as_str().unwrap_or_default(),
+                arg(1).as_str().unwrap_or_default(),
+            ))),
             "attachSignatureTimestamp" => {
                 let input = arg(0);
                 let authority = cms_signer(&h, &input["authority"]);
@@ -1288,6 +1305,9 @@ const MEMBERS: &[&str] = &[
     "askTrust",
     "sign",
     "validateSignatures",
+    "documentVerdict",
+    "shownSummaryOf",
+    "documentVerdictOf",
     "remoteSign",
     "memoryKeyStore",
     "webCryptoSigner",

@@ -12,6 +12,7 @@ use serde_json::{Map, Value, json};
 
 use crate::anchors::{TrustCheck, qualification_for};
 use crate::cms::Cryptography;
+use crate::document_verdict::shown_summary_of;
 use crate::judgement::{
     Judgement, Reading, Requested, SealedAnalysis, TimestampVerdict, iso, judge, judge_token,
     judgement_members, long_term_input_of, read,
@@ -286,23 +287,6 @@ async fn signer_qualification(
         _ => judgement.revocation,
     };
     Ok(Some(signature_qualification_of(&answer, summaries, revocation)))
-}
-
-/// The summaries from the worst to the best (`document-verdict.ts`).
-const WORST_FIRST: [&str; 4] = ["invalid", "indeterminate", "valid-untrusted", "valid"];
-
-/// `shownSummaryOf`: the answer to show for a verdict's two summaries: the
-/// worse of the two, so it never reads better than the loaded file, but for
-/// a signature that holds in the loaded file and that a save would
-/// invalidate, which keeps the loaded file's answer.
-pub fn shown_summary_of(summary: &'static str, persisted_summary: &'static str) -> &'static str {
-    let holds = |s: &str| s == "valid" || s == "valid-untrusted";
-    let invalidation_predicted = summary == "invalid" && persisted_summary != "invalid";
-    if invalidation_predicted && holds(persisted_summary) {
-        return persisted_summary;
-    }
-    let rank = |s: &str| WORST_FIRST.iter().position(|w| *w == s);
-    if rank(persisted_summary) < rank(summary) { persisted_summary } else { summary }
 }
 
 /// `verifyTimestampToken`: an RFC 3161 token over any digest, its authority

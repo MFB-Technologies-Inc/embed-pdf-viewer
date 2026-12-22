@@ -41,6 +41,7 @@ import {
   createTestCertificateAuthority,
   createTestSigner,
   createTestTimestampAuthority,
+  documentVerdict,
   ecdsaRawFromDer,
   generateSigningKeyPair,
   httpRevocationSource,
@@ -62,12 +63,14 @@ import {
   webCryptoSigner,
   type PersonalKeyRecord,
   type RawSigner,
+  type SignatureVerdict,
   type TrustPort,
   type TrustRequest,
   type ValidationTime,
 } from '../../../../packages/core/signature/src/index';
 import { validateChainAmong, validateTimestampAuthority, type ChainJudgement } from '../../../../packages/core/signature/src/trust';
 import { qualificationFor } from '../../../../packages/core/signature/src/anchors';
+import { shownSummaryOf } from '../../../../packages/core/signature/src/document-verdict';
 import {
   agreedQualification,
   isQualificationAnswer,
@@ -445,6 +448,16 @@ function signaturePlugin(env: PluginEnv): AnyPlugin {
         validateSignatures(
           ctx.documentHandle(documentId)!,
           options?.trust ? { ...options, trust: trustOf(options.trust as TrustSpec)! } : options,
+        ),
+      documentVerdict: (verdicts: SignatureVerdict[]) => documentVerdict(verdicts),
+      shownSummaryOf: (...args: Parameters<typeof shownSummaryOf>) => shownSummaryOf(...args),
+      // Upstream's `judged`: the verdict of the whole document, from `validateSignatures`.
+      documentVerdictOf: async (documentId: string, options?: Parameters<typeof validateSignatures>[1]) =>
+        documentVerdict(
+          await validateSignatures(
+            ctx.documentHandle(documentId)!,
+            options?.trust ? { ...options, trust: trustOf(options.trust as TrustSpec)! } : options,
+          ),
         ),
       remoteSign: (port: Parameters<typeof remoteSigner>[0], request: Parameters<ReturnType<typeof remoteSigner>['sign']>[0]) => {
         const signer = remoteSigner(port);
@@ -4572,6 +4585,168 @@ await withPki(async () => {
   });
 });
 
+// ── the verdict of a whole document (document-verdict.test.ts) ───────────────
+// Last, so the certificates it issues move no serial number of an earlier case.
+
+type Summary = SignatureVerdict['summary'];
+/**
+ * Upstream's `verdict()`: a verdict by what a save would write (`summary`) and what the loaded
+ * file says (`persisted`), with the derived answers as `validateSignatures` fills them. `index`
+ * is upstream's running count, so no two verdicts of a case are equal.
+ */
+const handVerdict = (
+  index: number,
+  summary: Summary,
+  persisted: Summary = summary,
+  place: { revisionIndex?: number | null; laterRevisions?: number; certification?: boolean } = {},
+) => ({
+  signature: {
+    index,
+    fieldName: `sig${index}`,
+    revisionIndex: place.revisionIndex === undefined ? index : place.revisionIndex,
+    catalogCertification: place.certification ?? false,
+  },
+  summary,
+  persistedSummary: persisted,
+  invalidationPredicted: summary === 'invalid' && persisted !== 'invalid',
+  shownSummary: shownSummaryOf(summary, persisted),
+  modifications: {
+    verdict: place.laterRevisions ? 'permitted' : 'unchanged',
+    basis: 'persisted',
+    ...(place.laterRevisions ? { laterRevisions: place.laterRevisions } : {}),
+  },
+});
+/** Every pair of answers one signature can have (upstream's `REACHABLE`). */
+const REACHABLE: [Summary, Summary][] = [];
+for (const holding of ['valid', 'valid-untrusted'] as const) {
+  for (const summary of ['invalid', 'indeterminate', holding] as const) {
+    for (const persisted of ['invalid', 'indeterminate', holding] as const) {
+      if (!REACHABLE.some(([s, p]) => s === summary && p === persisted)) REACHABLE.push([summary, persisted]);
+    }
+  }
+}
+const judgedWhole = (verdicts: unknown[]) => call('documentVerdict', verdicts);
+
+documentCase('document-verdict', 'it never reads better than the file, and the line warns where it reads better than a save', 'document-verdict.test.ts:122', [
+  ...REACHABLE.map(([s, p]) => call('shownSummaryOf', s, p)),
+]);
+documentCase('document-verdict', 'a document with nothing signed has none', 'document-verdict.test.ts:134', [judgedWhole([])]);
+REACHABLE.forEach(([s, p], index) =>
+  documentCase('document-verdict', `one signature, ${s} once saved and ${p} in the file: its own answers`, 'document-verdict.test.ts:138', [
+    judgedWhole([handVerdict(index, s, p)]),
+  ]),
+);
+{
+  const second = handVerdict(0, 'indeterminate', 'indeterminate', { revisionIndex: 2 });
+  const first = handVerdict(1, 'indeterminate', 'indeterminate', { revisionIndex: 1 });
+  const fine = handVerdict(2, 'valid', 'valid', { revisionIndex: 0 });
+  documentCase('document-verdict', 'the worst decides, and among equals the one signed first is named', 'document-verdict.test.ts:182', [
+    judgedWhole([fine, second, first]),
+    // The list's order doesn't decide; the signing order does.
+    judgedWhole([first, second, fine]),
+  ]);
+}
+{
+  const untrusted = handVerdict(0, 'valid-untrusted', 'valid-untrusted', { revisionIndex: 0 });
+  const breaking = handVerdict(1, 'invalid', 'valid', { revisionIndex: 1 });
+  const unknown = handVerdict(2, 'indeterminate', 'indeterminate', { revisionIndex: 2 });
+  documentCase('document-verdict', 'one a save would invalidate reads worse than any that holds', 'document-verdict.test.ts:195', [
+    judgedWhole([untrusted, breaking]),
+    // Indeterminate is worse still.
+    judgedWhole([untrusted, breaking, unknown]),
+  ]);
+}
+{
+  const loose = handVerdict(0, 'indeterminate', 'indeterminate', { revisionIndex: null });
+  const sealed = handVerdict(1, 'indeterminate', 'indeterminate', { revisionIndex: 3 });
+  const other = handVerdict(2, 'indeterminate', 'indeterminate', { revisionIndex: null });
+  documentCase('document-verdict', 'one that seals no whole revision is never signed first or last before one that does', 'document-verdict.test.ts:211', [
+    judgedWhole([loose, sealed]),
+    // With no place for any, the list's order decides.
+    judgedWhole([loose, other]),
+  ]);
+}
+{
+  const early = handVerdict(0, 'valid', 'valid', { revisionIndex: 0, laterRevisions: 2 });
+  const late = handVerdict(1, 'valid', 'valid', { revisionIndex: 1 });
+  const followed = handVerdict(2, 'valid', 'valid', { revisionIndex: 1, laterRevisions: 1 });
+  documentCase('document-verdict', 'coverage: the one signed last, and whether anything follows it', 'document-verdict.test.ts:225', [
+    judgedWhole([late, early]),
+    judgedWhole([early, followed]),
+  ]);
+}
+{
+  const certification = handVerdict(0, 'valid', 'valid', { revisionIndex: 0, certification: true });
+  const approval = handVerdict(1, 'valid', 'valid', { revisionIndex: 1 });
+  documentCase('document-verdict', 'the certification, when there is one', 'document-verdict.test.ts:242', [
+    judgedWhole([certification, approval]),
+    judgedWhole([approval]),
+  ]);
+}
+
+// document-verdict.test.ts:254 "the verdict of a signed document", over a scripted engine: the
+// analyses are what upstream's real engine answers for a comment and a new field.
+await withPki(async () => {
+  const signer = await createTestSigner({ commonName: 'Document verdict' });
+  const stamper = await createTimestampAuthorityIdentity('Document stamper');
+  const trust = olderPort([signer.certificate], [stamper.certificate]);
+  const judging = (doc: string, options: Record<string, unknown>) => call('documentVerdictOf', doc, options);
+  const workingCopy = { trust, until: 'working-copy' };
+  const cms = await sealedBy(signer);
+
+  documentCase('document-verdict', 'nothing signed: no verdict', 'document-verdict.test.ts:321', [judging('d', { trust })], {
+    d: docOf([], { revisions: 1 }),
+  });
+
+  const newField = { verdict: 'forbidden', objectNumber: 21, rule: 'form-field', detail: 'a field was added' };
+  documentCase('document-verdict', 'an approval signature, then changes it allows and changes it forbids', 'document-verdict.test.ts:327', [
+    validating('d', { trust }),
+    judging('d', { trust }),
+    // A comment follows the signature, and the signature allows it.
+    judging('d', workingCopy),
+    // The loaded file alone: nothing follows it.
+    judging('d', { trust }),
+    // A new field: valid in the file, invalid once saved.
+    judging('d', workingCopy),
+  ], {
+    d: docOf([{ name: 'sig', cms, revision: 1 }], {
+      more: [
+        analyzed(0, 'working-copy', analysisWith('permitted', { basis: 'working-copy' }), 1),
+        analyzed(0, 'working-copy', analysisWith('forbidden', { basis: 'working-copy', primary: newField })),
+      ],
+    }),
+  });
+
+  const comment = { verdict: 'forbidden', objectNumber: 22, rule: 'annotation', detail: 'an annotation was added' };
+  documentCase('document-verdict', 'a certification and a document timestamp', 'document-verdict.test.ts:371', [
+    validating('d', { trust }),
+    judging('d', { trust }),
+    // A comment the certification forbids: the certification decides, and a save would
+    // invalidate the document.
+    judging('d', workingCopy),
+  ], {
+    d: docOf(
+      [
+        { name: 'sig', cms, revision: 1, docMdp: 2, catalogCertification: true },
+        {
+          name: 'document stamp',
+          cms: await buildTestToken({ digest: SEALED_DIGEST, authority: stamper.signer, genTime: new Date(JAN_2026) }),
+          revision: 2,
+          kind: 'timestamp',
+        },
+      ],
+      {
+        revisions: 3,
+        more: [
+          analyzed(0, 'persisted', analysisWith('permitted', { restrictions: [docMdpOf(0, 1, true)] })),
+          analyzed(0, 'working-copy', analysisWith('forbidden', { basis: 'working-copy', later: 2, primary: comment, restrictions: [docMdpOf(0, 1, true)] })),
+          analyzed(1, 'working-copy', analysisWith('permitted', { basis: 'working-copy', restrictions: [docMdpOf(0, 1, false)] })),
+        ],
+      },
+    ),
+  });
+});
+
 export const suites: Suite[] = [
   {
     kind: 'function',
@@ -4616,7 +4791,7 @@ export const suites: Suite[] = [
     kind: 'scenario',
     file: 'core/signature-document.json',
     describes:
-      "packages/core/signature: sign() and validateSignatures() over a document handle's signatures service.",
+      "packages/core/signature: sign() and validateSignatures() over a document handle's signatures service, and documentVerdict().",
     cases: [...signCases, ...roomCases, ...validateCases, ...documentCases],
   },
   {

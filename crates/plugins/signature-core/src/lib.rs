@@ -14,7 +14,8 @@
 //! - [`anchors`]: whom an application trusts and for what; [`qualification`]:
 //!   what the EU's trusted lists make of a certificate.
 //! - [`sign`] and [`verdict`]: `sign()` and `validateSignatures()` over a
-//!   document handle's `signatures` service.
+//!   document handle's `signatures` service; [`document_verdict`]: one
+//!   verdict for the whole document, from those.
 //! - [`signers`]: the signer ports over a host's WebCrypto.
 //! - [`judgement`], [`long_term`] and [`revocation`]: revocation answers
 //!   and long-term validation; [`collect`]: `addValidationInfo`.
@@ -36,6 +37,7 @@ pub mod cms;
 pub mod collect;
 pub mod crypto;
 pub mod der;
+pub mod document_verdict;
 pub mod gate;
 pub mod holds_value;
 pub mod issuers;
@@ -72,6 +74,7 @@ pub use cms::{
     verify_cms_signature,
 };
 pub use collect::{AddValidationInfoOptions, add_validation_info};
+pub use document_verdict::{document_verdict, shown_summary_of};
 pub use gate::{CompletionProfile, Gate, Prepared, verify_for_completion};
 pub use holds_value::{FieldValueFacts, field_holds_value, field_value_facts_of};
 pub use judgement::Requested;
@@ -103,8 +106,7 @@ pub use trust::{
     validate_certificate_path, validate_chain,
 };
 pub use verdict::{
-    FindingsCheck, ValidateOptions, shown_summary_of, validate_signatures, validate_with_pool,
-    verify_timestamp_token,
+    FindingsCheck, ValidateOptions, validate_signatures, validate_with_pool, verify_timestamp_token,
 };
 
 /// A number as JavaScript's `String(n)` prints it.
