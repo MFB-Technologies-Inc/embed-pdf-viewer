@@ -13,9 +13,9 @@ import java.security.cert.X509Certificate
  * [PdfViewer.setTrust]. The system's own roots aren't consulted. Without anchors a good signature
  * reads [uniffi.epdf_plugin_signature.SignatureSummary.VALID_UNTRUSTED].
  *
- * [PdfViewer.setTrust] reads them through [port], so a verdict names [name] as the source that
- * vouched. Passed as a plain [SignatureTrust], they vouch for every use under the viewer's
- * default name.
+ * [PdfViewer.setTrust] takes them as a plain [SignatureTrust]: each vouches for every use, and
+ * an empty list is the same as none. [uses] and [name] apply only through [port], which
+ * `setTrust` also takes.
  *
  * @property certificates the anchors, in the order given. A chain can end at any supplied
  *   certificate, including an intermediate. The verifier checks the path at the validation time.

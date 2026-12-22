@@ -1019,21 +1019,14 @@ public fun PdfViewer.setTrust(trust: SignatureTrust?) {
 /**
  * The anchors validation trusts, as a port: each anchor vouches only for its uses, and a verdict
  * names the source that vouched ([SignatureVerdict]'s `trustedThrough`). Replaces anchors set
- * with the other overloads. Every held verdict goes pending at once
+ * with the other overload, which stays the plain path: a [SignatureTrust] such as [TrustAnchors]
+ * vouches for every use, and with no anchors a verdict reads `UNKNOWN` with `NONE_CONFIGURED`. Every held verdict goes pending at once
  * ([SignatureCapability.hasPendingVerdicts]) and is checked again. Ignored after the viewer shut
  * down.
  */
 public fun PdfViewer.setTrust(port: SignatureTrustPort) {
     if (isReleased) return
     host.setSignatureTrustPort(port)
-}
-
-/**
- * [anchors] as validation's trust, through [TrustAnchors.port], so their `uses` and `name`
- * hold. Otherwise as the overload that takes a port.
- */
-public fun PdfViewer.setTrust(anchors: TrustAnchors) {
-    setTrust(anchors.port())
 }
 
 /**

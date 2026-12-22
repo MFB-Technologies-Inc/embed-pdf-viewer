@@ -874,4 +874,45 @@ class SignatureTest {
         assertTrue("back to the config", signatures.settings().hasValidationRevocation)
         viewer.destroy()
     }
+
+    /** Without trust a verdict is `UNKNOWN` because nothing is configured, not untrusted. */
+    @Test
+    fun anUnconfiguredTrustReadsNoneConfigured() = viewerTest {
+        val (viewer, _, signatures) = opened("unsigned_sigfield")
+        val field = unsignedField(signatures)
+        signatures.sign(signInput(field))
+        val verdict = signatures.validate(field)
+        assertEquals(SignatureTrustStatus.UNKNOWN, verdict.trust)
+        assertEquals(SignatureTrustProblem.NONE_CONFIGURED, verdict.trustProblem)
+        viewer.destroy()
+    }
+
+    /** Anchors with no certificate are no trust at all, through the plain path. */
+    @Test
+    fun anEmptyAnchorListReadsNoneConfigured() = viewerTest {
+        val (viewer, _, signatures) = opened("unsigned_sigfield")
+        viewer.setTrust(TrustAnchors(emptyList()))
+        val field = unsignedField(signatures)
+        signatures.sign(signInput(field))
+        val verdict = signatures.validate(field)
+        assertEquals(SignatureTrustStatus.UNKNOWN, verdict.trust)
+        assertEquals(SignatureTrustProblem.NONE_CONFIGURED, verdict.trustProblem)
+        viewer.destroy()
+    }
+
+    /** T-1: native verdicts carry no qualified status, even for a trusted signer. */
+    @Test
+    fun nativeVerdictsHaveNoQualification() = viewerTest {
+        val (viewer, _, signatures) = opened("unsigned_sigfield")
+        viewer.setTrust(TrustAnchors(listOf(signerCertificate)))
+        val field = unsignedField(signatures)
+        signatures.sign(signInput(field))
+        val verdict = signatures.validate(field)
+        assertEquals(SignatureTrustStatus.TRUSTED, verdict.trust)
+        assertNull(verdict.qualification)
+        assertNull(verdict.timestamp?.qualification)
+        settled(signatures)
+        assertTrue(signatures.verdicts().orEmpty().all { it.qualification == null })
+        viewer.destroy()
+    }
 }

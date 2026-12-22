@@ -3561,7 +3561,6 @@ public final class com/embedpdf/SignatureKt {
 	public static final fun setSignatureTransport (Lcom/embedpdf/PdfViewer;Luniffi/epdf_plugin_signature/SignatureTransport;)V
 	public static final fun setSigner (Lcom/embedpdf/PdfViewer;Luniffi/epdf_plugin_signature/SignatureSigner;)V
 	public static final fun setTimestampTrust (Lcom/embedpdf/PdfViewer;Luniffi/epdf_plugin_signature/SignatureTrustPort;)V
-	public static final fun setTrust (Lcom/embedpdf/PdfViewer;Lcom/embedpdf/TrustAnchors;)V
 	public static final fun setTrust (Lcom/embedpdf/PdfViewer;Luniffi/epdf_plugin_signature/SignatureTrust;)V
 	public static final fun setTrust (Lcom/embedpdf/PdfViewer;Luniffi/epdf_plugin_signature/SignatureTrustPort;)V
 	public static final fun signatures (Lcom/embedpdf/PdfViewer;Luniffi/epdf_viewer_host/DocumentInfo;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;

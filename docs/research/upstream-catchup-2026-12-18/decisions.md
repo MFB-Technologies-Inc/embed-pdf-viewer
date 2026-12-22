@@ -669,11 +669,14 @@ Kotlin `SyncStorage` interface is `suspend` and returns `SyncStorageSession?`, w
 busy and a throw for a failure. Each call runs on `Dispatchers.Default` in a scope the viewer owns
 and cancels when it shuts down or closes; a kernel cancellation cancels the call's job.
 
-### CU-C9-D4: `setTrust(TrustAnchors)` goes through a trust port
+### CU-C9-D4: `TrustAnchors` keeps the plain trust path; `uses` and `name` go through `port()`
 
-`TrustAnchors` gains `uses` and `name`, which the plain `SignatureTrust` trait can't carry, so a
-new `PdfViewer.setTrust(anchors: TrustAnchors)` overload sets `anchors.port()` through
-`set_signature_trust_port`. Kotlin picks it over `setTrust(SignatureTrust?)` for a `TrustAnchors`
-argument, so an app's existing `viewer.setTrust(anchors)` now reads the certificates once when it
-is called instead of on each check. A verdict names the anchors' `name`, or the name in the
-certificate. `TrustAnchors` passed as a `SignatureTrust` behaves as before.
+`TrustAnchors` gains `uses` and `name`, which the plain `SignatureTrust` trait can't carry. They
+apply only through `TrustAnchors.port()`, a `trustedCertificates` port the app sets with the new
+`setTrust(port: SignatureTrustPort)` overload over `set_signature_trust_port`. `setTrust(anchors)`
+still takes the plain path, as CU-SC7-D1 shapes it and as Swift does: routing every trust
+through a port made an unconfigured or empty trust read `UNTRUSTED`/`NO_PATH` instead of
+`UNKNOWN`/`NONE_CONFIGURED` in .NET. `SignatureTest.anUnconfiguredTrustReadsNoneConfigured` and
+`anEmptyAnchorListReadsNoneConfigured` hold the plain path to that. The cost is that
+`TrustAnchors(certs, uses, name)` passed straight to `setTrust` ignores `uses` and `name`, which
+its KDoc says.
