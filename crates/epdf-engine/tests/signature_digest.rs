@@ -39,10 +39,12 @@ fn timestamp_input() -> Value {
     json!({ "kind": "timestamp", "digest": "sha256" })
 }
 
+/// `name` opened with every permission (`EVERY_PERMISSION`), as the
+/// conformance suite opens it.
 fn open(host: &mut Host, name: &str, password: Option<&str>) -> String {
     let extra = match password {
-        Some(password) => json!({ "password": password }),
-        None => json!({}),
+        Some(password) => json!({ "password": password, "scope": ["*"] }),
+        None => json!({ "scope": ["*"] }),
     };
     sig_open_fixture_with(host, &format!("{FIX}/{name}"), extra)
 }

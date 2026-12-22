@@ -33,6 +33,26 @@ use crate::features::forms::assignment::FieldAssignment;
 use crate::features::signature::protection::protected_capabilities;
 use crate::features::signature::types::DocumentProtection;
 
+/// The scope of a document opened without one (`DEFAULT_LOCAL_SCOPE`):
+/// what the file itself allows, as Acrobat reads its permission flags
+/// (`pdf.permissions`), and what no flag governs: downloading, importing
+/// annotations and form data, running a form's scripts and submitting it,
+/// certifying the document, and putting annotations and fields in any
+/// group. An unprotected PDF allows everything; a protected one keeps its
+/// restrictions. An app that wants more (`"*"`) or less passes its own.
+pub const DEFAULT_LOCAL_SCOPE: &[&str] = &[
+    "pdf.permissions",
+    "doc.download",
+    "doc.download.flattened",
+    "doc.annotate.import",
+    "doc.forms.import",
+    "doc.forms.script",
+    "doc.forms.submit",
+    "doc.sign.certify",
+    "annotations:set-group:all",
+    "fields:set-group:all",
+];
+
 /// One caller's authority over one open document.
 #[derive(Debug, Clone)]
 pub struct SessionAuthority {

@@ -3352,8 +3352,11 @@ impl Host {
         let options = OpenOptions::parse(body)?;
         // A native extension of the wire: the TypeScript enforces scope in
         // `engine/main`, above the worker, and a native host has no such
-        // layer. Absent is `["*"]`, everything.
-        let scope: Vec<String> = optional(body, "scope")?.unwrap_or_else(|| vec!["*".to_string()]);
+        // layer. Absent is what the file allows, as upstream's local engine
+        // opens without one (`DEFAULT_LOCAL_SCOPE`).
+        let scope: Vec<String> = optional(body, "scope")?.unwrap_or_else(|| {
+            crate::session::authority::DEFAULT_LOCAL_SCOPE.iter().map(|s| s.to_string()).collect()
+        });
         let identity: WireIdentity = optional(body, "identity")?.unwrap_or_default();
         let authority = SessionAuthority::new(&scope, identity.into(), Default::default())
             .map_err(|e| {
