@@ -3187,6 +3187,11 @@ fn every_plugin_builds_together() {
     let config = ViewerConfig {
         scope: None,
         identity: None,
+        sync: Some(epdf_viewer_host::ViewerSyncConfig {
+            order: epdf_viewer_host::sync::SyncOrder::Client,
+            connector: None,
+        }),
+        annotation_name_prefix: Some("viewer:".into()),
         metadata: true,
         search: Some(SearchConfig::default()),
         render: Some(RenderConfig::default()),

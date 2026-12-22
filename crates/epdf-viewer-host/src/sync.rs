@@ -448,7 +448,9 @@ fn handle(
     s: &Session,
     document_id: &str,
 ) -> Result<std::rc::Rc<dyn epdf_kernel::engine::DocumentHandle>, Error> {
-    s.kernel.document_handle(document_id).ok_or_else(|| {
+    let held = s.kernel.document_handle(document_id);
+    // A document whose `SyncConnector` is still setting up is the connector's to reach.
+    held.or_else(|| s.connecting.get(document_id)).ok_or_else(|| {
         let refusal =
             if s.kernel.documents().has(document_id) { code::NOT_READY } else { code::NOT_FOUND };
         plugin_error(
@@ -1196,19 +1198,20 @@ mod tests {
         fn report(&self, _error: ViewerError) {}
     }
 
-    /// The kernel's viewer `sync` reaches `NativeEngine::open`: a document
-    /// that names no sync of its own opens with the viewer's order, and one
-    /// opened with `Off` keeps none. The native wrappers can't set the
-    /// viewer's `sync` yet, so the test sets the kernel's settings directly.
+    /// `ViewerConfig.sync` reaches `NativeEngine::open` through the kernel:
+    /// a document that names no sync of its own opens with the viewer's
+    /// order, and one opened with `Off` keeps none.
     #[test]
     fn a_document_that_names_no_sync_opens_with_the_viewers() {
-        let host = ViewerHost::new(ViewerConfig::default(), Arc::new(Quiet)).unwrap();
+        let config = ViewerConfig {
+            sync: Some(crate::ViewerSyncConfig {
+                order: super::SyncOrder::Client,
+                connector: None,
+            }),
+            ..Default::default()
+        };
+        let host = ViewerHost::new(config, Arc::new(Quiet)).unwrap();
         block_on(host.start()).unwrap();
-        block_on(host.call(|s| {
-            s.kernel.update_settings(&json!({ "sync": "client" }));
-            Ok(())
-        }))
-        .unwrap();
         let open = |sync| {
             let options = OpenDocumentOptions {
                 name: None,

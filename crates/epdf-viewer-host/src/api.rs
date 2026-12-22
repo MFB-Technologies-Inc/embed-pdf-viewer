@@ -37,6 +37,17 @@ pub struct ViewerConfig {
     /// `None` opens as nobody.
     #[uniffi(default = None)]
     pub identity: Option<crate::sync::SyncIdentity>,
+    /// The annotation sync every document keeps unless its `OpenDocumentOptions.sync` says
+    /// otherwise (`ViewerSettings.sync`), and the connector that connects each one to the app's
+    /// transport. Fixed when the host is created, like `scope`. `None` keeps no sync.
+    #[uniffi(default = None)]
+    pub sync: Option<crate::sync_connector::ViewerSyncConfig>,
+    /// What the names of the annotations every document makes start with, unless its
+    /// `OpenDocumentOptions.annotation_name_prefix` says otherwise
+    /// (`ViewerSettings.annotationNamePrefix`). The same rules as that option. Fixed when the
+    /// host is created. `None` for the engine's own names.
+    #[uniffi(default = None)]
+    pub annotation_name_prefix: Option<String>,
     /// Install `metadataPlugin()`: the document Info dict, read and edited.
     #[uniffi(default = false)]
     pub metadata: bool,
@@ -160,8 +171,9 @@ pub struct OpenDocumentOptions {
     /// `Client`: each local change to its annotations goes to `subscribeSync`'s listeners as
     /// records, and `syncApply` takes the records of other copies of the file. `Server`: each local
     /// change waits as a submission (`syncPending`, `subscribeSyncPending`) until the server's
-    /// answer settles it (`syncAnswer`). `Off` keeps none, and every sync call refuses with
-    /// `sync-disabled`. Absent follows the viewer's setting, which is none today.
+    /// answer settles it (`syncAnswer`). `Off` keeps none, even when the viewer has sync, and
+    /// every sync call refuses with `sync-disabled`. Absent follows `ViewerConfig.sync`, and is
+    /// connected by its connector.
     #[uniffi(default = None)]
     pub sync: Option<OpenSync>,
     /// What the names of the annotations this session makes start with
@@ -169,7 +181,7 @@ pub struct OpenDocumentOptions {
     /// `invalid-input`. It applies without `sync` too. Where a copy can receive an edit before the
     /// annotation it edits, give each author a prefix that doesn't start with another author's,
     /// and pass the same value as `SyncAuthor.namePrefix` where their changes are applied. Absent
-    /// for the engine's own names.
+    /// follows `ViewerConfig.annotation_name_prefix`, else the engine's own names.
     #[uniffi(default = None)]
     pub annotation_name_prefix: Option<String>,
     /// Where a server-ordered document keeps what the server has not confirmed yet

@@ -16,6 +16,7 @@ pub mod native_engine;
 pub mod png_encoder;
 pub mod session;
 pub mod sync;
+pub mod sync_connector;
 pub mod sync_storage;
 pub mod translate;
 
@@ -68,6 +69,10 @@ pub use commands::{StandardCommandCompletion, StandardCommandList, StandardComma
 pub use fetch::{DocumentFetchCancellation, DocumentFetchCompletion, DocumentFetcher};
 use host_table::HostTable;
 use session::{Session, SignatureSlots};
+pub use sync_connector::{
+    SyncConnectAbortListener, SyncConnectCompletion, SyncConnectSignal, SyncConnector,
+    ViewerSyncConfig,
+};
 
 /// The kernel's report sink, for an adapter that calls a foreign port and
 /// has nowhere else to send its failure. It reaches `ViewerDelegate.report`.

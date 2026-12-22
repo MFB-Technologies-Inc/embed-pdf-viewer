@@ -30,6 +30,8 @@ pub struct Session {
     /// The stamp plugin's asset engine thread, once its factory has run.
     asset_worker: Rc<RefCell<Option<EngineWorker>>>,
     on_change: Unsubscribe,
+    /// The documents a `SyncConnector` holds while their connection sets up.
+    pub(crate) connecting: crate::sync_connector::Connecting,
 }
 
 impl Session {
@@ -51,6 +53,16 @@ impl Session {
             NativeEngine::new(worker.clone(), post.clone(), config.scope.clone())
                 .identified(identity),
         );
+        // The viewer's own `sync` and `annotationNamePrefix`, registered over the kernel's
+        // defaults as `createKernel({ settings })` does. The kernel copies them into the engine
+        // options of each document that has none of its own.
+        let connecting = crate::sync_connector::Connecting::default();
+        let sync = config
+            .sync
+            .map(|sync| crate::sync_connector::viewer_sync(sync, post.clone(), connecting.clone()));
+        let registered = config
+            .annotation_name_prefix
+            .map(|prefix| serde_json::json!({ "annotationNamePrefix": prefix }));
         let reporter = delegate.clone();
         let options = KernelOptions {
             fetch: fetcher.map(|foreign| {
@@ -215,13 +227,15 @@ impl Session {
                 post.clone(),
             ));
         }
-        let kernel = match Kernel::new_with_clock(engine, plugins, options, Rc::new(FrameClock)) {
-            Ok(kernel) => kernel,
-            Err(error) => {
-                worker.join();
-                return Err(error);
-            }
-        };
+        let clock = Rc::new(FrameClock);
+        let kernel =
+            match Kernel::new_with_viewer_sync(engine, plugins, options, clock, registered, sync) {
+                Ok(kernel) => kernel,
+                Err(error) => {
+                    worker.join();
+                    return Err(error);
+                }
+            };
         // Weak: the store holds this listener, so a strong store here would
         // keep the store alive past the session.
         let store = Rc::downgrade(&kernel.store());
@@ -233,7 +247,7 @@ impl Session {
             }
             Ok(())
         }));
-        Ok(Session { kernel, worker, asset_worker, on_change })
+        Ok(Session { kernel, worker, asset_worker, on_change, connecting })
     }
 
     /// The viewer's engine worker: a test's way to hold a call in line or

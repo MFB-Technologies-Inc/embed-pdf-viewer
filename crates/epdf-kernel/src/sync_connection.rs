@@ -416,6 +416,11 @@ impl ClientSyncView {
     pub fn order(&self) -> SyncOrder {
         SyncOrder::Client
     }
+    /// The engine's document this view forwards to: for a host whose app reaches `doc.sync` by
+    /// document id while the connection sets up, before the kernel hands the document out.
+    pub fn document(&self) -> &Rc<dyn DocumentHandle> {
+        &self.doc
+    }
     /// `snapshot()`.
     pub fn snapshot(&self) -> EngineCall<Value> {
         self.doc.call("sync.snapshot", None, Vec::new())
@@ -446,6 +451,11 @@ impl ServerSyncView {
     /// `'server'`.
     pub fn order(&self) -> SyncOrder {
         SyncOrder::Server
+    }
+    /// The engine's document this view forwards to: for a host whose app reaches `doc.sync` by
+    /// document id while the connection sets up, before the kernel hands the document out.
+    pub fn document(&self) -> &Rc<dyn DocumentHandle> {
+        &self.doc
     }
     /// `recovery`, read from the engine each time.
     pub fn recovery(&self) -> Value {
