@@ -235,11 +235,13 @@ crates/plugins/signature-core/src/<file>` ran over the five files the trust catc
 rewrote most: `trust.rs`, `issuers.rs`, `anchors.rs`, `qualification.rs` and
 `document_verdict.rs` (cargo-mutants 27.1.0, 2026-12-22). Of 855 mutants, 138 are unviable. The
 first pass caught 629 of the 717 viable ones and timed out on 6, every timeout a loop that no
-longer ends. Tests added for the misses catch 51 more, each confirmed by a second run with
+longer ends. Tests added for the misses catch 52 more, each confirmed by a run with
 `--iterate`: four in `tests/document_verdict.rs`, the failure-rank case and two lower bounds in
 `tests/path_limits.rs`, two in `tests/certificate_path.rs`, and unit tests in `anchors.rs`,
-`qualification.rs` and `trust.rs`. That leaves 680 caught, 6 timeouts and 31 survivors. None of
-the 31 lets a bad signature or chain pass. The other files the catch-up changed (`judgement.rs`,
+`qualification.rs` and `trust.rs`. That leaves 681 caught, 6 timeouts and 30 survivors. 29 of
+them are equivalent or change nothing a verdict reads; the one not shown to be,
+`judge_certificate`'s `offered` filter below, would add a certificate the issuer graph may pass
+through, not drop a check. The other files the catch-up changed (`judgement.rs`,
 `verdict.rs`, `long_term.rs`, `collect.rs`, `revocation/`) were not in this pass.
 
 `document_verdict.rs`
@@ -263,11 +265,10 @@ the 31 lets a bad signature or chain pass. The other files the catch-up changed 
   whose key is `end` and is skipped.
 - `>` to `>=` in the length guard of `policy_holds`: every chain has at least two entries, since
   a signer that is its own anchor is a path of itself twice.
-- `&&` to `||` in the filter that builds `offered` in `judge_certificate`, and `||` to `&&` in
-  the skip of the certificate and the anchor in `validate_certificate_path` (2): either way a copy
-  of the signer or the anchor joins what the issuer graph may pass through, after the certificate
-  it copies, and every path and answer the tests and vectors see is the same. No input we tried
-  tells them apart, which is not proof that none does.
+- `&&` to `||` in the filter that builds `offered` in `judge_certificate`: a copy of the signer
+  or the anchor joins what the issuer graph may pass through, after the certificate it copies,
+  and every path and answer the tests and vectors see is the same. No input we tried tells them
+  apart, which is not proof that none does.
 - The chain engine's result codes (13): `policy_code` returning `0`, `1` or `-1`, deleting each of
   its six arms, and the `-1` of its fallback, of `build_path`, of `sort` and of `verify` as `1`.
   A code is read only by `problem_of_code`, which names 8, 9, 10, 60 and 97 and otherwise reads
