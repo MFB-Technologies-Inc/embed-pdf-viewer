@@ -5,7 +5,8 @@
 # usage: rust-tests.sh <checkout> <out-dir>   in the dev container.
 #   1. builds entry.ts with config.ts (the bundle's Vite config) into packages/viewer/main/dist-rust;
 #   2. copies the two tests and helpers/viewer-host.ts into packages/viewer/main/test, the copies
-#      reading dist-rust, and adds one case to the trust test: combineTrust() of nothing;
+#      reading dist-rust, and adds three cases to the trust test: combineTrust() of nothing,
+#      combineTrust(combineTrust()), and Validation failed / Try again in the inspector, the panel and the bar through entry.ts's seam;
 #   3. runs them with the package's vitest; 4. removes every copy and dist-rust.
 set -uo pipefail
 W=$1; OUT=$2; S=$(cd "$(dirname "$0")" && pwd); mkdir -p "$OUT"
@@ -31,8 +32,82 @@ import sys
 p = sys.argv[1]; s = open(p).read()
 old = "    none: null,\n"
 assert s.count(old) == 1
-s = s.replace(old, old + "    empty: combineTrust(),\n")
+s = s.replace(old, old + "    empty: combineTrust(),\n    nested: combineTrust(combineTrust()),\n")
+init = "    theme: 'light',\n"
+assert s.count(init) == 1
+s = s.replace(init, init + "    ...(query.has('bar') ? { features: { 'signatures.statusBar': true } } : {}),\n")
 case = '''
+    it('CU-C8: combineTrust(combineTrust()), nothing configured twice over: not checked', async () => {
+      const tab = await open('?trust=nested');
+      expect(await inspect(tab)).toMatchObject({
+        headline: 'valid-unchecked',
+        headlineText: 'Valid, signer not checked',
+        rows: { Signer: 'Not checked' },
+        source: null,
+        gaps: [],
+        certificates: false,
+      });
+      await tab.close();
+    });
+
+    it('CU-C8: a check that fails shows Validation failed, and Try again checks again', async () => {
+      const tab = await open('?trust=named&bar');
+      // Two frames: the Rust kernel's viewer shows a change a frame after it (CU-C8-D1).
+      const frames = () =>
+        tab.evaluate(
+          () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+        );
+      try {
+        expect(await inspect(tab)).toMatchObject({ headline: 'valid', source: 'Acme seal' });
+        await panelRow(tab);
+        await tab.evaluate(() => {
+          (window as any).cuC8BreakList = true;
+          window.element.viewer.get('signature').updateSettings({ trust: window.trusts.other });
+        });
+        await tab.waitForFunction(() =>
+          window.element.viewer.get('signature').hasValidationFailed(),
+        );
+        await frames();
+        expect(await inspect(tab)).toMatchObject({
+          headline: null,
+          headlineText: 'Validation failed',
+          source: null,
+          rows: { Signer: '\u2014' },
+        });
+        expect(await panelRow(tab)).toEqual({ kind: null, text: 'Validation failed' });
+        // The line above the page says so too, and offers Try again.
+        expect(
+          await tab.evaluate(() => {
+            const line = window.element.shadowRoot!.querySelector('[data-epdf-document-verdict]');
+            return {
+              failed: !!line?.textContent?.includes('Validation failed'),
+              retry: [...(line?.querySelectorAll('button') ?? [])].some(
+                (button) => button.textContent === 'Try again',
+              ),
+            };
+          }),
+        ).toEqual({ failed: true, retry: true });
+        await tab.evaluate(() => {
+          (window as any).cuC8BreakList = false;
+          const root = window.element.shadowRoot!;
+          const card = root.querySelector('[data-signature-trust]')!.parentElement!.parentElement!;
+          [...card.querySelectorAll('button')]
+            .find((button) => button.textContent === 'Try again')!
+            .click();
+        });
+        await tab.waitForFunction(
+          () => !window.element.viewer.get('signature').hasPendingVerdicts(),
+        );
+        await frames();
+        expect(await tab.evaluate(() =>
+          window.element.viewer.get('signature').hasValidationFailed(),
+        )).toBe(false);
+        expect((await inspect(tab)).headline).toBe('valid-untrusted');
+      } finally {
+        await tab.close();
+      }
+    });
+
     it('CU-C8: combineTrust() with nothing configured: not checked', async () => {
       const tab = await open('?trust=empty');
       expect(await inspect(tab)).toMatchObject({

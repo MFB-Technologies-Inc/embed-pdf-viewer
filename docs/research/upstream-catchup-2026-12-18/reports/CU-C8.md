@@ -6,9 +6,9 @@ conformance and wasm row is green on the merged tree. `packages/**` fails the sa
 failed at CU-C1 and nothing else. The four wasm `%%EOF` cases (CU-C2-D1) pass on a payload linked
 locally from the R1218 slice, so they clear when CU-C12 publishes one (CU-C8-D3).
 
-Three things are not green. Seven of upstream's 24 viewer signature tests fail against the Rust
-kernel's snippet build: four are CU-SC5-D2, three are a one-frame render lag the core-wasm throttle
-causes (CU-C8-D1). The .NET parity gate is not re-pinned, because its manifest was already stale
+Three things are not green. Against the Rust kernel's snippet build, upstream's 24 viewer signature
+tests lose four to CU-SC5-D2 (CU-C8-D2) and one to three per run, varying, to a render lag of up to
+27 ms that the core-wasm throttle causes (CU-C8-D1). The .NET parity gate is not re-pinned, because its manifest was already stale
 before this catch-up and a fresh gate run needs an R1218 payload (CU-C8-D4). The C# viewer build has
 the known D-4 error, which belongs to CU-C10 and CU-C11.
 
@@ -23,7 +23,10 @@ the known D-4 error, which belongs to CU-C10 and CU-C11.
 | `067be1465` | `feat(rust-viewer-bundle)`: export `trustedCertificates` and `combineTrust`, and typecheck with the engine's inline transport |
 | `88bd7baf3` | `test(core-wasm)`: a TypeScript and a Rust peer under one server end with equal snapshots |
 | `f4df65dd5` | `test(plugin-conformance)`: `coverage.json` and `rust-coverage.json` measured on the merged tip |
-| the commit that adds this file | decisions CU-C8-D1 to D4, this report, the scripts |
+| `0642d9632` | `docs(research)`: CU-C8 integration report, decisions CU-C8-D1 to D4, and its scripts |
+| `a78818aff` | `test(core-wasm)`: fix round 1, a refused Rust edit returns under one server, and a refused edit leaves no undo record |
+| `33a0b9500` | `fix(rust-viewer-bundle)`: fix round 1, `fonts` is a top-level option in the published types |
+| the commit that adds this row | fix round 1: decisions CU-C8-D1 and D2, this report, the Step 3 scripts |
 
 ## The merge
 
@@ -96,16 +99,33 @@ The workspace test needed `-j 6`: at the default the linker was killed for memor
 
 ## Step 3: the viewer on the Rust kernel
 
-`scripts/cu-c8/rust-snippet/rust-tests.sh` builds the snippet door with `initKernel` through the
-bundle's Vite config, then runs upstream's `signature-trust.test.ts` and
-`signature-unsaved-edits.test.ts` against it in headless Chromium. 18 of 25 pass. The same files
-pass 24 of 24 against a fresh TypeScript snippet build.
+The brief names `examples/rust-kernel-eval`. The checks drove a snippet build instead:
+`scripts/cu-c8/rust-snippet/rust-tests.sh` builds `entry.ts` (the snippet door with `initKernel`)
+through the bundle's own Vite config, so it is the bundle's code and redirects, served as the
+`/embedpdf.js` upstream's viewer tests load. That lets upstream's `signature-trust.test.ts` and
+`signature-unsaved-edits.test.ts` run unchanged but for the artifact, which the eval app can't host:
+it is one fixed page that calls `EmbedPDF.init` with its own options, while those tests bring their
+own pages that import `/embedpdf.js`. The eval app's own redirect is proved separately
+(`scripts/cu-c8/eval-probe.sh`). The cost is that the eval app's page itself was only typechecked
+and built, not driven.
 
-Passing on Rust: a trusted signer reads "Trusted" with "Acme seal" named and "Show certificates"
-lists `Test signer`, `Acme Test Root`; the qualified rows; `combineTrust()` of nothing reads "Not
-checked" (a case CU-C8 adds); the status bar is off with `signatures: true` and on with
-`'signatures.statusBar': true`; an edit hides the verdict. The seven failures are CU-C8-D2 (four,
-CU-SC5-D2's described ports) and CU-C8-D1 (three, one frame of lag).
+The two-tab case of `scripts/cu-c8/two-tab/two-tab.sh` (two viewers exchanging client-order changes
+over a `BroadcastChannel`) was not extended or rerun, so the two-viewer case is dropped from this
+job. The server-order cases it would have gained are covered by `rust-sync.mjs` below (one viewer
+against a stub server) and by Step 4 (two engines under one server), not by two viewers under one
+server.
+
+Signatures, final run (`fix round 1`): 20 of 27 pass, the 24 upstream cases plus three CU-C8 adds.
+The same upstream files pass 24 of 24 against a fresh TypeScript snippet build. Passing on Rust: a
+trusted signer reads "Trusted" with "Acme seal" named and "Show certificates" lists `Test signer`,
+`Acme Test Root`; the qualified rows; the status bar is off with `signatures: true` and on with
+`'signatures.statusBar': true`; an edit hides the verdict. The CU-C8 cases: `combineTrust()` and
+`combineTrust(combineTrust())` each read "Not checked" with no gap and no source, and a failed check
+shows "Validation failed" in the inspector, the panel row and the bar, with "Try again" in the bar,
+and "Try again" checks again and shows the verdict. The failed check is forced through a seam in
+`entry.ts` that makes the engine's `signatures.list()` reject, because no trust port can fail a
+check on the Rust kernel (CU-C8-D2). The seven failures are four CU-SC5-D2 cases (CU-C8-D2) and,
+in that run, three render-lag cases (CU-C8-D1, measured by `scripts/cu-c8/rust-snippet/d1-lag.sh`).
 
 `scripts/cu-c8/rust-snippet/rust-sync.mjs` drives `serverSync` with a stub server. All seven checks
 pass: it connects, `pending()` holds one edit, an answer settles it, a refused edit returns to the
@@ -114,9 +134,16 @@ pending, and answering that settles it.
 
 ## Step 4
 
-`packages/core-wasm/test/sync-mixed-peer.test.ts` gains a server-order case: a TypeScript and a
-Rust peer submit to one `Room`, one edit from each side is refused and returns, a refused Rust
-create disappears, and both end with no pending, equal snapshots, 4 records and 1 resource.
+`packages/core-wasm/test/sync-mixed-peer.test.ts` gains a server-order case. A TypeScript and a
+Rust peer submit to one `Room`. Round one: all four creates settle and the snapshots match. Round
+two: the server refuses the TypeScript peer's edit of its note and takes the Rust peer's edit of
+the square; then the Rust peer edits the square again and the server refuses that. Each refused
+submission's answer returns `settled`, each refused edit returns to the server's row, and both
+peers show the same contents for both annotations. On each refusing side, `{ undoOf }` of the
+refused edit is `skipped` (no undo record), and on the Rust side `{ undoOf }` of the accepted
+square edit below it takes the square back to `from rust` on both peers. Round three: a refused Rust
+create disappears. Both end with no pending, equal snapshots, 4 records and 1 resource. Removing
+the refusal of the Rust edit fails the test.
 
 ## Step 5: benches
 
@@ -161,6 +188,4 @@ graph, which this container doesn't have.
 ## Left open
 
 - CU-C2-D1 and CU-C8-D4 clear with CU-C12's payload.
-- `packages/rust-viewer-bundle/types/index.d.ts` still documents `annotations.fonts`, which upstream
-  moved to the top-level `fonts`. `examples/rust-kernel-eval/src/main.ts` now uses the new place.
 - `epdf-uniffi-bindgen-cs`' manifest warns `unused dependency uniffi`, as at CU-C1.

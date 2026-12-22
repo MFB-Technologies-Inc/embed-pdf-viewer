@@ -552,40 +552,72 @@ it is made, so a bad entry fails that call with upstream's `InvalidArg` text, as
 A native port has no `qualification` member: native verdicts carry `qualification: None` unless a
 Rust host builds its port with `SignatureTrustPort::from_builder`.
 
-### CU-C8-D1: the Rust kernel's viewer can show a change a frame after the call that made it
+### CU-C8-D1: the Rust kernel's viewer can show a change a few frames after the call that made it
 
-`packages/core-wasm/src/kernel.ts:255-287` tells the viewer of store changes at most once a
-frame: a change after a quiet frame flushes at once, the rest of that frame's changes at its end.
-So when `signature.validate()` resolves, the capability already answers `hasPendingVerdicts()`
-false, but the signatures panel and the inspector can still read "Validating…" until the next
-frame. Upstream's TypeScript store notifies at once.
+`packages/core-wasm/src/kernel.ts:255-287` tells the viewer of store changes at most once a frame: a
+change after a quiet frame flushes at once, the rest of that frame's changes at its end. So when
+`signature.validate()` resolves, the capability already answers `hasPendingVerdicts()` false, but
+the signatures panel can still lack the new headline for a few frames. Upstream's TypeScript store
+notifies at once.
 
 Upstream's `packages/viewer/main/test/signature-unsaved-edits.test.ts` reads the panels right after
-an awaited call. Run against the Rust kernel's snippet build (CU-C8 Step 3), three of its twelve
-cases time out: `a changed signed byte` (`signature-unsaved-edits.test.ts:442`), `a forbidden change
-saved in the file, taken back and not saved` (`signature-unsaved-edits.test.ts:513`) and `a
-withdrawn certificate` (`signature-unsaved-edits.test.ts:540`). Each awaits `validate()` after an
-edit, finds no headline in the panel, and its `headlines` helper then runs `tool:signature`, which
-closes the open panel, so the headline never shows. The verdict itself matches: the `factsOf` checks
-before each timeout pass, and a debug run of the case at `signature-unsaved-edits.test.ts:442` found
-the panel reading "Validating…" after `validate()` resolved and the verdict a frame later. All 24
-cases pass against the TypeScript snippet.
+an awaited call. Run against the Rust kernel's snippet build (CU-C8 Step 3), one to three of its
+twelve cases time out in each run, and which ones changes from run to run. Over the CU-C8 runs the
+failures were `a valid signature and an unsaved edit it forbids`
+(`signature-unsaved-edits.test.ts:382`), `a changed signed byte`
+(`signature-unsaved-edits.test.ts:442`), `a forbidden change saved in the file, taken back and not
+saved` (`signature-unsaved-edits.test.ts:513`) and `a withdrawn certificate`
+(`signature-unsaved-edits.test.ts:540`). Each awaits `validate()` after an edit and finds no
+headline in the panel, and its `headlines` helper then runs `tool:signature`, which closes the open
+panel, so the headline never shows. The verdict itself matches: the `factsOf` checks before each
+timeout pass.
 
-We keep the throttle. It is what keeps a document's open from running every hook once per page
-(the comment at `packages/core-wasm/src/kernel.ts:255-259`). The cost is that an app reading the
-viewer's DOM straight after an awaited capability call can see the state from before it, for up
-to one frame. Reading the capability instead, or waiting a frame, gives the new state.
+`scripts/cu-c8/rust-snippet/d1-lag.sh` measures the lag. It runs the file as written (2 of 12
+failed, `signature-unsaved-edits.test.ts:442` and `:540`), then twice with a probe at the start of
+`headlines` that waits frame by frame for the panel's headline before the helper decides whether to
+open the panel. Probed, 12 of 12 pass both times, and after an awaited `validate()` the headline is
+there at once or after 1 to 3 frames, at most 27 ms (`signature-unsaved-edits.test.ts:540` both
+times). All 24 cases pass against the TypeScript snippet.
+
+We keep the throttle. It is what keeps a document's open from running every hook once per page (the
+comment at `packages/core-wasm/src/kernel.ts:255-259`). The cost is that an app reading the viewer's
+DOM straight after an awaited capability call can see the state from before it, for a few frames (27
+ms at most here). Reading the capability instead, or waiting for the element, gives the new state.
+
+A narrower fix was weighed and not made: flush at once when a capability call's promise settles, and
+keep the per-frame cap for bursts of engine answers. The one place that knows a capability promise
+settled is the `promise` branch of `invoke` in `packages/core-wasm/src/proxy.ts:1273-1295`, and it
+carries every promise-returning capability member, not only the ones an app awaits before reading
+the screen. A viewer that awaits many at once, a page of renders while a document opens, would flush
+once per answer, which is the per-task flushing the cap was added to stop. Limiting it to some
+members needs a fork-owned list of them to keep current. Whether either costs anything measurable is
+a perf-compare question, and those runs go to the remote machine one at a time, outside this job.
+The maintainer should choose between this lag and that list before D1 is carried as a kept
+divergence.
 
 ### CU-C8-D2: upstream's viewer trust test meets CU-SC5-D2 in four cases
 
 Run against the Rust kernel's snippet build, upstream's
-`packages/viewer/main/test/signature-trust.test.ts` passes 8 of its 12 cases, and the case CU-C8
-adds (`combineTrust()` of nothing reads "Not checked") passes. The four that fail are the four whose
-app ports delegate to `trustedCertificates()`'s result: `switchable` and `held` call
-`named.trustAnchors(request)`. In the browser bundle that result is a description with no members
-(CU-SC5-D2), so the call throws, the port reads as a gap, and the signer reads "Not checked"
-where upstream shows "Valid" or "Validation failed". No new divergence: CU-SC5-D2 already names
-this and the way around it, `combineTrust(trustedCertificates(x), port)`.
+`packages/viewer/main/test/signature-trust.test.ts` passes 8 of its 12 cases, and the three cases
+CU-C8 adds pass (below). The four that fail are the four whose app ports delegate to
+`trustedCertificates()`'s result: `switchable` and `held` call `named.trustAnchors(request)`. In the
+browser bundle that result is a description with no members (CU-SC5-D2), so the call throws, the
+port reads as a gap, and the signer reads "Not checked" where upstream shows "Valid" or "Validation
+failed". No new divergence: CU-SC5-D2 already names this and the way around it,
+`combineTrust(trustedCertificates(x), port)`.
+
+Upstream reaches "Validation failed" by breaking the validator from inside a port: `switchable`'s
+anchors throw when the validator reads their `uses`. That route is closed on the Rust kernel
+whatever the delegation: a port's answer crosses as data before the validator reads it, and a port
+that throws is a gap, never a failed check (`anchors_for` in
+`crates/plugins/signature-core/src/anchors.rs`, "It never fails"). CU-C8 tried a port that builds
+its own anchors with the same throwing getter, and the signer read as a gap. The failed-check UI is
+reached instead through a seam in the snippet build (`scripts/cu-c8/rust-snippet/entry.ts`) that
+makes the engine's `signatures.list()` reject while `window.cuC8BreakList` is set. With it the case
+CU-C8 adds passes: the inspector reads "Validation failed" with the signer row empty (its U+2014
+dash) and no source, the panel row reads "Validation failed", and "Try again" with the seam off
+checks again and shows the verdict. A second added case, `combineTrust(combineTrust())`, reads "Not
+checked" as `combineTrust()` does.
 
 ### CU-C8-D3: the four `%%EOF` cases pass on a payload built from R1218
 
