@@ -3,6 +3,7 @@
 //! and the signature.
 
 use epdf_kernel::Error;
+use unicode_normalization::UnicodeNormalization as _;
 
 use crate::der::{self, Node};
 use crate::oids;
@@ -64,15 +65,19 @@ impl Name {
 
     /// `RelativeDistinguishedNames.isEqual`: pairwise, a string compared after
     /// `stringPrep` (trimmed, inner spaces collapsed, lower-cased), anything
-    /// else by its encoding.
+    /// else by its encoding. pkijs compares the prepared strings with
+    /// `localeCompare`, which holds a composed and a decomposed spelling
+    /// equal, so they are compared in NFC.
     pub fn is_equal(&self, other: &Name) -> bool {
+        #[cfg(feature = "harness")]
+        crate::issuers::counted::bump(|c| c.names_compared += 1);
         self.attributes.len() == other.attributes.len()
             && self.attributes.iter().zip(&other.attributes).all(|((ta, va), (tb, vb))| {
                 if ta != tb || va.is_string() != vb.is_string() {
                     return false;
                 }
                 match (va.text(), vb.text()) {
-                    (Some(a), Some(b)) => string_prep(&a) == string_prep(&b),
+                    (Some(a), Some(b)) => string_prep(&a).nfc().eq(string_prep(&b).nfc()),
                     _ => va.raw == vb.raw,
                 }
             })

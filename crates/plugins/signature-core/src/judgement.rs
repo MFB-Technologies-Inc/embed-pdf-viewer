@@ -255,6 +255,7 @@ pub async fn judge(
                     trust.clone(),
                     &at,
                     &pool.certificates(),
+                    pool.checks(),
                 )
                 .await?,
             ),
@@ -502,7 +503,8 @@ pub async fn judge_token(
         let mut offered = certificates.to_vec();
         offered.extend(pool.certificates());
         let authority =
-            validate_timestamp_authority(token, &offered, trust, at, info.gen_time).await?;
+            validate_timestamp_authority(token, &offered, trust, at, info.gen_time, pool.checks())
+                .await?;
         status = authority.status;
         reason = authority.reason.clone();
         path = if authority.status == TrustStatus::Trusted { authority.path.clone() } else { None };

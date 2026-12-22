@@ -2,26 +2,28 @@
 //! `CertificateChainValidationEngine` (pkijs 4.0.1, unchanged in what it
 //! decides from 3.4.0), ported rule for rule.
 //!
-//! `validatePath` (upstream `30b269418`) hands the engine the signer LAST
-//! and alone, since pkijs validates the last certificate it is handed, and
-//! the path that comes back must begin with the signer. Two engine rules
-//! still decide many outcomes:
-//!
-//! - A certificate that is itself an anchor is a path of itself twice.
-//! - Only the certificates after the first are checked for CA-ness, and
-//!   every such failure reads "One of intermediate certificates is not a
-//!   CA certificate".
+//! Issuers are found through [`crate::issuers`]: one graph per target,
+//! within fixed limits. `validatePath` then hands the engine one anchor
+//! and the one path the graph lays out to it, the signer LAST, since pkijs
+//! validates the last certificate it is handed, and the path that comes
+//! back must begin with the signer. One engine rule still decides many
+//! outcomes: only the certificates after the first are checked for
+//! CA-ness, and every such failure reads "One of intermediate certificates
+//! is not a CA certificate".
 
-use std::cell::OnceCell;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use epdf_kernel::Error;
 use epdf_kernel::rt::Promise;
 use serde_json::{Value, json};
 
-use crate::anchors::{TrustAnchors, TrustRequest};
+use crate::anchors::{TrustAnchors, TrustProblem, TrustRequest};
 use crate::cert::Certificate;
-use crate::crypto;
+use crate::issuers::{
+    IssuerGraph, MAX_OFFERED_CERTIFICATES, OfferedCertificates, SearchLimitReached,
+    SignatureChecks, name_of, same_name, signed_itself,
+};
 use crate::oids;
 use crate::parse::{Internal, parse_cms_internal};
 use crate::qualification::{QualificationAnswer, QualificationRequest};
@@ -204,32 +206,43 @@ pub async fn validate_chain(
     trust: Option<Rc<dyn TrustPort>>,
     at: ValidationTime,
 ) -> Result<TrustVerdict, Error> {
-    validate_chain_among(cms, trust, &at, &[]).await
+    validate_chain_among(cms, trust, &at, &[], &SignatureChecks::new()).await
 }
 
 /// `validateChainAmong`: `validateChain` with more certificates a path may
 /// pass through (a document's validation data). They are candidates only.
+/// `checks` are those already made in the same validation, and how many
+/// more may be.
 pub async fn validate_chain_among(
     cms: CmsInput,
     trust: Option<Rc<dyn TrustPort>>,
     at: &ValidationTime,
     known: &[Certificate],
+    checks: &SignatureChecks,
 ) -> Result<TrustVerdict, Error> {
     let Some(trust) = trust else { return Ok(TrustVerdict::unknown(NO_ANCHORS)) };
+    let internal = match cms {
+        CmsInput::Parsed(internal) => Ok(internal),
+        CmsInput::Bytes(bytes) => parse_cms_internal(&bytes).map(Rc::new),
+    };
+    let mut candidates = Vec::new();
+    if let Ok(internal) = &internal {
+        candidates = internal.certificates.clone();
+        candidates.extend(known.iter().cloned());
+        // Before the port is asked.
+        if let Some(beyond) = beyond_offered(&internal.signer_certificate, &candidates) {
+            return Ok(beyond);
+        }
+    }
     let anchors = trust.anchors().await?;
     if anchors.is_empty() {
         return Ok(TrustVerdict::unknown(NO_ANCHORS));
     }
-    let internal = match cms {
-        CmsInput::Parsed(internal) => internal,
-        CmsInput::Bytes(bytes) => match parse_cms_internal(&bytes) {
-            Ok(internal) => Rc::new(internal),
-            Err(e) => return Ok(TrustVerdict::untrusted(e.message())),
-        },
+    let internal = match internal {
+        Ok(internal) => internal,
+        Err(e) => return Ok(TrustVerdict::untrusted(e.message())),
     };
-    let mut candidates = internal.certificates.clone();
-    candidates.extend(known.iter().cloned());
-    Ok(validate_path(&internal.signer_certificate, &candidates, &anchors, at.time()))
+    Ok(validate_path(&internal.signer_certificate, &candidates, &anchors, at.time(), checks))
 }
 
 /// `validateTimestampAuthority`: is a token's authority one the port trusts
@@ -242,8 +255,16 @@ pub async fn validate_timestamp_authority(
     trust: Option<Rc<dyn TrustPort>>,
     at: &ValidationTime,
     gen_time: f64,
+    checks: &SignatureChecks,
 ) -> Result<TrustVerdict, Error> {
     let Some(trust) = trust else { return Ok(TrustVerdict::unknown(NO_ANCHORS)) };
+    let authority = &token.signer_certificate;
+    let mut candidates = token.certificates.clone();
+    candidates.extend(certificates.iter().cloned());
+    // Before the port is asked.
+    if let Some(beyond) = beyond_offered(authority, &candidates) {
+        return Ok(beyond);
+    }
     let (anchors, own) = match trust.timestamp_anchors() {
         Some(anchors) => (anchors.await?, true),
         None => (trust.anchors().await?, false),
@@ -255,7 +276,6 @@ pub async fn validate_timestamp_authority(
             NO_ANCHORS
         }));
     }
-    let authority = &token.signer_certificate;
     if let Some(problem) = timestamping_purpose_problem(authority) {
         return Ok(TrustVerdict::untrusted(problem));
     }
@@ -274,9 +294,24 @@ pub async fn validate_timestamp_authority(
             )
         });
     }
-    let mut candidates = token.certificates.clone();
-    candidates.extend(certificates.iter().cloned());
-    Ok(validate_path(authority, &candidates, &anchors, at))
+    Ok(validate_path(authority, &candidates, &anchors, at, checks))
+}
+
+/// The verdict when more than [`MAX_OFFERED_CERTIFICATES`] are offered for
+/// `target`'s path, the target itself left out.
+fn beyond_offered(target: &Certificate, candidates: &[Certificate]) -> Option<TrustVerdict> {
+    (others_than(target, candidates).len() > MAX_OFFERED_CERTIFICATES).then(|| {
+        TrustVerdict::unknown(format!(
+            "more than {MAX_OFFERED_CERTIFICATES} certificates are offered for its path: too many to check"
+        ))
+    })
+}
+
+/// `othersThan`: the candidates, each once, without `target`: a certificate
+/// may be offered twice, by the CMS and by the document's validation data.
+fn others_than<'a>(target: &Certificate, candidates: &'a [Certificate]) -> Vec<&'a Certificate> {
+    let mut seen: HashSet<&[u8]> = HashSet::new();
+    candidates.iter().filter(|c| c.raw != target.raw && seen.insert(c.raw.as_slice())).collect()
 }
 
 /// `validAt`. A date pkijs could not read compares false either way.
@@ -310,163 +345,296 @@ fn timestamping_purpose_problem(certificate: &Certificate) -> Option<&'static st
     None
 }
 
-/// `validatePath`: does a path lead from `target` to one of `anchors`,
-/// valid at `at`? The target goes to the engine last and alone, and the
-/// path that comes back must begin with it.
+/// Why a path didn't hold, or the path that did (`Attempt`).
+enum Attempt {
+    Held(Vec<Vec<u8>>),
+    Failed { problem: TrustProblem, reason: String },
+}
+
+/// `FAILURE_RANK`: which failure speaks for a certificate no path holds
+/// for.
+fn failure_rank(problem: TrustProblem) -> u8 {
+    match problem {
+        TrustProblem::NoneConfigured
+        | TrustProblem::SourceUnavailable
+        | TrustProblem::SourceOutOfDate => 0,
+        TrustProblem::NoPath => 1,
+        TrustProblem::Other | TrustProblem::NotForSigning | TrustProblem::NotForTimestamping => 2,
+        TrustProblem::OutsideDates => 3,
+        TrustProblem::OutsideLimits => 4,
+    }
+}
+
+/// The target's position in `validate_path`'s pool.
+const TARGET: usize = 0;
+
+/// The path search of `judgeCertificate`: does a path lead from `target` to
+/// one of `anchors`, valid at `at`? Each anchor the target reaches by name
+/// is tried in the order given, over one issuer graph; the first path that
+/// holds is the verdict's. Without one, the worst failure speaks, unless a
+/// certificate on the way has no issuer among those offered. A limit
+/// reached anywhere makes the trust unknown. A target that is itself an
+/// anchor is judged as a signer's certificate is; a timestamp authority
+/// that is one never gets here.
 pub fn validate_path(
     target: &Certificate,
     candidates: &[Certificate],
     anchors: &[Vec<u8>],
     at: f64,
+    checks: &SignatureChecks,
 ) -> TrustVerdict {
-    let is_target = |der: &[u8]| der == target.raw.as_slice();
-    // A certificate may be offered twice, by the CMS and by the document's
-    // validation data.
-    let mut others: Vec<Certificate> = Vec::new();
-    for candidate in candidates {
-        if !is_target(&candidate.raw) && !others.iter().any(|o| o.raw == candidate.raw) {
-            others.push(candidate.clone());
-        }
+    if let Some(beyond) = beyond_offered(target, candidates) {
+        return beyond;
     }
-    let target_is_anchor = anchors.iter().any(|a| is_target(a));
-    let mut other_anchors = Vec::new();
-    for anchor in anchors.iter().filter(|a| !is_target(a)) {
+    let others = others_than(target, candidates);
+    // pkijs compares certificates by identity: positions in `pool`, the
+    // target first, then each anchor as its own parse, then the others.
+    let mut pool = vec![target.clone()];
+    for anchor in anchors {
         match Certificate::from_ber(anchor) {
-            Ok(certificate) => other_anchors.push(certificate),
+            Ok(certificate) => pool.push(certificate),
             Err(error) => return TrustVerdict::untrusted(error.message),
         }
     }
-    // pkijs compares certificates by identity: the target is one object,
-    // whichever list it is in.
-    let mut pool = other_anchors.clone();
-    let anchor_count = pool.len();
-    pool.extend(others.iter().cloned());
-    let target_id = pool.len();
-    pool.push(target.clone());
-    let (trusted, certs): (Vec<usize>, Vec<usize>) = if target_is_anchor {
-        ((0..anchor_count).chain([target_id]).collect(), vec![target_id])
-    } else {
-        ((0..anchor_count).collect(), (anchor_count..=target_id).collect())
-    };
-    // The anchors `first_without_issuer` looks in: the trusted list, the
-    // target last when it is an anchor itself.
-    let anchor_ids = trusted.clone();
-    let engine = ChainEngine {
-        pool,
-        trusted,
-        certs,
-        check_date: at,
-        target: target_id,
-        graph: OnceCell::new(),
-    };
-    match engine.verify() {
-        Err(message) => {
-            let other_ids: Vec<usize> = (anchor_count..target_id).collect();
-            match first_without_issuer(&engine.pool, target_id, &anchor_ids, &other_ids) {
-                Some(orphan) => TrustVerdict {
-                    reason: Some(format!(
-                        "no certificate was found that issued \"{}\"",
-                        name_of(orphan)
-                    )),
-                    without_issuer: Some(orphan.raw.clone()),
-                    ..TrustVerdict::untrusted("")
-                },
-                None => TrustVerdict::untrusted(message),
+    let supplied: Vec<usize> = (1..pool.len()).collect();
+    pool.extend(others.into_iter().cloned());
+    let passable: Vec<usize> = (supplied.len() + 1..pool.len()).collect();
+    let pool = pool;
+
+    let lookup = OfferedCertificates::new(
+        &pool,
+        &supplied.iter().chain(&passable).copied().collect::<Vec<_>>(),
+        HashSet::new(),
+    );
+    let reached = lookup.reached_from(TARGET);
+    let mut issuers: Vec<usize> =
+        supplied.iter().copied().filter(|a| reached.contains(a)).collect();
+    issuers.sort_by(|&a, &b| crate::cms::der_order(&pool[a].raw, &pool[b].raw));
+    let mut seen: HashSet<&[u8]> = HashSet::new();
+    let offered_ids: Vec<usize> = passable
+        .iter()
+        .chain(&issuers)
+        .copied()
+        .filter(|&id| pool[id].raw != target.raw && seen.insert(pool[id].raw.as_slice()))
+        .collect();
+    let offered = OfferedCertificates::new(&pool, &offered_ids, issuers.iter().copied().collect());
+
+    // Who issued whom is the same whichever anchor a path ends at: it is
+    // found once.
+    let mut graph: Option<IssuerGraph> = None;
+    let mut attempts: HashMap<&[u8], Rc<Attempt>> = HashMap::new();
+    let mut held: Option<Vec<Vec<u8>>> = None;
+    let mut failures: Vec<Rc<Attempt>> = Vec::new();
+    for &anchor in &supplied {
+        let is_target = pool[anchor].raw == target.raw;
+        if !is_target && !reached.contains(&anchor) {
+            continue;
+        }
+        let attempt = match attempts.get(pool[anchor].raw.as_slice()) {
+            Some(attempt) => attempt.clone(),
+            None => {
+                let attempt = if is_target {
+                    attempt_as_it_is(target, at, checks)
+                } else {
+                    if graph.is_none() {
+                        match IssuerGraph::of(TARGET, &offered, checks) {
+                            Ok(built) => graph = Some(built),
+                            Err(limit) => return TrustVerdict::unknown(limit.0),
+                        }
+                    }
+                    let next = graph.as_ref().expect("built above").path_to(TARGET, anchor);
+                    Ok(attempt_through(&pool, anchor, &next, at))
+                };
+                let attempt = match attempt {
+                    Ok(attempt) => Rc::new(attempt),
+                    Err(limit) => return TrustVerdict::unknown(limit.0),
+                };
+                attempts.insert(pool[anchor].raw.as_slice(), attempt.clone());
+                attempt
             }
+        };
+        match &*attempt {
+            Attempt::Held(path) => {
+                held.get_or_insert_with(|| path.clone());
+            }
+            Attempt::Failed { .. } => failures.push(attempt),
+        }
+    }
+    if let Some(path) = held {
+        return TrustVerdict::trusted(path);
+    }
+
+    let worst = failures.iter().fold(None, |worst: Option<(TrustProblem, &str)>, failure| {
+        let Attempt::Failed { problem, reason } = &**failure else { return worst };
+        match worst {
+            Some((best, _)) if failure_rank(*problem) <= failure_rank(best) => worst,
+            _ => Some((*problem, reason.as_str())),
+        }
+    });
+    // An issuer that isn't at hand may be fetched, and then a path may hold.
+    let orphan = match worst {
+        None | Some((TrustProblem::NoPath, _)) => {
+            first_without_issuer(TARGET, &supplied.iter().copied().collect(), &lookup)
+        }
+        Some(_) => None,
+    };
+    let direct = attempts.get(target.raw.as_slice());
+    let reason = match (orphan, direct.map(|d| &**d)) {
+        (Some(_), Some(Attempt::Failed { reason, .. })) => reason.clone(),
+        (Some(orphan), _) => {
+            format!("no certificate was found that issued \"{}\"", name_of(&pool[orphan]))
+        }
+        (None, _) => worst
+            .map_or("the certificate does not lead to one you trust", |(_, reason)| reason)
+            .to_string(),
+    };
+    TrustVerdict {
+        without_issuer: orphan.map(|orphan| pool[orphan].raw.clone()),
+        ..TrustVerdict::untrusted(reason)
+    }
+}
+
+/// `attemptPath` for a signer that is itself an anchor: trusted as it is,
+/// with no path to check, when it signed itself, since a certificate
+/// somebody issued, trusted with no issuer, has nobody to say whether it
+/// was withdrawn. It is in its path twice: as the signer's and as the one
+/// trusted.
+fn attempt_as_it_is(
+    target: &Certificate,
+    at: f64,
+    checks: &SignatureChecks,
+) -> Result<Attempt, SearchLimitReached> {
+    if !signed_itself(target, checks)? {
+        return Ok(Attempt::Failed {
+            problem: TrustProblem::NoPath,
+            reason: format!(
+                "\"{}\" is trusted without the certificate that issued it, so nobody could say whether it was withdrawn: trust its issuer, with this certificate as its signer",
+                name_of(target)
+            ),
+        });
+    }
+    if !valid_at(target, at) {
+        return Ok(Attempt::Failed {
+            problem: TrustProblem::OutsideDates,
+            reason: "the signer's certificate is not valid at the time it is judged".into(),
+        });
+    }
+    Ok(Attempt::Held(vec![target.raw.clone(), target.raw.clone()]))
+}
+
+/// `validatePath`: does the path `next` lays out lead from the target to
+/// `anchor`, valid at `at`? pkijs lists every path its `findIssuer` allows
+/// and validates only the first of the shortest, so it is handed that one
+/// path and nothing else: each certificate's issuer is the next one, and
+/// the target goes last, since pkijs validates the last certificate it is
+/// handed. The path that comes back must begin with the target: another
+/// certificate in the same CMS reaching an anchor proves nothing about the
+/// one that signed.
+fn attempt_through(
+    pool: &[Certificate],
+    anchor: usize,
+    next: &HashMap<usize, usize>,
+    at: f64,
+) -> Attempt {
+    let mut certs = Vec::new();
+    let mut current = TARGET;
+    while let Some(&up) = next.get(&current) {
+        if up != anchor {
+            certs.push(up);
+        }
+        current = up;
+    }
+    certs.push(TARGET);
+    let engine = ChainEngine { pool, trusted: vec![anchor], certs, check_date: at, next };
+    match engine.verify() {
+        Err(failure) => {
+            let reason = if failure.message.is_empty() {
+                format!("chain validation code {}", failure.code)
+            } else {
+                failure.message
+            };
+            Attempt::Failed { problem: problem_of_code(failure.code, &reason), reason }
         }
         Ok(path) => {
-            if path.first().is_none_or(|c| !is_target(&c.raw)) {
-                return TrustVerdict::untrusted(
-                    "the validated path does not begin with the certificate that signed",
-                );
+            if path.first().is_none_or(|&first| pool[first].raw != pool[TARGET].raw) {
+                return Attempt::Failed {
+                    problem: TrustProblem::Other,
+                    reason: "the validated path does not begin with the certificate that signed"
+                        .into(),
+                };
             }
-            TrustVerdict::trusted(path.iter().map(|c| c.raw.clone()).collect())
+            Attempt::Held(path.iter().map(|&id| pool[id].raw.clone()).collect())
         }
+    }
+}
+
+/// `problemOfCode`: why a path didn't hold, from pkijs's result code.
+fn problem_of_code(code: i32, message: &str) -> TrustProblem {
+    match code {
+        8 => TrustProblem::OutsideDates,
+        9 | 10 | 60 | 97 => TrustProblem::NoPath,
+        _ if message.contains("No valid certificate paths") => TrustProblem::NoPath,
+        _ => TrustProblem::Other,
     }
 }
 
 /// `firstWithoutIssuer`: the first certificate on the way up from `target`
 /// whose issuer is not offered, or `None` when the way ends at an anchor or
-/// at a certificate that issued itself. Anchors are looked in first: a
-/// cross-signed copy of an anchor has the anchor's name, and its own issuer
-/// is often not offered. Certificates are positions in `pool`, compared by
-/// identity as pkijs compares objects.
-fn first_without_issuer<'a>(
-    pool: &'a [Certificate],
+/// at a certificate that issued itself. Anchors are looked in first (they
+/// lead `lookup`): a cross-signed copy of an anchor has the anchor's name,
+/// and its own issuer is often not offered.
+fn first_without_issuer(
     target: usize,
-    anchors: &[usize],
-    others: &[usize],
-) -> Option<&'a Certificate> {
-    let search: Vec<usize> = anchors.iter().chain(others).copied().collect();
-    let mut visited: Vec<usize> = Vec::new();
+    anchors: &HashSet<usize>,
+    lookup: &OfferedCertificates,
+) -> Option<usize> {
+    let pool = lookup.pool();
+    let mut visited = HashSet::new();
     let mut current = target;
-    while !visited.contains(&current) {
-        visited.push(current);
-        let cert = &pool[current];
-        if anchors.contains(&current) || cert.issuer.is_equal(&cert.subject) {
+    while visited.insert(current) {
+        let certificate = &pool[current];
+        if anchors.contains(&current) || same_name(&certificate.issuer, &certificate.subject) {
             return None;
         }
-        match search.iter().find(|&&c| pool[c].subject.is_equal(&cert.issuer)) {
-            None => return Some(cert),
-            Some(&index) => current = index,
+        match lookup.named(&certificate.issuer).first() {
+            None => return Some(current),
+            Some(&issuer) => current = issuer,
         }
     }
     None
 }
 
-fn name_of(certificate: &Certificate) -> String {
-    crate::signers::certificate_common_name(&certificate.raw)
-        .ok()
-        .flatten()
-        .unwrap_or_else(|| "a certificate without a common name".into())
-}
-
 // ── the chain engine ─────────────────────────────────────────────────────────
 
-/// Certificates are identified by their position in `trusted ++ certs`, as
-/// pkijs compares them by object identity.
-struct ChainEngine {
-    pool: Vec<Certificate>,
+/// pkijs's `CertificateChainValidationEngine`, handed one anchor and one
+/// path. Certificates are positions in `pool`, as pkijs compares them by
+/// object identity.
+struct ChainEngine<'a> {
+    pool: &'a [Certificate],
     trusted: Vec<usize>,
     certs: Vec<usize>,
     check_date: f64,
-    /// The target `issuersTowardAnchors` is made for: `validatePath` hands
-    /// the engine that `findIssuer` in place of pkijs's own.
-    target: usize,
-    /// The target's issuer graph, built at the first issuer search.
-    graph: OnceCell<IssuerGraph>,
+    /// The `findIssuer` `validatePath` hands the engine: each certificate's
+    /// next one on the path, and nothing else.
+    next: &'a HashMap<usize, usize>,
 }
 
-/// `IssuerGraph`.
-struct IssuerGraph {
-    /// The verified issuers of each certificate reached from the target,
-    /// itself left out, in the order pkijs finds them.
-    issuers: Vec<(usize, Vec<usize>)>,
-    /// How many issuers up the closest anchor is, for each certificate that
-    /// leads to one.
-    steps: Vec<(usize, usize)>,
+/// Why the engine's `verify()` failed: pkijs's `resultCode` and
+/// `resultMessage`. A plain `Error` thrown inside is code -1.
+struct ChainFailure {
+    code: i32,
+    message: String,
 }
 
-// PERF: `steps_of` and `issuers_of` scan these lists, where the TypeScript's
-// `issuerGraph` keeps a `Map` (`packages/core/signature/src/trust.ts`). With
-// the step loop in `issuer_graph` scanning them again for every certificate,
-// building the graph is roughly cubic in the pool's size, and `find_issuer`
-// pays a scan per call. A signature's chain is a handful of certificates, so
-// it doesn't show; a hostile CMS carrying thousands of certificates would.
-// The fix is a `HashMap<usize, …>` index for both lists.
-impl IssuerGraph {
-    fn steps_of(&self, id: usize) -> Option<usize> {
-        self.steps.iter().find(|(c, _)| *c == id).map(|(_, s)| *s)
-    }
-
-    fn issuers_of(&self, id: usize) -> &[usize] {
-        self.issuers.iter().find(|(c, _)| *c == id).map(|(_, up)| up.as_slice()).unwrap_or(&[])
+impl ChainFailure {
+    fn new(code: i32, message: impl Into<String>) -> ChainFailure {
+        ChainFailure { code, message: message.into() }
     }
 }
 
 const NO_VALID_PATH: &str = "No valid certificate paths found";
 
-impl ChainEngine {
+impl ChainEngine<'_> {
     fn tbs_equal(&self, a: usize, b: usize) -> bool {
         self.pool[a].tbs == self.pool[b].tbs
     }
@@ -475,134 +643,18 @@ impl ChainEngine {
         self.trusted.iter().any(|&t| self.tbs_equal(id, t))
     }
 
-    /// `certificate.verify(issuer?)`.
-    fn verify_signature(&self, subject: usize, issuer: Option<usize>) -> Result<bool, String> {
-        let cert = &self.pool[subject];
-        let spki = match issuer {
-            Some(i) => &self.pool[i].spki,
-            None if cert.issuer.is_equal(&cert.subject) => &cert.spki,
-            None => return Err("Please provide issuer certificate as a parameter".into()),
-        };
-        crypto::verify_with_public_key(
-            &cert.tbs,
-            &cert.signature,
-            spki,
-            &cert.signature_algorithm,
-            None,
-        )
-    }
-
-    /// The engine's `findIssuer`, `issuersTowardAnchors`: only the issuers
-    /// one step closer to an anchor. pkijs gives up on the whole search when
-    /// any issuer it tries has no issuer of its own, so a cross-signed copy
-    /// of an anchor would hide the path through the anchor itself. Each step
-    /// getting closer also keeps the search out of loops between
-    /// certificates that issued each other.
     fn find_issuer(&self, id: usize) -> Vec<usize> {
-        let graph = self.graph.get_or_init(|| self.issuer_graph(self.target));
-        let Some(own) = graph.steps_of(id) else { return Vec::new() };
-        graph
-            .issuers_of(id)
-            .iter()
-            .copied()
-            .filter(|&issuer| graph.steps_of(issuer).is_some_and(|s| s + 1 == own))
-            .collect()
+        self.next.get(&id).map(|&issuer| vec![issuer]).unwrap_or_default()
     }
 
-    /// `issuerGraph`: every certificate reachable up from `target` among
-    /// those the engine holds, with how far each is from an anchor.
-    fn issuer_graph(&self, target: usize) -> IssuerGraph {
-        let mut issuers: Vec<(usize, Vec<usize>)> = Vec::new();
-        let mut pending = vec![target];
-        while let Some(id) = pending.pop() {
-            if issuers.iter().any(|(c, _)| *c == id) {
-                continue;
-            }
-            let found = if self.is_trusted(id) { Vec::new() } else { self.default_find_issuer(id) };
-            let up: Vec<usize> =
-                found.into_iter().filter(|&issuer| !self.tbs_equal(issuer, id)).collect();
-            pending.extend(&up);
-            issuers.push((id, up));
-        }
-        let mut steps: Vec<(usize, usize)> = Vec::new();
-        let mut reached: Vec<usize> =
-            issuers.iter().map(|(c, _)| *c).filter(|&c| self.is_trusted(c)).collect();
-        let mut step = 0;
-        // PERF: each step scans `issuers` and, per entry, `steps` twice: see
-        // the note on `IssuerGraph`.
-        while !reached.is_empty() {
-            for &id in &reached {
-                steps.push((id, step));
-            }
-            reached = issuers
-                .iter()
-                .filter(|(c, up)| {
-                    !steps.iter().any(|(s, _)| s == c)
-                        && up.iter().any(|i| steps.iter().any(|(s, _)| s == i))
-                })
-                .map(|(c, _)| *c)
-                .collect();
-            step += 1;
-        }
-        IssuerGraph { issuers, steps }
-    }
-
-    /// `defaultFindIssuer`.
-    fn default_find_issuer(&self, id: usize) -> Vec<usize> {
-        let cert = &self.pool[id];
-        if cert.subject.is_equal(&cert.issuer) && self.verify_signature(id, None) == Ok(true) {
-            return vec![id];
-        }
-        let aki = cert.authority_key_identifier();
-        let key_identifier = aki.as_ref().and_then(|a| a.key_identifier.clone());
-        // An identifier without a key id matches on `authorityCertIssuer`, a
-        // GeneralNames array that no name equals, so it matches nothing. Its
-        // serial number only ever counts alongside that issuer.
-        let authority_issuer =
-            aki.as_ref().is_some_and(|a| a.key_identifier.is_none() && a.authority_cert_issuer);
-        let mut result = Vec::new();
-        let candidates: Vec<usize> = self.trusted.iter().chain(&self.certs).copied().collect();
-        for possible in candidates {
-            let issuer = &self.pool[possible];
-            if let Some(key_identifier) = &key_identifier
-                && let Some(extensions) = &issuer.extensions
-            {
-                let ski = extensions
-                    .iter()
-                    .find(|e| e.oid == oids::SUBJECT_KEY_IDENTIFIER && e.parsed().is_some());
-                if let Some(ski) = ski {
-                    if ski.parsed().map(|n| n.octets()).as_ref() == Some(key_identifier) {
-                        result.push(possible);
-                    }
-                    continue;
-                }
-            }
-            if authority_issuer {
-                continue;
-            }
-            if cert.issuer.is_equal(&issuer.subject) {
-                result.push(possible);
-            }
-        }
-        let mut i = result.len();
-        while i > 0 {
-            i -= 1;
-            if self.verify_signature(id, Some(result[i])) != Ok(true) {
-                result.remove(i);
-            }
-        }
-        result
-    }
-
-    /// `buildPath`. Every issuer `find_issuer` gives is a step closer to an
-    /// anchor, so the recursion ends.
-    fn build_path(&self, id: usize) -> Result<Vec<Vec<usize>>, String> {
+    /// `buildPath`. `next` lays out one path, so the recursion ends.
+    fn build_path(&self, id: usize) -> Result<Vec<Vec<usize>>, ChainFailure> {
         if self.is_trusted(id) {
             return Ok(vec![vec![id]]);
         }
         let issuers = self.find_issuer(id);
         if issuers.is_empty() {
-            return Err(NO_VALID_PATH.into());
+            return Err(ChainFailure::new(-1, NO_VALID_PATH));
         }
         let mut result = Vec::new();
         for issuer in issuers {
@@ -668,34 +720,40 @@ impl ChainEngine {
         Ok(())
     }
 
-    fn basic_check(&self, path: &[usize]) -> Result<(), String> {
+    fn basic_check(&self, path: &[usize]) -> Result<(), ChainFailure> {
         for &id in path {
             let cert = &self.pool[id];
             if cert.not_before > self.check_date || cert.not_after < self.check_date {
-                return Err("The certificate is either not yet valid or expired".into());
+                return Err(ChainFailure::new(
+                    8,
+                    "The certificate is either not yet valid or expired",
+                ));
             }
         }
         if path.len() < 2 {
-            return Err("Too short certificate path".into());
+            return Err(ChainFailure::new(9, "Too short certificate path"));
         }
         for i in (0..path.len() - 1).rev() {
             let cert = &self.pool[path[i]];
             if !cert.issuer.is_equal(&cert.subject)
                 && !cert.issuer.is_equal(&self.pool[path[i + 1]].subject)
             {
-                return Err("Incorrect name chaining".into());
+                return Err(ChainFailure::new(10, "Incorrect name chaining"));
             }
         }
         for &id in &path[1..] {
             if self.check_for_ca(id).is_err() {
-                return Err("One of intermediate certificates is not a CA certificate".into());
+                return Err(ChainFailure::new(
+                    14,
+                    "One of intermediate certificates is not a CA certificate",
+                ));
             }
         }
         Ok(())
     }
 
-    /// `sort()`: the path, or the message the engine reports.
-    fn sort(&self) -> Result<Vec<usize>, String> {
+    /// `sort()`: the path, or why there is none.
+    fn sort(&self) -> Result<Vec<usize>, ChainFailure> {
         let mut local: Vec<usize> = self.trusted.iter().chain(&self.certs).copied().collect();
         // pkijs's de-duplication, restart quirk and all: after a removal the
         // outer loop resumes at index 1.
@@ -712,14 +770,14 @@ impl ChainEngine {
             }
             i += 1;
         }
-        let leaf = *local.last().ok_or("Empty certificate array")?;
+        let leaf = *local.last().ok_or_else(|| ChainFailure::new(-1, "Empty certificate array"))?;
         let mut result = self.build_path(leaf)?;
         if result.is_empty() {
-            return Err("Unable to find certificate path".into());
+            return Err(ChainFailure::new(60, "Unable to find certificate path"));
         }
         result.retain(|path| path.iter().any(|&id| self.is_trusted(id)));
         if result.is_empty() {
-            return Err(NO_VALID_PATH.into());
+            return Err(ChainFailure::new(97, NO_VALID_PATH));
         }
         let mut shortest = 0;
         for (index, path) in result.iter().enumerate() {
@@ -734,12 +792,29 @@ impl ChainEngine {
     }
 
     /// `verify()`: the certificate path, leaf first, or the reason.
-    fn verify(&self) -> Result<Vec<Certificate>, String> {
+    fn verify(&self) -> Result<Vec<usize>, ChainFailure> {
+        #[cfg(feature = "harness")]
+        crate::issuers::counted::bump(|c| c.handed.push(self.certs.len()));
         if self.certs.is_empty() {
-            return Err("Empty certificate array".into());
+            return Err(ChainFailure::new(-1, "Empty certificate array"));
         }
         let path = self.sort()?;
-        crate::policy::check(&path.iter().map(|&id| &self.pool[id]).collect::<Vec<_>>())?;
-        Ok(path.iter().map(|&id| self.pool[id].clone()).collect())
+        crate::policy::check(&path.iter().map(|&id| &self.pool[id]).collect::<Vec<_>>())
+            .map_err(|message| ChainFailure::new(policy_code(&message), message))?;
+        Ok(path)
+    }
+}
+
+/// The `resultCode` pkijs gives with each of the policy and name-constraint
+/// messages of [`crate::policy::check`]; -1 for an error thrown there.
+fn policy_code(message: &str) -> i32 {
+    match message {
+        "Policy mapping prohibited" => 98,
+        "The \"anyPolicy\" should not be a part of policy mapping scheme" => 99,
+        "Zero \"userConstrPolicies\" array, no intersections with \"authConstrPolicies\"" => 0,
+        "No necessary name form found" => 21,
+        "Failed to meet \"permitted sub-trees\" name constraint" => 41,
+        "Failed to meet \"excluded sub-trees\" name constraint" => 42,
+        _ => -1,
     }
 }

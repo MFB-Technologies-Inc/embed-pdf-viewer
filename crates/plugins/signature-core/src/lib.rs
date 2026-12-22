@@ -9,7 +9,8 @@
 //!   for a PDF signature's CMS or a document timestamp's RFC 3161 token.
 //! - [`timestamp`]: an RFC 3161 token's TSTInfo, read and built.
 //! - [`trust`]: certificate chains, validated as pkijs's chain engine does,
-//!   with [`policy`] for its certificate-policy and name-constraint half.
+//!   with [`policy`] for its certificate-policy and name-constraint half and
+//!   [`issuers`] for who issued whom, within fixed limits.
 //! - [`anchors`]: whom an application trusts and for what; [`qualification`]:
 //!   what the EU's trusted lists make of a certificate.
 //! - [`sign`] and [`verdict`]: `sign()` and `validateSignatures()` over a
@@ -37,6 +38,7 @@ pub mod crypto;
 pub mod der;
 pub mod gate;
 pub mod holds_value;
+pub mod issuers;
 pub mod judgement;
 pub mod long_term;
 pub mod oids;

@@ -12,6 +12,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use epdf_kernel::rt::{self, Promise};
 use epdf_signature_core::cert::Certificate;
+use epdf_signature_core::issuers::SignatureChecks;
 use epdf_signature_core::parse::parse_cms_internal;
 use epdf_signature_core::trust::{
     TrustPort, TrustStatus, ValidationTime, validate_timestamp_authority,
@@ -54,8 +55,17 @@ fn a_timestamp_authority_is_trusted_through_its_anchor_when_a_cross_signed_copy_
     let out = Rc::new(RefCell::new(None));
     let slot = out.clone();
     rt::spawn(async move {
-        *slot.borrow_mut() =
-            Some(validate_timestamp_authority(&token, &offered, Some(trust), &at, gen_time).await);
+        *slot.borrow_mut() = Some(
+            validate_timestamp_authority(
+                &token,
+                &offered,
+                Some(trust),
+                &at,
+                gen_time,
+                &SignatureChecks::new(),
+            )
+            .await,
+        );
     });
     rt::run_until_stalled();
     let verdict = out.borrow_mut().take().expect("validation settled").expect("no error");

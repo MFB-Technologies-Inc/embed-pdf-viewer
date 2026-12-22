@@ -15,6 +15,7 @@ use super::addresses::cannot_be_revoked;
 use super::answer::{AnswerCheck, AnswerKind, RevocationAnswer, check_revocation_answer};
 use super::status::{Status, revocation_status_at};
 use crate::cert::Certificate;
+use crate::issuers::SignatureChecks;
 use crate::parse::CarriedRevocation;
 
 /// `PooledAnswer`: an answer, and whether the document already holds it.
@@ -41,11 +42,19 @@ struct PoolState {
 #[derive(Clone, Default)]
 pub struct ValidationPool {
     state: Rc<RefCell<PoolState>>,
+    /// `checks`: the signature checks of the whole validation, so every
+    /// signature of a document shares them.
+    checks: Rc<SignatureChecks>,
 }
 
 impl ValidationPool {
     pub fn new() -> ValidationPool {
         ValidationPool::default()
+    }
+
+    /// The signature checks every path search of this validation shares.
+    pub fn checks(&self) -> &SignatureChecks {
+        &self.checks
     }
 
     /// Every certificate offered, each once.

@@ -8,6 +8,7 @@ use serde_json::json;
 
 use crate::cert::Certificate;
 use crate::cms::Cryptography;
+use crate::issuers::SignatureChecks;
 use crate::oids::Digest;
 use crate::parse::{CmsContent, read_cms_parts};
 use crate::sign::{CmsSignRequest, CmsSigner, signing_refused};
@@ -80,6 +81,7 @@ pub async fn require_trusted_authority(
         Some(trust),
         &ValidationTime::Now,
         info.gen_time,
+        &SignatureChecks::new(),
     )
     .await?;
     if judged.status == TrustStatus::Trusted {

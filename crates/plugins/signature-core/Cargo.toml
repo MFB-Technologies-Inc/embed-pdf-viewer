@@ -30,6 +30,7 @@ p256 = { version = "0.14", default-features = false, features = ["ecdsa", "std"]
 p384 = { version = "0.14", default-features = false, features = ["ecdsa", "std"] }
 p521 = { version = "0.14", default-features = false, features = ["ecdsa", "std"] }
 plugin-conformance = { path = "../../plugin-conformance", optional = true }
+unicode-normalization = "0.1.26"
 
 [build-dependencies]
 build-support = { path = "../../build-support" }
