@@ -195,3 +195,54 @@ an `Err` becomes `storage-release-failed` at close. One kernel thread holds one 
 (`sync-storage.test.ts:1135`) runs as two storage-backed documents of one engine, and `a Node file
 restores offline across runtimes` (`sync-recovery.test.ts:48`) closes its first document where
 upstream destroys the first engine.
+
+### CU-C5c-D1: the foreign checkpoint records keep the version and spell the change once
+
+map-wrappers §5.1 sketches `SyncStorageBatch` without `version` ("added on the way out"),
+`SyncCheckpoint` without `format` and `version`, and `StoredSyncSubmission` with both
+`change_json` and `resource_ids`. The records in
+`crates/epdf-viewer-host/src/sync_storage/foreign.rs` differ in three ways. The batch carries
+`version`, because upstream's contract has the adapter compare it (`storage.ts:21-27`) and its
+reference adapter answers `stale` on a mismatch (`fileSyncStorage.ts:44`). The checkpoint carries
+`format` and `version`, so a slot written by another version reaches the worker's checkpoint reader
+as it is and is refused there (`invalid-checkpoint`) instead of being read as the current one. A
+stored submission carries `change_json` only: upstream's stored change already lists its resource
+ids (`stored_change_of`, `crates/epdf-engine/src/sync/checkpoint.rs`), and a second list could
+disagree with it. Row and change text that is not JSON crosses into the engine as a JSON string,
+which the worker's reader refuses. The cost is three more fields an adapter stores and gives back
+unchanged.
+
+### CU-C5c-D2: an open names its foreign storage through `OpenDocumentOptions.sync_storage`
+
+map-wrappers §5.1 offers a separate `open_document_with_sync_storage` per open path, or one object
+in the options. The options carry `sync_storage: Option<Arc<SyncStorageConfig>>`, a UniFFI object
+built from the `SyncStorage` trait and its `SyncStorageOptions`, so `open_document`,
+`open_layer_document` and `open_url` take it alike and the record keeps its `Debug`, as
+`ViewerConfig.feedback` does. `engine_options` registers it on the kernel thread with CU-C5b's
+`register_storage`; the `$storage` table stays in `sync_storage/mod.rs` rather than moving to
+`host_table.rs`, as the brief places it. A URL open that fails after the engine took the storage
+and is then retried with `retry_document` finds no storage under its handle and is refused
+`invalid-input`; upstream retries with the same storage object. The cost is a reopen instead of a
+retry in that case.
+
+### CU-C5c-D3: how the foreign storage answers
+
+Each foreign method returns at once and answers through a completion from any thread, on the
+`DocumentFetcher` model. Methods return `Result<_, HostError>`, so a throwing host fails the call
+instead of panicking on the kernel thread. The first answer wins (`ForeignSettle`); a cancelled call
+fails at once with the cancel's reason, and a reservation offered after the acquire was answered,
+cancelled or timed out is released at once, which keeps upstream's "release a late acquisition"
+rule (`StorageBinding.ts:196-198`) now that the completion, not the binding, sees the late answer.
+A commit answer is a `SyncCommitOutcome`. A foreign value outside its three variants fails to lift
+in the UniFFI scaffolding and never reaches the completion, so the commit ends as dropped or
+unanswered: outcome `unknown`, the writer stopped, the document fenced, exactly as upstream's
+`CheckpointWriter.persist` treats an answer that is none of `'stored' | 'stale' | 'aborted'`
+(`CheckpointWriter.ts:92-125`). `a_commit_answer_that_is_not_a_decision_fences_the_document` in
+`crates/epdf-viewer-host/tests/sync_storage_foreign.rs` drives that through the C ABI.
+
+### CU-C5c-D4: recovery calls on a document without storage refuse `unsupported`
+
+Upstream's `doc.sync.recovery` is `null` for a document that keeps nothing in storage, so there is
+nothing to call. `sync_recovery` answers `None` there; `sync_recovery_retry`,
+`sync_recovery_download_copy` and `subscribe_sync_failures` refuse with `unsupported`, one rule for
+all three. The cost is a code no upstream call produces for this case.

@@ -244,6 +244,56 @@ pub enum SyncAnswerOutcome {
     Ignored,
 }
 
+/// Where a storage-backed document stands (`SyncRecovery['state']`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum SyncRecoveryState {
+    /// The open, or the unlock, has not claimed the storage slot yet.
+    Opening,
+    /// Every edit is stored before it resolves.
+    Active,
+    /// A failed store is being tried again.
+    Retrying,
+    /// A failed store waits for `syncRecoveryRetry`.
+    Failed,
+    /// The failed edit was refused, or the file changed: open the document again.
+    Reopen,
+    /// The document closed.
+    Closed,
+}
+
+/// How a storage-backed document's storage is doing (`SyncRecovery`).
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SyncRecoveryStatus {
+    /// Where it stands.
+    pub state: SyncRecoveryState,
+    /// Whether the exact failed update can be stored again (`syncRecoveryRetry`), even after the
+    /// edit itself was refused.
+    pub can_retry: bool,
+    /// Whether this document can export a separate copy of its file after a storage failure
+    /// (`syncRecoveryDownloadCopy`).
+    pub can_download_copy: bool,
+}
+
+/// What a failure listener is told (`'aborted' | 'unknown'`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum SyncFailureOutcome {
+    /// The last attempt definitely stored nothing.
+    Aborted,
+    /// Storage gave no answer, failed or timed out: the update may or may not be stored.
+    Unknown,
+}
+
+/// Hears that an edit's storage failed after its automatic retry (`SyncRecovery.onFailure`).
+/// While one listens, the edit waits up to `SyncStorageOptions.retry_decision_timeout_ms` for
+/// `syncRecoveryRetry` instead of being refused. Called on the viewer's own thread: return quickly.
+#[uniffi::export(with_foreign)]
+pub trait SyncFailureListener: Send + Sync {
+    /// The edit's storage failed; `syncRecoveryRetry` stores the same update again.
+    fn on_failure(&self, outcome: SyncFailureOutcome);
+    /// The document closed: no more failures. Called once, and not after a cancel.
+    fn on_end(&self);
+}
+
 /// Hears that a server-ordered document has submissions to send. Called on the viewer's own
 /// thread: return quickly and call `syncPending` from elsewhere.
 #[uniffi::export(with_foreign)]
@@ -469,7 +519,7 @@ fn key_in(key: &SyncKey) -> Value {
     }
 }
 
-fn record_out(value: &Value) -> SyncRecord {
+pub(crate) fn record_out(value: &Value) -> SyncRecord {
     SyncRecord {
         key: value.get("key").and_then(key_out),
         deleted: value.get("data").is_some_and(Value::is_null),
@@ -992,6 +1042,118 @@ impl ViewerHost {
     }
 }
 
+#[uniffi::export]
+impl ViewerHost {
+    /// `doc.sync.recovery`: how the storage of a document opened with
+    /// `OpenDocumentOptions.sync_storage` is doing, or absent for a document that keeps nothing
+    /// in storage.
+    pub async fn sync_recovery(
+        &self,
+        document_id: String,
+    ) -> Result<Option<SyncRecoveryStatus>, ViewerError> {
+        use crate::sync_storage::RecoveryState as State;
+        self.call(move |s| {
+            let doc = handle(s, &document_id)?;
+            Ok(crate::native_engine::sync_recovery(&doc.id()).map(|recovery| SyncRecoveryStatus {
+                state: match recovery.state() {
+                    State::Opening => SyncRecoveryState::Opening,
+                    State::Active => SyncRecoveryState::Active,
+                    State::Retrying => SyncRecoveryState::Retrying,
+                    State::Failed => SyncRecoveryState::Failed,
+                    State::Reopen => SyncRecoveryState::Reopen,
+                    State::Closed => SyncRecoveryState::Closed,
+                },
+                can_retry: recovery.can_retry(),
+                can_download_copy: recovery.can_download_copy(),
+            }))
+        })
+        .await
+    }
+
+    /// `doc.sync.recovery.retry()`: store the failed update again without repeating the edit. In
+    /// `Failed` a success resumes the waiting edit and the document; in `Reopen` it only saves the
+    /// update, since the edit was already refused. Refused with `no-storage-retry` when
+    /// `can_retry` is false, and `unsupported` for a document that keeps nothing in storage.
+    /// Cancelling stops the wait, not the store.
+    pub async fn sync_recovery_retry(
+        &self,
+        document_id: String,
+        cancel: Arc<CancelToken>,
+    ) -> Result<(), ViewerError> {
+        self.call_promise_cancellable(cancel, move |s| Ok(recovery_of(s, &document_id)?.retry()))
+            .await
+    }
+
+    /// `doc.sync.recovery.downloadCopy()`: the local file as a separate copy, unsaved fields and
+    /// possibly unconfirmed edits included, after a storage failure left the document to reopen.
+    /// It neither retries storage nor publishes the refused edit. Needs `doc.download`; refused
+    /// with `no-recovery-copy` when `can_download_copy` is false, and `unsupported` for a document
+    /// that keeps nothing in storage.
+    pub async fn sync_recovery_download_copy(
+        &self,
+        document_id: String,
+        cancel: Arc<CancelToken>,
+    ) -> Result<Vec<u8>, ViewerError> {
+        self.call_promise_cancellable(cancel, move |s| {
+            Ok(recovery_of(s, &document_id)?.download_copy())
+        })
+        .await
+    }
+
+    /// `doc.sync.recovery.onFailure(listener)`: subscribe before editing to keep an edit waiting
+    /// after its storage failed twice. Until the subscription is cancelled or the document closes,
+    /// which calls `on_end`. Refused with `unsupported` for a document that keeps nothing in
+    /// storage.
+    pub async fn subscribe_sync_failures(
+        &self,
+        document_id: String,
+        listener: Arc<dyn SyncFailureListener>,
+    ) -> Result<Arc<Subscription>, ViewerError> {
+        use crate::sync_storage::FailureOutcome;
+        let (subscription, slot) = Subscription::pending(self.post.clone());
+        self.call(move |s| {
+            let recovery = recovery_of(s, &document_id)?;
+            let ending = listener.clone();
+            let (closed, watch) = closed_signal(s, document_id);
+            slot.fill_until_end(
+                &closed,
+                || {
+                    let off = recovery.on_failure(std::rc::Rc::new(move |outcome| {
+                        listener.on_failure(match outcome {
+                            FailureOutcome::Aborted => SyncFailureOutcome::Aborted,
+                            FailureOutcome::Unknown => SyncFailureOutcome::Unknown,
+                        })
+                    }));
+                    Unsubscribe::new(move || {
+                        off.call();
+                        watch.iter().for_each(Unsubscribe::call);
+                    })
+                },
+                move || ending.on_end(),
+            );
+            Ok(())
+        })
+        .await?;
+        Ok(subscription)
+    }
+}
+
+/// The recovery of storage-backed document `document_id`, refused as
+/// `unsupported` for one that keeps nothing in storage: upstream's
+/// `doc.sync.recovery` is `null` there, with nothing to call.
+fn recovery_of(s: &Session, document_id: &str) -> Result<crate::sync_storage::SyncRecovery, Error> {
+    let doc = handle(s, document_id)?;
+    crate::native_engine::sync_recovery(&doc.id()).ok_or_else(|| {
+        plugin_error(
+            code::UNSUPPORTED,
+            "sync",
+            format!("[epdf-viewer-host] document {document_id} keeps no sync storage"),
+            None,
+            None,
+        )
+    })
+}
+
 /// A signal aborted once the kernel tells that `document_id` closed, and
 /// what stops watching for it. The end comes once the engine handle has
 /// closed, as `LocalSyncTable.close` does: a plugin's lifetime ends earlier,
@@ -1051,6 +1213,7 @@ mod tests {
                 activate: true,
                 sync: Some(crate::OpenSync::Client),
                 annotation_name_prefix: None,
+                sync_storage: None,
             };
             let bytes = test_support::fixture(test_support::REPORT);
             block_on(host.open_document(bytes, options)).unwrap().id
@@ -1132,6 +1295,7 @@ mod tests {
             activate: true,
             sync: Some(crate::OpenSync::Client),
             annotation_name_prefix: None,
+            sync_storage: None,
         };
         let bytes = test_support::fixture(test_support::REPORT);
         let doc = block_on(host.open_document(bytes, options)).unwrap().id;
@@ -1293,6 +1457,7 @@ mod tests {
             activate: true,
             sync: Some(crate::OpenSync::Client),
             annotation_name_prefix: None,
+            sync_storage: None,
         };
         let bytes = test_support::fixture(test_support::REPORT);
         block_on(host.open_document(bytes, options)).unwrap().id
@@ -1497,6 +1662,7 @@ mod tests {
             activate: true,
             sync: Some(crate::OpenSync::Client),
             annotation_name_prefix: None,
+            sync_storage: None,
         };
         let doc = block_on(host.open_document(bytes, options)).unwrap().id;
         let seen = Witness::of(&host, &doc);

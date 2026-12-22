@@ -96,6 +96,7 @@ impl Doc {
             activate: true,
             sync: Some(order),
             annotation_name_prefix: None,
+            sync_storage: None,
         };
         let bytes = test_support::fixture(test_support::REPORT);
         let id = block_on(host.open_document(bytes, options)).unwrap().id;

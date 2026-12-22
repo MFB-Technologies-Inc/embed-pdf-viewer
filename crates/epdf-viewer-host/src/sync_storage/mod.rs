@@ -27,6 +27,7 @@ use serde_json::{Map, Value, json};
 pub mod binding;
 pub mod checkpoint_writer;
 pub mod conformance;
+pub mod foreign;
 pub(crate) mod gate;
 pub mod timeouts;
 

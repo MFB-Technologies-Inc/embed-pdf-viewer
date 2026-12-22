@@ -38,6 +38,7 @@ pub fn host_with(fixture: &str) -> (Arc<ViewerHost>, DocumentInfo) {
         activate: true,
         sync: None,
         annotation_name_prefix: None,
+        sync_storage: None,
     };
     let doc = block_on(host.open_document(test_support::fixture(fixture), options)).unwrap();
     (host, doc)

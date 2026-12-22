@@ -29,6 +29,7 @@ pub fn options() -> OpenDocumentOptions {
         activate: true,
         sync: None,
         annotation_name_prefix: None,
+        sync_storage: None,
     }
 }
 

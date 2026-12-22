@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use epdf_ffi::{PluginErrorInfo, ViewerError};
+use epdf_ffi::{KernelPost, PluginErrorInfo, ViewerError};
 use epdf_kernel::Error;
 use epdf_kernel::types::{DocInfo, DocStatus};
 use epdf_plugin_actions::ffi::ActionsConfig;
@@ -172,6 +172,13 @@ pub struct OpenDocumentOptions {
     /// for the engine's own names.
     #[uniffi(default = None)]
     pub annotation_name_prefix: Option<String>,
+    /// Where a server-ordered document keeps what the server has not confirmed yet
+    /// (`OpenInput.syncStorage`), so an edit survives a restart: the open restores the stored
+    /// checkpoint before the first read, and each edit resolves once what it changed is stored.
+    /// Needs `sync` `Server` and a `ViewerConfig.identity` with a nonblank `user_id`, else
+    /// `invalid-input`. `syncRecovery` tells how the storage is doing. Absent keeps nothing.
+    #[uniffi(default = None)]
+    pub sync_storage: Option<Arc<crate::sync_storage::foreign::SyncStorageConfig>>,
 }
 
 /// Whether a document keeps annotation sync, and who orders its records (`OpenInput.sync`, where
@@ -187,12 +194,14 @@ pub enum OpenSync {
 }
 
 /// The engine's open options (`OpenInput`) of an `OpenDocumentOptions`: the kernel hands them to
-/// `Engine::open`, where `NativeEngine::open` reads the password, `sync` and
-/// `annotationNamePrefix`.
+/// `Engine::open`, where `NativeEngine::open` reads the password, `sync`, `annotationNamePrefix`
+/// and `syncStorage`. On the kernel thread: the storage waits there for the open under the handle
+/// `syncStorage` names (`{"$storage": n}`).
 pub(crate) fn engine_options(
     password: Option<String>,
     sync: Option<OpenSync>,
     annotation_name_prefix: Option<String>,
+    sync_storage: Option<(Arc<crate::sync_storage::foreign::SyncStorageConfig>, KernelPost)>,
 ) -> serde_json::Map<String, Value> {
     let mut engine = serde_json::Map::new();
     if let Some(password) = password {
@@ -213,6 +222,10 @@ pub(crate) fn engine_options(
     }
     if let Some(prefix) = annotation_name_prefix {
         engine.insert("annotationNamePrefix".into(), prefix.into());
+    }
+    if let Some((storage, post)) = sync_storage {
+        let handle = crate::sync_storage::register_storage(storage.backend(post));
+        engine.insert("syncStorage".into(), handle);
     }
     engine
 }

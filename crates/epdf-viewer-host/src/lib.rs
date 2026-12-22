@@ -261,13 +261,21 @@ impl ViewerHost {
         bytes: Vec<u8>,
         options: OpenDocumentOptions,
     ) -> Result<DocumentInfo, ViewerError> {
-        let OpenDocumentOptions { name, password, activate, sync, annotation_name_prefix } =
-            options;
+        let OpenDocumentOptions {
+            name,
+            password,
+            activate,
+            sync,
+            annotation_name_prefix,
+            sync_storage,
+        } = options;
+        let storage = sync_storage.map(|storage| (storage, self.post.clone()));
         self.call_promise(
             move |s| {
                 // The kernel hands `engine` to `Engine::open` as its options,
                 // which is where `NativeEngine::open` reads the password.
-                let engine = crate::api::engine_options(password, sync, annotation_name_prefix);
+                let engine =
+                    crate::api::engine_options(password, sync, annotation_name_prefix, storage);
                 let documents = s.kernel.documents();
                 let opened = documents.open(
                     documents::byte_source(bytes, None),
