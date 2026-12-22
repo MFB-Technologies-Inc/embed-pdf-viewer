@@ -10,7 +10,7 @@ extension BaseSuite {
 
     struct Copy {
       let document: DocumentInfo
-      let sync: DocumentSync
+      let sync: ClientDocumentSync
       let annotations: AnnotationCapability
       let page: PageRef
     }
@@ -22,12 +22,12 @@ extension BaseSuite {
     }
 
     func copy(
-      in viewer: PDFViewer, of file: String = "report", sync: Bool = true, namePrefix: String? = nil
+      in viewer: PDFViewer, of file: String = "report", sync: OpenSync? = .client, namePrefix: String? = nil
     ) async throws -> Copy {
       let document = try await viewer.open(
         Fixture.data(file), sync: sync, annotationNamePrefix: namePrefix)
       return Copy(
-        document: document, sync: viewer.sync(for: document),
+        document: document, sync: viewer.clientSync(for: document),
         annotations: try await viewer.annotations(for: document),
         page: try #require(try await viewer.pages(of: document).first).page)
     }
@@ -58,7 +58,7 @@ extension BaseSuite {
 
     @Test func optInOffAnswersSyncDisabled() async throws {
       let viewer = try await started()
-      let plain = try await copy(in: viewer, sync: false)
+      let plain = try await copy(in: viewer, sync: nil)
       let snapshot = await #expect(throws: PDFError.self) { try await plain.sync.snapshot() }
       expectNoDifference(snapshot?.code, .syncDisabled)
       let changes = await #expect(throws: PDFError.self) { try await plain.sync.observeChanges() }
@@ -208,6 +208,128 @@ extension BaseSuite {
       await expectCancelledBeforeItStarts { try await second.sync.apply(change) }
       let listed = try await second.annotations.list()
       expectNoDifference(listed, [])
+      try await viewer.destroy()
+    }
+
+    /// The order a document was opened with decides its case, and a call of
+    /// the other order is refused as `wrong-sync-order`.
+    @Test func aCallOfTheOtherOrderIsRefusedAsWrongSyncOrder() async throws {
+      let viewer = try await started()
+      let client = try await viewer.open(Fixture.data("report"), sync: .client)
+      let server = try await viewer.open(Fixture.data("report"), sync: .server)
+      let plain = try await viewer.open(Fixture.data("report"))
+      let orders = [
+        try await viewer.sync(for: client).order, try await viewer.sync(for: server).order,
+        try await viewer.sync(for: plain).order,
+      ]
+      expectNoDifference(orders, [.client, .server, nil])
+      let pending = await #expect(throws: PDFError.self) { try await viewer.serverSync(for: client).pending() }
+      expectNoDifference(pending?.code, .wrongSyncOrder)
+      let hints = await #expect(throws: PDFError.self) { try await viewer.serverSync(for: client).observePending() }
+      expectNoDifference(hints?.code, .wrongSyncOrder)
+      let changes = await #expect(throws: PDFError.self) { try await viewer.clientSync(for: server).observeChanges() }
+      expectNoDifference(changes?.code, .wrongSyncOrder)
+      let off = await #expect(throws: PDFError.self) { try await viewer.serverSync(for: plain).pending() }
+      expectNoDifference(off?.code, .syncDisabled)
+      try await viewer.destroy()
+    }
+
+    /// The server's answer that confirms every record of `submission`.
+    static func confirm(_ submission: SyncSubmission) -> SyncAnswer {
+      SyncAnswer(
+        base: submission.change.base, submissionId: submission.submissionId,
+        records: submission.change.records, none: [], resources: submission.change.resources)
+    }
+
+    /// An edit waits as a submission until the server settles it. An answer
+    /// that keeps the server's row refuses a later delete, and the square
+    /// comes back.
+    @Test func aServerSettlesOneSubmissionAndRefusesAnotherWhoseAnnotationReturns() async throws {
+      let viewer = try await started()
+      let document = try await viewer.open(Fixture.data("report"), sync: .server)
+      guard case let .server(sync) = try await viewer.sync(for: document) else {
+        Issue.record("not server order")
+        return
+      }
+      let annotations = try await viewer.annotations(for: document)
+      let page = try #require(try await viewer.pages(of: document).first).page
+      var hints = try await sync.observePending().makeAsyncIterator()
+      let square = try await annotations.create(Self.square, on: page)
+      #expect(await hints.next() != nil)
+      let created = try await sync.pending()
+      expectNoDifference(created.map(\.change.records.count), [1])
+      // The answer crosses as text, as a server's would.
+      let confirmed = try DocumentSync.parseAnswer(DocumentSync.stringifyAnswer(Self.confirm(created[0])))
+      let settled = try await sync.answer(confirmed)
+      expectNoDifference(settled, .settled)
+      let again = try await sync.answer(confirmed)
+      expectNoDifference(again, .ignored)
+      let left = try await sync.pending()
+      expectNoDifference(left, [])
+
+      try await annotations.delete(square)
+      let deleted = try await sync.pending()
+      expectNoDifference(deleted.map(\.change.records.first?.deleted), [true])
+      let refusal = SyncAnswer(
+        base: deleted[0].change.base, submissionId: deleted[0].submissionId,
+        records: created[0].change.records, none: [], resources: created[0].change.resources)
+      let refused = try await sync.answer(refusal)
+      expectNoDifference(refused, .settled)
+      let key = try #require(created[0].change.records.first?.key)
+      let back = try await sync.refOf(key)
+      #expect(back != nil)
+      let listed = try await annotations.list().count
+      expectNoDifference(listed, 1)
+      try await viewer.destroy()
+    }
+
+    /// What a connection saw, in order.
+    actor Log {
+      var entries: [String] = []
+      func add(_ entry: String) { entries.append(entry) }
+    }
+
+    /// One send held until `release()`.
+    final class Gate: @unchecked Sendable {
+      let released = DispatchSemaphore(value: 0)
+      func wait() async { await withCheckedContinuation { c in DispatchQueue.global().async { self.released.wait(); c.resume() } } }
+      func release() { released.signal() }
+    }
+
+    /// A close waits for the send the connection hasn't answered, then the
+    /// connection aborts, then its cleanup runs, once.
+    @Test func aCloseMidSendWaitsForTheSendThenEndsTheConnection() async throws {
+      let log = Log()
+      let gate = Gate()
+      let viewer = try PDFViewer(
+        ViewerConfigBuilder().interaction().annotation().sync(.client) { connection in
+          guard case let .client(sync) = connection.sync else { throw PDFError(.invalidState, detail: "not client") }
+          let sends = try await sync.observeSends()
+          Task {
+            for await send in sends {
+              await log.add("send")
+              await gate.wait()
+              await log.add("sent")
+              send.sent()
+            }
+          }
+          return {
+            await log.add(connection.isAborted ? "end after abort" : "end before abort")
+          }
+        })
+      try await viewer.start()
+      let document = try await viewer.open(Fixture.data("report"))
+      let page = try #require(try await viewer.pages(of: document).first).page
+      _ = try await viewer.annotations(for: document).create(Self.square, on: page)
+      while await !log.entries.contains("send") { try await Task.sleep(for: .milliseconds(10)) }
+      let closing = Task { try await viewer.close(document) }
+      try await Task.sleep(for: .milliseconds(300))
+      let held = await log.entries
+      expectNoDifference(held, ["send"])
+      gate.release()
+      try await closing.value
+      let entries = await log.entries
+      expectNoDifference(entries, ["send", "sent", "end after abort"])
       try await viewer.destroy()
     }
   }

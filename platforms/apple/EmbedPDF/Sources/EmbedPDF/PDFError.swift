@@ -86,6 +86,52 @@ public struct PDFError: Error, Sendable, Equatable {
     /// it until the document is saved and opened again, also after an undo.
     /// `observeChanges()` doesn't throw it: its stream goes silent.
     public static let needsNewBase = Code("needs-new-base")
+    /// `wrong-sync-order`: a call of one sync order on a document opened
+    /// in the other, such as ``ServerDocumentSync/pending()`` on a
+    /// client-order document.
+    public static let wrongSyncOrder = Code("wrong-sync-order")
+    /// `pending-submissions`: a server-order document refused a page edit
+    /// or a signing while submissions wait for the server's answer.
+    public static let pendingSubmissions = Code("pending-submissions")
+    /// `recovery-required`: a storage failure left the document refusing
+    /// every edit. ``SyncRecovery`` says what can still be done.
+    public static let recoveryRequired = Code("recovery-required")
+    /// `storage-unavailable`: the ``SyncStorage`` failed to reserve or read
+    /// the slot, so the open failed.
+    public static let storageUnavailable = Code("storage-unavailable")
+    /// `storage-timeout`: a storage call didn't answer before its deadline.
+    public static let storageTimeout = Code("storage-timeout")
+    /// `storage-busy`: another editor holds the storage slot.
+    public static let storageBusy = Code("storage-busy")
+    /// `storage-release-failed`: giving a storage slot back failed when the
+    /// document closed. It is reported, not thrown.
+    public static let storageReleaseFailed = Code("storage-release-failed")
+    /// `no-storage-retry`: ``SyncRecovery/retry()`` with nothing to store
+    /// again.
+    public static let noStorageRetry = Code("no-storage-retry")
+    /// `no-recovery-copy`: ``SyncRecovery/downloadCopy()`` when no storage
+    /// failure left a copy to take.
+    public static let noRecoveryCopy = Code("no-recovery-copy")
+    /// `recovery-copy-timeout`: the recovery copy didn't finish in time.
+    public static let recoveryCopyTimeout = Code("recovery-copy-timeout")
+    /// `restore-timeout`: restoring the stored checkpoint at open didn't
+    /// finish in time.
+    public static let restoreTimeout = Code("restore-timeout")
+    /// `missing-checkpoint`: the storage has no slot, and its options say
+    /// one must exist.
+    public static let missingCheckpoint = Code("missing-checkpoint")
+    /// `invalid-checkpoint`: the stored checkpoint doesn't read, or belongs
+    /// to another file or user.
+    public static let invalidCheckpoint = Code("invalid-checkpoint")
+    /// `stale-checkpoint`: another generation holds the storage slot.
+    public static let staleCheckpoint = Code("stale-checkpoint")
+    /// `mixed-base-change`: one write would change records of two files.
+    public static let mixedBaseChange = Code("mixed-base-change")
+    /// `sync-too-complex`: a change past the engine's limits.
+    public static let syncTooComplex = Code("sync-too-complex")
+    /// `pending-full`: the submissions waiting for the server reach their
+    /// limit.
+    public static let pendingFull = Code("pending-full")
 
     /// Matches a thrown error whose code is this one, so a `catch` can name
     /// the code: `catch PDFError.Code.notFound`.

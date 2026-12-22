@@ -56,8 +56,11 @@ you show a page number.
 Two things limit what you can do with a document: the PDF's own permissions, set by its author
 and enforced by its password, and the scope you give the viewer with
 ``ViewerConfigBuilder/scope(_:)``. The scope is a list of capabilities such as `doc.download` or
-`doc.annotate.modify` that every document opens with. `nil` is `["*"]`: everything. The PDF's
-flags apply where the scope grants through `pdf.permissions`.
+`doc.annotate.modify` that every document opens with. `nil` is the engine's local default: what the
+PDF's permission flags allow (`pdf.permissions`), plus what no flag governs, such as downloading,
+importing annotations and form data, and certifying. An unprotected PDF allows everything; a
+protected one keeps its restrictions. `["*"]` is everything. The PDF's flags apply where the scope
+grants through `pdf.permissions`.
 
 Ask before you offer an action, with ``PDFViewer/allows(_:in:)`` and a
 ``DocumentPermission``. It answers `false` for a document that isn't open, is locked, or failed.

@@ -11,7 +11,9 @@ public import EmbedPDFBindings
 /// `crates/epdf-viewer-host/src/api.rs`, read by `Session::build` in
 /// `session.rs`, where `if config.metadata` and `if let Some(search) = ...`
 /// install a plugin only when it is set) and `scope` is `nil`, which the
-/// engine takes as `["*"]` (`api.rs`, `Session::build`'s `NativeEngine::new`).
+/// engine takes as its default local scope (`DEFAULT_LOCAL_SCOPE`,
+/// `native_engine.rs`): the file's permission flags decide, and what they
+/// don't govern is allowed.
 /// A builder with no calls builds a config equal to `ViewerConfig()`.
 ///
 /// The builder exists so that a plugin field added to `ViewerConfig` is one
@@ -36,8 +38,44 @@ public struct ViewerConfigBuilder: Sendable {
     return copy
   }
 
-  /// The capability scope every document opens with. `nil` is `["*"]`.
+  /// The capability scope every document opens with. `nil` follows the
+  /// file's permission flags and allows what they don't govern; `["*"]` is
+  /// everything.
   public func scope(_ scope: [String]?) -> ViewerConfigBuilder { changing { $0.scope = scope } }
+
+  /// Who opens every document: what annotations are attributed to, what
+  /// `:self` and `:group=` scopes are checked against, and the account a
+  /// ``SyncStorage`` belongs to. `nil` opens as nobody.
+  public func identity(_ identity: SyncIdentity?) -> ViewerConfigBuilder { changing { $0.identity = identity } }
+
+  /// The annotation sync every document keeps unless its open says
+  /// otherwise, and how each one connects to your app's transport.
+  ///
+  /// `connect` runs for each document opened in `order`, before the viewer
+  /// creates its plugins; see ``SyncConnect``. A document opened with
+  /// another `sync:`, or `.off`, isn't connected. Without `connect` the
+  /// documents keep the order alone and your app calls
+  /// ``PDFViewer/sync(for:)`` itself. `nil` keeps no sync.
+  ///
+  /// A server-order document's close doesn't wait for what you send from
+  /// ``ServerDocumentSync/observePending()``: what the server hasn't
+  /// answered stays in ``ServerDocumentSync/pending()``. Keep your transport
+  /// open until the ``SyncCleanup`` for what it sends.
+  public func sync(_ order: SyncOrder?, connect: SyncConnect? = nil) -> ViewerConfigBuilder {
+    changing { config in
+      config.sync = order.map { order in
+        ViewerSyncConfig(order: order, connector: connect.map { SyncConnectorBridge(order: order, connect: $0) })
+      }
+    }
+  }
+
+  /// What the names of the annotations every document makes start with,
+  /// unless its open gives a prefix of its own. The same rules as
+  /// `PDFViewer.open`'s `annotationNamePrefix`. `nil` keeps the engine's
+  /// own names.
+  public func annotationNamePrefix(_ prefix: String?) -> ViewerConfigBuilder {
+    changing { $0.annotationNamePrefix = prefix }
+  }
 
   /// Installs the metadata plugin (`enabled`), or leaves it out.
   public func metadata(_ enabled: Bool = true) -> ViewerConfigBuilder { changing { $0.metadata = enabled } }

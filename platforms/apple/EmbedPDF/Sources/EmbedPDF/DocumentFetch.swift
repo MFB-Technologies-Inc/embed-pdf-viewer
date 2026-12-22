@@ -26,7 +26,7 @@ public final class URLSessionDocumentFetcher: DocumentFetcher, Sendable {
   ///
   /// - Parameters:
   ///   - url: The document's address, as the caller passed it to
-  ///     `PDFViewer.open(_:name:password:activate:sync:annotationNamePrefix:)`.
+  ///     `PDFViewer.open(_:name:password:activate:sync:syncStorage:annotationNamePrefix:)`.
   ///   - completion: Where the answer goes, from the session's delegate
   ///     queue.
   /// - Returns: A handle the viewer cancels when the loading tab closes.

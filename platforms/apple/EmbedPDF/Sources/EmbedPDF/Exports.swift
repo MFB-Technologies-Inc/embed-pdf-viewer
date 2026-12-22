@@ -5,7 +5,8 @@ public import EmbedPDFBindings
 ///
 /// Build one with ``ViewerConfigBuilder``, or with the memberwise
 /// initializer, whose every argument has a default. An unset plugin field
-/// leaves the plugin out, and a `nil` `scope` grants everything (`["*"]`).
+/// leaves the plugin out, and a `nil` `scope` follows each file's permission
+/// flags and allows what they don't govern (`["*"]` grants everything).
 /// The viewer reads the config once, when you create it.
 public typealias ViewerConfig = EmbedPDFBindings.ViewerConfig
 /// One tab in a ``PDFViewer``: its `id`, display `name`, `pageCount` and
