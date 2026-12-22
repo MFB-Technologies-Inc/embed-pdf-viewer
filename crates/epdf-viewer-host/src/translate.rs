@@ -121,6 +121,16 @@ impl Reply {
         Some(crate::sync_storage::changes_of_wire(&wire, &mut self.payloads).map(Some))
     }
 
+    /// Whether the envelope parses.
+    pub(crate) fn reads(&self) -> bool {
+        self.envelope.is_ok()
+    }
+
+    /// An envelope that does not parse, in place of this one.
+    pub(crate) fn garble(&mut self) {
+        self.envelope = serde_json::from_str("{");
+    }
+
     /// The envelope, if it reads.
     pub(crate) fn envelope_mut(&mut self) -> Option<&mut Value> {
         self.envelope.as_mut().ok()

@@ -176,6 +176,12 @@ impl HeldReply {
         self.reply.envelope_mut()
     }
 
+    /// Make the envelope one that does not parse, as a reply garbled on
+    /// the way.
+    pub fn garble(&mut self) {
+        self.reply.garble();
+    }
+
     /// Read it now, as if it had just arrived.
     pub fn deliver(self) {
         settle(self.id, self.sent, self.reply);
@@ -629,8 +635,9 @@ fn arrive(id: u64, sent: Sent, reply: Reply) {
 /// stored before the caller, or anyone listening, hears of the write, and a
 /// failed store refuses it with the binding's failure; a write that
 /// enqueued or settled a submission without changes, which would wake a
-/// sender for nothing stored, stops the binding; and a close releases the
-/// slot before it resolves.
+/// sender for nothing stored, stops the binding, as does a write whose
+/// reply or checkpoint does not read; and a close releases the slot before
+/// it resolves.
 fn settle(id: u64, sent: Sent, mut reply: Reply) {
     if !sent.lined {
         return settle_now(id, &sent, reply);
@@ -639,15 +646,22 @@ fn settle(id: u64, sent: Sent, mut reply: Reply) {
         return;
     }
     let call = LINED.with(|calls| calls.borrow_mut().remove(&id));
-    let (held, end_copy) = match call {
+    let (held, barrier, end_copy) = match call {
         Some(call) => {
             if let Some(timer) = call.timer {
                 rt::clear_timer(timer);
             }
-            (call.held, call.end_copy)
+            (call.held, call.barrier, call.end_copy)
         }
-        None => (false, None),
+        None => (false, false, None),
     };
+    // A write is a barrier other than the close, the restore and the
+    // unlock check.
+    let write = barrier
+        && !matches!(
+            sent.kind.as_str(),
+            "close" | "sync.restore" | "document.checkPasswordPermissions"
+        );
     let doc = sent.doc.clone();
     let finish = move || {
         if let Some(end) = end_copy {
@@ -658,9 +672,19 @@ fn settle(id: u64, sent: Sent, mut reply: Reply) {
         }
     };
     let binding = binding_of(&sent.doc);
+    // A write's reply that does not read may stand for a commit storage
+    // never gets: fence the binding, as upstream does with any uncertain
+    // write (`WorkerQueue.ts:417-421`, `:719-720`).
+    let fenced = binding.as_ref().filter(|_| write);
+    if !reply.reads()
+        && let Some(binding) = fenced
+    {
+        refuse(id, binding.stop());
+        return finish();
+    }
     match reply.take_checkpoint() {
         Some(Err(error)) => {
-            refuse(id, error);
+            refuse(id, fenced.map_or(error, |binding| binding.stop()));
             return finish();
         }
         Some(Ok(None)) => {

@@ -1034,3 +1034,55 @@ fn an_aborted_caller_never_sends_early_a_runtime_write_and_close_keep_their_plac
     d.k.wait(&again);
     assert_eq!(d.store.rows.borrow().pending.len(), 2);
 }
+
+/// A write whose reply does not read: the worker may have committed it,
+/// so the binding is fenced (`WorkerQueue.ts:417-421`, `:719-720` at
+/// 401af2f8db), the caller hears `recovery-required` and nothing is stored.
+fn a_write_whose_reply_does_not_read_fences_the_binding(garble: fn(&mut Value)) {
+    let d = device(StorageTimeouts::default());
+    let (sent, _off) = sender(&d.doc);
+    intercept_replies(Some(Rc::new(move |mut reply| {
+        if reply.kind() == "annotations.create" {
+            match reply.envelope() {
+                Some(envelope) if envelope.get("checkpoint").is_some() => garble(envelope),
+                _ => {}
+            }
+        }
+        Some(reply)
+    })));
+    let error = d.k.refusal(&d.create(&d.doc));
+    intercept_replies(None);
+    assert_recovery_required(&error, None);
+    assert_eq!(d.writer().state(), RecoveryState::Reopen);
+    assert_recovery_required(&d.k.refusal(&d.doc.call("sync.pending", None, vec![])), None);
+    assert_recovery_required(&d.k.refusal(&d.create(&d.doc)), None);
+    d.k.run();
+    assert_eq!(sent.get(), 0);
+    assert!(d.store.attempts.borrow().is_empty());
+}
+
+// Review fix (CU-C5b I2): a checkpoint that does not decode.
+#[test]
+fn a_committed_write_whose_checkpoint_does_not_decode_fences_the_binding() {
+    a_write_whose_reply_does_not_read_fences_the_binding(|envelope| {
+        envelope["checkpoint"] = json!({ "effective": 3 });
+    });
+}
+
+// Review fix (CU-C5b I2): an envelope that does not parse.
+#[test]
+fn a_committed_write_whose_envelope_does_not_parse_fences_the_binding() {
+    let d = device(StorageTimeouts::default());
+    intercept_replies(Some(Rc::new(|mut reply| {
+        if reply.kind() == "annotations.create" {
+            reply.garble();
+        }
+        Some(reply)
+    })));
+    let error = d.k.refusal(&d.create(&d.doc));
+    intercept_replies(None);
+    assert_recovery_required(&error, None);
+    assert_eq!(d.writer().state(), RecoveryState::Reopen);
+    assert_recovery_required(&d.k.refusal(&d.create(&d.doc)), None);
+    assert!(d.store.attempts.borrow().is_empty());
+}
