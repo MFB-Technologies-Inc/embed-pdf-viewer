@@ -641,3 +641,39 @@ only the new hash would make the guard pass over records taken on another runtim
 the guard is there to refuse. CU-C12 re-pins once its train publishes an R1218 payload: the cost is
 that the gate stays red until then.
 
+
+### CU-C9-D1: the android container tests on a `linux-x64` slice
+
+The android container (`embed-pdf-catchup1218-android`) runs an amd64 JVM, so its JVM unit tests
+load a host library linked against `linux-x64`, not `linux-arm64`. The `linux-x64` and
+`android-x64` slices at runtime `e7735d392` were built for this task in a throwaway
+`debian:trixie` amd64 container with `scripts/build-c1218.sh`; `android-arm64` is CU-C1R's
+archive. The sha256 of each is in the CU-C9 report. These slices are local and for testing only:
+the release train rebuilds every slice, so none of them ships.
+
+### CU-C9-D2: `PdfViewer.sync(document)` asks the document and suspends
+
+Upstream's `doc.sync` returns one object whose methods throw `wrong-sync-order` for the other
+order. Kotlin gives a sealed `DocumentSync` (`Disabled`, `Client`, `Server`) so each order's calls
+exist only where they apply. `PdfViewer.sync(document)` reads the order through `host.syncOrder`,
+so it became `suspend` and throws `not-ready` for a document still loading. `clientSync` and
+`serverSync` build one shape without asking, and their calls throw `wrong-sync-order` on a
+document of the other order, which is how the tests reach that reason. The cost is a source
+break: `sync(document)` called outside a coroutine no longer compiles, and `DocumentSync.apply`
+and `observeChanges` moved to `DocumentSync.Client`.
+
+### CU-C9-D3: a Kotlin `SyncStorage.acquire` answers `null` for a busy slot
+
+The foreign trait answers acquire through a completion with `acquired`, `busy` or `failWith`. The
+Kotlin `SyncStorage` interface is `suspend` and returns `SyncStorageSession?`, with `null` for
+busy and a throw for a failure. Each call runs on `Dispatchers.Default` in a scope the viewer owns
+and cancels when it shuts down or closes; a kernel cancellation cancels the call's job.
+
+### CU-C9-D4: `setTrust(TrustAnchors)` goes through a trust port
+
+`TrustAnchors` gains `uses` and `name`, which the plain `SignatureTrust` trait can't carry, so a
+new `PdfViewer.setTrust(anchors: TrustAnchors)` overload sets `anchors.port()` through
+`set_signature_trust_port`. Kotlin picks it over `setTrust(SignatureTrust?)` for a `TrustAnchors`
+argument, so an app's existing `viewer.setTrust(anchors)` now reads the certificates once when it
+is called instead of on each check. A verdict names the anchors' `name`, or the name in the
+certificate. `TrustAnchors` passed as a `SignatureTrust` behaves as before.
