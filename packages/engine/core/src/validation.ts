@@ -13,6 +13,10 @@ export {
   pdfResolveAnnotationDraft,
   pdfResolveAnnotationPatch,
 } from './annotation/checkWrite';
+export { planSyncCheckpoint, readSyncCheckpoint } from './sync/readCheckpoint';
+export type { CheckedSyncCheckpoint, SyncCheckpointContext } from './sync/readCheckpoint';
+export { syncDraftOf } from './sync/draft';
+export { reconcileSyncChange } from './sync/reconcile';
 export { planAnnotationImport, writableDraftOf } from './transfer/planAnnotationImport';
 export type { AnnotationImportPlan, PlannedAnnotation } from './transfer/planAnnotationImport';
 export { planAnnotationCopy } from './transfer/planAnnotationCopy';

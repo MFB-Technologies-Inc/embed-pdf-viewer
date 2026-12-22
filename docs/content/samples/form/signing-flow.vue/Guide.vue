@@ -5,6 +5,7 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { useForm, useFormState } from '@embedpdf/vue/form';
 import type { FormField } from '@embedpdf/vue/form';
 import { useSignature, useSignatureState } from '@embedpdf/vue/signature';
+import type { SignatureVerdict } from '@embedpdf/vue/signature';
 import { keys, people, signers, type Signer } from './people';
 
 // The last signer hands the form over to no one.
@@ -32,6 +33,16 @@ const check = computed(() => {
 /** What a person reads a field as: its tooltip. */
 const nameOf = (field: FormField) => field.alternateName ?? field.name;
 
+// Who signed is the name in the certificate. It is "Signed by" only when the signature is valid
+// in the file as it was opened and in the file a download would give.
+const whoSigned = (verdict: SignatureVerdict | null) => {
+  if (!verdict) return 'Signed, checking…';
+  const valid = verdict.summary === 'valid' && verdict.persistedSummary === 'valid';
+  const label = valid ? 'Signed by' : 'Certificate holder';
+  const status = verdict.invalidationPredicted ? 'Invalid on save' : verdict.shownSummary;
+  return `${label} ${verdict.signerName ?? 'unknown'}: ${status}`;
+};
+
 // Consent is your app's: ask before you call `finish()`. It checks the signer's fields,
 // writes the day of signing, and signs with the mark that is in the signature field.
 const finish = async () => {
@@ -55,11 +66,7 @@ const finish = async () => {
   <!-- Nothing left for this person to sign: they finished, and their fields are final. -->
   <div v-if="!signature.canFinish()" class="toolbar">
     <output class="readout">
-      {{
-        signatures
-          .map((each) => `${each.signer?.name}: ${each.verdict?.summary ?? 'checking…'}`)
-          .join(' · ')
-      }}
+      {{ signatures.map((each) => whoSigned(each.verdict)).join(' · ') }}
     </output>
     <button v-if="!last" type="button" class="button" @click="emit('handOver')">
       Hand over to Ada Lovelace

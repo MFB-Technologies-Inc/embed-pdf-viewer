@@ -4,6 +4,7 @@
   import { toFieldRef, useForm, useFormState } from '@embedpdf/svelte/form';
   import { useStamp } from '@embedpdf/svelte/stamp';
   import { useSignature, useSignatureState, useSignerRows } from '@embedpdf/svelte/signature';
+  import type { SignatureVerdict } from '@embedpdf/svelte/signature';
   import MarkButton from './MarkButton.svelte';
 
   const form = useForm();
@@ -51,11 +52,21 @@
       .catch((reason: Error) => (error = reason.message));
   }
 
+  // Who signed is the name in the certificate. It is "Signed by" only when the signature is valid
+  // in the file as it was opened and in the file a download would give.
+  const whoSigned = (verdict: SignatureVerdict | null) => {
+    if (!verdict) return 'Signed, checking…';
+    const valid = verdict.summary === 'valid' && verdict.persistedSummary === 'valid';
+    const label = valid ? 'Signed by' : 'Certificate holder';
+    const status = verdict.invalidationPredicted ? 'Invalid on save' : verdict.shownSummary;
+    return `${label} ${verdict.signerName ?? 'unknown'}: ${status}`;
+  };
+
   const readout = $derived.by(() => {
     if (!person || !field.current) return 'Getting ready…';
     if (error) return error;
     if (signatureState.busy) return 'Signing…';
-    if (signed) return `Signed by ${signed.signer.name}: ${signed.verdict?.summary ?? 'checking…'}`;
+    if (signed) return whoSigned(signed.verdict);
     if (signatureState.target) return 'Now pick the signature';
     return 'Click the field, or pick the signature';
   });

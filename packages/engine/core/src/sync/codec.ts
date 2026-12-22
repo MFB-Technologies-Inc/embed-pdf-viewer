@@ -1,21 +1,25 @@
 /**
- * Changes and answers as JSON, each resource in base64, for a relay, a
+ * Changes, snapshots and answers as JSON, each resource in base64, for a relay, a
  * server or a database. Input may be hostile, so a parse checks the shape,
  * the limits and every resource against its id before anything uses it,
  * the cheapest checks first.
  */
+import { answerRowsOf } from './answerKeys';
 import { isSyncKey } from './key';
 import { isSyncOwner } from './owner';
+import { isValidSyncRevision } from './revision';
 import {
+  SYNC_ANSWER_FORMAT,
+  SYNC_ANSWER_VERSION,
   SYNC_CHANGE_FORMAT,
   SYNC_CHANGE_VERSION,
   type SyncAnswer,
   type SyncChange,
-  type SyncKey,
   type SyncRecord,
   type SyncSnapshot,
 } from './types';
-import { ANNOTATION_RESOURCE_ROLE_NAMES } from '../annotation/resources';
+import { ANNOTATION_RESOURCE_ROLE_NAMES, assertAnnotationResources } from '../annotation/resources';
+import { ANNOTATION_SUBTYPES, type AnnotationSubtype } from '../annotation/subtype';
 import { EngineError } from '../errors/EngineError';
 import { EngineErrorCode } from '../errors/EngineErrorCode';
 import { decodedLengthOf, fromBase64, toBase64 } from '../resource/base64';
@@ -27,16 +31,20 @@ import {
 } from '../transfer/bundleLimits';
 
 export interface SyncTransferOptions {
-  /** The limits a change or an answer is written and read under; the bundles' otherwise. */
+  /** Changes, snapshots and answers use the bundle limits unless specified here. */
   readonly limits?: BundleLimits;
 }
 
 type Payload = 'change' | 'answer' | 'snapshot';
 
+// Only snapshot JSON carries these fields. A server can build SyncSnapshot directly from its rows.
+const SYNC_SNAPSHOT_FORMAT = 'embedpdf/sync-snapshot';
+const SYNC_SNAPSHOT_VERSION = 1;
+
 const PAYLOAD_FIELDS: Record<Payload, readonly string[]> = {
   change: ['format', 'version', 'base', 'opId', 'records', 'resources'],
   snapshot: ['base', 'records', 'resources'],
-  answer: ['records', 'none', 'resources'],
+  answer: ['format', 'version', 'base', 'submissionId', 'records', 'none', 'resources'],
 };
 const RECORD_FIELDS = ['type', 'key', 'rev', 'data', 'owner', 'resources'] as const;
 const RESOURCE_ID_PATTERN = /^sha256-[0-9a-f]{64}$/;
@@ -47,14 +55,33 @@ const RESOURCE_ENTRY_CHARACTERS = 81;
 const ENVELOPE_CHARACTERS = 512;
 
 /**
- * Check an author's change or snapshot before copying its resources to
- * the worker. The worker verifies the hashes of the bytes it receives.
+ * Checked and server imports validate the whole transfer. A trusted client
+ * snapshot can already be in memory without ever having been encoded. Keep
+ * its row and resource limits and let the planner decide individual records.
  */
-export function assertSyncInput(input: SyncChange | SyncSnapshot): void {
-  if (!isRecord(input) || !isRecord(input.resources)) invalid('change', 'missing resources');
+export function assertSyncInput(
+  input: SyncChange | SyncSnapshot,
+  check: 'manifest' | 'envelope' = 'manifest',
+): void {
+  if (!isRecord(input)) invalid('change', 'it is not an object');
+  if (input.format === SYNC_SNAPSHOT_FORMAT)
+    invalid('snapshot', 'use parseSyncSnapshot(text) before calling apply()');
   const payload =
     'format' in input || 'version' in input || 'opId' in input ? 'change' : 'snapshot';
-  assertManifest(payload, input, sizesOf(input.resources), DEFAULT_BUNDLE_LIMITS);
+  assertEnvelope(payload, input);
+  const sizes = sizesOf(payload, input.resources);
+  if (check === 'envelope') {
+    if (!Array.isArray(input.records)) invalid(payload, 'records is not a list');
+    transferBytes(
+      payload,
+      { records: input.records, none: [] },
+      sizes,
+      DEFAULT_BUNDLE_LIMITS,
+      payload === 'change',
+    );
+    return;
+  }
+  assertManifest(payload, input, sizes, DEFAULT_BUNDLE_LIMITS);
 }
 
 /**
@@ -63,7 +90,8 @@ export function assertSyncInput(input: SyncChange | SyncSnapshot): void {
  */
 export function stringifySyncChange(change: SyncChange, options?: SyncTransferOptions): string {
   const limits = options?.limits ?? DEFAULT_BUNDLE_LIMITS;
-  assertManifest('change', change, sizesOf(change.resources), limits);
+  assertEnvelope('change', change);
+  assertManifest('change', change, sizesOf('change', change.resources), limits);
   const { format, version, base, opId, records } = change;
   return JSON.stringify({
     format,
@@ -95,22 +123,129 @@ export async function parseSyncChange(
   return { format, version, base, opId, records, resources };
 }
 
-/** The JSON of `answer`, as a server written in JavaScript gives it. */
-export function stringifySyncAnswer(answer: SyncAnswer, options?: SyncTransferOptions): string {
+/**
+ * Split a snapshot into ordered, self-contained transfers for stringifySyncSnapshot
+ * or apply. Each part shares the original records and byte arrays. An empty
+ * snapshot gives one empty part. If one record and its resources cannot fit,
+ * the call fails with PayloadTooLarge before returning any parts.
+ */
+export function splitSyncSnapshot(
+  snapshot: SyncSnapshot,
+  options?: SyncTransferOptions,
+): SyncSnapshot[] {
   const limits = options?.limits ?? DEFAULT_BUNDLE_LIMITS;
-  const resources = answer.resources ?? {};
-  assertManifest('answer', { ...answer, resources }, sizesOf(resources), limits);
+  assertEnvelope('snapshot', snapshot);
+  assertFields('snapshot', snapshot);
+  const sizes = sizesOf('snapshot', snapshot.resources);
+  const named = new Set<string>();
+  const parts: SyncSnapshot[] = [];
+  const emptyBytes = manifestBytesOf({ records: [], none: [] });
+  let records: SyncRecord[] = [];
+  let resources: Record<ResourceId, Uint8Array> = {};
+  let manifest = emptyBytes;
+  let files = 0;
+  let count = 0;
+  function flush() {
+    parts.push({ base: snapshot.base, records, resources });
+    records = [];
+    resources = {};
+    manifest = emptyBytes;
+    files = count = 0;
+  }
+
+  for (const [index, record] of snapshot.records.entries()) {
+    assertRecord('snapshot', record, index, sizes, named);
+    const ids = new Set(Object.values(record.resources));
+    const bytes = manifestBytesOf(record);
+    let additional = 0;
+    let newFiles = 0;
+    for (const id of ids) {
+      const size = sizes.get(id)!;
+      withinLimit('snapshot', limits, 'resourceBytes', size);
+      if (!(id in resources)) {
+        additional++;
+        newFiles += size;
+      }
+    }
+    // A nonempty array gains a comma as well as the new row.
+    const next = manifest + 1 + bytes;
+    if (
+      records.length &&
+      (records.length + 1 > limits.items ||
+        count + additional > limits.resources ||
+        next > limits.manifestBytes ||
+        next + files + newFiles > limits.bundleBytes)
+    )
+      flush();
+    manifest += bytes + (records.length ? 1 : 0);
+    records.push(record);
+    for (const id of ids) {
+      if (id in resources) continue;
+      resources[id] = snapshot.resources[id]!;
+      count++;
+      files += resources[id]!.byteLength;
+    }
+    if (records.length === 1) {
+      withinLimit('snapshot', limits, 'items', 1);
+      withinLimit('snapshot', limits, 'resources', count);
+      withinLimit('snapshot', limits, 'manifestBytes', manifest);
+      withinLimit('snapshot', limits, 'bundleBytes', manifest + files);
+    }
+  }
+  assertNamedResources('snapshot', sizes, named);
+  if (!records.length) transferBytes('snapshot', { records, none: [] }, sizes, limits);
+  flush();
+  return parts;
+}
+
+/** Encode a full snapshot or a server broadcast as versioned JSON with all referenced bytes. */
+export function stringifySyncSnapshot(
+  snapshot: SyncSnapshot,
+  options?: SyncTransferOptions,
+): string {
+  const limits = options?.limits ?? DEFAULT_BUNDLE_LIMITS;
+  assertEnvelope('snapshot', snapshot);
+  const { base, records, resources } = snapshot;
+  assertManifest('snapshot', snapshot, sizesOf('snapshot', resources), limits);
   return JSON.stringify({
-    records: answer.records,
-    none: answer.none,
+    format: SYNC_SNAPSHOT_FORMAT,
+    version: SYNC_SNAPSHOT_VERSION,
+    base,
+    records,
     resources: encode(resources),
   });
 }
 
-/**
- * The answer a text holds, checked as {@link parseSyncChange} checks a
- * change: `{ records, none, resources? }`, every key in `none` a key.
- */
+/** Check the snapshot version, manifest, limits and resource hashes, then return the rows for apply(). */
+export async function parseSyncSnapshot(
+  text: string,
+  options?: SyncTransferOptions,
+): Promise<SyncSnapshot> {
+  const limits = options?.limits ?? DEFAULT_BUNDLE_LIMITS;
+  const { value, sizes } = readText('snapshot', text, limits);
+  assertManifest('snapshot', value, sizes, limits);
+  const resources = await decode('snapshot', value.resources as Record<string, string>);
+  const { base, records } = value as unknown as SyncSnapshot;
+  return { base, records, resources };
+}
+
+/** Check a direct answer. Only the matching submission can supply omitted bytes. */
+export function assertSyncAnswer(
+  answer: SyncAnswer,
+  limits: BundleLimits = DEFAULT_BUNDLE_LIMITS,
+  submitted?: SyncChange['resources'],
+): void {
+  assertEnvelope('answer', answer);
+  assertManifest('answer', answer, sizesOf('answer', answer.resources), limits, submitted);
+}
+
+/** Encode an answer. Resources already in this submission need not travel twice. */
+export function stringifySyncAnswer(answer: SyncAnswer, options?: SyncTransferOptions): string {
+  assertSyncAnswer(answer, options?.limits);
+  return JSON.stringify({ ...answer, resources: encode(answer.resources) });
+}
+
+/** Decode the envelope and verify supplied bytes. Settlement checks omitted bytes against the submission. */
 export async function parseSyncAnswer(
   text: string,
   options?: SyncTransferOptions,
@@ -118,12 +253,9 @@ export async function parseSyncAnswer(
   const limits = options?.limits ?? DEFAULT_BUNDLE_LIMITS;
   const { value, sizes } = readText('answer', text, limits);
   assertManifest('answer', value, sizes, limits);
-  const resources = await decode('answer', (value.resources ?? {}) as Record<string, string>);
-  return {
-    records: value.records as SyncRecord[],
-    none: value.none as SyncKey[],
-    resources,
-  };
+  const resources = await decode('answer', value.resources as Record<string, string>);
+  const { format, version, base, submissionId, records, none } = value as unknown as SyncAnswer;
+  return { format, version, base, submissionId, records, none, resources };
 }
 
 /** Parse the text once its length allows it, and size each resource from its base64. */
@@ -153,9 +285,15 @@ function readText(
       cause: error,
     });
   }
-  if (!isRecord(value)) invalid(payload, 'it is not an object');
-  const encoded = value.resources ?? (payload === 'answer' ? {} : undefined);
-  if (!isRecord(encoded)) invalid(payload, 'it has no resources');
+  if (payload === 'snapshot') {
+    if (!isRecord(value)) invalid(payload, 'it is not an object');
+    const { format, version, ...snapshot } = value;
+    if (format !== SYNC_SNAPSHOT_FORMAT) invalid(payload, 'unknown format');
+    assertSyncVersion(payload, SYNC_SNAPSHOT_VERSION, version);
+    value = snapshot;
+  }
+  assertEnvelope(payload, value);
+  const encoded = value.resources;
   const sizes = new Map<string, number>();
   for (const [id, base64] of Object.entries(encoded)) {
     const size = typeof base64 === 'string' ? decodedLengthOf(base64) : null;
@@ -165,6 +303,70 @@ function readText(
   return { value, sizes };
 }
 
+/** Check this before reading any fields specific to a version of a stored or transmitted value. */
+export function assertSyncVersion(
+  payload: Payload | 'checkpoint',
+  expected: number,
+  received: unknown,
+): void {
+  if (!Number.isSafeInteger(received))
+    throw new EngineError(
+      EngineErrorCode.InvalidArg,
+      `sync ${payload}: missing or malformed version`,
+      payload === 'checkpoint' ? { details: { reason: 'invalid-checkpoint' } } : undefined,
+    );
+  if (received !== expected) {
+    throw new EngineError(
+      EngineErrorCode.InvalidArg,
+      `sync ${payload}: unsupported version ${received}`,
+      {
+        details: { reason: 'unsupported-version', expected, received },
+      },
+    );
+  }
+}
+
+/** Check the version before interpreting any fields specific to that version. */
+function assertEnvelope(
+  payload: Payload,
+  value: unknown,
+): asserts value is Record<string, unknown> & { resources: object } {
+  if (!isRecord(value)) invalid(payload, 'it is not an object');
+  if (payload !== 'snapshot') {
+    const format = payload === 'change' ? SYNC_CHANGE_FORMAT : SYNC_ANSWER_FORMAT;
+    if (value.format !== format) invalid(payload, 'unknown format');
+    const expected = payload === 'change' ? SYNC_CHANGE_VERSION : SYNC_ANSWER_VERSION;
+    assertSyncVersion(payload, expected, value.version);
+  }
+  if (!isRecord(value.resources)) invalid(payload, 'missing resources');
+  if (payload === 'change' && (typeof value.opId !== 'string' || value.opId.length === 0))
+    invalid(payload, 'missing operation id');
+  if (
+    payload === 'answer' &&
+    (typeof value.submissionId !== 'string' || value.submissionId.length === 0)
+  )
+    invalid(payload, 'missing submission id');
+}
+
+function transferBytes(
+  payload: Payload,
+  manifest: { records: readonly unknown[]; none: readonly unknown[]; [field: string]: unknown },
+  sizes: ReadonlyMap<string, number>,
+  limits: BundleLimits,
+  measureManifest = true,
+): number {
+  withinLimit(payload, limits, 'items', manifest.records.length + manifest.none.length);
+  withinLimit(payload, limits, 'resources', sizes.size);
+  let bytes = measureManifest ? manifestBytesOf(manifest) : 0;
+  withinLimit(payload, limits, 'manifestBytes', bytes);
+  for (const size of sizes.values()) {
+    withinLimit(payload, limits, 'resourceBytes', size);
+    bytes += size;
+  }
+  withinLimit(payload, limits, 'bundleBytes', bytes);
+  return bytes;
+}
+
 /**
  * Everything but the resources' bytes, given their sizes by id: the
  * envelope, the limits, each record's shape, and that records and
@@ -172,49 +374,71 @@ function readText(
  */
 function assertManifest(
   payload: Payload,
-  value: unknown,
+  value: Record<string, unknown>,
   sizes: ReadonlyMap<string, number>,
   limits: BundleLimits,
-): asserts value is Record<string, unknown> {
-  if (!isRecord(value)) invalid(payload, 'it is not an object');
+  submitted?: SyncChange['resources'],
+): void {
+  const { records, none } = assertFields(payload, value);
+  let bytes = transferBytes(
+    payload,
+    payload === 'answer'
+      ? {
+          format: value.format,
+          version: value.version,
+          base: value.base,
+          submissionId: value.submissionId,
+          records,
+          none,
+        }
+      : { records, none },
+    sizes,
+    limits,
+  );
+
+  const named = new Set<string>();
+  for (const [index, record] of records.entries()) {
+    assertRecord(payload, record, index, sizes, named);
+  }
+  if (payload === 'answer') {
+    answerRowsOf({ records, none });
+    withinLimit(payload, limits, 'resources', named.size);
+    if (submitted) {
+      // Verify the fully resolved size, counting each referenced buffer once.
+      for (const id of named) {
+        if (sizes.has(id)) continue;
+        const held = submitted[id as ResourceId];
+        if (!held) invalid(payload, `missing resource ${id} in this submission`);
+        withinLimit(payload, limits, 'resourceBytes', held.byteLength);
+        bytes += held.byteLength;
+      }
+      withinLimit(payload, limits, 'bundleBytes', bytes);
+    }
+  }
+  assertNamedResources(payload, sizes, named);
+}
+
+function assertFields(payload: Payload, value: Record<string, unknown>) {
   const fields = PAYLOAD_FIELDS[payload];
   for (const field of Object.keys(value)) {
     if (!fields.includes(field)) {
       invalid(payload, `it has an unknown field '${field}'`);
     }
   }
-  if (payload === 'change') {
-    if (value.format !== SYNC_CHANGE_FORMAT) {
-      invalid(payload, `unknown format ${JSON.stringify(value.format)}`);
-    }
-    if (value.version !== SYNC_CHANGE_VERSION) {
-      invalid(payload, `unknown version ${JSON.stringify(value.version)}`);
-    }
-    if (typeof value.opId !== 'string' || value.opId.length === 0) {
-      invalid(payload, 'its opId is not a string');
-    }
-  }
-  if (payload !== 'answer') assertBase(value.base);
+  assertBase(payload, value.base);
   const { records } = value;
   if (!Array.isArray(records)) invalid(payload, 'records is not a list');
   const none = payload === 'answer' ? value.none : [];
   if (!Array.isArray(none)) invalid(payload, 'none is not a list');
 
-  withinLimit(payload, limits, 'items', records.length + none.length);
-  withinLimit(payload, limits, 'resources', sizes.size);
-  let bytes = manifestBytesOf({ records, none });
-  withinLimit(payload, limits, 'manifestBytes', bytes);
-  for (const size of sizes.values()) {
-    withinLimit(payload, limits, 'resourceBytes', size);
-    bytes += size;
-  }
-  withinLimit(payload, limits, 'bundleBytes', bytes);
+  return { records, none };
+}
 
-  const named = new Set<string>();
-  records.forEach((record, index) => assertRecord(payload, record, index, sizes, named));
-  none.forEach((key, index) => {
-    if (!isSyncKey(key)) invalid(payload, `none ${index} is not a key`);
-  });
+function assertNamedResources(
+  payload: Payload,
+  sizes: ReadonlyMap<string, number>,
+  named: ReadonlySet<string>,
+): void {
   for (const id of sizes.keys()) {
     if (!RESOURCE_ID_PATTERN.test(id))
       invalid(payload, `${JSON.stringify(id)} is not a resource id`);
@@ -224,7 +448,7 @@ function assertManifest(
 
 const BASE_FIELDS = ['sha256', 'sizeBytes', 'layerSha256'];
 
-function assertBase(base: unknown): void {
+function assertBase(payload: Payload, base: unknown): void {
   if (
     !isRecord(base) ||
     Object.keys(base).some((field) => !BASE_FIELDS.includes(field)) ||
@@ -236,7 +460,7 @@ function assertBase(base: unknown): void {
     ('layerSha256' in base &&
       (typeof base.layerSha256 !== 'string' || !SHA256_PATTERN.test(base.layerSha256)))
   ) {
-    invalid('change', 'its base is not a file version: { sha256, sizeBytes, layerSha256? }');
+    invalid(payload, 'its base is not a file version: { sha256, sizeBytes, layerSha256? }');
   }
 }
 
@@ -272,6 +496,8 @@ function assertRecord(
   ) {
     invalid(payload, `${where} has no revision: { n, session }`);
   }
+  if (payload === 'answer' && !isValidSyncRevision(rev))
+    invalid(payload, `${where} has an invalid revision`);
   const data = record.data;
   if (data !== null && (!isRecord(data) || typeof data.subtype !== 'string')) {
     invalid(payload, `${where} has data that is no annotation`);
@@ -290,9 +516,28 @@ function assertRecord(
     if (typeof id !== 'string' || !RESOURCE_ID_PATTERN.test(id)) {
       invalid(payload, `${where} names ${JSON.stringify(id)}, which is not a resource id`);
     }
-    if (!sizes.has(id)) invalid(payload, `${where} names ${id}, which the ${payload} doesn't hold`);
+    if (payload !== 'answer' && !sizes.has(id))
+      invalid(payload, `${where} names ${id}, which the ${payload} doesn't hold`);
     named.add(id);
   }
+  if (payload === 'answer') assertSyncRecordResources(data, record.resources, payload, where);
+}
+
+/** The server must be able to return each submitted record as a confirmed row. */
+export function assertSyncRecordResources(
+  data: unknown,
+  resources: Readonly<Record<string, unknown>>,
+  payload: Payload,
+  where: string,
+): void {
+  if (!data) {
+    if (Object.keys(resources).length) invalid(payload, `${where} is a deletion with resources`);
+    return;
+  }
+  const subtype = (data as { subtype: AnnotationSubtype }).subtype;
+  if (!ANNOTATION_SUBTYPES.includes(subtype) || subtype === 'unsupported' || subtype === 'widget')
+    invalid(payload, `${where} has an unsupported kind`);
+  assertAnnotationResources(subtype, resources, 'create');
 }
 
 /** Decode each resource and check it against its id. */
@@ -328,10 +573,13 @@ function encode(resources: Readonly<Record<string, Uint8Array>>): Record<string,
   return encoded;
 }
 
-function sizesOf(resources: Readonly<Record<string, Uint8Array>>): Map<string, number> {
+function sizesOf(
+  payload: Payload,
+  resources: Readonly<Record<string, Uint8Array>>,
+): Map<string, number> {
   const sizes = new Map<string, number>();
   for (const [id, bytes] of Object.entries(resources ?? {})) {
-    if (!(bytes instanceof Uint8Array)) invalid('change', `resource ${id} is not bytes`);
+    if (!(bytes instanceof Uint8Array)) invalid(payload, `resource ${id} is not bytes`);
     sizes.set(id, bytes.length);
   }
   return sizes;

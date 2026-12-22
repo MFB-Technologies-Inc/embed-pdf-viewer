@@ -104,6 +104,10 @@ import down052 from './052_contents_version.down.sql';
 import sql052 from './052_contents_version.sql';
 import down053 from './053_viewports_version.down.sql';
 import sql053 from './053_viewports_version.sql';
+import down054 from './054_pdf_password_session_permissions.down.sql';
+import sql054 from './054_pdf_password_session_permissions.sql';
+import down055 from './055_tenant_revocations.down.sql';
+import sql055 from './055_tenant_revocations.sql';
 import type { MigrationSource } from '../../migrator/runner';
 
 /**
@@ -285,5 +289,17 @@ export const postgresMigrations: ReadonlyArray<MigrationSource> = [
     name: '053_viewports_version.sql',
     sql: sql053,
     down: down053,
+  },
+  {
+    version: '054',
+    name: '054_pdf_password_session_permissions.sql',
+    sql: sql054,
+    down: down054,
+  },
+  {
+    version: '055',
+    name: '055_tenant_revocations.sql',
+    sql: sql055,
+    down: down055,
   },
 ];

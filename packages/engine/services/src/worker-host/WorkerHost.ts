@@ -4,6 +4,13 @@ import type {
 } from '@embedpdf/engine-core/runtime';
 import {
   DEFAULT_BUNDLE_LIMITS,
+  SYNC_OUTGOING_CAPABILITIES,
+  SYNC_INCOMING_CAPABILITIES,
+  permissionFlagsOf,
+  checkCapability,
+  validateScopeArray,
+  describeProtection,
+  protectedCapabilities,
   AbortError,
   EMPTY_TRANSFER,
   EngineError,
@@ -17,6 +24,9 @@ import {
   EngineErrorCode,
   serializeError,
   wirePack,
+  type SyncCheckpointChanges,
+  type SyncBase,
+  type SyncCheckpoint,
   type AnnotationsCreateWorkerRequest,
   type AnnotationsDeleteWorkerRequest,
   type DocumentCheckPasswordPermissionsWorkerRequest,
@@ -124,6 +134,8 @@ import {
   type ChangeResult,
   type DocumentApplyWorkerRequest,
   type SyncApplyWorkerRequest,
+  type SyncAnswerWorkerRequest,
+  type SyncPendingWorkerRequest,
   type SyncKeyOfWorkerRequest,
   type SyncOpenRequest,
   type SyncRefOfWorkerRequest,
@@ -369,6 +381,18 @@ export class WorkerHost {
    * a host that never opens one never creates an engine.
    */
   private rehearsal: RustSessionRehearsal | null = null;
+  /** A change must not answer retries or evict older undo records until its transaction commits. */
+  private readonly stagedChanges = new WeakMap<
+    DocumentSession,
+    {
+      readonly opId: string;
+      readonly fingerprint: string;
+      readonly result: KeptResult;
+      readonly record: ChangeRecord | null;
+    }
+  >();
+  /** Only a freshly authorized open or unlock can accept a restore, once. */
+  private readonly restoring = new WeakMap<DocumentSession, string>();
   /** The sync a locked session keeps once it is unlocked, by session key. */
   private readonly lockedSync = new Map<string, SyncOpenRequest>();
   private readonly baseDocuments: BaseDocumentRegistry;
@@ -578,6 +602,8 @@ export class WorkerHost {
     let sync: SyncTracker | undefined;
     // The sync of the document a write changes, if it keeps one.
     let writtenSync: SyncTracker | undefined;
+    let checkpoint: SyncCheckpointChanges | null | undefined;
+    let tracking = false;
     try {
       // A parked signing candidate freezes the session: every mutating kind
       // is refused at dispatch, before any native write, until the signing
@@ -593,12 +619,16 @@ export class WorkerHost {
       // page is read until the job ends.
       if (written && msg.kind !== 'shutdown') {
         writtenSync = syncTrackerOf(written);
+        tracking = !!writtenSync?.trackingCheckpoints;
         writtenSync?.beforeWrite(pagesWrittenBy(msg), ctrl.signal);
       }
       if (transacted && writesDocument(msg)) {
         transacted.beginTransaction(msg.opId);
         sync = syncTrackerOf(transacted);
-        sync?.beginJob('syncSendsNothing' in msg && msg.syncSendsNothing === true);
+        sync?.beginJob(
+          'syncSendsNothing' in msg && msg.syncSendsNothing === true,
+          'syncDeliveryError' in msg ? msg.syncDeliveryError : undefined,
+        );
       }
       // What the write draws with no font for a character is read back at
       // finishMutation; start from nothing.
@@ -651,6 +681,18 @@ export class WorkerHost {
           break;
         case 'sync.apply':
           resultPack = this.handleSyncApply(msg, ctrl.signal);
+          break;
+        case 'sync.restore':
+          resultPack = wirePack({
+            tag: 'sync.restore',
+            hasPending: this.restoreSync(this.requireSession(msg), msg.checkpoint, ctrl.signal),
+          });
+          break;
+        case 'sync.pending':
+          resultPack = this.handleSyncPending(msg, ctrl.signal);
+          break;
+        case 'sync.answer':
+          resultPack = this.handleSyncAnswer(msg, ctrl.signal);
           break;
         case 'sync.snapshot':
           resultPack = this.handleSyncSnapshot(msg, ctrl.signal);
@@ -878,9 +920,16 @@ export class WorkerHost {
             `unknown request kind: ${(msg as WorkerRequest).kind}`,
           );
       }
-      if (transacted?.inTransaction()) transacted.commitTransaction();
+      if (transacted?.inTransaction()) this.commitWrite(transacted);
+      // Even a settlement with no PDF writes can remove a submission.
+      checkpoint = sync?.checkpointChanges() ?? undefined;
       sync?.endJob(true);
-      this.resolve(msg, resultPack);
+      sync = undefined;
+      this.resolve(
+        msg,
+        resultPack,
+        tracking && !writtenSync?.trackingCheckpoints ? null : checkpoint,
+      );
     } catch (err) {
       // A write committed before the throw stays written; its table stays with it.
       let dropped = false;
@@ -888,8 +937,13 @@ export class WorkerHost {
         transacted.abortTransaction();
         dropped = true;
       }
+      // A failure after native commit cannot be retried on this PDF. Never
+      // expose its changed state under the previous durable generation.
+      const uncertain = !dropped && (checkpoint || sync?.checkpointChanges());
       sync?.endJob(!dropped);
       const error: SerializedEngineError = serializeError(err);
+      if (transacted) this.settleChange(transacted, error);
+      if (uncertain) error.details = { reason: 'recovery-required', outcome: 'worker' };
       // Reject envelopes never carry binary; explicit EMPTY_TRANSFER
       // documents that intent.
       this.post(wirePack({ kind: 'reject', jobId: msg.jobId, error }, EMPTY_TRANSFER));
@@ -951,9 +1005,20 @@ export class WorkerHost {
    * Answers a job with its result in page space. The handler decided which
    * buffers to move; the host relays that decision on the `resolve` envelope.
    */
-  private resolve(msg: FileSpaceJob, pack: WirePack<WorkerResultPayload<PdfCoordinates>>): void {
+  private resolve(
+    msg: FileSpaceJob,
+    pack: WirePack<WorkerResultPayload<PdfCoordinates>>,
+    checkpoint?: SyncCheckpointChanges | null,
+  ): void {
     const result = resultInPageSpace(pack.payload, this.visibleBoxesFor(msg));
-    this.post(wirePack({ kind: 'resolve', jobId: msg.jobId, result }, pack.transfer));
+    const reply = { kind: 'resolve' as const, jobId: msg.jobId, result };
+    if (checkpoint === undefined) return this.post(wirePack(reply, pack.transfer));
+    if (checkpoint === null) return this.post(wirePack({ ...reply, checkpoint }, pack.transfer));
+    // The writer detached these bytes before commit. No live retry buffer moves.
+    const transfer = Object.values(checkpoint.resources).map(
+      (bytes) => bytes.buffer as ArrayBuffer,
+    );
+    this.post(wirePack({ ...reply, checkpoint }, [...pack.transfer, ...transfer]));
   }
 
   /** The visible boxes of the request's document, read only when a result asks for one. */
@@ -1050,26 +1115,107 @@ export class WorkerHost {
         ...(req.password ? { passwordRejected: true } : {}),
       });
     }
-    this.sessions.set(key, session);
-    if (req.sync) this.keepSync(session, req.sync);
-    return wirePack({
-      tag: 'open',
-      docId: req.docId,
-      security: new SecurityReader(this.runtime).checkPasswordPermissions(
+    try {
+      const security = new SecurityReader(this.runtime).checkPasswordPermissions(
         session,
         req.password ?? '',
-      ),
-      protection: this.probeProtection(session),
-      ...(req.reserveObjectNumbers
-        ? { objectNumbers: session.reserveObjectNumbers(req.reserveObjectNumbers) }
-        : {}),
-      lastObjectNumber: session.lastObjectNumber(),
-    });
+      );
+      const protection = this.probeProtection(session, req.sync);
+      const recoveryBase = this.keepSync(
+        session,
+        req.sync,
+        security.pdfPermissionsBits,
+        protection,
+      );
+      const objectNumbers = req.reserveObjectNumbers
+        ? session.reserveObjectNumbers(req.reserveObjectNumbers)
+        : undefined;
+      this.sessions.set(key, session);
+      return wirePack({
+        tag: 'open',
+        docId: req.docId,
+        security,
+        protection,
+        ...(recoveryBase ? { recoveryBase } : {}),
+        ...(objectNumbers ? { objectNumbers } : {}),
+        lastObjectNumber: session.lastObjectNumber(),
+      });
+    } catch (error) {
+      this.disposeSession(key, session);
+      throw error;
+    }
   }
 
-  /** Keep the sync of a session that just opened, or unlocked. No key is read yet. */
-  private keepSync(session: DocumentSession, sync: SyncOpenRequest): void {
-    SyncTracker.keep(this.runtime, session, this.fonts, sync.session);
+  /** Every input reaches this point with its actual PDF permissions, including a parked open. */
+  private keepSync(
+    session: DocumentSession,
+    sync: SyncOpenRequest | undefined,
+    pdfPermissionsBits: number | null,
+    protection: DocumentProtection | null,
+  ): SyncBase | null {
+    if (!sync) return null;
+    SyncTracker.keep(this.runtime, session, this.fonts, sync.session, sync.order);
+    if (!sync.recovery) return null;
+    const { userId, scope } = sync.recovery;
+    if (
+      sync.order !== 'server' ||
+      typeof userId !== 'string' ||
+      !userId.trim() ||
+      !Array.isArray(scope)
+    ) {
+      throw new EngineError(
+        EngineErrorCode.InvalidArg,
+        'sync: recovery requires an identified server writer',
+      );
+    }
+    validateScopeArray(scope);
+    const enforced = session.signedDocumentPolicy === 'protect' ? protection : null;
+    const flags = permissionFlagsOf(pdfPermissionsBits);
+    for (const capability of [...SYNC_OUTGOING_CAPABILITIES, ...SYNC_INCOMING_CAPABILITIES]) {
+      if (checkCapability(capability, scope, flags, enforced)) continue;
+      if (enforced && protectedCapabilities(enforced).has(capability)) {
+        throw new EngineError(
+          EngineErrorCode.ProtectedDocument,
+          describeProtection(capability, enforced),
+        );
+      }
+      throw new PermissionDenied(capability, 'engine-local');
+    }
+
+    this.restoring.set(session, userId);
+    return syncTrackerOf(session)!.base();
+  }
+
+  private restoreSync(
+    session: DocumentSession,
+    checkpoint: SyncCheckpoint | null,
+    signal: AbortSignal,
+  ): boolean {
+    const userId = this.restoring.get(session);
+    if (!userId) throw new EngineError(EngineErrorCode.Conflict, 'sync: no restore requested');
+    this.restoring.delete(session);
+    const tracker = syncTrackerOf(session)!;
+    if (checkpoint !== null) {
+      session.beginTransaction(generateUuid());
+      try {
+        tracker.beginJob(true);
+        const changed = tracker.restore(checkpoint, userId, signal);
+        session.commitTransaction();
+        tracker.endJob(true);
+        if (changed) {
+          session.invalidateDerived();
+          session.noteEdit();
+        }
+      } catch (error) {
+        if (session.inTransaction()) session.abortTransaction();
+        tracker.endJob(false);
+        throw error;
+      } finally {
+        tracker.writeEnded();
+      }
+    }
+    tracker.trackCheckpoints();
+    return tracker.hasPending;
   }
 
   /**
@@ -1103,10 +1249,15 @@ export class WorkerHost {
    * still opens: protection is then `null` (nothing is known to be
    * signed), and the reads report the failure on their own.
    */
-  private probeProtection(session: DocumentSession): DocumentProtection | null {
+  private probeProtection(
+    session: DocumentSession,
+    sync?: SyncOpenRequest,
+  ): DocumentProtection | null {
     try {
       return new SignatureReader(this.runtime, session).readProtection();
-    } catch {
+    } catch (error) {
+      // Recovery could modify the opening document before the first read.
+      if (sync?.recovery && session.signedDocumentPolicy === 'protect') throw error;
       return null;
     }
   }
@@ -1157,6 +1308,7 @@ export class WorkerHost {
     req: SignaturesPrepareWorkerRequest,
   ): WirePack<WorkerResultPayload<PdfCoordinates>> {
     const session = this.requireSession(req);
+    syncTrackerOf(session)?.assertNoPending();
     // The live document is untouched: no mutation, no artifact.
     const result = new SignatureMutator(
       this.runtime,
@@ -1175,6 +1327,9 @@ export class WorkerHost {
     req: SignaturesCompleteWorkerRequest,
   ): WirePack<WorkerResultPayload<PdfCoordinates>> {
     const session = this.requireSession(req);
+    // A replay of an earlier completion installs nothing.
+    if (session.pendingSigning?.prepared.signingId === req.input.signingId)
+      syncTrackerOf(session)?.assertNoPending();
     const result = new SignatureMutator(
       this.runtime,
       session,
@@ -1669,10 +1824,23 @@ export class WorkerHost {
     return prior.result as ChangeResult<C>;
   }
 
-  /**
-   * Runs a change and keeps its answer under `opId`: the result and the record
-   * that undoes it, or a refusal the change keeps (see `isKeptRefusal`).
-   */
+  private commitWrite(session: DocumentSession): void {
+    session.commitTransaction();
+    this.settleChange(session);
+  }
+
+  /** A failed commit can itself be a refusal the caller must get again, such as a full layer. */
+  private settleChange(session: DocumentSession, error?: SerializedEngineError): void {
+    const change = this.stagedChanges.get(session);
+    if (!change) return;
+    this.stagedChanges.delete(session);
+    const { opId, fingerprint, result, record } = change;
+    const ledger = changeLedgerOf(session);
+    if (!error) ledger.keepApplied(opId, fingerprint, result, record);
+    else if (isKeptRefusal(error.code)) ledger.keepRefused(opId, fingerprint, error);
+  }
+
+  /** Stage a success for commit. A refusal during the change already has its final answer. */
   private recorded<C extends PdfCoordinates | PageCoordinates>(
     session: DocumentSession,
     opId: string,
@@ -1691,12 +1859,12 @@ export class WorkerHost {
       sync?.noteChange(opId, applied.items, signal, space);
       const result = resultOf(session, applied);
       // Kept in the space it answers in (KeptResult).
-      ledger.keepApplied(
+      this.stagedChanges.set(session, {
         opId,
         fingerprint,
-        result as KeptResult,
-        result.meta.undoable ? applied.record : null,
-      );
+        result: result as KeptResult,
+        record: result.meta.undoable ? applied.record : null,
+      });
       return result;
     } catch (err) {
       if (EngineError.is(err) && isKeptRefusal(err.code)) {
@@ -2460,28 +2628,34 @@ export class WorkerHost {
         ),
       });
     }
-    const parked = this.sessions.get(sessionKey(req.docId));
-    let session: DocumentSession;
-    if (parked?.isLocked()) {
-      parked.unlockWith(req.password);
-      parked.password = req.password;
-      session = parked;
-      const kept = this.lockedSync.get(sessionKey(req.docId));
-      this.lockedSync.delete(sessionKey(req.docId));
-      if (kept) this.keepSync(session, kept);
-    } else {
-      session = this.requireSession(req);
+    const key = sessionKey(req.docId);
+    const parked = this.sessions.get(key);
+    const unlocking = !!parked && parked.isLocked();
+    const session = unlocking ? parked : this.requireSession(req);
+    const check = () =>
+      new SecurityReader(this.runtime).checkPasswordPermissions(
+        session,
+        req.password,
+        req.mode ?? 'any',
+      );
+    const security = unlocking ? session.unlockWith(req.password, check) : check();
+    if (unlocking) session.password = req.password;
+    const sync = unlocking ? this.lockedSync.get(key) : undefined;
+    this.lockedSync.delete(key);
+    try {
+      const protection = this.probeProtection(session, sync);
+      const recoveryBase = this.keepSync(session, sync, security.pdfPermissionsBits, protection);
+      return wirePack({
+        tag: 'document.checkPasswordPermissions',
+        security,
+        protection,
+        ...(recoveryBase ? { recoveryBase } : {}),
+      });
+    } catch (error) {
+      // A wrong password never gets here. A failed restore must leave no readable session.
+      if (unlocking) this.disposeSession(key, session);
+      throw error;
     }
-    const security = new SecurityReader(this.runtime).checkPasswordPermissions(
-      session,
-      req.password,
-      req.mode ?? 'any',
-    );
-    return wirePack({
-      tag: 'document.checkPasswordPermissions',
-      security,
-      protection: this.probeProtection(session),
-    });
   }
 
   private handleFontsRegister(
@@ -2589,22 +2763,24 @@ export class WorkerHost {
     const key = sessionKey(req.docId, req.layerName);
     const session = this.sessions.get(key);
     if (session) {
-      disposeFormModel(this.runtime, session);
-      disposeSignatureModel(this.runtime, session);
-      session.close();
-      this.sessions.delete(key);
+      this.disposeSession(key, session);
     }
     return wirePack({ tag: 'close' });
+  }
+
+  private disposeSession(key: string, session: DocumentSession): void {
+    this.sessions.delete(key);
+    this.lockedSync.delete(key);
+    disposeFormModel(this.runtime, session);
+    disposeSignatureModel(this.runtime, session);
+    session.close();
   }
 
   private handleClose(req: CloseWorkerRequest): WirePack<WorkerResultPayload<PdfCoordinates>> {
     this.rehearsal?.close(req.docId);
     for (const [key, session] of Array.from(this.sessions.entries())) {
       if (!sessionKeyBelongsToDoc(key, req.docId)) continue;
-      disposeFormModel(this.runtime, session);
-      disposeSignatureModel(this.runtime, session);
-      session.close();
-      this.sessions.delete(key);
+      this.disposeSession(key, session);
     }
     return wirePack({ tag: 'close' });
   }
@@ -2614,12 +2790,7 @@ export class WorkerHost {
   ): WirePack<WorkerResultPayload<PdfCoordinates>> {
     if (!this.destroyed) {
       this.destroyed = true;
-      for (const session of this.sessions.values()) {
-        disposeFormModel(this.runtime, session);
-        disposeSignatureModel(this.runtime, session);
-        session.close();
-      }
-      this.sessions.clear();
+      for (const [key, session] of this.sessions) this.disposeSession(key, session);
       this.rehearsal?.destroy();
       this.rehearsal = null;
       this.residency.closeIdle();
@@ -2993,10 +3164,18 @@ export class WorkerHost {
     payload: P,
     artifactPath?: string,
   ): WirePack<WorkerResultPayload<PdfCoordinates>> {
+    // Empty operations bypass finishMutation. The transaction decides
+    // whether the new base is required, including a failed artifact save.
+    if (
+      payload.tag === 'annotations.flatten' ||
+      payload.tag === 'pages.flatten' ||
+      payload.tag === 'redaction.apply'
+    )
+      syncTrackerOf(session)?.requireNewBase();
     // The write is done and read back: keep it. Nothing after this point
     // can abort it; a failure from here on (the layer save) leaves a
     // committed write that the caller must not mistake for a refused one.
-    if (session.inTransaction()) session.commitTransaction();
+    if (session.inTransaction()) this.commitWrite(session);
     // A final change ends undo for itself and everything before it.
     if (FINAL_CHANGES.has(payload.tag)) changeLedgerOf(session).endUndo();
     // Every successful write funnels through here. Forms mutators
@@ -3018,14 +3197,6 @@ export class WorkerHost {
     const fonts = fontsChangedSince(this.runtime, session)
       ? { ...written, fontsChanged: true as const }
       : written;
-    // Empty operations bypass finishMutation. The transaction decides
-    // whether the new base is required, including a failed artifact save.
-    if (
-      payload.tag === 'annotations.flatten' ||
-      payload.tag === 'pages.flatten' ||
-      payload.tag === 'redaction.apply'
-    )
-      syncTrackerOf(session)?.requireNewBase();
     const sync = this.syncWriteOf(session);
     const reported = sync ? { ...fonts, sync: sync.facts } : fonts;
     const transfer = sync?.transfer ?? [];
@@ -3046,6 +3217,7 @@ export class WorkerHost {
     return {
       facts: {
         opId: local.opId,
+        ...(local.enqueued ? { enqueued: true as const } : {}),
         ...(local.base ? { base: local.base } : {}),
         records: local.records,
         resources: local.resources,
@@ -3073,20 +3245,7 @@ export class WorkerHost {
   ): WirePack<WorkerResultPayload<PdfCoordinates>> {
     const session = this.requireSession(req);
     const tracker = this.requireSyncTracker(session, req.docId);
-    // Records of another file name other annotations: none is applied. A
-    // copy opened with another saved layer, or with none, is another file.
-    const base = tracker.base();
-    if (
-      base.sha256 !== req.base.sha256 ||
-      base.sizeBytes !== req.base.sizeBytes ||
-      base.layerSha256 !== req.base.layerSha256
-    ) {
-      throw new EngineError(
-        EngineErrorCode.Conflict,
-        'sync: the records belong to another version of the file',
-        { details: { reason: 'other-version', expected: req.base, actual: base } },
-      );
-    }
+    tracker.checkBase(req.base);
     const applied = tracker.apply(req.records, req.resources, req.limits, signal, req.author);
     const payload = {
       tag: 'sync.apply' as const,
@@ -3096,6 +3255,36 @@ export class WorkerHost {
     // Records that only wait, or were superseded, write nothing: no save.
     if (applied.written.length === 0) return wirePack(payload);
     return this.finishMutation(session, payload, req.artifactPath);
+  }
+
+  private handleSyncPending(
+    req: SyncPendingWorkerRequest,
+    signal: AbortSignal,
+  ): WirePack<WorkerResultPayload<PdfCoordinates>> {
+    const tracker = this.requireSyncTracker(this.requireSession(req), req.docId);
+    const submissions = tracker.pendingSubmissions(signal);
+    const transfer = new Set<ArrayBuffer>();
+    for (const { change } of submissions) {
+      for (const bytes of Object.values(change.resources))
+        transfer.add(bytes.buffer as ArrayBuffer);
+    }
+    return wirePack({ tag: 'sync.pending', submissions }, [...transfer]);
+  }
+
+  private handleSyncAnswer(
+    req: SyncAnswerWorkerRequest,
+    signal: AbortSignal,
+  ): WirePack<WorkerResultPayload<PdfCoordinates>> {
+    const session = this.requireSession(req);
+    const tracker = this.requireSyncTracker(session, req.docId);
+    const { status, written } = tracker.answer(req.answer, signal);
+    const payload = {
+      tag: 'sync.answer' as const,
+      status,
+      written,
+      hasPending: tracker.hasPending,
+    };
+    return written.length ? this.finishMutation(session, payload) : wirePack(payload);
   }
 
   /** `doc.sync.snapshot`: everything that differs from the file as opened, as records. */

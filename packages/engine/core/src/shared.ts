@@ -464,11 +464,18 @@ export {
 } from './transfer/formRepeat';
 export { widgetFlagsOf, widgetPlacementOf } from './transfer/formFieldCreates';
 
+export type {
+  SyncStorage,
+  SyncStorageBatch,
+  SyncStorageSession,
+  SyncRecovery,
+} from './sync/storage';
 // Sync: local annotation changes out as records, and records from elsewhere
 // in, for an app's own storage or real-time channel.
 export type {
   SyncAnnotation,
   SyncAnswer,
+  SyncSubmission,
   SyncApplyResult,
   SyncBase,
   SyncChange,
@@ -482,7 +489,12 @@ export type {
   SyncRevision,
   SyncSnapshot,
 } from './sync/types';
-export { SYNC_CHANGE_FORMAT, SYNC_CHANGE_VERSION } from './sync/types';
+export {
+  SYNC_ANSWER_FORMAT,
+  SYNC_ANSWER_VERSION,
+  SYNC_CHANGE_FORMAT,
+  SYNC_CHANGE_VERSION,
+} from './sync/types';
 export { decodeSyncKey, encodeSyncKey, isSyncKey, pageOfSyncKey } from './sync/key';
 export { isSyncOwner, syncOwnerOf } from './sync/owner';
 export {
@@ -499,8 +511,11 @@ export type { SyncTransferOptions } from './sync/codec';
 export {
   parseSyncAnswer,
   parseSyncChange,
+  parseSyncSnapshot,
+  splitSyncSnapshot,
   stringifySyncAnswer,
   stringifySyncChange,
+  stringifySyncSnapshot,
 } from './sync/codec';
 
 // Attachment vocabulary — one set of file metadata fields shared by the

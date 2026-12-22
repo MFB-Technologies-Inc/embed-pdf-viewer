@@ -19,6 +19,35 @@ export {
   type CompletionRefusal,
 } from './gate';
 export {
+  combineTrust,
+  trustedCertificates,
+  type FromAList,
+  type TrustAnchor,
+  type TrustAnchors,
+  type TrustRestriction,
+  type TrustedCertificate,
+  type TrustProblem,
+  type TrustRequest,
+  type TrustSource,
+  type TrustSourceGap,
+  type TrustUse,
+} from './anchors';
+export type {
+  AuthorityAt,
+  AuthorityQualificationAnswer,
+  CertificateQualification,
+  QualificationAnswer,
+  QualificationProblem,
+  QualificationRequest,
+  QualificationWarning,
+  QualifiedFor,
+  QualifiedStatus,
+  SignatureQualification,
+  SignerQualificationAnswer,
+  TimestampQualification,
+} from './qualification';
+export {
+  validateCertificatePath,
   validateChain,
   type AppliedValidationTime,
   type TrustPort,
@@ -44,6 +73,7 @@ export {
   type TimestampVerdict,
   type ValidateSignaturesOptions,
 } from './verdict';
+export { documentVerdict, type DocumentCoverage, type DocumentVerdict } from './document-verdict';
 export type {
   LongTermGap,
   LongTermGapReason,
@@ -72,10 +102,16 @@ export {
   type PersonalKeyStore,
   type PersonalSigner,
 } from './signers/personal';
-export { certificateCommonName, selfSignedCertificate } from './signers/self-signed';
+export {
+  certificateCommonName,
+  certificateSubject,
+  selfSignedCertificate,
+  type CertificateSubject,
+} from './signers/self-signed';
 export {
   createTestCertificateAuthority,
   type TestCertificateAuthority,
+  type TestQcStatements,
   type Unrevocable,
 } from './signers/test-authority';
 export type { RevocationReason } from './revocation/answer';

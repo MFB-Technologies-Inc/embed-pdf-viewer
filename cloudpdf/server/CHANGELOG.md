@@ -1,5 +1,37 @@
 # @cloudpdf/server
 
+## 3.9.0
+
+### Minor Changes
+
+- [#1278](https://github.com/embedpdf/embed-pdf-viewer/pull/1278) by [@bobsingor](https://github.com/bobsingor) – Self-hosted CloudPDF servers can relay EU trusted lists to browsers at `GET /v1/trust-lists/{list}`. Enable the route with `CLOUDPDF_TRUST_LISTS=1` or `trustLists` in `buildApp()`. It is off by default.
+
+  The route needs no document token and remains available in restricted read-only mode. Each instance allows 120 requests per minute per client IP. A `429` response includes `Retry-After` and the error code `TooManyRequests`.
+
+  `CLOUDPDF_TRUST_PROXY=1` now trusts one hop for all per-IP limits. Previously it trusted the entire forwarded chain. Set the correct hop count or trusted proxy addresses if your server sits behind multiple proxies.
+
+## 3.8.0
+
+### Patch Changes
+
+- [#1257](https://github.com/embedpdf/embed-pdf-viewer/pull/1257) by [@bobsingor](https://github.com/bobsingor) – Fix HTTP 500 errors when opening password-protected PDFs on PostgreSQL with a correct password. Run `cloudpdf-server migrate up` to apply migration 054, which lets password sessions store the full 32-bit PDF permission mask.
+
+- [#1258](https://github.com/embedpdf/embed-pdf-viewer/pull/1258) by [@bobsingor](https://github.com/bobsingor) – Scope JWT revocations and live stream closures to the token's tenant. The server
+  rejects past expiry times and preserves the longest expiry on repeated revocations.
+
+  Stop older replicas before applying migration 055 with `cloudpdf-server migrate up`,
+  then start the updated server. Direct guard callers must pass
+  `isRevoked(jti, tenantId)`. Custom realtime buses now carry
+  `{ tenantId, jti, expiresAt }` on revocation.
+
+## 3.7.0
+
+### Patch Changes
+
+- [#1239](https://github.com/embedpdf/embed-pdf-viewer/pull/1239) by [@bobsingor](https://github.com/bobsingor) – Creating a popup that opens or closes an existing note now requires permission to edit the note. If the check fails, the note stays unchanged and the popup is not created.
+
+- [#1245](https://github.com/embedpdf/embed-pdf-viewer/pull/1245) by [@bobsingor](https://github.com/bobsingor) – A render or appearance request whose query holds a `__proto__`, `constructor` or `prototype` key now answers `400 InvalidArg`, as does a query with conflicting paths, which used to answer `500`. The server reads `apiAuth` and the request's other facts only from the request itself, and the engine host child's environment takes no key from `Object.prototype`.
+
 ## 3.6.0
 
 ## 3.5.0

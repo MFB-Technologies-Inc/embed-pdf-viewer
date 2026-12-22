@@ -1,5 +1,29 @@
 # @embedpdf/viewer
 
+## 3.9.0
+
+### Minor Changes
+
+- [#1273](https://github.com/embedpdf/embed-pdf-viewer/pull/1273) by [@bobsingor](https://github.com/bobsingor) – `trustedCertificates()` and `combineTrust()` are now exported from the viewer, with the `TrustedCertificate` type, to write `plugins.signature.trust`. `trustedCertificates()` lists your certificates with what each is for and the name the viewer shows for it, and `combineTrust()` puts several sources together.
+
+  When you edit a document or change `plugins.signature.trust`, the viewer hides the previous results until the new check succeeds. Both signature panels offer a retry if validation fails. "Not revoked" requires an actual revocation answer.
+
+## 3.8.0
+
+### Minor Changes
+
+- [#1254](https://github.com/embedpdf/embed-pdf-viewer/pull/1254) by [@bobsingor](https://github.com/bobsingor) – Connect annotation sync from the viewer's config, and give a `documents` entry an `id` and open options of its own.
+
+  `sync` takes an order (`'client'` or `'server'`) or a connection, `clientSync(connect)` or `serverSync(connect)`, which the package now exports: `connect` is called for each document as it opens, with its id and its `doc.sync`, and may return a cleanup that runs as the document closes. A running viewer follows `sync`, from `.config` or the element's `.sync`: the next document that opens connects with the new one, and open documents keep their connection. `annotationNamePrefix` is what the names of new annotations start with, one prefix per author.
+
+  A new `src` now opens after the other changes made in the same task, whichever was set first, so its document opens with the `sync` and the `fetch` set with it.
+
+  A `documents` entry takes an `id` of your own and the options a document opens with: `identity`, `scope`, `sync`, `syncStorage` and `annotationNamePrefix`. An option an entry gives replaces the viewer's for that document.
+
+  The `id` names a document the viewer reads itself (a URL, a `File` or bytes) in every event and in what you keep per document, such as a sync room. The viewer never changes an `id` you give: the second document under one fails to open, with a `conflict` error in its tab.
+
+## 3.7.0
+
 ## 3.6.0
 
 ## 3.5.0

@@ -4,6 +4,7 @@ import { EngineErrorCode } from '../../src/errors/EngineErrorCode';
 import { answeredRecordOf, planSyncAnswer } from '../../src/sync/answer';
 import { decodeSyncKey, encodeSyncKey } from '../../src/sync/key';
 import type { SyncRecord } from '../../src/sync/types';
+import { DEFAULT_BUNDLE_LIMITS } from '../../src/transfer/bundleLimits';
 import { SimDevice, SimFile } from '../helpers/syncDevices';
 
 const NOTE = 'named:3:file-note';
@@ -24,20 +25,37 @@ const row = (n: number, contents: string): SyncRecord => ({
 const answered = () => new SimDevice('me', new SimFile(), true);
 
 describe('planSyncAnswer', () => {
-  it('keeps peer state free of server queues and rejects a server answer', () => {
-    const peer = new SimDevice('me', new SimFile(), false);
-    const local = peer.update(NOTE, { contents: 'local' })!;
-    expect(peer.state.server).toBeUndefined();
+  it('settles a correction that hides more children than one transfer can hold', () => {
+    const device = answered();
+    const local = device.update(NOTE, { contents: 'pending' })!;
+    const deletion = { ...row(2, ''), data: null };
+    const plan = planSyncAnswer({
+      state: device.state,
+      submissionId: local.opId,
+      keys: [deletion.key],
+      answer: { records: [deletion], none: [] },
+      document: device.view,
+      limits: { ...DEFAULT_BUNDLE_LIMITS, items: 1 },
+    });
+    expect(plan.pending.server!.unanswered.size).toBe(0);
+    expect([...plan.waiting.values()].filter(Boolean)).toHaveLength(2);
+    expect(plan.accepted.get(NOTE)).toEqual(deletion);
+  });
+
+  it('keeps client state free of server queues and rejects a server answer', () => {
+    const client = new SimDevice('me', new SimFile(), false);
+    const local = client.update(NOTE, { contents: 'local' })!;
+    expect(client.state.server).toBeUndefined();
     expect(() =>
       planSyncAnswer({
-        state: peer.state,
-        opId: local.opId,
+        state: client.state,
+        submissionId: local.opId,
         keys: [decodeSyncKey(NOTE)!],
         answer: { records: [row(7, 'remote')], none: [] },
-        document: peer.view,
+        document: client.view,
       }),
     ).toThrow(expect.objectContaining({ code: EngineErrorCode.InvalidArg }));
-    expect(peer.state.records.get(NOTE)?.data?.contents).toBe('local');
+    expect(client.state.records.get(NOTE)?.data?.contents).toBe('local');
   });
 
   it('installs a confirmed row even when it shares the local provisional revision', () => {
@@ -81,7 +99,7 @@ describe('planSyncAnswer', () => {
     const change = device.update(NOTE, { contents: 'mine' })!;
     const input = {
       state: device.state,
-      opId: change.opId,
+      submissionId: change.opId,
       keys: [decodeSyncKey(NOTE)!],
       document: device.view,
     };
@@ -94,6 +112,32 @@ describe('planSyncAnswer', () => {
         answer: { records: [{ ...row(1, 'x'), rev: { n: 0, session: '' } }], none: [] },
       }),
     ).toThrow(expect.objectContaining({ code: EngineErrorCode.InvalidArg }));
+  });
+
+  it('rejects repeated, extra and conflicting answers before consuming any key', () => {
+    const device = answered();
+    const local = device.update(NOTE, { contents: 'pending' })!;
+    const key = decodeSyncKey(NOTE)!;
+    const other = decodeSyncKey('named:3:extra')!;
+    const stored = row(2, 'server');
+    for (const answer of [
+      { records: [stored, stored], none: [] },
+      { records: [stored], none: [key] },
+      { records: [], none: [key, key] },
+      { records: [stored], none: [other] },
+      { records: [], none: [other] },
+    ]) {
+      expect(() =>
+        planSyncAnswer({
+          state: device.state,
+          submissionId: local.opId,
+          keys: [key],
+          answer,
+          document: device.view,
+        }),
+      ).toThrow(expect.objectContaining({ code: EngineErrorCode.InvalidArg }));
+    }
+    expect(device.state.server!.unanswered.size).toBe(1);
   });
 
   it('removes an annotation the change made when the server has no row for it', () => {
@@ -121,6 +165,30 @@ describe('planSyncAnswer', () => {
     expect(device.state.records.get(NOTE)!.rev.n).toBe(7);
   });
 
+  it('reads the file only if no outstanding edit or confirmed row can win', () => {
+    const device = answered();
+    const first = device.update(NOTE, { contents: 'first' })!;
+    const second = device.update(NOTE, { contents: 'second' })!;
+    const keys = [decodeSyncKey(NOTE)!];
+    const refuse = (opId: string) =>
+      planSyncAnswer({
+        state: device.state,
+        submissionId: opId,
+        keys,
+        answer: { records: [], none: keys },
+        document: {
+          ...device.view,
+          fileOf: () => {
+            throw new Error('unexpected file read');
+          },
+        },
+      });
+    expect(refuse(first.opId).writes).toEqual([]);
+    device.answer(first.opId, { records: [], none: keys });
+    device.receive([row(4, 'confirmed')]);
+    expect(refuse(second.opId).writes).toEqual([{ type: 'update', record: row(4, 'confirmed') }]);
+  });
+
   it('changes nothing when an answer arrives a second time', () => {
     const device = answered();
     const first = device.update(NOTE, { contents: 'one' })!;
@@ -129,7 +197,7 @@ describe('planSyncAnswer', () => {
     device.answer(second.opId, { records: [row(2, 'two')], none: [] });
     const again = planSyncAnswer({
       state: device.state,
-      opId: first.opId,
+      submissionId: first.opId,
       keys: [decodeSyncKey(NOTE)!],
       answer: { records: [row(1, 'one')], none: [] },
       document: device.view,

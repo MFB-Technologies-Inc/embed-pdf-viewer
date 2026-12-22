@@ -88,7 +88,10 @@ export interface JwtPluginOptions {
    * Backward compat: passing a bare `{ secret }` is treated as HS256.
    */
   verifier: JwtVerifierConfig | { secret: string };
-  /** Routes that should bypass authentication (e.g. health checks). */
+  /**
+   * Routes that bypass authentication: a path, or a route's own pattern (`/v1/trust-lists/*`),
+   * which only the requests that route serves match.
+   */
   publicPaths?: ReadonlyArray<string>;
   /**
    * Static API auth tokens (the deployment's root credential). A
@@ -141,6 +144,16 @@ function asConfig(input: JwtPluginOptions['verifier']): JwtVerifierConfig {
  * request. Routes use `requireTenant(req)` to read it.
  */
 export async function registerJwtAuth(app: FastifyInstance, opts: JwtPluginOptions): Promise<void> {
+  // Every request starts with each of these as a field of its own. A guard
+  // that reads one the hooks never set must get this default, not whatever
+  // the prototype chain answers: a value on `Object.prototype` named
+  // `apiAuth` would otherwise read as the root credential.
+  app.decorateRequest('apiAuth', false);
+  app.decorateRequest('tenant', undefined);
+  app.decorateRequest('downloadLink', undefined);
+  app.decorateRequest('docPassword', undefined);
+  app.decorateRequest('editRequest', undefined);
+
   const verifier: JwtVerifier = createJwtVerifier(asConfig(opts.verifier));
   const publics = new Set(opts.publicPaths ?? []);
   const apiTokens = (opts.apiAuthTokens ?? []).filter((t) => t.length > 0);
@@ -154,7 +167,7 @@ export async function registerJwtAuth(app: FastifyInstance, opts: JwtPluginOptio
     // Compare on the pathname: `req.url` carries the querystring, which
     // must not defeat a public-path or health-check match.
     const pathname = req.url.split('?', 1)[0] ?? req.url;
-    if (publics.has(pathname)) return;
+    if (publics.has(pathname) || publics.has(req.routeOptions.url ?? '')) return;
     if (pathname === '/healthz' || pathname === '/readyz') return;
 
     if (limiter) {
