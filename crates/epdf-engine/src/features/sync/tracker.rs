@@ -35,7 +35,9 @@ use crate::identity::{AnnotationRef, PageObjectNumber, PageRef};
 use crate::mutation::list_position::{End, ListPosition};
 use crate::session::document::DocumentSession;
 use crate::sync::answer::{SyncAnswerInput, plan_sync_answer};
-use crate::sync::checkpoint::{SyncCheckpoint, SyncCheckpointChanges, SyncCheckpointScope};
+#[cfg(feature = "call-count")]
+use crate::sync::checkpoint::SyncCheckpoint;
+use crate::sync::checkpoint::{SyncCheckpointChanges, SyncCheckpointScope};
 use crate::sync::codec::{SyncInputCheck, assert_sync_input, base_value, sync_answer_of};
 use crate::sync::key::{decode_sync_key, encode_sync_key, page_of_sync_key};
 use crate::sync::local::{SyncLocalChangeInput, plan_local_change};
@@ -583,6 +585,8 @@ impl SyncTracker {
     }
 
     /// What a refusal of `key` puts back, while one is kept (`originalOf`).
+    /// Only the `call-count` probes read it, as upstream's tests do.
+    #[cfg(feature = "call-count")]
     pub(crate) fn original_of(&self, key: &str) -> Option<SyncOriginal> {
         self.store.borrow().originals.as_ref()?.get(&key.to_owned()).cloned()
     }
@@ -845,7 +849,9 @@ impl SyncTracker {
 
     /// The complete generation `generation` of `user_id`, taken between
     /// jobs (`checkpoint`). `Unknown` without a checkpoint writer or
-    /// mid-job (upstream throws a plain `Error`).
+    /// mid-job (upstream throws a plain `Error`). Only the `call-count`
+    /// probes read it, as upstream's tests do.
+    #[cfg(feature = "call-count")]
     pub fn checkpoint(
         &mut self,
         session: &DocumentSession,

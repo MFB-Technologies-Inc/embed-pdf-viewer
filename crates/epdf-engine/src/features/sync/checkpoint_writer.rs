@@ -12,10 +12,9 @@ use serde_json::Value;
 use super::journal::JournaledMap;
 use super::record_store::SyncRecordStore;
 use crate::error::{EngineError, EngineErrorCode};
-use crate::sync::checkpoint::{
-    SyncCheckpoint, SyncCheckpointChanges, SyncCheckpointScope, stored_sync_submission_of,
-    sync_checkpoint_of,
-};
+#[cfg(feature = "call-count")]
+use crate::sync::checkpoint::{SyncCheckpoint, SyncCheckpointScope, sync_checkpoint_of};
+use crate::sync::checkpoint::{SyncCheckpointChanges, stored_sync_submission_of};
 use crate::sync::state::{Rec, SyncServerState};
 use crate::sync::types::{SyncRecord, SyncResources};
 
@@ -82,7 +81,9 @@ impl SyncCheckpointWriter {
         Ok(writer)
     }
 
-    /// The complete generation `generation` of `store` (`full`).
+    /// The complete generation `generation` of `store` (`full`). Only the
+    /// `call-count` probes read it, as upstream's tests do.
+    #[cfg(feature = "call-count")]
     pub fn full(
         &self,
         scope: &SyncCheckpointScope,
