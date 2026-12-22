@@ -235,6 +235,9 @@ pub struct LocalDocumentSync {
     doc_id: String,
     layer_name: Option<String>,
     table: Option<LocalSyncTable>,
+    /// Every reply's `checkpoint`, once [`Self::record_checkpoints`] asked
+    /// for them: what storage would commit, for tests that stand in for it.
+    checkpoints: Option<Vec<(Value, Vec<Vec<u8>>)>>,
 }
 
 impl LocalDocumentSync {
@@ -244,7 +247,27 @@ impl LocalDocumentSync {
         layer_name: Option<String>,
         order: Option<SyncOrder>,
     ) -> Self {
-        Self { doc_id: doc_id.into(), layer_name, table: order.map(LocalSyncTable::new) }
+        Self {
+            doc_id: doc_id.into(),
+            layer_name,
+            table: order.map(LocalSyncTable::new),
+            checkpoints: None,
+        }
+    }
+
+    /// Keep the `checkpoint` of every reply from now on, for
+    /// [`Self::take_checkpoints`]. For tests that stand in for storage.
+    #[doc(hidden)]
+    pub fn record_checkpoints(&mut self) {
+        self.checkpoints.get_or_insert_with(Vec::new);
+    }
+
+    /// The `checkpoint` of each reply since the last take, in order, each
+    /// with the bytes it names as its own payloads from 0; `null` for a
+    /// write that ended the document's storage claim.
+    #[doc(hidden)]
+    pub fn take_checkpoints(&mut self) -> Vec<(Value, Vec<Vec<u8>>)> {
+        self.checkpoints.as_mut().map(std::mem::take).unwrap_or_default()
     }
 
     /// The order the document opened in, `None` without sync (`order`).
@@ -446,8 +469,11 @@ impl LocalDocumentSync {
         if ask.is_some_and(|ask| ask.sends_nothing) && request.get("opId").is_some() {
             request["syncSendsNothing"] = json!(true);
         }
-        let (result, event, payloads) =
+        let (result, event, payloads, checkpoint) =
             answer_of(host.call_with_cancel(&request.to_string(), payloads, cancel))?;
+        if let (Some(kept), Some(checkpoint)) = (self.checkpoints.as_mut(), checkpoint) {
+            kept.push(own_payloads(checkpoint, &payloads));
+        }
         // An answer carries its events as `events`, or one as `event`.
         let one = result.get("event").filter(|event| !event.is_null());
         let many = result.get("events").and_then(Value::as_array).into_iter().flatten();
@@ -456,6 +482,15 @@ impl LocalDocumentSync {
         }
         if let (Some(ask), Some(facts)) = (ask, result.get("sync").filter(|s| !s.is_null())) {
             self.send(host, facts, &payloads, ask.number, events)?;
+        }
+        // A restore that left a submission waiting wakes the senders, as
+        // the open or unlock it completes does (`resumePending`).
+        if request["kind"] == "sync.restore"
+            && result.get("hasPending") == Some(&Value::Bool(true))
+            && let Some(table) = self.table.as_mut()
+        {
+            table.has_pending = true;
+            table.wake_senders();
         }
         // Only a committed answer reaches here. It has no local write to
         // publish (`notice`).
@@ -792,8 +827,8 @@ fn assert_every_resource(
     Ok(())
 }
 
-/// An answer's result, its sync facts and its payloads.
-type Answer = (Value, Option<Value>, Vec<Vec<u8>>);
+/// A reply's result, its event, its payloads and its checkpoint, if any.
+type Answer = (Value, Option<Value>, Vec<Vec<u8>>, Option<Value>);
 
 fn answer_of(response: HostResponse) -> Result<Answer, EngineError> {
     let mut envelope: Value = serde_json::from_str(&response.json).map_err(wire)?;
@@ -801,7 +836,24 @@ fn answer_of(response: HostResponse) -> Result<Answer, EngineError> {
         return Err(serde_json::from_value(error.take()).map_err(wire)?);
     }
     let event = envelope.get_mut("event").map(Value::take).filter(|e| !e.is_null());
-    Ok((envelope["result"].take(), event, response.payloads))
+    let checkpoint = envelope.as_object_mut().and_then(|envelope| envelope.remove("checkpoint"));
+    Ok((envelope["result"].take(), event, response.payloads, checkpoint))
+}
+
+/// A reply's `checkpoint` with the bytes it names as its own payloads from
+/// 0.
+fn own_payloads(mut checkpoint: Value, payloads: &[Vec<u8>]) -> (Value, Vec<Vec<u8>>) {
+    let mut own = Vec::new();
+    if let Some(resources) = checkpoint.get_mut("resources").and_then(Value::as_object_mut) {
+        for named in resources.values_mut() {
+            let index = named.get("payload").and_then(Value::as_u64).unwrap_or(u64::MAX);
+            if let Some(bytes) = payloads.get(index as usize) {
+                named["payload"] = json!(own.len());
+                own.push(bytes.clone());
+            }
+        }
+    }
+    (checkpoint, own)
 }
 
 fn records_of(records: Option<&Value>) -> Result<Vec<SyncRecord>, EngineError> {

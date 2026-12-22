@@ -71,6 +71,9 @@ pub(crate) struct WritePlanInput<'a, 'v> {
     /// A delete is about to remove these members (the watch's `removing`
     /// originals, called directly as `changing` is).
     pub removing: &'a dyn Fn(&[Value]) -> Result<(), EngineError>,
+    /// A recreated object has no native capture to put it back in the page
+    /// stack (`placeCreated`).
+    pub place_created: &'a dyn Fn(&str, &AnnotationRef),
     pub services: WriteServices<'a>,
     pub cancel: &'a CancelToken,
 }
@@ -306,8 +309,11 @@ pub(crate) fn write_sync_plan(
                 .map_err(|e| unknown(format!("a record did not serialize: {e}")))?;
             let reference: AnnotationRef = serde_json::from_value(annotation["ref"].clone())
                 .map_err(|e| unknown(format!("a created annotation has no ref: {e}")))?;
-            keys.borrow_mut()
-                .assign(&[SyncKeyAssignment { reference, key: Some(key_value.clone()) }]);
+            keys.borrow_mut().assign(&[SyncKeyAssignment {
+                reference: reference.clone(),
+                key: Some(key_value.clone()),
+            }]);
+            (input.place_created)(&key, &reference);
             view.forget(page);
             written.push(SyncWritten {
                 session: record.rev().map(|rev| rev.session.clone()).unwrap_or_default(),

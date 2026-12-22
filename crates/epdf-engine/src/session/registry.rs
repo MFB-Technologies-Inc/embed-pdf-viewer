@@ -197,6 +197,36 @@ impl SessionRegistry {
         }
     }
 
+    /// [`SessionRegistry::unlock_parked`], then `verify` on the unlocked
+    /// session; a `verify` that fails parks the session again as it was
+    /// (`unlockWith(password, verify)`): the user password opens the PDF
+    /// even when the caller requires the owner's.
+    pub fn unlock_parked_checked<T>(
+        &mut self,
+        key: &SessionKey,
+        password: &str,
+        verify: impl FnOnce(&DocumentSession) -> Result<T, EngineError>,
+    ) -> Result<T, EngineError> {
+        let session = self.sessions.get(key).ok_or_else(|| not_open(key))?;
+        // PERF: a second copy of the parked bytes for each unlock attempt,
+        // held until `verify` answers. Upstream keeps a load closure over
+        // the one copy instead.
+        let parked = session.parked();
+        self.unlock_parked(key, password)?;
+        let session = self.sessions.get_mut(key).ok_or_else(|| not_open(key))?;
+        match verify(session) {
+            Ok(verified) => Ok(verified),
+            Err(error) => {
+                let base_key = parked.layer().map(|layer| layer.base_key.clone());
+                session.repark(parked);
+                if let Some(base_key) = base_key {
+                    self.bases.release(&base_key);
+                }
+                Err(error)
+            }
+        }
+    }
+
     /// Whether `key` names a session parked for a password.
     pub fn is_locked(&self, key: &SessionKey) -> bool {
         self.sessions.get(key).is_some_and(DocumentSession::is_locked)

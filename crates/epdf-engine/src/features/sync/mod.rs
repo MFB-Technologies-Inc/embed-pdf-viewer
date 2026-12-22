@@ -6,6 +6,7 @@
 //! ([`client::LocalDocumentSync`]) is public, a native app's `doc.sync`; the
 //! watch is public because a create names it in its services.
 
+pub(crate) mod checkpoint_writer;
 pub mod client;
 pub(crate) mod journal;
 pub(crate) mod original;

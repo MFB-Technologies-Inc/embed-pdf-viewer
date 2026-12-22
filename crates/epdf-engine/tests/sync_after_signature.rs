@@ -9,6 +9,7 @@
 mod common;
 
 use common::sync_network::*;
+use common::sync_storage::*;
 use epdf_engine::error::EngineErrorCode;
 use epdf_engine::features::sync::probe;
 use epdf_engine::sync::encode_sync_key;
@@ -116,6 +117,71 @@ fn edit_before_signing(
 fn expect_other_version(error: epdf_engine::error::EngineError) {
     assert_eq!(error.code, EngineErrorCode::Conflict, "{error:?}");
     assert_eq!(error.details.unwrap()["reason"], "other-version");
+}
+
+#[test]
+// ts: packages/engine/main/test/sync-after-signature.test.ts:170
+fn signing_releases_storage_for_the_old_base_the_signed_file_needs_a_fresh_open() {
+    let f = fixture();
+    let options = OpenOptions { scope: None, ..server_writer("ann") };
+    let (mut doc, _, _) =
+        open_stored(&f.engine, "stored", Source::Bytes(&f.file), &options, None).unwrap();
+    sign(&mut doc);
+    // The worker's part: the signing ends the claim (`checkpoint: null`),
+    // which the main half answers by releasing storage (`reopen`), and the
+    // session's sync waits for a fresh open.
+    let checkpoints = doc.sync.take_checkpoints();
+    let (last, _) = checkpoints.last().expect("the signing's checkpoint");
+    assert_eq!(*last, Value::Null);
+    let error = doc.snapshot().unwrap_err();
+    assert_eq!(error.details.unwrap()["reason"], "needs-new-base");
+}
+
+#[test]
+// ts: packages/engine/main/test/sync-after-signature.test.ts:203
+fn signing_waits_for_submissions_respects_cancellation_and_preserves_retries_on_the_signed_base() {
+    let f = fixture();
+    let options = OpenOptions { sync: Some(SyncOrder::Server), ..as_user("ann") };
+    let mut doc = f.engine.open("waits", Source::Bytes(&f.file), &options).unwrap();
+    let page = &f.page;
+    let original = doc.version();
+    let named = note_of(&mut doc, page);
+    let edit = |doc: &mut Doc| doc.update(&named, json!({ "contents": "pending" })).unwrap();
+    edit(&mut doc);
+    let answer = refuse(&doc.pending().unwrap()[0]);
+    let prepare = |doc: &mut Doc| {
+        doc.call(json!({ "kind": "signatures.prepare", "input": { "field": { "kind": "fqn", "name": "sig" } } }))
+            .map(|prepared| prepared["result"].clone())
+    };
+    let error = prepare(&mut doc).unwrap_err();
+    assert_eq!(error.code, EngineErrorCode::Conflict);
+    assert_eq!(error.details.unwrap()["reason"], "pending-submissions");
+    assert_eq!(doc.version(), original);
+    doc.answer(&answer).unwrap();
+    let first = prepare(&mut doc).unwrap();
+    doc.call(json!({ "kind": "signatures.cancel", "signingId": first["signingId"] })).unwrap();
+    let prepared = prepare(&mut doc).unwrap();
+    let complete = |doc: &mut Doc| {
+        let (completed, _) = doc
+            .raw(
+                json!({ "kind": "signatures.complete", "input": { "signingId": prepared["signingId"],
+                    "expectedVersion": prepared["expectedVersion"] } }),
+                vec![FAKE_CMS.to_vec()],
+            )
+            .unwrap();
+        completed["result"]["status"].clone()
+    };
+    assert_eq!(complete(&mut doc), "completed");
+    expect_other_version(doc.answer(&answer).unwrap_err());
+    let signed = doc.version();
+    assert_ne!(signed, original);
+    assert_eq!(serde_json::to_value(doc.snapshot().unwrap().base).unwrap(), signed);
+    edit(&mut doc);
+    assert_eq!(complete(&mut doc), "already-completed");
+    let pending = doc.pending().unwrap();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(serde_json::to_value(&pending[0].change.base).unwrap(), signed);
+    doc.answer(&refuse(&pending[0])).unwrap();
 }
 
 #[test]

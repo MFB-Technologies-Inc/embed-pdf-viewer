@@ -8,9 +8,11 @@
 
 use indexmap::{IndexMap, IndexSet};
 
+use super::checkpoint_writer::SyncCheckpointWriter;
 use super::journal::{JournaledMap, MapLog};
 use super::original::SyncOriginal;
 use super::submissions::SyncSubmissions;
+use crate::error::EngineError;
 use crate::sync::plan::{SyncPlan, commit_sync_plan};
 use crate::sync::revision::file_revision;
 use crate::sync::state::{
@@ -89,6 +91,18 @@ impl SyncRecordStore {
                 _ => Some(record),
             })
             .filter(move |record| record.rev().is_none_or(|rev| rev.n != file))
+    }
+
+    /// Each record the open job touched, before the job and now, in
+    /// first-write order (`journal.changesOf(state.records)`).
+    pub fn record_changes(&self) -> impl Iterator<Item = (&String, Option<&Rec>, Option<&Rec>)> {
+        self.records_log.changes(&self.state.records)
+    }
+
+    /// Start counting the checkpoint on the clean or restored state, before
+    /// the next write transaction (`trackCheckpoints`).
+    pub fn track_checkpoints(&self) -> Result<SyncCheckpointWriter, EngineError> {
+        SyncCheckpointWriter::new(self)
     }
 
     /// The buffers a waiting or unconfirmed record names (`waitingResources`).

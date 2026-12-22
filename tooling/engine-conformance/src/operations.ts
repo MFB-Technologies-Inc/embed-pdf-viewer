@@ -1177,6 +1177,15 @@ export const OPERATIONS: readonly OperationRow[] = [
     note: "The annotation a sync key names now, or null. Gated by doc.annotate.read. Gated by crates/epdf-engine/tests/sync_keys_as_opened.rs.",
   },
   {
+    kind: 'sync.restore',
+    group: 'G11',
+    stage: 'C',
+    phase: 4,
+    cancellation: 'after-first-write',
+    rustStatus: 'ported',
+    note: "The one restore a fresh open or unlock of a server-ordered document asked for with sync.recovery (WorkerHost.restoreSync, SyncTracker.restore): a stored checkpoint, checked against the opening base and writer (readSyncCheckpoint), is written onto the PDF in a transaction of its own; from then on every committed write answers what it changes in storage as the reply's checkpoint. Answers hasPending. Conflict 'sync: no restore requested' without an authorized recovery; the open or unlock checks the writer's grants (doc.annotate.read, doc.download, doc.annotate.modify, doc.annotate.import) first. Gated by crates/epdf-engine/tests/sync_checkpoint.rs, sync_restore.rs and sync_reconnect.rs.",
+  },
+  {
     kind: 'sync.snapshot',
     group: 'G11',
     stage: 'A',

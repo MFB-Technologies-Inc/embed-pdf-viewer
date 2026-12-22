@@ -104,7 +104,36 @@ impl Engine {
         source: Source<'_>,
         options: &OpenOptions,
     ) -> Result<Doc, EngineError> {
-        let id = fresh_id(label);
+        self.open_answered(label, source, options, None).map(|(doc, _)| doc)
+    }
+
+    /// [`Self::open`] with the open's `sync.recovery` (`{ userId, scope }`)
+    /// when one is given, answering the open's result beside the document.
+    pub fn open_answered(
+        &self,
+        label: &str,
+        source: Source<'_>,
+        options: &OpenOptions,
+        recovery: Option<Value>,
+    ) -> Result<(Doc, Value), EngineError> {
+        let mut extra = json!({});
+        if let Some(recovery) = recovery {
+            extra["recovery"] = recovery;
+        }
+        self.open_with(fresh_id(label), source, options, extra)
+    }
+
+    /// [`Self::open_answered`] under the document id `id`, with `extra`'s
+    /// fields added to the open request: `recovery` into its `sync`, the
+    /// others (such as `password`) as they are.
+    pub fn open_with(
+        &self,
+        id: String,
+        source: Source<'_>,
+        options: &OpenOptions,
+        mut extra: Value,
+    ) -> Result<(Doc, Value), EngineError> {
+        let recovery = extra.as_object_mut().and_then(|extra| extra.remove("recovery"));
         let mut request = json!({ "docId": id, "scope": ["*"] });
         if let Some(scope) = &options.scope {
             request["scope"] = json!(scope);
@@ -117,9 +146,15 @@ impl Engine {
         if let Some(order) = options.sync {
             request["sync"] =
                 LocalDocumentSync::open_fields(&epdf_engine::ids::SystemIdSource, order)?;
+            if let Some(recovery) = recovery {
+                request["sync"]["recovery"] = recovery;
+            }
         }
         if let Some(prefix) = &options.prefix {
             request["annotationNamePrefix"] = json!(prefix);
+        }
+        for (field, value) in extra.as_object().into_iter().flatten() {
+            request[field] = value.clone();
         }
         let (payloads, layer_name) = match source {
             Source::Bytes(bytes) => {
@@ -166,8 +201,8 @@ impl Engine {
             },
             closed: false,
         };
-        doc.raw(request, payloads)?;
-        Ok(doc)
+        let (answer, _) = doc.raw(request, payloads)?;
+        Ok((doc, answer))
     }
 
     /// A copy of `bytes`, as an app opens it from its bytes.

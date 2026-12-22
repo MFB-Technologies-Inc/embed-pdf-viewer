@@ -89,6 +89,21 @@ pub struct ParkedLayer {
     pub source: LayerOpenSource,
 }
 
+/// How a session is parked for a password ([`DocumentSession::parked`]).
+#[derive(Debug, Clone)]
+pub(crate) struct Parked {
+    bytes: Option<Vec<u8>>,
+    layer: Option<ParkedLayer>,
+    authority: Option<SessionAuthority>,
+}
+
+impl Parked {
+    /// The layer open it parks, if it parks one.
+    pub(crate) fn layer(&self) -> Option<&ParkedLayer> {
+        self.layer.as_ref()
+    }
+}
+
 /// Where a parked layer's base is read from: the bytes `open.layerMemBase`
 /// transferred, or the path `open.layerFileBase` named.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -687,6 +702,31 @@ impl DocumentSession {
         self.parked_authority.clone().unwrap_or_else(SessionAuthority::unrestricted)
     }
 
+    /// How the session is parked, to park it again after an unlock its
+    /// caller refuses ([`DocumentSession::repark`]).
+    pub(crate) fn parked(&self) -> Parked {
+        Parked {
+            bytes: self.parked_bytes.clone(),
+            layer: self.parked_layer.clone(),
+            authority: self.parked_authority.clone(),
+        }
+    }
+
+    /// Close what an unlock opened and park the session again as `parked`
+    /// says (`unlockWith`'s failed `verify`).
+    pub(crate) fn repark(&mut self, parked: Parked) {
+        if let Some(mut state) = self.open.take() {
+            state.pages.close_all();
+            state.revisions.clear();
+            state.records.clear();
+        }
+        self.parked_bytes = parked.bytes;
+        self.parked_layer = parked.layer;
+        self.parked_authority = parked.authority;
+        self.password = None;
+        self.authority = SessionAuthority::default();
+    }
+
     /// The password the document opened with, as an unlock gives it
     /// (`parked.password = req.password`).
     pub fn set_password(&mut self, password: Option<&str>) {
@@ -1227,6 +1267,22 @@ impl DocumentSession {
     ) -> Option<crate::features::sync::probe::HeldOriginal> {
         let original = self.sync_tracker()?.borrow().original_of(key)?;
         Some(crate::features::sync::probe::HeldOriginal::of(&original))
+    }
+
+    /// The complete stored generation `generation` of `user_id`, as the
+    /// sync counts it once a restore started it (`tracker.checkpoint(userId,
+    /// generation)`): the checkpoint as JSON without its bytes, and the
+    /// bytes. `None` without sync. For tests: nothing else calls it.
+    #[cfg(feature = "call-count")]
+    #[doc(hidden)]
+    pub fn sync_checkpoint(
+        &self,
+        user_id: &str,
+        generation: &str,
+    ) -> Option<Result<(serde_json::Value, crate::sync::SyncResources), EngineError>> {
+        let tracker = self.sync_tracker()?;
+        let checkpoint = tracker.borrow_mut().checkpoint(self, user_id, generation);
+        Some(checkpoint.map(|checkpoint| (checkpoint.to_value(), checkpoint.resources)))
     }
 
     /// The dictionary `object_number` as an update replaces it, with the

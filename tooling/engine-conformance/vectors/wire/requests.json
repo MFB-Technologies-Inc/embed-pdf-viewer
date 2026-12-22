@@ -103,6 +103,7 @@
   {"kind":"sync.keyOf","fields":[{"name":"effect","optional":false,"type":"\"read\""},{"name":"page","optional":false,"type":"PageRef"},{"name":"ref","optional":false,"type":"AnnotationRef"}],"control":false},
   {"kind":"sync.pending","fields":[{"name":"effect","optional":false,"type":"\"snapshot\""}],"control":false},
   {"kind":"sync.refOf","fields":[{"name":"effect","optional":false,"type":"\"read\""},{"name":"key","optional":false,"type":"SyncKey"},{"name":"page","optional":false,"type":"PageRef"}],"control":false},
+  {"kind":"sync.restore","fields":[{"name":"checkpoint","optional":false,"type":"SyncCheckpoint"},{"name":"effect","optional":false,"type":"\"open\""}],"control":false},
   {"kind":"sync.snapshot","fields":[{"name":"effect","optional":false,"type":"\"snapshot\""}],"control":false}
   ]
 }
