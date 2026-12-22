@@ -128,6 +128,32 @@ The point in unrotated page space at [local](/docs/native/android/reference/embe
 
 When `transform.viewWidth` is not greater than zero, every [local](/docs/native/android/reference/embedpdf-models#api-46da1845ef7b630d66364e53) maps to the page point at the top left of the page as shown, so the result is finite for a page the stage has not sized.
 
+<a id="api-4d5ddaf00955e24edd21ce36" />
+
+## info
+
+### Param info
+
+this page's [PageInfo](/docs/native/android/reference/embedpdf#api-d395df6d1008b22de4f92f26), for its unrotated size.
+
+<a id="api-b8c33df65ef510d0a4c6caa2" />
+
+## pageToLocal
+
+```kotlin
+fun StageVisiblePage.pageToLocal(info: PageInfo): Matrix
+```
+
+The transform from unrotated page space to this page's overlay, with the origin at the page's top left: a point it maps lands where [localRect](/docs/native/android/reference/embedpdf-models#api-31ec537fab4fabd911ea9f26) puts it. Concatenate it to draw page-space geometry in the overlay, in the overlay's own units (dp in a stage reader). Its x scale is the overlay units per page point.
+
+When the page's width as shown is not greater than zero, or `transform.viewWidth` is zero, every point maps to the origin.
+
+A platform `Matrix`, as the module's other helpers return platform geometry; Compose takes it with `Matrix.setFrom`.
+
+### Param info
+
+this page's [PageInfo](/docs/native/android/reference/embedpdf#api-d395df6d1008b22de4f92f26), for its unrotated size.
+
 <a id="api-e5d175a3963ac62e358f656d" />
 
 ## pool
@@ -231,6 +257,122 @@ suspend fun run()
 ```
 
 Observes until the document closes or the calling coroutine is cancelled.
+
+<a id="api-f9b06e062bc0fe41e789682c" />
+
+## AnnotationOverlayModel
+
+```kotlin
+class AnnotationOverlayModel(drafts: AnnotationDraftsCapability, scope: CoroutineScope, revision: (PageRef) -> Long)
+```
+
+An observable model of what a native overlay draws over each page's bitmap while annotations are being made: a stroke being drawn, a markup or placement preview.
+
+[items](/docs/native/android/reference/embedpdf-models#api-c4a91ab5c8ef14beffb77f7a) holds the draft and ghost items of each page [load](/docs/native/android/reference/embedpdf-models#api-33c8f993f9abf04c1515515d) read, until [unload](/docs/native/android/reference/embedpdf-models#api-ead6d866c39701e9fdcf9a3f). While [start](/docs/native/android/reference/embedpdf-models#api-b4ce371153e0b44ced42fb17)'s observation runs, every change the annotation plugin signals reads each loaded page again.
+
+A drawing that becomes an annotation leaves the page's items at once, but the page's image shows the annotation only once a newer render of the page lands. So the model holds the drawing: when a commit empties a page, [items](/docs/native/android/reference/embedpdf-models#api-c4a91ab5c8ef14beffb77f7a) keeps the page's last items until the revision the page's image shows moves from the one it showed when the commit arrived. The view tells the model the image changed with [pageRendered](/docs/native/android/reference/embedpdf-models#api-f976aee10ea8f775c9b5c97f), which drops a hold whose revision has moved. A cancelled drawing commits nothing and goes at once. [unload](/docs/native/android/reference/embedpdf-models#api-ead6d866c39701e9fdcf9a3f) drops a held drawing.
+
+A hold also ends 2 seconds after it began, whatever the revision. A commit that adds no annotation leaves the revision where it is: a write the store refuses, or a cancel the plugin reports as a commit because another record landed on the page during the drawing. Without the cap such a drawing would stay until the page unloads. The cost: a committed stroke blinks out if its page's render takes longer than 2 seconds to land.
+
+A failed or cancelled read leaves the page as it was.
+
+The state lives on the main thread: [load](/docs/native/android/reference/embedpdf-models#api-33c8f993f9abf04c1515515d) switches to `Dispatchers.Main.immediate` itself. Call [items](/docs/native/android/reference/embedpdf-models#api-c4a91ab5c8ef14beffb77f7a), [unload](/docs/native/android/reference/embedpdf-models#api-ead6d866c39701e9fdcf9a3f), [pageRendered](/docs/native/android/reference/embedpdf-models#api-f976aee10ea8f775c9b5c97f) and [start](/docs/native/android/reference/embedpdf-models#api-b4ce371153e0b44ced42fb17) on the main thread.
+
+<a id="api-89b9b98b30bdb0b2389feeff" />
+
+## drafts
+
+The capability to read, from `AnnotationCapability.drafts`.
+
+<a id="api-efbff02a1c4236c54b673d36" />
+
+## scope
+
+Where [start](/docs/native/android/reference/embedpdf-models#api-b4ce371153e0b44ced42fb17) observes.
+
+<a id="api-119cc1487a2848cf3ccbad0b" />
+
+## revision
+
+The render revision the page's image shows, which moves only when a newer render of the page lands on screen. A revision that moves when the page is invalidated, such as `StageReaderModel.renderRevision`, ends the hold while the image still shows the old render, so the drawing blinks out for a frame or more. Read on the main thread.
+
+<a id="api-f6d2b9170eb6d19801e0c0e5" />
+
+## AnnotationOverlayModel
+
+```kotlin
+constructor(drafts: AnnotationDraftsCapability, scope: CoroutineScope, revision: (PageRef) -> Long)
+```
+
+<a id="api-9755d0cdbd396a470370d670" />
+
+## page
+
+<a id="api-c4a91ab5c8ef14beffb77f7a" />
+
+## items
+
+```kotlin
+fun items(page: PageRef): StateFlow<List<AnnotationOverlayItem>>
+```
+
+What to draw over [page](/docs/native/android/reference/embedpdf-models#api-9755d0cdbd396a470370d670), in drawing order: a held drawing first while the page's render revision is the one its commit arrived at and the hold is younger than its 2-second cap, then the page's current items. Empty until [load](/docs/native/android/reference/embedpdf-models#api-33c8f993f9abf04c1515515d) has read the page. Each call for a page returns the same flow.
+
+<a id="api-40fe81524a91c04e73027ff3" />
+
+## page
+
+<a id="api-6fd4e9b1e8eca9f981e43a6e" />
+
+## view
+
+<a id="api-33c8f993f9abf04c1515515d" />
+
+## load
+
+```kotlin
+suspend fun load(page: PageRef, view: AnnotationViewEnv)
+```
+
+Reads [page](/docs/native/android/reference/embedpdf-models#api-40fe81524a91c04e73027ff3)'s items laid out for [view](/docs/native/android/reference/embedpdf-models#api-6fd4e9b1e8eca9f981e43a6e), and keeps the page among those each change reads again. Loading a loaded page again reads it for the new [view](/docs/native/android/reference/embedpdf-models#api-6fd4e9b1e8eca9f981e43a6e).
+
+<a id="api-bcd4de586475fc2ac389d8a6" />
+
+## page
+
+<a id="api-f976aee10ea8f775c9b5c97f" />
+
+## pageRendered
+
+```kotlin
+fun pageRendered(page: PageRef)
+```
+
+The image of [page](/docs/native/android/reference/embedpdf-models#api-bcd4de586475fc2ac389d8a6) shows a new render. A drawing held on it goes once the page's revision has moved from the one its commit arrived at.
+
+<a id="api-b4ce371153e0b44ced42fb17" />
+
+## start
+
+```kotlin
+fun start(): Job
+```
+
+Follows `AnnotationDraftsCapability.observeOverlayChanges` in scope until the returned job or the scope is cancelled, or the document closes, reading every loaded page again after each change. Changes that arrive during a pass over the pages are read together by the next pass. A second call takes over from the first.
+
+<a id="api-97acfbb03a5911732a69e2fe" />
+
+## page
+
+<a id="api-ead6d866c39701e9fdcf9a3f" />
+
+## unload
+
+```kotlin
+fun unload(page: PageRef)
+```
+
+Drops [page](/docs/native/android/reference/embedpdf-models#api-97acfbb03a5911732a69e2fe)'s items, and any drawing held on it.
 
 <a id="api-456b18f5d09640484ba5e5bd" />
 
@@ -610,15 +752,73 @@ An observable model of a document's form layer: the widgets a native overlay dra
 
 [items](/docs/native/android/reference/embedpdf-models#api-01ca0cde622409c116e39546) holds the widgets of each page [load](/docs/native/android/reference/embedpdf-models#api-cabffd95f5babcb9ccb207ce) read, until [unload](/docs/native/android/reference/embedpdf-models#api-d3d21580583abba945e8df57). A write reads every loaded page again once it lands, so a control that reads its item right after shows the new value. While [start](/docs/native/android/reference/embedpdf-models#api-bfc7644ce9aafadd0272c0fa)'s observation runs, a confirmed change made elsewhere reads them again too, and [mode](/docs/native/android/reference/embedpdf-models#api-017ccf4955fc8c14cabb3cfd), [settings](/docs/native/android/reference/embedpdf-models#api-25ab2a8b942d589fc4767722) and [focusedWidget](/docs/native/android/reference/embedpdf-models#api-f16091c4eafe6fdc664d1dba) follow the form and the active tool.
 
-While [mode](/docs/native/android/reference/embedpdf-models#api-017ccf4955fc8c14cabb3cfd) is `SHOW` or `DESIGN`, [press](/docs/native/android/reference/embedpdf-models#api-c4ca8e07894535eaf6fa1a91), [commitText](/docs/native/android/reference/embedpdf-models#api-37e4f7208649643b5350f30a) and [select](/docs/native/android/reference/embedpdf-models#api-bccfcc6e1114dbc82920f69d) do nothing: the fields take no input then. [mode](/docs/native/android/reference/embedpdf-models#api-017ccf4955fc8c14cabb3cfd) is `FILL` until [start](/docs/native/android/reference/embedpdf-models#api-bfc7644ce9aafadd0272c0fa) first reads it.
+While [mode](/docs/native/android/reference/embedpdf-models#api-017ccf4955fc8c14cabb3cfd) is `SHOW` or `DESIGN`, [press](/docs/native/android/reference/embedpdf-models#api-c4ca8e07894535eaf6fa1a91), [commitText](/docs/native/android/reference/embedpdf-models#api-37e4f7208649643b5350f30a), [select](/docs/native/android/reference/embedpdf-models#api-bccfcc6e1114dbc82920f69d), [focus](/docs/native/android/reference/embedpdf-models#api-d6ac82b6d7118b40dd50dbfd) and [focusNext](/docs/native/android/reference/embedpdf-models#api-14466a34b692a97b094d588e) do nothing: the fields take no input then. [mode](/docs/native/android/reference/embedpdf-models#api-017ccf4955fc8c14cabb3cfd) is `FILL` until [start](/docs/native/android/reference/embedpdf-models#api-bfc7644ce9aafadd0272c0fa) first reads it. A `disabled` box takes no new value and becomes no signature target; [press](/docs/native/android/reference/embedpdf-models#api-c4ca8e07894535eaf6fa1a91) on one only runs the action it would run anyway.
 
-A text control types into a draft ([setDraft](/docs/native/android/reference/embedpdf-models#api-41b25b6db3be9d7fdd0a7f72)) and commits it with [commitText](/docs/native/android/reference/embedpdf-models#api-37e4f7208649643b5350f30a). The committed text stays in [committedText](/docs/native/android/reference/embedpdf-models#api-7780fccd8a07be1376a7444f) until the page image shows it, which the view tells with [pageRendered](/docs/native/android/reference/embedpdf-models#api-bf463b93218f20f08f5a8ab7), so the control can keep drawing it in the meantime. [commitDraft](/docs/native/android/reference/embedpdf-models#api-b7716ef014bf23ab79131532), [commitDrafts](/docs/native/android/reference/embedpdf-models#api-608141735dc3748a68653e6a) and unloading a page commit pending drafts whatever [mode](/docs/native/android/reference/embedpdf-models#api-017ccf4955fc8c14cabb3cfd) is by then: the mode keeps new input out, not text already typed. Those commits run in scope and finish even when it is cancelled. A commit that fails puts its text back as the widget's draft.
+A text control types into a draft ([setDraft](/docs/native/android/reference/embedpdf-models#api-41b25b6db3be9d7fdd0a7f72)) and commits it with [commitText](/docs/native/android/reference/embedpdf-models#api-37e4f7208649643b5350f30a). The committed text stays in [committedText](/docs/native/android/reference/embedpdf-models#api-7780fccd8a07be1376a7444f) until the page image shows it, which the view tells with [pageRendered](/docs/native/android/reference/embedpdf-models#api-bf463b93218f20f08f5a8ab7), so the control can keep drawing it in the meantime. A text committed while an earlier image is being drawn waits for its own only in a model made with the page's revisions. [commitDraft](/docs/native/android/reference/embedpdf-models#api-b7716ef014bf23ab79131532), [commitDrafts](/docs/native/android/reference/embedpdf-models#api-608141735dc3748a68653e6a) and unloading a page commit pending drafts whatever [mode](/docs/native/android/reference/embedpdf-models#api-017ccf4955fc8c14cabb3cfd) is by then, and even if the box was disabled since: both keep new input out, not text already typed. Those commits run in scope and finish even when it is cancelled. A commit that is refused or fails puts its text back as the widget's draft, unless newer text was typed or committed, or the page unloaded, since it started, or the model has read the box as disabled: nobody could correct it there, and it would stop every [sign](/docs/native/android/reference/embedpdf-models#api-5888fa0f18be616d8a398e17) and [finish](/docs/native/android/reference/embedpdf-models#api-40fddc0d5cb5b5e0289895a3).
 
-The model lends the form a cursor target for each loaded widget that isn't `disabled`, so [focus](/docs/native/android/reference/embedpdf-models#api-d6ac82b6d7118b40dd50dbfd) and [focusNext](/docs/native/android/reference/embedpdf-models#api-14466a34b692a97b094d588e) move the cursor: the form asks the target, and the model publishes the widget as [focusedWidget](/docs/native/android/reference/embedpdf-models#api-f16091c4eafe6fdc664d1dba). Only a text box takes the cursor, and only while [mode](/docs/native/android/reference/embedpdf-models#api-017ccf4955fc8c14cabb3cfd) is `FILL`: every other box's target (a toggle, a choice, a button, a signature or image box) declines it, so focus, Tab and [focusNext](/docs/native/android/reference/embedpdf-models#api-14466a34b692a97b094d588e) pass over them. On a touch screen only a text box's editor holds the keyboard; any other box taking the cursor would close the keyboard with nothing shown where the cursor went. A page's targets go with its [unload](/docs/native/android/reference/embedpdf-models#api-d3d21580583abba945e8df57), and every target goes when [start](/docs/native/android/reference/embedpdf-models#api-bfc7644ce9aafadd0272c0fa)'s observation ends. The view tells the form where the cursor is with [controlFocused](/docs/native/android/reference/embedpdf-models#api-c63f61db9243b5f00ec928ff) and [controlBlurred](/docs/native/android/reference/embedpdf-models#api-3238bb77630a36de0d7ebc07), so the next move starts from there.
+The model lends the form a cursor target for each loaded widget that isn't `disabled`, so [focus](/docs/native/android/reference/embedpdf-models#api-d6ac82b6d7118b40dd50dbfd) and [focusNext](/docs/native/android/reference/embedpdf-models#api-14466a34b692a97b094d588e) move the cursor: the form asks the target, and the model publishes the widget as [focusedWidget](/docs/native/android/reference/embedpdf-models#api-f16091c4eafe6fdc664d1dba). Only a text box takes the cursor, and only while [mode](/docs/native/android/reference/embedpdf-models#api-017ccf4955fc8c14cabb3cfd) is `FILL`: every other box's target (a toggle, a choice, a button, a signature or image box) declines it, so focus, Tab and [focusNext](/docs/native/android/reference/embedpdf-models#api-14466a34b692a97b094d588e) pass over them. On a touch screen only a text box's editor holds the keyboard; any other box taking the cursor would close the keyboard with nothing shown where the cursor went. A page's targets go with its [unload](/docs/native/android/reference/embedpdf-models#api-d3d21580583abba945e8df57), and every target goes when [start](/docs/native/android/reference/embedpdf-models#api-bfc7644ce9aafadd0272c0fa)'s observation ends. The view reports where the cursor is with [controlFocused](/docs/native/android/reference/embedpdf-models#api-c63f61db9243b5f00ec928ff) and [controlBlurred](/docs/native/android/reference/embedpdf-models#api-3238bb77630a36de0d7ebc07), so the next move starts from there. The form hears of those reports one after another, in the order they were made, from scope, also when the caller is cancelled or the scope ends.
 
-A failed read leaves the model as it was. A failed write leaves it as it was too, and lands in [error](/docs/native/android/reference/embedpdf-models#api-b0bb7ab267504e3487db2fd3); a cancelled read or write is expected whenever a view goes away, and lands nowhere.
+A failed read leaves the model as it was. A failed write or cursor move leaves it as it was too, and lands in [error](/docs/native/android/reference/embedpdf-models#api-b0bb7ab267504e3487db2fd3); a cancelled call is expected whenever a view goes away, and lands nowhere.
 
-The state lives on the main thread: every suspending call switches to `Dispatchers.Main.immediate` itself. Call [items](/docs/native/android/reference/embedpdf-models#api-01ca0cde622409c116e39546), [unload](/docs/native/android/reference/embedpdf-models#api-d3d21580583abba945e8df57), [setDraft](/docs/native/android/reference/embedpdf-models#api-41b25b6db3be9d7fdd0a7f72), [draft](/docs/native/android/reference/embedpdf-models#api-ddf646870ca0c204681b61dc), [committedText](/docs/native/android/reference/embedpdf-models#api-7780fccd8a07be1376a7444f) and [pageRendered](/docs/native/android/reference/embedpdf-models#api-bf463b93218f20f08f5a8ab7) on the main thread.
+The state lives on the main thread: every suspending call switches to `Dispatchers.Main.immediate` itself. Call [items](/docs/native/android/reference/embedpdf-models#api-01ca0cde622409c116e39546), [unload](/docs/native/android/reference/embedpdf-models#api-d3d21580583abba945e8df57), [setDraft](/docs/native/android/reference/embedpdf-models#api-41b25b6db3be9d7fdd0a7f72), [draft](/docs/native/android/reference/embedpdf-models#api-ddf646870ca0c204681b61dc), [committedText](/docs/native/android/reference/embedpdf-models#api-7780fccd8a07be1376a7444f), [pageRendered](/docs/native/android/reference/embedpdf-models#api-bf463b93218f20f08f5a8ab7) and [start](/docs/native/android/reference/embedpdf-models#api-bfc7644ce9aafadd0272c0fa) on the main thread.
+
+<a id="api-2b681f5a913fbf87822e8559" />
+
+## form
+
+<a id="api-fca691223e2dcb7a945a2bf0" />
+
+## signature
+
+<a id="api-0b1145a86b8b55cca82a5fd1" />
+
+## scope
+
+### Param scope
+
+where [start](/docs/native/android/reference/embedpdf-models#api-bfc7644ce9aafadd0272c0fa) observes and where pending drafts commit.
+
+<a id="api-bed5ae973112ff2c7e1b78be" />
+
+## presentedRevision
+
+### Param presentedRevision
+
+the render revision the page's image shows: [StageReaderModel.presentedRevision](/docs/native/android/reference/embedpdf-models#api-fc887c231c8cbd991db15914). `StageReader` records it. If you draw the page images yourself, call [StageReaderModel.pagePresented](/docs/native/android/reference/embedpdf-models#api-288c647d3f9461a2ba195735) before [pageRendered](/docs/native/android/reference/embedpdf-models#api-bf463b93218f20f08f5a8ab7). While it is 0, every committed text of the page goes at the next [pageRendered](/docs/native/android/reference/embedpdf-models#api-bf463b93218f20f08f5a8ab7), as without the revisions.
+
+<a id="api-8e052fc01c96c5c3c0b03cf6" />
+
+## renderRevision
+
+### Param renderRevision
+
+the page's render revision, which rises when the page is invalidated: [StageReaderModel.renderRevision](/docs/native/android/reference/embedpdf-models#api-8a234d0edcac90618f25ed4e).
+
+<a id="api-9edb2dff7752a87a56c11001" />
+
+## FormLayerModel
+
+```kotlin
+constructor(form: FormCapability, signature: SignatureCapability?, scope: CoroutineScope, presentedRevision: (PageRef) -> Long, renderRevision: (PageRef) -> Long)
+```
+
+Makes a model that keeps each committed text until the page shows an image asked for after its commit.
+
+The constructor without the revisions makes one that drops every committed text of a page at the page's next image, also a text committed while that image was being drawn. Its box then shows the old value until the image after it.
+
+Both revisions are read on the main thread. They must come from the same reader, since the model compares them, and that reader's [StageReaderModel.run](/docs/native/android/reference/embedpdf-models#api-166adb399fbb1b337ec28132) must be running: it counts the invalidations.
+
+### Param scope
+
+where [start](/docs/native/android/reference/embedpdf-models#api-bfc7644ce9aafadd0272c0fa) observes and where pending drafts commit.
+
+### Param presentedRevision
+
+the render revision the page's image shows: [StageReaderModel.presentedRevision](/docs/native/android/reference/embedpdf-models#api-fc887c231c8cbd991db15914). `StageReader` records it. If you draw the page images yourself, call [StageReaderModel.pagePresented](/docs/native/android/reference/embedpdf-models#api-288c647d3f9461a2ba195735) before [pageRendered](/docs/native/android/reference/embedpdf-models#api-bf463b93218f20f08f5a8ab7). While it is 0, every committed text of the page goes at the next [pageRendered](/docs/native/android/reference/embedpdf-models#api-bf463b93218f20f08f5a8ab7), as without the revisions.
+
+### Param renderRevision
+
+the page's render revision, which rises when the page is invalidated: [StageReaderModel.renderRevision](/docs/native/android/reference/embedpdf-models#api-8a234d0edcac90618f25ed4e).
 
 <a id="api-59484b0b284e97789e075d10" />
 
@@ -654,7 +854,7 @@ constructor(form: FormCapability, signature: SignatureCapability?, scope: Corout
 suspend fun commitDraft(item: FormFillItem)
 ```
 
-Writes [item](/docs/native/android/reference/embedpdf-models#api-6fcdfa44d9dc72cf20e49bd2)'s draft, if it has one, in any [mode](/docs/native/android/reference/embedpdf-models#api-017ccf4955fc8c14cabb3cfd): the mode keeps new input out, not text already typed. An editor that closes calls this, even when it closes because a tool was picked mid-edit.
+Writes [item](/docs/native/android/reference/embedpdf-models#api-6fcdfa44d9dc72cf20e49bd2)'s draft, if it has one, in any [mode](/docs/native/android/reference/embedpdf-models#api-017ccf4955fc8c14cabb3cfd): the mode keeps new input out, not text already typed. An editor that closes calls this, even when it closes because a tool was picked mid-edit. Called on the main thread, it starts the write before it waits for anything, so a [controlBlurred](/docs/native/android/reference/embedpdf-models#api-3238bb77630a36de0d7ebc07) called after it tells the blur after the write.
 
 <a id="api-608141735dc3748a68653e6a" />
 
@@ -682,7 +882,7 @@ Writes every draft typed on a loaded page, in any [mode](/docs/native/android/re
 suspend fun commitText(text: String, item: FormFillItem)
 ```
 
-Writes a text field's value; an empty text clears it. Clears the widget's draft, and holds the text in [committedText](/docs/native/android/reference/embedpdf-models#api-7780fccd8a07be1376a7444f) until the page is drawn again, unless the form refused it or it changed nothing. A write that fails puts the text back as the draft.
+Writes a text field's value; an empty text clears it. Clears the widget's draft, and holds the text in [committedText](/docs/native/android/reference/embedpdf-models#api-7780fccd8a07be1376a7444f) until the page's image shows it ([pageRendered](/docs/native/android/reference/embedpdf-models#api-bf463b93218f20f08f5a8ab7)), unless the form refused it. A text that changes nothing is held only while an earlier commit of it still waits for its image. A write that is refused or fails puts the text back as the draft, unless newer text was typed or committed, or the page unloaded, since it started, or the model has read the box as disabled.
 
 <a id="api-63f3868e7e031c68a64ceb88" />
 
@@ -720,7 +920,7 @@ The text [commitText](/docs/native/android/reference/embedpdf-models#api-37e4f72
 suspend fun controlBlurred(item: FormFillItem)
 ```
 
-The view's control lost the cursor.
+The view's control lost the cursor. Called on the main thread, [focusedWidget](/docs/native/android/reference/embedpdf-models#api-f16091c4eafe6fdc664d1dba) is `null` before this waits for anything, unless it is another box by now. The form is told once the box's drafts are written, and once for each [controlFocused](/docs/native/android/reference/embedpdf-models#api-c63f61db9243b5f00ec928ff): not for a box that never reported one, which is only released, nor for one whose page unloaded since, which told the form already. Cancelling the caller ends its wait, not the call to the form.
 
 <a id="api-944202681d23604565304ec4" />
 
@@ -734,7 +934,7 @@ The view's control lost the cursor.
 suspend fun controlFocused(item: FormFillItem)
 ```
 
-The view's control took the cursor: the form's next move starts from [item](/docs/native/android/reference/embedpdf-models#api-944202681d23604565304ec4).
+The view's control took the cursor: the form's next move starts from [item](/docs/native/android/reference/embedpdf-models#api-944202681d23604565304ec4). Called on the main thread, the model has taken the report before this waits for the form. Does nothing for a box on a page that isn't loaded: one that has unloaded, or never was loaded.
 
 <a id="api-6ba0d9408d0798f39b5e193d" />
 
@@ -768,7 +968,7 @@ The text typed into each widget and not yet committed.
 val error: StateFlow<PdfException?>
 ```
 
-The latest write that failed, cancellation aside: a value, a widget's action or a signature target. A value the form takes clears it.
+The latest write or cursor move that failed, cancellation aside: a value, a signature target, a press whose call to run the widget's action failed, or a [focus](/docs/native/android/reference/embedpdf-models#api-d6ac82b6d7118b40dd50dbfd) or [focusNext](/docs/native/android/reference/embedpdf-models#api-14466a34b692a97b094d588e) that failed. A value the form takes or a target that is set clears it; a value the form refuses leaves it. A press that hands the widget's action to the actions plugin clears it too, even when the action is then blocked or fails: the result doesn't say. A press on a box with no action leaves it, and a toggle's press keeps the error its own value write just set. A cursor move that works, or that no control takes, leaves it: moving on to the next box doesn't hide the last one's failed commit.
 
 <a id="api-c34ceaf8d7dbe446f247cca9" />
 
@@ -786,7 +986,7 @@ The latest write that failed, cancellation aside: a value, a widget's action or 
 suspend fun finish(options: SignatureFinishOptions = SignatureFinishOptions(), signer: SignatureSigner? = null): SignatureFinishResult
 ```
 
-[commitDrafts](/docs/native/android/reference/embedpdf-models#api-608141735dc3748a68653e6a), then [SignatureCapability.finish](/docs/native/android/reference/embedpdf#api-1638a862e0af8b477f8d7fe1), so what is sealed is the text on screen. Nothing is signed when a draft does not land, as for [sign](/docs/native/android/reference/embedpdf-models#api-5888fa0f18be616d8a398e17): a draft whose write fails stays a draft, lands in [error](/docs/native/android/reference/embedpdf-models#api-b0bb7ab267504e3487db2fd3) and `finish` throws that error; a draft the form refuses lands in [lastRejection](/docs/native/android/reference/embedpdf-models#api-6c7e294531f6f90126ac7276) and `finish` throws `invalid-input`. Cancelling the caller throws its `CancellationException`, as the capability's `finish` does. Throws `unsupported` when the model has no signature plugin.
+[commitDrafts](/docs/native/android/reference/embedpdf-models#api-608141735dc3748a68653e6a), then [SignatureCapability.finish](/docs/native/android/reference/embedpdf#api-1638a862e0af8b477f8d7fe1), so what is sealed is the text on screen. Nothing is signed when a draft does not land, and its text comes back, unless its page unloaded or the box was disabled, as for [sign](/docs/native/android/reference/embedpdf-models#api-5888fa0f18be616d8a398e17): one whose write fails lands in [error](/docs/native/android/reference/embedpdf-models#api-b0bb7ab267504e3487db2fd3) and `finish` throws that error; one the form refuses lands in [lastRejection](/docs/native/android/reference/embedpdf-models#api-6c7e294531f6f90126ac7276) and `finish` throws `invalid-input`. Cancelling the caller throws its `CancellationException`, as the capability's `finish` does. Throws `unsupported` when the model has no signature plugin.
 
 <a id="api-4c4339ee983bdcf786b244b7" />
 
@@ -800,7 +1000,7 @@ suspend fun finish(options: SignatureFinishOptions = SignatureFinishOptions(), s
 suspend fun focus(item: FormFillItem): Boolean
 ```
 
-Asks the widget's control for the cursor. Whether a control took it; [focusedWidget](/docs/native/android/reference/embedpdf-models#api-f16091c4eafe6fdc664d1dba) follows on the main thread.
+Asks the widget's control for the cursor. Whether a control took it; [focusedWidget](/docs/native/android/reference/embedpdf-models#api-f16091c4eafe6fdc664d1dba) follows on the main thread, unless the page unloads or [mode](/docs/native/android/reference/embedpdf-models#api-017ccf4955fc8c14cabb3cfd) leaves `FILL` on the way. `false`, without asking, while [mode](/docs/native/android/reference/embedpdf-models#api-017ccf4955fc8c14cabb3cfd) isn't `FILL`. A failed move gives `false` too, and lands in [error](/docs/native/android/reference/embedpdf-models#api-b0bb7ab267504e3487db2fd3). With a stage, `true` can also mean the form waits for the box's page to come in, and that wait can run out with no cursor moved and no error.
 
 <a id="api-8e37c0225e91964072763096" />
 
@@ -814,7 +1014,9 @@ Asks the widget's control for the cursor. Whether a control took it; [focusedWid
 suspend fun focusNext(backward: Boolean): Boolean
 ```
 
-Moves the cursor to the next field in Tab's order, or the previous one. Whether a control took it; `false` when the cursor leaves the form. [focusedWidget](/docs/native/android/reference/embedpdf-models#api-f16091c4eafe6fdc664d1dba) follows on the main thread.
+Moves the cursor to the next field in Tab's order, or the previous one. Whether a control took it; `false` when the cursor leaves the form. [focusedWidget](/docs/native/android/reference/embedpdf-models#api-f16091c4eafe6fdc664d1dba) follows on the main thread, unless the page unloads or [mode](/docs/native/android/reference/embedpdf-models#api-017ccf4955fc8c14cabb3cfd) leaves `FILL` on the way. `false`, without moving, while [mode](/docs/native/android/reference/embedpdf-models#api-017ccf4955fc8c14cabb3cfd) isn't `FILL`. A failed move gives `false` too, and lands in [error](/docs/native/android/reference/embedpdf-models#api-b0bb7ab267504e3487db2fd3). With a stage, `true` can also mean the form waits for the box's page to come in, and that wait can run out with no cursor moved and no error.
+
+It first waits until the form knows where the cursor is, and so until the text typed in the boxes the cursor left is written. Nothing bounds that wait. A call cancelled meanwhile moves nothing. Nor does one during whose wait the cursor was sent to another box, by a tap or [focus](/docs/native/android/reference/embedpdf-models#api-d6ac82b6d7118b40dd50dbfd); it gives `false`. Two calls that wait at the same time move one box, not two.
 
 <a id="api-f16091c4eafe6fdc664d1dba" />
 
@@ -824,7 +1026,9 @@ Moves the cursor to the next field in Tab's order, or the previous one. Whether 
 val focusedWidget: StateFlow<AnnotationRef?>
 ```
 
-The widget holding the form cursor, or `null` when no widget holds it.
+The widget the form last moved the cursor into, or `null` when no widget has it. [focus](/docs/native/android/reference/embedpdf-models#api-d6ac82b6d7118b40dd50dbfd) and [focusNext](/docs/native/android/reference/embedpdf-models#api-14466a34b692a97b094d588e) set it when the form moves the cursor. [controlBlurred](/docs/native/android/reference/embedpdf-models#api-3238bb77630a36de0d7ebc07) for the same widget makes it `null` at once, so it can be `null` for a moment while the cursor goes from one box to the next. Unloading the widget's page makes it `null` too.
+
+While [start](/docs/native/android/reference/embedpdf-models#api-bfc7644ce9aafadd0272c0fa) runs it also follows the form's focus events, for a box reported with [controlFocused](/docs/native/android/reference/embedpdf-models#api-c63f61db9243b5f00ec928ff) and not blurred since, unless the form has moved the cursor to another box or the view has reported another one after it.
 
 <a id="api-342c0418c80f8950328f4e27" />
 
@@ -886,7 +1090,7 @@ The form layer's current mode. Starts in `FILL` before observation reads it.
 fun pageRendered(page: PageRef)
 ```
 
-The page image of [page](/docs/native/android/reference/embedpdf-models#api-87017112df98d99c7ce3bc21) was drawn again, so it shows every value committed on it.
+The page image of [page](/docs/native/android/reference/embedpdf-models#api-87017112df98d99c7ce3bc21) was drawn again. Drops the committed texts it shows: each one whose commit started before that image was asked for, or every one on the page when the model was made without the revisions or the presented one is 0.
 
 <a id="api-4b2e86294f74b668e00259e5" />
 
@@ -900,7 +1104,7 @@ The page image of [page](/docs/native/android/reference/embedpdf-models#api-8701
 suspend fun press(item: FormFillItem)
 ```
 
-A tap on a widget. A checkbox or radio takes its new value, then its action runs (`activate` runs the action only), whether the value took or not, as the web's `pressToggle` does; a disabled one only runs the action. A button, a text field's box and a choice field's box run their action and write no value, disabled or not, as a click on the web's box does. A signature or image box becomes the target of the next picked mark or picture.
+A tap on a widget. A checkbox or radio takes its new value, then its action runs (`activate` runs the action only), whether the value took or not, as the web's `pressToggle` does; a disabled one only runs the action. A button, a text field's box and a choice field's box run their action and write no value, disabled or not, as a click on the web's box does. A signature or image box becomes the target of the next picked mark or picture; a disabled one does nothing.
 
 <a id="api-8405360420bc887311bfec37" />
 
@@ -936,7 +1140,7 @@ Writes a choice: a dropdown takes the first value, a list box all of them.
 fun setDraft(text: String, item: FormFillItem)
 ```
 
-Sets the text typed into a widget and not yet committed.
+Sets the text typed into a widget and not yet committed. A disabled box takes none, and keeps a draft it already had.
 
 <a id="api-25ab2a8b942d589fc4767722" />
 
@@ -964,7 +1168,7 @@ The form's current field settings, for drawing and editing widgets.
 suspend fun sign(input: SignatureSignInput, signer: SignatureSigner? = null): SignatureCompletion
 ```
 
-[commitDrafts](/docs/native/android/reference/embedpdf-models#api-608141735dc3748a68653e6a), then [SignatureCapability.sign](/docs/native/android/reference/embedpdf#api-6bedd39cc43a99d12907237e). The plugin writes the text typed into its own drafts before it seals, but this model's drafts are not the plugin's: signing through the capability alone seals the value the field held before the editor opened. Nothing is signed when a draft does not land: a draft whose write fails stays a draft, lands in [error](/docs/native/android/reference/embedpdf-models#api-b0bb7ab267504e3487db2fd3) and `sign` throws that error; a draft the form refuses lands in [lastRejection](/docs/native/android/reference/embedpdf-models#api-6c7e294531f6f90126ac7276) and `sign` throws `invalid-input`. Throws `unsupported` when the model has no signature plugin.
+[commitDrafts](/docs/native/android/reference/embedpdf-models#api-608141735dc3748a68653e6a), then [SignatureCapability.sign](/docs/native/android/reference/embedpdf#api-6bedd39cc43a99d12907237e). The plugin writes the text typed into its own drafts before it seals, but this model's drafts are not the plugin's: signing through the capability alone seals the value the field held before the editor opened. Nothing is signed when a draft does not land, and its text comes back as [commitText](/docs/native/android/reference/embedpdf-models#api-37e4f7208649643b5350f30a) says, unless its page unloaded or the box was disabled: one whose write fails lands in [error](/docs/native/android/reference/embedpdf-models#api-b0bb7ab267504e3487db2fd3) and `sign` throws that error; one the form refuses lands in [lastRejection](/docs/native/android/reference/embedpdf-models#api-6c7e294531f6f90126ac7276) and `sign` throws `invalid-input`. Text that does not come back stops only this call. Throws `unsupported` when the model has no signature plugin.
 
 <a id="api-bfc7644ce9aafadd0272c0fa" />
 
@@ -974,7 +1178,7 @@ suspend fun sign(input: SignatureSignInput, signer: SignatureSigner? = null): Si
 fun start(): Job
 ```
 
-Follows the form in scope until the returned job or the scope is cancelled, or the document closes. A second call takes over from the first.
+Follows the form in scope until the returned job or the scope is cancelled, or the document closes. A second call takes over from the first: it cancels the first's job and keeps the targets lent so far.
 
 <a id="api-7a23173ba9ab8a0e4fdc0f86" />
 
@@ -988,36 +1192,36 @@ Follows the form in scope until the returned job or the scope is cancelled, or t
 fun unload(page: PageRef)
 ```
 
-Drops [page](/docs/native/android/reference/embedpdf-models#api-7a23173ba9ab8a0e4fdc0f86)'s widgets, committing any draft typed on it first, in any [mode](/docs/native/android/reference/embedpdf-models#api-017ccf4955fc8c14cabb3cfd).
+Drops [page](/docs/native/android/reference/embedpdf-models#api-7a23173ba9ab8a0e4fdc0f86)'s widgets and commits any draft typed on it, in any [mode](/docs/native/android/reference/embedpdf-models#api-017ccf4955fc8c14cabb3cfd). Text whose commit has not landed by now never comes back as a draft, even if the page is loaded again. A box on it that has the cursor gives it back: [focusedWidget](/docs/native/android/reference/embedpdf-models#api-f16091c4eafe6fdc664d1dba) is `null`, and the form hears of the blur once the page's drafts are written, those whose commit was under way included. It doesn't wait for a [commitText](/docs/native/android/reference/embedpdf-models#api-37e4f7208649643b5350f30a) still under way.
 
 <a id="api-e5fa4de03fb2a77be9b8c0ea" />
 
 ## FormWidgetKey
 
 ```kotlin
-data class FormWidgetKey(val fieldRef: FormFieldRef, val annotObjectNumber: UInt)
+class FormWidgetKey(val fieldRef: FormFieldRef, val annotObjectNumber: Long)
 ```
 
 A widget across reads of its page: its [FormFillItem](/docs/native/android/reference/embedpdf#api-00af02296449e161eb390310)'s other fields change with its value, so [FormLayerModel.drafts](/docs/native/android/reference/embedpdf-models#api-0725d3bf779393f5d891293a) and [FormLayerModel.committedTexts](/docs/native/android/reference/embedpdf-models#api-2e70f8b5d069571909644d5e) key by this.
 
-<a id="api-0aa34174274104ff1b145877" />
+<a id="api-aeee83628354a9fe35b020f2" />
 
 ## fieldRef
 
 The field that owns the widget.
 
-<a id="api-12d8f65ce3e31f023c43e7fe" />
+<a id="api-68b488b50de17031d901aa33" />
 
 ## annotObjectNumber
 
-The widget annotation's PDF object number.
+The widget annotation's PDF object number: the item's `annotObjectNumber` as a `Long`.
 
-<a id="api-2e26b0e5819ce2a50b0b1bc6" />
+<a id="api-dc845cbe84a5ec8be7ed87d5" />
 
 ## FormWidgetKey
 
 ```kotlin
-constructor(fieldRef: FormFieldRef, annotObjectNumber: UInt)
+constructor(fieldRef: FormFieldRef, annotObjectNumber: Long)
 ```
 
 <a id="api-68b84776e364cc3850fba301" />
@@ -1037,10 +1241,24 @@ constructor(item: FormFillItem)
 ## annotObjectNumber
 
 ```kotlin
-val annotObjectNumber: UInt
+val annotObjectNumber: Long
 ```
 
-The widget annotation's PDF object number.
+The widget annotation's PDF object number: the item's `annotObjectNumber` as a `Long`.
+
+<a id="api-53bf8c7c1a060dcfa3b58510" />
+
+## other
+
+<a id="api-72786741870c84ab766d98b3" />
+
+## equals
+
+```kotlin
+open operator override fun equals(other: Any?): Boolean
+```
+
+`true` when [other](/docs/native/android/reference/embedpdf-models#api-53bf8c7c1a060dcfa3b58510) is a [FormWidgetKey](/docs/native/android/reference/embedpdf-models#api-e5fa4de03fb2a77be9b8c0ea) of the same field and widget.
 
 <a id="api-1c406fd704fe04a326af9c8a" />
 
@@ -1051,6 +1269,26 @@ val fieldRef: FormFieldRef
 ```
 
 The field that owns the widget.
+
+<a id="api-0b788810a997544abadef92c" />
+
+## hashCode
+
+```kotlin
+open override fun hashCode(): Int
+```
+
+The two parts' hash, matching [equals](/docs/native/android/reference/embedpdf-models#api-72786741870c84ab766d98b3).
+
+<a id="api-cdfa860dede49a259f527ace" />
+
+## toString
+
+```kotlin
+open override fun toString(): String
+```
+
+`FormWidgetKey(` and both parts, for logs.
 
 <a id="api-bca1a46c8d302bb3b5eca012" />
 
@@ -2040,6 +2278,16 @@ val form: FormLayerModel?
 
 `null` without [Feature.FORMS](/docs/native/android/reference/embedpdf-models#api-d995c449a1ea4fae38a12e2b). `PdfReader` runs its [FormLayerModel.start](/docs/native/android/reference/embedpdf-models#api-bfc7644ce9aafadd0272c0fa) while the document shows.
 
+<a id="api-2115385c30578c012e992c78" />
+
+## overlay
+
+```kotlin
+val overlay: AnnotationOverlayModel?
+```
+
+What `AnnotationOverlay` draws over each page while an annotation is being made; `null` without [Feature.TOOLS](/docs/native/android/reference/embedpdf-models#api-82325d3162943bc691b0c6ed). `PdfReader` runs its [AnnotationOverlayModel.start](/docs/native/android/reference/embedpdf-models#api-b4ce371153e0b44ced42fb17) while the document shows. A committed drawing stays until the page's image shows it: until [StageReaderModel.presentedRevision](/docs/native/android/reference/embedpdf-models#api-fc887c231c8cbd991db15914) moves.
+
 <a id="api-6e8d0c9d07de35e4fb94c700" />
 
 ## visiblePage
@@ -2511,7 +2759,7 @@ Whether a clear button has anything to clear: text in the field, hits, or a sess
 suspend fun clearButtonTapped()
 ```
 
-Stops the scan and clears the search session and its error. The text field keeps its text.
+Stops the scan and clears the search session and its error, empties the model, then refreshes. The text field keeps its text. A failure lands in [error](/docs/native/android/reference/embedpdf-models#api-c99377a722908975f113636d) and leaves the hits as they are.
 
 <a id="api-c99377a722908975f113636d" />
 
@@ -3019,6 +3267,24 @@ val pageIndex: StateFlow<Int>
 
 The stage's current page as a zero-based display position.
 
+<a id="api-90c123ae89c0ab51dfc3f1da" />
+
+## page
+
+<a id="api-7974b6cb474fd9ad3dec4cf1" />
+
+## revision
+
+<a id="api-288c647d3f9461a2ba195735" />
+
+## pagePresented
+
+```kotlin
+fun pagePresented(page: PageRef, revision: Long)
+```
+
+Records that [page](/docs/native/android/reference/embedpdf-models#api-90c123ae89c0ab51dfc3f1da)'s image now shows a render made for [revision](/docs/native/android/reference/embedpdf-models#api-7974b6cb474fd9ad3dec4cf1). A revision not newer than the one recorded changes nothing. Call it on the main thread.
+
 <a id="api-8c261d2ded7cb7116290f9aa" />
 
 ## panBeginsOnMovement
@@ -3092,6 +3358,30 @@ fun pointerUp(x: Float, y: Float)
 ```
 
 Sends a pointer up, after any move still waiting.
+
+<a id="api-5acf3fd4d040a4b21ba1c174" />
+
+## page
+
+<a id="api-fc887c231c8cbd991db15914" />
+
+## presentedRevision
+
+```kotlin
+fun presentedRevision(page: PageRef): Long
+```
+
+The newest [renderRevision](/docs/native/android/reference/embedpdf-models#api-8a234d0edcac90618f25ed4e) the page's image shows: `0` until the page has shown a render, and it stays put after an invalidation until a render for the new revision lands. `StageReader` records it with [pagePresented](/docs/native/android/reference/embedpdf-models#api-288c647d3f9461a2ba195735).
+
+<a id="api-784c28927dfce57193228ceb" />
+
+## presentedRevisions
+
+```kotlin
+val presentedRevisions: StateFlow<Map<PageRef, Long>>
+```
+
+The [renderRevision](/docs/native/android/reference/embedpdf-models#api-8a234d0edcac90618f25ed4e) each page's image shows, as the view records it with [pagePresented](/docs/native/android/reference/embedpdf-models#api-288c647d3f9461a2ba195735); a page that has shown no render is absent.
 
 <a id="api-9b3e338f061b1bad39f05692" />
 

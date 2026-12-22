@@ -46,13 +46,13 @@ ready or failed, and `status` says which. The viewer keeps failed and locked tab
 
 There are three ways in:
 
-* `open(_:name:password:activate:)` with `Data` opens bytes you already hold. Bytes that aren't a
+* `open(_:name:password:activate:sync:syncStorage:annotationNamePrefix:)` with `Data` opens bytes you already hold. Bytes that aren't a
   PDF throw [`PDFError/Code/operationFailed`](/docs/native/apple/reference/embedpdf#api-f7d25e74a74d770ebd672d15) ("failed to open base document") and leave a
   failed tab.
-* `open(_:name:password:activate:)` with a `URL` downloads through the viewer's
+* `open(_:name:password:activate:sync:syncStorage:annotationNamePrefix:)` with a `URL` downloads through the viewer's
   [`DocumentFetcher`](/docs/native/apple/reference/embedpdf#api-455f8352abdb666ef83fa7a5). An HTTP failure or a response that isn't a PDF leaves a failed tab that you
   can [`PDFViewer/retry(_:)`](/docs/native/apple/reference/embedpdf#api-ef5039e9d96c1c387fe5ae1b). Cancelling the task closes the tab and cancels the download.
-* `open(base:layer:name:password:activate:)` restores an editing layer from
+* `open(base:layer:name:password:activate:sync:syncStorage:annotationNamePrefix:)` restores an editing layer from
   [`PDFViewer/saveLayer(_:)`](/docs/native/apple/reference/embedpdf#api-fb3aae6e7ecab472450542e3) over the original PDF it was made from.
 
 > Note: A file URL is read with your app's own access. In a sandboxed macOS app that takes User
@@ -60,12 +60,109 @@ There are three ways in:
 > such as Downloads. A remote URL takes Outgoing Connections (Client). Without them the open
 > leaves a failed tab. [Getting started](/docs/native/apple/getting-started) lists them.
 
+> Important: A URL from `fileImporter` or a document picker is security-scoped. On iOS, reading it
+> fails until you call `startAccessingSecurityScopedResource()`. Call it before the open and
+> `stopAccessingSecurityScopedResource()` after the open returns; the whole file has been read by then.
+
+```swift
+import EmbedPDF
+import EmbedPDFUI
+import SwiftUI
+
+struct PickedFileScreen: View {
+  @State private var model = PDFReaderModel()
+  @State private var isPicking = false
+
+  var body: some View {
+    NavigationStack {
+      PDFReaderView(model: model)
+        .toolbar { Button("Open") { isPicking = true } }
+    }
+    .fileImporter(isPresented: $isPicking, allowedContentTypes: [.pdf]) { result in
+      guard case let .success(url) = result else { return }
+      Task { await open(url) }
+    }
+  }
+
+  private func open(_ url: URL) async {
+    let hasAccess = url.startAccessingSecurityScopedResource()
+    defer { if hasAccess { url.stopAccessingSecurityScopedResource() } }
+    // The whole file is read before `open` returns, so access can end after it.
+    await model.open(url, name: url.lastPathComponent)
+  }
+}
+```
+
 `activate` makes the new tab the active one, which the calls that take an optional document act
 on when you pass `nil`.
 
 > Important: Use the document [`PDFViewer/retry(_:)`](/docs/native/apple/reference/embedpdf#api-ef5039e9d96c1c387fe5ae1b) returns. The engine may give the retried tab
 > a new id, so the [`DocumentInfo`](/docs/native/apple/reference/embedpdf#api-546bfb524eb876d37625ccd6) you passed in can name a tab that's gone. Task cancellation
 > doesn't cancel a retry; close its loading tab instead.
+
+## Exchange annotations with other copies
+
+Open a document with `sync: .client`, and [`PDFViewer/clientSync(for:)`](/docs/native/apple/reference/embedpdf#api-af11f567ece4a8dd680f5514) gives you its
+[`ClientDocumentSync`](/docs/native/apple/reference/embedpdf#api-1b817878291029bcd4b4c229). [`PDFViewer/sync(for:)`](/docs/native/apple/reference/embedpdf#api-aaf66368b048a16c0fc1b828) answers the order a document was opened with, as a
+[`DocumentSync`](/docs/native/apple/reference/embedpdf#api-151f1ac18e7fd9e18656b06b). Each change a person makes to an annotation arrives on
+[`ClientDocumentSync/observeChanges()`](/docs/native/apple/reference/embedpdf#api-38a05d262923b774e280e944) as a [`SyncChange`](/docs/native/apple/reference/embedpdf#api-e989fff54c6639d9c0bfcb3a). Send
+[`DocumentSync/stringifyChange(_:)`](/docs/native/apple/reference/embedpdf#api-9a6e2d35ee31b2c462c0c7fa)'s text to another copy of the same file, read it there with
+[`DocumentSync/parseChange(_:)`](/docs/native/apple/reference/embedpdf#api-c565a76e6b5cf4fec22f6ef8), and apply it. A copy that joins later takes a
+[`ClientDocumentSync/snapshot()`](/docs/native/apple/reference/embedpdf#api-9a683e3d28075f496c455bdb) first. Moving the text is your app's job: there's no transport
+here.
+
+> Important: `apply(_:origin:)` trusts what it's given and checks nobody's rights. Use it for changes
+> your own server already checked. For a change that is one person's, pass their [`SyncAuthor`](/docs/native/apple/reference/embedpdf#api-e71731220ed7f8d60d2f7a4a) to
+> `apply(_:author:origin:)`, which leaves out what their scope doesn't allow. The author isn't
+> optional, so a lookup that found nobody doesn't compile until you decide what it means. Take the
+> author's identity and scope from your app's authenticated session for the sender, never from the
+> records.
+
+If an edit can reach a copy before the annotation it edits, open each person's document with an
+`annotationNamePrefix` of their own, such as `alice:`, and pass the same value as their
+[`SyncAuthor`](/docs/native/apple/reference/embedpdf#api-e71731220ed7f8d60d2f7a4a)'s `namePrefix` where you apply their changes. No prefix may start with another's. When
+the two values differ, a new annotation waits for an owner that may never arrive.
+
+Every copy has to start from the same bytes. A change of another file throws
+[`PDFError/Code/otherVersion`](/docs/native/apple/reference/embedpdf#api-fcdb5881537252c2226ba9b0). A completed signature makes another file too: sync starts over on the
+signed one, and records from before it are refused the same way.
+
+Adding, deleting, restoring, reordering or rotating pages pauses the exchange, and so do flattening
+and applying redactions. Undo doesn't lift the pause. Editing goes on, but `apply` and
+[`ClientDocumentSync/snapshot()`](/docs/native/apple/reference/embedpdf#api-9a683e3d28075f496c455bdb) throw [`PDFError/Code/needsNewBase`](/docs/native/apple/reference/embedpdf#api-aebe94e8a8fe2da3fbb933ec) until you save the document and open
+it again. Filling in a form doesn't pause anything.
+
+> Important: An open [`ClientDocumentSync/observeChanges()`](/docs/native/apple/reference/embedpdf#api-38a05d262923b774e280e944) stream doesn't end or throw when the
+> exchange pauses. It stays open and gives nothing more. Watch for `.pagesChanged` on
+> [`PDFViewer/documentEvents`](/docs/native/apple/reference/embedpdf#api-1d98601b36cfce1ca578bda6) and `.applied` on [`RedactionCapability/events`](/docs/native/apple/reference/embedpdf#api-dcf05cb6e84d585b14dc4bec), then call
+> [`ClientDocumentSync/snapshot()`](/docs/native/apple/reference/embedpdf#api-9a683e3d28075f496c455bdb) to see whether it throws.
+
+## Let a server order the edits
+
+Open a document with `sync: .server` and each local edit waits as a [`SyncSubmission`](/docs/native/apple/reference/embedpdf#api-aa6bb67c8a8d82acf52e0655) until your
+server answers it. [`ServerDocumentSync/observePending()`](/docs/native/apple/reference/embedpdf#api-29a7dc9805d1c3b22da2d475) hints that there is something to send;
+send what [`ServerDocumentSync/pending()`](/docs/native/apple/reference/embedpdf#api-c86d9deb19ffe85e2c53911f) lists, in order, and pass each server's [`SyncAnswer`](/docs/native/apple/reference/embedpdf#api-745c2bbf1adddcb33ec1c365) to
+[`ServerDocumentSync/answer(_:)`](/docs/native/apple/reference/embedpdf#api-ee4ccec0ef374b75ada3c0ff). An answer that keeps the server's row refuses the edit, and the
+annotation goes back to that row. While submissions wait, a page edit or a signing throws
+[`PDFError/Code/pendingSubmissions`](/docs/native/apple/reference/embedpdf#api-9e7b6e968ba4d761649609df).
+
+Pass a [`SyncStorage`](/docs/native/apple/reference/embedpdf#api-53c8052dc2de77805169d5d1) of your own as `syncStorage` and the document keeps what the server hasn't
+confirmed, so an edit survives a restart. The open restores the stored checkpoint first, and each
+edit finishes only once it is stored. That needs the viewer's [`ViewerConfigBuilder/identity(_:)`](/docs/native/apple/reference/embedpdf#api-8266273001b9d8aef88e50ae):
+the storage slot belongs to its `userId`. A storage failure leaves the document refusing edits with
+[`PDFError/Code/recoveryRequired`](/docs/native/apple/reference/embedpdf#api-8296fe45403f44a6791e50f5); [`ServerDocumentSync/recovery()`](/docs/native/apple/reference/embedpdf#api-80114e160b7799fb2e3abc9a) gives the [`SyncRecovery`](/docs/native/apple/reference/embedpdf#api-82d81b605eb7fa43b110cc18)
+that retries the store or downloads a copy of the file. The storage protocol is async, and the
+viewer cancels a call's task when it gives up on it.
+
+[`ViewerConfigBuilder/sync(_:connect:)`](/docs/native/apple/reference/embedpdf#api-eeeb394e257d309c08feeae0) gives every document the viewer opens an order, and runs a
+[`SyncConnect`](/docs/native/apple/reference/embedpdf#api-715fb2b14c49b6fbf86410e5) for each one before its plugins exist, to join your transport. On a client-order
+document, send from [`ClientDocumentSync/observeSends()`](/docs/native/apple/reference/embedpdf#api-81f9e6b9847846da1e23117d) and call [`SyncSend/sent()`](/docs/native/apple/reference/embedpdf#api-ae99d38a8285d81514d94b50): the close
+waits for each send you haven't answered, up to 10 seconds, before the connection aborts and its
+[`SyncCleanup`](/docs/native/apple/reference/embedpdf#api-51e590c7fd6766bc30547047) runs.
+
+> Important: A server-order document's close doesn't wait for what you send from
+> [`ServerDocumentSync/observePending()`](/docs/native/apple/reference/embedpdf#api-29a7dc9805d1c3b22da2d475). Whatever the server hasn't answered stays pending, and in
+> the [`SyncStorage`](/docs/native/apple/reference/embedpdf#api-53c8052dc2de77805169d5d1) when there is one, for the next open.
 
 ## Passwords
 
@@ -96,8 +193,109 @@ Saving needs the [`DocumentPermission/download`](/docs/native/apple/reference/em
 needs its original PDF to open again. It's smaller to store than a full save when the base PDF
 is kept elsewhere anyway. The cost is that the artifact is useless without that exact base.
 
-> Note: Text still open in a form layer's editor isn't in the document yet. When you show forms
-> with `EmbedPDFUI`'s form layer, call `commitDrafts()` on its `FormLayerModel` before you save.
+A save doesn't end the editing. The document stays open with its undo history, and every save writes
+the document as it stands then. A second `.incremental` save holds the first one's edits too: it
+appends everything changed since the open to the bytes you opened, not to the file you saved last.
+
+A password-protected document stays protected in both modes, with the same password. The package has
+no call that adds, changes or removes a password.
+
+### Finish what's in progress
+
+Both saves first wait for the changes already on their way to the engine, such as an undo you just
+called. They also finish two kinds of work themselves, so you don't have to: an ink drawing that waits
+for its next stroke, and text sent with [`AnnotationDraftsCapability/draftContents(_:of:)`](/docs/native/apple/reference/embedpdf#api-75676a9575be136e27309915).
+
+Three things aren't in the file unless you commit them first:
+
+* Text in a form layer's open editor. Call `commitDrafts()` on the `FormLayerModel`, which is
+  `session.form` in a `PDFReaderModel` reader.
+* A polygon or polyline still being clicked. Call
+  [`AnnotationDraftsCapability/finishCreationDraft()`](/docs/native/apple/reference/embedpdf#api-09d4f95614bc6911c520e8a7), or leave the shape out. A callout or a distance
+  line waiting for its next click is left out too, and only that click finishes it.
+  [`AnnotationDraftsCapability/hasCreationAwaitingClick()`](/docs/native/apple/reference/embedpdf#api-3875eff4cefc82a69d287a28) is `true` while any of them waits.
+* Text in an editor of your own that you haven't sent to
+  [`AnnotationDraftsCapability/draftContents(_:of:)`](/docs/native/apple/reference/embedpdf#api-75676a9575be136e27309915) yet.
+
+A stroke whose finger or pen is still down isn't in the file either, and no call commits it.
+
+> Note: A change the engine refuses doesn't fail the save. The file is written without it, and an
+> annotation's refusal arrives as `.writeFailed` on [`AnnotationCapability/events`](/docs/native/apple/reference/embedpdf#api-01927b1f257117e632780324).
+
+### Know when there's something to save
+
+The package has no unsaved-changes flag. [`PDFViewer/observeStateRevisions()`](/docs/native/apple/reference/embedpdf#api-13af5c5b8d5d86b1a9cea308) isn't one, because a
+scroll is a revision too, and neither is [`HistoryCapability/canUndo()`](/docs/native/apple/reference/embedpdf#api-9d3d9e2c467080f17b5e710e), which stays `true` after a
+save. Keep a flag of your own from the change events of the plugins you install:
+
+```swift
+import EmbedPDF
+import Foundation
+import Observation
+
+@MainActor
+@Observable
+final class UnsavedChanges {
+  private(set) var hasChanges = false
+
+  // Run it in one task for as long as the document is open.
+  func observe(_ document: DocumentInfo, in viewer: PDFViewer) async throws {
+    let annotations = try await viewer.annotations(for: document).events
+    let form = try await viewer.form(for: document).events
+    let documents = viewer.documentEvents
+    async let annotationChanges: Void = watch(annotations) { event in
+      switch event {
+      case .created, .updated, .deleted, .reordered: true
+      default: false
+      }
+    }
+    async let formChanges: Void = watch(form) { event in
+      switch event {
+      case .valueChanged, .fieldCreated, .fieldUpdated, .fieldDeleted: true
+      default: false
+      }
+    }
+    async let pageChanges: Void = watch(documents) { event in
+      if case .pagesChanged(document.id) = event { true } else { false }
+    }
+    _ = await (annotationChanges, formChanges, pageChanges)
+  }
+
+  private func watch<Event: Sendable>(
+    _ events: AsyncStream<Event>, isChange: @Sendable (Event) -> Bool
+  ) async {
+    for await event in events where isChange(event) { hasChanges = true }
+  }
+
+  func save(_ document: DocumentInfo, in viewer: PDFViewer, to url: URL) async throws {
+    let hadChanges = hasChanges
+    // Cleared first, so a change made while the save runs sets it again.
+    hasChanges = false
+    do {
+      try await viewer.save(document).write(to: url, options: .atomic)
+    } catch {
+      hasChanges = hasChanges || hadChanges
+      throw error
+    }
+  }
+}
+```
+
+Add a stream for each other plugin that edits: outline, attachments, metadata, redaction and
+signatures each have their own `events`. The flag errs on the side of asking. A drawing the save
+itself finishes can report `.created` after the flag was cleared, and an undo back to the saved state
+still counts as a change.
+
+### Send the bytes back
+
+Saving is always your call. Nothing saves on its own, and the viewer never writes back to the file
+or URL a document came from: edits you don't save are gone when the tab closes.
+[`PDFViewer/save(_:mode:)`](/docs/native/apple/reference/embedpdf#api-eb9730979cc0ddfa094930f6) and [`PDFViewer/saveLayer(_:)`](/docs/native/apple/reference/embedpdf#api-fb3aae6e7ecab472450542e3) both return `Data`, and your app sends
+it to wherever the document lives, on disk or on your server.
+
+To replace the stored PDF, send what [`PDFViewer/save(_:mode:)`](/docs/native/apple/reference/embedpdf#api-eb9730979cc0ddfa094930f6) returns. To store only the edits,
+leave the original PDF where it is, store the [`PDFViewer/saveLayer(_:)`](/docs/native/apple/reference/embedpdf#api-fb3aae6e7ecab472450542e3) artifact beside it, and
+reopen the pair with `open(base:layer:name:password:activate:sync:syncStorage:annotationNamePrefix:)`.
 
 ## Close
 
@@ -118,5 +316,6 @@ viewer calls when the loading tab closes. The viewer decides what each status me
 fetcher never checks it.
 
 > Note: [`DocumentFetcher`](/docs/native/apple/reference/embedpdf#api-455f8352abdb666ef83fa7a5), [`DocumentFetchCompletion`](/docs/native/apple/reference/embedpdf#api-e777b1d3ae6473f48398e9a7) and [`DocumentFetchCancellation`](/docs/native/apple/reference/embedpdf#api-9c1b0e6ab5c37a477b74c7f7) come
-> from the engine's generated interface, so a conformer imports only `EmbedPDF`. The cost is that
-> their shape follows the engine's interface, not a protocol written for Swift.
+> from the engine's generated interface, so a conformer imports only `EmbedPDF`, unless your target
+> turns on `MemberImportVisibility` (see [Getting started](/docs/native/apple/getting-started)). The cost is that their shape follows
+> the engine's interface, not a protocol written for Swift.

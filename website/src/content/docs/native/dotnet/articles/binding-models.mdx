@@ -80,6 +80,27 @@ Your view draws [Phase](/docs/native/dotnet/reference/embedpdf-models#api-f03197
 owns its viewer, and closing or disposing the model shuts the viewer down, so the capabilities and
 models a session handed out stop working with it.
 
+## What each feature installs
+
+Each [ReaderFeatures](/docs/native/dotnet/reference/embedpdf-models#api-19265285c6ca206cae4ebcc8) flag installs only the plugins it needs and fills one
+property of the ready session. Every reader also installs the render and stage plugins, and fills
+`Session.Reader`, the [StageReaderModel](/docs/native/dotnet/reference/embedpdf-models#api-65804adcd4c8ff80011b1a7c) a page view draws.
+
+| Feature     | Plugins                 | Session property                                                                                                |
+| ----------- | ----------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `Search`    | search                  | `Search`, a [SearchModel](/docs/native/dotnet/reference/embedpdf-models#api-aaceae1eb2f697230d52735e)           |
+| `Selection` | interaction, selection  | `Selection`, a [TextSelectionModel](/docs/native/dotnet/reference/embedpdf-models#api-5f414037957298a80de1541d) |
+| `Tools`     | interaction, annotation | `Tools`, a [ToolModel](/docs/native/dotnet/reference/embedpdf-models#api-8374590c797fdfedc48de4bc)              |
+| `Links`     | interaction, link       | none: a tap activates a link, and the outcome arrives on `Session.Reader.ObserveLinkActivations`                |
+
+With `Tools`, the interaction plugin registers `Pointer`, `Pan` and `Zoom`, and the annotation
+plugin registers its drawing and markup tools, such as `Ink`, `Highlight`, `Square`, `FreeText`
+and `Note`. The default is `ReaderFeatures.All`, every flag above.
+
+For a plugin no feature installs, pass `configure`, which adds to the reader's options. Then make
+its model from `Session.Viewer` and `Session.Document`, as
+[Getting started](/docs/native/dotnet/articles/getting-started#6-add-an-outline) does for the outline.
+
 ## Follow the document
 
 Models that follow the document have a `RunAsync(CancellationToken)`. Start it when the view
@@ -228,8 +249,7 @@ yourself, build your own text from `UndoLabel` and `RedoLabel`.
 ## The whole picture
 
 This example opens the PDF at `path`, follows the stage, feeds it the events a view would, and
-runs a search. The test suite runs it, line for line, on a UI-like thread and with no context at
-all.
+runs a search. It works the same on a UI thread and with no synchronization context at all.
 
 ```csharp
 using EmbedPDF;

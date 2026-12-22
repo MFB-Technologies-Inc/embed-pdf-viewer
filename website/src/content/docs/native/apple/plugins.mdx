@@ -120,6 +120,11 @@ selection and i18n; attachment uses annotation and stage.
 > Note: Printing isn't implemented. It needs a native `HostPrinter`, with prepared PDF or picture
 > representations and their disposal, which the package doesn't have yet.
 
+> Note: Flattening, which draws annotations and form fields into the page itself, has no call in the
+> package either. [`PageEditCapability/extract(_:)`](/docs/native/apple/reference/embedpdf#api-e81f646c72814ff6e816d059) copies pages with their annotations still
+> editable. [`DocumentPermission/downloadFlattened`](/docs/native/apple/reference/embedpdf#api-549cd7d42381a6c6c4db8e75) names a permission the engine checks, but no Swift
+> call makes the flattened copy it allows.
+
 ## From plugin to view
 
 `EmbedPDFModels` turns a capability into observable state, and `EmbedPDFUI` draws that state. A
@@ -133,7 +138,7 @@ viewer, as [Getting started](/docs/native/apple/getting-started) does for the ou
 | search                  | `.search`                | `SearchModel`                                                               | `SearchBar`, `SearchHighlightOverlay`                                                        |
 | selection               | `.selection`             | `TextSelectionModel`                                                        | `TextSelectionOverlay`                                                                       |
 | link                    | `.links`                 | `StageReaderModel`                                                          | `StageReaderView`                                                                            |
-| interaction, annotation | `.tools`                 | `ToolModel`; `AnnotationModel` is yours to make                             | `ToolPicker`, which you place                                                                |
+| interaction, annotation | `.tools`                 | `ToolModel`, `AnnotationOverlayModel`; `AnnotationModel` is yours to make   | `AnnotationOverlay`; `ToolPicker`, which you place                                           |
 | form, signature         | `.forms`                 | `FormLayerModel`                                                            | `FormLayer`                                                                                  |
 | outline                 | none                     | `OutlineModel`                                                              | `OutlinePanel`                                                                               |
 | history                 | none                     | `HistoryModel`                                                              | `HistoryControls`                                                                            |
@@ -143,6 +148,101 @@ viewer, as [Getting started](/docs/native/apple/getting-started) does for the ou
 `PDFReaderView` shows the views for its features itself, except `ToolPicker`. For a thumbnail
 strip, make a `ThumbnailModel` from `session.viewer.render(for: session.document)` and
 `session.pages`.
+
+## Standard commands
+
+The commands plugin can install ready-made commands for the other plugins' actions, for your menus,
+buttons and command palette. Name the lists you want with
+[`ViewerConfigBuilder/standardCommands(_:)`](/docs/native/apple/reference/embedpdf#api-ea8804cada9c7c31356f0ae3), beside
+[`ViewerConfigBuilder/commands(_:)`](/docs/native/apple/reference/embedpdf#api-13a723be0875e3d7db982c0d), and give the viewer a [`StandardCommandsPlatform`](/docs/native/apple/reference/embedpdf#api-5cc745cedd18296633c59867) for the
+clipboard and the files:
+
+```swift
+import EmbedPDF
+import Foundation
+
+#if canImport(UIKit)
+import UIKit
+#else
+import AppKit
+#endif
+
+// Called on the viewer's kernel thread, so each method returns at once.
+final class AppCommandsPlatform: StandardCommandsPlatform {
+  let folder: URL
+  init(folder: URL) { self.folder = folder }
+
+  func saveFile(bytes: Data, fileName: String, contentType: String) {
+    let file = folder.appending(path: fileName)
+    Task.detached { try? bytes.write(to: file) }
+  }
+
+  func copyText(text: String, completion: StandardCommandCompletion) {
+    Task { @MainActor in
+      #if canImport(UIKit)
+      UIPasteboard.general.string = text
+      #else
+      NSPasteboard.general.clearContents()
+      NSPasteboard.general.setString(text, forType: .string)
+      #endif
+      completion.finish()
+    }
+  }
+
+  func copyImage(png: Data, completion: StandardCommandCompletion) {
+    Task { @MainActor in
+      #if canImport(UIKit)
+      UIPasteboard.general.setData(png, forPasteboardType: "public.png")
+      #else
+      NSPasteboard.general.clearContents()
+      NSPasteboard.general.setData(png, forType: .png)
+      #endif
+      completion.finish()
+    }
+  }
+}
+
+let viewer = try PDFViewer(
+  ViewerConfigBuilder().interaction().selection().history()
+    .commands().standardCommands([.selection, .history, .document]))
+viewer.setCommandsPlatform(AppCommandsPlatform(folder: .documentsDirectory))
+try await viewer.start()
+let document = try await viewer.open(data, name: "Sample.pdf")
+
+let commands = try await viewer.commands()
+for command in try await commands.commands(document: document) where command.visible {
+  print(command.id, command.label, command.shortcuts, command.enabled)
+}
+
+try await viewer.selection(for: document).selectAll()
+if try await commands.execute("selection:copy", document: document) == .executed {
+  print("Copied")
+}
+
+try await viewer.destroy()
+```
+
+| List           | Commands                                                                                                                                                                   |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.stage`       | `zoom:in`, `zoom:out`, `zoom:fit-width`, `zoom:fit-page`, `page:next`, `page:previous`, `page:first`, `page:last`, `view:rotate-clockwise`, `view:rotate-counterclockwise` |
+| `.interaction` | `tool:pointer`, `tool:pan`, `tool:zoom`, and `tool:<id>` for every other registered tool                                                                                   |
+| `.selection`   | `selection:copy`                                                                                                                                                           |
+| `.annotation`  | `annotation:delete`                                                                                                                                                        |
+| `.history`     | `history:undo`, `history:redo`                                                                                                                                             |
+| `.render`      | `tool:snapshot`, `snapshot:copy`, `snapshot:save`, `snapshot:clear`                                                                                                        |
+| `.document`    | `document:download`, `document:print`                                                                                                                                      |
+
+A list doesn't install its plugin. Without the plugin its commands are there but disabled or
+hidden, so name only the lists whose plugins you install. `document:print` is always hidden, because printing isn't
+implemented.
+
+[`CommandsCapability/commands(document:)`](/docs/native/apple/reference/embedpdf#api-752d7d5447144a8dbaf8896c) gives each command's label, shortcuts and whether it's
+enabled, and [`CommandsCapability/execute(_:document:args:)`](/docs/native/apple/reference/embedpdf#api-8739cf2aaa64786eda35c1ce) runs one. The package binds no keys. Pass
+a key press to [`CommandsCapability/matchStroke(_:isMac:inTextField:)`](/docs/native/apple/reference/embedpdf#api-10f81f243950bc6ef1473d10) to find its command, or give
+your own menu items the shortcuts.
+
+> Important: Without [`PDFViewer/setCommandsPlatform(_:)`](/docs/native/apple/reference/embedpdf#api-cc3998fbe30fd0455d1f2896), a copy throws
+> [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc), but `document:download` reports `.executed` and saves nothing.
 
 ## Task-named entry points
 
@@ -170,12 +270,15 @@ members already say the task.
 
 A few calls take the engine's own JSON payload, for a field the typed layer doesn't cover yet:
 [`ViewerConfigBuilder/annotation(settingsJSON:)`](/docs/native/apple/reference/embedpdf#api-e6da61329fdfd6abdebc6ad4), the annotation field bag
-[`AnnotationCapability/update(_:_:)-(AnnotationRef,String)`](/docs/native/apple/reference/embedpdf#api-8be9bfcb701f9bff975c594c), and the form overloads
+[`AnnotationCapability/update(_:_:history:)-(AnnotationRef,String,Bool)`](/docs/native/apple/reference/embedpdf#api-80439dc27d5b9d8265c1363e), and the form overloads
 [`FormCapability/create(draftJSON:)`](/docs/native/apple/reference/embedpdf#api-c8ad102d4658bcc071cf5984), [`FormCapability/update(_:patchJSON:)`](/docs/native/apple/reference/embedpdf#api-d90033a32cf92ec7fba9ecaa) and
 [`FormCapability/addWidget(to:placementJSON:)`](/docs/native/apple/reference/embedpdf#api-52b21cea790fe8c5a5948590).
 
-The generated layer under the package isn't a product, so you can't import it. If you need
-something only it has, ask us for a typed member.
+The generated layer under the package, `EmbedPDFBindings`, isn't a product and isn't an API to build
+on: its shape follows the engine and can change in any release. `import EmbedPDFBindings` does
+compile, and a target that turns on `MemberImportVisibility` needs it (see [Getting started](/docs/native/apple/getting-started)). Even
+there, use the names `EmbedPDF` gives you. If you need something only the generated layer has, ask us
+for a typed member.
 
 ## Scripts
 

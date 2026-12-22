@@ -20,17 +20,30 @@ touches to the active tool; made with a `LinkCapability` too, a tap activates th
 and the outcome reaches `onLinkActivation`. A link to a place in the document moves the stage
 there and reports `.revealed`. A web link reports `.uri`, and opening it is up to you.
 
-[`StageReaderView/init(model:pageOverlay:onLinkActivation:)`](/docs/native/apple/reference/embedpdfui#api-93831ebc8ef7962adb244056) lays your view over each visible
-page, above the page image. The overlay gets the page's frame, origin at the page's top left,
-and the `StageVisiblePage` it covers. `viewportPoint(_:)` on that page turns a point in the
-overlay into the viewport point `StageCapability.viewportToPage(_:_:)` takes, which answers the
-page point, or `nil` when the location is off the page.
+[`StageReaderView/init(model:pageOverlay:overlayTakesTap:onLinkActivation:)`](/docs/native/apple/reference/embedpdfui#api-cd9074177c31d6dc6274f69d) lays your view over
+each visible page, above the page image. The overlay gets the page's frame, origin at the page's
+top left, and the `StageVisiblePage` it covers. `viewportPoint(_:)` on that page turns a point in
+the overlay into the viewport point `StageCapability.viewportToPage(_:_:)` takes, which answers
+the page point, or `nil` when the location is off the page.
 
-SwiftUI gives an overlay's own gestures priority over the reader's drag, so an overlay's tap or
-drag needs nothing more. An overlay that needs every touch, such as a drawing tool or a UIKit
-recognizer, sets the model's `isPanEnabled` to `false` while it works. Pinch and double tap stay
-active alongside overlay gestures either way. [`StageReaderView/init(model:onLinkActivation:)`](/docs/native/apple/reference/embedpdfui#api-d21cb345817c2ace5b4bbc5c)
-builds a reader with no overlay.
+SwiftUI gives an overlay's own gestures priority over the reader's drag, so an overlay's drag
+needs nothing more. A tap does: the reader still sees it, so it follows a link under your overlay,
+and a double tap zooms. To keep a tap, return `true` from `overlayTakesTap`, which gets the page
+and the point in the page's frame. Report only the places your overlay handles, because the reader
+does nothing with a tap you report. A drag the active tool takes goes to the tool whatever you
+report.
+
+An overlay that needs every touch, such as a drawing tool or a UIKit recognizer, sets the model's
+`isPanEnabled` to `false` while it works. That stops only the pan: pinch stays active, and so do
+taps and double taps you don't report. Set the model's `doubleTapZoom` to `.off` to stop the
+double tap's zoom as well, or to `.toggle(1, 2)` to switch between two zoom levels instead of the
+stage's ladder. [`StageReaderView/init(model:onLinkActivation:)`](/docs/native/apple/reference/embedpdfui#api-d21cb345817c2ace5b4bbc5c) builds a reader with no overlay.
+
+[`StageReaderView/pageBackground(_:)`](/docs/native/apple/reference/embedpdfui#api-4fc1b8720b32e6fa69a64272) draws your view under each page image, in the same frame
+as the overlay. While a page renders the background shows in place of the spinner, so a white
+page with a shadow can stand in for paper. [`StageReaderView/onPagePhase(_:)`](/docs/native/apple/reference/embedpdfui#api-21b7400dc57c817851a79a77) reports each page
+render's [`PageImageView/Phase`](/docs/native/apple/reference/embedpdfui#api-41d33dbb39e2d2ad8913b2d8), the same `.began`, `.painted` and `.settled` that
+[`TiledPageImage`](/docs/native/apple/reference/embedpdfui#api-98ed3d49871354fe897dd960) reports.
 
 ## Page images
 
@@ -40,11 +53,17 @@ with no model. If you host one yourself, pass a new `revision` when its page is 
 `RenderRevisions` gives you the number. [`TiledPageImage`](/docs/native/apple/reference/embedpdfui#api-98ed3d49871354fe897dd960) composes a page from a base image and
 detail tiles, over a `TiledPageModel`.
 
+[`StageReaderView`](/docs/native/apple/reference/embedpdfui#api-b95cfcace378e6e149907804) caps each whole-page image at `StageReaderModel.maxPagePixels`, 4096 by 4096.
+Past that zoom it lays detail tiles over the visible part of the page once the zoom settles, so
+small print stays sharp. Set the model's `drawsDetailTiles` to `false` to keep only the capped
+image, which goes soft at deep zoom but holds no tiles.
+
 ## Thumbnails
 
 [`ThumbnailStrip`](/docs/native/apple/reference/embedpdfui#api-3b639c8e45ab7864819eb750) shows a scrolling strip of page thumbnails over a `ThumbnailModel`. Make one
 model per page list and give the strip the same `pages`. A cell loads its thumbnail when it
-appears and again when the engine invalidates its page.
+appears and again when the engine invalidates its page. [`ThumbnailCell`](/docs/native/apple/reference/embedpdfui#api-801ef29a1d3057598eebdbba) is the strip's cell, public
+for layouts of your own, such as an adaptive grid.
 
 The strip doesn't scroll to `current` and doesn't show the model's `error`; both are yours to do
 where you need them. The page list is a snapshot, so after a page edit make a new model from the
@@ -79,6 +98,11 @@ under it stops panning with one finger. That fits a selection mode your app swit
 `activation: .longPress` leaves a plain drag to the reader: a long press arms the selection, and
 it begins where the finger is when it next moves.
 
+With a mouse the two differ the same way. Under `.longPress` the user has to press, hold and then drag
+to select, and that's what [`PDFReaderView`](/docs/native/apple/reference/embedpdfui#api-a0798e4feafd0a575adef867) uses on macOS too. Under `.drag` a plain drag selects, as
+Mac users expect. Scrolling with a trackpad or a wheel still works there, so `.drag` suits a Mac reader
+of your own all the time, not only in a selection mode. The cost is that dragging no longer pans.
+
 > Important: Under a `.longPress` overlay, the reader's drag waits for the long press to fail, so
 > it reports at the first move or at the lift rather than on touch-down. A tap's drag then reaches
 > the stage after the tap's own effect has started, and cancels it: a double tap's zoom, or the
@@ -93,10 +117,31 @@ with `.tools` has one in `tools`. Without it, make one from the document's inter
 `ToolModel(interaction: try await viewer.interaction(for: document))`, which needs
 `interaction()` in the viewer's config. Tapping a tool activates it, and tapping the active tool
 returns to the default one. `ToolModel.isSelected(_:)` and
-`isDisabled(_:)` give a picker of your own the same rules.
+`isDisabled(_:)` give a picker of your own the same rules, and `buttonTapped(_:)` runs the same
+toggle from your own buttons.
 
-A tool's annotation appears when its gesture commits. An ink stroke shows when the finger lifts,
-not while it moves: the reader draws no live preview.
+A tool's annotation appears in the page image once its gesture commits. [`StageReaderView`](/docs/native/apple/reference/embedpdfui#api-b95cfcace378e6e149907804) draws
+nothing before that. To show a stroke or shape while it's drawn, lay an [`AnnotationOverlay`](/docs/native/apple/reference/embedpdfui#api-e8a1aa497240b3d15c4bb96d) over
+each page and run its model's `start()`. [`PDFReaderView`](/docs/native/apple/reference/embedpdfui#api-a0798e4feafd0a575adef867) does both with `.tools`.
+
+The `ink` and `inkHighlight` tools commit later than the others. Each holds a finished stroke for
+800 ms so the next stroke can join the same annotation, and the page image shows the drawing only
+when that wait runs out and the page redraws. Switching tools ends the wait at once, and so do a save
+and `finishInkDraft()` on
+`try await session.viewer.annotations(for: session.document).drafts`.
+
+`setInkBehavior(_:for:)` on `try await session.viewer.annotations(for: session.document).tools`
+changes this per tool. An `InkToolBehavior` with a zero `joinWindow` makes every stroke its own
+annotation, committed when the pointer lifts, and `straightens: false` leaves a nearly straight
+highlighter stroke as drawn. Each tool is set on its own: `inkHighlight` started as a copy of
+`ink`, so changing one leaves the other alone.
+
+`inkEraser` erases the part of an ink stroke it passes over, highlighter strokes included. A
+stroke it cuts stays in the same annotation as the pieces left; an annotation with nothing left is
+deleted. Its width is its `strokeWidth` default, in page points (16 unless you change it with
+`updateDefaults(_:for: .inkEraser)` on the annotation tools). One gesture is one undo step,
+however many annotations it changes. The reader draws the eraser's trail while it moves and shows
+the cut once the page redraws.
 
 ## Panels
 

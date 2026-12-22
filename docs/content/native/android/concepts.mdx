@@ -47,14 +47,18 @@ println(viewer.index(third, document)) // 0: the same page, now first
 ## Permissions
 
 The viewer scope sets which actions your app asks the viewer to allow. Set it before you start the
-viewer. The PDF's permissions can narrow what one tab allows.
+viewer. The PDF's permissions can narrow what one tab allows. A `null` scope is the engine's local
+default: what the PDF's permission flags allow (`pdf.permissions`), plus what no flag governs,
+such as downloading, importing annotations and form data, and certifying. An unprotected PDF
+allows everything; a protected one keeps its restrictions. `["*"]` is everything.
 
 This suspend function creates a `viewer` scoped to opens, rendering, and text search, with
 render and search plugins installed. Start it before opening your document, then destroy and
 close it when you're done.
 
 ```kotlin
-// The scope is fixed when the viewer is made, and every document opens with it. The default is everything.
+// The scope is fixed when the viewer is made, and every document opens with it. Without one, each
+// PDF's permission flags decide, plus what no flag governs; `["*"]` is everything.
 val viewer = PdfViewer(
     ViewerConfigBuilder()
         .scope(listOf(DocumentPermission.OPEN, DocumentPermission.RENDER, DocumentPermission.TEXT_SEARCH).map { it.value })
@@ -166,3 +170,21 @@ if (result == null) {
 
 > Note: If you also use the Swift SDK, its cancelled tasks receive the result returned
 > by the engine. Swift task cancellation is cooperative.
+
+## Memory and storage
+
+There's no cache to clear by hand. Three things do outlive a single call, and they're yours to
+manage.
+
+The models module's `ThumbnailModel` keeps the 128 thumbnails used most recently, up to about
+128 MiB, for as long as you hold the model. It doesn't respond to `onTrimMemory`: drop your
+reference to the model to free them.
+
+`FileStampLibraryStore` writes one PDF per stamp library into the directory you give it, and the
+files stay across runs. While `StampCapability.persist` is running, `deleteLibrary` removes the
+library's file too. Anything else in that directory, the directory included, is the app's to
+remove.
+
+`HttpDocumentFetcher` uses `HttpURLConnection`, which caches responses only when your app installs
+an `HttpResponseCache`. If it does, and a document shouldn't reach disk, set
+`connection.useCaches = false` in the fetcher's `configure` block.

@@ -57,6 +57,17 @@ and [`PageEditCapability/insert(_:from:at:)`](/docs/native/apple/reference/embed
 After a page edit, read [`PDFViewer/pages(of:)`](/docs/native/apple/reference/embedpdf#api-e7b4c7db201e6c9de1096f1a) again: [`PDFViewer/documentEvents`](/docs/native/apple/reference/embedpdf#api-1d98601b36cfce1ca578bda6) delivers
 `.pagesChanged` when the list changes.
 
+A `PDFReaderModel` reader follows a page edit by itself: its pages move, turn, appear and disappear.
+Its session's `pages` doesn't. It's the list from when the document opened, so `pageInfo(for:)` is
+`nil` for an added page, and `PDFReaderView` draws no search highlight, text selection, form field or
+live drawing over that page. Its image still shows. In an overlay of your own, read a page's info with
+[`PDFViewer/page(_:in:)`](/docs/native/apple/reference/embedpdf#api-486b570e5a9cbc3da462a69a) instead.
+
+To get those layers on an added page, open the document again: [`PDFViewer/save(_:mode:)`](/docs/native/apple/reference/embedpdf#api-eb9730979cc0ddfa094930f6) it and pass
+the bytes to the model's `open(_:name:password:)`, with the password if it has one. The cost is a full
+reload that loses the undo history and the reader's position. Moved, rotated and deleted pages need none
+of this.
+
 ## Outline
 
 [`OutlineCapability`](/docs/native/apple/reference/embedpdf#api-9537a1f3a95208d417f3d1dc) reads the document's bookmarks as a tree and edits them.

@@ -54,7 +54,7 @@ shows under its field. A call made while an earlier open is still loading supers
 | ------------ | ---------------------------- | ----------------------------------- |
 | `.search`    | search                       | `search`                            |
 | `.selection` | interaction, selection       | `selection`                         |
-| `.tools`     | interaction, annotation      | `tools`                             |
+| `.tools`     | interaction, annotation      | `tools`, `overlay`                  |
 | `.links`     | interaction, link            | none: taps reach `onLinkActivation` |
 | `.forms`     | interaction, form, signature | `form`                              |
 
@@ -64,9 +64,9 @@ and markup tools, such as `ink`, `highlight`, `square`, `freeText` and `note`. T
 plugin is already there, so `configure:` doesn't need to add it.
 
 The `Session` in a ready phase holds the models for the open document: `reader`, and `search`,
-`selection`, `tools` and `form` when their feature is on, plus the `viewer`, the `document` and
-its `pages`. A session belongs to one document, so read it from `phase` each time rather than
-keeping one.
+`selection`, `tools`, `overlay` and `form` when their feature is on, plus the `viewer`, the
+`document` and its `pages`. A session belongs to one document, so read it from `phase` each time
+rather than keeping one.
 
 ## Touch
 
@@ -87,6 +87,166 @@ On a ready document, a drag pans, a pinch zooms and a double tap zooms.
 > pan starts from where the drag crossed, so the page doesn't jump. And a still touch or a tap no
 > longer stops a fling. A reader without `.selection` pans from touch-down and stops a fling
 > where the touch lands.
+
+## Select, move and resize annotations
+
+With `.tools`, a tap on an annotation selects it under the default `pointer` tool, and a tap on empty
+page clears the selection. Under `pointer` a drag always pans the page, so it can't move anything.
+Offer the `pan` tool in your picker for that: while it's active, a drag that starts on an annotation
+moves it, a drag from an edge or corner of a selected one resizes it, and a drag on empty page pans.
+
+Most tools that draw or place annotations do the same with a drag that starts on an annotation: it
+moves that annotation, and nothing is drawn. An ink stroke begun on top of a square drags the square.
+The ink eraser is an exception. `pan` is the tool for editing because it never draws.
+
+A selected annotation that can turn has one more handle, 32 points out from its edge, and a drag that
+starts there rotates it. The reader doesn't draw that handle either, so a pan begun at that spot turns the
+annotation instead. Turn it off if you don't draw one:
+
+```swift
+PDFReaderModel(configure: {
+  $0.annotation(settingsJSON: #"{"chrome":{"rotationHandle":{"enabled":false}}}"#)
+})
+```
+
+The reader draws nothing around a selected annotation, so without an outline of your own the user
+can't tell what's selected. Listen for `.selectionChanged` and `.updated` on the document's
+`AnnotationCapability.events`, read `selected()`, and draw a box in the page overlay at
+`page.localRect(info.rect, info: pageInfo)`. Handles you draw at its corners are only a picture: give
+them `allowsHitTesting(false)`, so the drag reaches the tool under them.
+
+A move or a resize shows once the page image redraws, not while the finger moves. You can also edit
+from your own controls: `AnnotationCapability.selection` updates, rotates, duplicates and deletes what's
+selected. A markup that sits on text, such as a highlight, can be selected but not moved.
+
+## Select and copy with a mouse
+
+On the Mac the reader takes the same gestures: press, hold and then drag to select text. A plain drag
+pans. For selection on a plain drag, build the reader yourself and use a [`TextSelectionOverlay`](/docs/native/apple/reference/embedpdfui#api-a3f893c28a14480de4e4403c) with
+`activation: .drag`; [Building your own reader](/docs/native/apple/embed-pdf-ui/components) describes it.
+
+The reader doesn't handle Command-C and has no context menu. Add both around it:
+
+```swift
+import AppKit
+import EmbedPDF
+import EmbedPDFUI
+import SwiftUI
+
+struct MacReaderScreen: View {
+  let url: URL
+  @State private var model = PDFReaderModel()
+
+  var body: some View {
+    NavigationStack {
+      PDFReaderView(model: model)
+        .contextMenu { copyButton }
+        .toolbar { copyButton.keyboardShortcut("c", modifiers: .command) }
+    }
+    .task { await model.open(url) }
+  }
+
+  // Disabled with nothing selected, so Command-C is left to the search field.
+  private var copyButton: some View {
+    Button("Copy") { Task { await copy() } }
+      .disabled(session?.selection?.rects.isEmpty ?? true)
+  }
+
+  private func copy() async {
+    // Throws `permission-denied` when the document forbids copying.
+    guard let session,
+      let selection = try? await session.viewer.selection(for: session.document),
+      let text = try? await selection.readText(), !text.isEmpty
+    else { return }
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(text, forType: .string)
+  }
+
+  private var session: PDFReaderModel.Session? {
+    if case let .ready(session) = model.phase { session } else { nil }
+  }
+}
+```
+
+The button is disabled while nothing is selected, so it leaves Command-C to the search field. While
+text is selected on the page, the button can take the shortcut from the field.
+
+## Return to where the reader was
+
+Read the position with `StageCapability.viewpoint()` and pass it back in `goToPageIndex(_:options:)`.
+It holds the page's index, a spot on that page and the zoom. None of these types is `Codable`, so copy
+the values into a type of your own:
+
+```swift
+import EmbedPDF
+import EmbedPDFUI
+import SwiftUI
+
+struct ReadingPosition: Codable {
+  var pageIndex: Int
+  // The spot on the page, as fractions of its width and height.
+  var x: Double
+  var y: Double
+  // `nil` for a fit mode, which reopens as automatic.
+  var zoom: Double?
+
+  init(_ viewpoint: StageViewpoint) {
+    pageIndex = Int(viewpoint.anchor.pageIndex)
+    x = viewpoint.anchor.fx
+    y = viewpoint.anchor.fy
+    if case let .level(level) = viewpoint.zoom { zoom = level }
+  }
+
+  @MainActor
+  func restore(in session: PDFReaderModel.Session) async throws {
+    // The file can have fewer pages than when the position was saved.
+    guard session.pages.indices.contains(pageIndex) else { return }
+    let viewpoint = StageViewpoint(
+      anchor: ViewAnchor(pageIndex: UInt32(pageIndex), fx: x, fy: y),
+      zoom: zoom.map { .level(level: $0) } ?? .mode(mode: .automatic))
+    let stage = try await session.viewer.stage(for: session.document)
+    try await stage.goToPageIndex(
+      pageIndex, options: StageGoToOptions(behavior: .instant, viewpoint: viewpoint))
+  }
+}
+
+struct ResumingReaderScreen: View {
+  let url: URL
+  @State private var model = PDFReaderModel()
+  @AppStorage("readingPosition") private var saved: Data?
+  @Environment(\.scenePhase) private var scenePhase
+
+  var body: some View {
+    PDFReaderView(model: model)
+      .task {
+        await model.open(url)
+        guard let session, let saved else { return }
+        let position = try? JSONDecoder().decode(ReadingPosition.self, from: saved)
+        try? await position?.restore(in: session)
+      }
+      .onChange(of: scenePhase) {
+        guard scenePhase != .active else { return }
+        Task { await savePosition() }
+      }
+  }
+
+  private func savePosition() async {
+    guard let session,
+      let stage = try? await session.viewer.stage(for: session.document),
+      let viewpoint = try? await stage.viewpoint()
+    else { return }
+    saved = try? JSONEncoder().encode(ReadingPosition(viewpoint))
+  }
+
+  private var session: PDFReaderModel.Session? {
+    if case let .ready(session) = model.phase { session } else { nil }
+  }
+}
+```
+
+The snippet keeps one position. Key yours by document. A page index stops matching once pages are
+added, moved or removed before it. If the user can change stage settings, such as the page layout,
+store the ones you offer and set them with `updateSettings(_:)` before you restore the position.
 
 ## Search and tools
 
@@ -134,8 +294,22 @@ struct AnnotatingReaderScreen: View {
 A tool the reader's plugins don't register, such as a form tool without `.forms`, shows a
 disabled button.
 
-> Important: [`PDFReaderView`](/docs/native/apple/reference/embedpdfui#api-a0798e4feafd0a575adef867) runs the reader's and the search bar's `task()` and the form
-> layer's `start()`. Don't run them again.
+With `.tools`, `session.overlay` is an `AnnotationOverlayModel`. The view runs its `start()` and
+lays an [`AnnotationOverlay`](/docs/native/apple/reference/embedpdfui#api-e8a1aa497240b3d15c4bb96d) over each page, above the form layer and below your page overlay. It
+draws a stroke or shape while you make it. After a commit it keeps drawing it until the page image
+shows the new render, so the mark never blinks out. In a [`StageReaderView`](/docs/native/apple/reference/embedpdfui#api-b95cfcace378e6e149907804) of your own, lay
+`AnnotationOverlay(info:model:visiblePage:)` over each page with `session.overlay` and run its
+`start()` once yourself. A model you build yourself takes
+`revision: { reader.presentedRevision(for: $0) }`, the revision each page image shows, which
+`StageReaderView` records as each render lands.
+
+Each annotation change reads every page the overlay shows again, a commit on another page
+included. The overlay never draws selection handles, and it doesn't draw a move, resize or rotate
+while it happens: the result shows once the page re-renders. A form-field tool's preview draws
+without the field's tint or placeholder.
+
+> Important: [`PDFReaderView`](/docs/native/apple/reference/embedpdfui#api-a0798e4feafd0a575adef867) runs the reader's and the search bar's `task()`, and the form
+> layer's and the annotation overlay's `start()`. Don't run them again.
 
 ## Add plugins
 
@@ -152,9 +326,9 @@ viewer, as `session.viewer.history(for: session.document)`.
 ## Your own page overlay
 
 [`PDFReaderView/init(model:pageOverlay:onLinkActivation:)`](/docs/native/apple/reference/embedpdfui#api-c13c269df3c5b8558dea5728) lays your view over each visible page,
-above the text selection and the form layer, in the page's frame with its origin at the page's
-top left. Your overlay's own gestures take a touch before the reader's drag and before text
-selection.
+above the text selection, the form layer and the annotation overlay, in the page's frame with its
+origin at the page's top left. Your overlay's own gestures take a touch before the reader's drag
+and before text selection.
 
 ## Form input
 
@@ -165,6 +339,8 @@ A `configure` that leaves the signature plugin out still opens; a tap on a signa
 then does nothing.
 
 The view lays a [`FormLayer`](/docs/native/apple/reference/embedpdfui#api-f3aa1e9b4a49812772e45115) over each page, between the text selection and your page overlay.
+With `.tools` the annotation overlay sits between the form layer and your page overlay, so a
+stroke drawn over a field shows.
 The page image paints the fields. The layer draws only the viewer's highlighting over each widget
 (its tint, edge and placeholder) and a control over its box:
 
@@ -172,17 +348,40 @@ The page image paints the fields. The layer draws only the viewer's highlighting
   menu on a dropdown and a popover on a list box.
 * Typed text commits on Return, on Done, or when the editor loses the cursor. In a single-line
   box, Return ends the edit. Picking a tool mid-edit closes the editor and still commits its
-  text.
+  text, except the Pan tool and the form plugin's own `form-fill` tool, which leave the editor
+  open.
 * A tap on a signature or image box makes it the target of the next mark or picture. The target
   arrives as `SignatureEvent.targetChanged` on the session's signature events.
 * For VoiceOver each box carries the field's label, and a text or choice box its value.
 
-A box takes a tap over at least 44 points each way, centred on it, but never more than halfway
-to its neighbour. Without that, a 13-point checkbox at a phone's fitted zoom never takes a tap.
-The cost is that a touch up to 15.5 points outside a small box lands on the box instead of the
-page under it. While a tool other than the default is active, the layer passes every touch on.
+A box takes a tap over at least 44 points each way where there's room, centred on it, but never
+more than halfway to its neighbour and never past the page's edge. The 44 points are the minimum of
+Apple's Human Interface Guidelines. The cost is that a touch up to 15.5 points outside a small box
+lands on the box instead of the page under it. While a tool other than the default is active, the
+layer passes every touch on.
 
-The layer shows no errors. `session.form?.error` holds the latest write that failed, and
+`PDFReaderView` keeps a tap in one of those areas off the page. If you lay a [`FormLayer`](/docs/native/apple/reference/embedpdfui#api-f3aa1e9b4a49812772e45115) over your
+own [`StageReaderView`](/docs/native/apple/reference/embedpdfui#api-b95cfcace378e6e149907804), pass [`FormLayer/takesTap(at:on:info:model:passesTouches:)`](/docs/native/apple/reference/embedpdfui#api-c2418fb0929fcdcb957c94a6) as its
+`overlayTakesTap`. Without it, a double tap on a box also zooms, and a link under the box opens.
+
+A tap or a double tap in a box's tap area goes to the box alone. It follows no link, clears no
+text selection and doesn't zoom, so a double tap on a checkbox presses it twice. A long press
+there belongs to the box too and starts no text selection: to select text right beside a small
+box, press a few points further away. Beside the editor of a text box that is being edited, a
+long press selects text as usual. A box near the page's edge gets a smaller tap area, since
+the distance to the edge limits it on all four sides. One that touches the edge takes a tap only
+on itself.
+
+After a commit the box keeps showing the typed text until the page image shows it. A
+`FormLayerModel` you build yourself needs the page's revisions for that: pass
+`presentedRevision: { reader.presentedRevision(for: $0) }` and
+`renderRevision: { reader.renderRevision(for: $0) }`. Without them, a text committed while an
+earlier commit's image is being drawn shows its old value until the next image. The same happens
+if you draw the page images yourself and call only `pageRendered(_:)`: call the reader's
+`pagePresented(_:revision:)` first, as `StageReaderView` does.
+
+The layer shows no errors. `session.form?.error` holds the latest failure of a write, a focus
+move, a signature or image target, or a press whose action couldn't be started, and
 `session.form?.lastRejection` the latest value the form's validation refused.
 
 > Important: Text in an editor that's still open is a draft the document doesn't hold yet. Call
@@ -191,8 +390,8 @@ The layer shows no errors. `session.form?.error` holds the latest write that fai
 > Sign through `session.form?.sign(_:with:)` or `finish(_:with:)`, which commit the drafts first,
 > rather than through the signature capability directly. A draft that doesn't land stops the
 > signing before anything is sealed: text the form refuses throws `invalid-input` and shows in
-> `lastRejection`, and a write that fails throws its own error, shows in `error`, and keeps the
-> text as the draft.
+> `lastRejection`, and a write that fails throws its own error and shows in `error`. Either way
+> the text stays as the draft, except in a disabled box or on an unloaded page.
 
 The layer costs engine reads. Each write reads every loaded page's widgets again, each draft
 written costs a value write and a read of every loaded page, and each stage revision, a scroll

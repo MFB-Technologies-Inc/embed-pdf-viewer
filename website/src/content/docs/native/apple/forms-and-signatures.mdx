@@ -70,14 +70,18 @@ root certificate you trust, such as your organization's:
 let viewer = try PDFViewer(
   ViewerConfigBuilder().interaction().form(FormConfig()).signature(SignatureConfig()))
 
-// Without anchors a good signature reads as valid but untrusted.
-viewer.setTrust(TrustAnchors(der: [rootCertificateDER]))
+// Without anchors a good signature reads as valid but untrusted. The root
+// vouches for signatures only, and verdicts name it "Our root".
+viewer.setTrust(try TrustAnchors(der: [rootCertificateDER], name: "Our root", uses: [.signatures]))
 try await viewer.start()
 let document = try await viewer.open(data)
 
 let signatures = try await viewer.signatures(for: document)
 for verdict in try await signatures.validate() {
-  print(verdict.signature.fieldName, verdict.summary, verdict.trust)
+  print(verdict.signature.fieldName, verdict.summary, verdict.trustedThrough as Any)
+}
+if let whole = try await signatures.documentVerdict() {
+  print("document:", whole.summary)
 }
 
 try await viewer.destroy()
@@ -86,15 +90,40 @@ try await viewer.destroy()
 The signature plugin needs form. [`SignatureCapability/validate(_:)-(SignatureValidateRequest)`](/docs/native/apple/reference/embedpdf#api-86a37e602d01e9c33d6dab5c)
 judges every signature and answers a [`SignatureVerdict`](/docs/native/apple/reference/embedpdf#api-5b1bce74d5d6be70e5fe6406) for each.
 
-Trust anchors are your app's own, set with [`PDFViewer/setTrust(_:)`](/docs/native/apple/reference/embedpdf#api-18231671d730e5470d55a560), usually as
+Trust anchors are your app's own, set with `PDFViewer.setTrust(_:)`, usually as
 [`TrustAnchors`](/docs/native/apple/reference/embedpdf#api-a32e3e4c428cb2c47b8da5cb) built from your organization's root certificate.
 
 > Important: Without anchors, a good signature tops out at `.validUntrusted`. iOS can't list the
 > system's root certificates (`SecTrustCopyAnchorCertificates` is macOS only), so the package
 > can't validate against the system store.
 
-What the document lets you do still follows the scope you gave the viewer; a `nil` scope grants
-everything.
+What the document lets you do still follows the scope you gave the viewer.
+
+[`SignatureCapability/documentVerdict()`](/docs/native/apple/reference/embedpdf#api-768d4443c2cbee3300772103) reads the whole document's verdict from every signature's,
+and each `.validated` event carries it too. A trust change marks every verdict pending:
+[`SignatureCapability/hasPendingVerdicts()`](/docs/native/apple/reference/embedpdf#api-4d6d6cbd3e2b3662d5529c12) is `true` until the check under the new trust ends with
+a `.validated` event. [`SignatureCapability/hasValidationFailed()`](/docs/native/apple/reference/embedpdf#api-f0bc003e6ed6efffa7938ef8) says the last check failed rather
+than judged; `validate` tries again.
+
+## Trust from your own server
+
+[`TrustAnchors`](/docs/native/apple/reference/embedpdf#api-a32e3e4c428cb2c47b8da5cb) vouches for every use under the name in each certificate. To say more, build a
+[`SignatureTrustPort`](/docs/native/apple/reference/embedpdf#api-d7f46e3109a66605d2f560a8). [`trustedCertificates(_:)`](/docs/native/apple/reference/embedpdf#api-1c7c53791d363f4c054447c4) takes your certificates, each with what it may
+vouch for (`uses`), which signers may sign under it, and the `name` a verdict gives it in
+`trustedThrough`. [`combineTrust(_:)`](/docs/native/apple/reference/embedpdf#api-4c34180d22aa020fdc775893) joins ports, and [`foreignTrust(_:)`](/docs/native/apple/reference/embedpdf#api-74199454038b7089f1621c57) asks a
+[`SignatureTrustProvider`](/docs/native/apple/reference/embedpdf#api-f2b50d382e82e7124801008a) of yours for each check, so the anchors can come from a list your app
+fetches. Set the port with `PDFViewer.setTrust(_:)`.
+
+The EU trusted lists and Adobe's AATL are not read on the device. Read them on your server, with
+upstream's `readEuTrustedLists` or behind its `trustListRoute`, and send your app the certificates
+to pass to [`trustedCertificates(_:)`](/docs/native/apple/reference/embedpdf#api-1c7c53791d363f4c054447c4). A verdict then names your app as the source, not the list.
+
+> Important: Native verdicts carry no qualified status. `qualification` is always `nil`, because
+> no native trust port answers it. Use the web viewer where qualified status matters.
+
+[`PDFViewer/setTimestampTrust(_:)`](/docs/native/apple/reference/embedpdf#api-44e220a310eb3c98725dca9e) sets apart which timestamp authorities may timestamp what this
+viewer seals. Without it the signing trust decides. Set it when your trust holds more than your own
+certificates, so a list's authorities don't stamp your seals.
 
 ## Sign
 
@@ -121,6 +150,93 @@ no signature.
 > opened. Sign through `FormLayerModel.sign(_:with:)` or `finish(_:with:)` in `EmbedPDFModels`
 > instead: each commits the drafts first, and stops before anything is sealed when one doesn't
 > land.
+
+## Draw a signature without a certificate
+
+To put a picture of a signature in a field and seal nothing, set the mode to `.visual`:
+
+```swift
+import EmbedPDF
+import EmbedPDFUI
+import SwiftUI
+
+struct VisualSignatureScreen: View {
+  let data: Data
+  // The mark to draw: the bytes of a PDF or an image.
+  let mark: Data
+  @State private var model = PDFReaderModel(
+    features: [.all, .forms],
+    configure: { $0.signature(SignatureConfig(mode: .visual)) })
+  @State private var signatures: SignatureCapability?
+  @State private var target: FormFieldRef?
+
+  var body: some View {
+    PDFReaderView(model: model)
+      .confirmationDialog("Sign here?", isPresented: isAsking, presenting: target) { field in
+        Button("Place Signature") { Task { await place(in: field) } }
+      }
+      .task { await model.open(data) }
+      .task(id: session?.document.id) {
+        signatures = nil
+        guard let session else { return }
+        signatures = try? await session.viewer.signatures(for: session.document)
+        guard let signatures else { return }
+        // A tap on a signature box makes it the target. Placing the mark clears it.
+        for await event in signatures.events {
+          if case let .targetChanged(field) = event { target = field }
+        }
+      }
+  }
+
+  private func place(in field: FormFieldRef) async {
+    guard let signatures else { return }
+    do {
+      // `.filled` in `.visual` mode: the mark is drawn, and nothing is sealed.
+      _ = try await signatures.place(.source(bytes: mark), at: .field(field: field))
+    } catch {
+      print("The mark wasn't placed: \(error)")
+    }
+  }
+
+  private var isAsking: Binding<Bool> {
+    Binding {
+      target != nil
+    } set: { isPresented in
+      guard !isPresented else { return }
+      target = nil
+      // The engine keeps its target, and a tap on the same box again would report nothing.
+      Task { try? await signatures?.setTarget(nil) }
+    }
+  }
+
+  private var session: PDFReaderModel.Session? {
+    if case let .ready(session) = model.phase { session } else { nil }
+  }
+}
+```
+
+`mark` is the bytes of a PDF or an image. In a `PDFReaderModel` reader with `.forms`, a tap on a
+signature box makes that field the target, and [`SignatureCapability/events`](/docs/native/apple/reference/embedpdf#api-c844b81f31edb81c6ee6b8d1) delivers
+`.targetChanged` with it. Ask for the mark then, and pass it to
+[`SignatureCapability/place(_:at:)`](/docs/native/apple/reference/embedpdf#api-a6e7613081bfc7f1eacbb801). Placing it clears the target, which arrives as `.targetChanged`
+with `nil`. When the user cancels instead, call [`SignatureCapability/setTarget(_:)`](/docs/native/apple/reference/embedpdf#api-151abe174c318c7be50dc5d3) with `nil`
+yourself: a tap on the box that's already the target reports nothing.
+
+[`SignatureMode`](/docs/native/apple/reference/embedpdf#api-7f1278fe5d68c56a4d46d70d) decides what `place` does with a mark in a field:
+
+| Mode                 | A mark placed in a field                                                                                                                                                                             |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.sign`, the default | Signs with the viewer's signer. Without one it throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc) ("no signer: set one on the viewer first"). |
+| `.visual`            | Is drawn in, and nothing is sealed.                                                                                                                                                                  |
+| `.finish`            | Is drawn in. [`SignatureCapability/finish(_:with:)`](/docs/native/apple/reference/embedpdf#api-83bb8057197323ab2075066c) seals it later.                                                             |
+| `.ask`               | Isn't drawn. `.signRequested` arrives, and your app decides.                                                                                                                                         |
+
+[`SignatureCapability/fill(_:with:)`](/docs/native/apple/reference/embedpdf#api-616bebd80456f41779b8a320) draws a mark in whatever the mode, and
+[`SignatureCapability/clearField(_:)`](/docs/native/apple/reference/embedpdf#api-d9a1c792aafbd215c2aaf061) takes it out again.
+
+> Important: A drawn mark proves nothing about who made it or whether the document changed since. The
+> field still counts as unsigned: it stays in [`SignatureCapability/unsignedFields()`](/docs/native/apple/reference/embedpdf#api-dfbe77613e4887b694092e45) and
+> [`SignatureCapability/validate(_:)-(SignatureValidateRequest)`](/docs/native/apple/reference/embedpdf#api-86a37e602d01e9c33d6dab5c) has no verdict for it.
 
 ## Timestamps and revocation
 

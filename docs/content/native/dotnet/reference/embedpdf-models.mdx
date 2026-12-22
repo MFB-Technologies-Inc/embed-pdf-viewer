@@ -2881,9 +2881,15 @@ public SearchModel(SearchCapability search, SynchronizationContext? context = nu
 Public Sub New(search As SearchCapability, context As SynchronizationContext = Nothing)
 ```
 
+Makes a search model over a document. A [PdfReaderModel](/docs/native/dotnet/reference/embedpdf-models#api-d8e603c00f4f68174e21c549)
+with [Search](/docs/native/dotnet/reference/embedpdf-models#api-bac89f959dd11f37448c1f17) has one as
+[Search](/docs/native/dotnet/reference/embedpdf-models#api-e2bf8fea97735030a0d5d2cb).
+
 #### search
 
-The document's search capability. The model does not dispose it.
+The document's search capability, from
+[GetSearchAsync(DocumentInfo, CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-49aabe38289358c572f33b9f) on a viewer whose options
+install <code>Search</code>. The model does not dispose it.
 
 #### context
 
@@ -2963,7 +2969,9 @@ public Task ClearAsync()
 Public Function ClearAsync() As Task
 ```
 
-Ends the session and empties the model. Success clears [Error](/docs/native/dotnet/reference/embedpdf-models#api-d807fabf96291b2eb01a1d41).
+Ends the session, empties the model, then refreshes. Success clears
+[Error](/docs/native/dotnet/reference/embedpdf-models#api-d807fabf96291b2eb01a1d41); a failure lands there and leaves the hits as they
+are.
 
 <a id="api-5a80208a7c63d3a7d2fa24fe" />
 
@@ -4795,7 +4803,8 @@ now.
 
 <p>
 [Tools](/docs/native/dotnet/reference/embedpdf-models#api-5332804357acda00ac5d43e5), [ActiveToolId](/docs/native/dotnet/reference/embedpdf-models#api-4b7ad74a6dc22f9b528cb2d4) and [Usable](/docs/native/dotnet/reference/embedpdf-models#api-57eef8b8b47974fe4dd9c410)
-are snapshots of the hub, read again after each state revision and each
+are snapshots of the hub (the interaction plugin, which owns the active
+tool), read again after each state revision and each
 [InteractionEvent&#46;ToolChanged](/docs/native/dotnet/reference/embedpdf-viewer#api-98d4a28caa21a9e496d899cd) event while
 [RunAsync&#40;CancellationToken&#41;](/docs/native/dotnet/reference/embedpdf-models#api-d7c8185e69036fe2cee72f13) runs, and after each action. A snapshot is one
 revision behind the hub until its refresh lands; the
@@ -4882,9 +4891,16 @@ public ToolModel(InteractionCapability interaction, SynchronizationContext? cont
 Public Sub New(interaction As InteractionCapability, context As SynchronizationContext = Nothing)
 ```
 
+Makes a tool model over a document's pointer hub. With a
+[PdfReaderModel](/docs/native/dotnet/reference/embedpdf-models#api-d8e603c00f4f68174e21c549) you don't make one: a reader with
+[Tools](/docs/native/dotnet/reference/embedpdf-models#api-0718f65fce60ce9f3ae76f04) has it as
+[Tools](/docs/native/dotnet/reference/embedpdf-models#api-3d1a4d2bfa1369e71998ae33).
+
 #### interaction
 
-The document's interaction capability. The model does not dispose it.
+The document's interaction capability, from
+[GetInteractionAsync(DocumentInfo, CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-459001a1e381d00aae5db275) on a viewer whose options
+install <code>Interaction</code>. The model does not dispose it.
 
 #### context
 

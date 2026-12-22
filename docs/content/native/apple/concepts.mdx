@@ -92,8 +92,11 @@ you show a page number.
 Two things limit what you can do with a document: the PDF's own permissions, set by its author
 and enforced by its password, and the scope you give the viewer with
 [`ViewerConfigBuilder/scope(_:)`](/docs/native/apple/reference/embedpdf#api-0fd5445cb48152c9267b8a29). The scope is a list of capabilities such as `doc.download` or
-`doc.annotate.modify` that every document opens with. `nil` is `["*"]`: everything. The PDF's
-flags apply where the scope grants through `pdf.permissions`.
+`doc.annotate.modify` that every document opens with. `nil` is the engine's local default: what the
+PDF's permission flags allow (`pdf.permissions`), plus what no flag governs, such as downloading,
+importing annotations and form data, and certifying. An unprotected PDF allows everything; a
+protected one keeps its restrictions. `["*"]` is everything. The PDF's flags apply where the scope
+grants through `pdf.permissions`.
 
 Ask before you offer an action, with [`PDFViewer/allows(_:in:)`](/docs/native/apple/reference/embedpdf#api-d2cc4555bacd6f6cf75e57b9) and a
 [`DocumentPermission`](/docs/native/apple/reference/embedpdf#api-53ac168e386459997ed4c378). It answers `false` for a document that isn't open, is locked, or failed.
@@ -174,6 +177,24 @@ A capability keeps its viewer alive. [`PDFViewer/destroy()`](/docs/native/apple/
 plugins and finishes every stream. Releasing the last reference without it stops the engine
 thread and finishes the streams, but skips the orderly close, so no `.closed` document events
 arrive.
+
+## Memory and storage
+
+There's no cache to clear by hand. Three things do outlive a single call, and they're yours to
+manage.
+
+`EmbedPDFModels`' `ThumbnailModel` keeps the 128 thumbnails used most recently, up to about
+128 MiB, for as long as you hold the model. It doesn't empty itself on a memory warning: release
+the model to free them.
+
+[`FileStampLibraryStore`](/docs/native/apple/reference/embedpdf#api-e1aa9e3349b1f5fdcb5b8a3d) writes one PDF per stamp library into the folder you give it, and the
+files stay across launches. While [`StampCapability/persist(to:except:)`](/docs/native/apple/reference/embedpdf#api-8e5541f1285cee5ca4f077ef) is running,
+[`StampCapability/deleteLibrary(_:)`](/docs/native/apple/reference/embedpdf#api-cbd24f0ce91a0b6e58551cbb) removes the library's file too. Anything else in that
+folder, the folder included, is the app's to remove.
+
+The default [`URLSessionDocumentFetcher`](/docs/native/apple/reference/embedpdf#api-927125e1281a2e91342eefc6) uses `URLSession.shared`, so a downloaded PDF can land
+in the shared `URLCache` when the server's cache headers allow it. For documents that shouldn't
+reach disk, pass the fetcher a session made from `URLSessionConfiguration.ephemeral`.
 
 ## Profiling
 
