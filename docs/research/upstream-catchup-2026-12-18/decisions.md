@@ -673,26 +673,39 @@ changes.
 `AcquireAsync` returns `Task<ISyncStorageSession?>`, `null` for a slot another editor holds, so
 the three acquire outcomes map to a value, `null` and a throw, as `FetcherAdapter` maps fetches.
 The four storage options are default interface members (`RequireExisting` and three `TimeSpan?`
-deadlines) read once per open and rounded up to whole milliseconds; a deadline past `uint.MaxValue`
-milliseconds throws `invalid-input` in the wrapper, and the engine checks the rest. Integer fields
+deadlines) read once per open and rounded up to whole milliseconds; one outside 1 to 2,147,483,647
+milliseconds, the engine's range, throws `invalid-input` in the wrapper with the deadline's name. Integer fields
 are `int` (`SyncCheckpoint.Version`) and `long` (`StoredSyncSubmission.Position`), as the wrapper's
 other wire integers are, with `WireInteger` refusing what doesn't fit. `ISyncStorageSession.Release`
 runs marked on the kernel thread; a throw reaches Rust as the release failure (CU-C6e-D4).
 
-### CU-C10-D4: every .NET trust goes through `set_signature_trust_port`, and `ISignatureTrust` gains `TrustAnchorsAsync`
+### CU-C10-D4: a plain .NET trust stays on `from_trust`, and the provider is `ISignatureTrustProvider`
 
-The brief gives `ISignatureTrust` an async `TrustAnchorsAsync` rather than a separate
-`SignatureTrustProvider` interface, so .NET does not expose the provider under CU-SC7-D1's name:
-the member is a default interface method that answers `null` (no anchors). Telling whether an app
-overrode it would need reflection, which the AOT-compatible library avoids, so
-`SignatureTrustPort.FromTrust` builds every trust the same way: `combine_trust` of
-`SignatureTrustPort::from_trust` over `GetAnchors` and `foreign_trust` over `TrustAnchorsAsync`.
-`TrustAnchors`, which now has `Uses` and `Name`, becomes `trusted_certificates` of its
-certificates instead, so the core names it as upstream does. `SetTrust(ISignatureTrust?)` calls
-`SetTrust(SignatureTrustPort?)`, and `ViewerHost::set_signature_trust` is no longer called from
-.NET. The cost is one thread-pool hop per signature and timestamp checked for a trust that
-answers only `GetAnchors`, and a combined port where there was a bare one; no existing .NET test
-changed its verdict.
+Fix round 1 rewrote this decision. The first version sent every `ISignatureTrust` through
+`combine_trust(from_trust, foreign_trust)`. The provider half answers through
+`SignatureTrustAnswer`, which has no way to say "unconfigured", so a trust with no anchors read
+`Untrusted`/`NoPath` instead of `Unknown`/`NoneConfigured`
+(`crates/plugins/signature-core/src/anchors.rs:564`, `crates/plugins/signature-core/src/trust.rs:810-814`),
+and could start an issuer fetch over a `ValidationRevocation` route.
+
+The .NET shape now follows CU-SC7-D1 and the Swift wrapper. `SignatureTrustPort.FromTrust` sends a
+plain `ISignatureTrust` to `SignatureTrustPort::from_trust` alone, so no anchors read
+`NoneConfigured` and nothing is fetched, as `set_signature_trust` did. The async member moved from
+`ISignatureTrust` to a derived `ISignatureTrustProvider : ISignatureTrust`
+(`Task<SignatureTrustAnswer> TrustAnchorsAsync(request)`), detected with a type test, which is
+AOT-safe. Only a provider gets `combine_trust(from_trust, foreign_trust)`; a provider is
+configured trust, so a check it answers with no anchors reads `NoPath`. A `TrustAnchors` goes to
+`trusted_certificates` only when it has `Uses` or `Name` and at least one certificate, so its
+source keeps the name the app gave; otherwise it is `from_trust` too, and `TrustAnchors([])`
+reads `NoneConfigured`. `SetTrust(ISignatureTrust?)` and `SetTrust(SignatureTrustPort?)` both go
+through `set_signature_trust_port`; marking verdicts pending and checking again are the same on
+either. `SignatureTests.TrustWithoutAnchorsReadsNoneConfigured` pins an empty `ISignatureTrust`,
+`TrustAnchors([])`, a named empty `TrustAnchors` and `Combine([])` at `Unknown`/`NoneConfigured`,
+and `TrustedCertificates([])` at `Untrusted`/`NoPath`.
+
+The cost: this departs from the brief's literal "`ISignatureTrust` gains an async
+`TrustAnchorsAsync`". The member is on the derived interface. The .NET name differs from the
+native `SignatureTrustProvider` by the interface prefix only.
 
 ### CU-C10-D5: a .NET `SignatureTrustPort` is a description, built per set
 
@@ -703,3 +716,9 @@ pass it, and dispose their handle (Rust keeps its own). `TrustedCertificates` bu
 so a certificate that can't be read throws `invalid-input` from the factory, as upstream's does.
 One port can be set on several viewers. The cost is that the port is not `IDisposable` and the
 certificates are copied into each build.
+
+`SetTrust` on a `TrustAnchors` with `Uses` or `Name` builds its `trusted_certificates` port
+when it is set, so a certificate that can't be read throws `invalid-input` from `SetTrust`.
+Before this task the same anchors went to `set_signature_trust`, and an unreadable one became a
+gap in the verdict. A `TrustAnchors` without `Uses` and `Name` still takes that route and does
+not throw. The release notes must say so.
