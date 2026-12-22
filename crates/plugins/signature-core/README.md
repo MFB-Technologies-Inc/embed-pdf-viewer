@@ -236,10 +236,10 @@ rewrote most: `trust.rs`, `issuers.rs`, `anchors.rs`, `qualification.rs` and
 `document_verdict.rs` (cargo-mutants 27.1.0, 2026-12-22). Of 855 mutants, 138 are unviable. The
 first pass caught 629 of the 717 viable ones and timed out on 6, every timeout a loop that no
 longer ends. Tests added for the misses catch 52 more, each confirmed by a run with
-`--iterate`: four in `tests/document_verdict.rs`, the failure-rank case and two lower bounds in
-`tests/path_limits.rs`, two in `tests/certificate_path.rs`, and unit tests in `anchors.rs`,
-`qualification.rs` and `trust.rs`. That leaves 681 caught, 6 timeouts and 30 survivors. 29 of
-them are equivalent or change nothing a verdict reads; the one not shown to be,
+`--iterate`: four tests in `tests/document_verdict.rs`, the failure-rank case and two lower
+bounds in `tests/path_limits.rs`, two tests in `tests/certificate_path.rs`, and unit tests in
+`anchors.rs`, `qualification.rs` and `trust.rs`. That leaves 681 caught, 6 timeouts and 30
+survivors. 29 of them are equivalent or change nothing a verdict reads; the one not shown to be,
 `judge_certificate`'s `offered` filter below, would add a certificate the issuer graph may pass
 through, not drop a check. The other files the catch-up changed (`judgement.rs`,
 `verdict.rs`, `long_term.rs`, `collect.rs`, `revocation/`) were not in this pass.
