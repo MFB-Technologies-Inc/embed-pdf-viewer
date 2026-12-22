@@ -44,25 +44,73 @@ fn pinned(value: &Value) -> Option<(&str, &Value)> {
 /// How a connection describes one document to its `connect`.
 type Describe<V> = Rc<dyn Fn(&Harness, SyncDocument<V>) -> Value>;
 
-/// The connections JavaScript has given this kernel, by pin name, so that
-/// the same object is the same connection each time it crosses.
+/// One connection JavaScript has given the kernel: its pin's name and its
+/// order (what makes it the same connection when it crosses again), and the
+/// kernel's handle for it in the settings (`{"order", "$syncConnection": n}`),
+/// once the kernel has stored it.
+struct JsConnection {
+    name: String,
+    order: String,
+    sync: ViewerSync,
+    handle: Option<Value>,
+}
+
+/// The connections JavaScript has given this kernel, by pin, so that the same
+/// object is the same connection each time it crosses, and reads back from
+/// the settings as itself ([`JsConnections::app_setting`]).
+///
+/// The kernel keeps its own table of connections by handle
+/// (`SyncConnections`), but a pin is JavaScript's and the kernel cannot find a
+/// connection by it, so this one stays beside it, pruned as the kernel's is:
+/// after the outermost settings write.
 #[derive(Default)]
 pub struct JsConnections {
-    entries: RefCell<Vec<(String, ViewerSync)>>,
+    entries: RefCell<Vec<JsConnection>>,
 }
 
 impl JsConnections {
-    /// The connection `value` names, the one already made for its pin if
-    /// there is one; `None` for a value that is no connection.
+    /// The connection `value` names, the one already made for its pin and
+    /// order if there is one; `None` for a value that is no connection.
     pub fn of(&self, value: &Value, h: &Harness, bridge: &EngineBridge) -> Option<ViewerSync> {
         let (order, pin) = pinned(value)?;
-        let name = pin["$fn"].as_str().unwrap_or_default().to_string();
-        if let Some((_, sync)) = self.entries.borrow().iter().find(|(n, _)| *n == name) {
-            return Some(sync.clone());
+        let name = pin["$fn"].as_str().unwrap_or_default();
+        let found = self
+            .entries
+            .borrow()
+            .iter()
+            .find(|e| e.name == name && e.order == order)
+            .map(|e| e.sync.clone());
+        if found.is_some() {
+            return found;
         }
         let sync = connection(order, h.callback(pin), h, bridge);
-        self.entries.borrow_mut().push((name, sync.clone()));
+        self.entries.borrow_mut().push(JsConnection {
+            name: name.to_string(),
+            order: order.to_string(),
+            sync: sync.clone(),
+            handle: None,
+        });
         Some(sync)
+    }
+
+    /// Note the kernel's settings value for `sync` (`Kernel::sync_setting`).
+    pub fn note(&self, sync: &ViewerSync, handle: &Value) {
+        for entry in self.entries.borrow_mut().iter_mut().filter(|e| e.sync == *sync) {
+            entry.handle = Some(handle.clone());
+        }
+    }
+
+    /// `settings` with a `sync` member that is the kernel's handle for one of
+    /// these connections given back as the connection crossed in, `{order,
+    /// pin}`: JavaScript reads that back as the app's own object, as upstream's
+    /// `getSettings().sync` is.
+    pub fn app_setting(&self, settings: &Value) -> Option<Value> {
+        let sync = settings.get("sync").filter(|sync| sync.is_object())?;
+        let entries = self.entries.borrow();
+        let entry = entries.iter().find(|e| e.handle.as_ref() == Some(sync))?;
+        let mut out = settings.clone();
+        out["sync"] = json!({ "order": entry.order, "pin": { "$fn": entry.name } });
+        Some(out)
     }
 
     /// Let go of every connection `keep` does not name, and with it of its
@@ -71,7 +119,7 @@ impl JsConnections {
         let gone: Vec<_> = self
             .entries
             .borrow_mut()
-            .extract_if(.., |(_, sync)| !keep.iter().any(|kept| kept.as_ref() == Some(&*sync)))
+            .extract_if(.., |e| !keep.iter().any(|kept| kept.as_ref() == Some(&e.sync)))
             .collect();
         drop(gone);
     }
@@ -130,7 +178,8 @@ fn connection(order: &str, pin: Callback, h: &Harness, bridge: &EngineBridge) ->
     } else {
         let bridge = bridge.clone();
         let describe: Describe<ServerSyncView> = Rc::new(move |h, doc| {
-            document(h, doc.id, &doc.signal, server_view(h, &bridge, &doc.sync))
+            let view = server_view(h, &bridge, &doc.signal, &doc.sync);
+            document(h, doc.id, &doc.signal, view)
         });
         ViewerSync::ServerConnection(SyncConnection::following(move || {
             read_connect(&pin, &h, describe.clone())
@@ -198,6 +247,24 @@ fn subscribed(h: &Harness, result: Result<epdf_kernel::Unsubscribe, Error>) -> O
     }
 }
 
+/// `result`, stopped as well when `signal` aborts, at the document's close:
+/// for a subscription the kernel does not stop itself (`onFailure`, which
+/// goes to the engine past the kernel's view).
+fn until_aborted(
+    signal: &AbortSignal,
+    result: Result<epdf_kernel::Unsubscribe, Error>,
+) -> Result<epdf_kernel::Unsubscribe, Error> {
+    if let Ok(stop) = &result {
+        if signal.aborted() {
+            stop.call();
+        } else {
+            let off = stop.clone();
+            signal.on_abort(Rc::new(move |_| off.call()));
+        }
+    }
+    result
+}
+
 /// The document `connect` is given: `{id, aborted, onAbort, sync}`. The
 /// wrapper makes the `AbortSignal` from `aborted` and `onAbort`, which calls
 /// the function it is given once the connection's signal aborts.
@@ -255,7 +322,14 @@ fn client_view(h: &Harness, view: &ClientSyncView) -> Value {
 
 /// `ServerDocumentSync` of a connection, as refs. `recovery` answers the
 /// readable members of the engine's, or `null`; the wrapper makes the object.
-fn server_view(h: &Harness, bridge: &EngineBridge, view: &ServerSyncView) -> Value {
+/// Its `onFailure` handlers are let go of when `signal` aborts, at the
+/// document's close, as upstream's close clears the storage's listeners.
+fn server_view(
+    h: &Harness,
+    bridge: &EngineBridge,
+    signal: &AbortSignal,
+    view: &ServerSyncView,
+) -> Value {
     let mut members = shared_members!(h, view);
     members["order"] = json!("server");
     let ref_with = |f: Rc<dyn Fn(Vec<Value>) -> Outcome>| h.register_fn(f);
@@ -281,15 +355,18 @@ fn server_view(h: &Harness, bridge: &EngineBridge, view: &ServerSyncView) -> Val
     members["downloadCopy"] = ref_with(Rc::new(move |_| {
         Outcome::Promise(v.document().call("sync.recovery.downloadCopy", None, Vec::new()))
     }));
-    let (harness, v, bridge) = (h.clone(), view.clone(), bridge.clone());
+    let (harness, v, bridge, signal) = (h.clone(), view.clone(), bridge.clone(), signal.clone());
     members["onFailure"] = ref_with(Rc::new(move |args| {
         let Some(handler) = callback_arg(&harness, &args) else {
             return Outcome::Threw(Error::named("TypeError", "onFailure needs a function"));
         };
+        // The wrapper reports what the app's handler throws or rejects with
+        // (`connectionSync` in `packages/core-wasm/src/sync.ts`).
         let listener = Rc::new(move |outcome: &str| {
             let _ = handler.call(vec![json!(outcome)]);
         });
-        subscribed(&harness, on_sync_failure(&bridge, &v.document().id(), listener))
+        let stop = on_sync_failure(&bridge, &v.document().id(), listener);
+        subscribed(&harness, until_aborted(&signal, stop))
     }));
     members
 }

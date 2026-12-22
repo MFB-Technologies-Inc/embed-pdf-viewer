@@ -183,6 +183,8 @@ function memoryStorage() {
     { header: SyncCheckpointHeader; owner: string; log: SyncCheckpointChanges[] }
   >();
   const held = new Set<string>();
+  /** While `failing`, every commit is refused as `aborted`. */
+  const control = { failing: false };
   const storage: SyncStorage = {
     async acquire({ userId, base }) {
       const key = JSON.stringify([userId, base.sha256, base.sizeBytes, base.layerSha256]);
@@ -219,7 +221,7 @@ function memoryStorage() {
           }) as SyncCheckpoint;
         },
         async commit(batch, signal) {
-          if (!active || signal.aborted) return 'aborted';
+          if (!active || signal.aborted || control.failing) return 'aborted';
           const previous = slots.get(key);
           if (previous && previous.header.version !== batch.version) return 'stale';
           if (batch.changes && previous?.owner !== batch.owner) return 'stale';
@@ -250,7 +252,25 @@ function memoryStorage() {
       };
     },
   };
-  return { storage, held };
+  return { storage, held, control };
+}
+
+/** Run `body`, collecting what reached the process as uncaught or unhandled. */
+async function reported(body: () => Promise<void>) {
+  const uncaught: string[] = [];
+  const unhandled: string[] = [];
+  const onError = (error: unknown) => uncaught.push((error as Error).message);
+  const onRejection = (error: unknown) => unhandled.push((error as Error).message);
+  process.on('uncaughtException', onError);
+  process.on('unhandledRejection', onRejection);
+  try {
+    await body();
+    await new Promise((done) => setTimeout(done, 10));
+  } finally {
+    process.off('uncaughtException', onError);
+    process.off('unhandledRejection', onRejection);
+  }
+  return { uncaught: uncaught.sort(), unhandled };
 }
 
 describe('offline storage', () => {
@@ -335,6 +355,21 @@ describe('offline storage', () => {
     },
     20_000,
   );
+
+  test("recovery reads 'closed' once its document has closed", async () => {
+    const { storage } = memoryStorage();
+    const kernel = await viewer();
+    await kernel.documents.open(
+      { kind: 'bytes', id: 'stored', bytes: bytes.slice() },
+      { ...ANN, sync: 'server', syncStorage: storage },
+    );
+    const recovery = (documentSync(kernel, 'stored') as KernelServerDocumentSync).recovery!;
+    expect(recovery.state).toBe('active');
+    await kernel.documents.close('stored');
+    expect(recovery.state).toBe('closed');
+    expect(recovery.canRetry).toBe(false);
+    expect(recovery.canDownloadCopy).toBe(false);
+  }, 20_000);
 
   test('storage without server order and a user is refused as the engine refuses it', async () => {
     const { storage } = memoryStorage();
@@ -429,6 +464,66 @@ describe("the viewer's sync connection", () => {
     expect(documentSync(kernel, 'none').order).toBeNull();
     await kernel.documents.close('own');
     expect(cleaned).toBe(1);
+  }, 20_000);
+
+  test("a connection's onFailure handlers that throw or reject are reported", async () => {
+    const { storage, control } = memoryStorage();
+    const outcomes: string[] = [];
+    const connection = serverSync(({ sync }) => {
+      sync.recovery!.onFailure(() => {
+        throw new Error('failure threw');
+      });
+      sync.recovery!.onFailure(async () => {
+        throw new Error('failure rejected');
+      });
+      sync.recovery!.onFailure((outcome) => void outcomes.push(outcome));
+    });
+    const kernel = await viewer({ ...ANN, sync: connection });
+    await kernel.documents.open(
+      { kind: 'bytes', id: 'a', bytes: bytes.slice() },
+      { syncStorage: storage },
+    );
+    const sync = documentSync(kernel, 'a') as KernelServerDocumentSync;
+    const { uncaught, unhandled } = await reported(async () => {
+      control.failing = true;
+      const drawn = square(kernel, 'a');
+      await expect.poll(() => outcomes).toEqual(['aborted']);
+      control.failing = false;
+      await sync.recovery!.retry();
+      await drawn;
+    });
+    expect(uncaught).toEqual(['failure rejected', 'failure threw']);
+    expect(unhandled).toEqual([]);
+  }, 20_000);
+
+  test("getSettings().sync is the app's connection, and gives it back as it was", async () => {
+    const connected: string[] = [];
+    const first = clientSync(({ id }) => void connected.push(`first ${id}`));
+    const kernel = await viewer({ ...ANN, sync: first });
+    expect(kernel.getSettings().sync).toBe(first);
+    const seen: unknown[] = [];
+    kernel.onSettingsChanged((event) => seen.push(event.settings.sync));
+
+    // Given back as it reads: no change.
+    kernel.updateSettings({ sync: kernel.getSettings().sync });
+    expect(seen).toEqual([]);
+    expect(kernel.getSettings().sync).toBe(first);
+
+    const second = serverSync(({ id }) => void connected.push(`second ${id}`));
+    kernel.updateSettings({ sync: second });
+    expect(kernel.getSettings().sync).toBe(second);
+    expect(seen).toEqual([second]);
+
+    // As a document's own: that document connects with it.
+    await kernel.documents.open(
+      { kind: 'bytes', id: 'a', bytes: bytes.slice() },
+      { sync: kernel.getSettings().sync },
+    );
+    expect(documentSync(kernel, 'a').order).toBe('server');
+    kernel.resetSettings();
+    expect(kernel.getSettings().sync).toBe(first);
+    expect(seen).toEqual([second, first]);
+    expect(connected).toEqual(['second a']);
   }, 20_000);
 
   test('a connect that answers something other than a cleanup fails the open', async () => {

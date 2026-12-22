@@ -231,8 +231,16 @@ function once(stop: () => void): () => void {
 function syncView(route: SyncRoute): KernelDocumentSync {
   let recovery: KernelSyncRecovery | undefined;
   const recoveryObject = (): KernelSyncRecovery => {
-    const read = () =>
-      route.recovery() ?? { state: 'closed', canRetry: false, canDownloadCopy: false };
+    const closed = { state: 'closed', canRetry: false, canDownloadCopy: false } as const;
+    // Once its document is gone, upstream's reads `closed`: so does this.
+    const read = (): RecoveryState => {
+      try {
+        return route.recovery() ?? closed;
+      } catch (error) {
+        if ((error as { code?: unknown }).code === 'not-found') return closed;
+        throw error;
+      }
+    };
     return Object.freeze({
       get state() {
         return read().state;
@@ -428,7 +436,10 @@ function connectionSync(raw: RefView): KernelDocumentSync {
     onChange: (handler) => once(member('onChange', 'client')(handler)),
     onPending: (handler) => once(member('onPending', 'server')(handler)),
     recovery: () => (raw.recovery ? raw.recovery() : null),
-    onFailure: (handler) => once(member('onFailure', 'server')(handler)),
+    // The engine's listener here is the kernel's, which can't report what the
+    // app's handler throws or rejects with: reported here, as `documentSync`
+    // and upstream's storage binding report it.
+    onFailure: (handler) => once(member('onFailure', 'server')(reporting(handler))),
   });
 }
 
@@ -462,6 +473,8 @@ function connectWith(connect: AppConnect, document: RefDocument): unknown {
 
 /** One pin per connection object, for as long as the object lives. */
 const pins = new WeakMap<object, () => unknown>();
+/** Each pin's connection object, for the settings read back (`appSync`). */
+const owners = new WeakMap<() => unknown, object>();
 
 /**
  * The viewer's `sync` (or a document's) as it crosses into the Rust kernel.
@@ -484,6 +497,22 @@ export function syncSetting(sync: unknown): unknown {
       return (document: RefDocument) => connectWith(connect, document);
     };
     pins.set(sync, pin);
+    owners.set(pin, sync);
   }
   return { order, pin };
+}
+
+/**
+ * The viewer's settings as the app reads them: a `sync` the kernel gives
+ * back as `{ order, pin }` (`JsConnections::app_setting` in
+ * `crates/epdf-web/src/sync.rs`) is the connection object it crossed from,
+ * as upstream's `getSettings().sync` is the value the app passed. `settings`
+ * is a decoded copy of the kernel's, changed in place.
+ */
+export function appSync<T>(settings: T): T {
+  const sync = (settings as { sync?: unknown } | null)?.sync as { pin?: unknown } | undefined;
+  if (sync === null || typeof sync !== 'object' || typeof sync.pin !== 'function') return settings;
+  const owner = owners.get(sync.pin as () => unknown);
+  if (owner) (settings as { sync?: unknown }).sync = owner;
+  return settings;
 }

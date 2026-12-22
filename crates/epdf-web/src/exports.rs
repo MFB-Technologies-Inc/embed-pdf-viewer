@@ -310,7 +310,11 @@ pub struct WasmKernel {
     /// kernel's engine contract does not carry.
     bridge: EngineBridge,
     /// The viewer `sync` connections JavaScript gave, by pin (`crate::sync`).
-    connections: JsConnections,
+    connections: Rc<JsConnections>,
+    /// How deep the viewer settings writes in progress go: a write a settings
+    /// listener makes inside another one leaves the connections for the
+    /// outer one to prune, as the kernel's own table does.
+    settings_depth: Cell<usize>,
     /// The connection the app registered with the kernel, which a reset
     /// brings back.
     registered_sync: Option<ViewerSync>,
@@ -421,7 +425,7 @@ impl WasmKernel {
         harness.set_sync_reader(Some(Rc::new(move |value: &Value, h: &Harness| {
             document_connection(value, h, &reader_bridge)
         })));
-        let connections = JsConnections::default();
+        let connections = Rc::new(JsConnections::default());
         let registered_sync = registered
             .as_ref()
             .and_then(|settings| settings.get("sync"))
@@ -434,6 +438,9 @@ impl WasmKernel {
             registered,
             registered_sync.clone(),
         )?;
+        if let Some(sync) = &registered_sync {
+            connections.note(sync, &kernel.sync_setting(sync));
+        }
         // The capability `kernel.capability(DocumentsToken)` answers, so the
         // two describe as one proxy with one set of pinned refs.
         let documents = kernel.capability_any(DOCUMENTS.any(), None)?;
@@ -471,6 +478,7 @@ impl WasmKernel {
             _release_fns: release_fns,
             bridge,
             connections,
+            settings_depth: Cell::new(0),
             registered_sync,
         })
     }
@@ -547,7 +555,11 @@ impl WasmKernel {
     pub fn get_settings(&self, token_name: Option<String>) -> Result<String, JsValue> {
         entry(|| {
             Ok(match token_name {
-                None => self.kernel.get_settings().to_string(),
+                None => {
+                    let settings = self.kernel.get_settings();
+                    let app = self.connections.app_setting(&settings);
+                    app.as_ref().unwrap_or(&settings).to_string()
+                }
                 Some(name) => {
                     let settings = self.settings_of(&name)?;
                     let snapshot = settings.get_settings();
@@ -588,10 +600,11 @@ impl WasmKernel {
                         .get("sync")
                         .and_then(|sync| self.connections.of(sync, &self.harness, &self.bridge));
                     if let Some(connection) = connection {
-                        changes["sync"] = self.kernel.sync_setting(&connection);
+                        let handle = self.kernel.sync_setting(&connection);
+                        self.connections.note(&connection, &handle);
+                        changes["sync"] = handle;
                     }
-                    self.kernel.update_settings(&changes);
-                    self.release_connections();
+                    self.settings_write(|| self.kernel.update_settings(&changes));
                 }
                 Some(name) => {
                     let settings = self.settings_of(&name)?;
@@ -611,10 +624,7 @@ impl WasmKernel {
     pub fn reset_settings(&self, token_name: Option<String>) -> Result<(), JsValue> {
         entry(|| {
             match token_name {
-                None => {
-                    self.kernel.reset_settings();
-                    self.release_connections();
-                }
+                None => self.settings_write(|| self.kernel.reset_settings()),
                 Some(name) => {
                     let settings = self.settings_of(&name)?;
                     if !self.harness.reset_settings_view(&name, &settings) {
@@ -640,10 +650,12 @@ impl WasmKernel {
                 Some(name) => self.settings_of(name)?.on_settings_changed(),
             };
             let harness = self.harness.clone();
+            let connections = self.connections.clone();
             let off = source.on(move |event: &SettingsChanged| {
-                let view = token_name
-                    .as_deref()
-                    .and_then(|name| harness.settings_view(name, &event.settings));
+                let view = match token_name.as_deref() {
+                    Some(name) => harness.settings_view(name, &event.settings),
+                    None => connections.app_setting(&event.settings),
+                };
                 let text = json!({
                     "settings": view.as_ref().unwrap_or(&event.settings),
                     "changedKeys": event.changed,
@@ -980,10 +992,18 @@ impl WasmKernel {
         id
     }
 
-    /// Let go of the connections neither the viewer's settings nor the
-    /// registered ones name, once a write changed which one it is.
-    fn release_connections(&self) {
-        self.connections.keep_only(&[self.kernel.viewer_sync(), self.registered_sync.clone()]);
+    /// Run a viewer settings write, then, once the outermost one is done,
+    /// let go of the connections neither the viewer's settings nor the
+    /// registered ones name.
+    fn settings_write(&self, write: impl FnOnce()) {
+        self.settings_depth.set(self.settings_depth.get() + 1);
+        write();
+        let depth = self.settings_depth.get() - 1;
+        self.settings_depth.set(depth);
+        if depth == 0 {
+            let keep = [self.kernel.viewer_sync(), self.registered_sync.clone()];
+            self.connections.keep_only(&keep);
+        }
     }
 
     /// Document `doc_id`'s engine handle, for `doc.sync`. A document that

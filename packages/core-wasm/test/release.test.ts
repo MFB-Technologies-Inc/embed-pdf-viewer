@@ -15,7 +15,7 @@ import { StageToken } from '@embedpdf/plugin-stage';
 import { RenderToken } from '@embedpdf/plugin-render/contract/host';
 
 import { WasmKernel, set_host_bytes_source, set_host_release } from '../wasm-node/epdf_web.js';
-import { clientSync } from '@embedpdf/core';
+import { clientSync, serverSync } from '@embedpdf/core';
 import {
   createKernel,
   documentSync,
@@ -437,6 +437,58 @@ describe("a sync connection's view", () => {
     k.updateSettings({ sync: null });
     expect(kernelCounts(k).syncConnections).toBe(0);
     expect(await collectUntil(() => JSON.stringify(settled()) === JSON.stringify(before))).toBe(
+      true,
+    );
+  });
+});
+
+describe("a server connection's view", () => {
+  test('lets go of its handlers when the document closes, and of its refs and storage once dropped', async () => {
+    const k = await openFixture();
+    await collectUntil(() => false);
+    const counted = () => {
+      const { refs, heldFns, subscriptions, hosts } = kernelCounts(k);
+      return { refs, heldFns, subscriptions, hosts };
+    };
+    const before = counted();
+    const storage = {
+      acquire: async () => ({
+        load: async () => null,
+        commit: async () => 'stored' as const,
+        release: () => {},
+      }),
+    };
+    k.updateSettings({
+      identity: { userId: 'ann' },
+      sync: serverSync(({ sync, signal }) => {
+        sync.onPending(() => {});
+        sync.recovery!.onFailure(() => {});
+        signal.addEventListener('abort', () => {});
+      }),
+    });
+    const ready = new Promise<void>((done) => {
+      const off = k.documents.onOpened((event) => {
+        if (event.documentId !== 'served') return;
+        off();
+        done();
+      });
+    });
+    k.documents.openAll([
+      { source: { kind: 'bytes', id: 'served', bytes }, scope: ['*'], syncStorage: storage },
+    ]);
+    await ready;
+    expect(documentSync(k, 'served').order).toBe('server');
+    const open = kernelCounts(k).heldFns;
+    await k.documents.close('served');
+    k.updateSettings({ sync: null, identity: null });
+    // Before any collection, at close: `onFailure`'s handler, the pin and
+    // `connect` are let go of. The `onPending` handler is not yet: the
+    // kernel's view keeps the handlers it was given (`Watch::pending_forms` in
+    // `crates/epdf-kernel/src/sync_connection.rs`) until the view's refs are
+    // collected.
+    expect(open).toBeGreaterThan(before.heldFns + 1);
+    expect(kernelCounts(k).heldFns).toBe(before.heldFns + 1);
+    expect(await collectUntil(() => JSON.stringify(counted()) === JSON.stringify(before))).toBe(
       true,
     );
   });

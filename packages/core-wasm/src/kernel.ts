@@ -35,6 +35,7 @@ import { plainChangedKeys } from './literal-keys';
 import { hostsNextFrame, isRustPlugin, type RustPluginDef } from './plugins';
 import { rusty, toError, Wire, type RustKernelClass } from './proxy';
 import { carriedSettings } from './rehydrate';
+import { appSync } from './sync';
 
 /** One frame at 60 Hz: the most often store listeners hear of changes. */
 const FRAME_MS = 16;
@@ -294,7 +295,11 @@ export function createKernel(opts: {
     let text: string | undefined;
     let value: unknown;
     const decodeSettings = (settings: unknown): unknown =>
-      token === 'i18n' ? wire.decodeI18nSettings(settings) : wire.decode(settings);
+      token === 'i18n'
+        ? wire.decodeI18nSettings(settings)
+        : token === undefined
+          ? appSync(wire.decode(settings))
+          : wire.decode(settings);
     return {
       getSettings: () => {
         const now = rusty(() => wire.rust.settings_revision(token));
