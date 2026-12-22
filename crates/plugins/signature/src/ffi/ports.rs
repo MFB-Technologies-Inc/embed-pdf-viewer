@@ -413,7 +413,7 @@ impl From<SignatureTrustSourceGap> for TrustSourceGap {
     }
 }
 
-/// One entry of [`trusted_certificates`] (`TrustedCertificate`).
+/// One entry of `trusted_certificates` (`TrustedCertificate`).
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct SignatureTrustedCertificate {
     /// The certificate you trust, DER: a root, or one a root issued.
@@ -493,8 +493,8 @@ enum TrustDescription {
 }
 
 /// Trust for checking signatures and timestamps (`TrustPort`): made with
-/// [`trusted_certificates`], [`foreign_trust`], [`combine_trust`] or
-/// [`SignatureTrustPort::from_trust`], and set with
+/// `trusted_certificates`, `foreign_trust`, `combine_trust` or
+/// `SignatureTrustPort::from_trust`, and set with
 /// `ViewerHost::set_signature_trust_port` or
 /// `ViewerHost::set_signature_timestamp_trust`.
 #[derive(uniffi::Object)]
