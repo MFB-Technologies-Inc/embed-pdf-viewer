@@ -53,5 +53,10 @@ if count != 1:
 PYTHON
 "$KOTLINC" "$NEGATIVE/epdf_ffi.kt" platforms/android/tests/ChecksumMismatchTest.kt \
   -classpath "$CLASSPATH" -include-runtime -d "$NEGATIVE/test.jar"
+# The host library may link the runtime dynamically: the same directory the Gradle half
+# gives its tests (bindings/build.gradle.kts, runtimeLibDir).
+RUNTIME_SLICE=linux-x64; [[ $(uname -m) == aarch64 ]] && RUNTIME_SLICE=linux-arm64
+RUNTIME_LIB_DIR="${PDF_RUNTIME_LIB_DIR:-$ROOT/packages/engine/runtime/build/libpdfium}/$RUNTIME_SLICE/lib"
+LD_LIBRARY_PATH="$RUNTIME_LIB_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
 java -XX:ActiveProcessorCount=2 -Djna.library.path="$(dirname "$LIBRARY")" \
   -cp "$NEGATIVE/test.jar:$CLASSPATH" com.embedpdf.tests.ChecksumMismatchTestKt
