@@ -86,6 +86,30 @@ export function createViewer(options: CreateViewerOptions): Promise<EmbedPdfView
 /** Live sizes of the kernel's tables, for chasing leaks from the console. */
 export function kernelCounts(): Record<string, number>;
 
+/** One entry of `trustedCertificates` (`@embedpdf/core-signature`'s `TrustedCertificate`). */
+export interface TrustedCertificate {
+  /** The certificate you trust (DER): a root, or a certificate a root issued. */
+  certificate: Uint8Array;
+  /** What it may vouch for. Absent: all three. */
+  uses?: readonly ('signatures' | 'certification' | 'timestamps')[];
+  /** Only these certificates may have signed under it (DER, byte for byte). Absent: any. */
+  signers?: readonly Uint8Array[];
+  /** What a verdict calls this source. Absent: the name in the certificate. */
+  name?: string;
+}
+
+/**
+ * A trust port for the signature options `trust` and `timestampTrust`. Here it is a
+ * description the Rust signature plugin builds its own port from, with no members to call.
+ */
+export type TrustPort = object;
+
+/** `trustedCertificates(entries)`: a port of your own certificates. */
+export function trustedCertificates(entries: readonly TrustedCertificate[]): TrustPort;
+
+/** `combineTrust(...ports)`: one port for several. With none configured, trust is unknown. */
+export function combineTrust(...ports: readonly TrustPort[]): TrustPort;
+
 /** The commit this bundle was built from. */
 export const buildInfo: {
   readonly commit: string;
