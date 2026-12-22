@@ -433,7 +433,9 @@ fn changes_of(value: Option<&Value>, h: &Harness) -> Result<SignatureConfig, Err
             .map(|r| r.map(|r| revocation_source_of(&r, h)).transpose())
             .transpose()?,
         validation_revocation: nullable("validationRevocation")
-            .map(|r| r.map(|r| revocation_source_of(&r, h)).transpose())
+            .map(|r| {
+                r.map(|r| revocation_source_named(&r, "validationRevocation.fetch", h)).transpose()
+            })
             .transpose()?,
         document_timestamp: changes.get("documentTimestamp").and_then(Value::as_bool),
         trust: nullable("trust").map(|t| t.map(|t| changed_trust(&t, h))),
