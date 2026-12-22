@@ -24,6 +24,14 @@
  *     `{"$signal": {aborted, reason}}`. A `Blob` argument (a picked `File`) is read to bytes first
  *     (`readBinarySources`), so its call waits for the read and answers a
  *     promise; a `Blob` that reaches the encoder anyway throws.
+ *   - A signature trust request the kernel hands a port (`{ use, at, atKind, check, ... }`)
+ *     carries its check as a number, the check's id
+ *     (`crates/plugins/signature/src/harness.rs`, `ScriptedTrust::request_json`). Each id
+ *     becomes one fresh `{}`, the same object for every request of that check, as upstream's
+ *     `validateSignatures()` hands one object to them all, so a port can answer one check from
+ *     one version of its sources. The kernel never says when a check ends, and its requests
+ *     follow one another, with engine reads between them: an object is kept while a request
+ *     of its check is being answered, and the last `KEPT_CHECKS` checks' objects after that.
  *   - `{"$promise": n}` becomes a promise with an `abort(reason)`,
  *     `{"$host": n}` the engine bridge's live value, `$set` and `$map` the
  *     collections, and the command context's `{"$kernel": ...}` markers
@@ -186,6 +194,20 @@ const SIGNS = new Set(['sign', 'prepareSignature', 'finishSigning']);
 /** Its members that look at the signal before they use the rest of their input:
  *  with one that has already aborted, the bridge doesn't read that rest. */
 const CANCELLED_FIRST = new Set(['sign', 'prepareSignature']);
+
+/** How many checks whose requests have all been answered keep their objects (see the header):
+ *  a check whose next request comes after this many newer checks got one gets a new object. */
+const KEPT_CHECKS = 16;
+
+/** A signature trust or qualification request, its `check` still the id the kernel sent. */
+const isTrustRequest = (
+  value: unknown,
+): value is { use: string; atKind: string; check: number | object } =>
+  value !== null &&
+  typeof value === 'object' &&
+  typeof (value as { check?: unknown }).check === 'number' &&
+  typeof (value as { atKind?: unknown }).atKind === 'string' &&
+  typeof (value as { use?: unknown }).use === 'string';
 
 const isThenable = (value: unknown): value is PromiseLike<unknown> =>
   value !== null &&
@@ -355,6 +377,9 @@ export class Wire {
   private readonly settingsAbortListeners = new Set<Unsubscribe>();
   /** Ids are never reused, so one below this that `fns` lacks was released. */
   private nextFn = 0;
+  /** A trust request's check object by the id the kernel sent, oldest first, with how many
+   *  of its requests are being answered (`trustCheck`). */
+  private readonly checks = new Map<number, { check: object; asking: number }>();
   /** Ids handed over since the last `sweep`, which the kernel may never
    *  have made a callback from. */
   private unswept = new Set<number>();
@@ -675,30 +700,61 @@ export class Wire {
     ) as unknown[];
     // Every event the kernel sends is a listener's only argument.
     if (args.length === 1) plainChangedKeys(args[0]);
+    const answered = args.length === 1 ? this.trustCheck(args[0]) : undefined;
     let out: unknown;
     try {
       out = fn(...args);
     } catch (error) {
+      answered?.();
       throw errorSpec(error, (v) => this.encode(v));
     }
     const locale = this.i18nLoaders.has(fn);
     if (!isThenable(out)) {
+      answered?.();
       if (locale) return this.encode(literalLocales(out));
       return this.sources.has(n) ? this.encodeInFlight(out, this.holdBytes) : this.encode(out);
     }
     return Promise.resolve(out).then(
       // `readBinarySources`, not `readBlobs`: the file picker answers
       // `{ data: file }`, and an attachment needs the file's name.
-      async (value) =>
-        this.encodeInFlight(
+      async (value) => {
+        answered?.();
+        return this.encodeInFlight(
           locale ? literalLocales(value) : await readBinarySources(value),
           this.sources.has(n) ? this.holdBytes : undefined,
-        ),
+        );
+      },
       (error) => {
+        answered?.();
         throw errorSpec(error, (v) => this.encode(v));
       },
     );
   };
+
+  /** A trust request's `check` id swapped for that check's object (see the header), and what
+   *  to call once the port has answered it; `undefined` for any other argument. */
+  private trustCheck(request: unknown): (() => void) | undefined {
+    if (!isTrustRequest(request)) return undefined;
+    const id = request.check as number;
+    let held = this.checks.get(id);
+    if (!held) {
+      held = { check: {}, asking: 0 };
+      this.checks.set(id, held);
+    }
+    held.asking += 1;
+    request.check = held.check;
+    const asked = held;
+    return () => {
+      asked.asking -= 1;
+      let over = this.checks.size - KEPT_CHECKS;
+      for (const [old, kept] of this.checks) {
+        if (over <= 0) break;
+        if (kept.asking > 0) continue;
+        this.checks.delete(old);
+        over -= 1;
+      }
+    };
+  }
 
   /** `kernel.capability(token, doc)` as its proxy. Drains `take_evicted`
    *  first (see `evict`'s doc comment): a document close is picked up here

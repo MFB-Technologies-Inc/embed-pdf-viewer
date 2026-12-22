@@ -17,9 +17,13 @@
  *     `AnswerSpec` whose `resolves` may carry `$bytes`); `thunk: true` wraps
  *     it in a function that logs `signer.resolve` and resolves it.
  *     `config.trust` is `{anchors}`, an `AnswerSpec` logged as
- *     `trust.anchors`. `config.timestampAuthority` is `{answer}`, a CMS
- *     key whose `sign` logs as `authority.sign`; `config.revocation` is
- *     `{answer}`, a source whose `fetch` logs as `revocation.fetch`.
+ *     `trust.anchors`, and `trustAnchors` when it has one, an `AnswerSpec`
+ *     logged as `trust.trustAnchors` with each request's `check` as an
+ *     ordinal, 0 for the first check the case makes, since the object itself
+ *     can't be compared across runners. `config.timestampAuthority` is
+ *     `{answer}`, a CMS key whose `sign` logs as `authority.sign`;
+ *     `config.revocation` is `{answer}`, a source whose `fetch` logs as
+ *     `revocation.fetch`.
  *     `config.timestampTrust` is `{anchors}` as `trust` is, logged as
  *     `timestampTrust.anchors`; `config.validationRevocation` is
  *     `{answer}`, logged as `validationRevocation.fetch`.
@@ -192,7 +196,7 @@ interface SignatureSpec {
   readonly mode?: SignatureConfig['mode'];
   readonly allowCertify?: boolean;
   readonly signer?: SignerSpec;
-  readonly trust?: { readonly anchors: AnswerSpec };
+  readonly trust?: { readonly anchors: AnswerSpec; readonly trustAnchors?: AnswerSpec };
   readonly timestampAuthority?: { readonly answer: AnswerSpec; readonly maxCmsBytes?: number };
   readonly revocation?: { readonly answer: AnswerSpec };
   readonly timestampTrust?: { readonly anchors: AnswerSpec };
@@ -224,14 +228,30 @@ function signerOf(spec: SignerSpec, env: PluginEnv): NonNullable<SignatureConfig
   };
 }
 
+/** `config.trust`: `anchors`, and `trustAnchors` told each request with its `check` as an
+ *  ordinal. */
+function trustOf(spec: NonNullable<SignatureSpec['trust']>, env: PluginEnv) {
+  const anchors = answering('trust.anchors', spec.anchors, env) as never;
+  if (!spec.trustAnchors) return { anchors };
+  const asked = answering('trust.trustAnchors', spec.trustAnchors, env);
+  const checks = new Map<object, number>();
+  const ordinal = (check: object) => {
+    if (!checks.has(check)) checks.set(check, checks.size);
+    return checks.get(check)!;
+  };
+  return {
+    anchors,
+    trustAnchors: ((request: { check: object }) =>
+      asked({ ...request, check: ordinal(request.check) })) as never,
+  };
+}
+
 function configOf(spec: SignatureSpec, env: PluginEnv): SignatureConfig {
   return {
     ...(spec.mode !== undefined ? { mode: spec.mode } : {}),
     ...(spec.allowCertify !== undefined ? { allowCertify: spec.allowCertify } : {}),
     ...(spec.signer ? { signingKey: signerOf(spec.signer, env) } : {}),
-    ...(spec.trust
-      ? { trust: { anchors: answering('trust.anchors', spec.trust.anchors, env) as never } }
-      : {}),
+    ...(spec.trust ? { trust: trustOf(spec.trust, env) } : {}),
     ...(spec.timestampAuthority
       ? {
           timestampAuthority: {
@@ -1997,6 +2017,30 @@ const trustChanges: ScenarioCase[] = [
       onB('sign', { field: ref(2), mark: MARK }),
       drain,
     ],
+  },
+  {
+    name: 'trusted-certificates-reach-the-plugin',
+    covers:
+      'A port with trustAnchors, whose anchors answers nothing, as trustedCertificates() makes one: the check asks trustAnchors, every request of the check carrying the same check, and not anchors, and the signature it vouches for reads valid, trusted through the source the port names (#1273).',
+    plugins: FORM_SIG({
+      trust: {
+        anchors: { resolves: [] },
+        trustAnchors: {
+          resolves: {
+            anchors: [LONG_TERM.root, LONG_TERM.tsa].map((certificate) => ({
+              certificate: $b(certificate),
+              uses: ['signatures', 'certification', 'timestamps'],
+              source: { kind: 'app', name: 'Example app' },
+            })),
+            missing: [],
+          },
+        },
+      },
+    }),
+    engine: { documents: { a: LONG_TERM_UNSTORED([broken(2), intact(1)]) } },
+    snapshot: ['signature::a'],
+    awaitCalls: true,
+    steps: [...LONG_TERM_BOOT, drain, sig('validate'), drain],
   },
   {
     name: 'document-verdict-on-validated',
