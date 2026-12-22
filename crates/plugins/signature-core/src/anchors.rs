@@ -5,14 +5,22 @@
 //! judges a path checks every anchor's use and limits itself, whatever the
 //! port filtered.
 //!
-//! The types only, with their JSON as upstream writes it: camelCase members
-//! in the TypeScript object-literal order, kebab-case values, and DER as the
-//! kernel's `{"$bytes": base64}`.
+//! The types carry their JSON as upstream writes it: camelCase members in
+//! the TypeScript object-literal order, kebab-case values, and DER as the
+//! kernel's `{"$bytes": base64}`. A source kind, gap reason or problem this
+//! version doesn't know reads as `other`, as upstream tells its readers to.
 
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use epdf_kernel::Error;
+use epdf_kernel::rt::Promise;
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::cert::Certificate;
+use crate::signers::holder_name_of;
+use crate::trust::TrustPort;
 
 /// `TrustUse`: what an anchor may vouch for: who signed, who certified a
 /// document, or what time it was. A document's certification is judged with
@@ -23,6 +31,17 @@ pub enum TrustUse {
     Signatures,
     Certification,
     Timestamps,
+}
+
+impl TrustUse {
+    /// The use as upstream spells it.
+    pub fn name(self) -> &'static str {
+        match self {
+            TrustUse::Signatures => "signatures",
+            TrustUse::Certification => "certification",
+            TrustUse::Timestamps => "timestamps",
+        }
+    }
 }
 
 /// `FromAList`: what a source that is a list says about the list it came
@@ -41,9 +60,10 @@ pub struct FromAList {
 
 /// `TrustSource`: where an anchor comes from, for a verdict and for a
 /// viewer. The code that judges a path never reads it. Every kind has a
-/// `name` that can be shown without knowing the kind.
+/// `name` that can be shown without knowing the kind, and a kind this
+/// version doesn't know reads as `other` ([`TrustSource::from_json`]).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "kebab-case")]
+#[serde(tag = "kind", rename_all = "kebab-case", from = "Value")]
 pub enum TrustSource {
     /// `app`: the application's own certificates.
     App { name: String },
@@ -105,6 +125,53 @@ impl TrustSource {
             TrustSource::TrustList { .. } => "trust-list",
             TrustSource::Other { .. } => "other",
         }
+    }
+
+    /// A source as a host or a vector writes it. A kind this version
+    /// doesn't know, or a known kind without the members it needs, reads as
+    /// `other`, with the name it gave.
+    pub fn from_json(value: &Value) -> TrustSource {
+        let text = |key: &str| value.get(key).and_then(Value::as_str).map(str::to_string);
+        let name = text("name").unwrap_or_default();
+        let from = || {
+            Some(FromAList {
+                publisher_checked: value.get("publisherChecked")?.as_bool()?,
+                issued_at: text("issuedAt")?,
+                refreshed_at: text("refreshedAt")?,
+            })
+        };
+        let known = match value.get("kind").and_then(Value::as_str) {
+            Some("app") => Some(TrustSource::App { name: name.clone() }),
+            Some("eu-trusted-list") => (|| {
+                Some(TrustSource::EuTrustedList {
+                    name: name.clone(),
+                    country: text("country")?,
+                    provider: text("provider")?,
+                    service: text("service")?,
+                    service_type: text("serviceType")?,
+                    from: from()?,
+                })
+            })(),
+            Some("adobe-approved") => {
+                from().map(|from| TrustSource::AdobeApproved { name: name.clone(), from })
+            }
+            Some("adobe-eu") => from().map(|from| TrustSource::AdobeEu {
+                name: name.clone(),
+                country: text("country"),
+                from,
+            }),
+            Some("trust-list") => {
+                text("list").map(|list| TrustSource::TrustList { name: name.clone(), list })
+            }
+            _ => None,
+        };
+        known.unwrap_or(TrustSource::Other { name })
+    }
+}
+
+impl From<Value> for TrustSource {
+    fn from(value: Value) -> TrustSource {
+        TrustSource::from_json(&value)
     }
 }
 
@@ -250,8 +317,6 @@ pub struct TrustAnchors {
     pub restrictions: Option<Vec<TrustRestriction>>,
     /// Upstream's hidden `[unconfigured]` symbol: why nothing is configured,
     /// when every port `combineTrust` joins said nothing. Never in the JSON.
-    // CU-SA3's `combine_trust` and `anchors_for` read it.
-    #[allow(dead_code)]
     #[serde(skip)]
     pub(crate) unconfigured: Option<String>,
 }
@@ -264,7 +329,8 @@ impl TrustAnchors {
     }
 }
 
-/// `TrustSourceGap['reason']`.
+/// `TrustSourceGap['reason']`. A reason this version doesn't know reads as
+/// `other`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum GapReason {
@@ -272,7 +338,21 @@ pub enum GapReason {
     OutOfDate,
     NotAuthentic,
     NotUnderstood,
+    #[serde(other)]
     Other,
+}
+
+impl GapReason {
+    /// The reason as upstream spells it.
+    pub fn name(self) -> &'static str {
+        match self {
+            GapReason::NotLoaded => "not-loaded",
+            GapReason::OutOfDate => "out-of-date",
+            GapReason::NotAuthentic => "not-authentic",
+            GapReason::NotUnderstood => "not-understood",
+            GapReason::Other => "other",
+        }
+    }
 }
 
 /// `TrustSourceGap`: a source that couldn't answer: one that didn't load,
@@ -287,6 +367,7 @@ pub struct TrustSourceGap {
 }
 
 /// `TrustProblem`: why a certificate isn't trusted, as a value to branch on.
+/// A value this version doesn't know reads as `other`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum TrustProblem {
@@ -309,7 +390,26 @@ pub enum TrustProblem {
     /// A timestamp authority's certificate isn't made for timestamping and
     /// nothing else.
     NotForTimestamping,
+    /// Anything else, such as a certificate that can't be read.
+    #[serde(other)]
     Other,
+}
+
+impl TrustProblem {
+    /// The problem as upstream spells it.
+    pub fn name(self) -> &'static str {
+        match self {
+            TrustProblem::NoneConfigured => "none-configured",
+            TrustProblem::SourceUnavailable => "source-unavailable",
+            TrustProblem::SourceOutOfDate => "source-out-of-date",
+            TrustProblem::NoPath => "no-path",
+            TrustProblem::OutsideDates => "outside-dates",
+            TrustProblem::OutsideLimits => "outside-limits",
+            TrustProblem::NotForSigning => "not-for-signing",
+            TrustProblem::NotForTimestamping => "not-for-timestamping",
+            TrustProblem::Other => "other",
+        }
+    }
 }
 
 /// `TrustedCertificate`: one entry of `trustedCertificates`.
@@ -333,14 +433,247 @@ pub struct TrustedCertificate {
 
 /// `PortAnswer`: what a port answered for one request, read the same way
 /// whatever kind of port it is.
-// CU-SA3's `anchors_for` and `certificate_anchors_for` build it.
-#[allow(dead_code)]
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct PortAnswer {
     pub answer: TrustAnchors,
     /// Why nothing is configured, when the port is of the older kind and
     /// gave no certificate for this. `None` otherwise.
     pub unconfigured: Option<String>,
+}
+
+/// `EVERY_USE`.
+const EVERY_USE: [TrustUse; 3] =
+    [TrustUse::Signatures, TrustUse::Certification, TrustUse::Timestamps];
+
+/// `UNNAMED`: the name a source of the app's own goes by when nothing names
+/// it.
+const UNNAMED: &str = "a certificate without a name";
+
+/// `trustedCertificates`: a port of your own certificates, each with what
+/// it may vouch for and for which signers. An entry without `uses` vouches
+/// for every use; one without `name` is called by the name in its
+/// certificate. `InvalidArg` for an entry whose `certificate` can't be
+/// read.
+///
+/// Its `anchors()` and `timestamp_anchors()` return nothing: code that knows
+/// only those would read a certificate trusted for one signer as one trusted
+/// for every signer under it.
+pub fn trusted_certificates(entries: Vec<TrustedCertificate>) -> Result<Rc<dyn TrustPort>, Error> {
+    let mut anchors = Vec::with_capacity(entries.len());
+    for (index, entry) in entries.into_iter().enumerate() {
+        let name = Certificate::from_ber(&entry.certificate).and_then(|_| match entry.name {
+            Some(name) => Ok(Some(name)),
+            None => holder_name_of(&entry.certificate),
+        });
+        let name = name.map_err(|error| {
+            Error::engine(
+                "InvalidArg",
+                format!(
+                    "trustedCertificates(): entry {index} holds no certificate that can be read: {}",
+                    error.message
+                ),
+            )
+            .with("details", json!({ "field": "certificate", "index": index }))
+        })?;
+        anchors.push(TrustAnchor {
+            certificate: entry.certificate,
+            uses: entry.uses.unwrap_or_else(|| EVERY_USE.to_vec()),
+            source: TrustSource::App { name: name.unwrap_or_else(|| UNNAMED.into()) },
+            signers: entry.signers,
+            policies: None,
+            policies_on: None,
+            periods: None,
+        });
+    }
+    Ok(Rc::new(TrustedCertificates(anchors)))
+}
+
+/// The port [`trusted_certificates`] makes.
+struct TrustedCertificates(Vec<TrustAnchor>);
+
+impl TrustPort for TrustedCertificates {
+    fn anchors(&self) -> Promise<Vec<Vec<u8>>> {
+        Promise::resolved(Vec::new())
+    }
+
+    fn timestamp_anchors(&self) -> Option<Promise<Vec<Vec<u8>>>> {
+        Some(Promise::resolved(Vec::new()))
+    }
+
+    fn has_timestamp_anchors(&self) -> bool {
+        true
+    }
+
+    fn trust_anchors(&self, _request: &TrustRequest) -> Option<Promise<TrustAnchors>> {
+        Some(Promise::resolved(TrustAnchors::new(self.0.clone(), Vec::new())))
+    }
+
+    fn has_trust_anchors(&self) -> bool {
+        true
+    }
+}
+
+/// `combineTrust`: one port for several. With no ports or only unconfigured
+/// ports, trust is unknown. Every anchor keeps its own source, uses and
+/// limits; the same certificate from two ports is two anchors, and a limit
+/// on one never loosens the other. The order decides only which source a
+/// verdict names when several vouch. A port that fails is a gap, and the
+/// others still answer.
+///
+/// Its `anchors()` and `timestamp_anchors()` return nothing, as
+/// [`trusted_certificates`]'s do.
+// The `qualification` arm (`agreedQualification` over the ports that have
+// the member) arrives with the qualification port.
+pub fn combine_trust(ports: Vec<Rc<dyn TrustPort>>) -> Rc<dyn TrustPort> {
+    Rc::new(CombinedTrust(ports))
+}
+
+/// The port [`combine_trust`] makes.
+struct CombinedTrust(Vec<Rc<dyn TrustPort>>);
+
+impl TrustPort for CombinedTrust {
+    fn anchors(&self) -> Promise<Vec<Vec<u8>>> {
+        Promise::resolved(Vec::new())
+    }
+
+    fn timestamp_anchors(&self) -> Option<Promise<Vec<Vec<u8>>>> {
+        Some(Promise::resolved(Vec::new()))
+    }
+
+    fn has_timestamp_anchors(&self) -> bool {
+        true
+    }
+
+    fn trust_anchors(&self, request: &TrustRequest) -> Option<Promise<TrustAnchors>> {
+        // `Promise.all`: every port is asked before any answer is read.
+        let asked: Vec<Promise<PortAnswer>> = self
+            .0
+            .iter()
+            .map(|port| {
+                let (port, request) = (port.clone(), request.clone());
+                Promise::spawn(async move { Ok(anchors_for(&port, &request).await) })
+            })
+            .collect();
+        Some(Promise::spawn(async move {
+            let mut answers = Vec::with_capacity(asked.len());
+            for answer in asked {
+                answers.push(answer.await?);
+            }
+            if answers.iter().all(|answer| answer.unconfigured.is_some()) {
+                let reason = answers.first().and_then(|answer| answer.unconfigured.clone());
+                return Ok(TrustAnchors {
+                    unconfigured: Some(reason.unwrap_or_else(|| NO_TRUST_ANCHORS.into())),
+                    ..TrustAnchors::default()
+                });
+            }
+            let mut combined = TrustAnchors::default();
+            let (mut candidates, mut restrictions) = (Vec::new(), Vec::new());
+            for answer in answers {
+                let answer = answer.answer;
+                combined.anchors.extend(answer.anchors);
+                combined.missing.extend(answer.missing);
+                candidates.extend(answer.candidates.unwrap_or_default());
+                restrictions.extend(answer.restrictions.unwrap_or_default());
+            }
+            combined.candidates = (!candidates.is_empty()).then_some(candidates);
+            combined.restrictions = (!restrictions.is_empty()).then_some(restrictions);
+            Ok(combined)
+        }))
+    }
+
+    fn has_trust_anchors(&self) -> bool {
+        true
+    }
+}
+
+const NO_TRUST_ANCHORS: &str = "no trust anchors configured";
+
+/// `anchorsFor`: ask `trust` for the anchors that could end a path.
+/// `trust_anchors()` when the port has it; otherwise `anchors()`, or
+/// `timestamp_anchors()` for a timestamp when the port has it, each
+/// certificate an anchor of the app's own. A port that rejects is a gap,
+/// named after the member that failed. It never fails.
+pub(crate) async fn anchors_for(trust: &Rc<dyn TrustPort>, request: &TrustRequest) -> PortAnswer {
+    let Some(asked) = trust.trust_anchors(request) else {
+        return certificate_anchors_for(trust, request.r#use).await;
+    };
+    match asked.await {
+        Ok(answer) => PortAnswer {
+            unconfigured: answer.unconfigured,
+            answer: TrustAnchors {
+                anchors: answer.anchors,
+                missing: answer.missing,
+                candidates: answer.candidates.filter(|c| !c.is_empty()),
+                restrictions: answer.restrictions.filter(|r| !r.is_empty()),
+                unconfigured: None,
+            },
+        },
+        Err(error) => failed("trustAnchors()", &error),
+    }
+}
+
+/// `certificateAnchorsFor`: a bare list, asked even when there is no
+/// readable signer certificate. A port with timestamp anchors of its own
+/// keeps its two lists apart.
+pub(crate) async fn certificate_anchors_for(
+    trust: &Rc<dyn TrustPort>,
+    r#use: TrustUse,
+) -> PortAnswer {
+    let separate = r#use == TrustUse::Timestamps && trust.has_timestamp_anchors();
+    let member = if separate { "timestampAnchors()" } else { "anchors()" };
+    let uses = if trust.has_timestamp_anchors() { vec![r#use] } else { EVERY_USE.to_vec() };
+    let asked = if separate {
+        trust.timestamp_anchors().unwrap_or_else(|| trust.anchors())
+    } else {
+        trust.anchors()
+    };
+    let certificates = match asked.await {
+        Ok(certificates) => certificates,
+        Err(error) => return failed(member, &error),
+    };
+    if certificates.is_empty() {
+        return PortAnswer {
+            answer: TrustAnchors::default(),
+            unconfigured: Some(
+                if separate { "no timestamp anchors configured" } else { NO_TRUST_ANCHORS }.into(),
+            ),
+        };
+    }
+    let anchors = certificates
+        .into_iter()
+        .map(|certificate| TrustAnchor {
+            source: TrustSource::App { name: name_or_unnamed(&certificate) },
+            certificate,
+            uses: uses.clone(),
+            signers: None,
+            policies: None,
+            policies_on: None,
+            periods: None,
+        })
+        .collect();
+    PortAnswer { answer: TrustAnchors::new(anchors, Vec::new()), unconfigured: None }
+}
+
+/// `failed`: a port member that threw: a gap of the app's own source, named
+/// after the member.
+fn failed(member: &str, error: &Error) -> PortAnswer {
+    PortAnswer {
+        answer: TrustAnchors::new(
+            Vec::new(),
+            vec![TrustSourceGap {
+                source: TrustSource::App { name: member.into() },
+                reason: GapReason::NotLoaded,
+                detail: Some(error.message.clone()),
+            }],
+        ),
+        unconfigured: None,
+    }
+}
+
+/// `nameOrUnnamed`: the name in a certificate, or words that say it has none
+/// or can't be read.
+fn name_or_unnamed(certificate: &[u8]) -> String {
+    holder_name_of(certificate).ok().flatten().unwrap_or_else(|| UNNAMED.into())
 }
 
 /// DER on the wire as the kernel's `{"$bytes": base64}`.
@@ -521,5 +854,24 @@ mod tests {
         let read: TrustAnchors = serde_json::from_value(written).unwrap();
         assert_eq!(read.unconfigured, None);
         assert_eq!(read.anchors, anchors.anchors);
+    }
+
+    #[test]
+    fn a_kind_reason_or_problem_this_version_does_not_know_reads_as_other() {
+        let source: TrustSource =
+            serde_json::from_value(json!({ "kind": "a-later-kind", "name": "a source" })).unwrap();
+        assert_eq!(source, TrustSource::Other { name: "a source".into() });
+        // A known kind without the members it needs.
+        let source: TrustSource =
+            serde_json::from_value(json!({ "kind": "trust-list", "name": "a list" })).unwrap();
+        assert_eq!(source, TrustSource::Other { name: "a list".into() });
+        let source: TrustSource =
+            serde_json::from_value(json!({ "kind": "trust-list", "name": "a list", "list": "L" }))
+                .unwrap();
+        assert_eq!(source, TrustSource::TrustList { name: "a list".into(), list: "L".into() });
+        let reason: GapReason = serde_json::from_value(json!("a-later-reason")).unwrap();
+        assert_eq!(reason, GapReason::Other);
+        let problem: TrustProblem = serde_json::from_value(json!("a-later-problem")).unwrap();
+        assert_eq!(problem, TrustProblem::Other);
     }
 }

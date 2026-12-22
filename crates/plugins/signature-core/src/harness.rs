@@ -19,6 +19,10 @@ use rsa::pkcs8::DecodePrivateKey as _;
 use rsa::{Pkcs1v15Sign, PrivateKey};
 use serde_json::{Map, Value, json};
 
+use crate::anchors::{
+    TrustAnchors, TrustCheck, TrustRequest, TrustUse, TrustedCertificate, combine_trust,
+    trusted_certificates,
+};
 use crate::attach::attach_signature_timestamp;
 use crate::cert::Certificate;
 use crate::cms::{
@@ -27,6 +31,7 @@ use crate::cms::{
 use crate::collect::{AddValidationInfoOptions, add_validation_info};
 use crate::der;
 use crate::gate::{CompletionProfile, Prepared, verify_for_completion};
+use crate::issuers::SignatureChecks;
 use crate::judgement::Requested;
 use crate::oids::Digest;
 use crate::parse::{bytes_json, parse_detached_cms};
@@ -47,8 +52,12 @@ use crate::timestamp_http::{
 use crate::transport::{
     HttpTransport, RecordedTransport, TransportHeader, TransportOutcome, TransportRequest,
 };
-use crate::trust::{CmsInput, TrustPort, ValidationTime, validate_chain};
+use crate::trust::{
+    CmsInput, TimestampAuthorityInput, TrustPort, ValidationTime, validate_chain,
+    validate_chain_among, validate_timestamp_authority,
+};
 use crate::verdict::{ValidateOptions, validate_signatures, verify_timestamp_token};
+use crate::verify_timestamp::{Stamped, check_timestamp_token};
 
 type Out = Result<Value, Error>;
 
@@ -337,6 +346,42 @@ struct ScriptedTrust {
     spec: Value,
     /// `timestampAnchors`, when the port has the member.
     timestamp_spec: Option<Value>,
+    /// `trustAnchors`, when the port has the member.
+    trust_anchors_spec: Option<Value>,
+}
+
+thread_local! {
+    /// The checks a case's requests carried, in the order first seen: a
+    /// request is logged with its check's position here, as the TypeScript
+    /// adapter logs it.
+    static CHECK_ORDINALS: std::cell::RefCell<Vec<u64>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn check_ordinal(check: &TrustCheck) -> usize {
+    CHECK_ORDINALS.with(|ordinals| {
+        let mut ordinals = ordinals.borrow_mut();
+        match ordinals.iter().position(|&id| id == check.id()) {
+            Some(position) => position,
+            None => {
+                ordinals.push(check.id());
+                ordinals.len() - 1
+            }
+        }
+    })
+}
+
+/// A request as the scripted `trustAnchors` is told it: its members in
+/// upstream's order, `check` as an ordinal after `atKind`.
+fn request_json(request: &TrustRequest) -> Value {
+    let plain = serde_json::to_value(request).unwrap_or(Value::Null);
+    let mut out = Map::new();
+    for (key, value) in plain.as_object().into_iter().flatten() {
+        out.insert(key.clone(), value.clone());
+        if key == "atKind" {
+            out.insert("check".into(), json!(check_ordinal(&request.check)));
+        }
+    }
+    Value::Object(out)
 }
 
 impl TrustPort for ScriptedTrust {
@@ -353,13 +398,55 @@ impl TrustPort for ScriptedTrust {
             }),
         )
     }
+
+    fn has_timestamp_anchors(&self) -> bool {
+        self.timestamp_spec.is_some()
+    }
+
+    fn trust_anchors(&self, request: &TrustRequest) -> Option<Promise<TrustAnchors>> {
+        let spec = self.trust_anchors_spec.as_ref()?;
+        Some(scripted(&self.harness, spec, vec![request_json(request)]).map(|answer| {
+            serde_json::from_value(answer).map_err(|error| {
+                Error::new(format!("[signature-core] not a trustAnchors answer: {error}"))
+            })
+        }))
+    }
+
+    fn has_trust_anchors(&self) -> bool {
+        self.trust_anchors_spec.is_some()
+    }
+}
+
+/// A trust port from a case, as the TypeScript adapter's `trustOf` builds
+/// it: `{ $trustedCertificates: entries }`, `{ $combineTrust: ports }`, or
+/// scripted members. `Err` where `trustedCertificates` throws.
+fn trust_spec(h: &Harness, value: Option<&Value>) -> Result<Option<Rc<dyn TrustPort>>, Error> {
+    let Some(value) = present(value) else { return Ok(None) };
+    if let Some(entries) = value.get("$trustedCertificates") {
+        let entries: Vec<TrustedCertificate> =
+            serde_json::from_value(entries.clone()).map_err(|error| {
+                Error::new(format!("[signature-core] not trusted certificates: {error}"))
+            })?;
+        return trusted_certificates(entries).map(Some);
+    }
+    if let Some(ports) = value.get("$combineTrust").and_then(Value::as_array) {
+        let mut combined = Vec::with_capacity(ports.len());
+        for port in ports {
+            combined.extend(trust_spec(h, Some(port))?);
+        }
+        return Ok(Some(combine_trust(combined)));
+    }
+    let Some(spec) = value.get("anchors") else { return Ok(None) };
+    Ok(Some(Rc::new(ScriptedTrust {
+        harness: h.clone(),
+        spec: spec.clone(),
+        timestamp_spec: present(value.get("timestampAnchors")).cloned(),
+        trust_anchors_spec: present(value.get("trustAnchors")).cloned(),
+    })))
 }
 
 fn trust_port(h: &Harness, value: Option<&Value>) -> Option<Rc<dyn TrustPort>> {
-    let value = present(value)?;
-    let spec = value.get("anchors")?.clone();
-    let timestamp_spec = present(value.get("timestampAnchors")).cloned();
-    Some(Rc::new(ScriptedTrust { harness: h.clone(), spec, timestamp_spec }))
+    trust_spec(h, value).ok().flatten()
 }
 
 fn validation_time(value: Option<&Value>) -> Option<ValidationTime> {
@@ -577,10 +664,105 @@ impl SignatureCapability {
             }
             "validateChain" => {
                 let cms = bytes(&arg(0));
-                let trust = trust_port(&h, args.get(1));
+                let trust = match trust_spec(&h, args.get(1)) {
+                    Ok(trust) => trust,
+                    Err(error) => return Outcome::Threw(error),
+                };
                 let at = validation_time(args.get(2)).unwrap_or(ValidationTime::Now);
                 spawn(async move {
                     Ok(validate_chain(CmsInput::Bytes(cms), trust, at).await?.to_json())
+                })
+            }
+            "validateChainAmong" => {
+                let cms = bytes(&arg(0));
+                let trust = match trust_spec(&h, args.get(1)) {
+                    Ok(trust) => trust,
+                    Err(error) => return Outcome::Threw(error),
+                };
+                let at = validation_time(args.get(2)).unwrap_or(ValidationTime::Now);
+                let known = arg(3);
+                spawn(async move {
+                    let mut certificates = Vec::new();
+                    for der in known.as_array().into_iter().flatten() {
+                        certificates.push(Certificate::from_ber(&bytes(der))?);
+                    }
+                    let judged = validate_chain_among(
+                        CmsInput::Bytes(cms),
+                        trust,
+                        &at,
+                        &certificates,
+                        &SignatureChecks::new(),
+                        &TrustCheck::new(),
+                        TrustUse::Signatures,
+                    )
+                    .await?;
+                    Ok(judged.to_json())
+                })
+            }
+            "validateTimestampAuthority" => {
+                let input = arg(0);
+                let trust = trust_spec(&h, input.get("trust"));
+                spawn(async move {
+                    let trust = trust?;
+                    let stamped = Stamped::Digest {
+                        digest: bytes(&input["digest"]),
+                        algorithm: "sha256".into(),
+                    };
+                    let check = check_timestamp_token(&bytes(&input["token"]), &stamped, &[]);
+                    let Some(token) = &check.token else {
+                        return Err(Error::new(format!(
+                            "[signature-core] the token does not verify: {}",
+                            check.detail.clone().unwrap_or_else(|| "undefined".into())
+                        )));
+                    };
+                    let judged = validate_timestamp_authority(TimestampAuthorityInput {
+                        token,
+                        certificates: &[],
+                        trust,
+                        trust_check: None,
+                        at: validation_time(input.get("at")),
+                        gen_time: der::date_from_iso(input["genTime"].as_str().unwrap_or_default()),
+                        checks: None,
+                    })
+                    .await?;
+                    Ok(judged.to_json())
+                })
+            }
+            "askTrust" => {
+                let trust = trust_spec(&h, args.first());
+                let request = present(args.get(1)).cloned();
+                spawn(async move {
+                    let Some(port) = trust? else {
+                        return Err(Error::named(
+                            "TypeError",
+                            "Cannot read properties of null (reading 'anchors')",
+                        ));
+                    };
+                    let anchors = port.anchors().await?;
+                    let timestamp_anchors = match port.timestamp_anchors() {
+                        Some(asked) => Some(asked.await?),
+                        None => None,
+                    };
+                    let trust_anchors = match request {
+                        Some(request) => {
+                            let request: TrustRequest = serde_json::from_value(request)
+                                .map_err(|error| Error::new(error.to_string()))?;
+                            match port.trust_anchors(&request) {
+                                Some(asked) => {
+                                    Some(serde_json::to_value(asked.await?).unwrap_or(Value::Null))
+                                }
+                                None => None,
+                            }
+                        }
+                        None => None,
+                    };
+                    let ders =
+                        |all: Vec<Vec<u8>>| all.iter().map(|d| bytes_json(d)).collect::<Vec<_>>();
+                    Ok(json!({
+                        "anchors": ders(anchors),
+                        "timestampAnchors": timestamp_anchors.map(ders),
+                        "trustAnchors": trust_anchors,
+                    }))
                 })
             }
             "sign" => {
@@ -969,6 +1151,9 @@ const MEMBERS: &[&str] = &[
     "buildDetachedCms",
     "verifyForCompletion",
     "validateChain",
+    "validateChainAmong",
+    "validateTimestampAuthority",
+    "askTrust",
     "sign",
     "validateSignatures",
     "remoteSign",
@@ -1020,6 +1205,8 @@ impl HarnessPlugin for SignatureHarness {
             to_json,
             to_text: None,
             capability: Some(Rc::new(move |ctx: PluginContext| {
+                // A case's checks are numbered from 0.
+                CHECK_ORDINALS.with(|ordinals| ordinals.borrow_mut().clear());
                 Ok(Rc::new(SignatureCapability { ctx, harness: harness.clone() }) as Rc<dyn Any>)
             })),
             init: None,

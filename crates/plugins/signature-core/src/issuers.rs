@@ -463,7 +463,8 @@ mod tests {
     }
 
     // The outcome cases of `path-limits.test.ts:576` and `:596` are vectors
-    // (CU-SA3); these pin the name rules they rest on.
+    // (`core/signature-paths.json`); these pin the name rules they rest on.
+    // ts: packages/core/signature/test/path-limits.test.ts:576
     #[test]
     fn a_composed_and_a_decomposed_spelling_are_one_name() {
         let (composed, decomposed) = (name("Caf\u{e9}"), name("Cafe\u{301}"));
@@ -472,6 +473,7 @@ mod tests {
         assert!(!same_name(&composed, &name("Cafe")));
     }
 
+    // ts: packages/core/signature/test/path-limits.test.ts:596
     #[test]
     fn names_are_the_same_after_string_preparation() {
         assert!(same_name(&name("Prepared  Anchor"), &name(" prepared anchor ")));

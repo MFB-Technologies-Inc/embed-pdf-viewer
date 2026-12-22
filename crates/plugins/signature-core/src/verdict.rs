@@ -8,6 +8,7 @@ use epdf_kernel::Error;
 use epdf_kernel::engine::DocumentHandle;
 use serde_json::{Map, Value, json};
 
+use crate::anchors::TrustCheck;
 use crate::cms::Cryptography;
 use crate::judgement::{
     Reading, Requested, TimestampVerdict, judge, judge_token, judgement_members,
@@ -174,7 +175,9 @@ pub async fn verify_timestamp_token(
     if let Some(token) = &check.token {
         pool.add_carried(&token.certificates, &token.revocation);
     }
-    Ok(judge_token(&check, trust, &ValidationTime::Now, &pool, &[]).await?.verdict.to_json())
+    let trust_check = TrustCheck::new();
+    let judged = judge_token(&check, trust, &trust_check, &ValidationTime::Now, &pool, &[]).await?;
+    Ok(judged.verdict.to_json())
 }
 
 async fn modifications_of(

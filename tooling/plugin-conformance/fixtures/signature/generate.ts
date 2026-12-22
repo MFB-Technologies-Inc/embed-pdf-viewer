@@ -284,6 +284,13 @@ const keys = {
   cross4: storedKey('cross4') ?? (await generate('rsa')),
   // A 4096-bit key for the room cases (2026-12-07 CU-C4, upstream #1208).
   rsa4096: storedKey('rsa4096') ?? (await generate('rsa', 4096)),
+  // Keys the trust-anchor and path-limit cases hand out in turn, one per identity
+  // (2026-12-18 CU-SA3): with the RSA-2048 keys above, enough that no case reuses one.
+  ...Object.fromEntries(
+    await Promise.all(
+      Array.from({ length: 10 }, async (_, i) => [`pki${i}`, storedKey(`pki${i}`) ?? (await generate('rsa'))] as const),
+    ),
+  ),
 };
 
 const rootName = 'Conformance Root CA';

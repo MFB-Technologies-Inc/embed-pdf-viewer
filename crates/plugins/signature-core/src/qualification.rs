@@ -150,6 +150,51 @@ pub enum QualificationAnswer {
     Timestamps(AuthorityQualificationAnswer),
 }
 
+/// `isQualificationTime`: an ISO 8601 date, or a date-time with `Z` or an
+/// offset, that names a day that exists.
+pub(crate) fn is_qualification_time(value: &str) -> bool {
+    let Some(date) = qualification_date(value) else { return false };
+    if !crate::der::date_from_iso(value).is_finite() {
+        return false;
+    }
+    crate::der::iso_string(crate::der::date_from_iso(date)).is_some_and(|iso| iso[..10] == *date)
+}
+
+/// The date of `^(\d{4}-\d{2}-\d{2})(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2}))?$`.
+fn qualification_date(value: &str) -> Option<&str> {
+    fn digits(s: &str, n: usize) -> Option<&str> {
+        (s.len() >= n && s.as_bytes()[..n].iter().all(u8::is_ascii_digit)).then(|| &s[n..])
+    }
+    let date_rest = digits(value, 4)
+        .and_then(|r| r.strip_prefix('-'))
+        .and_then(|r| digits(r, 2))
+        .and_then(|r| r.strip_prefix('-'))
+        .and_then(|r| digits(r, 2))?;
+    let date = &value[..10];
+    if date_rest.is_empty() {
+        return Some(date);
+    }
+    let mut rest = digits(date_rest.strip_prefix('T')?, 2)?;
+    rest = digits(rest.strip_prefix(':')?, 2)?;
+    if let Some(r) = rest.strip_prefix(':') {
+        rest = digits(r, 2)?;
+        if let Some(r) = rest.strip_prefix('.') {
+            let len = r.bytes().take_while(u8::is_ascii_digit).count();
+            if len == 0 {
+                return None;
+            }
+            rest = &r[len..];
+        }
+    }
+    if rest == "Z" {
+        return Some(date);
+    }
+    let r = rest.strip_prefix('+').or_else(|| rest.strip_prefix('-'))?;
+    let r = digits(r, 2)?;
+    let r = r.strip_prefix(':').unwrap_or(r);
+    digits(r, 2)?.is_empty().then_some(date)
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;

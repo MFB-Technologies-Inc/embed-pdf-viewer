@@ -25,28 +25,71 @@ use epdf_kernel::store::Unsubscribe;
 use epdf_signature_core::cert::Certificate;
 use epdf_signature_core::issuers::{MAX_OFFERED_CERTIFICATES, SignatureChecks, counted};
 use epdf_signature_core::trust::{
-    CmsInput, TrustPort, TrustStatus, TrustVerdict, ValidationTime, validate_chain,
+    ChainJudgement, CmsInput, TrustPort, TrustStatus, TrustVerdict, ValidationTime, validate_chain,
     validate_chain_among,
+};
+use epdf_signature_core::{
+    TrustAnchors, TrustCheck, TrustProblem, TrustRequest, TrustUse, TrustedCertificate,
+    trusted_certificates,
 };
 use epdf_signature_core::{ValidateOptions, validate_signatures};
 use serde_json::{Value, json};
 
-/// `trustedCertificates([...])` as a port of the older kind, counting how
-/// often its anchors are asked for.
+/// `trustedCertificates([...])`, counting how often its anchors are asked
+/// for, with `candidates` added to every answer when there are any.
 struct Trusting {
-    anchors: Vec<Vec<u8>>,
+    port: Rc<dyn TrustPort>,
+    candidates: Vec<Vec<u8>>,
     asked: Cell<usize>,
 }
 
 impl TrustPort for Trusting {
     fn anchors(&self) -> Promise<Vec<Vec<u8>>> {
+        self.port.anchors()
+    }
+
+    fn timestamp_anchors(&self) -> Option<Promise<Vec<Vec<u8>>>> {
+        self.port.timestamp_anchors()
+    }
+
+    fn has_timestamp_anchors(&self) -> bool {
+        self.port.has_timestamp_anchors()
+    }
+
+    fn trust_anchors(&self, request: &TrustRequest) -> Option<Promise<TrustAnchors>> {
         self.asked.set(self.asked.get() + 1);
-        Promise::resolved(self.anchors.clone())
+        let answer = self.port.trust_anchors(request)?;
+        if self.candidates.is_empty() {
+            return Some(answer);
+        }
+        let candidates = self.candidates.clone();
+        Some(answer.map(move |mut answer| {
+            answer.candidates = Some(candidates);
+            Ok(answer)
+        }))
+    }
+
+    fn has_trust_anchors(&self) -> bool {
+        true
     }
 }
 
 fn trusting(anchors: &[&[u8]]) -> Rc<Trusting> {
-    Rc::new(Trusting { anchors: anchors.iter().map(|a| a.to_vec()).collect(), asked: Cell::new(0) })
+    trusting_with(anchors, Vec::new())
+}
+
+fn trusting_with(anchors: &[&[u8]], candidates: Vec<Vec<u8>>) -> Rc<Trusting> {
+    let entries = anchors
+        .iter()
+        .map(|anchor| TrustedCertificate {
+            certificate: anchor.to_vec(),
+            uses: None,
+            signers: None,
+            name: None,
+        })
+        .collect();
+    let port = trusted_certificates(entries).expect("the anchors are certificates");
+    Rc::new(Trusting { port, candidates, asked: Cell::new(0) })
 }
 
 fn chain_of(cms: &[u8], trust: Rc<Trusting>) -> TrustVerdict {
@@ -55,12 +98,21 @@ fn chain_of(cms: &[u8], trust: Rc<Trusting>) -> TrustVerdict {
         .expect("the chain is judged")
 }
 
-fn chain_among(cms: &[u8], trust: Rc<Trusting>, known: &[Certificate]) -> TrustVerdict {
+fn chain_among(cms: &[u8], trust: Rc<Trusting>, known: &[Certificate]) -> ChainJudgement {
     let cms = CmsInput::Bytes(cms.to_vec());
     let known = known.to_vec();
     block_on(async move {
         let checks = SignatureChecks::new();
-        validate_chain_among(cms, Some(trust), &ValidationTime::Now, &known, &checks).await
+        validate_chain_among(
+            cms,
+            Some(trust),
+            &ValidationTime::Now,
+            &known,
+            &checks,
+            &TrustCheck::new(),
+            TrustUse::Signatures,
+        )
+        .await
     })
     .expect("the chain is judged")
 }
@@ -203,8 +255,7 @@ fn certificates_that_share_a_key_share_their_checks() {
     let verdict = chain_of(&cms, trusting(&[&anchor]));
 
     assert_eq!(verdict.status, TrustStatus::Untrusted);
-    // Upstream's problem `no-path`, from the engine's message.
-    assert_eq!(verdict.reason.as_deref(), Some("No valid certificate paths found"));
+    assert_eq!(verdict.problem, Some(TrustProblem::NoPath));
     // Each certificate under each key that could have issued it: two keys
     // and the filler one, not each pair of certificates.
     assert!(counted::take().checks <= 3 * (2 * size + 1));
@@ -242,9 +293,6 @@ fn who_issued_whom_is_found_once_whatever_anchors_a_path_may_end_at() {
 }
 
 // ts: packages/core/signature/test/path-limits.test.ts:506
-//
-// Upstream's last step, a `trustAnchors` port that adds one candidate past
-// the limit, waits for the port's candidates (CU-SA3).
 #[test]
 fn more_than_1000_certificates_unknown_and_the_trust_port_isnt_asked() {
     let issuer = Issuer::new();
@@ -274,6 +322,14 @@ fn more_than_1000_certificates_unknown_and_the_trust_port_isnt_asked() {
         Some("more than 1000 certificates are offered for its path: too many to check")
     );
     assert_eq!(port.asked.get(), 0);
+
+    // A trust source can supply a missing intermediate, subject to the same
+    // limit.
+    let extra = issuer.junk("Another issuer", "Nobody");
+    let with_candidate = trusting_with(&[&anchor], vec![extra]);
+    let combined = chain_among(&cms, with_candidate, &offered[..MAX_OFFERED_CERTIFICATES]);
+    assert_eq!(combined.status, TrustStatus::Unknown);
+    assert_eq!(combined.reason, past.reason);
 }
 
 // ts: packages/core/signature/test/path-limits.test.ts:550
@@ -305,8 +361,7 @@ fn a_chain_of_names_as_long_as_the_limit_is_followed_by_an_index_not_by_comparin
     let verdict = chain_among(&cms, trusting(&[&anchor]), &offered);
 
     assert_eq!(verdict.status, TrustStatus::Untrusted);
-    // Upstream's problem `no-path`, from the engine's message.
-    assert_eq!(verdict.reason.as_deref(), Some("No valid certificate paths found"));
+    assert_eq!(verdict.problem, Some(TrustProblem::NoPath));
     assert!(counted::take().names_compared < count);
 }
 

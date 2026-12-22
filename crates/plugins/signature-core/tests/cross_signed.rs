@@ -12,10 +12,9 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use epdf_kernel::rt::{self, Promise};
 use epdf_signature_core::cert::Certificate;
-use epdf_signature_core::issuers::SignatureChecks;
 use epdf_signature_core::parse::parse_cms_internal;
 use epdf_signature_core::trust::{
-    TrustPort, TrustStatus, ValidationTime, validate_timestamp_authority,
+    TimestampAuthorityInput, TrustPort, TrustStatus, ValidationTime, validate_timestamp_authority,
 };
 
 fn fixture(section: &str, name: &str) -> Vec<u8> {
@@ -38,6 +37,9 @@ impl TrustPort for TimestampAnchors {
     fn timestamp_anchors(&self) -> Option<Promise<Vec<Vec<u8>>>> {
         Some(Promise::resolved(self.0.clone()))
     }
+    fn has_timestamp_anchors(&self) -> bool {
+        true
+    }
 }
 
 #[test]
@@ -56,14 +58,15 @@ fn a_timestamp_authority_is_trusted_through_its_anchor_when_a_cross_signed_copy_
     let slot = out.clone();
     rt::spawn(async move {
         *slot.borrow_mut() = Some(
-            validate_timestamp_authority(
-                &token,
-                &offered,
-                Some(trust),
-                &at,
+            validate_timestamp_authority(TimestampAuthorityInput {
+                token: &token,
+                certificates: &offered,
+                trust: Some(trust),
+                trust_check: None,
+                at: Some(at),
                 gen_time,
-                &SignatureChecks::new(),
-            )
+                checks: None,
+            })
             .await,
         );
     });

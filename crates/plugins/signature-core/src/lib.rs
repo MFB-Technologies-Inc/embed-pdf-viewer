@@ -64,7 +64,7 @@ pub mod harness;
 pub use anchors::{
     AtKind, FromAList, GapReason, Period, PoliciesOn, TrustAnchor, TrustAnchors, TrustCheck,
     TrustProblem, TrustRequest, TrustRestriction, TrustSource, TrustSourceGap, TrustUse,
-    TrustedCertificate,
+    TrustedCertificate, combine_trust, trusted_certificates,
 };
 pub use attach::attach_signature_timestamp;
 pub use cms::{
@@ -97,7 +97,10 @@ pub use timestamp_http::{
 pub use transport::{
     HttpTransport, RecordedTransport, TransportHeader, TransportOutcome, TransportRequest,
 };
-pub use trust::{TrustPort, TrustStatus, TrustVerdict, ValidationTime, validate_chain};
+pub use trust::{
+    ChainJudgement, HeldPath, TrustPort, TrustStatus, TrustVerdict, ValidationTime,
+    validate_certificate_path, validate_chain,
+};
 pub use verdict::{ValidateOptions, validate_signatures, verify_timestamp_token};
 
 /// A number as JavaScript's `String(n)` prints it.

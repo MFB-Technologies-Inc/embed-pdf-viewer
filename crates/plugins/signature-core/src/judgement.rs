@@ -12,6 +12,7 @@ use epdf_kernel::engine::DocumentHandle;
 use epdf_kernel::rt::Promise;
 use serde_json::{Map, Value, json};
 
+use crate::anchors::{TrustCheck, TrustUse};
 use crate::cert::Certificate;
 use crate::cms::{Cryptography, verify_parsed};
 use crate::long_term::{LongTermInput, ProvenDocumentTimestamp, ProvenTime};
@@ -20,8 +21,8 @@ use crate::parse::{Internal, ParseError, bytes_json, parse_cms_internal};
 use crate::revocation::pool::{AnswersFrom, ValidationPool, path_revocation, summarize_revocation};
 use crate::revocation::status::Status;
 use crate::trust::{
-    CmsInput, TrustPort, TrustStatus, ValidationTime, validate_chain_among,
-    validate_timestamp_authority,
+    CmsInput, TimestampAuthorityInput, TrustPort, TrustStatus, ValidationTime,
+    validate_chain_among, validate_timestamp_authority,
 };
 use crate::verify_timestamp::{
     Stamped, TimestampCheck, TimestampProblem, check_timestamp_token, check_timestamp_token_async,
@@ -161,6 +162,8 @@ pub async fn judge(
     requested: &Requested,
 ) -> Result<Judged, Error> {
     let earliest = *requested == Requested::Earliest;
+    // Every request of this validation carries the same check to the port.
+    let trust_check = TrustCheck::new();
     let mut proven: Vec<ProvenDocumentTimestamp> = Vec::new();
     let covered_by = |proven: &[ProvenDocumentTimestamp], revision: Option<f64>| {
         let revision = revision.filter(|_| earliest)?;
@@ -186,7 +189,9 @@ pub async fn judge(
         let covered = covered_by(&proven, reading.revision_index());
         let at = covered.as_ref().map_or(ValidationTime::Now, |c| timestamp_time(&c.time.gen_time));
         let token = match &reading.token {
-            Some(check) => Some(judge_token(check, trust.clone(), &at, pool, &[]).await?),
+            Some(check) => {
+                Some(judge_token(check, trust.clone(), &trust_check, &at, pool, &[]).await?)
+            }
             None => None,
         };
         let timestamp = token.as_ref().map(|t| t.verdict.clone());
@@ -226,7 +231,10 @@ pub async fn judge(
             reading.internal.as_ref().map(|i| i.certificates.clone()).unwrap_or_default();
         let mut tokens = Vec::new();
         for check in &reading.tokens {
-            tokens.push(judge_token(check, trust.clone(), &token_at, pool, &certificates).await?);
+            tokens.push(
+                judge_token(check, trust.clone(), &trust_check, &token_at, pool, &certificates)
+                    .await?,
+            );
         }
         let own = earliest_valid(&tokens);
         let chosen = own.or_else(|| tokens.first());
@@ -256,6 +264,8 @@ pub async fn judge(
                     &at,
                     &pool.certificates(),
                     pool.checks(),
+                    &trust_check,
+                    TrustUse::Signatures,
                 )
                 .await?,
             ),
@@ -483,6 +493,7 @@ async fn read_document_timestamp(
 pub async fn judge_token(
     check: &TimestampCheck,
     trust: Option<Rc<dyn TrustPort>>,
+    trust_check: &TrustCheck,
     at: &ValidationTime,
     pool: &ValidationPool,
     certificates: &[Certificate],
@@ -502,9 +513,16 @@ pub async fn judge_token(
     if let (Some(token), Some(info)) = (&check.token, &check.info) {
         let mut offered = certificates.to_vec();
         offered.extend(pool.certificates());
-        let authority =
-            validate_timestamp_authority(token, &offered, trust, at, info.gen_time, pool.checks())
-                .await?;
+        let authority = validate_timestamp_authority(TimestampAuthorityInput {
+            token,
+            certificates: &offered,
+            trust,
+            trust_check: Some(trust_check.clone()),
+            at: Some(at.clone()),
+            gen_time: info.gen_time,
+            checks: Some(pool.checks()),
+        })
+        .await?;
         status = authority.status;
         reason = authority.reason.clone();
         path = if authority.status == TrustStatus::Trusted { authority.path.clone() } else { None };
