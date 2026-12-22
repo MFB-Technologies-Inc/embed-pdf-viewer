@@ -1,9 +1,12 @@
 # epdf-kernel
 
 `packages/core/main` in Rust: the kernel, its store, the plugin plan, resource scopes, the document
-lifecycle and the v3 controller contract. All 96 cases in `vectors/kernel/lifecycle.json` and all
-70 in `vectors/kernel/utils.json` replay identically (`cargo test -p plugin-conformance`), and
-`tests/runtime.rs` pins what a vector can't see.
+lifecycle and the v3 controller contract. All 95 cases in `vectors/kernel/lifecycle.json`, all 12
+in `vectors/kernel/turns.json` and all 70 in `vectors/kernel/utils.json` replay identically
+(`cargo test -p plugin-conformance`), and `tests/runtime.rs` pins what a vector can't see. The
+annotation sync connection and the viewer's sync settings have no vectors, because the conformance
+fake engine has no `doc.sync`; `tests/sync_connection.rs` and `tests/viewer_sync_settings.rs` port
+upstream's own tests for them instead.
 
 ## Writing a plugin against the v3 contract
 

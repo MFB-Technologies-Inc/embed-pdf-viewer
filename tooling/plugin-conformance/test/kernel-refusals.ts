@@ -40,6 +40,15 @@ export const expectedRefusals: Readonly<Record<string, readonly string[]>> = {
     '2:PluginError:operation-failed:bad url',
     '8:PluginError:operation-cancelled:operation cancelled',
   ],
+  'url-source': [
+    "6:PluginError:not-found:couldn't download https://files.example/missing.pdf (HTTP 404)",
+    "7:PluginError:permission-denied:couldn't download https://files.example/private.pdf (HTTP 401)",
+    "8:PluginError:permission-denied:couldn't download https://files.example/secret.pdf (HTTP 403)",
+    "9:PluginError:operation-failed:couldn't download https://files.example/broken.pdf (HTTP 500)",
+    "10:PluginError:invalid-input:https://files.example/page isn't a PDF",
+    '11:PluginError:operation-failed:Failed to fetch',
+    '17:PluginError:operation-cancelled:operation cancelled',
+  ],
   'handle-id-differs': ['3:PluginError:conflict:duplicate document id: taken'],
   'capability-resolution': [
     '2:Error::Capability "alpha" requires an active document.',
@@ -89,7 +98,9 @@ export const expectedRefusals: Readonly<Record<string, readonly string[]>> = {
     '2:PluginError:operation-cancelled:operation cancelled',
   ],
   'plain-promise-engine-late-handle': ['2:PluginError:operation-cancelled:operation cancelled'],
-  'close-during-rollback-reports-the-failure': ['3:PluginError:operation-failed:no pages'],
+  'close-during-rollback-cancels-the-open': [
+    '3:PluginError:operation-cancelled:operation cancelled',
+  ],
   'capability-of-an-error-or-closing-tab': [
     '1:PluginError:operation-failed:broken',
     '2:Error::Capability "alpha" unavailable: document "bad" is error.',

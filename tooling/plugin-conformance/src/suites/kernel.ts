@@ -1187,9 +1187,9 @@ const cases: ScenarioCase[] = [
     steps: [start, open(bytes('a')), docs('close', 'a'), docs('close', 'a'), settle('teardown')],
   },
   {
-    name: 'close-during-rollback-reports-the-failure',
+    name: 'close-during-rollback-cancels-the-open',
     covers:
-      'close() arriving while a failed open is still rolling back joins that operation, and the real failure it rejects with is reported.',
+      'close() arriving while a failed open is still rolling back takes the tab for good: the open rejects as cancelled, the failure is not reported, and the tab closes instead of parking as error.',
     plugins: [],
     engine: {
       documents: {
