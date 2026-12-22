@@ -97,8 +97,9 @@ class DisabledPluginTest {
             .filter { !Modifier.isStatic(it.modifiers) }
             .map { it.name }
             .toSet()
-            // Not plugins: the permission scope, and the lists the commands plugin takes.
-            .minus(setOf("scope", "standardCommands"))
+            // Not plugins: the permission scope, the lists the commands plugin takes, and who
+            // opens each document and how it syncs.
+            .minus(setOf("scope", "standardCommands", "identity", "sync", "annotationNamePrefix"))
         val rows = accessors.map { it.field }
         assertEquals(fields, rows.toSet() + pending)
         assertEquals(rows.size, rows.toSet().size)

@@ -641,3 +641,60 @@ only the new hash would make the guard pass over records taken on another runtim
 the guard is there to refuse. CU-C12 re-pins once its train publishes an R1218 payload: the cost is
 that the gate stays red until then.
 
+
+### CU-C9-D1: the android container tests on a `linux-x64` slice
+
+The android container (`embed-pdf-catchup1218-android`) runs an amd64 JVM, so its JVM unit tests
+load a host library linked against `linux-x64`, not `linux-arm64`. The `linux-x64` and
+`android-x64` slices at runtime `e7735d392` were built for this task in a throwaway
+`debian:trixie` amd64 container with `scripts/build-c1218.sh`; `android-arm64` is CU-C1R's
+archive. The sha256 of each is in the CU-C9 report. These slices are local and for testing only:
+the release train rebuilds every slice, so none of them ships.
+
+### CU-C9-D2: `PdfViewer.sync(document)` asks the document and suspends
+
+Upstream's `doc.sync` returns one object whose methods throw `wrong-sync-order` for the other
+order. Kotlin gives a sealed `DocumentSync` (`Disabled`, `Client`, `Server`) so each order's calls
+exist only where they apply. `PdfViewer.sync(document)` reads the order through `host.syncOrder`,
+so it became `suspend` and throws `not-ready` for a document still loading. `clientSync` and
+`serverSync` build one shape without asking. Only the calls that belong to one order check it and
+throw `wrong-sync-order` on the other: `observeChanges`, `sends`, `pending`, `pendingFlow` and
+`answer` (`crates/epdf-viewer-host/src/native_engine.rs:2148`, `:2539`, `:2547`). `apply` works on
+either order: without an author it is the trusted restore on both, and with an author on a
+server-ordered document it throws `invalid-input` ("sync: server rows must be authoritative",
+`native_engine.rs:2228-2230`). `snapshot`, `keyOf` and `refOf` work on both. The cost is a source
+break: `sync(document)` called outside a coroutine no longer compiles, and `DocumentSync.apply`
+and `observeChanges` moved to `DocumentSync.Client`.
+
+### CU-C9-D3: a Kotlin `SyncStorage.acquire` answers `null` for a busy slot
+
+The foreign trait answers acquire through a completion with `acquired`, `busy` or `failWith`. The
+Kotlin `SyncStorage` interface is `suspend` and returns `SyncStorageSession?`, with `null` for
+busy and a throw for a failure. Each call runs on `Dispatchers.Default` in a scope the viewer owns
+and cancels when it shuts down or closes; a kernel cancellation cancels the call's job.
+
+### CU-C9-D4: `TrustAnchors` keeps the plain trust path; `uses` and `name` go through `port()`
+
+`TrustAnchors` gains `uses` and `name`, which the plain `SignatureTrust` trait can't carry. They
+apply only through `TrustAnchors.port()`, a `trustedCertificates` port the app sets with the new
+`setTrust(port: SignatureTrustPort)` overload over `set_signature_trust_port`. `setTrust(anchors)`
+still takes the plain path, as CU-SC7-D1 shapes it and as Swift does: routing every trust
+through a port made an unconfigured or empty trust read `UNTRUSTED`/`NO_PATH` instead of
+`UNKNOWN`/`NONE_CONFIGURED` in .NET. `SignatureTest.anUnconfiguredTrustReadsNoneConfigured` and
+`anEmptyAnchorListReadsNoneConfigured` hold the plain path to that. The cost is that
+`TrustAnchors(certs, uses, name)` passed straight to `setTrust` ignores `uses` and `name`, which
+its KDoc says.
+
+### CU-C9-D5: the viewer's sync connector is a suspend `SyncConnect`
+
+`ViewerConfigBuilder.sync(order, connect)` takes a `SyncConnect`, a `suspend fun
+connect(connection: SyncConnection): SyncCleanup?`, as map §5.3 and the siblings shape it (.NET's
+Task-based `ISyncConnector`, Swift's closure in CU-C11-D3). An internal `SyncConnectorBridge`
+implements the generated `SyncConnector`: `connect` returns at once and runs the app's code in a
+coroutine on the viewer's `storageScope` (`Dispatchers.Default`), settling the completion from
+there. A throw, an `Error` or a cancellation fails the open; the signal's abort cancels the
+coroutine. `end` runs the returned `SyncCleanup` on a scope of its own, so a destroy that cancels
+`storageScope` doesn't skip it. As in Swift, each `PdfViewer` binds its own copy of the bridge,
+weakly. The raw `SyncConnector` typealias stays for a `ViewerSyncConfig` built by hand. The cost:
+`ViewerConfigBuilder.sync`'s second parameter changed type from `SyncConnector?` to
+`SyncConnect?` since `bc7ee360d`, which no release shipped.

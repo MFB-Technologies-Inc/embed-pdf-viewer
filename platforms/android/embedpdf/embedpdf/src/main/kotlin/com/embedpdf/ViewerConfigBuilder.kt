@@ -23,7 +23,8 @@ import uniffi.epdf_viewer_host.StandardCommandList
  * An unset field is the engine's default for an absent field: a plugin is left
  * out (`false` or `null`, read by `Session::build` in
  * `crates/epdf-viewer-host/src/session.rs`, which installs a plugin only when
- * it is set) and `scope` is `null`, which the engine takes as `["*"]`. A
+ * it is set), `scope` is `null`, which follows each file's permission flags
+ * and allows what they don't govern, and there is no identity and no sync. A
  * builder with no calls builds a config equal to `ViewerConfig()`.
  *
  * The builder exists so that a plugin field added to `ViewerConfig` is one new
@@ -46,11 +47,45 @@ public class ViewerConfigBuilder(
         ViewerConfigBuilder(config.change())
 
     /**
-     * The capability scope every document opens with. `null` is `["*"]`.
+     * The capability scope every document opens with. `null` follows each
+     * file's permission flags and allows what they don't govern; `["*"]` is
+     * everything.
      *
      * @sample com.embedpdf.samples.limitedScope
      */
     public fun scope(scope: List<String>?): ViewerConfigBuilder = changing { copy(scope = scope) }
+
+    /**
+     * Who opens every document: what annotations are attributed to, what
+     * `:self` and `:group=` scopes and collaboration rights are checked
+     * against, and the account a server-ordered document's [SyncStorage]
+     * belongs to. `null` opens as nobody.
+     */
+    public fun identity(identity: SyncIdentity?): ViewerConfigBuilder = changing { copy(identity = identity) }
+
+    /**
+     * The annotation sync every document keeps unless its
+     * [PdfViewer.open] says otherwise, and [connect], which connects each
+     * document opened in [order] to the app's transport before its plugins
+     * exist (see [SyncConnect]). Without it the app calls [PdfViewer.sync]
+     * itself. `null` keeps no sync.
+     *
+     * A server-ordered document's close doesn't wait for what you send from
+     * [DocumentSync.Server.pendingFlow]: what the server hasn't answered stays
+     * in [DocumentSync.Server.pending]. Keep your transport open until the
+     * [SyncCleanup] runs.
+     */
+    public fun sync(order: SyncOrder?, connect: SyncConnect? = null): ViewerConfigBuilder =
+        changing { copy(sync = order?.let { ViewerSyncConfig(it, connect?.let { SyncConnectorBridge(order, it) }) }) }
+
+    /**
+     * What the names of the annotations every document makes start with,
+     * unless its [PdfViewer.open] gives a prefix of its own: nonempty text
+     * without a null character, else the open throws `invalid-input`. `null`
+     * for the engine's own names.
+     */
+    public fun annotationNamePrefix(prefix: String?): ViewerConfigBuilder =
+        changing { copy(annotationNamePrefix = prefix) }
 
     /** Installs the metadata plugin ([enabled]), or leaves it out. */
     public fun metadata(enabled: Boolean = true): ViewerConfigBuilder = changing { copy(metadata = enabled) }

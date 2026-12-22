@@ -45,7 +45,10 @@ println(viewer.index(third, document)) // 0: the same page, now first
 ## Permissions
 
 The viewer scope sets which actions your app asks the viewer to allow. Set it before you start the
-viewer. The PDF's permissions can narrow what one tab allows.
+viewer. The PDF's permissions can narrow what one tab allows. A `null` scope is the engine's local
+default: what the PDF's permission flags allow (`pdf.permissions`), plus what no flag governs,
+such as downloading, importing annotations and form data, and certifying. An unprotected PDF
+allows everything; a protected one keeps its restrictions. `["*"]` is everything.
 
 This suspend function creates a `viewer` scoped to opens, rendering, and text search, with
 render and search plugins installed. Start it before opening your document, then destroy and
@@ -53,7 +56,8 @@ close it when you're done.
 
 <!-- sample: Concepts.kt#scope -->
 ```kotlin
-// The scope is fixed when the viewer is made, and every document opens with it. The default is everything.
+// The scope is fixed when the viewer is made, and every document opens with it. Without one, each
+// PDF's permission flags decide, plus what no flag governs; `["*"]` is everything.
 val viewer = PdfViewer(
     ViewerConfigBuilder()
         .scope(listOf(DocumentPermission.OPEN, DocumentPermission.RENDER, DocumentPermission.TEXT_SEARCH).map { it.value })

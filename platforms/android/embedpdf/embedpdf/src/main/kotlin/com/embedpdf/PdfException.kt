@@ -97,7 +97,7 @@ public class PdfException(
              */
             public val INVALID_STATE: Code = Code("invalid-state")
 
-            /** `sync-disabled`: [DocumentSync] on a document opened without `sync = true`. */
+            /** `sync-disabled`: [DocumentSync] on a document opened without sync. */
             public val SYNC_DISABLED: Code = Code("sync-disabled")
 
             /**
@@ -109,11 +109,62 @@ public class PdfException(
             /**
              * `needs-new-base`: pages were added, deleted, restored, reordered or rotated,
              * something was flattened, or redactions were applied since the document was opened.
-             * [DocumentSync.apply] and [DocumentSync.snapshot] throw it until the document is saved
-             * and opened again, also after an undo. [DocumentSync.observeChanges] doesn't throw it:
-             * its flow goes silent.
+             * [DocumentSync.Client.apply] and [DocumentSync.snapshot] throw it until the document is
+             * saved and opened again, also after an undo. [DocumentSync.Client.observeChanges]
+             * doesn't throw it: its flow goes silent.
              */
             public val NEEDS_NEW_BASE: Code = Code("needs-new-base")
+
+            /** `wrong-sync-order`: a call of one sync order on a document opened in the other ([DocumentSync]). */
+            public val WRONG_SYNC_ORDER: Code = Code("wrong-sync-order")
+
+            /** `pending-submissions`: a page edit or a signing while server-ordered submissions wait for answers. */
+            public val PENDING_SUBMISSIONS: Code = Code("pending-submissions")
+
+            /** `recovery-required`: the document's storage failed, and edits wait until [SyncRecovery] resolves it or the document reopens. */
+            public val RECOVERY_REQUIRED: Code = Code("recovery-required")
+
+            /** `storage-unavailable`: a [SyncStorage] call failed, so the open or the edit did. */
+            public val STORAGE_UNAVAILABLE: Code = Code("storage-unavailable")
+
+            /** `storage-timeout`: a [SyncStorage] call outlasted `storageTimeoutMs`. */
+            public val STORAGE_TIMEOUT: Code = Code("storage-timeout")
+
+            /** `storage-busy`: another writer holds the storage slot ([SyncStorage.acquire] answered `null`). */
+            public val STORAGE_BUSY: Code = Code("storage-busy")
+
+            /** `storage-release-failed`: [SyncStorageSession.release] threw; reported when the document closes. */
+            public val STORAGE_RELEASE_FAILED: Code = Code("storage-release-failed")
+
+            /** `no-storage-retry`: [SyncRecovery.retry] while `canRetry` is false. */
+            public val NO_STORAGE_RETRY: Code = Code("no-storage-retry")
+
+            /** `no-recovery-copy`: [SyncRecovery.downloadCopy] while `canDownloadCopy` is false. */
+            public val NO_RECOVERY_COPY: Code = Code("no-recovery-copy")
+
+            /** `recovery-copy-timeout`: the recovery copy outlasted `workerTimeoutMs`. */
+            public val RECOVERY_COPY_TIMEOUT: Code = Code("recovery-copy-timeout")
+
+            /** `restore-timeout`: restoring the stored checkpoint outlasted `workerTimeoutMs`. */
+            public val RESTORE_TIMEOUT: Code = Code("restore-timeout")
+
+            /** `missing-checkpoint`: `requireExisting` and the storage slot is absent. */
+            public val MISSING_CHECKPOINT: Code = Code("missing-checkpoint")
+
+            /** `invalid-checkpoint`: the stored checkpoint doesn't read, or isn't this file's or user's. */
+            public val INVALID_CHECKPOINT: Code = Code("invalid-checkpoint")
+
+            /** `stale-checkpoint`: the open's claim of its storage slot came back `STALE`: another generation, owner or version holds it. */
+            public val STALE_CHECKPOINT: Code = Code("stale-checkpoint")
+
+            /** `mixed-base-change`: in server order, one write that changes annotations and pages together; make them separate edits. */
+            public val MIXED_BASE_CHANGE: Code = Code("mixed-base-change")
+
+            /** `sync-too-complex`: an apply whose refusals depend on each other too deeply; send smaller batches. */
+            public val SYNC_TOO_COMPLEX: Code = Code("sync-too-complex")
+
+            /** `pending-full`: the queue of server-ordered submissions, or its bytes, has no room for another edit. */
+            public val PENDING_FULL: Code = Code("pending-full")
         }
     }
 

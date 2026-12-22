@@ -5,11 +5,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -721,5 +723,196 @@ class SignatureTest {
             assertEquals(0, signer.calls.get())
             assertEquals(0, transport.sent.get())
         }
+    }
+
+    // ── the document verdict, pending checks and trust sources ──
+
+    /** The test-only signer's certificate. */
+    private val signerCertificate: java.security.cert.X509Certificate
+        get() = java.security.cert.CertificateFactory.getInstance("X.509")
+            .generateCertificate(TestKeys.certificate.inputStream()) as java.security.cert.X509Certificate
+
+    /** Waits, up to ten seconds, until [signatures] holds verdicts for the current document and trust. */
+    private suspend fun settled(signatures: SignatureCapability) {
+        withTimeout(10_000) {
+            while (signatures.hasPendingVerdicts()) delay(10)
+        }
+    }
+
+    /**
+     * A field signed with the test-only key, judged once without trust and settled, with its
+     * events collected from then on.
+     */
+    private suspend fun CoroutineScope.judgedWithoutTrust(): Pair<Opened, ReceiveChannel<SignatureEvent>> {
+        val opened = opened("unsigned_sigfield")
+        val signatures = opened.signatures
+        signatures.sign(signInput(unsignedField(signatures)))
+        val verdicts = signatures.validate()
+        assertTrue(verdicts.all { it.trust != SignatureTrustStatus.TRUSTED })
+        settled(signatures)
+        val events = subscribed(signatures.observeEvents())
+        // Any reply after the subscription means it is in place.
+        signatures.pending()
+        return opened to events
+    }
+
+    @Test
+    fun documentVerdictReadsTheWholeDocument() = viewerTest {
+        val (viewer, _, signatures) = opened("signed_two_approvals", signer = false)
+        val events = subscribed(signatures.observeEvents())
+        val verdicts = signatures.validate()
+        settled(signatures)
+        assertFalse(signatures.hasValidationFailed())
+        val document = signatures.documentVerdict()
+        assertNotNull(document)
+        document!!
+        // Verdicts hold byte arrays, so they compare by their field.
+        val fields = verdicts.map { it.signature.field }
+        assertTrue("${document.decidedBy.signature}", document.decidedBy.signature.field in fields)
+        assertEquals(verdicts.maxBy { it.signature.index }.signature.field, document.coverage.last.signature.field)
+        assertEquals(document.decidedBy.shownSummary, document.shownSummary)
+        assertTrue(verdicts.none { it.shownSummary == SignatureSummary.VALID })
+        assertNull("two approvals, no certification", document.certification)
+        val validated = events.nextMapped { it as? SignatureEventValidated }
+        assertEquals(document.shownSummary, validated.documentVerdict?.shownSummary)
+        assertEquals(document.decidedBy.signature.field, validated.documentVerdict?.decidedBy?.signature?.field)
+
+        // Nothing signed: no document verdict.
+        val unsigned = viewer.signatures(viewer.open(Fixture.bytes("unsigned_sigfield")))
+        unsigned.refresh()
+        unsigned.validate()
+        settled(unsigned)
+        assertNull(unsigned.documentVerdict())
+        viewer.destroy()
+    }
+
+    /**
+     * Upstream's recheck on a trust change, through [PdfViewer.setTrust]: the held verdicts go
+     * pending at once, and the check that follows trusts the signer through the anchors set.
+     */
+    @Test
+    fun aTrustChangeMarksVerdictsPendingAndChecksAgain() = viewerTest {
+        val (opened, events) = judgedWithoutTrust()
+        val (viewer, _, signatures) = opened
+        viewer.setTrust(TrustAnchors(listOf(signerCertificate)))
+        assertTrue("the held verdicts are out of date", signatures.hasPendingVerdicts())
+        val verdict = events.nextMapped { it as? SignatureEventValidated }.verdicts.single()
+        assertEquals(SignatureTrustStatus.TRUSTED, verdict.trust)
+        assertEquals(SignatureSummary.VALID, verdict.summary)
+        val source = verdict.trustedThrough as SignatureTrustSourceApp
+        assertTrue(source.name, source.name.isNotEmpty())
+        settled(signatures)
+        assertEquals(SignatureSummary.VALID, signatures.documentVerdict()?.shownSummary)
+        viewer.destroy()
+    }
+
+    /**
+     * [trustedCertificates] and [combineTrust]: each entry vouches only for its uses, and the
+     * verdict names the entry that vouched for the signer. A certificate that can't be read
+     * fails with upstream's words.
+     */
+    @Test
+    fun trustedCertificatesNamesTheSourceThatVouches() = viewerTest {
+        val (opened, events) = judgedWithoutTrust()
+        val (viewer, _, signatures) = opened
+        val timestamps = TrustAnchors(listOf(signerCertificate), uses = listOf(SignatureTrustUse.TIMESTAMPS), name = "Our timestamps")
+        val signers = trustedCertificates(
+            listOf(SignatureTrustedCertificate(TestKeys.certificate, uses = listOf(SignatureTrustUse.SIGNATURES), name = "Our signers")),
+        )
+        viewer.setTrust(combineTrust(listOf(timestamps.port(), signers)))
+        assertTrue(signatures.hasPendingVerdicts())
+        val verdict = events.nextMapped { it as? SignatureEventValidated }.verdicts.single()
+        assertEquals(SignatureTrustStatus.TRUSTED, verdict.trust)
+        assertEquals(SignatureTrustSourceApp("Our signers"), verdict.trustedThrough)
+
+        // The timestamp entry alone vouches for no signer.
+        viewer.setTrust(timestamps.port())
+        val untrusted = events.nextMapped { it as? SignatureEventValidated }.verdicts.single()
+        assertFalse(untrusted.trust == SignatureTrustStatus.TRUSTED)
+
+        val refused = expectCode(PdfException.Code.INVALID_INPUT) {
+            trustedCertificates(listOf(SignatureTrustedCertificate(TestKeys.certificate), SignatureTrustedCertificate(byteArrayOf(1, 2, 3))))
+        }
+        assertTrue(refused.detail, refused.detail.startsWith("trustedCertificates(): entry 1 holds no certificate that can be read: "))
+        viewer.destroy()
+    }
+
+    /**
+     * The timestamp trust decides only which authorities may timestamp what the viewer seals,
+     * so setting it checks nothing again. Clearing it hands the authorities back to the trust.
+     */
+    @Test
+    fun timestampTrustIsSetApartFromTrust() = viewerTest {
+        val (opened, events) = judgedWithoutTrust()
+        val (viewer, _, signatures) = opened
+        assertFalse(signatures.settings().hasTimestampTrust)
+        viewer.setTimestampTrust(TrustAnchors(listOf(signerCertificate), uses = listOf(SignatureTrustUse.TIMESTAMPS)).port())
+        assertTrue(signatures.settings().hasTimestampTrust)
+        assertFalse("the verdicts stay current", signatures.hasPendingVerdicts())
+        viewer.setTimestampTrust(null)
+        assertFalse(signatures.settings().hasTimestampTrust)
+        // A round trip after both changes: nothing was checked meanwhile.
+        signatures.pending()
+        assertNull("no check followed", events.tryReceive().getOrNull()?.let { it as? SignatureEventValidated })
+        viewer.destroy()
+    }
+
+    @Test
+    fun validationRevocationRoundTripsThroughTheConfig() = viewerTest {
+        val route = SignatureRevocationRoute(url = "https://revocation.example/check")
+        val viewer = started(
+            ViewerConfig(interaction = true, annotation = "", form = FormConfig(), signature = SignatureConfig(validationRevocation = route)),
+        )
+        val signatures = viewer.signatures(viewer.open(Fixture.bytes("signed_two_approvals")))
+        assertTrue(signatures.settings().hasValidationRevocation)
+        assertFalse("the seal route is apart", signatures.settings().hasRevocation)
+        signatures.updateSettings(SignatureSettingsPatch(clearValidationRevocation = true))
+        assertFalse(signatures.settings().hasValidationRevocation)
+        signatures.updateSettings(SignatureSettingsPatch(validationRevocation = route))
+        assertTrue(signatures.settings().hasValidationRevocation)
+        signatures.resetSettings()
+        assertTrue("back to the config", signatures.settings().hasValidationRevocation)
+        viewer.destroy()
+    }
+
+    /** Without trust a verdict is `UNKNOWN` because nothing is configured, not untrusted. */
+    @Test
+    fun anUnconfiguredTrustReadsNoneConfigured() = viewerTest {
+        val (viewer, _, signatures) = opened("unsigned_sigfield")
+        val field = unsignedField(signatures)
+        signatures.sign(signInput(field))
+        val verdict = signatures.validate(field)
+        assertEquals(SignatureTrustStatus.UNKNOWN, verdict.trust)
+        assertEquals(SignatureTrustProblem.NONE_CONFIGURED, verdict.trustProblem)
+        viewer.destroy()
+    }
+
+    /** Anchors with no certificate are no trust at all, through the plain path. */
+    @Test
+    fun anEmptyAnchorListReadsNoneConfigured() = viewerTest {
+        val (viewer, _, signatures) = opened("unsigned_sigfield")
+        viewer.setTrust(TrustAnchors(emptyList()))
+        val field = unsignedField(signatures)
+        signatures.sign(signInput(field))
+        val verdict = signatures.validate(field)
+        assertEquals(SignatureTrustStatus.UNKNOWN, verdict.trust)
+        assertEquals(SignatureTrustProblem.NONE_CONFIGURED, verdict.trustProblem)
+        viewer.destroy()
+    }
+
+    /** T-1: native verdicts carry no qualified status, even for a trusted signer. */
+    @Test
+    fun nativeVerdictsHaveNoQualification() = viewerTest {
+        val (viewer, _, signatures) = opened("unsigned_sigfield")
+        viewer.setTrust(TrustAnchors(listOf(signerCertificate)))
+        val field = unsignedField(signatures)
+        signatures.sign(signInput(field))
+        val verdict = signatures.validate(field)
+        assertEquals(SignatureTrustStatus.TRUSTED, verdict.trust)
+        assertNull(verdict.qualification)
+        assertNull(verdict.timestamp?.qualification)
+        settled(signatures)
+        assertTrue(signatures.verdicts().orEmpty().all { it.qualification == null })
+        viewer.destroy()
     }
 }

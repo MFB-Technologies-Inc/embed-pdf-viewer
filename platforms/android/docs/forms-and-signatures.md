@@ -108,6 +108,42 @@ for (verdict in signatures.validate()) {
 }
 ```
 
+## Trust from your own server
+
+The native viewer doesn't download or parse the EU trusted lists or the Adobe Approved Trust
+List (AATL). Read them on your server instead, for example with upstream's
+`readEuTrustedLists` or `trustListRoute`, and send the app the certificates to trust. Pass
+them to `trustedCertificates`, which takes each certificate with the uses it may vouch for
+and the name a verdict shows, and set the port with `viewer.setTrust`. Several sources combine
+with `combineTrust`, and a source the app asks itself goes through `foreignTrust`.
+
+<!-- sample: FormsAndSignatures.kt#trust-from-server -->
+```kotlin
+// Your server reads the lists and answers with the DER certificates to trust.
+val certificates = withContext(Dispatchers.IO) { fetchAnchors() }
+viewer.setTrust(
+    trustedCertificates(
+        certificates.map { der ->
+            SignatureTrustedCertificate(der, uses = listOf(SignatureTrustUse.SIGNATURES), name = "EU trusted lists")
+        },
+    ),
+)
+val signatures = viewer.signatures(document)
+signatures.refresh()
+signatures.validate()
+val verdict = signatures.documentVerdict()
+println("${verdict?.shownSummary}, trusted through ${verdict?.decidedBy?.trustedThrough}")
+```
+
+A trust change marks the held verdicts out of date at once: `hasPendingVerdicts()` reads
+true until the check that follows publishes a `Validated` event. `documentVerdict()` gives
+the one summary to show for the whole file.
+
+These anchors make a signature trusted. They don't make it qualified. Native verdicts carry
+no qualified status: the native viewer doesn't run the EU qualification procedure, so
+`qualification` is always `null`. Show a qualified status only where your server worked it
+out.
+
 ## Configure signature HTTP requests
 
 Set `viewer.setSignatureTransport(HttpSignatureTransport())` alongside your signer and trust
