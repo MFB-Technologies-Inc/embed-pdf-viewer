@@ -890,3 +890,99 @@ cancellation; Swift's returns. A gap remains in Rust: the signal tells no listen
 is gone first ("Not called if the viewer is gone", `crates/epdf-viewer-host/src/sync_connector.rs:135-136`),
 so a wait that is never cancelled can outlive the viewer. Both docs say to tie a long wait to a
 timeout or a task that ends with the viewer.
+
+### Port review: issuer names skip the code points `localeCompare` ignores, from a pinned table
+
+pkijs compares two prepared names with `localeCompare`
+(`node_modules/.pnpm/pkijs@4.0.1_asn1js@4.0.0/node_modules/pkijs/build/index.js:251`), and ICU
+collation passes over some code points entirely. `"test\u00ADroot".localeCompare("testroot")` is
+`0`. `Name::is_equal` compared in NFC alone, so an intermediate naming its issuer `Test\u00ADRoot`
+failed name chaining against an anchor named `TestRoot` where upstream trusts it. It now drops the
+code points in `COLLATION_IGNORABLE` (`crates/plugins/signature-core/src/cert.rs:100`) before the
+NFC compare. The table is 962 code points in 88 ranges: every `c` for which
+`("a" + c + "b").localeCompare("ab")` is `0` under Node 26.13.1 (ICU 78.3) in the dev container.
+The set came out the same with `c` first, last, and between a Cyrillic and a Hebrew letter.
+
+The cost is that it is a snapshot. A later ICU can add ignorable code points, and the table won't
+follow. It also covers only ignorables; any other pair of strings ICU's tertiary strength holds
+equal but NFC doesn't is still unequal here (I found none to test, but didn't search for them).
+By-name lookups (`nameKey`) stay NFC in both ports, so a name differing only by an ignorable code
+point still has to be reached by another name, as it does upstream. Pinned by the vector
+`paths-an-issuer-name-with-a-soft-hyphen-chains-to-the-anchor-named-without-it`
+(`core/signature-paths.json`) and `an_issuer_name_with_a_soft_hyphen_chains_to_the_anchor_named_without_it`
+in `crates/plugins/signature-core/tests/trust_reading.rs`.
+
+### Port review: `date_from_iso` reads V8's ISO forms, not its legacy parser
+
+`der::date_from_iso` (`crates/plugins/signature-core/src/der.rs:506`) stands in for `Date.parse`
+wherever the plugin reads a host's time: anchor periods (`trust.ts:853-857`) and a timestamp's
+`stampedAt` (`trust.ts:304-306`). It now reads an offset with or without its colon (`+0100`),
+refuses offsets past `23:59`, takes `24:00` only as the end of a day, and accepts V8's lower-case
+`t` and `z` and a space for the `T`. Each form was checked against `Date.parse` in the container,
+and `a_time_reads_as_date_parse_reads_it` in `crates/plugins/signature-core/tests/trust_reading.rs`
+holds the table.
+
+V8 falls back to a legacy parser for anything else, which reads unpadded fields (`2025-1-1`),
+month names and more. That parser is not ported: such a text is still `NaN` here and a time
+upstream. The cost is that a host writing a non-ISO time gets `outside-limits` or an invalid time
+here where upstream reads a time. A text with no offset reads as UTC, which matches upstream only
+where `TZ` is UTC (unchanged).
+
+### Port review: an anchor period with no `until` never counts; a native `nil` still has no end
+
+Upstream types `until: string | null` and tests `period.until === null`, so an answer without the
+member reads `Date.parse(undefined)`, `NaN`, and the period never counts. `Period::until` is now
+`Option<Option<String>>` (`crates/plugins/signature-core/src/anchors.rs:204`): `None` is an absent
+member or a host's `undefined`, `Some(None)` is `null`. An absent member stays absent when written
+back. Pinned by `an_anchor_period_without_until_never_counts`.
+
+The native `SignatureTrustPeriod.until` stays `Option<String>`, and its `None` maps to `null`, no
+end (`crates/plugins/signature/src/ffi/ports.rs`). Its doc already says "Absent: never", every
+wrapper ships that reading, and no native caller can express upstream's malformed answer, so this
+is no divergence in practice. The cost is one more layer of `Option` for the few Rust callers that
+build a `Period`.
+
+### Port review: a bare anchor gets only the use asked for when its port has `timestampAnchors`
+
+`certificateAnchorsFor` gives each bare anchor `[use]` whenever the port has `timestampAnchors`
+(`packages/core/signature/src/anchors.ts:364`). The Rust asked `timestamp_anchors()` only for a
+timestamp, so a port with both lists gave its anchors every use when asked for signatures, which
+showed through `combine_trust(..).trust_anchors(request)`. `TrustPort` now has
+`has_timestamp_anchors` (`crates/plugins/signature-core/src/trust.rs:53`), asked without calling
+the member, as `has_trust_anchors` is. It defaults to `false`; every port that answers
+`timestamp_anchors()` says `true`, and a debug build asserts the two agree whenever timestamp
+anchors are asked for. No recorded contract changes: verdicts judge each anchor for the use it was
+asked for, so no verdict moves, and the replayed vectors are unchanged. The cost is that a port
+written outside this repository that overrides `timestamp_anchors` without the new method keeps
+the old every-use reading (and trips the assertion in a debug build). Pinned by
+`a_bare_anchor_has_only_the_use_asked_for_when_its_port_has_timestamp_anchors`.
+
+### Port review: a bad base64 resource carries no `cause`
+
+Upstream passes `fromBase64`'s exception as the `cause` of its `InvalidArg`
+(`packages/engine/core/src/sync/codec.ts:552-560`). Rust's `EngineError` is the serialized error,
+`{code, message, details?}` (`crates/epdf-engine/src/error.rs`, `SerializedEngineError` upstream),
+and has nowhere to keep a cause. `EngineError.toJSON` leaves `cause` out, so every caller of the
+Rust engine, which sees only serialized errors, gets the same error from both. Adding a cause would
+change the type that crosses every engine boundary to carry something no caller can read. We keep
+it. The non-JSON text error (`codec.ts:283-286`) now matches outright: its `details.cause` is gone,
+pinned by `a_text_that_is_not_json_is_refused_with_no_details` in
+`crates/epdf-engine/src/sync/tests/codec.rs`.
+
+### Port review: a stored submission's change keeps the engine's member order
+
+`storedSyncSubmissionOf` spreads the in-memory change (`packages/engine/core/src/sync/checkpoint.ts:54-60`),
+and Rust writes `format, version, base, opId, records, resources` from the typed `SyncChange`
+(`stored_change_of`, `crates/epdf-engine/src/sync/checkpoint.rs:135`). The review's input, a change
+parsed from text in another order, doesn't show a difference: `parseSyncChange` rebuilds the change
+in that same order (`codec.ts:122-123`), and so does `SyncSubmissions.add` (`SyncSubmissions.ts:47-54`)
+for every local write. Only a checkpoint restored from an adapter that hands back a change with its
+members in another order, or with members the format doesn't name, keeps them upstream: `readCheckpoint`
+spreads the stored change (`readCheckpoint.ts:195-199`), and the next store writes them back. Rust
+reads it into the typed `SyncChange` (`crates/epdf-engine/src/sync/read_checkpoint.rs:256`) and drops both.
+
+We keep it. Carrying an adapter's order and unknown members would put an untyped member list on
+`SyncChange`, which the engine shares with the wire codec, and on the UniFFI record every wrapper
+binds. The byte count is the same either way, so no limit or budget moves. The cost is that an
+adapter that hashes or compares the text it stores, and that reorders members itself, sees a
+different text from the Rust engine than from upstream.
