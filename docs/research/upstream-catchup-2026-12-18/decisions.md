@@ -72,7 +72,7 @@ kept while a request of its check is being answered, and the last `KEPT_CHECKS =
 objects after that.
 
 The limit: one check is one validation of one document
-(`crates/plugins/signature-core/src/verdict.rs:135`), and documents validate at once. With 17 or
+(`crates/plugins/signature-core/src/verdict.rs:136`), and documents validate at once. With 17 or
 more signed documents validating together (after `openAll`), the oldest check, idle between its
 requests, is the first evicted, and its next request carries a fresh `{}`. No answer is lost and
 nothing fails; what breaks, silently, is "every request of one check carries the same object",
@@ -92,7 +92,7 @@ and from `@embedpdf/core-signature` (`packages/core-wasm/src/redirect/core-signa
 `{"$trust": {"kind": "certificates" | "combine", ...}}`, that the Rust plugin builds its ports from
 (`crates/plugins/signature/src/harness.rs`, `described_trust`). Upstream's `trustedCertificates()`
 throws `InvalidArg` at the call for an entry whose certificate can't be read
-(`packages/core/signature/src/anchors.ts:216`). Here the same message comes from
+(`packages/core/signature/src/anchors.ts:224`). Here the same message comes from
 `updateSettings`, or from the plugin's registration: reading the certificate in TypeScript would
 need Web Crypto, which the Rust build doesn't use.
 
@@ -100,9 +100,13 @@ The descriptions have no members to call. An app port that delegates to one
 (`base.trustAnchors(request)`) fails, and one that spreads one to add a member
 (`{ ...trustedCertificates(x), qualification }`) keeps the `$trust` key, so the plugin reads the
 description and the added member is silently dropped. `combineTrust(trustedCertificates(x), { anchors, qualification })`
-is the way to add one. No upstream test reaches the redirect expecting the throw; the throw tests
-import `@embedpdf/core-signature` in Node, where nothing is redirected. Pinned by `an entry that
-can't be read is refused where the plugin reads the setting, with upstream's message` in
+is the way to add one. `@embedpdf/core-trust-lists` meets the same redirect: `trustList()` asked for
+two lists returns `combineTrust(...ports)` (`packages/core/trust-lists/src/trust-list.ts:61`), so
+in the browser bundle it returns a description with no members, while a one-list `trustList()`
+still returns a port that can be called. An app that wraps or delegates to a two-list
+`trustList()` result fails only in the bundle. No upstream test reaches the redirect expecting the
+throw; the throw tests import `@embedpdf/core-signature` in Node, where nothing is redirected.
+Pinned by `an entry that can't be read is refused where the plugin reads the setting, with upstream's message` in
 `packages/core-wasm/test/signature-trust.test.ts`.
 
 ### CU-SC7-D1: the native trust provider is `SignatureTrustProvider`
@@ -146,8 +150,13 @@ judge its authority against two values. The test
 
 The registered `trust` and `timestampTrust` stay live `SlotTrust`s, reading the slot each time
 and keeping the port they built until it holds another value, so `resetSettings()` brings back
-whatever the host set last. Only a Rust host that writes a slot itself, off the kernel thread and
-without `HostTrust`, still gets live reads with the old race. The cost of the fix: a check that
+whatever the host set last. After `resetSettings()` the live port is the setting again, and a
+check or a seal that holds it reads the slot at each request, so a later set can reach it between
+two of its awaits. Slots still change only between kernel turns, so one request's probes and
+answer agree: nothing panics and no answer is dropped. What a check can do is judge two of its
+requests against two values; for `trust`, the set's own `updateSettings` rechecks after it. Only a
+Rust host that writes a slot itself, off the kernel thread and without `HostTrust`, still gets
+live reads with the old race. The cost of the fix: a check that
 starts between a setter's return and its job still sees the old value, and the job's recheck
 replaces that verdict.
 
