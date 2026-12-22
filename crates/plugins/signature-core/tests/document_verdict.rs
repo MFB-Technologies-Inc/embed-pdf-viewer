@@ -124,3 +124,54 @@ fn a_summary_member_no_verdict_has_is_left_out_of_the_answer() {
     assert_eq!(document["summary"], json!("valid"));
     assert_eq!(document["invalidationPredicted"], json!(false));
 }
+
+/// Not an upstream case: a summary member a verdict lacks ranks as
+/// `indexOf` ranks `undefined`, -1, worse than `invalid`, so the document
+/// answer leaves it out even when another verdict reads `invalid`.
+#[test]
+fn a_summary_member_one_verdict_lacks_ranks_worse_than_invalid() {
+    let invalid = verdict(0, "invalid", "invalid");
+    let mut lacking = verdict(1, "valid", "valid");
+    lacking.as_object_mut().expect("an object").remove("summary");
+    let document = document_verdict(&[invalid, lacking]).expect("a verdict");
+    assert_eq!(document.get("summary"), None);
+    assert_eq!(document["persistedSummary"], json!("invalid"));
+    assert_eq!(document["invalidationPredicted"], json!(false));
+}
+
+/// Not an upstream case: an empty summary and an absent one both rank -1,
+/// and the first of equals stays, so the empty text is the answer.
+#[test]
+fn of_two_summaries_neither_order_holds_the_first_is_the_answer() {
+    let mut empty = verdict(0, "valid", "valid");
+    empty["summary"] = json!("");
+    let mut lacking = verdict(1, "valid", "valid");
+    lacking.as_object_mut().expect("an object").remove("summary");
+    let document = document_verdict(&[empty, lacking]).expect("a verdict");
+    assert_eq!(document["summary"], json!(""));
+}
+
+/// Not an upstream case: a verdict whose answer to show is absent ranks -1
+/// among the lines, worse than `indeterminate`, so it decides the document
+/// though it was signed later.
+#[test]
+fn a_verdict_without_an_answer_to_show_decides_before_an_indeterminate_one() {
+    let indeterminate = verdict(0, "indeterminate", "indeterminate");
+    let mut lacking = verdict(1, "valid", "valid");
+    lacking.as_object_mut().expect("an object").remove("shownSummary");
+    let document = document_verdict(&[indeterminate, lacking]).expect("a verdict");
+    assert_eq!(document["decidedBy"]["signature"]["fieldName"], json!("sig1"));
+}
+
+/// Not an upstream case: two verdicts that seal the same revision and show
+/// the same line. Neither is signed earlier or later than the other, so the
+/// first listed both decides and is the one that covers the document.
+#[test]
+fn of_two_verdicts_on_one_revision_the_first_listed_decides_and_covers() {
+    let first = verdict(0, "valid", "valid");
+    let mut second = verdict(1, "valid", "valid");
+    second["signature"]["revisionIndex"] = json!(0);
+    let document = document_verdict(&[first, second]).expect("a verdict");
+    assert_eq!(document["decidedBy"]["signature"]["fieldName"], json!("sig0"));
+    assert_eq!(document["coverage"]["last"]["signature"]["fieldName"], json!("sig0"));
+}

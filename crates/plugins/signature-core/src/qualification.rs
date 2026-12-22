@@ -853,11 +853,19 @@ mod tests {
             ("2025-03-01T10:00+01:00", Some(1740819600000.0)),
             ("2025-03-01T10:00:00-0000", Some(1740823200000.0)),
             ("2025-03-01T10:00:00.123456789Z", Some(1740823200123.0)),
+            ("2025-03-01T23:59:59Z", Some(1740873599000.0)),
+            ("2025-03-01T10:00:00.5Z", Some(1740823200500.0)),
+            ("2025-03-01T10:00:00.25Z", Some(1740823200250.0)),
+            ("2025-03-01T10:00-01:00", Some(1740826800000.0)),
+            ("2025-03-01T10:00:00+23:00", Some(1740740400000.0)),
+            ("2025-03-01T10:00:00+00:59", Some(1740819660000.0)),
+            ("2025-03-01T10:00:00-23:59", Some(1740909540000.0)),
             ("2025-03-01T24:00:00Z", Some(1740873600000.0)),
             ("2025-03-01T24:00:00.0000Z", Some(1740873600000.0)),
             ("2025-03-01T24:00:00.0001Z", None),
             ("2025-03-01T24:00:00.1+01:00", None),
             ("2024-02-29", Some(1709164800000.0)),
+            ("2025-12-31", Some(1767139200000.0)),
             ("0000-01-01", Some(-62167219200000.0)),
             ("2025-02-30T00:00:00Z", None),
             ("2025-02-29", None),
@@ -1019,5 +1027,150 @@ mod tests {
         let read: QualificationAnswer = serde_json::from_value(signer.clone()).unwrap();
         assert!(matches!(read, QualificationAnswer::Signatures(_)));
         assert_eq!(serde_json::to_value(&read).unwrap(), signer);
+    }
+
+    /// Not an upstream case: what `hasQualificationShape`
+    /// (`qualification.ts:330-359`) refuses, member by member, including
+    /// what serde alone would read: an absent `problem` or gap `detail`, a
+    /// source without a name, a time that isn't one.
+    #[test]
+    fn an_answer_of_the_wrong_shape_is_not_an_answer() {
+        let source = || json!({ "kind": "app", "name": "a list" });
+        let gap = || json!({ "source": source(), "reason": "not-loaded", "detail": null });
+        let judged = || {
+            json!({ "at": "2026-01-01T00:00:00Z", "forSignatures": "qualified",
+            "forSeals": "not-qualified", "forWebsites": "unknown" })
+        };
+        let signer = json!({ "use": "signatures", "certificate": { "forSignatures": "qualified",
+            "forSeals": "not-qualified", "forWebsites": "unknown", "whenJudged": judged(),
+            "whenIssued": judged(), "services": [source()] }, "device": "qualified",
+            "problem": null, "warnings": ["a-warning"], "gaps": [gap()] });
+        let at = || json!({ "at": "2026-01-01T00:00:00Z", "authority": "qualified" });
+        let authority = json!({ "use": "timestamps", "authority": "qualified",
+            "whenJudged": at(), "whenStamped": at(), "services": [source()],
+            "problem": "a-problem-of-its-own", "warnings": [], "gaps": [gap()] });
+        assert!(is_qualification_answer(&signer, QualificationUse::Signatures));
+        assert!(is_qualification_answer(&authority, QualificationUse::Timestamps));
+        let mut with_detail = signer.clone();
+        with_detail["gaps"][0]["detail"] = json!("it timed out");
+        assert!(is_qualification_answer(&with_detail, QualificationUse::Signatures));
+
+        type Change = fn(&mut Value);
+        let common: &[(&str, Change)] = &[
+            ("problem absent", |a| {
+                a.as_object_mut().unwrap().remove("problem");
+            }),
+            ("problem a number", |a| a["problem"] = json!(5)),
+            ("a warning a number", |a| a["warnings"] = json!([1])),
+            ("warnings absent", |a| {
+                a.as_object_mut().unwrap().remove("warnings");
+            }),
+            ("gaps not a list", |a| a["gaps"] = json!("none")),
+            ("a gap without its detail", |a| {
+                a["gaps"][0].as_object_mut().unwrap().remove("detail");
+            }),
+            ("a gap's detail a number", |a| a["gaps"][0]["detail"] = json!(1)),
+            ("a gap's reason a number", |a| a["gaps"][0]["reason"] = json!(3)),
+            ("a gap's source without a name", |a| {
+                a["gaps"][0]["source"].as_object_mut().unwrap().remove("name");
+            }),
+            ("a gap's source without a kind", |a| {
+                a["gaps"][0]["source"].as_object_mut().unwrap().remove("kind");
+            }),
+            ("a gap that is text", |a| a["gaps"] = json!(["not-loaded"])),
+        ];
+        let signer_only: &[(&str, Change)] = &[
+            ("a service without a name", |a| {
+                a["certificate"]["services"] = json!([{ "kind": "app" }]);
+            }),
+            ("a service without a kind", |a| {
+                a["certificate"]["services"] = json!([{ "name": "a list" }]);
+            }),
+            ("services absent", |a| {
+                a["certificate"].as_object_mut().unwrap().remove("services");
+            }),
+            ("a time that isn't one", |a| a["certificate"]["whenJudged"]["at"] = json!("soon")),
+            ("a status that isn't one", |a| {
+                a["certificate"]["whenIssued"]["forSeals"] = json!("perhaps");
+            }),
+        ];
+        let authority_only: &[(&str, Change)] = &[
+            ("a service without a name", |a| a["services"] = json!([{ "kind": "app" }])),
+            ("a time that isn't one", |a| a["whenJudged"]["at"] = json!("soon")),
+            ("an authority that isn't a status", |a| {
+                a["whenStamped"]["authority"] = json!("perhaps");
+            }),
+            ("a time absent", |a| {
+                a["whenStamped"].as_object_mut().unwrap().remove("at");
+            }),
+            ("services absent", |a| {
+                a.as_object_mut().unwrap().remove("services");
+            }),
+        ];
+        for (base, r#use, own) in [
+            (&signer, QualificationUse::Signatures, signer_only),
+            (&authority, QualificationUse::Timestamps, authority_only),
+        ] {
+            for (what, change) in common.iter().chain(own) {
+                let mut answer = base.clone();
+                change(&mut answer);
+                assert!(!is_qualification_answer(&answer, r#use), "{}: {what}", r#use.name());
+            }
+        }
+    }
+
+    /// Not an upstream case: `device` is `null` or a status, and an answer
+    /// without it is not an answer, though serde alone would read it as
+    /// `None`.
+    #[test]
+    fn a_signer_answer_without_a_device_is_not_an_answer() {
+        let judged = |at: &str| {
+            json!({ "at": at, "forSignatures": "qualified",
+            "forSeals": "not-qualified", "forWebsites": "unknown" })
+        };
+        let mut signer = json!({ "use": "signatures", "certificate": { "forSignatures": "qualified",
+            "forSeals": "not-qualified", "forWebsites": "unknown",
+            "whenJudged": judged("2026-01-01T00:00:00Z"), "whenIssued": judged("2024-01-01T00:00:00Z"),
+            "services": [] }, "device": null, "problem": null, "warnings": [], "gaps": [] });
+        assert!(is_qualification_answer(&signer, QualificationUse::Signatures));
+        signer["device"] = json!("qualified");
+        assert!(is_qualification_answer(&signer, QualificationUse::Signatures));
+        signer["device"] = json!("perhaps");
+        assert!(!is_qualification_answer(&signer, QualificationUse::Signatures));
+        signer.as_object_mut().unwrap().remove("device");
+        assert!(!is_qualification_answer(&signer, QualificationUse::Signatures));
+    }
+
+    /// Not an upstream case: `SUMMARY_RANK` (`qualification.ts:202-203`) makes
+    /// `invalid` the worse of any two summaries, in either place.
+    #[test]
+    fn an_invalid_summary_is_the_worse_of_two_whichever_it_is_paired_with() {
+        let judged = || QualifiedFor {
+            at: "2026-01-01T00:00:00Z".into(),
+            for_signatures: QualifiedStatus::Qualified,
+            for_seals: QualifiedStatus::NotQualified,
+            for_websites: QualifiedStatus::Unknown,
+        };
+        let answer = SignerQualificationAnswer {
+            certificate: CertificateQualification {
+                for_signatures: QualifiedStatus::Qualified,
+                for_seals: QualifiedStatus::NotQualified,
+                for_websites: QualifiedStatus::Unknown,
+                when_judged: judged(),
+                when_issued: judged(),
+                services: Vec::new(),
+            },
+            device: Some(QualifiedStatus::Qualified),
+            problem: None,
+            warnings: Vec::new(),
+            gaps: Vec::new(),
+        };
+        for other in ["invalid", "indeterminate", "valid-untrusted", "valid"] {
+            for summaries in [["invalid", other], [other, "invalid"]] {
+                let read = signature_qualification_of(&answer, summaries, Status::Good);
+                assert_eq!(read.signature, QualifiedStatus::NotQualified, "{summaries:?}");
+                assert_eq!(read.problem.as_deref(), Some("signature-invalid"), "{summaries:?}");
+            }
+        }
     }
 }

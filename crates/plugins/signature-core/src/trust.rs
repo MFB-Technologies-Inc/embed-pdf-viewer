@@ -1535,3 +1535,77 @@ fn policy_code(message: &str) -> i32 {
         _ => -1,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use epdf_kernel::rt;
+
+    use super::*;
+
+    /// `{ anchors: async () => [] }`: a port of the older kind, every member
+    /// left to the trait.
+    struct Empty;
+
+    impl TrustPort for Empty {
+        fn anchors(&self) -> Promise<Vec<Vec<u8>>> {
+            Promise::resolved(Vec::new())
+        }
+
+        fn has_qualification(&self) -> bool {
+            false
+        }
+    }
+
+    /// Not an upstream case: the trait's defaults are a port of the older
+    /// kind, so an unreadable CMS judged against one with no anchors says
+    /// none are configured (`trust.ts:218-222`), not why the CMS can't be
+    /// read.
+    #[test]
+    fn an_unreadable_cms_against_an_older_port_without_anchors_has_none_configured() {
+        let port = Empty;
+        assert!(port.is_set());
+        assert!(!port.has_trust_anchors());
+        let out = Rc::new(RefCell::new(None));
+        let slot = out.clone();
+        rt::spawn(async move {
+            let trust: Rc<dyn TrustPort> = Rc::new(Empty);
+            let verdict =
+                validate_chain(CmsInput::Bytes(vec![1, 2, 3]), Some(trust), ValidationTime::Now)
+                    .await;
+            *slot.borrow_mut() = Some(verdict);
+        });
+        rt::run_until_stalled();
+        let verdict = out.borrow_mut().take().expect("settled").expect("a verdict");
+        assert_eq!(verdict.problem, Some(TrustProblem::NoneConfigured));
+        assert_eq!(verdict.reason.as_deref(), Some(NO_ANCHORS));
+    }
+
+    /// Not an upstream case: `stampedAt` wins over `genTime` unless it is
+    /// `null` or `undefined`.
+    #[test]
+    fn a_timestamp_time_reads_stamped_at_then_gen_time() {
+        let time = |value: Value| match ValidationTime::from_json(&value) {
+            ValidationTime::Timestamp { stamped_at } => stamped_at,
+            ValidationTime::Now => "now".into(),
+        };
+        let gen_time = "2025-01-01T00:00:00.000Z";
+        let stamped = "2026-01-01T00:00:00.000Z";
+        assert_eq!(
+            time(json!({ "kind": "timestamp", "stampedAt": stamped, "genTime": gen_time })),
+            stamped
+        );
+        assert_eq!(
+            time(json!({ "kind": "timestamp", "stampedAt": null, "genTime": gen_time })),
+            gen_time
+        );
+        assert_eq!(
+            time(json!({ "kind": "timestamp", "stampedAt": { "$undefined": true },
+                "genTime": gen_time })),
+            gen_time
+        );
+        assert_eq!(time(json!({ "kind": "timestamp", "genTime": gen_time })), gen_time);
+        assert_eq!(time(json!({ "kind": "now", "stampedAt": stamped })), "now");
+    }
+}

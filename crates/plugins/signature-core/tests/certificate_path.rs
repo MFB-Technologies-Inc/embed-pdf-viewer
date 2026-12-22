@@ -77,3 +77,55 @@ fn the_anchor_counts_by_its_name_and_key_its_own_dates_and_whether_it_says_it_is
     let (under, not_ca) = (fixture("leafUnderNotCa"), fixture("interNotCa"));
     assert_eq!(path(&under, &not_ca, AT), Some(vec![under.clone(), not_ca.clone()]));
 }
+
+/// `validate_certificate_path` with `intermediates`, settled.
+fn path_through(
+    certificate: &[u8],
+    anchor: &[u8],
+    intermediates: Vec<Vec<u8>>,
+) -> Result<Option<Vec<Vec<u8>>>, String> {
+    let (certificate, anchor) = (certificate.to_vec(), anchor.to_vec());
+    let out = Rc::new(RefCell::new(None));
+    let slot = out.clone();
+    rt::spawn(async move {
+        let found = validate_certificate_path(&certificate, &anchor, &intermediates, AT).await;
+        *slot.borrow_mut() = Some(found.map_err(|error| error.message));
+    });
+    rt::run_until_stalled();
+    let settled = out.borrow_mut().take();
+    settled.expect("the search settled")
+}
+
+/// Not an upstream case: an intermediate that is the certificate judged or
+/// the anchor is passed over (`trust.ts:983`), so the path is the same
+/// whether a caller lists them or not.
+#[test]
+fn the_certificate_and_the_anchor_listed_among_the_intermediates_are_passed_over() {
+    let (leaf, inter, root) = (fixture("leaf"), fixture("inter"), fixture("root"));
+    let expected = Some(vec![leaf.clone(), inter.clone(), root.clone()]);
+    assert_eq!(path_through(&leaf, &root, vec![inter.clone()]), Ok(expected.clone()));
+    assert_eq!(
+        path_through(&leaf, &root, vec![leaf.clone(), inter.clone(), root.clone()]),
+        Ok(expected)
+    );
+}
+
+/// Not an upstream case: `MAX_OFFERED_CERTIFICATES` intermediates are
+/// searched, one more is refused (`trust.ts:989-991`).
+#[test]
+fn a_thousand_intermediates_are_searched_and_one_more_is_refused() {
+    let (leaf, inter, other) = (fixture("leaf"), fixture("inter"), fixture("otherRoot"));
+    let listed = |count: usize| {
+        let mut all = vec![other.clone(); count - 1];
+        all.push(inter.clone());
+        all
+    };
+    assert_eq!(
+        path_through(&leaf, &fixture("root"), listed(1000)),
+        Ok(Some(vec![leaf.clone(), inter.clone(), fixture("root")]))
+    );
+    assert_eq!(
+        path_through(&leaf, &fixture("root"), listed(1001)),
+        Err("more than 1000 intermediate certificates".to_string())
+    );
+}

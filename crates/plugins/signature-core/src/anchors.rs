@@ -986,4 +986,57 @@ mod tests {
         let problem: TrustProblem = serde_json::from_value(json!("a-later-problem")).unwrap();
         assert_eq!(problem, TrustProblem::Other);
     }
+
+    /// A request read from JSON keeps its DER and gets a check of its own.
+    #[test]
+    fn a_request_read_back_from_json_keeps_its_certificates() {
+        let request = TrustRequest {
+            r#use: TrustUse::Signatures,
+            at: "2026-01-15T00:00:00.000Z".into(),
+            at_kind: AtKind::Now,
+            check: TrustCheck::new(),
+            certificate: vec![1, 2, 3],
+            candidates: vec![vec![4], vec![5, 6]],
+        };
+        let written = serde_json::to_value(&request).unwrap();
+        assert_eq!(written["candidates"], json!([{ "$bytes": "BA==" }, { "$bytes": "BQY=" }]));
+        let read: TrustRequest = serde_json::from_value(written).unwrap();
+        assert_eq!(read.certificate, request.certificate);
+        assert_eq!(read.candidates, request.candidates);
+        assert_ne!(read.check, request.check);
+    }
+
+    /// The gap's detail when a port's `qualification` answers with `answer`
+    /// to a request about signatures.
+    fn answered_for(answer: Value) -> Option<String> {
+        let request = QualificationRequest {
+            r#use: crate::qualification::QualificationUse::Signatures,
+            at: "2026-01-15T00:00:00.000Z".into(),
+            at_kind: AtKind::Now,
+            check: TrustCheck::new(),
+            certificate: vec![1],
+            candidates: Vec::new(),
+            stamped_at: None,
+        };
+        match read_qualification(Ok(answer), &request) {
+            QualificationAnswer::Signatures(answer) => answer.gaps[0].detail.clone(),
+            QualificationAnswer::Timestamps(_) => None,
+        }
+    }
+
+    /// Not an upstream case: the gap names the use as `String(answer?.use)`
+    /// prints it (`anchors.ts:345`).
+    #[test]
+    fn an_answer_for_another_use_names_it_as_string_prints_it() {
+        let detail = |r#use: Value| answered_for(json!({ "use": r#use }));
+        assert_eq!(answered_for(json!({})), Some("qualification() answered for undefined".into()));
+        assert_eq!(
+            detail(json!({ "$undefined": true })),
+            Some("qualification() answered for undefined".into())
+        );
+        assert_eq!(
+            detail(json!(["timestamps", null, { "$undefined": true }, 2, { "a": 1 }])),
+            Some("qualification() answered for timestamps,,,2,[object Object]".into())
+        );
+    }
 }

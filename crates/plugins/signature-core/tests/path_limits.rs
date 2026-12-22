@@ -258,7 +258,10 @@ fn certificates_that_share_a_key_share_their_checks() {
     assert_eq!(verdict.problem, Some(TrustProblem::NoPath));
     // Each certificate under each key that could have issued it: two keys
     // and the filler one, not each pair of certificates.
-    assert!(counted::take().checks <= 3 * (2 * size + 1));
+    let checks = counted::take().checks;
+    assert!(checks <= 3 * (2 * size + 1));
+    // Not upstream: the bound is over checks that were made.
+    assert!(checks > 0);
 }
 
 // ts: packages/core/signature/test/path-limits.test.ts:371
@@ -484,4 +487,50 @@ fn each_check_is_made_once_for_every_signature_of_the_document() {
     assert_eq!(once.0, ["trusted"]);
     assert_eq!(thrice.0, ["trusted", "trusted", "trusted"]);
     assert_eq!(thrice.1, once.1);
+    // Not upstream: the count holds checks, so the equality says something.
+    assert!(once.1 > 0, "{once:?}");
+}
+
+/// Not an upstream case: when no path holds, the answer is the failure that
+/// fits best (`FAILURE_RANK`, `trust.ts:385-395`), whatever anchor came
+/// first. A root of the same name under another key gives no path; the real
+/// root, listed second, holds but only for another signer, which is outside
+/// its limits and ranks higher.
+#[test]
+fn the_failure_that_fits_best_is_the_answer_whichever_anchor_came_first() {
+    let issuer = Issuer::new();
+    let root = issuer.anchor_named("Rank root", 0);
+    let impostor = issuer.anchor_named("Rank root", 2);
+    let signer = issuer.issue(Spec {
+        subject: "Rank signer",
+        issuer: "Rank root",
+        key: 1,
+        signed_with: 0,
+        authority: None,
+    });
+    let someone_else = issuer.issue(Spec {
+        subject: "Rank other signer",
+        issuer: "Rank root",
+        key: 3,
+        signed_with: 0,
+        authority: None,
+    });
+    let cms = issuer.signature_by(&signer, 1, &[]);
+    let entry = |certificate: &[u8], signers: Option<Vec<Vec<u8>>>| TrustedCertificate {
+        certificate: certificate.to_vec(),
+        uses: None,
+        signers,
+        name: None,
+    };
+    let trust =
+        trusted_certificates(vec![entry(&impostor, None), entry(&root, Some(vec![someone_else]))])
+            .expect("the anchors are certificates");
+
+    let verdict = block_on(async move {
+        validate_chain(CmsInput::Bytes(cms), Some(trust), ValidationTime::Now).await
+    })
+    .expect("the chain is judged");
+
+    assert_eq!(verdict.status, TrustStatus::Untrusted);
+    assert_eq!(verdict.problem, Some(TrustProblem::OutsideLimits));
 }
