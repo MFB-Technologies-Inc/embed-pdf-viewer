@@ -15,14 +15,9 @@ use crate::engine_worker::EngineWorker;
 use crate::host_table::HostTable;
 use crate::native_engine::NativeEngine;
 
-/// The signer, trust anchors and HTTP transport a host sets, shared with
-/// the signature plugin's ports (16 signature, D-1).
-#[derive(Clone, Default)]
-pub struct SignatureSlots {
-    pub signer: epdf_plugin_signature::ffi::ports::SignatureSignerSlot,
-    pub trust: epdf_plugin_signature::ffi::ports::SignatureTrustSlot,
-    pub transport: epdf_plugin_signature::ffi::SignatureTransportSlot,
-}
+/// The signer, trust, timestamp trust and HTTP transport a host sets,
+/// shared with the signature plugin's ports (16 signature, D-1).
+pub type SignatureSlots = epdf_plugin_signature::ffi::HostSlots;
 
 pub struct Session {
     pub kernel: Kernel,
@@ -30,6 +25,8 @@ pub struct Session {
     /// The stamp plugin's asset engine thread, once its factory has run.
     asset_worker: Rc<RefCell<Option<EngineWorker>>>,
     on_change: Unsubscribe,
+    /// The signature registration's trust, when the plugin is installed.
+    signature_trust: Option<epdf_plugin_signature::ffi::HostTrust>,
 }
 
 impl Session {
@@ -201,15 +198,15 @@ impl Session {
         if config.attachment {
             plugins.push(epdf_plugin_attachment::attachment_plugin());
         }
+        let mut signature_trust = None;
         if let Some(signature) = config.signature {
-            let SignatureSlots { signer, trust, transport } = signature_slots;
-            plugins.push(epdf_plugin_signature::ffi::host_plugin(
+            let (plugin, trust) = epdf_plugin_signature::ffi::host_registration(
                 signature,
-                signer,
-                trust,
-                transport,
+                signature_slots,
                 post.clone(),
-            ));
+            );
+            plugins.push(plugin);
+            signature_trust = Some(trust);
         }
         let kernel = match Kernel::new_with_clock(engine, plugins, options, Rc::new(FrameClock)) {
             Ok(kernel) => kernel,
@@ -229,7 +226,23 @@ impl Session {
             }
             Ok(())
         }));
-        Ok(Session { kernel, worker, asset_worker, on_change })
+        Ok(Session { kernel, worker, asset_worker, on_change, signature_trust })
+    }
+
+    /// The host's trust slot changed: the signature plugin checks again.
+    pub fn signature_trust_changed(&self) -> Result<(), Error> {
+        match &self.signature_trust {
+            Some(trust) => trust.trust_changed(&self.kernel),
+            None => Ok(()),
+        }
+    }
+
+    /// The host's timestamp trust slot changed.
+    pub fn signature_timestamp_trust_changed(&self) -> Result<(), Error> {
+        match &self.signature_trust {
+            Some(trust) => trust.timestamp_trust_changed(&self.kernel),
+            None => Ok(()),
+        }
     }
 
     /// The viewer's engine worker: a test's way to hold a call in line or

@@ -750,7 +750,7 @@ fn host_handle_trusting(
     trust: Option<Arc<dyn epdf_plugin_signature::ffi::SignatureTrust>>,
     spec: impl FnOnce() -> TestSpec + Send + 'static,
 ) -> (KernelThread<TestKernel>, Arc<SignatureHandle>) {
-    let trust = Arc::new(Mutex::new(trust));
+    let trust = Arc::new(Mutex::new(trust.map(epdf_plugin_signature::ffi::TrustSlotValue::Legacy)));
     let slot: SignatureTransportSlot = Arc::new(Mutex::new(transport));
     let plugin_slot = slot.clone();
     let thread = KernelThread::spawn(move |post| {
@@ -1741,4 +1741,271 @@ fn validated_carries_the_document_verdict() {
     let document = document.expect("one signature");
     assert_eq!(document.decided_by, verdicts[0]);
     assert_eq!(Some(document), block_on(s.document_verdict()).unwrap());
+}
+
+// ── CU-SC7: trust a host sets in its slots ──────────────────────────────────
+
+use epdf_plugin_signature::ffi::{
+    HostSlots, SignatureTrustAnchor, SignatureTrustAnswer, SignatureTrustCompletion,
+    SignatureTrustPort, SignatureTrustProvider, SignatureTrustRequest, SignatureTrustUse,
+    SignatureValidationTimeKind, TrustSlotValue, foreign_trust, host_registration,
+};
+use epdf_signature_core::anchors::{AtKind, TrustCheck};
+
+/// The trusted case, its trust and timestamp trust in a host's slots as the
+/// host set them.
+fn slot_handle(
+    trust: Option<TrustSlotValue>,
+    timestamp_trust: Option<TrustSlotValue>,
+) -> (KernelThread<TestKernel>, Arc<SignatureHandle>) {
+    let slots = HostSlots {
+        trust: Arc::new(Mutex::new(trust)),
+        timestamp_trust: Arc::new(Mutex::new(timestamp_trust)),
+        ..Default::default()
+    };
+    let engine = trusted_engine();
+    let thread = KernelThread::spawn(move |post| {
+        let (plugin, _trust) = host_registration(Default::default(), slots, post);
+        TestKernel::open(
+            vec![interaction_plugin(InteractionConfig::default()), form_plugin(None), plugin],
+            TestSpec::new(engine),
+        )
+    })
+    .unwrap();
+    let post = thread.post();
+    let handle = block_on(
+        thread.call(move |k| SignatureHandle::new(k.capability(&SIGNATURE).unwrap(), post)),
+    )
+    .unwrap();
+    (thread, handle)
+}
+
+/// A host's provider: records each request and answers from another
+/// thread, with `answer`, or fails with "offline" when there is none.
+struct Provider {
+    asked: Mutex<Vec<SignatureTrustRequest>>,
+    answer: Option<SignatureTrustAnswer>,
+}
+
+impl Provider {
+    fn answering(answer: Option<SignatureTrustAnswer>) -> Arc<Provider> {
+        Arc::new(Provider { asked: Mutex::default(), answer })
+    }
+}
+
+impl SignatureTrustProvider for Provider {
+    fn trust_anchors(
+        &self,
+        request: SignatureTrustRequest,
+        completion: Arc<SignatureTrustCompletion>,
+    ) {
+        self.asked.lock().unwrap().push(request);
+        let answer = self.answer.clone();
+        std::thread::spawn(move || match answer {
+            Some(answer) => completion.finish(answer),
+            None => completion.fail("offline".into()),
+        });
+    }
+}
+
+/// The case's anchors, each for every use, from a provider, beside a list
+/// that has run out.
+fn provided_answer() -> (SignatureTrustAnswer, SignatureTrustSourceGap) {
+    let gap = SignatureTrustSourceGap {
+        source: SignatureTrustSource::TrustList { name: "A list".into(), list: "eu/DE".into() },
+        reason: SignatureTrustGapReason::OutOfDate,
+        detail: Some("ran out".into()),
+    };
+    let anchors = trusted_anchors()
+        .into_iter()
+        .map(|certificate| SignatureTrustAnchor {
+            certificate,
+            uses: vec![
+                SignatureTrustUse::Signatures,
+                SignatureTrustUse::Certification,
+                SignatureTrustUse::Timestamps,
+            ],
+            source: SignatureTrustSource::App { name: "A provider".into() },
+            signers: None,
+            policies: None,
+            policies_on: None,
+            periods: None,
+        })
+        .collect();
+    let answer = SignatureTrustAnswer {
+        anchors,
+        missing: vec![gap.clone()],
+        candidates: vec![],
+        restrictions: vec![],
+    };
+    (answer, gap)
+}
+
+/// The case's anchors through the older trait.
+struct LegacyAnchors(Vec<Vec<u8>>);
+
+impl epdf_plugin_signature::ffi::SignatureTrust for LegacyAnchors {
+    fn anchors(&self) -> Result<Vec<Vec<u8>>, ViewerError> {
+        Ok(self.0.clone())
+    }
+}
+
+/// A port with `trustAnchors` and `qualification`, set in the slot: the
+/// slot forwards both, so the host's anchors, its gap and its qualification
+/// answers reach the verdict and the timestamp's.
+#[test]
+fn a_host_qualification_answer_and_anchors_reach_a_verdict_through_the_slot() {
+    let anchors = trusted_anchors();
+    let port = SignatureTrustPort::from_builder(Arc::new(move || {
+        Rc::new(Listed(anchors.clone())) as Rc<dyn epdf_signature_core::trust::TrustPort>
+    }));
+    let (_thread, s) = slot_handle(Some(TrustSlotValue::Port(port)), None);
+    let verdicts =
+        block_on(s.validate(SignatureValidateRequest::default(), CancelToken::new())).unwrap();
+    let verdict = &verdicts[0];
+    assert_eq!(verdict.trust, SignatureTrustStatus::Trusted, "{verdict:?}");
+    assert_eq!(verdict.trusted_through, Some(SignatureTrustSource::App { name: "The app".into() }));
+    assert_eq!(verdict.trust_gaps.len(), 1, "{verdict:?}");
+    let qualification = verdict.qualification.clone().expect("the host's port answered");
+    assert_eq!(qualification.certificate.for_signatures, SignatureQualifiedStatus::Qualified);
+    let timestamp = verdict.timestamp.clone().expect("the signature carries a timestamp");
+    assert_eq!(timestamp.trust, SignatureTrustStatus::Trusted, "{timestamp:?}");
+    assert!(timestamp.qualification.is_some(), "the host's port answered for the authority");
+}
+
+/// A provider through the slot: asked for the signer and for its
+/// timestamp's authority within one check, and its anchors and gap reach
+/// the verdict. It has no `qualification`, so the verdict carries none.
+#[test]
+fn a_providers_anchors_reach_a_verdict_through_the_slot() {
+    let (answer, gap) = provided_answer();
+    let provider = Provider::answering(Some(answer));
+    let port = foreign_trust(provider.clone());
+    let (_thread, s) = slot_handle(Some(TrustSlotValue::Port(port)), None);
+    let verdicts =
+        block_on(s.validate(SignatureValidateRequest::default(), CancelToken::new())).unwrap();
+    let verdict = &verdicts[0];
+    let source = SignatureTrustSource::App { name: "A provider".into() };
+    assert_eq!(verdict.trust, SignatureTrustStatus::Trusted, "{verdict:?}");
+    assert_eq!(verdict.trusted_through, Some(source.clone()));
+    assert_eq!(verdict.trust_gaps, vec![gap.clone()]);
+    assert_eq!(verdict.qualification, None);
+    let timestamp = verdict.timestamp.clone().expect("the signature carries a timestamp");
+    assert_eq!(timestamp.trusted_through, Some(source));
+    assert_eq!(timestamp.trust_gaps, vec![gap]);
+    assert_eq!(timestamp.qualification, None);
+
+    let asked = provider.asked.lock().unwrap().clone();
+    // The check on open and the one `validate` starts each ask for the
+    // authority and the signer under one `check` of their own.
+    let checks: Vec<_> = asked.iter().map(|request| (request.use_, request.check)).collect();
+    for (_, check) in &checks {
+        let uses: Vec<_> = checks.iter().filter(|(_, c)| c == check).map(|(u, _)| *u).collect();
+        assert!(uses.contains(&SignatureTrustUse::Signatures), "{checks:?}");
+        assert!(uses.contains(&SignatureTrustUse::Timestamps), "{checks:?}");
+    }
+    assert!(checks.iter().any(|(_, c)| *c != checks[0].1), "a new check, a new number");
+    let signer = asked.iter().find(|r| r.use_ == SignatureTrustUse::Signatures).unwrap();
+    assert!(!signer.certificate.is_empty());
+    assert_eq!(signer.at_kind, SignatureValidationTimeKind::Timestamp, "{signer:?}");
+}
+
+/// A provider that fails is a source that couldn't answer: a gap named
+/// after the member, and nothing vouches.
+#[test]
+fn a_provider_that_fails_is_a_gap() {
+    let (_thread, s) =
+        slot_handle(Some(TrustSlotValue::Port(foreign_trust(Provider::answering(None)))), None);
+    let verdicts =
+        block_on(s.validate(SignatureValidateRequest::default(), CancelToken::new())).unwrap();
+    let verdict = &verdicts[0];
+    assert_ne!(verdict.trust, SignatureTrustStatus::Trusted, "{verdict:?}");
+    assert_eq!(verdict.trust_problem, Some(SignatureTrustProblem::SourceUnavailable));
+    assert_eq!(
+        verdict.trust_gaps,
+        vec![SignatureTrustSourceGap {
+            source: SignatureTrustSource::App { name: "trustAnchors()".into() },
+            reason: SignatureTrustGapReason::NotLoaded,
+            detail: Some("offline".into()),
+        }]
+    );
+}
+
+/// The older trait, in the slot or as a port: every anchor for every use,
+/// from the app under its certificate's name, and no qualification.
+#[test]
+fn the_older_trust_reaches_a_verdict_through_the_slot_and_as_a_port() {
+    for value in [
+        TrustSlotValue::Legacy(Arc::new(LegacyAnchors(trusted_anchors()))),
+        TrustSlotValue::Port(SignatureTrustPort::from_trust(Arc::new(LegacyAnchors(
+            trusted_anchors(),
+        )))),
+    ] {
+        let (_thread, s) = slot_handle(Some(value), None);
+        let verdicts =
+            block_on(s.validate(SignatureValidateRequest::default(), CancelToken::new())).unwrap();
+        let verdict = &verdicts[0];
+        assert_eq!(verdict.trust, SignatureTrustStatus::Trusted, "{verdict:?}");
+        assert!(
+            matches!(&verdict.trusted_through, Some(SignatureTrustSource::App { name }) if !name.is_empty()),
+            "{verdict:?}"
+        );
+        assert!(verdict.trust_gaps.is_empty());
+        assert_eq!(verdict.qualification, None);
+    }
+}
+
+/// The timestamp slot is the `timestampTrust` setting: while empty the
+/// authorities of what the plugin seals are judged by `trust`; once set,
+/// by the port in it, and `has_timestamp_trust` says so.
+#[test]
+fn the_timestamp_slot_is_the_timestamp_trust_setting() {
+    let trusted = Provider::answering(None);
+    let stamps = Provider::answering(None);
+    let timestamp_slot: epdf_plugin_signature::ffi::ports::SignatureTrustSlot = Arc::default();
+    let slots = HostSlots {
+        trust: Arc::new(Mutex::new(Some(TrustSlotValue::Port(foreign_trust(trusted.clone()))))),
+        timestamp_trust: timestamp_slot.clone(),
+        ..Default::default()
+    };
+    let thread = KernelThread::spawn(move |post| {
+        let (plugin, _trust) = host_registration(Default::default(), slots, post);
+        TestKernel::open(
+            vec![interaction_plugin(InteractionConfig::default()), form_plugin(None), plugin],
+            spec(),
+        )
+    })
+    .unwrap();
+    let post = thread.post();
+    let s = block_on(
+        thread.call(move |k| SignatureHandle::new(k.capability(&SIGNATURE).unwrap(), post)),
+    )
+    .unwrap();
+    // Ask the port `timestampTrust()` gives, as a seal does.
+    let ask = || {
+        block_on(thread.call(|k| {
+            let port = k.capability(&SIGNATURE).unwrap().timestamp_trust().expect("a port");
+            let request = TrustRequest {
+                r#use: TrustUse::Timestamps,
+                at: "2026-06-01T00:00:00.000Z".into(),
+                at_kind: AtKind::Now,
+                check: TrustCheck::new(),
+                certificate: vec![1],
+                candidates: vec![],
+            };
+            drop(port.trust_anchors(&request));
+        }))
+        .unwrap()
+    };
+    assert!(!block_on(s.settings()).unwrap().has_timestamp_trust);
+    ask();
+    assert_eq!(trusted.asked.lock().unwrap().len(), 1, "trust answers while the slot is empty");
+    *timestamp_slot.lock().unwrap() = Some(TrustSlotValue::Port(foreign_trust(stamps.clone())));
+    assert!(block_on(s.settings()).unwrap().has_timestamp_trust);
+    ask();
+    assert_eq!(trusted.asked.lock().unwrap().len(), 1);
+    let asked = stamps.asked.lock().unwrap().clone();
+    assert_eq!(asked.len(), 1, "the timestamp slot's port answers once set");
+    assert_eq!(asked[0].use_, SignatureTrustUse::Timestamps);
+    assert_eq!(asked[0].at_kind, SignatureValidationTimeKind::Now);
 }

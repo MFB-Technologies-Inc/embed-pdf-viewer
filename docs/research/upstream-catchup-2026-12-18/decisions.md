@@ -104,3 +104,38 @@ is the way to add one. No upstream test reaches the redirect expecting the throw
 import `@embedpdf/core-signature` in Node, where nothing is redirected. Pinned by `an entry that
 can't be read is refused where the plugin reads the setting, with upstream's message` in
 `packages/core-wasm/test/signature-trust.test.ts`.
+
+### CU-SC7-D1: the native trust provider is `SignatureTrustProvider`
+
+Map-sig C §7.2 names the foreign trait for a host's trust `SignatureTrustSource`. CU-SC6 already
+gave that name to the UniFFI enum for where an anchor comes from (`crates/plugins/signature/src/ffi/records.rs`),
+and UniFFI has one namespace per crate. The trait is `SignatureTrustProvider`
+(`crates/plugins/signature/src/ffi/ports.rs`), made a port with `foreign_trust(provider)`. Wrappers
+expose it under that name. The enum keeps upstream's `TrustSource` meaning.
+
+### CU-SC7-D2: setting the timestamp trust checks nothing again
+
+`ViewerHost::set_signature_timestamp_trust` writes the timestamp slot and posts
+`updateSettings({ timestampTrust })` with a new port, so the settings store fires
+`onSettingsChanged` and `has_timestamp_trust` turns true, but no verdict goes pending and no check
+follows. Upstream rechecks on `trust` and `validationRevocation` alone
+(`packages/plugin/signature/src/sync/validation.ts:188`): `timestampTrust` decides only which
+authorities may timestamp what the plugin seals (`packages/plugin/signature/src/services/authority.ts:36-42`), which no verdict
+reads. The plan's test name `setting_timestamp_trust_checks_again` is
+`setting_timestamp_trust_takes_effect_without_checking_again`
+(`crates/epdf-viewer-host/tests/viewer_host.rs`). `set_signature_trust` and
+`set_signature_trust_port` do recheck, as upstream does for `trust`.
+
+### CU-SC7-D3: a native host's slot ports are read live, and built once per value
+
+The registered `trust` and `timestampTrust` are each a `SlotTrust` over the host's slot, and every
+set posts a new one, so the settings store sees a change; `resetSettings()` brings back the
+registered one, which still reads the slot. `SlotTrust` answers every `TrustPort` member from what
+the slot holds when asked, and keeps the port it built until the slot holds another value. A host
+that changes the slot from another thread between a check's `has_trust_anchors()` probe and its
+`trust_anchors()` call can make the two disagree for that one request, which only a debug build's
+assertion notices. A `SignatureTrustPort` from `trusted_certificates` reads its certificates when
+it is made, so a bad entry fails that call with upstream's `InvalidArg` text, as upstream's
+`trustedCertificates()` does; the host's error carries it as `EngineError`, code `invalid-input`.
+A native port has no `qualification` member: native verdicts carry `qualification: None` unless a
+Rust host builds its port with `SignatureTrustPort::from_builder`.

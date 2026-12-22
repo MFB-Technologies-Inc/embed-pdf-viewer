@@ -18,7 +18,7 @@ pub struct SignatureSettings {
     /// A revocation source for checking signatures is set.
     pub has_validation_revocation: bool,
     /// Trust for the timestamp authorities of what this plugin seals is set apart from the trust
-    /// anchors.
+    /// anchors (`ViewerHost::set_signature_timestamp_trust`).
     pub has_timestamp_trust: bool,
 }
 /// Changes to the signature settings. An absent field stays as it is.
@@ -64,7 +64,8 @@ impl SignatureHandle {
     pub async fn settings(&self) -> Result<SignatureSettings, ViewerError> {
         self.cap
             .call(|c| {
-                let settings = open(c)?.get_settings();
+                // A host's empty trust slot is no setting.
+                let settings = open(c)?.settings();
                 Ok(SignatureSettings {
                     mode: settings.mode.map(Into::into),
                     allow_certify: settings.allow_certify,

@@ -22,8 +22,12 @@ use epdf_kernel::mirror::ResourceStatus as CoreStatus;
 use serde_json::{Value, json};
 
 pub use ports::{
-    SignatureDigest, SignatureKeyAlgorithm, SignatureSignCompletion, SignatureSigner,
-    SignatureTrust,
+    SignatureDigest, SignatureKeyAlgorithm, SignaturePoliciesOn, SignatureSignCompletion,
+    SignatureSigner, SignatureTrust, SignatureTrustAnchor, SignatureTrustAnswer,
+    SignatureTrustCompletion, SignatureTrustPeriod, SignatureTrustPort, SignatureTrustProvider,
+    SignatureTrustRequest, SignatureTrustUse, SignatureTrustedCertificate,
+    SignatureValidationTimeKind, TrustSlotValue, combine_trust, foreign_trust,
+    trusted_certificates,
 };
 pub use records::*;
 pub use transport::{
@@ -133,7 +137,9 @@ pub struct SignatureConfig {
 /// over `signer` (resolved per signing, `invalid-input` while empty), the
 /// `trust` setting a port over `trust` (no anchors while empty), and the
 /// timestamp authority and revocation source post through `transport`
-/// (no reply while empty).
+/// (no reply while empty). No timestamp trust of its own: timestamps are
+/// judged against `trust`. [`host_registration`] takes one, and keeps what
+/// a host needs to change trust later.
 pub fn host_plugin(
     config: SignatureConfig,
     signer: ports::SignatureSignerSlot,
@@ -141,15 +147,38 @@ pub fn host_plugin(
     transport: SignatureTransportSlot,
     post: KernelPost,
 ) -> epdf_kernel::AnyPlugin {
+    let slots = HostSlots { signer, trust, timestamp_trust: Default::default(), transport };
+    host_registration(config, slots, post).0
+}
+
+/// The slots a host fills: its signer, its trust, the trust for the
+/// timestamp authorities of what it seals, and its HTTP transport.
+#[derive(Clone, Default)]
+pub struct HostSlots {
+    pub signer: ports::SignatureSignerSlot,
+    pub trust: ports::SignatureTrustSlot,
+    pub timestamp_trust: ports::SignatureTrustSlot,
+    pub transport: SignatureTransportSlot,
+}
+
+/// [`host_plugin`] with a timestamp trust slot (`timestampTrust`, unset
+/// while empty), and the registration's [`HostTrust`].
+pub fn host_registration(
+    config: SignatureConfig,
+    slots: HostSlots,
+    post: KernelPost,
+) -> (epdf_kernel::AnyPlugin, HostTrust) {
+    let HostSlots { signer, trust, timestamp_trust, transport } = slots;
     let http: std::rc::Rc<dyn epdf_signature_core::transport::HttpTransport> =
         std::rc::Rc::new(SlotTransport { slot: transport, post: post.clone() });
     let slot = signer.clone();
+    let resolve_post = post.clone();
     let resolve: std::rc::Rc<
         dyn Fn() -> epdf_kernel::rt::Promise<epdf_signature_core::SignerPort>,
     > = std::rc::Rc::new(move || {
         let current = slot.lock().unwrap().clone();
         match current {
-            Some(signer) => match ports::signer_port(signer, post.clone()) {
+            Some(signer) => match ports::signer_port(signer, resolve_post.clone()) {
                 Ok(port) => epdf_kernel::rt::Promise::resolved(port),
                 Err(error) => epdf_kernel::rt::Promise::rejected(error),
             },
@@ -162,18 +191,76 @@ pub fn host_plugin(
             )),
         }
     });
-    crate::signature_plugin(crate::SignatureConfig {
+    let (table, registered) = crate::services::settings::register(&crate::SignatureConfig {
         mode: config.mode.map(|mode| Some(mode.into())),
         signing_key: Some(Some(crate::SigningKey::Thunk(resolve))),
-        trust: Some(Some(std::rc::Rc::new(ports::SlotTrust(trust)))),
+        trust: Some(Some(slot_trust(&trust, &post))),
         allow_certify: config.allow_certify,
         timestamp_authority: config.timestamp_authority.map(|a| Some(a.signer(http.clone()))),
         revocation: config.revocation.map(|r| Some(r.source(http.clone()))),
         validation_revocation: config.validation_revocation.map(|r| Some(r.source(http))),
         document_timestamp: config.document_timestamp,
-        // A native host sets none yet: timestamps are judged against `trust`.
-        timestamp_trust: None,
-    })
+        timestamp_trust: Some(Some(slot_trust(&timestamp_trust, &post))),
+    });
+    let plugin = crate::signature_plugin_with(table.clone(), Some(registered));
+    (plugin, HostTrust { table, trust, timestamp_trust, post })
+}
+
+/// What a host keeps of its signature registration to change the trust it
+/// set. On the kernel thread.
+pub struct HostTrust {
+    table: std::rc::Rc<crate::PortTable>,
+    trust: ports::SignatureTrustSlot,
+    timestamp_trust: ports::SignatureTrustSlot,
+    post: KernelPost,
+}
+
+/// A new port over a host's trust slot. On the kernel thread.
+fn slot_trust(
+    slot: &ports::SignatureTrustSlot,
+    post: &KernelPost,
+) -> std::rc::Rc<dyn epdf_signature_core::TrustPort> {
+    std::rc::Rc::new(ports::SlotTrust::new(slot.clone(), post.clone()))
+}
+
+impl HostTrust {
+    /// The trust slot changed: `updateSettings({ trust })` with a new port
+    /// over it, so the settings store sees a new value and every document
+    /// marks its verdicts pending and checks again, as upstream does on a
+    /// `trust` change (`sync/validation.ts:188`).
+    pub fn trust_changed(&self, kernel: &epdf_kernel::Kernel) -> Result<(), Error> {
+        self.update(
+            kernel,
+            crate::SignatureConfig {
+                trust: Some(Some(slot_trust(&self.trust, &self.post))),
+                ..Default::default()
+            },
+        )
+    }
+
+    /// The timestamp trust slot changed: `updateSettings({ timestampTrust })`
+    /// with a new port over it. Upstream checks nothing again for it: it
+    /// decides only which authorities may timestamp what the plugin seals.
+    pub fn timestamp_trust_changed(&self, kernel: &epdf_kernel::Kernel) -> Result<(), Error> {
+        self.update(
+            kernel,
+            crate::SignatureConfig {
+                timestamp_trust: Some(Some(slot_trust(&self.timestamp_trust, &self.post))),
+                ..Default::default()
+            },
+        )
+    }
+
+    fn update(
+        &self,
+        kernel: &epdf_kernel::Kernel,
+        changes: crate::SignatureConfig,
+    ) -> Result<(), Error> {
+        let store = kernel.settings_of(crate::SIGNATURE.any())?;
+        store.update_settings(&self.table.encode(&changes));
+        self.table.release_unnamed(&store);
+        Ok(())
+    }
 }
 
 #[uniffi::export]
