@@ -105,8 +105,7 @@ fn side_value(c: &ObjectChange, side: Side) -> Option<&PdfValue> {
 /// read that `changes` does not hold, for the transport to read from the
 /// revisions' bytes and hand over as `StepInput::unwritten`. Compare the old
 /// annotation list, resources and catalog against their replacements even
-/// when the original object was left untouched. Sorted, where upstream keeps
-/// insertion order; the transport reads them all either way.
+/// when the original object was left untouched.
 pub fn unwritten_objects_to_read(
     changes: &[ObjectChange],
     before: &RevisionStructure,
