@@ -80,6 +80,10 @@ fn live_settings_merge_notify_and_reset_to_registration() {
 fn scalar_patches_and_reset_preserve_registered_signer_and_trust_ports() {
     struct Trust;
     impl epdf_signature_core::trust::TrustPort for Trust {
+        fn has_qualification(&self) -> bool {
+            false
+        }
+
         fn anchors(&self) -> epdf_kernel::Promise<Vec<Vec<u8>>> {
             epdf_kernel::Promise::resolved(vec![vec![7, 8, 9]])
         }

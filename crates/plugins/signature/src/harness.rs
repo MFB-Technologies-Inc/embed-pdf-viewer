@@ -235,6 +235,10 @@ fn anchors_of(callback: &Callback) -> Promise<Vec<Vec<u8>>> {
 }
 
 impl TrustPort for ScriptedTrust {
+    fn has_qualification(&self) -> bool {
+        false
+    }
+
     fn anchors(&self) -> Promise<Vec<Vec<u8>>> {
         anchors_of(&self.0)
     }

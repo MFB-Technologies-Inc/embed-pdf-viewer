@@ -44,6 +44,10 @@ struct Trusting {
 }
 
 impl TrustPort for Trusting {
+    fn has_qualification(&self) -> bool {
+        false
+    }
+
     fn anchors(&self) -> Promise<Vec<Vec<u8>>> {
         self.port.anchors()
     }

@@ -565,6 +565,10 @@ fn a_replaced_key_is_released_from_the_port_table() {
 fn the_port_table_counts_the_trust_port_beside_the_key() {
     struct NoAnchors;
     impl epdf_signature_core::trust::TrustPort for NoAnchors {
+        fn has_qualification(&self) -> bool {
+            false
+        }
+
         fn anchors(&self) -> Promise<Vec<Vec<u8>>> {
             Promise::resolved(Vec::new())
         }

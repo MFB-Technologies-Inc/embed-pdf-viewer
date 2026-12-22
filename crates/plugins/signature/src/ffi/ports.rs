@@ -171,6 +171,10 @@ pub fn signer_port(
 struct ForeignTrust(Arc<dyn SignatureTrust>);
 
 impl TrustPort for ForeignTrust {
+    fn has_qualification(&self) -> bool {
+        false
+    }
+
     fn anchors(&self) -> Promise<Vec<Vec<u8>>> {
         match self.0.anchors() {
             Ok(anchors) => Promise::resolved(anchors),
@@ -189,6 +193,10 @@ pub fn trust_port(trust: Arc<dyn SignatureTrust>) -> Rc<dyn TrustPort> {
 pub struct SlotTrust(pub SignatureTrustSlot);
 
 impl TrustPort for SlotTrust {
+    fn has_qualification(&self) -> bool {
+        false
+    }
+
     fn anchors(&self) -> Promise<Vec<Vec<u8>>> {
         let trust = self.0.lock().unwrap().clone();
         match trust {

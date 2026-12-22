@@ -31,6 +31,10 @@ fn fixture(section: &str, name: &str) -> Vec<u8> {
 struct TimestampAnchors(Vec<Vec<u8>>);
 
 impl TrustPort for TimestampAnchors {
+    fn has_qualification(&self) -> bool {
+        false
+    }
+
     fn anchors(&self) -> Promise<Vec<Vec<u8>>> {
         Promise::resolved(Vec::new())
     }
@@ -88,6 +92,10 @@ struct Logging {
 }
 
 impl TrustPort for Logging {
+    fn has_qualification(&self) -> bool {
+        false
+    }
+
     fn anchors(&self) -> Promise<Vec<Vec<u8>>> {
         self.asked.borrow_mut().push("anchors");
         Promise::resolved(Vec::new())

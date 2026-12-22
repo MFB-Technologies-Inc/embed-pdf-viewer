@@ -28,6 +28,10 @@ use serde_json::{Value, json};
 struct HeldTrust(RefCell<Vec<Resolver<Vec<Vec<u8>>>>>);
 
 impl TrustPort for HeldTrust {
+    fn has_qualification(&self) -> bool {
+        false
+    }
+
     fn anchors(&self) -> Promise<Vec<Vec<u8>>> {
         let (held, answer) = Promise::pending();
         self.0.borrow_mut().push(answer);

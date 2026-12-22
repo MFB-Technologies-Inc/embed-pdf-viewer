@@ -925,6 +925,9 @@ mod tests {
             fn anchors(&self) -> Promise<Vec<Vec<u8>>> {
                 Promise::resolved(Vec::new())
             }
+            fn has_qualification(&self) -> bool {
+                false
+            }
         }
         struct Answering;
         impl TrustPort for Answering {
@@ -941,6 +944,55 @@ mod tests {
         let plain = || Rc::new(Plain) as Rc<dyn TrustPort>;
         assert!(!combine_trust(vec![plain(), plain()]).has_qualification());
         assert!(combine_trust(vec![plain(), Rc::new(Answering)]).has_qualification());
+    }
+
+    /// Upstream's `combineTrust` asks only the ports that have the member
+    /// (`packages/core/signature/src/anchors.ts:261`): here, only those whose
+    /// `has_qualification` says so.
+    #[test]
+    fn a_combination_asks_only_the_ports_that_have_qualification() {
+        use std::cell::Cell;
+        use std::rc::Rc;
+
+        use epdf_kernel::rt::Promise;
+
+        use crate::anchors::{AtKind, TrustCheck, combine_trust};
+        use crate::trust::TrustPort;
+
+        /// A port that counts the times it is asked, and says it has the
+        /// member when `has` says so.
+        struct Counting {
+            has: bool,
+            asked: Rc<Cell<u32>>,
+        }
+        impl TrustPort for Counting {
+            fn anchors(&self) -> Promise<Vec<Vec<u8>>> {
+                Promise::resolved(Vec::new())
+            }
+            fn qualification(&self, _: &QualificationRequest) -> Option<Promise<Value>> {
+                self.asked.set(self.asked.get() + 1);
+                Some(Promise::resolved(Value::Null))
+            }
+            fn has_qualification(&self) -> bool {
+                self.has
+            }
+        }
+        let (with, without) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+        let combined = combine_trust(vec![
+            Rc::new(Counting { has: true, asked: with.clone() }),
+            Rc::new(Counting { has: false, asked: without.clone() }),
+        ]);
+        let request = QualificationRequest {
+            r#use: QualificationUse::Signatures,
+            at: "2026-01-15T00:00:00.000Z".into(),
+            at_kind: AtKind::Now,
+            check: TrustCheck::new(),
+            certificate: vec![1],
+            candidates: Vec::new(),
+            stamped_at: None,
+        };
+        assert!(combined.qualification(&request).is_some());
+        assert_eq!((with.get(), without.get()), (1, 0));
     }
 
     #[test]

@@ -77,14 +77,15 @@ pub trait TrustPort {
         let _ = request;
         None
     }
-    /// Whether the port has `qualification`, asked without calling it, so a
-    /// check skips building a request no one reads. It pairs with
-    /// [`TrustPort::qualification`] as [`TrustPort::has_trust_anchors`] pairs
-    /// with `trust_anchors`. A debug build asserts the first half when the
-    /// port is asked.
-    fn has_qualification(&self) -> bool {
-        false
-    }
+    /// Whether the port has `qualification`, asked without calling it: a
+    /// check asks this first and builds no request for a port that says
+    /// `false`, and [`crate::anchors::combine_trust`] asks only the ports
+    /// that say `true`. The two must agree: a port that answers `Some` from
+    /// [`TrustPort::qualification`] says `true` here, and one that answers
+    /// `None` says `false`. A port that says `false` is never asked, so its
+    /// answer is lost; there is no default, so every port decides. A debug
+    /// build asserts the first half when the port is asked.
+    fn has_qualification(&self) -> bool;
 }
 
 /// `ValidationTime`: now, or a verified RFC 3161 token's time. The token's

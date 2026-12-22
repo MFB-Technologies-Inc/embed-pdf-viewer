@@ -511,6 +511,10 @@ impl TrustPort for TrustedCertificates {
     fn has_trust_anchors(&self) -> bool {
         true
     }
+
+    fn has_qualification(&self) -> bool {
+        false
+    }
 }
 
 /// `combineTrust`: one port for several. With no ports or only unconfigured
@@ -584,10 +588,23 @@ impl TrustPort for CombinedTrust {
     }
 
     fn qualification(&self, request: &QualificationRequest) -> Option<Promise<Value>> {
-        // `Promise.all` over the ports that have the member: each is asked
-        // before any answer is read. A port answers `None` when it has none.
-        let asked: Vec<Promise<Value>> =
-            self.0.iter().filter_map(|port| port.qualification(request)).collect();
+        // `Promise.all` over the ports that have the member, as upstream's
+        // `ports.filter((port) => port.qualification !== undefined)`
+        // (`packages/core/signature/src/anchors.ts:261`): each is asked
+        // before any answer is read, and a port without it never is.
+        let asked: Vec<Promise<Value>> = self
+            .0
+            .iter()
+            .filter(|port| port.has_qualification())
+            .filter_map(|port| {
+                let asked = port.qualification(request);
+                debug_assert!(
+                    asked.is_some(),
+                    "a port that says has_qualification must answer qualification"
+                );
+                asked
+            })
+            .collect();
         if asked.is_empty() {
             return None;
         }
