@@ -236,6 +236,48 @@ pub(crate) fn tracks_sync(doc: &dyn DocumentHandle) -> bool {
     doc.is_local() && doc.sync_order().is_some()
 }
 
+/// The watched form of each app function a live subscription was given, with how many live
+/// subscriptions share it. The TypeScript keeps forms in a `WeakMap` keyed by the handler, so a
+/// form goes once the app drops its handler. Rust has no weak map, so a form goes when the last
+/// subscription that uses it stops, and while one lives the same handler gets the same form.
+struct Forms<H: ?Sized, F: ?Sized>(RefCell<Vec<(Rc<H>, Rc<F>, usize)>>);
+
+impl<H: ?Sized, F: ?Sized> Default for Forms<H, F> {
+    fn default() -> Self {
+        Forms(RefCell::new(Vec::new()))
+    }
+}
+
+impl<H: ?Sized, F: ?Sized> Forms<H, F> {
+    /// The form of `handler`, held once more: the form it has, or `make`'s.
+    fn hold(&self, handler: &Rc<H>, make: impl FnOnce() -> Rc<F>) -> Rc<F> {
+        if let Some((_, form, holds)) =
+            self.0.borrow_mut().iter_mut().find(|(each, _, _)| Rc::ptr_eq(each, handler))
+        {
+            *holds += 1;
+            return form.clone();
+        }
+        let form = make();
+        self.0.borrow_mut().push((handler.clone(), form.clone(), 1));
+        form
+    }
+
+    /// One hold of `handler`'s form let go of; the last one drops the form.
+    fn release(&self, handler: &Rc<H>) {
+        let mut forms = self.0.borrow_mut();
+        let Some(at) = forms.iter().position(|(each, _, _)| Rc::ptr_eq(each, handler)) else {
+            return;
+        };
+        forms[at].2 -= 1;
+        if forms[at].2 == 0 {
+            let gone = forms.swap_remove(at);
+            drop(forms);
+            // The form can hold what the app's handler captured: dropped outside the borrow.
+            drop(gone);
+        }
+    }
+}
+
 /// What one connection shares with the views it hands out: what its handlers returned, the
 /// watched form of each app function, and the subscriptions the app has not stopped itself.
 struct Watch {
@@ -244,9 +286,9 @@ struct Watch {
     /// What the handlers returned that has not settled yet.
     running: RefCell<Vec<(u64, Promise<()>)>>,
     /// The engine tells handlers apart by function, so each app function has one watched form.
-    change_forms: RefCell<Vec<(SyncChangeHandler, Rc<dyn Fn(&Value)>)>>,
-    pending_forms: RefCell<Vec<(SyncPendingHandler, Rc<dyn Fn()>)>>,
-    /// The subscriptions the app has not stopped itself.
+    change_forms: Forms<dyn Fn(&Value) -> Result<Option<Promise<()>>, Error>, dyn Fn(&Value)>,
+    pending_forms: Forms<dyn Fn() -> Result<Option<Promise<()>>, Error>, dyn Fn()>,
+    /// The subscriptions the app has not stopped itself. Each stop lets go of its form too.
     stops: RefCell<Vec<(u64, Unsubscribe)>>,
     stopped: Cell<bool>,
     next: Cell<u64>,
@@ -309,67 +351,64 @@ impl Watch {
         self.running.borrow_mut().push((id, settled));
     }
 
-    fn change_form(self: &Rc<Self>, handler: SyncChangeHandler) -> Rc<dyn Fn(&Value)> {
-        let known = self
-            .change_forms
-            .borrow()
-            .iter()
-            .find(|(h, _)| Rc::ptr_eq(h, &handler))
-            .map(|(_, f)| f.clone());
-        if let Some(form) = known {
-            return form;
-        }
-        let watch = Rc::downgrade(self);
-        let app = handler.clone();
-        let form: Rc<dyn Fn(&Value)> = Rc::new(move |change: &Value| {
-            let returned = app(change);
-            if let Some(watch) = watch.upgrade() {
-                watch.watch(returned);
-            }
-        });
-        self.change_forms.borrow_mut().push((handler, form.clone()));
-        form
+    /// `watched(handler)` of an `onChange` handler, held for one subscription.
+    fn hold_change_form(self: &Rc<Self>, handler: &SyncChangeHandler) -> Rc<dyn Fn(&Value)> {
+        self.change_forms.hold(handler, || {
+            let watch = Rc::downgrade(self);
+            let app = handler.clone();
+            Rc::new(move |change: &Value| {
+                let returned = app(change);
+                if let Some(watch) = watch.upgrade() {
+                    watch.watch(returned);
+                }
+            })
+        })
     }
 
-    fn pending_form(self: &Rc<Self>, handler: SyncPendingHandler) -> Rc<dyn Fn()> {
-        let known = self
-            .pending_forms
-            .borrow()
-            .iter()
-            .find(|(h, _)| Rc::ptr_eq(h, &handler))
-            .map(|(_, f)| f.clone());
-        if let Some(form) = known {
-            return form;
-        }
-        let watch = Rc::downgrade(self);
-        let app = handler.clone();
-        let form: Rc<dyn Fn()> = Rc::new(move || {
-            let returned = app();
-            if let Some(watch) = watch.upgrade() {
-                watch.watch(returned);
-            }
-        });
-        self.pending_forms.borrow_mut().push((handler, form.clone()));
-        form
+    /// `watched(handler)` of an `onPending` handler, held for one subscription.
+    fn hold_pending_form(self: &Rc<Self>, handler: &SyncPendingHandler) -> Rc<dyn Fn()> {
+        self.pending_forms.hold(handler, || {
+            let watch = Rc::downgrade(self);
+            let app = handler.clone();
+            Rc::new(move || {
+                let returned = app();
+                if let Some(watch) = watch.upgrade() {
+                    watch.watch(returned);
+                }
+            })
+        })
     }
 
-    /// `listen(subscribe)`: once the connection stopped, a stop that does nothing.
+    /// `listen(subscribe)`: once the connection stopped, a stop that does nothing. `subscribe`
+    /// holds the handler's form and answers the engine's stop with what lets go of the form;
+    /// the stop runs both once, whether the app or the close calls it first.
     fn listen(
         self: &Rc<Self>,
-        subscribe: impl FnOnce() -> Result<Unsubscribe, Error>,
+        subscribe: impl FnOnce() -> (Result<Unsubscribe, Error>, Box<dyn FnOnce()>),
     ) -> Result<Unsubscribe, Error> {
         if self.stopped.get() {
             return Ok(Unsubscribe::noop());
         }
-        let stop_engine = subscribe()?;
+        let (stop_engine, release) = subscribe();
+        let stop_engine = match stop_engine {
+            Ok(stop_engine) => stop_engine,
+            Err(error) => {
+                release();
+                return Err(error);
+            }
+        };
+        let stop = Unsubscribe::new(move || {
+            stop_engine.call();
+            release();
+        });
         let id = self.next_id();
-        self.stops.borrow_mut().push((id, stop_engine.clone()));
+        self.stops.borrow_mut().push((id, stop.clone()));
         let watch = Rc::downgrade(self);
         Ok(Unsubscribe::new(move || {
             if let Some(watch) = watch.upgrade() {
                 watch.stops.borrow_mut().retain(|(each, _)| *each != id);
             }
-            stop_engine.call();
+            stop.call();
         }))
     }
 
@@ -443,7 +482,16 @@ impl ClientSyncView {
     pub fn on_change(&self, handler: SyncChangeHandler) -> Result<Unsubscribe, Error> {
         let doc = self.doc.clone();
         let watch = self.watch.clone();
-        self.watch.listen(move || doc.on_sync_change(watch.change_form(handler)))
+        self.watch.listen(move || {
+            let stop = doc.on_sync_change(watch.hold_change_form(&handler));
+            let watch = Rc::downgrade(&watch);
+            let release = move || {
+                if let Some(watch) = watch.upgrade() {
+                    watch.change_forms.release(&handler);
+                }
+            };
+            (stop, Box::new(release))
+        })
     }
 }
 
@@ -482,7 +530,16 @@ impl ServerSyncView {
     pub fn on_pending(&self, handler: SyncPendingHandler) -> Result<Unsubscribe, Error> {
         let doc = self.doc.clone();
         let watch = self.watch.clone();
-        self.watch.listen(move || doc.on_sync_pending(watch.pending_form(handler)))
+        self.watch.listen(move || {
+            let stop = doc.on_sync_pending(watch.hold_pending_form(&handler));
+            let watch = Rc::downgrade(&watch);
+            let release = move || {
+                if let Some(watch) = watch.upgrade() {
+                    watch.pending_forms.release(&handler);
+                }
+            };
+            (stop, Box::new(release))
+        })
     }
     /// `pending()`.
     pub fn pending(&self) -> EngineCall<Value> {
@@ -595,8 +652,8 @@ pub(crate) fn connect_sync(
         document_id: document_id.to_string(),
         report,
         running: RefCell::new(Vec::new()),
-        change_forms: RefCell::new(Vec::new()),
-        pending_forms: RefCell::new(Vec::new()),
+        change_forms: Forms::default(),
+        pending_forms: Forms::default(),
         stops: RefCell::new(Vec::new()),
         stopped: Cell::new(false),
         next: Cell::new(0),

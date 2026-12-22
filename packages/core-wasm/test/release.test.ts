@@ -481,13 +481,14 @@ describe("a server connection's view", () => {
     const open = kernelCounts(k).heldFns;
     await k.documents.close('served');
     k.updateSettings({ sync: null, identity: null });
-    // Before any collection, at close: `onFailure`'s handler, the pin and
-    // `connect` are let go of. The `onPending` handler is not yet: the
-    // kernel's view keeps the handlers it was given (`Watch::pending_forms` in
-    // `crates/epdf-kernel/src/sync_connection.rs`) until the view's refs are
-    // collected.
+    // Before any collection, at close: `onFailure`'s handler, the pin,
+    // `connect` and the `onPending` handler are let go of. The close stops
+    // the subscription the app never stopped, and a stop lets go of its
+    // handler's form (`Forms::release` in
+    // `crates/epdf-kernel/src/sync_connection.rs`), so the view's refs no
+    // longer keep the handler.
     expect(open).toBeGreaterThan(before.heldFns + 1);
-    expect(kernelCounts(k).heldFns).toBe(before.heldFns + 1);
+    expect(kernelCounts(k).heldFns).toBe(before.heldFns);
     expect(await collectUntil(() => JSON.stringify(counted()) === JSON.stringify(before))).toBe(
       true,
     );

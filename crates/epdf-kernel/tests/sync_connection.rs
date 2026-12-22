@@ -96,6 +96,8 @@ struct Document {
     /// The change queue's `apply`.
     on_apply: RefCell<Option<Answer>>,
     applies: Cell<u32>,
+    /// The engine refuses a subscription to the sync stream.
+    refuses: Cell<bool>,
 }
 
 impl Document {
@@ -112,6 +114,7 @@ impl Document {
             on_close: RefCell::default(),
             on_apply: RefCell::default(),
             applies: Cell::new(0),
+            refuses: Cell::new(false),
         })
     }
     /// The engine hands a local write's records to the handlers listening.
@@ -210,9 +213,15 @@ impl DocumentHandle for Document {
         self.order
     }
     fn on_sync_change(&self, listener: Rc<dyn Fn(&Value)>) -> Result<Unsubscribe, Error> {
+        if self.refuses.get() {
+            return Err(Error::new("the engine refused the subscription"));
+        }
         Ok(add(&self.change_handlers, listener))
     }
     fn on_sync_pending(&self, listener: Rc<dyn Fn()>) -> Result<Unsubscribe, Error> {
+        if self.refuses.get() {
+            return Err(Error::new("the engine refused the subscription"));
+        }
         Ok(add(&self.pending_handlers, listener))
     }
     fn sync_recovery(&self) -> Value {
@@ -1784,5 +1793,168 @@ mod closing_a_document_without_annotation_sync {
         run(&closing).unwrap();
 
         assert_eq!(log.lines(), ["plugin torn down"]);
+    }
+}
+
+/// Not ported: upstream keeps each handler's watched form in a `WeakMap`
+/// keyed by the handler (`packages/core/main/src/sync-connection.ts:196-216`),
+/// so a form goes once the app drops its handler. The kernel has no weak
+/// map, so it lets go of a form when the form's last subscription stops. A
+/// handler's strong count says whether the kernel still holds it.
+mod a_handler_whose_subscription_stops {
+    use super::*;
+    use epdf_kernel::sync_connection::{SyncChangeHandler, SyncPendingHandler};
+
+    const TIMES: usize = 50;
+
+    fn client_view(kernel: &Kernel) -> ClientSyncView {
+        let view: Rc<RefCell<Option<ClientSyncView>>> = Rc::default();
+        let keep = view.clone();
+        run(&kernel.documents().open(
+            bytes_input("d"),
+            with_sync(client(move |document| {
+                *keep.borrow_mut() = Some(document.sync);
+                connected_now(None)
+            })),
+        ))
+        .unwrap();
+        view.borrow().clone().unwrap()
+    }
+
+    fn server_view(kernel: &Kernel) -> ServerSyncView {
+        let view: Rc<RefCell<Option<ServerSyncView>>> = Rc::default();
+        let keep = view.clone();
+        run(&kernel.documents().open(
+            bytes_input("d"),
+            with_sync(server(move |document| {
+                *keep.borrow_mut() = Some(document.sync);
+                connected_now(None)
+            })),
+        ))
+        .unwrap();
+        view.borrow().clone().unwrap()
+    }
+
+    fn change_handler() -> SyncChangeHandler {
+        Rc::new(|_| Ok(None))
+    }
+
+    fn pending_handler() -> SyncPendingHandler {
+        Rc::new(|| Ok(None))
+    }
+
+    #[test]
+    fn lets_go_of_each_change_handler_it_stops_while_the_document_stays_open() {
+        let document = synced("d", SyncOrder::Client);
+        let (kernel, _, _) = boot(&[&document], vec![]);
+        let view = client_view(&kernel);
+
+        for _ in 0..TIMES {
+            let handler = change_handler();
+            let stop = view.on_change(handler.clone()).unwrap();
+            assert_eq!(document.listening(), 1);
+            stop.call();
+            assert_eq!(Rc::strong_count(&handler), 1);
+        }
+        // The same handler, subscribed and stopped again and again.
+        let handler = change_handler();
+        for _ in 0..TIMES {
+            view.on_change(handler.clone()).unwrap().call();
+            assert_eq!(Rc::strong_count(&handler), 1);
+        }
+        assert_eq!(document.listening(), 0);
+        assert_eq!(status(&kernel, "d"), Some(DocStatus::Ready));
+    }
+
+    #[test]
+    fn lets_go_of_each_pending_handler_it_stops_while_the_document_stays_open() {
+        let document = synced("d", SyncOrder::Server);
+        let (kernel, _, _) = boot(&[&document], vec![]);
+        let view = server_view(&kernel);
+
+        for _ in 0..TIMES {
+            let handler = pending_handler();
+            let stop = view.on_pending(handler.clone()).unwrap();
+            assert_eq!(document.listening(), 1);
+            stop.call();
+            assert_eq!(Rc::strong_count(&handler), 1);
+        }
+        let handler = pending_handler();
+        for _ in 0..TIMES {
+            view.on_pending(handler.clone()).unwrap().call();
+            assert_eq!(Rc::strong_count(&handler), 1);
+        }
+        assert_eq!(document.listening(), 0);
+        assert_eq!(status(&kernel, "d"), Some(DocStatus::Ready));
+    }
+
+    #[test]
+    fn keeps_one_form_for_a_handler_while_either_of_its_subscriptions_lives() {
+        let document = synced("d", SyncOrder::Client);
+        let (kernel, _, _) = boot(&[&document], vec![]);
+        let view = client_view(&kernel);
+        let handler = change_handler();
+
+        let first = view.on_change(handler.clone()).unwrap();
+        let second = view.on_change(handler.clone()).unwrap();
+        assert_eq!(document.listening(), 1);
+        let form = document.change_handlers.borrow()[0].clone();
+        // The engine's set lets go of the form at the first stop; the kernel
+        // keeps it for the subscription still live.
+        first.call();
+        assert!(Rc::strong_count(&handler) > 1);
+        let third = view.on_change(handler.clone()).unwrap();
+        assert!(Rc::ptr_eq(&document.change_handlers.borrow()[0], &form));
+        drop(form);
+
+        second.call();
+        assert!(Rc::strong_count(&handler) > 1);
+        third.call();
+        assert_eq!(Rc::strong_count(&handler), 1);
+    }
+
+    #[test]
+    fn lets_go_of_a_handler_the_engine_refused() {
+        let document = synced("d", SyncOrder::Client);
+        let (kernel, _, _) = boot(&[&document], vec![]);
+        let view = client_view(&kernel);
+        document.refuses.set(true);
+        let handler = change_handler();
+
+        for _ in 0..TIMES {
+            assert!(view.on_change(handler.clone()).is_err());
+            assert_eq!(Rc::strong_count(&handler), 1);
+        }
+    }
+
+    #[test]
+    fn lets_go_of_a_handler_given_after_the_document_closed() {
+        let document = synced("d", SyncOrder::Client);
+        let (kernel, _, _) = boot(&[&document], vec![]);
+        let view = client_view(&kernel);
+        run(&kernel.documents().close("d")).unwrap();
+        let handler = change_handler();
+
+        view.on_change(handler.clone()).unwrap().call();
+
+        assert_eq!(document.listening(), 0);
+        assert_eq!(Rc::strong_count(&handler), 1);
+    }
+
+    #[test]
+    fn lets_go_of_the_handlers_the_app_never_stopped_when_the_document_closes() {
+        let document = synced("d", SyncOrder::Server);
+        let (kernel, _, _) = boot(&[&document], vec![]);
+        let view = server_view(&kernel);
+        let handler = pending_handler();
+        let stop = view.on_pending(handler.clone()).unwrap();
+
+        run(&kernel.documents().close("d")).unwrap();
+
+        assert_eq!(document.listening(), 0);
+        assert_eq!(Rc::strong_count(&handler), 1);
+        // Stopping it afterwards is fine.
+        stop.call();
+        assert_eq!(Rc::strong_count(&handler), 1);
     }
 }
