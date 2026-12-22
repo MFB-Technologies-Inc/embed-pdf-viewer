@@ -9033,6 +9033,48 @@
     },
     {
       "crate": "signature",
+      "path": "crates/plugins/signature/src/read/signatures.rs",
+      "owner": "SignatureCapability",
+      "symbol": "get_document_verdict",
+      "export": {
+        "path": "crates/plugins/signature/src/ffi/mod.rs",
+        "symbol": "document_verdict"
+      },
+      "swift": {
+        "path": "platforms/apple/EmbedPDF/Sources/EmbedPDF/Plugins/Signature.swift",
+        "symbol": "documentVerdict"
+      }
+    },
+    {
+      "crate": "signature",
+      "path": "crates/plugins/signature/src/read/signatures.rs",
+      "owner": "SignatureCapability",
+      "symbol": "has_pending_verdicts",
+      "export": {
+        "path": "crates/plugins/signature/src/ffi/mod.rs",
+        "symbol": "has_pending_verdicts"
+      },
+      "swift": {
+        "path": "platforms/apple/EmbedPDF/Sources/EmbedPDF/Plugins/Signature.swift",
+        "symbol": "hasPendingVerdicts"
+      }
+    },
+    {
+      "crate": "signature",
+      "path": "crates/plugins/signature/src/read/signatures.rs",
+      "owner": "SignatureCapability",
+      "symbol": "has_validation_failed",
+      "export": {
+        "path": "crates/plugins/signature/src/ffi/mod.rs",
+        "symbol": "has_validation_failed"
+      },
+      "swift": {
+        "path": "platforms/apple/EmbedPDF/Sources/EmbedPDF/Plugins/Signature.swift",
+        "symbol": "hasValidationFailed"
+      }
+    },
+    {
+      "crate": "signature",
       "path": "crates/plugins/signature/src/services/authority.rs",
       "owner": "SignatureCapability",
       "symbol": "get_mode",
@@ -9127,6 +9169,20 @@
       "swift": {
         "path": "platforms/apple/EmbedPDF/Sources/EmbedPDF/Plugins/Signature.swift",
         "symbol": "canAddValidationInfo"
+      }
+    },
+    {
+      "crate": "signature",
+      "path": "crates/plugins/signature/src/services/authority.rs",
+      "owner": "SignatureCapability",
+      "symbol": "timestamp_trust",
+      "export": {
+        "path": "crates/epdf-viewer-host/src/lib.rs",
+        "symbol": "set_signature_timestamp_trust"
+      },
+      "swift": {
+        "path": "platforms/apple/EmbedPDF/Sources/EmbedPDF/Plugins/Signature.swift",
+        "symbol": "setTimestampTrust"
       }
     },
     {
