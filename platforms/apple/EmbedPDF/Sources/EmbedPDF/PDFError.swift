@@ -74,8 +74,8 @@ public struct PDFError: Error, Sendable, Equatable {
     /// field, a count past `UInt32`, a raster Core Graphics refused). It is
     /// a bug to report, not something a caller did.
     public static let invalidState = Code("invalid-state")
-    /// `sync-disabled`: ``DocumentSync`` on a document opened without
-    /// `sync: true`.
+    /// `sync-disabled`: a sync call on a document opened without `sync:`
+    /// (``DocumentSync/disabled``).
     public static let syncDisabled = Code("sync-disabled")
     /// `other-version`: a sync change or snapshot of another file, or of
     /// another saved layer, or of the file before a completed signature.

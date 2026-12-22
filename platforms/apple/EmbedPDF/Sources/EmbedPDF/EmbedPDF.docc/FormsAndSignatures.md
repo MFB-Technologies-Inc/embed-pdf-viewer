@@ -42,7 +42,7 @@ root certificate you trust, such as your organization's:
 The signature plugin needs form. ``SignatureCapability/validate(_:)-(SignatureValidateRequest)``
 judges every signature and answers a ``SignatureVerdict`` for each.
 
-Trust anchors are your app's own, set with ``PDFViewer/setTrust(_:)``, usually as
+Trust anchors are your app's own, set with `PDFViewer.setTrust(_:)`, usually as
 ``TrustAnchors`` built from your organization's root certificate.
 
 > Important: Without anchors, a good signature tops out at `.validUntrusted`. iOS can't list the
