@@ -358,6 +358,11 @@ pub fn utf8_string(text: &str) -> Vec<u8> {
     tlv(0x0c, text.as_bytes())
 }
 
+/// A PrintableString, as `asn1js` writes one: the text's octets, unchecked.
+pub(crate) fn printable_string(text: &str) -> Vec<u8> {
+    tlv(0x13, text.as_bytes())
+}
+
 pub fn bit_string(unused: u8, bits: &[u8]) -> Vec<u8> {
     let mut content = vec![unused];
     content.extend_from_slice(bits);

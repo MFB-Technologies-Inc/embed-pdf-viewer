@@ -36,8 +36,9 @@ use crate::revocation::source::{RevocationRequest, RevocationSource};
 use crate::sign::{CmsSignRequest, CmsSigner, SignerPort, profile_for, sign_with};
 use crate::sign::{TimestampOptions, complete_signature};
 use crate::signers::{
-    CryptoKey, CryptoKeyPair, MemoryKeyStore, PersonalKeyRecord, PersonalKeyStore, WebCrypto,
-    certificate_common_name, create_test_signer, generate_signing_key_pair, personal_signer,
+    CertificateSubject, CryptoKey, CryptoKeyPair, MemoryKeyStore, PersonalKeyRecord,
+    PersonalKeyStore, WebCrypto, certificate_common_name, certificate_subject, create_test_signer,
+    create_test_timestamp_authority, generate_signing_key_pair, holder_name_of, personal_signer,
     remote_signer, self_signed_certificate, web_crypto_signer,
 };
 use crate::timestamp_http::{
@@ -933,6 +934,29 @@ impl SignatureCapability {
                     Ok(Value::Array(out))
                 })
             }
+            "certificateSubject" => match certificate_subject(&bytes(&arg(0))) {
+                Ok(subject) => Outcome::Returned(subject_json(&subject)),
+                Err(error) => Outcome::Threw(error),
+            },
+            "certificateCommonName" => match certificate_common_name(&bytes(&arg(0))) {
+                Ok(name) => Outcome::Returned(json!(name)),
+                Err(error) => Outcome::Threw(error),
+            },
+            "holderNameOf" => match holder_name_of(&bytes(&arg(0))) {
+                Ok(name) => Outcome::Returned(json!(name)),
+                Err(error) => Outcome::Threw(error),
+            },
+            "createTestTimestampAuthority" => {
+                let crypto = self.crypto();
+                let options = present(args.first()).cloned().unwrap_or(Value::Null);
+                let text = |key: &str| options.get(key).and_then(Value::as_str).map(str::to_string);
+                let (common_name, country) = (text("commonName"), text("country"));
+                spawn(async move {
+                    let authority =
+                        create_test_timestamp_authority(crypto, common_name, country).await?;
+                    Ok(json!({ "kind": "cms", "certificate": bytes_json(&authority.certificate) }))
+                })
+            }
             other => {
                 Outcome::Threw(Error::new(format!("[scenario] \"{other}\" is not a function")))
             }
@@ -954,7 +978,24 @@ const MEMBERS: &[&str] = &[
     "selfSignedCertificate",
     "createTestSigner",
     "personalSigner",
+    "certificateSubject",
+    "certificateCommonName",
+    "holderNameOf",
+    "createTestTimestampAuthority",
 ];
+
+/// A [`CertificateSubject`] as upstream's `CertificateSubject` object.
+fn subject_json(subject: &CertificateSubject) -> Value {
+    json!({
+        "commonName": subject.common_name,
+        "organization": subject.organization,
+        "organizationalUnit": subject.organizational_unit,
+        "country": subject.country,
+        "locality": subject.locality,
+        "email": subject.email,
+        "serialNumber": subject.serial_number,
+    })
+}
 
 /// The `signature-core` scenario plugin.
 pub struct SignatureHarness;

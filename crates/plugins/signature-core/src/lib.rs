@@ -84,7 +84,10 @@ pub use revocation::http_source::{HttpRevocationSourceOptions, http_revocation_s
 pub use revocation::source::{RevocationRequest, RevocationSource};
 pub use sign::{AfterPrepare, TimestampOptions, complete_signature, sign_after_prepare, sign_with};
 pub use sign::{CmsSignRequest, CmsSigner, SignerPort, profile_for, sign, signing_refused};
-pub use signers::{TestTimestampAuthority, create_test_timestamp_authority};
+pub use signers::{
+    CertificateSubject, TestTimestampAuthority, certificate_subject,
+    create_test_timestamp_authority, holder_name_of,
+};
 pub use timestamp::{TimestampInfo, build_timestamp_token, read_timestamp_info};
 pub use timestamp_http::{
     HttpTimestampAuthorityOptions, ecdsa_raw_from_der, http_timestamp_authority,

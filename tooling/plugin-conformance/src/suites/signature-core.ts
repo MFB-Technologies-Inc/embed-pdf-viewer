@@ -36,8 +36,10 @@ import {
   addValidationInfo,
   buildDetachedCms,
   certificateCommonName,
+  certificateSubject,
   createTestCertificateAuthority,
   createTestSigner,
+  createTestTimestampAuthority,
   ecdsaRawFromDer,
   generateSigningKeyPair,
   httpRevocationSource,
@@ -58,6 +60,7 @@ import {
   type PersonalKeyRecord,
   type RawSigner,
 } from '../../../../packages/core/signature/src/index';
+import { holderNameOf } from '../../../../packages/core/signature/src/signers/self-signed';
 import { buildTestToken } from '../../../../packages/core/signature/test/helpers/tokens';
 import { detachedCmsSize } from '../../../../packages/core/signature/src/cms/build';
 import { certificateFromDer, parseCmsInternal } from '../../../../packages/core/signature/src/cms/parse';
@@ -422,6 +425,14 @@ function signaturePlugin(env: PluginEnv): AnyPlugin {
             out.push({ ...describeSigner(signer), certificate: signer.certificate, subject: signer.subject });
           }
           return out;
+        }),
+      certificateSubject: (der: Uint8Array) => certificateSubject(der),
+      certificateCommonName: (der: Uint8Array) => certificateCommonName(der),
+      holderNameOf: (der: Uint8Array) => holderNameOf(der),
+      createTestTimestampAuthority: (options?: Parameters<typeof createTestTimestampAuthority>[0]) =>
+        withWebCrypto(env.log, async () => {
+          const authority = await createTestTimestampAuthority(options);
+          return { kind: authority.kind, certificate: authority.certificate };
         }),
       },
     }),
@@ -1348,6 +1359,50 @@ const signerCases: ScenarioCase[] = [
         remove: { $fn: 'store.remove', resolves: { $undefined: true } },
       },
     }),
+  ]),
+  // The subject readers of upstream's packages/core/signature/test/signers/self-signed.test.ts
+  // (2026-12-18 CU-SB1), one case per test, over the `subject*` fixture certificates its
+  // `createIdentity` calls describe.
+  scenario('signers-reads-every-part-of-the-subject-by-name-however-its-text-is-encoded',
+    'certificateSubject reads each part by its OID, as UTF8String, PrintableString or IA5String (self-signed.test.ts:23).', [
+    call('certificateSubject', certArg('subjectEveryPart')),
+  ]),
+  scenario('signers-a-part-the-subject-does-not-have-is-null',
+    'certificateSubject: a subject with only a common name, then one with only an organization (self-signed.test.ts:46).', [
+    call('certificateSubject', certArg('subjectCommonNameOnly')),
+    call('certificateSubject', certArg('subjectOrganizationOnly')),
+  ]),
+  scenario('signers-a-part-without-text-is-null-as-one-that-is-not-there',
+    'certificateSubject: an empty common name is null (self-signed.test.ts:59).', [
+    call('certificateSubject', certArg('subjectEmptyCommonName')),
+  ]),
+  scenario('signers-a-part-the-subject-gives-twice-is-the-first-one',
+    'certificateSubject: of two organizational units, the first (self-signed.test.ts:67).', [
+    call('certificateSubject', certArg('subjectUnitTwice')),
+  ]),
+  scenario('signers-serial-number-is-the-subjects-own-not-the-certificates-serial-number',
+    "certificateSubject: the subject's serialNumber attribute, and null for a subject without one (self-signed.test.ts:78).", [
+    call('certificateSubject', certArg('subjectSerialNumber')),
+    call('certificateSubject', certArg('subjectAcmeOnly')),
+  ]),
+  scenario('signers-throws-for-bytes-that-are-not-a-certificate',
+    'certificateSubject throws for BER that is not a certificate (self-signed.test.ts:90).', [
+    call('certificateSubject', $b(b64(new Uint8Array([0x30, 0x03, 0x02, 0x01, 0x05])))),
+  ]),
+  scenario('signers-is-the-subjects-common-name-or-null-when-it-has-none',
+    'certificateCommonName: a person with an organization, then an organization alone (self-signed.test.ts:96).', [
+    call('certificateCommonName', certArg('subjectPerson')),
+    call('certificateCommonName', certArg('subjectOrganizationOnly')),
+  ]),
+  scenario('signers-is-the-common-name-the-organization-without-one-and-null-without-either',
+    'holderNameOf: a person, a company, and a subject with only a country (self-signed.test.ts:111).', [
+    call('holderNameOf', certArg('subjectPerson')),
+    call('holderNameOf', certArg('subjectCompany')),
+    call('holderNameOf', certArg('subjectNameless')),
+  ]),
+  scenario('signers-self-signed-country',
+    "createTestTimestampAuthority with a country: a PrintableString countryName before the common name, in the certificate's issuer and subject.", [
+    call('createTestTimestampAuthority', { country: 'DE' }),
   ]),
 ];
 
