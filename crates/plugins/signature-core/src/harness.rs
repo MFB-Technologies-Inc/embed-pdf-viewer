@@ -14,7 +14,7 @@ use epdf_kernel::rt::Promise;
 use epdf_kernel::store::{SliceJson, SliceReducer, SliceState};
 use epdf_kernel::types::PluginScope;
 use epdf_kernel::{AnyPlugin, Error};
-use plugin_conformance::{Answer, FunctionTable, Harness, HarnessPlugin, Outcome};
+use plugin_conformance::{Answer, Callback, FunctionTable, Harness, HarnessPlugin, Outcome};
 use rsa::pkcs8::DecodePrivateKey as _;
 use rsa::{Pkcs1v15Sign, PrivateKey};
 use serde_json::{Map, Value, json};
@@ -319,9 +319,10 @@ fn signer_port(h: &Harness, value: &Value) -> Result<SignerPort, Error> {
     }
 }
 
+/// A scripted `fetch`, made once for the source as the TypeScript
+/// `scriptedFn` is, so a `seq` answers each call with its next element.
 struct ScriptedSource {
-    harness: Harness,
-    spec: Value,
+    fetch: Callback,
 }
 
 impl RevocationSource for ScriptedSource {
@@ -332,13 +333,13 @@ impl RevocationSource for ScriptedSource {
         if let RevocationRequest::Ocsp { body, .. } = &request {
             asked.insert("body".into(), bytes_json(body));
         }
-        scripted(&self.harness, &self.spec, vec![Value::Object(asked)]).map(|v| Ok(bytes(&v)))
+        answer(self.fetch.call(vec![Value::Object(asked)])).map(|v| Ok(bytes(&v)))
     }
 }
 
 fn revocation_source(h: &Harness, value: Option<&Value>) -> Option<Rc<dyn RevocationSource>> {
     let spec = present(value)?.get("fetch")?.clone();
-    Some(Rc::new(ScriptedSource { harness: h.clone(), spec }))
+    Some(Rc::new(ScriptedSource { fetch: h.callback(&spec) }))
 }
 
 struct ScriptedTrust {

@@ -9,11 +9,12 @@ use epdf_kernel::bytes::Bytes;
 use epdf_kernel::engine::DocumentHandle;
 use serde_json::{Value, json};
 
+use crate::anchors::TrustCheck;
 use crate::judgement::{Reading, Requested, judge, long_term_input_of, read};
 use crate::long_term::{LongTermFindings, long_term_findings};
 use crate::revocation::answer::{AnswerCheck, AnswerKind};
 use crate::revocation::fill::{DEFAULT_MAX_CRL_BYTES, Problems, fill_pool_for};
-use crate::revocation::pool::{AnswersFrom, read_validation_pool};
+use crate::revocation::pool::{AnswersFrom, PoolPurpose, read_validation_pool};
 use crate::revocation::source::RevocationSource;
 use crate::trust::TrustPort;
 use crate::verdict::{ValidateOptions, truthy, validate_signatures};
@@ -66,7 +67,7 @@ pub async fn add_validation_info(
     doc.call("signatures.addValidationInfo", None, vec![json!({})]).await?;
 
     let snapshot = doc.call("signatures.list", None, vec![]).await?;
-    let pool = read_validation_pool(&doc).await?;
+    let pool = read_validation_pool(&doc, PoolPurpose::Collect).await?;
     let mut readings: Vec<Reading> = Vec::new();
     for signature in
         snapshot.get("signatures").and_then(Value::as_array).cloned().unwrap_or_default()
@@ -86,11 +87,14 @@ pub async fn add_validation_info(
         pool.add_answer(AnswerKind::Crl, der, false);
     }
 
+    // Every request this call makes to the port carries this one check.
+    let trust_check = TrustCheck::new();
     let is_wanted = |index: usize| wanted.contains(&index);
     let problems = fill_pool_for(
         &readings,
         Some(&is_wanted),
         trust.clone(),
+        &trust_check,
         &pool,
         options.revocation.clone(),
         options.max_crl_bytes.unwrap_or(DEFAULT_MAX_CRL_BYTES),
@@ -99,7 +103,8 @@ pub async fn add_validation_info(
     .await?;
 
     // What a reader would find now, and what it needs in the file to find it again.
-    let judged = judge(&readings, Some(trust.clone()), &pool, &Requested::Earliest).await?;
+    let judged =
+        judge(&readings, Some(trust.clone()), &pool, &Requested::Earliest, &trust_check).await?;
     let (mut certificates, mut ocsp_responses, mut crls) =
         (Kept::default(), Kept::default(), Kept::default());
     for (index, reading) in readings.iter().enumerate() {

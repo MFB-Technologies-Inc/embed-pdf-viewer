@@ -18,11 +18,13 @@ use crate::cms::{Cryptography, verify_parsed};
 use crate::long_term::{LongTermInput, ProvenDocumentTimestamp, ProvenTime};
 use crate::oids::Digest;
 use crate::parse::{Internal, ParseError, bytes_json, parse_cms_internal};
-use crate::revocation::pool::{AnswersFrom, ValidationPool, path_revocation, summarize_revocation};
+use crate::revocation::pool::{
+    AnswersFrom, PathsRevocation, ValidationPool, paths_revocation, summarize_revocation,
+};
 use crate::revocation::status::Status;
 use crate::trust::{
-    CmsInput, TimestampAuthorityInput, TrustPort, TrustStatus, ValidationTime,
-    validate_chain_among, validate_timestamp_authority,
+    ChainJudgement, CmsInput, HeldPath, TimestampAuthorityInput, TrustPort, TrustStatus,
+    ValidationTime, beyond_limits, validate_chain_among, validate_timestamp_authority,
 };
 use crate::verify_timestamp::{
     Stamped, TimestampCheck, TimestampProblem, check_timestamp_token, check_timestamp_token_async,
@@ -109,6 +111,9 @@ pub struct Judgement {
     pub trust_reason: Option<String>,
     pub validation_time: ValidationTime,
     pub path: Option<Vec<Vec<u8>>>,
+    /// Every path that holds, `path` first: one for each anchor that
+    /// vouches.
+    pub held: Vec<HeldPath>,
     pub revocation: Status,
     pub revocation_reason: Option<String>,
     pub timestamp: Option<TimestampVerdict>,
@@ -116,6 +121,8 @@ pub struct Judgement {
     /// `no-timestamp` or `untrusted`.
     pub without_time: &'static str,
     pub timestamp_path: Option<Vec<Vec<u8>>>,
+    /// Every path of the authority of `timestamp` that holds.
+    pub timestamp_held: Vec<HeldPath>,
     pub without_issuer: Vec<Vec<u8>>,
 }
 
@@ -130,7 +137,12 @@ pub struct Judged {
 #[derive(Clone, Debug)]
 pub struct JudgedToken {
     pub verdict: TimestampVerdict,
+    /// `revocationChecked`: includes the evidence for the timestamp that
+    /// established the validation time.
+    pub revocation_checked: bool,
     pub path: Option<Vec<Vec<u8>>>,
+    /// Every path of the authority that holds, `path` first.
+    pub held: Vec<HeldPath>,
     pub without_issuer: Option<Vec<u8>>,
 }
 
@@ -148,22 +160,48 @@ fn proven_time_of(token: &JudgedToken) -> Option<ProvenTime> {
     }
     Some(ProvenTime {
         gen_time: token.verdict.stamped_at.clone()?,
+        revocation_checked: token.revocation_checked,
         path: token.path.clone()?,
+        held: token.held.clone(),
         authority_certificate: token.verdict.authority_certificate.clone()?,
     })
 }
 
+/// `revocationOf`: one answer about withdrawal for the paths that hold. A
+/// path nobody can be asked about is a certificate trusted as it is whose
+/// issuer isn't at hand: its answer is `unknown`, never `good`. (Upstream's
+/// `answered` arrives with the verdict members that report it.)
+fn revocation_of(
+    result: PathsRevocation<'_, HeldPath>,
+    at: &ValidationTime,
+) -> Result<(Status, Option<String>), Error> {
+    if let Some(rows) = &result.rows {
+        return Ok(summarize_revocation(rows, &at.name()));
+    }
+    let name = match result.path.and_then(|p| p.path.first()) {
+        Some(der) => crate::signers::certificate_common_name(der)?,
+        None => None,
+    };
+    let name = name.as_deref().unwrap_or("a certificate without a name");
+    Ok((
+        Status::Unknown,
+        Some(format!(
+            "\"{name}\" is trusted as it is, and the certificate that issued it isn't at hand, so nobody was asked whether it was withdrawn"
+        )),
+    ))
+}
+
 /// `judge`: the certificates behind every reading, each timestamp's
-/// authority first, then each signer.
+/// authority first, then each signer. `trust_check` is the check every
+/// request of this validation carries to the port.
 pub async fn judge(
     readings: &[Reading],
     trust: Option<Rc<dyn TrustPort>>,
     pool: &ValidationPool,
     requested: &Requested,
+    trust_check: &TrustCheck,
 ) -> Result<Judged, Error> {
     let earliest = *requested == Requested::Earliest;
-    // Every request of this validation carries the same check to the port.
-    let trust_check = TrustCheck::new();
     let mut proven: Vec<ProvenDocumentTimestamp> = Vec::new();
     let covered_by = |proven: &[ProvenDocumentTimestamp], revision: Option<f64>| {
         let revision = revision.filter(|_| earliest)?;
@@ -189,9 +227,17 @@ pub async fn judge(
         let covered = covered_by(&proven, reading.revision_index());
         let at = covered.as_ref().map_or(ValidationTime::Now, |c| timestamp_time(&c.time.gen_time));
         let token = match &reading.token {
-            Some(check) => {
-                Some(judge_token(check, trust.clone(), &trust_check, &at, pool, &[]).await?)
-            }
+            Some(check) => Some(
+                judge_token(
+                    check,
+                    trust.clone(),
+                    trust_check,
+                    covered.as_ref().map(|c| &c.time),
+                    pool,
+                    &[],
+                )
+                .await?,
+            ),
             None => None,
         };
         let timestamp = token.as_ref().map(|t| t.verdict.clone());
@@ -209,12 +255,14 @@ pub async fn judge(
                 trust_reason: timestamp.as_ref().and_then(|t| t.trust_reason.clone()),
                 validation_time: at,
                 path: token.as_ref().and_then(|t| t.path.clone()),
+                held: token.as_ref().map(|t| t.held.clone()).unwrap_or_default(),
                 revocation: timestamp.as_ref().map_or(Status::Unknown, |t| t.revocation),
                 revocation_reason: timestamp.as_ref().and_then(|t| t.revocation_reason.clone()),
                 timestamp,
                 relies_on: time,
                 without_time: if sound { "untrusted" } else { "no-timestamp" },
                 timestamp_path: None,
+                timestamp_held: Vec::new(),
                 without_issuer: token.and_then(|t| t.without_issuer).into_iter().collect(),
             },
         );
@@ -225,15 +273,20 @@ pub async fn judge(
             continue;
         }
         let covered = covered_by(&proven, reading.revision_index());
-        let token_at =
-            covered.as_ref().map_or(ValidationTime::Now, |c| timestamp_time(&c.time.gen_time));
         let certificates =
             reading.internal.as_ref().map(|i| i.certificates.clone()).unwrap_or_default();
         let mut tokens = Vec::new();
         for check in &reading.tokens {
             tokens.push(
-                judge_token(check, trust.clone(), &trust_check, &token_at, pool, &certificates)
-                    .await?,
+                judge_token(
+                    check,
+                    trust.clone(),
+                    trust_check,
+                    covered.as_ref().map(|c| &c.time),
+                    pool,
+                    &certificates,
+                )
+                .await?,
             );
         }
         let own = earliest_valid(&tokens);
@@ -256,31 +309,36 @@ pub async fn judge(
             }
             Requested::At(time) => time.clone(),
         };
-        let chain = match &reading.internal {
-            Some(internal) => Some(
-                validate_chain_among(
-                    CmsInput::Parsed(internal.clone()),
-                    trust.clone(),
-                    &at,
-                    &pool.certificates(),
-                    pool.checks(),
-                    &trust_check,
-                    TrustUse::Signatures,
-                )
-                .await?,
-            ),
-            None => None,
+        let chain = if let Some(limit) = &pool.store_limit {
+            Some(beyond_limits(limit.clone(), Vec::new()))
+        } else {
+            match &reading.internal {
+                Some(internal) => Some(
+                    validate_chain_among(
+                        CmsInput::Parsed(internal.clone()),
+                        trust.clone(),
+                        &at,
+                        &pool.certificates(),
+                        pool.checks(),
+                        trust_check,
+                        TrustUse::Signatures,
+                    )
+                    .await?,
+                ),
+                None => None,
+            }
         };
         let trusted_path = chain
             .as_ref()
             .filter(|c| c.status == TrustStatus::Trusted)
             .and_then(|c| c.path.clone());
-        let (revocation, revocation_reason) = match &trusted_path {
-            Some(path) => summarize_revocation(
-                &path_revocation(pool, path, at.time(), AnswersFrom::Anywhere)?,
-                &at.name(),
-            ),
-            None => (Status::Unknown, Some(NO_ISSUER.to_string())),
+        let held = chain.as_ref().map(|c| c.paths.clone()).unwrap_or_default();
+        // Asked along every path that holds, also for a signer refused for
+        // its own certificate.
+        let (revocation, revocation_reason) = if held.is_empty() {
+            (Status::Unknown, Some(pool.store_limit.clone().unwrap_or_else(|| NO_ISSUER.into())))
+        } else {
+            revocation_of(paths_revocation(pool, &held, at.time(), AnswersFrom::Anywhere)?, &at)?
         };
         let mut without_issuer: Vec<Vec<u8>> =
             chain.as_ref().and_then(|c| c.without_issuer.clone()).into_iter().collect();
@@ -292,12 +350,14 @@ pub async fn judge(
                 trust_reason: chain.as_ref().and_then(|c| c.reason.clone()),
                 validation_time: at,
                 path: trusted_path,
+                held,
                 revocation,
                 revocation_reason,
                 timestamp,
                 relies_on,
                 without_time: "no-timestamp",
                 timestamp_path: chosen.and_then(|t| t.path.clone()),
+                timestamp_held: chosen.map(|t| t.held.clone()).unwrap_or_default(),
                 without_issuer,
             },
         );
@@ -335,6 +395,7 @@ pub fn long_term_input_of(
         without_time: at_timestamps.without_time,
         signer_trusted: at_timestamps.trust == TrustStatus::Trusted,
         signer_path: at_timestamps.path.clone(),
+        signer_held: at_timestamps.held.clone(),
         document_timestamps: document_timestamps.to_vec(),
         pool: pool.clone(),
         answers_from,
@@ -489,15 +550,17 @@ async fn read_document_timestamp(
     Ok(())
 }
 
-/// `judgeToken`: a checked token, with its authority judged at `at`.
+/// `judgeToken`: a checked token, with its authority judged at the earliest
+/// independent proof of the token (`covered`), or now.
 pub async fn judge_token(
     check: &TimestampCheck,
     trust: Option<Rc<dyn TrustPort>>,
     trust_check: &TrustCheck,
-    at: &ValidationTime,
+    covered: Option<&ProvenTime>,
     pool: &ValidationPool,
     certificates: &[Certificate],
 ) -> Result<JudgedToken, Error> {
+    let at = &covered.map_or(ValidationTime::Now, |c| timestamp_time(&c.gen_time));
     let gen_time = match &check.info {
         Some(info) => Some(
             crate::der::iso_string(info.gen_time)
@@ -509,11 +572,15 @@ pub async fn judge_token(
     let mut status = TrustStatus::Unknown;
     let mut reason = check.detail.clone();
     let mut path = None;
+    let mut held = Vec::new();
     let mut without_issuer = None;
-    if let (Some(token), Some(info)) = (&check.token, &check.info) {
+    let mut authority: Option<ChainJudgement> = None;
+    if let Some(limit) = &pool.store_limit {
+        authority = Some(beyond_limits(limit.clone(), Vec::new()));
+    } else if let (Some(token), Some(info)) = (&check.token, &check.info) {
         let mut offered = certificates.to_vec();
         offered.extend(pool.certificates());
-        let authority = validate_timestamp_authority(TimestampAuthorityInput {
+        let judged = validate_timestamp_authority(TimestampAuthorityInput {
             token,
             certificates: &offered,
             trust,
@@ -523,22 +590,27 @@ pub async fn judge_token(
             checks: Some(pool.checks()),
         })
         .await?;
+        authority = Some(judged);
+    }
+    if let Some(authority) = authority {
         status = authority.status;
-        reason = authority.reason.clone();
-        path = if authority.status == TrustStatus::Trusted { authority.path.clone() } else { None };
-        without_issuer = authority.without_issuer.clone();
+        reason = authority.reason;
+        if authority.status == TrustStatus::Trusted {
+            path = authority.path;
+            held = authority.paths;
+        }
+        without_issuer = authority.without_issuer;
     }
     let (revocation, revocation_reason) = match &path {
-        Some(path) => summarize_revocation(
-            &path_revocation(pool, path, at.time(), AnswersFrom::Anywhere)?,
-            &at.name(),
-        ),
+        Some(_) => {
+            revocation_of(paths_revocation(pool, &held, at.time(), AnswersFrom::Anywhere)?, at)?
+        }
         None => (
             Status::Unknown,
-            Some(
+            Some(pool.store_limit.clone().unwrap_or_else(|| {
                 "the authority is not trusted, so there is no issuer to check an answer against"
-                    .to_string(),
-            ),
+                    .to_string()
+            })),
         ),
     };
     let authority_name = match &authority_certificate {
@@ -546,6 +618,11 @@ pub async fn judge_token(
         None => None,
     };
     let revoked = status == TrustStatus::Trusted && revocation == Status::Revoked;
+    // A valid token can establish a time for trust even when its
+    // authority's revocation is unknown. Qualification needs evidence for
+    // every timestamp that establishes that time.
+    let revocation_checked =
+        revocation == Status::Good && covered.is_none_or(|c| c.revocation_checked);
     let summary = if check.verdict == Cryptography::Valid
         && !revoked
         && gen_time.is_some()
@@ -570,7 +647,9 @@ pub async fn judge_token(
             stamped_at: gen_time,
             authority_certificate,
         },
+        revocation_checked,
         path,
+        held,
         without_issuer,
     })
 }

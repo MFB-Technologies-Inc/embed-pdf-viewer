@@ -10,9 +10,10 @@ use serde_json::json;
 
 use super::addresses::revocation_addresses;
 use super::answer::{AnswerCheck, AnswerKind, RevocationAnswer, check_revocation_answer};
-use super::pool::{AnswersFrom, CertificateRevocation, ValidationPool, path_revocation};
+use super::pool::{AnswersFrom, CertificateRevocation, ValidationPool, paths_revocation};
 use super::source::{RevocationRequest, RevocationSource, build_ocsp_request};
 use super::status::Status;
+use crate::anchors::TrustCheck;
 use crate::cert::Certificate;
 use crate::judgement::{Judgement, Reading, Requested, judge};
 use crate::trust::TrustPort;
@@ -56,11 +57,14 @@ impl Problems {
 /// `fillPool`: ask `source` for what the pool lacks, until nothing new
 /// comes. What could not be had comes back by the DER of the certificate.
 /// `wanted` picks the readings to work for (by index); every one when
-/// `None`.
+/// `None`. `trust_check` is the check every request of this check carries
+/// to the port.
+#[allow(clippy::too_many_arguments)]
 pub async fn fill_pool_for(
     readings: &[Reading],
     wanted: Option<&dyn Fn(usize) -> bool>,
     trust: Rc<dyn TrustPort>,
+    trust_check: &TrustCheck,
     pool: &ValidationPool,
     source: Option<Rc<dyn RevocationSource>>,
     max_crl_bytes: usize,
@@ -73,7 +77,7 @@ pub async fn fill_pool_for(
     for _ in 0..MAX_ROUNDS {
         let mut learned = false;
         for time in times {
-            let judged = judge(readings, Some(trust.clone()), pool, time).await?;
+            let judged = judge(readings, Some(trust.clone()), pool, time, trust_check).await?;
             for (index, reading) in readings.iter().enumerate() {
                 if wanted.is_some_and(|wanted| !wanted(index)) {
                     continue;
@@ -113,12 +117,14 @@ pub async fn fill_pool_for(
 pub async fn fill_pool(
     readings: &[Reading],
     trust: Rc<dyn TrustPort>,
+    trust_check: &TrustCheck,
     pool: &ValidationPool,
     source: Rc<dyn RevocationSource>,
     max_crl_bytes: usize,
     times: &[Requested],
 ) -> Result<Problems, Error> {
-    fill_pool_for(readings, None, trust, pool, Some(source), max_crl_bytes, times).await
+    fill_pool_for(readings, None, trust, trust_check, pool, Some(source), max_crl_bytes, times)
+        .await
 }
 
 /// Fetch from `source`; a failure is noted and `None` comes back.
@@ -277,7 +283,9 @@ async fn fetch_issuer_of(
 }
 
 /// `rowsToAnswer`: the certificates a judgement asks about, each at the time
-/// it is judged at.
+/// it is judged at: those of every path of the signer that holds, of its
+/// timestamp's authority, and for long-term validation of the timestamp
+/// that proves the time, at that time.
 fn rows_to_answer(
     reading: &Reading,
     judgement: &Judgement,
@@ -285,31 +293,43 @@ fn rows_to_answer(
     long_term: bool,
 ) -> Result<Vec<CertificateRevocation>, Error> {
     let mut rows = Vec::new();
-    if let Some(path) = &judgement.path {
-        rows.extend(path_revocation(
-            pool,
-            path,
-            judgement.validation_time.time(),
-            AnswersFrom::Anywhere,
-        )?);
+    // A signer refused for its purpose has no public path, but its issuers
+    // can still confirm a withdrawal along any path that holds.
+    if !judgement.held.is_empty() {
+        rows.extend(
+            paths_revocation(
+                pool,
+                &judgement.held,
+                judgement.validation_time.time(),
+                AnswersFrom::Anywhere,
+            )?
+            .all,
+        );
     }
     if !reading.is_timestamp
-        && let (Some(path), Some(timestamp)) = (&judgement.timestamp_path, &judgement.timestamp)
+        && judgement.timestamp_path.is_some()
+        && let Some(timestamp) = &judgement.timestamp
     {
-        rows.extend(path_revocation(
-            pool,
-            path,
-            timestamp.validation_time.time(),
-            AnswersFrom::Anywhere,
-        )?);
+        rows.extend(
+            paths_revocation(
+                pool,
+                &judgement.timestamp_held,
+                timestamp.validation_time.time(),
+                AnswersFrom::Anywhere,
+            )?
+            .all,
+        );
     }
     if long_term && let Some(proven) = &judgement.relies_on {
-        rows.extend(path_revocation(
-            pool,
-            &proven.path,
-            crate::der::date_from_iso(&proven.gen_time),
-            AnswersFrom::Anywhere,
-        )?);
+        rows.extend(
+            paths_revocation(
+                pool,
+                &proven.held,
+                crate::der::date_from_iso(&proven.gen_time),
+                AnswersFrom::Anywhere,
+            )?
+            .all,
+        );
     }
     Ok(rows)
 }

@@ -17,10 +17,10 @@ use crate::judgement::{
 use crate::long_term::long_term_verdict;
 use crate::oids::Digest;
 use crate::revocation::fill::{DEFAULT_MAX_CRL_BYTES, fill_pool};
-use crate::revocation::pool::{AnswersFrom, ValidationPool, read_validation_pool};
+use crate::revocation::pool::{AnswersFrom, PoolPurpose, ValidationPool, read_validation_pool};
 use crate::revocation::source::RevocationSource;
 use crate::revocation::status::Status;
-use crate::trust::{TrustPort, TrustStatus, ValidationTime};
+use crate::trust::{TrustPort, TrustStatus};
 use crate::verify_timestamp::{Stamped, check_timestamp_token};
 
 /// `ValidateSignaturesOptions`.
@@ -57,7 +57,7 @@ pub(crate) async fn read_all(
     doc: &Rc<dyn DocumentHandle>,
 ) -> Result<(Value, ValidationPool, Vec<Reading>), Error> {
     let snapshot = doc.call("signatures.list", None, vec![]).await?;
-    let pool = read_validation_pool(doc).await?;
+    let pool = read_validation_pool(doc, PoolPurpose::Validate).await?;
     let mut readings = Vec::new();
     for signature in
         snapshot.get("signatures").and_then(Value::as_array).cloned().unwrap_or_default()
@@ -84,18 +84,29 @@ pub async fn validate_signatures(
     // Long-term validation always speaks for the times the timestamps
     // prove, so that judgement is made whatever was asked for.
     let requested = options.validation_time.clone().unwrap_or(Requested::Earliest);
-    if let (Some(source), Some(trust)) = (&options.revocation, &trust) {
+    // Every request this call makes to the port carries this one check.
+    let trust_check = TrustCheck::new();
+    if let (Some(source), Some(trust), None) = (&options.revocation, &trust, &pool.store_limit) {
         let times = match &requested {
             Requested::Earliest => vec![Requested::Earliest],
             other => vec![Requested::Earliest, other.clone()],
         };
-        fill_pool(&readings, trust.clone(), &pool, source.clone(), DEFAULT_MAX_CRL_BYTES, &times)
-            .await?;
+        fill_pool(
+            &readings,
+            trust.clone(),
+            &trust_check,
+            &pool,
+            source.clone(),
+            DEFAULT_MAX_CRL_BYTES,
+            &times,
+        )
+        .await?;
     }
-    let at_timestamps = judge(&readings, trust.clone(), &pool, &Requested::Earliest).await?;
+    let at_timestamps =
+        judge(&readings, trust.clone(), &pool, &Requested::Earliest, &trust_check).await?;
     let judged = match &requested {
         Requested::Earliest => None,
-        other => Some(judge(&readings, trust.clone(), &pool, other).await?),
+        other => Some(judge(&readings, trust.clone(), &pool, other, &trust_check).await?),
     };
     let judged = judged.as_ref().unwrap_or(&at_timestamps);
 
@@ -171,12 +182,12 @@ pub async fn verify_timestamp_token(
         &Stamped::Digest { digest: digest.to_vec(), algorithm: algorithm.name().to_string() },
         &[],
     );
-    let pool = ValidationPool::new();
+    let pool = ValidationPool::new(None);
     if let Some(token) = &check.token {
         pool.add_carried(&token.certificates, &token.revocation);
     }
     let trust_check = TrustCheck::new();
-    let judged = judge_token(&check, trust, &trust_check, &ValidationTime::Now, &pool, &[]).await?;
+    let judged = judge_token(&check, trust, &trust_check, None, &pool, &[]).await?;
     Ok(judged.verdict.to_json())
 }
 

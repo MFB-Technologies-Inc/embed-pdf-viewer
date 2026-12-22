@@ -90,6 +90,7 @@ import {
   type Issuer,
 } from '../../../../packages/core/signature/src/signers/test-authority';
 import { buildOcspRequest } from '../../../../packages/core/signature/src/revocation/request';
+import { revocationAddresses } from '../../../../packages/core/signature/src/revocation/addresses';
 
 import type { FakeDocumentSpec, ResponseSpec } from '../fake-engine';
 import { registerPlugin, type PluginEnv, type ScenarioCase, type Step } from '../scenario';
@@ -414,7 +415,12 @@ function signaturePlugin(env: PluginEnv): AnyPlugin {
       validateSignatures: (
         documentId: string,
         options?: Parameters<typeof validateSignatures>[1],
-      ) => validateSignatures(ctx.documentHandle(documentId)!, options),
+      ) =>
+        // The port as `trustOf` builds it, so a request's check is logged as its ordinal.
+        validateSignatures(
+          ctx.documentHandle(documentId)!,
+          options?.trust ? { ...options, trust: trustOf(options.trust as TrustSpec)! } : options,
+        ),
       remoteSign: (port: Parameters<typeof remoteSigner>[0], request: Parameters<ReturnType<typeof remoteSigner>['sign']>[0]) => {
         const signer = remoteSigner(port);
         return signer.sign(request);
@@ -458,7 +464,10 @@ function signaturePlugin(env: PluginEnv): AnyPlugin {
           }),
         ),
       addValidationInfo: (documentId: string, options: Parameters<typeof addValidationInfo>[1]) =>
-        addValidationInfo(ctx.documentHandle(documentId)!, options),
+        addValidationInfo(
+          ctx.documentHandle(documentId)!,
+          options.trust ? { ...options, trust: trustOf(options.trust as TrustSpec)! } : options,
+        ),
       ecdsaRawFromDer: (der: Uint8Array, curve: Parameters<typeof ecdsaRawFromDer>[1]) => ecdsaRawFromDer(der, curve),
       memoryKeyStore: async (ops: { op: 'load' | 'save' | 'remove'; subject: string; record?: unknown }[]) => {
         const store = memoryKeyStore();
@@ -3070,6 +3079,181 @@ await withPki(async () => {
   ]);
 });
 
+// ── held paths asked about withdrawal (long-term.test.ts, collect.test.ts) ──
+
+/**
+ * Cases of upstream's `test/long-term.test.ts` and `test/collect.test.ts` about the paths that
+ * hold, each asked whether a certificate on it was withdrawn. Every identity is built under
+ * {@link withPki}, with "now" at 2026-01-15, the time each scenario judges "now" at, and the
+ * times upstream takes from the clock set from it as the test does.
+ */
+const heldCases: ScenarioCase[] = [];
+const heldCase = (suite: string, text: string, test: string, steps: Step[], engine: Record<string, FakeDocumentSpec>) =>
+  heldCases.push(scenario(`${suite}-${slugOf(text)}`, `${test}: ${text}.`, steps, engine));
+/** Open document `id` of the scenario's engine, as `openDoc` opens `d`. */
+const openAs = (id: string): Step => ({ op: 'call', target: 'documents', method: 'open', args: [{ kind: 'bytes', id, bytes: $b('') }] });
+/** A document whose one signature, by `signer`, is `cms`, with `info` as its validation data. */
+const heldDoc = (cms: Uint8Array, signer: string, info: ReturnType<typeof stored>): FakeDocumentSpec => ({
+  pages: [],
+  services: ['signatures'],
+  responses: [
+    { path: 'signatures.list', value: { chainValid: true, revisions: [{ index: 0 }], signatures: [{ ...ltvSignature, signer: { name: signer } }], protection: {} } },
+    { path: 'signatures.getValidationInfo', value: info },
+    { path: 'signatures.getContents', value: $der(cms) },
+    { path: 'signatures.getDigest', value: $der(authority.digest) },
+  ],
+});
+/** Upstream's `both`: the signature judged by default, at the earliest timestamp, and now. */
+const bothOf = (doc: string, trust: unknown) => [
+  call('validateSignatures', doc, { trust }),
+  call('validateSignatures', doc, { trust, validationTime: { kind: 'earliest-timestamp' } }),
+  call('validateSignatures', doc, { trust, validationTime: { kind: 'now' } }),
+];
+
+// long-term.test.ts:430 "a timestamp authority under a root", :521 "its own certificate trusted as it is"
+await withPki(async () => {
+  const MINUTE = 60 * 1000;
+  const HOUR = 60 * MINUTE;
+  const DAY = 24 * HOUR;
+  const SIGNED = new Date(JAN_2026 - 6 * HOUR);
+  const after = (ms: number) => new Date(SIGNED.getTime() + ms);
+  let clock = new Date(JAN_2026);
+  const ca = await createTestCertificateAuthority({ commonName: 'the certificate authority', now: () => clock });
+  const signer = await ca.issueSigner({ commonName: 'Ada' });
+  const keys = await generateSigningKeyPair('RSA-PKCS1-v1_5', 'sha256', true);
+  const rootCertificate = await issueCertificate({
+    kind: 'authority',
+    commonName: 'the authority root',
+    publicKey: keys.publicKey,
+    privateKey: keys.privateKey,
+    notBefore: new Date(JAN_2026 - 60 * DAY),
+  });
+  const rootDer = new Uint8Array(rootCertificate.toSchema(true).toBER(false));
+  const root: TestIdentity = {
+    certificate: rootDer,
+    keys: keys as CryptoKeyPair,
+    signer: webCryptoSigner({ privateKey: keys.privateKey, certificateChain: [rootDer] }),
+  };
+  const under = await createTimestampAuthorityIdentity('the issued authority', root, { notBefore: new Date(JAN_2026 - 60 * DAY) });
+  /** The root's list of withdrawn certificates, made an hour after the signing. */
+  const list = (withdrawn: Date | null) =>
+    buildCrl({
+      issuer: { certificate: certificateFromDer(root.certificate), privateKey: root.keys.privateKey },
+      thisUpdate: after(HOUR),
+      nextUpdate: after(7 * DAY),
+      revoked: withdrawn ? [{ serialNumber: certificateFromDer(under.certificate).serialNumber, at: withdrawn }] : [],
+    });
+  // What the authority answers about Ada when its clock says a minute after the signing.
+  clock = after(MINUTE);
+  const ada = certificateFromDer(signer.certificate);
+  const ocsp = await ca.revocation.fetch({
+    kind: 'ocsp',
+    url: revocationAddresses(ada).ocsp[0]!,
+    body: await buildOcspRequest(ada, certificateFromDer(ca.certificate)),
+  });
+  // Signed as Ada with a token of the issued authority, which carries its own certificate and
+  // not the root's.
+  const signed = await buildDetachedCms({ digest: authority.digest, hash: 'sha256', profile: 'cades-b', signer });
+  const value = signatureValueOf(parseCmsInternal(signed).signerInfo);
+  const token = await buildTestToken({ digest: sha256(value), authority: under.signer, genTime: SIGNED });
+  const cms = addUnsignedAttribute(signed, timestampTokenAttribute(token));
+  const port = {
+    anchors: { $fn: 'trust.anchors', resolves: [$der(ca.certificate)] },
+    timestampAnchors: { $fn: 'trust.timestampAnchors', resolves: [$der(under.certificate)] },
+  };
+  /** `signedAsItIs`: the file holds the answer about Ada, and with `issuerInFile` the root's certificate. */
+  const asItIs = (issuerInFile: boolean, more: { certificates?: Uint8Array[]; crls?: Uint8Array[] } = {}) =>
+    heldDoc(cms, 'Ada', stored({
+      ocspResponses: [ocsp],
+      certificates: [...(issuerInFile ? [root.certificate] : []), ...(more.certificates ?? [])],
+      crls: more.crls ?? [],
+    }));
+  const good = await list(null);
+
+  heldCase('long-term', 'with its issuer at hand, the issuer is asked', 'long-term.test.ts:539', [
+    ...bothOf('d', port),
+    openAs('e'),
+    ...bothOf('e', port),
+  ], { d: asItIs(true), e: asItIs(true, { crls: [good] }) });
+  heldCase('long-term', 'a directly trusted authority can use an issuer supplied only by the app', 'long-term.test.ts:568', [
+    ...bothOf('d', { ...port, timestampAnchors: { $fn: 'trust.timestampAnchors', resolves: [$der(under.certificate), $der(root.certificate)] } }),
+  ], { d: asItIs(false, { crls: [await list(after(-HOUR))] }) });
+  heldCase('long-term', 'a withdrawal its issuer shows reads revoked', 'long-term.test.ts:587', [
+    ...bothOf('d', port),
+  ], { d: asItIs(true, { crls: [await list(after(2 * HOUR))] }) });
+  heldCase('long-term', 'with no issuer at hand, nobody was asked: unknown, never good', 'long-term.test.ts:601', [
+    ...bothOf('d', port),
+    openAs('e'),
+    ...bothOf('e', port),
+  ], { d: asItIs(false, { crls: [good] }), e: asItIs(false, { crls: [good], certificates: [root.certificate] }) });
+});
+
+// collect.test.ts:509 "a signer under an intermediate the signature leaves out"
+await withPki(async () => {
+  const HOUR = 3600 * 1000;
+  const DAY = 24 * HOUR;
+  const URL_BASE = 'http://issuing.invalid';
+  const SIGNED = new Date(JAN_2026 - HOUR);
+  const authorityOfTime = await createTimestampAuthorityIdentity('the timestamp authority', undefined, {
+    notBefore: new Date(JAN_2026 - 60 * DAY),
+  });
+  const make = async (
+    kind: 'authority' | 'signer',
+    commonName: string,
+    issuer?: Issuer,
+    addresses?: { ocsp?: string; crl?: string; issuer?: string },
+  ): Promise<Issuer> => {
+    const pair = await generateSigningKeyPair('RSA-PKCS1-v1_5', 'sha256', true);
+    return {
+      certificate: await issueCertificate({
+        kind,
+        commonName,
+        publicKey: pair.publicKey,
+        ...(issuer ? { issuer } : { privateKey: pair.privateKey }),
+        ...(addresses ? { addresses } : {}),
+      }),
+      privateKey: pair.privateKey,
+    };
+  };
+  const derOf = (certificate: Issuer['certificate']) => new Uint8Array(certificate.toSchema(true).toBER(false));
+  const root = await make('authority', 'the root');
+  const intermediate = await make('authority', 'the intermediate', root, { crl: `${URL_BASE}/root.crl` });
+  const signing = await make('signer', 'Grace', intermediate, { ocsp: `${URL_BASE}/ocsp`, issuer: `${URL_BASE}/intermediate.cer` });
+  const leaf = webCryptoSigner({ privateKey: signing.privateKey, certificateChain: [derOf(signing.certificate)] });
+  // What upstream's source serves, in the order a check asks: the issuer, Grace's responder,
+  // the root's list.
+  const served = [
+    derOf(intermediate.certificate),
+    await buildOcspResponse({
+      certificate: signing.certificate,
+      issuer: intermediate.certificate,
+      signer: intermediate,
+      status: 'good',
+      producedAt: new Date(JAN_2026),
+      thisUpdate: new Date(JAN_2026),
+      nextUpdate: new Date(JAN_2026 + HOUR),
+    }),
+    await buildCrl({ issuer: root, thisUpdate: new Date(JAN_2026), nextUpdate: new Date(JAN_2026 + DAY), revoked: [] }),
+  ];
+  const signed = await buildDetachedCms({ digest: authority.digest, hash: 'sha256', profile: 'cades-b', signer: leaf });
+  const value = signatureValueOf(parseCmsInternal(signed).signerInfo);
+  const token = await buildTestToken({ digest: sha256(value), authority: authorityOfTime.signer, genTime: SIGNED });
+  const fromList = { kind: 'other', name: 'a list' };
+  const list = answering({
+    anchors: [
+      anchorJson({ certificate: derOf(root.certificate), uses: ['signatures'] }, fromList),
+      anchorJson({ certificate: authorityOfTime.certificate, uses: ['timestamps'] }, fromList),
+    ],
+    missing: [],
+  });
+  heldCase('collect', 'a list is asked again with the fetched issuer, and its anchor then holds', 'collect.test.ts:631', [
+    call('validateSignatures', 'd', {
+      trust: list,
+      revocation: { fetch: { $fn: 'revocation.fetch', seq: served.map((der) => ({ resolves: $der(der) })) } },
+    }),
+  ], { d: heldDoc(addUnsignedAttribute(signed, timestampTokenAttribute(token)), 'Grace', stored()) });
+});
+
 export const suites: Suite[] = [
   {
     kind: 'function',
@@ -3135,6 +3319,6 @@ export const suites: Suite[] = [
     file: 'core/signature-long-term.json',
     describes:
       'packages/core/signature: trusted signature and document timestamps, long-term validation, attachSignatureTimestamp, completeSignature, the gate on tokens, and checkRevocationAnswer branch by branch.',
-    cases: longTermCases2,
+    cases: [...longTermCases2, ...heldCases],
   },
 ];
