@@ -153,3 +153,42 @@ check answers; a `PERF` comment marks it at the call. The case that needs it is
 `unlock_restores_once_after_a_wrong_password_and_wakes_an_existing_sender` in
 `crates/epdf-engine/tests/sync_restore.rs`: the user password with `mode: 'owner'` must leave the
 document locked.
+
+### CU-C5b-D1: native storage needs only `user_id` of the identity
+
+Upstream's `Identity` also carries `email`, `title`, `organization` and `organizationalUnit`
+(`packages/engine-core` at 401af2f8db), and `LocalEngine.open` refuses `syncStorage` unless
+`identity.userId` is non-blank text (`LocalEngine.ts:170-180`). The native `SyncIdentity` keeps
+`user_id`, `display_name`, `group_id` and `groups`; CU-C5b adds none of the four. Storage reads
+only `userId`, which `NativeEngine::open` checks with upstream's words, `InvalidArg` "syncStorage
+requires server order and identity.userId" (`crates/epdf-viewer-host/tests/sync_recovery.rs`,
+`only_an_identified_server_writer_with_current_access_can_touch_the_store`). The cost is an app
+that sets the other fields on the web and finds no place for them natively; a later task adds them
+if a native caller needs them.
+
+### CU-C5b-D2: a storage-backed document's calls wait in a per-document line
+
+Upstream's `WorkerQueue` holds every job on the main thread and sends one when `jobOrder` lets it
+(`waitsForReads`, `WorkerQueue.ts:169-425`). The native worker already answers in the order it is
+sent, so `crates/epdf-viewer-host/src/sync_storage/gate.rs` only decides when a call of a
+storage-backed document is sent: a mutation, the restore and the unlock check wait for every call
+of their document already out and hold back the rest until stored; a close waits for everything
+before it. Documents without storage keep no line. Two consequences differ from upstream. A
+recovery copy is sent at once unless a mutation holds the line, so `a queued copy checks
+eligibility again when the worker is ready` (`sync-storage.test.ts:934`) has no native case: no
+other document's call can keep it waiting. And a call the worker drops unanswered after its abort
+still leaves the line, through a drop guard on its reply. Tests that lose, delay or change a reply
+use `native_engine::intercept_replies`, a hidden hook standing in for upstream's transport spies.
+
+### CU-C5b-D3: the storage traits live on the kernel thread
+
+Upstream's `SyncStorage` and `SyncStorageSession` are plain objects on the main thread. The Rust
+`StorageBackend` and `StorageSession` (`crates/epdf-viewer-host/src/sync_storage/mod.rs`) are `Rc`
+traits on the kernel thread, answering with kernel promises; CU-C5c adapts the foreign traits to
+them. An open names its storage as `{"$storage": n}` from `register_storage`, as bytes cross as
+`{"$host": n}`. `StorageSession::release` answers `Result<(), Error>` where upstream's may throw;
+an `Err` becomes `storage-release-failed` at close. One kernel thread holds one viewer engine, so
+`multiple hosts and concurrent readers stay isolated during a native storage wait`
+(`sync-storage.test.ts:1135`) runs as two storage-backed documents of one engine, and `a Node file
+restores offline across runtimes` (`sync-recovery.test.ts:48`) closes its first document where
+upstream destroys the first engine.

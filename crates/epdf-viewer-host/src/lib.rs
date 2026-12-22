@@ -16,6 +16,7 @@ pub mod native_engine;
 pub mod png_encoder;
 pub mod session;
 pub mod sync;
+pub mod sync_storage;
 pub mod translate;
 
 // Nothing here calls `epdf_uniffi`, and rustc leaves an unreferenced

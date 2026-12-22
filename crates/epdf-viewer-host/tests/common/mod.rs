@@ -3,6 +3,9 @@
 
 use std::sync::Arc;
 
+pub mod kernel;
+pub mod memory_storage;
+
 use epdf_ffi::ViewerError;
 use epdf_viewer_host::{OpenDocumentOptions, ViewerDelegate};
 
