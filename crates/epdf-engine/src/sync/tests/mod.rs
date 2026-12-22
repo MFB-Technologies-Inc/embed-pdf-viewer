@@ -2,6 +2,7 @@
 //! and of the helper `test/helpers/syncDevices.ts` they share.
 
 mod answer;
+mod checkpoint;
 mod codec;
 mod codec_round_trip;
 mod devices;

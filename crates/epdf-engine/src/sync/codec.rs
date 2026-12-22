@@ -165,7 +165,7 @@ fn answer_envelope(answer: &SyncAnswer) -> Value {
     Value::Object(map)
 }
 
-fn base_value(base: &SyncBase) -> Value {
+pub(crate) fn base_value(base: &SyncBase) -> Value {
     serde_json::to_value(base).unwrap_or(Value::Null)
 }
 
@@ -396,7 +396,7 @@ pub fn parse_sync_answer(
 }
 
 /// A base [`assert_base`] passed, as its fields read.
-fn base_of(base: &Value) -> SyncBase {
+pub(crate) fn base_of(base: &Value) -> SyncBase {
     let text = |field: &str| base.get(field).and_then(Value::as_str).map(str::to_owned);
     SyncBase {
         sha256: text("sha256").unwrap_or_default(),
@@ -405,7 +405,7 @@ fn base_of(base: &Value) -> SyncBase {
     }
 }
 
-fn records_of(value: &Value) -> Vec<SyncRecord> {
+pub(crate) fn records_of(value: &Value) -> Vec<SyncRecord> {
     value
         .as_array()
         .map(|records| records.iter().cloned().map(SyncRecord::from_value).collect())

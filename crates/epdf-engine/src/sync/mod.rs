@@ -28,6 +28,14 @@
 //! ```compile_fail,E0603
 //! let _ = epdf_engine::sync::state::empty_sync_state;
 //! ```
+//!
+//! ```compile_fail,E0603
+//! let _ = epdf_engine::sync::checkpoint::sync_checkpoint_of;
+//! ```
+//!
+//! ```compile_fail,E0603
+//! let _ = epdf_engine::sync::read_checkpoint::read_sync_checkpoint;
+//! ```
 
 // The engine's sync feature (`features::sync`) calls the planners and the
 // state; the answer planner and the ordering are the server's, which no
@@ -36,6 +44,7 @@
 
 pub(crate) mod answer;
 pub(crate) mod answer_keys;
+pub mod checkpoint;
 pub mod codec;
 pub(crate) mod draft;
 pub mod key;
@@ -43,12 +52,14 @@ pub(crate) mod local;
 pub(crate) mod ordering;
 pub mod owner;
 pub(crate) mod plan;
+pub(crate) mod read_checkpoint;
 pub mod reconcile;
 pub(crate) mod record_checks;
 pub(crate) mod records;
 pub mod revision;
 pub mod rights;
 pub(crate) mod state;
+pub mod storage;
 pub mod types;
 pub(crate) mod waiting;
 
@@ -66,6 +77,10 @@ pub fn project_sync_annotation(
     records::sync_annotation_of(annotation, key_of, annotation_of)
 }
 
+pub use checkpoint::{
+    MAX_SYNC_SUBMISSIONS, SYNC_CHECKPOINT_FORMAT, SYNC_CHECKPOINT_VERSION, StoredSyncSubmission,
+    SyncCheckpoint, SyncCheckpointChanges, SyncCheckpointHeader, SyncCheckpointScope,
+};
 pub use codec::{
     SyncTransferOptions, parse_sync_answer, parse_sync_change, parse_sync_snapshot,
     split_sync_snapshot, stringify_sync_answer, stringify_sync_change, stringify_sync_snapshot,
@@ -81,6 +96,7 @@ pub use revision::{
     later_revision, next_sync_revision,
 };
 pub use rights::{SyncAuthor, SyncAuthorContext, SyncRightsVerdict, check_sync_record};
+pub use storage::SyncStorageBatch;
 pub use types::{
     ResourceId, SYNC_ANSWER_FORMAT, SYNC_ANSWER_VERSION, SYNC_CHANGE_FORMAT, SYNC_CHANGE_VERSION,
     SyncAnnotation, SyncAnswer, SyncAnswerRows, SyncApplyResult, SyncBase, SyncChange, SyncDrop,
