@@ -103,6 +103,35 @@ no signature.
 > instead: each commits the drafts first, and stops before anything is sealed when one doesn't
 > land.
 
+## Draw a signature without a certificate
+
+To put a picture of a signature in a field and seal nothing, set the mode to `.visual`:
+
+@Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/DrawAVisualSignature")
+
+`mark` is the bytes of a PDF or an image. In a `PDFReaderModel` reader with `.forms`, a tap on a
+signature box makes that field the target, and ``SignatureCapability/events`` delivers
+`.targetChanged` with it. Ask for the mark then, and pass it to
+``SignatureCapability/place(_:at:)``. Placing it clears the target, which arrives as `.targetChanged`
+with `nil`. When the user cancels instead, call ``SignatureCapability/setTarget(_:)`` with `nil`
+yourself: a tap on the box that's already the target reports nothing.
+
+``SignatureMode`` decides what `place` does with a mark in a field:
+
+| Mode | A mark placed in a field |
+|---|---|
+| `.sign`, the default | Signs with the viewer's signer. Without one it throws ``PDFError/Code/invalidInput`` ("no signer: set one on the viewer first"). |
+| `.visual` | Is drawn in, and nothing is sealed. |
+| `.finish` | Is drawn in. ``SignatureCapability/finish(_:with:)`` seals it later. |
+| `.ask` | Isn't drawn. `.signRequested` arrives, and your app decides. |
+
+``SignatureCapability/fill(_:with:)`` draws a mark in whatever the mode, and
+``SignatureCapability/clearField(_:)`` takes it out again.
+
+> Important: A drawn mark proves nothing about who made it or whether the document changed since. The
+> field still counts as unsigned: it stays in ``SignatureCapability/unsignedFields()`` and
+> ``SignatureCapability/validate(_:)-(SignatureValidateRequest)`` has no verdict for it.
+
 ## Timestamps and revocation
 
 Timestamps and revocation answers come over the network, through one transport per viewer that

@@ -27,7 +27,9 @@ public typealias AnnotationCreationDraft = EmbedPDFBindings.AnnotationCreationDr
 /// One control in a style panel, for a tool or the selection: the field
 /// `key` it edits, the kind of `control`, its `label` and the `labelKey`
 /// to translate it with. The range or options it offers are in
-/// `propertyJson`.
+/// `propertyJson`: `min`, `max` and `step` for a `number`, `options` for a
+/// `choice`, `allowsNone` for a `color` that can be removed, and `format`
+/// for a `textFormat`. The other controls are `flag`, `text` and `link`.
 public typealias AnnotationProperty = EmbedPDFBindings.AnnotationProperty
 /// Which annotations `AnnotationCapability.list(_:)` returns: those on
 /// `pages`, of `subtype` (the wire string, such as `"ink"`), or both. A
@@ -119,6 +121,10 @@ public typealias AnnotationThreadChange = EmbedPDFBindings.AnnotationThreadChang
 /// values as an engine field bag in `valuesJson`, and the keys whose
 /// values differ across the selection in `mixed`. For a tool, `mixed` is
 /// always empty.
+///
+/// `valuesJson` is an object keyed by each property's `key`. A value that's
+/// none is `null`, and one that isn't set is `{"$undefined":true}`. To read
+/// a tool's values typed, use `AnnotationToolsCapability.defaults(for:as:)`.
 public typealias AnnotationSelectionProps = EmbedPDFBindings.AnnotationSelectionProps
 /// A text style that `AnnotationSelectionCapability.toggle(_:)` turns on
 /// or off: `.bold`, `.italic` or `.underline`.
@@ -936,9 +942,9 @@ public struct AnnotationDraftsCapability: Sendable {
 
   /// Makes the ink drawing that waits for its next stroke an annotation
   /// now, instead of after the tool's pause. A stroke still being drawn is
-  /// left alone, and with no drawing waiting this does nothing. Call it
-  /// before ``PDFViewer/save(_:mode:)``: a drawing still waiting isn't in
-  /// the saved bytes.
+  /// left alone, and with no drawing waiting this does nothing.
+  /// ``PDFViewer/save(_:mode:)`` finishes a waiting drawing itself, so you
+  /// don't need this before a save.
   ///
   /// It returns once the annotation is shown, before the engine confirms
   /// it; the confirmed annotation arrives as a `.created` event on

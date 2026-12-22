@@ -31,6 +31,13 @@ The package runs on iOS 17 and macOS 14 or later, and has three products:
 - `EmbedPDFUI`, the SwiftUI reader and the views it's built from. It re-exports
   `EmbedPDFModels` but not `EmbedPDF`, so a SwiftUI app imports `EmbedPDF` and `EmbedPDFUI`.
 
+> Note: With the upcoming feature `MemberImportVisibility` on
+> (`SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY` in Xcode), also add `import EmbedPDFBindings` to
+> each file that uses a member of a type such as ``DocumentInfo`` or ``Point``. Those types are
+> declared in that module, and without the import the compiler reports "property 'id' is not available
+> due to missing import of defining module 'EmbedPDFBindings'". The snippets in these articles leave
+> it out. There's no product to add: the module comes with `EmbedPDF`.
+
 The engine is a prebuilt binary, `EmbedPDFBindings.xcframework.zip`, which SwiftPM downloads from
 the release the manifest pins and checks against its checksum. Nothing builds Rust on your
 machine.
@@ -52,8 +59,11 @@ Signing & Capabilities, App Sandbox:
   Folder for a file in `~/Downloads`. User Selected File alone doesn't reach it.
 - Outgoing Connections (Client) to open a remote URL.
 
-Without them the open ends in `.failed`, and the error's `detail` carries the reason the read
-was refused.
+On iOS there's no entitlement to add, but a file the user picks needs security-scoped access around
+the open. <doc:OpeningAndSaving> shows it.
+
+Without the entitlements the open ends in `.failed`, and the error's `detail` carries the reason
+the read was refused.
 
 ## Show a PDF
 

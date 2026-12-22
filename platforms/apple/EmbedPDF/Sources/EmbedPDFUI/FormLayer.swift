@@ -215,9 +215,7 @@ public struct FormLayer: View {
   }
 
   /// The smallest tap area a box gets, in view points: the 44-point minimum
-  /// of Apple's Human Interface Guidelines. A box any smaller can lose the
-  /// tap to the reader under it: in the demo, a 13-point checkbox never got
-  /// a tap at its centre, while the same box with a 17-point tap area did.
+  /// of Apple's Human Interface Guidelines.
   package static let minimumHitSize: CGFloat = 44
 
   /// How far each box's tap area reaches past its unturned sides, `width`

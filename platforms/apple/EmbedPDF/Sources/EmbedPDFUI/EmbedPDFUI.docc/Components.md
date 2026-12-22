@@ -94,6 +94,11 @@ under it stops panning with one finger. That fits a selection mode your app swit
 `activation: .longPress` leaves a plain drag to the reader: a long press arms the selection, and
 it begins where the finger is when it next moves.
 
+With a mouse the two differ the same way. Under `.longPress` the user has to press, hold and then drag
+to select, and that's what ``PDFReaderView`` uses on macOS too. Under `.drag` a plain drag selects, as
+Mac users expect. Scrolling with a trackpad or a wheel still works there, so `.drag` suits a Mac reader
+of your own all the time, not only in a selection mode. The cost is that dragging no longer pans.
+
 > Important: Under a `.longPress` overlay, the reader's drag waits for the long press to fail, so
 > it reports at the first move or at the lift rather than on touch-down. A tap's drag then reaches
 > the stage after the tap's own effect has started, and cancels it: a double tap's zoom, or the
@@ -111,14 +116,15 @@ returns to the default one. `ToolModel.isSelected(_:)` and
 `isDisabled(_:)` give a picker of your own the same rules, and `buttonTapped(_:)` runs the same
 toggle from your own buttons.
 
-A tool's annotation appears when its gesture commits. The reader draws no live preview, so
-nothing shows while a stroke is being drawn.
+A tool's annotation appears in the page image once its gesture commits. ``StageReaderView`` draws
+nothing before that. To show a stroke or shape while it's drawn, lay an ``AnnotationOverlay`` over
+each page and run its model's `start()`. ``PDFReaderView`` does both with `.tools`.
 
 The `ink` and `inkHighlight` tools commit later than the others. Each holds a finished stroke for
-800 ms so the next stroke can join the same annotation, and the drawing appears only when that
-wait runs out and the page redraws. Switching tools ends the wait at once, and so does
-`finishInkDraft()` on `try await session.viewer.annotations(for: session.document).drafts`. Call
-it before you save: a drawing still waiting isn't in the saved bytes.
+800 ms so the next stroke can join the same annotation, and the page image shows the drawing only
+when that wait runs out and the page redraws. Switching tools ends the wait at once, and so do a save
+and `finishInkDraft()` on
+`try await session.viewer.annotations(for: session.document).drafts`.
 
 `setInkBehavior(_:for:)` on `try await session.viewer.annotations(for: session.document).tools`
 changes this per tool. An `InkToolBehavior` with a zero `joinWindow` makes every stroke its own

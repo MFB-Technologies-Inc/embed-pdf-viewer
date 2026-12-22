@@ -124,7 +124,12 @@ public typealias StageVisiblePage = EmbedPDFBindings.StageVisiblePage
 /// What the view is looking at on a page, with the zoom intent. Pass it back
 /// as ``StageGoToOptions``'s `viewpoint` to return to the same spot.
 public typealias StageViewpoint = EmbedPDFBindings.StageViewpoint
-/// Every setting and the position, as one value you can store.
+/// Every setting and the position, as one value to keep in memory and
+/// restore later, such as when a tab comes back.
+///
+/// It isn't `Codable`. To keep a position between launches, store the page
+/// index, spot and zoom of `StageCapability.viewpoint()` in a type of your
+/// own and pass them back through ``StageGoToOptions``'s `viewpoint`.
 ///
 /// `cursor` is the current page's index, and `nil` restores page 0. Restore it
 /// with `StageCapability.applyViewState(_:)`, or from a
@@ -625,8 +630,9 @@ public struct StageCapability: Sendable {
   ///
   /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func refit() async throws(PDFError) { try await bridged { try await handle.refit() } }
-  /// Every setting and the position, as one value you can store and pass to
-  /// ``applyViewState(_:)``.
+  /// Every setting and the position, as one value to keep in memory and pass
+  /// to ``applyViewState(_:)``. It isn't `Codable`; see ``StageViewState``
+  /// for what to write to disk.
   ///
   /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func viewState() async throws(PDFError) -> StageViewState { try await bridged { try await handle.viewState() } }
