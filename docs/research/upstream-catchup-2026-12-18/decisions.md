@@ -603,8 +603,10 @@ CU-C8 adds pass (below). The four that fail are the four whose app ports delegat
 `trustedCertificates()`'s result: `switchable` and `held` call `named.trustAnchors(request)`. In the
 browser bundle that result is a description with no members (CU-SC5-D2), so the call throws, the
 port reads as a gap, and the signer reads "Not checked" where upstream shows "Valid" or "Validation
-failed". No new divergence: CU-SC5-D2 already names this and the way around it,
-`combineTrust(trustedCertificates(x), port)`.
+failed". This records one new divergence. CU-SC5-D2 already names the "Valid" half and the way
+around it, `combineTrust(trustedCertificates(x), port)`. The "Validation failed" half is new: on the
+Rust kernel no app port can make validation fail, as the next paragraph explains, so where upstream
+shows "Validation failed" the Rust kernel shows "Not checked".
 
 Upstream reaches "Validation failed" by breaking the validator from inside a port: `switchable`'s
 anchors throw when the validator reads their `uses`. That route is closed on the Rust kernel
@@ -662,9 +664,12 @@ throw `wrong-sync-order` on the other: `observeChanges`, `sends`, `pending`, `pe
 `answer` (`crates/epdf-viewer-host/src/native_engine.rs:2148`, `:2539`, `:2547`). `apply` works on
 either order: without an author it is the trusted restore on both, and with an author on a
 server-ordered document it throws `invalid-input` ("sync: server rows must be authoritative",
-`native_engine.rs:2228-2230`). `snapshot`, `keyOf` and `refOf` work on both. The cost is a source
-break: `sync(document)` called outside a coroutine no longer compiles, and `DocumentSync.apply`
-and `observeChanges` moved to `DocumentSync.Client`.
+`native_engine.rs:2228-2230`). `snapshot`, `keyOf` and `refOf` work on both. `Disabled` keeps
+`snapshot`, `keyOf` and `refOf` too (`keyOf` and `refOf` answer; the rest throw `sync-disabled`),
+plus two `apply` overloads that can only throw `sync-disabled`. .NET's `Disabled` keeps the same
+three (CU-C10-D1); Swift's `.disabled` carries nothing (CU-C11-D1). The cost is a source break:
+`sync(document)` called outside a coroutine no longer compiles, and `DocumentSync.observeChanges`
+moved to `DocumentSync.Client`. `apply` is on every order's type.
 
 ### CU-C9-D3: a Kotlin `SyncStorage.acquire` answers `null` for a busy slot
 
@@ -674,6 +679,9 @@ busy and a throw for a failure. Each call runs on `Dispatchers.Default` in a sco
 and cancels when it shuts down or closes; a kernel cancellation cancels the call's job.
 
 ### CU-C9-D4: `TrustAnchors` keeps the plain trust path; `uses` and `name` go through `port()`
+
+Superseded by the final review's ruling, which now holds on all three wrappers: see "One trust
+rule for `TrustAnchors`" under CU-C11-D4. The text below is the decision as CU-C9 made it.
 
 `TrustAnchors` gains `uses` and `name`, which the plain `SignatureTrust` trait can't carry. They
 apply only through `TrustAnchors.port()`, a `trustedCertificates` port the app sets with the new
@@ -764,6 +772,9 @@ The cost: this departs from the brief's literal "`ISignatureTrust` gains an asyn
 `TrustAnchorsAsync`". The member is on the derived interface. The .NET name differs from the
 native `SignatureTrustProvider` by the interface prefix only.
 
+The `TrustAnchors` routing above became the rule for all three wrappers in the final review: see
+"One trust rule for `TrustAnchors`" under CU-C11-D4.
+
 ### CU-C10-D5: a .NET `SignatureTrustPort` is a description, built per set
 
 The native `SignatureTrustPort` from `from_trust` holds the adapter that marks the viewer's kernel
@@ -791,7 +802,9 @@ refuses (`pending()` on a client document, an author-checked `apply` on a server
 the other type, so the compiler catches what would otherwise be `wrong-sync-order` at run time.
 `clientSync(for:)` and `serverSync(for:)` skip the question for a caller that knows the order; their
 calls still throw `wrong-sync-order` on the other order, which `SyncTests` checks. `.disabled`
-carries no payload. The cost is three source breaks for 0.0.0-swift.20 callers: `sync: true`
+carries no payload, so a Swift app reads `keyOf` on a sync-off document only through
+`clientSync(for:)`. Kotlin's and .NET's `Disabled` keep `snapshot`, `keyOf` and `refOf`
+(CU-C9-D2, CU-C10-D1). The cost is three source breaks for 0.0.0-swift.20 callers: `sync: true`
 becomes `sync: .client`, `sync(for:)` needs `try await`, and its result needs a `switch` or
 `clientSync(for:)`.
 
@@ -829,3 +842,49 @@ next validation. `setTrust` sends such a `TrustAnchors` through `set_signature_t
 `TrustAnchors(der:)` or `(pem:)` without `uses:` keeps the 0.0.0-swift.20 path. DocC can't resolve a
 link to the existential overload by its type (`-((SignatureTrust)?)`, the spelling it suggests,
 then fails), so `FormsAndSignatures.md` names `PDFViewer.setTrust(_:)` in code voice instead.
+
+One trust rule for `TrustAnchors` (final review, 2026-12-22). CU-C9-D4, CU-C10-D4 and this entry
+gave the same `TrustAnchors` three behaviours, and the final review ruled for the .NET one on all
+three wrappers. A `TrustAnchors` goes to `trusted_certificates` only when it has `uses` or `name`
+and at least one certificate. Anything else takes the plain path, so an empty list, named or not,
+reads `unknown`/`none-configured`, and `trustedCertificates([])` set as a port stays configured
+trust with no path. Each wrapper tests that anchors for timestamps alone vouch for no signer when
+set through `setTrust(anchors)`, and that a named empty list reads none-configured.
+
+Two wrappers changed. Swift no longer builds the port in `init(der:name:uses:)` for an empty list
+or for `uses: nil` with no name, and so no longer checks those certificates there. Kotlin's
+`setTrust(anchors)` used to drop `uses` and `name`; it now sets `anchors.port()` when either is
+set, so an app's `TIMESTAMPS` anchors no longer vouch for signatures on Android. The cost is a
+behaviour change the release notes must carry: on Kotlin, as on .NET (CU-C10-D5), a certificate
+the engine can't read in a `TrustAnchors` with `uses` or `name` now throws `invalid-input` from
+`setTrust`, where it used to become a gap in the verdict.
+
+### Final review: a Kotlin `SignatureTrustProvider` is a suspend interface of the wrapper's own
+
+`SignatureTrustProvider::trust_anchors` returns `()`, so a Kotlin exception thrown through the
+generated interface reached UniFFI's unexpected-callback-error path and panicked the kernel
+thread. Kotlin now exposes its own `fun interface SignatureTrustProvider` with `suspend fun
+trustAnchors(request): SignatureTrustAnswer`, and `foreignTrust` wraps it in an internal bridge, as
+.NET's `TrustProviderAdapter` does. The bridge returns at once and runs the provider in a coroutine
+on `Dispatchers.Default`; a throw, an `Error` or a cancellation answers the completion with a
+failure, which the verdict shows as a gap. The `SignatureTrustCompletion` typealias is gone. The
+cost is a source break for code that implemented the generated interface, which no release
+shipped. `DocumentFetcher` has the same shape and stays a follow-up (CU-C6e-D4). Rust is
+unchanged.
+
+### Final review: a recovery read without storage throws `unsupported` everywhere
+
+`SyncRecovery.status()` on a document that no longer keeps anything in storage threw `unsupported`
+on Kotlin, `invalidState` on Swift and `InvalidState` (name `TypeError`) on .NET. Swift and .NET
+now throw `unsupported` with "the document keeps nothing in storage", as CU-C5c-D4 rules. No test
+drives it: no path found leaves a storage-backed document without its storage while it stays open.
+
+### Final review: `SyncConnection.aborted()` leaves nothing behind when its wait is cancelled
+
+The signal has no call to drop a listener, and Rust stays as it is. Kotlin and Swift now register
+one listener per connection on its first wait and keep the waits in a set of their own; a cancelled
+wait removes its entry, and the listener resumes whoever is left. Kotlin's wait throws the
+cancellation; Swift's returns. A gap remains in Rust: the signal tells no listener when the viewer
+is gone first ("Not called if the viewer is gone", `crates/epdf-viewer-host/src/sync_connector.rs:135-136`),
+so a wait that is never cancelled can outlive the viewer. Both docs say to tie a long wait to a
+timeout or a task that ends with the viewer.
