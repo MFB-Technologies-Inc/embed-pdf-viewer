@@ -18,13 +18,45 @@ public static class Concepts
         #endregion
     }
 
+    public static PdfRect Overlay(PageInfo page, PdfRect box, double imageWidth)
+    {
+        #region overlay
+        // Points on the unrotated page, to the page as shown, to pixels of the image you draw.
+        var geometry = page.Geometry;
+        var shown = geometry.ToDisplay(box);
+        var scale = imageWidth / geometry.DisplaySize.Width;
+        var pixels = new PdfRect(shown.X * scale, shown.Y * scale, shown.Width * scale, shown.Height * scale);
+        #endregion
+        return pixels;
+    }
+
+    public static void FileNumbers(PdfRect box, double cropLeft, double cropTop)
+    {
+        #region file-numbers
+        // The file's own numbers: y grows upward, and the crop box can start anywhere.
+        var left = cropLeft + box.X;
+        var top = cropTop - box.Y;
+        var right = left + box.Width;
+        var bottom = top - box.Height;
+        #endregion
+    }
+
+    public static async Task Identity(PdfViewer viewer, DocumentInfo document, PageRef bookmarked)
+    {
+        #region identity
+        // The ref names the page itself; ask for its index when you need a number to show.
+        var index = await viewer.GetPageIndexAsync(bookmarked, document);
+        Console.WriteLine(index < 0 ? "that page was deleted" : $"page {index + 1}");
+        #endregion
+    }
+
     public static async Task Permissions(PdfViewer viewer, DocumentInfo document)
     {
         #region permissions
         // Ask before you offer an action. A refused call throws PdfErrorCode.PermissionDenied.
-        if (await viewer.AllowsAsync(DocumentPermission.Print, document))
+        if (!await viewer.AllowsAsync(DocumentPermission.TextCopy, document))
         {
-            Console.WriteLine("printing is allowed");
+            Console.WriteLine("text may not be copied");
         }
 
         if (!await viewer.CanDownloadAsync(document))
@@ -54,8 +86,49 @@ public static class Concepts
                 case DocumentEvent.Closed closed:
                     Console.WriteLine($"closed {closed.DocumentId}");
                     break;
+                case DocumentEvent.ActiveChanged active:
+                    Console.WriteLine($"active: {active.DocumentId ?? "none"}");
+                    break;
+                case DocumentEvent.PagesChanged pages:
+                    Console.WriteLine($"pages changed in {pages.DocumentId}");
+                    break;
             }
         }
+        #endregion
+    }
+
+    public static async Task StateRevisions(PdfViewer viewer, HistoryCapability history, CancellationToken stop)
+    {
+        #region state-revisions
+        // Subscribe before the first read, so a change made during it still arrives.
+        var revisions = viewer.ObserveStateRevisions(stop);
+        Console.WriteLine($"can undo: {await history.CanUndoAsync(stop)}");
+        await foreach (var _ in revisions)
+        {
+            Console.WriteLine($"can undo: {await history.CanUndoAsync(stop)}");
+        }
+        #endregion
+    }
+
+    public static async Task ReportedErrors(PdfViewer viewer, CancellationToken stop)
+    {
+        #region reported-errors
+        await foreach (var error in viewer.ObserveReportedErrors(stop))
+        {
+            Console.WriteLine($"{error.Code}: {error.Detail}");
+        }
+        #endregion
+    }
+
+    public static async Task Settings(StageCapability stage)
+    {
+        #region settings
+        // A patch changes the members you set and leaves the rest.
+        await stage.UpdateSettingsAsync(new StageSettingsPatch { Spread = StageSpreadMode.Odd });
+        Console.WriteLine((await stage.GetSettingsAsync()).Spread);
+
+        // Back to what the viewer's options said.
+        await stage.ResetSettingsAsync();
         #endregion
     }
 

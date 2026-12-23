@@ -12,22 +12,50 @@
       href: articles/binding-models.md
     - name: Dependency injection
       href: articles/dependency-injection.md
+    - name: Commands and panels
+      href: articles/commands-and-panels.md
 - name: Work with a PDF
   items:
     - name: Opening and saving
       href: articles/opening-and-saving.md
+    - name: Viewing
+      href: articles/viewing.md
+    - name: Rendering
+      href: articles/rendering.md
     - name: Text
       href: articles/text.md
-    - name: Annotations
-      href: articles/annotations.md
-    - name: Forms and signatures
-      href: articles/forms-and-signatures.md
     - name: Document structure
       href: articles/document-structure.md
+    - name: Redaction
+      href: articles/redaction.md
+- name: Annotate
+  items:
+    - name: Annotations
+      href: articles/annotations.md
+    - name: Drawing tools
+      href: articles/drawing-tools.md
+    - name: Stamps
+      href: articles/stamps.md
+    - name: Export and import
+      href: articles/import-export.md
+    - name: Syncing annotations
+      href: articles/sync.md
+- name: Forms and signing
+  items:
+    - name: Forms and signatures
+      href: articles/forms-and-signatures.md
+    - name: Designing forms
+      href: articles/designing-forms.md
+    - name: Signature workflows
+      href: articles/signature-workflows.md
+    - name: Actions and scripts
+      href: articles/actions.md
 - name: Work with the engine
   items:
     - name: Concepts
       href: articles/concepts.md
+    - name: Permissions
+      href: articles/permissions.md
     - name: Plugins
       href: articles/plugins.md
     - name: The engine reader

@@ -13,9 +13,15 @@ through them the way a find bar does:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Text.cs#search)]
 
-Each <xref:EmbedPDF.SearchHit> has its page and its bounds in page space, ready to draw over a
-render. The search is the document's one current search: a new `SearchAsync` replaces the last
-one's hits, and <xref:EmbedPDF.SearchCapability.GetActiveHitAsync*> is the hit the find bar is on.
+Each <xref:EmbedPDF.SearchHit> has its page and its `Segments`, one for each line the match covers,
+in page space and ready to draw over a render. Draw a box for each segment. `Bounds` is the one
+rectangle around them all: right for scrolling to a hit, but on a match that wraps it also covers
+the words between the two halves.
+
+The search is the document's one current search: a new `SearchAsync` replaces the last one's hits,
+and <xref:EmbedPDF.SearchCapability.GetActiveHitAsync*> is the hit the find bar is on. The first
+hit becomes the active one without moving the view. `NextHitAsync`, `PreviousHitAsync` and
+`GoToHitAsync` scroll to the hit they land on, when the viewer has the `Stage` plugin.
 
 When you want every match without touching that state, for an index or an export, use
 <xref:EmbedPDF.SearchCapability.FindAllAsync*>. Here `search` is the capability from above:
@@ -27,6 +33,67 @@ When you want every match without touching that state, for an index or an export
 > document that forbids copying gives you hits without snippets. Pass `ContentInclusion.Always`
 > and the same document throws `permission-denied` instead.
 
+### Search options
+
+With nothing set, a search forgives the differences a reader wouldn't type. These are the members
+of <xref:EmbedPDF.SearchQuery>, all off by default:
+
+| Option | Off | On |
+|---|---|---|
+| `MatchCase` | `total` finds `Total` | Letter case has to match |
+| `WholeWord` | `rate` finds `corporate` | The match has to be a word of its own |
+| `MatchDiacritics` | `resume` finds `résumé` | Accents have to match |
+| `IgnoreWhitespace` | Any run of spaces or line breaks counts as one space | Spaces don't count at all, so `net income` finds `netincome` |
+| `Regex` | The text is what to find | The text is a pattern |
+
+Because a line break counts as a space, a phrase is found when it wraps onto the next line. The
+search also looks past soft hyphens and zero-width characters.
+
+### Search with a pattern
+
+`pattern` is what your user typed:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Text.cs#search-regex)]
+
+The syntax is JavaScript's, in Unicode mode, without backreferences and without lookahead or
+lookbehind. `^` and `$` match at line breaks. A pattern can be 512 characters long, and a match of
+no characters isn't a hit.
+
+`MatchCase` and `WholeWord` work with a pattern. `MatchDiacritics` and `IgnoreWhitespace` don't,
+and turning either on beside `Regex` is refused too. A pattern runs over the page's text as it is,
+so write `\s+` where a phrase can wrap. There's no call that checks a pattern without searching.
+
+### Show results and progress
+
+To fill a results panel, ask for the pages that have hits:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Text.cs#hits-by-page)]
+
+Hits arrive page by page while a search runs. <xref:EmbedPDF.SearchCapability.GetProgressAsync*>
+says how many pages are done, and `ObserveEvents` has a `ProgressChanged` event to redraw on.
+<xref:EmbedPDF.SearchCapability.CancelAsync*> stops the scan and keeps the hits it found, while
+`ClearAsync` drops them. The search starts at the page the stage shows and wraps around, and
+`GetHitsAsync` keeps that order. Pass `from` to start at another page.
+
+You don't have to search again after an edit. When the document changes, yours or a collaborator's,
+the current search runs again a quarter of a second after the changes stop, and its hits move with
+the text. `RefreshAsync` does the same at once.
+
+The engine never draws hits into a page's pixels. Your app fills the boxes, and the settings
+suggest how. Here `page` is a page you're drawing, and `fill` is your own drawing call:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Text.cs#hit-colors)]
+
+The suggestion is `#ffd500` for a hit and `#ff9632` for the active one, multiplied over the page so
+the text stays readable. The same settings hold where a hit lands when the view scrolls to it: 35%
+of the way down, smoothly. Change either with
+<xref:EmbedPDF.SearchCapability.UpdateSettingsAsync*>. The settings belong to the viewer, so they
+apply to every document in it.
+
+Searching needs the `doc.text.search` permission, and
+<xref:EmbedPDF.SearchCapability.CanSearchAsync*> says whether you have it. Pass `snippets: true`
+to ask about snippets as well.
+
 ## Select text
 
 Here `page` is the <xref:EmbedPDF.PageRef> of the page your user pointed at, and the point is in
@@ -37,6 +104,14 @@ page space:
 `GetRectsAsync` gives you the selection's rectangles on one page, in page space, to highlight.
 Read the selected text with `ReadTextAsync`.
 
+> [!IMPORTANT]
+> Call <xref:EmbedPDF.SelectionCapability.EnsureLoadedAsync*> for a page before you ask what is at a
+> point on it or where its boxes are. Until then `SelectWordAtAsync`, `SelectLineAtAsync` and
+> `BeginGestureAtAsync` return `false` and the rectangles are empty, with no error.
+
+`SelectLineAtAsync` takes a whole line, which is what a triple click usually does. The colors are
+yours to draw: `GetSettingsAsync` has a `Color`, and `null` there means your own accent color.
+
 A search hit selects as a text range. Here `search` and `selection` are the two capabilities for
 the same document:
 
@@ -46,3 +121,80 @@ the same document:
 > For a find bar bound to your UI, <xref:EmbedPDF.Models.SearchModel> wraps the search capability
 > with the text, the summary ("3 of 12") and the commands a view binds to. See
 > [Binding the models to your UI](binding-models.md).
+
+### Select by dragging
+
+`page` and `start` are where the pointer went down, `endPage` and `end` where it is now, both in
+page space:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Text.cs#drag-select)]
+
+The selection follows the order of the text, and it can run across pages. A move that isn't over
+text leaves it as it was.
+
+You seldom write this yourself. <xref:EmbedPDF.Models.TextSelectionModel> wraps it for a view, with
+`DragBegan`, `DragChanged` and `DragEndedAsync`, and it loads each page's text and keeps the
+rectangles to draw. In a reader that passes its pointer events to
+[the pointer hub](plugins.md#the-pointer-hub), the default tool already selects text, with a
+double click for a word and a triple click for a line.
+
+### Select from code
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Text.cs#select-from-code)]
+
+Positions count the page's characters as the engine reads them, from 0. They aren't offsets into
+the string `ReadTextAsync` returns, so don't cut that string with them. To get part of a page's
+text, read a smaller range. To select across pages, pass a `SelectionInput.Range` with a start on
+one page and an end on another.
+
+### Show a menu beside the selection
+
+`showMenu` and `hideMenu` are your own:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Text.cs#selection-menu)]
+
+`Committed` is raised once, when a drag, a double click or a triple click ends. A selection made
+from code raises only `Changed`. The anchor is the page where the selection ends and the rectangle
+around the selected text there, in page space.
+<xref:EmbedPDF.StageCapability.PageRectToViewportAsync*> turns it into a place in your view.
+
+To make the selection a highlight, underline or strikeout that stays in the file, see [Mark
+text](annotations.md#mark-text).
+
+### Turned text and right-to-left text
+
+A rectangle is a poor fit for text that runs at an angle. `GetSegmentsAsync` gives a segment for
+each line with a `Quad`, the four corners that follow the text, beside its `Rect`. Fill the quad
+instead when a page can have turned text. A segment's `Advance` is `1` when its text reads left to
+right and `-1` when it reads right to left, so you know which end a caret or a drag handle goes on.
+
+## Read a page's text
+
+You can read text without selecting it. `page` is a `PageRef`:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Text.cs#page-text)]
+
+The user's selection stays as it was, and the page doesn't have to be loaded or on screen. For the
+whole document, go page by page. `output` is any `TextWriter`:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Text.cs#document-text)]
+
+`SelectAllAsync` and `ReadTextAsync` would give you the same text as one string, at the cost of
+holding all of it and of replacing what the user had selected. The text is in the file's own
+order, which for most files is reading order. A scanned page has no text until something recognizes
+it, and reads as an empty string.
+
+If you only read files and never show them, [the engine reader](engine-reader.md) does this with
+less around it.
+
+## Copy, and what a document allows
+
+There's no clipboard call: read the text and give it to your framework's clipboard. Check first.
+<xref:EmbedPDF.SelectionCapability.CanSelectAsync*> asks for `doc.text.select` and
+<xref:EmbedPDF.SelectionCapability.CanCopyAsync*> for `doc.text.copy`. A document can allow
+selecting and forbid copying, and then `ReadTextAsync` throws `permission-denied`. Without
+`doc.text.select` the select calls throw it too, while `BeginGestureAtAsync` only returns `false`.
+
+> [!IMPORTANT]
+> These checks keep your app honest about what the document's author allowed. They don't protect
+> the text: anyone who has the file's bytes can read it with another tool.

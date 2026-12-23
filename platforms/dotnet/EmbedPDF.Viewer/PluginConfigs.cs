@@ -104,7 +104,7 @@ public sealed record StampConfig
 /// <summary>Installs the signature plugin. Needs <see cref="PdfViewerOptions.Interaction"/> and <see cref="PdfViewerOptions.Form"/>.</summary>
 public sealed record SignatureConfig
 {
-    /// <summary>What placing a mark on a field does; left out, it is <see cref="SignatureMode.Sign"/> while a signer is set and <see cref="SignatureMode.Visual"/> otherwise.</summary>
+    /// <summary>What placing a mark on a field does; left out, it is <see cref="SignatureMode.Sign"/>, with or without a signer.</summary>
     public SignatureMode? Mode { get; init; }
 
     /// <summary>Whether certifying signatures are allowed.</summary>

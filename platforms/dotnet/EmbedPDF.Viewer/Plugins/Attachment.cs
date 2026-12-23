@@ -38,7 +38,7 @@ public sealed record AttachedFile(
 /// <param name="Data">Its bytes.</param>
 public sealed record AttachmentFileSource(ReadOnlyMemory<byte> Data)
 {
-    /// <summary>Its file name; the engine picks one when left out and makes a taken name unique.</summary>
+    /// <summary>Its file name. Adding a file without one throws <see cref="PdfErrorCode.InvalidInput"/>; the engine makes a taken name unique.</summary>
     public string? Name { get; init; }
     /// <summary>Its media type.</summary>
     public string? MimeType { get; init; }

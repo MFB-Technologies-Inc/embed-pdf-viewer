@@ -339,7 +339,7 @@ public sealed class StageCapability : IDisposable
     public Task SetViewRotationAsync(double degrees, CancellationToken cancellationToken = default) =>
         viewer.Run(() => handle.SetViewRotation(degrees), cancellationToken);
 
-    /// <summary>Turns the view by <paramref name="delta"/> degrees.</summary>
+    /// <summary>Turns the view a quarter: clockwise for a <paramref name="delta"/> of 90, counterclockwise for any other value. For another angle, use <see cref="SetViewRotationAsync"/>.</summary>
     public Task RotateViewByAsync(double delta, CancellationToken cancellationToken = default) =>
         viewer.Run(() => handle.RotateViewBy(delta), cancellationToken);
 

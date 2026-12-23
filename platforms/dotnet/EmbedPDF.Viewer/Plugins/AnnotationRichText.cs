@@ -4,8 +4,8 @@ namespace EmbedPDF;
 
 /// <summary>
 /// An annotation's comment as styled text (<c>/RC</c>): paragraphs of runs.
-/// The style maps are open JSON objects, written as given (CSS-like keys such
-/// as <c>font-weight</c>). Writing one sets <c>contents</c> to its plain text.
+/// The style maps are open JSON objects with the engine's keys, such as
+/// <c>weight</c>; it ignores a key it doesn't know, CSS names included. Writing one sets <c>contents</c> to its plain text.
 /// </summary>
 /// <param name="Paragraphs">The paragraphs, in order.</param>
 public sealed record AnnotationRichText(IReadOnlyList<AnnotationRichTextParagraph> Paragraphs)

@@ -1,0 +1,347 @@
+# Signature workflows
+
+A signature has two halves. The **mark** is what people see in the field, such as a drawn name. The
+**key** seals the document, so that any later change shows. This page covers both: marks without a
+key, certifying, signers who follow one another, keys held elsewhere, timestamps, and what a signed
+document refuses. To sign one field with a certificate and check the result, start with
+[Sign](forms-and-signatures.md#sign) and [Validate](forms-and-signatures.md#validate).
+
+The examples take `viewer`, a viewer started with the `Interaction`, `Form` and `Signature`
+plugins; `document`, an open <xref:EmbedPDF.DocumentInfo>; `signatures`, the document's
+<xref:EmbedPDF.SignatureCapability>; `field`, the <xref:EmbedPDF.FormFieldRef> of an unsigned
+signature field; and `signer`, an <xref:EmbedPDF.ISignatureSigner>.
+
+## Prepare a signature field
+
+A signature lives in a form field. Many files already have one, and `GetUnsignedFieldsAsync` lists
+those that are still open. To add one, create a form field of the signature family. Here `page` is
+the <xref:EmbedPDF.PageRef> it goes on, and the box is in [page space](concepts.md#coordinates):
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/SignatureWorkflows.cs#prepare-field)]
+
+Add every field before the first signature. A new field is a change that breaks an approval
+signature, and a certified document refuses it. Turning a page breaks one too, so straighten
+scanned pages first. [Designing forms](designing-forms.md) has the tools for placing fields by
+hand.
+
+## Draw a signature without a certificate
+
+When a document only has to look signed, draw the mark and seal nothing. Here `artwork` is a PNG, a
+JPEG or a one-page PDF:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/SignatureWorkflows.cs#draw-mark)]
+
+> [!IMPORTANT]
+> A drawn mark proves nothing about who made it, or whether the document changed since. The field
+> still counts as unsigned: it stays in `GetUnsignedFieldsAsync`, and `ValidateAsync` has no verdict
+> for it.
+
+`PlaceAsync` puts a mark where the user points, and what it does in a signature field depends on
+<xref:EmbedPDF.SignatureConfig.Mode>:
+
+| `SignatureMode` | A mark placed in a field |
+|---|---|
+| `Sign`, the default | Signs with the viewer's signer. Without one it throws `invalid-input`. While `AllowCertify` is on and nothing is signed yet, it raises `SignatureEvent.SignRequested` instead, so you can offer a certification. |
+| `Visual` | Is drawn in, and nothing is sealed. |
+| `Finish` | Is drawn in. [`FinishAsync`](#finish-a-signers-part) seals it later. |
+| `Ask` | Isn't drawn. `SignatureEvent.SignRequested` carries the field and the mark, and your app decides. |
+
+`FillAsync` draws whatever the mode. With <xref:EmbedPDF.SignaturePlaceTarget.Free>, `PlaceAsync`
+puts the mark anywhere on a page as a stamp annotation, which needs the `Annotation` plugin.
+
+The .NET viewer ships no signature pad and no dialog, so collecting the mark is your app's part.
+Here `form` is the document's <xref:EmbedPDF.FormCapability>, `point` where the user clicked on
+`page`, and `askForMark` shows your pad and returns the artwork, or `null` when the user cancels:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/SignatureWorkflows.cs#place-on-click)]
+
+When the pad is a panel that stays open, let `SetTargetAsync` remember which field the next mark
+goes to. It raises `SignatureEvent.TargetChanged`, and a mark that lands in the field clears it.
+`RequestInspectionAsync` raises `SignatureEvent.InspectionRequested` in the same way, for the panel
+that shows a signed field's details. Nothing in the packages calls either one for you.
+
+`PlaceAsync` also takes an [image field](forms-and-signatures.md#image-fields), such as a box for
+initials. The mark goes in as its picture in every mode, and nothing is signed.
+
+### Keep a person's signature
+
+With the `Stamp` plugin installed, a signature can be stored and offered again. Here `strokes` holds
+the lines your pad recorded, in points:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/SignatureWorkflows.cs#saved-signature)]
+
+<xref:EmbedPDF.StampMark> also takes [typed text or a picture](stamps.md#make-stamps).
+`StampCapability.ArmAsync` arms a stored mark instead: with
+[pointer input](viewing.md#pointer-touch-and-wheel) reaching the viewer, the next click on a
+signature field does what the mode says, and a click anywhere else places a stamp. A library lives
+in memory until you save it with `StampCapability.PersistAsync`.
+
+## Choose how to sign
+
+<xref:EmbedPDF.SignatureSignInput> holds what a signing can say:
+
+| Member | What it sets | Left out |
+|---|---|---|
+| `Mark` | The artwork drawn into the field. | The field keeps what it shows. |
+| `Signer` | `Name`, `Reason`, `Location` and `ContactInfo`, written into the file as claims nobody checks. | The name is the certificate's common name. |
+| `Certify` | The [certification](#certify-a-document) level, 1 to 3. | An ordinary approval signature. |
+| `Lock` | The fields this signature [freezes](#lock-fields). | The rest of the field's group, and every filled-in field that anyone may fill. |
+| `TimestampAuthority` | This signing's authority, or `SignatureCallAuthority.Without`. | The one in the settings. |
+| `ContentsSizeBytes` | The room the file reserves for the signature, 256 bytes to 4 MiB. | Worked out from the key and the authority. |
+
+Unsaved changes become part of what is signed, so you don't have to save first. Drafts the form
+plugin holds are written before the signing too. If the form's own rules refuse one, `SignAsync`
+throws `invalid-input` and signs nothing. Text that sits only in a control of yours isn't known to
+the viewer: set it on the field before you sign.
+
+The reserved room is written whether the signature fills it or not, at two bytes of file for each
+byte of room. You rarely set it for `SignAsync`: a room too small for the key is refused before the
+key is asked to sign.
+
+> [!NOTE]
+> A signing can't be undone, and it empties the undo history.
+
+### Certify a document
+
+The first signature in a document can certify it: the signer says which changes may follow.
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/SignatureWorkflows.cs#certify)]
+
+| `Certify` | What may follow |
+|---|---|
+| 1 | Nothing, not even another signature or a timestamp. |
+| 2 | Filling in the form and signing. |
+| 3 | Filling in, signing and annotations. |
+
+Certifying needs the `doc.sign.certify` permission. The `AllowCertify` setting, off by default,
+decides what your interface offers: `CanCertifyAsync` answers `false` without it, and with it
+`PlaceAsync` in `Sign` mode asks your app first. `SignAsync` certifies either way. Certifying after
+another signature fails with `operation-failed`.
+
+Level 1 also rules out [validation data](#keep-a-signature-checkable-for-years), so choose level 2
+and lock the fields when the signature has to stay checkable.
+
+### Lock fields
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/SignatureWorkflows.cs#lock)]
+
+`Include` locks the fields you name, `Exclude` every other field, and `All` the whole form. When
+you name a lock, only that lock applies. A field that carries a lock of its own from whoever made
+the PDF keeps that one, and naming a different one is refused.
+
+## Finish a signer's part
+
+When people fill in a form and then sign it, the signature has to come last. Install the plugin with
+`SignatureMode.Finish`: marks are only drawn in, and one call checks and seals the signer's part.
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/SignatureWorkflows.cs#finish)]
+
+`FinishAsync` picks the first field in document order that the user may sign, unless
+`SignatureFinishOptions.Field` names one. It writes today's date into the user's own fields with the
+`date-signed` purpose, checks that every required field is filled in and passes the form's rules,
+asks the key, checks the form once more, and seals. An empty signature field is always listed in
+`Missing`: the user places the mark first.
+
+The seal locks the signer's part. For a field in a [group](#several-signers-in-order) that is the
+group's other fields. For a field in no group it is every field in no group that holds a value, so
+what is still empty stays open for the next person. `SignatureFinishOptions.Lock` chooses something
+else.
+
+`FinishAsync` throws before it writes anything when it can't start: `not-found` with no field left
+to sign, `permission-denied` for a field that isn't the user's, and `conflict` for a signed field or
+while another finish or a two-step signing is open. A missing signer shows only once the form is
+complete, as `invalid-input`. When the key or the authority fails, nothing is signed, but the date
+it wrote stays.
+
+> [!TIP]
+> Ask for consent before you call it. What the signer agrees to is your app's text, and the viewer
+> shows none.
+
+## Several signers in order
+
+Each field can belong to a group, and each person's scope says which groups they fill in and sign.
+The sender places one signature field for each signer, with that signer's other fields:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/SignatureWorkflows.cs#signer-fields)]
+
+Putting a field in a group takes `fields:set-group` for it, such as
+`fields:set-group:group=buyer`, beside `doc.forms.modify`. The sender then saves the file, and each
+signer opens it with a scope for their own group:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/SignatureWorkflows.cs#signer-viewer)]
+
+The buyer fills in, places a mark and calls `FinishAsync`. A field of the seller's refuses both with
+`permission-denied`, so gate your controls on `FormCapability.CanFillAsync` and
+<xref:EmbedPDF.SignatureCapability.CanSignAsync*>. `FormCapability.FocusNextAsync` with `Empty`
+moves the user to what is left.
+
+The viewer doesn't order the signers. Your server does: store the bytes that `SaveAsync` returned
+with `SaveMode.Incremental`, then hand that file and the next person's scope to the next signer.
+Each signature covers the ones before it, so signers can't work on copies side by side and be merged
+afterwards.
+
+> [!IMPORTANT]
+> Groups decide who changes a field, not who sees it. Every signer can read every value. When one
+> may not see another's answers, send separate documents.
+
+A viewer's scope guards the interface in your app. It doesn't protect a file someone can open
+elsewhere, so check what comes back on your server before you pass it on.
+
+## Sign with a key held elsewhere
+
+A certificate that PDF readers trust out of the box usually comes with a key that never leaves the
+provider's hardware. The provider signs for you, in one of two ways.
+
+### The service signs a hash
+
+Implement <xref:EmbedPDF.ISignatureSigner>. `SignAsync` runs on the thread pool, so it can wait for
+a network or a PIN. `GetCertificateChain`, `Algorithm` and `Digest` run on the viewer's own thread:
+have the answers ready.
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/SignatureWorkflows.cs#remote-signer)]
+
+`message` holds the bytes to sign, not the document's digest. Hash them with `Digest`, or pass them
+whole to a device that hashes for itself. An RSA signature goes back as it is. An ECDSA one goes
+back as `r || s`, and most services answer DER, so convert it:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/SignatureWorkflows.cs#ecdsa-raw)]
+
+`SignAsync` receives no cancellation token. If the user can cancel your prompt, throw
+`OperationCanceledException` from the signer, and the signing fails with `operation-cancelled`.
+A key in the Windows store or a smart card with a Windows driver needs none of this:
+<xref:EmbedPDF.X509CertificateSigner.FromStore*> finds it by its thumbprint.
+
+### The service returns a finished signature
+
+Some services take the document's digest and answer a complete CMS (PKCS #7) signature. Sign in two
+steps. Here `signDigest` sends the digest and the name of its algorithm to your service:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/SignatureWorkflows.cs#two-steps)]
+
+Between the steps the document is read-only: every change throws `conflict`, and
+<xref:EmbedPDF.SignatureCapability.GetPendingAsync*> names what is open. The prepared signing lives
+in this open document. Closing it drops the signing, so the document has to stay open while the
+service works.
+
+`PrepareSignatureAsync` can't measure a key it doesn't know. It reserves 8192 bytes, or 16384 with
+a timestamp authority. Measure a few of your service's signatures and pass `ContentsSizeBytes` with
+a margin, because one that doesn't fit is refused after the service has signed.
+
+The default profile, `ETSI.CAdES.detached`, refuses a CMS that carries a `signing-time` attribute.
+If your service adds one, set `SubFilter` to `adbe.pkcs7.detached`.
+
+When `CompleteSignatureAsync` fails, nothing is written and the signing stays open. If a timestamp
+authority didn't answer, you can call it again with the same CMS instead of cancelling as the
+sample does.
+
+## Timestamp signatures
+
+The time in a signature is the signer's own clock. A timestamp authority vouches for it, and the
+signature can then still be judged after the signer's certificate expires. Set the authority when
+you build the viewer. Here `companyRoot` and `authorityRoot` are DER certificates:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/SignatureWorkflows.cs#timestamps)]
+
+The authority receives a hash of the signature, never the document. A timestamp is never skipped:
+when the authority doesn't answer, or its token doesn't check out, the signing fails and nothing is
+signed. Once trust is set, an authority it doesn't cover fails the signing too.
+<xref:EmbedPDF.PdfViewer.SetTimestampTrust*> judges authorities apart from the rest, which you want
+when your trust holds more than your own certificates.
+
+<xref:EmbedPDF.SignatureTimestampAuthority> also takes a `Policy`, the `Hash` to stamp with, a
+`TimeoutMs` of 10000 by default, and `Retries`, 1 by default. A retry follows only when no answer
+came or the service was busy (429 or 5xx). <xref:EmbedPDF.HttpClientSignatureTransport> takes an
+`HttpClient` of yours for a proxy or client certificates, and <xref:EmbedPDF.ISignatureTransport> is
+the interface to implement for anything else.
+
+## Keep a signature checkable for years
+
+Years from now a certificate's issuer no longer says whether it was withdrawn. So ask now, and keep
+the answers in the file; Acrobat calls that "LTV enabled". It takes four settings: a timestamp
+authority, trust, a transport, and `SignatureConfig.Revocation`, a
+<xref:EmbedPDF.SignatureRevocationRoute> to a route on your server. With them, every signing stores
+the answers right after the seal. The signature stands even if that fails:
+`SignatureCompletion.ValidationInfoError` says why, and you can try again later:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/SignatureWorkflows.cs#long-term)]
+
+Without a field, `AddValidationInfoAsync` covers every signature, and fails if one of them can't be
+covered. It needs the `doc.sign` permission: someone who may only sign their own group's fields
+signs without it, and whoever completes the document adds the data for everyone.
+
+The viewer never calls a certificate's issuer itself. The route gets a JSON `POST` with `kind`
+(`ocsp`, `crl` or `issuer`), the `url` to ask, and for `ocsp` the request in base64 as `body`. It
+answers 200 with the bytes the issuer sent, or an error status. `revocationRoute()` from
+`@embedpdf/core-signature/server` is one you can deploy. If you write your own, refuse private and
+local addresses: the `url` comes out of the certificate in the file.
+
+Set `SignatureConfig.DocumentTimestamp` to add a **document timestamp** over the stored answers,
+which a strict validator asks for. It uses the same authority, and shows up in
+`GetSignaturesAsync` with the kind `Timestamp`. No call makes one by itself: it follows validation
+data. `verdict.LongTerm.ExpiresAt` says when the proof runs out. Call `AddValidationInfoAsync` again
+before then to renew it.
+
+## What a signed document refuses
+
+<xref:EmbedPDF.SignatureCapability.GetProtectionAsync*> answers two different questions. `Enforced`
+is the level a certification holds the document to, and `null` without one. `Judged` is what keeps
+the signatures valid. `FieldLocks` lists the locks. Here `form` is the document's
+<xref:EmbedPDF.FormCapability>:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/SignatureWorkflows.cs#protection)]
+
+| After | The engine refuses | What breaks a signature without being refused |
+|---|---|---|
+| An approval signature | `SaveMode.Rewrite` | Everything beyond filling in, signing and annotating, such as a new field or a turned page. |
+| A certification | The same, and what its [level](#certify-a-document) forbids | Nothing it allows. |
+| A field lock | The same, and writing the locked fields | As for an approval signature. |
+
+A refusal throws `permission-denied`. After an approval signature the engine lets a breaking change
+through and raises `SignatureEvent.InvalidationPredicted`, once for each signature it would break.
+Warn there, and keep the warning up while the verdict's
+`InvalidationPredicted` is `true`. This protection can't be turned off on .NET.
+
+Redact before anyone signs. A signed document refuses the save that drops old content, so what you
+removed stays in the file: see [Signed documents](redaction.md#signed-documents).
+
+## Permissions
+
+| Permission | What it allows | Ask with |
+|---|---|---|
+| `doc.sign` | Signing or drawing into any signature field | `CanSignAsync`, `CanFillAsync` |
+| `fields:sign:group=...` | The same, for one group's fields | `CanSignAsync`, `CanFinishAsync` |
+| `doc.sign.certify` | Certifying, with the `AllowCertify` setting on | `CanCertifyAsync` |
+| `doc.sign` | Validation data and document timestamps | `CanAddValidationInfoAsync` |
+| `doc.download` | The bytes a signature sealed | `CanReadRevisionAsync` |
+
+`CanSignAsync` and `CanFillAsync` answer for the scope and the locks. They don't say whether a signer
+is set, and they stay `true` for a field that is already signed, so look at
+<xref:EmbedPDF.SignatureInfo.Signed> too. See
+[Permissions](permissions.md) for the scope grammar.
+
+## When signing fails
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/SignatureWorkflows.cs#errors)]
+
+| Code | What happened |
+|---|---|
+| `invalid-input` | No signer, a bad option, or typed text the form refuses. Adding validation data without a revocation route or trust. |
+| `permission-denied` | The scope doesn't allow it, or a certification or lock forbids it. |
+| `conflict` | A two-step signing is open. For `FinishAsync` and `FillAsync` also a field that is already signed. |
+| `not-found` | No such field, or no prepared signing with that id. |
+| `operation-cancelled` | Your signer threw `OperationCanceledException`. |
+| `operation-failed` | The engine refused the signature or the timestamp, `SignAsync` got a field that is already signed, the authority didn't answer, or the signer threw something else. |
+
+An authority that is down and one that refuses both arrive as `operation-failed`. `Detail` tells
+them apart for a log, but it's text and may change, so don't parse it: offer to try again in both
+cases. A signer that throws a <xref:EmbedPDF.PdfException> of its own keeps its code.
+
+## Test without a certificate authority
+
+A certificate that signs itself is enough for tests, and .NET makes one:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/SignatureWorkflows.cs#test-signer)]
+
+There's no test timestamp authority, certificate authority or trust list in the package. Implement
+<xref:EmbedPDF.ISignatureTransport> to answer with recorded replies, and pass your own certificates
+to <xref:EmbedPDF.TrustAnchors>.

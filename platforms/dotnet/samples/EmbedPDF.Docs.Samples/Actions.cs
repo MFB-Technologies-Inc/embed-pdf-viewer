@@ -1,0 +1,259 @@
+using System.Diagnostics;
+using EmbedPDF;
+using EmbedPDF.Scripting.Jint;
+
+namespace DocsSamples;
+
+#region web-links
+public static class WebLinks
+{
+    static readonly string[] Schemes = ["http", "https", "mailto", "tel"];
+
+    /// <summary>Opens an address a document supplied, once the person has seen it and agreed.</summary>
+    public static async Task<bool> OpenAsync(string address, Func<Uri, Task<bool>> confirm)
+    {
+        // Uri lowercases the scheme. An address without one isn't absolute and is refused.
+        if (!Uri.TryCreate(address, UriKind.Absolute, out var uri) || !Schemes.Contains(uri.Scheme)) return false;
+        if (!await confirm(uri)) return false;
+
+        Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
+        return true;
+    }
+}
+#endregion
+
+#region ui-handler
+public sealed class DocumentUi(SynchronizationContext ui, Func<Uri, Task<bool>> confirm) : IActionUiHandler
+{
+    public void OpenUri(string uri, ActionUriOptions options) =>
+        ui.Post(_ => { _ = WebLinks.OpenAsync(uri, confirm); }, null);
+
+    public void Alert(string message, ActionAlertOptions options) =>
+        ui.Post(_ => Console.WriteLine($"The document says: {message}"), null);
+
+    public void Print(ActionUiContext? context) =>
+        ui.Post(_ => Console.WriteLine("Show your print dialog"), null);
+
+    public void GotoPage(double page, ActionUiContext context) =>
+        ui.Post(_ => Console.WriteLine($"Go to page index {page}"), null);
+}
+#endregion
+
+#region submit-handler
+public sealed class FormInbox(HttpClient http, Uri endpoint) : IActionSubmitHandler
+{
+    public void Submit(ActionSubmitRequest request)
+    {
+        // Return at once. The request's own Url is the document's, so it's ignored here.
+        _ = Task.Run(() => SendAsync(request));
+    }
+
+    async Task SendAsync(ActionSubmitRequest request)
+    {
+        var values = new List<KeyValuePair<string, string>>();
+        foreach (var entry in request.Entries)
+        {
+            switch (entry.Value)
+            {
+                case FormSubmissionValue.Text text:
+                    values.Add(new(entry.Name, text.Value));
+                    break;
+                case FormSubmissionValue.List list:
+                    values.AddRange(list.Values.Select(value => new KeyValuePair<string, string>(entry.Name, value)));
+                    break;
+            }
+        }
+
+        try
+        {
+            using var response = await http.PostAsync(endpoint, new FormUrlEncodedContent(values));
+            response.EnsureSuccessStatusCode();
+        }
+        catch (Exception error) when (error is HttpRequestException or TaskCanceledException)
+        {
+            Console.WriteLine($"The form wasn't sent: {error.Message}");
+        }
+    }
+}
+#endregion
+
+#region executor
+public sealed class LoggedNamedActions : IActionExecutor
+{
+    public Task<ActionExecutorResult> ExecuteAsync(PdfActionNode node, ActionContext context)
+    {
+        Console.WriteLine($"{context.Origin} asked for {node.Json}");
+        return Task.FromResult<ActionExecutorResult>(new ActionExecutorResult.Inert("this app has no named actions"));
+    }
+}
+#endregion
+
+public static class Actions
+{
+    public static async Task Options()
+    {
+        #region options
+        await using var viewer = await PdfViewer.CreateAsync(new PdfViewerOptionsBuilder()
+            .Interaction()
+            .Link()
+            .Form(new FormConfig())
+            .Actions(new ActionsConfig())
+            .Build());
+        #endregion
+    }
+
+    public static async Task List(LinkCapability links, PageRef page)
+    {
+        #region list
+        await links.EnsureLoadedAsync(page);
+        foreach (var link in await links.GetLinksAsync(page))
+        {
+            Console.WriteLine($"{link.Bounds}: {await links.GetLabelAsync(link)}");
+        }
+        #endregion
+    }
+
+    public static async Task Follow(LinkCapability links, PageRef page, PdfPoint point, Func<Uri, Task<bool>> confirm)
+    {
+        #region follow
+        await links.EnsureLoadedAsync(page);
+        switch (await links.ActivateAtAsync(page, point))
+        {
+            case LinkActivation.Uri link:
+                await WebLinks.OpenAsync(link.Value, confirm);
+                break;
+            case LinkActivation.Destination destination:
+                Console.WriteLine($"No stage to move. The link goes to {destination.DestinationJson}");
+                break;
+            case LinkActivation.Named named:
+                Console.WriteLine($"The document asked for {named.Name}");
+                break;
+            case LinkActivation.Reported reported:
+                Console.WriteLine($"Not followed: {reported.TargetJson}");
+                break;
+        }
+        #endregion
+    }
+
+    public static async Task Taps(LinkCapability links, Func<Uri, Task<bool>> confirm, CancellationToken stop)
+    {
+        #region taps
+        using Registration taps = await links.RegisterTapHandlerAsync();
+        await foreach (var e in links.ObserveEvents(stop))
+        {
+            // With the Actions plugin, an address goes to its UI handler instead.
+            if (e is LinkEvent.Activated { Activation: LinkActivation.Uri link })
+            {
+                await WebLinks.OpenAsync(link.Value, confirm);
+            }
+        }
+        #endregion
+    }
+
+    public static async Task Handlers(ActionsCapability actions, DocumentUi documentUi, FormInbox inbox)
+    {
+        #region handlers
+        Registration ui = await actions.SetUiHandlerAsync(documentUi);
+        Registration submit = await actions.SetSubmitHandlerAsync(inbox);
+        #endregion
+    }
+
+    public static async Task Policy(ActionsCapability actions)
+    {
+        #region policy
+        // Web addresses and form submissions do nothing in any document, whatever the handlers are.
+        var never = new PartialActionPolicyRow
+        {
+            User = ActionPolicyDecision.Block,
+            Hover = ActionPolicyDecision.Block,
+            Lifecycle = ActionPolicyDecision.Block,
+        };
+        await actions.UpdatePolicyAsync(new ActionPolicyPatch { Uri = never, SubmitForm = never });
+        #endregion
+    }
+
+    public static async Task Execute(ActionsCapability actions, LoggedNamedActions executor)
+    {
+        #region execute
+        ActionDispatchResult next = await actions.ExecuteNamedAsync("NextPage");
+        Console.WriteLine(next.Status);
+
+        // Read what the document does on open, without running it.
+        using PdfActionTree? open = await actions.GetActionTreeAsync(new ActionTreeSource.Document(null));
+        Console.WriteLine(open is null ? "nothing on open" : $"on open: {open.RootType}");
+
+        // From now on this executor answers every named action.
+        using Registration registration = await actions.RegisterExecutorAsync("named", executor);
+        #endregion
+    }
+
+    public static async Task Scripting()
+    {
+        #region scripting
+        await using var viewer = await PdfViewer.CreateAsync(new PdfViewerOptionsBuilder()
+            .Interaction()
+            .Form(new FormConfig())
+            .Actions(ActionsConfig.ForCurrentTimeZone() with
+            {
+                JavaScript = new ActionsJavaScriptConfig(Enabled: true)
+                {
+                    Engine = new JintScriptEngineFactory(),
+                },
+            })
+            .Build());
+        #endregion
+    }
+
+    public static async Task Identity(ActionsCapability actions)
+    {
+        #region identity
+        await actions.UpdateSettingsAsync(new ActionsSettingsPatch
+        {
+            JavaScript = new ActionsJavaScriptSettingsPatch
+            {
+                Identity = new ActionsScriptIdentity { Name = "Applicant", LoginName = "" },
+            },
+        });
+        #endregion
+    }
+
+    public static async Task NoLifecycle()
+    {
+        #region no-lifecycle
+        // Nothing runs on its own. Clicks still work.
+        await using var viewer = await PdfViewer.CreateAsync(new PdfViewerOptionsBuilder()
+            .Actions(new ActionsConfig
+            {
+                OpenSequence = OpenSequence.Off,
+                Triggers = new TriggerGates { Document = false, Page = false, Annotation = false },
+            })
+            .Build());
+        #endregion
+    }
+
+    public static async Task Close(PdfViewer viewer, DocumentInfo document, ActionsCapability actions)
+    {
+        #region close
+        await actions.PrepareCloseAsync();
+        await viewer.CloseAsync(document);
+        #endregion
+    }
+
+    public static async Task Events(ActionsCapability actions, CancellationToken cancellationToken)
+    {
+        #region events
+        await foreach (var e in actions.ObserveEvents(cancellationToken))
+        {
+            switch (e)
+            {
+                case ActionsEvent.DiagnosticReported diagnostic:
+                    Console.WriteLine($"{diagnostic.Action}: {diagnostic.Code}");
+                    break;
+                case ActionsEvent.ScriptFailed failed:
+                    Console.WriteLine($"{failed.Error.Kind}: {failed.Error.Message}");
+                    break;
+            }
+        }
+        #endregion
+    }
+}

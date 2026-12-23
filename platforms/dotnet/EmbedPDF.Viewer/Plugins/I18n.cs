@@ -24,7 +24,7 @@ public sealed record LocalePack(string Code, string Name, IReadOnlyDictionary<st
     public TextDirection? Direction { get; init; }
 
     /// <summary>
-    /// A locale file in the web's shape (<c>{code, name, dir?, translations}</c>,
+    /// A locale file in the web's shape (<c>{code, name, direction?, translations}</c>,
     /// translations nested or flat). Throws <see cref="PdfException"/> with
     /// <see cref="PdfErrorCode.InvalidInput"/> for a malformed file.
     /// </summary>
@@ -278,7 +278,7 @@ public sealed class I18nCapability : IDisposable
         return viewer.Run(() => handle.T(key, values.ToDictionary(pair => pair.Key, pair => Ffi.ToFfi(pair.Value)), fallback), cancellationToken);
     }
 
-    /// <summary>Whether any loaded locale has <paramref name="key"/>.</summary>
+    /// <summary>Whether the current locale or the fallback locale has <paramref name="key"/>.</summary>
     public Task<bool> HasKeyAsync(string key, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(key);
@@ -314,7 +314,7 @@ public sealed class I18nCapability : IDisposable
         return viewer.Run(() => handle.SetLocale(code), cancellationToken);
     }
 
-    /// <summary>Registers a pack. Disposing the registration without unregistering keeps the pack; <see cref="Registration.Unregister"/> removes it.</summary>
+    /// <summary>Registers a pack. Disposing the registration or calling <see cref="Registration.Unregister"/> removes the pack; dropping it without either keeps the pack.</summary>
     public async Task<Registration> RegisterLocaleAsync(LocalePack pack, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(pack);

@@ -1,0 +1,199 @@
+# Redaction
+
+Redaction removes content from a PDF for good: the text, images and drawings under a mark are taken
+out, not covered. It takes three steps. You mark what should go, apply the marks, and save a file
+that no longer has it.
+
+> [!IMPORTANT]
+> Only a save with <xref:EmbedPDF.SaveMode.Rewrite> leaves the removed content out of the file. An
+> incremental save appends the redaction after the original bytes, so the file still holds
+> everything you removed, and anyone can cut it back to the earlier version. The two files look the
+> same in a reader.
+
+Install `Interaction`, `Annotation` and `Redaction` together, and `Search` or `Selection` for the
+calls that need them. Here `path` is the PDF and `redactedPath` where the redacted one goes:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Redaction.cs#redact)]
+
+The example throws when nothing matched. A search that finds nothing isn't an error to the viewer,
+and applying no marks isn't either, so without that check the file would be saved with everything
+still in it.
+
+A [signed document refuses the rewrite](#signed-documents), so check for signatures before you
+start.
+
+## Mark what to remove
+
+A mark is an annotation. It removes nothing yet: the text under it can still be read and copied,
+the user can move, resize, delete or undo it, and it's saved with the PDF and shows in other apps.
+A file saved with marks nobody applied still has all its content, whatever the save mode.
+
+The examples from here on take `redaction`, the document's <xref:EmbedPDF.RedactionCapability>, and
+`page`, the <xref:EmbedPDF.PageRef> of a page:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Redaction.cs#mark)]
+
+`MarkSelectionAsync` needs the `Selection` plugin and `MarkMatchesAsync` the `Search` plugin, or
+they throw `unsupported`. `MarkMatchesAsync` runs the query as the document's search, so it replaces
+the one the user had. Cancelling it keeps the marks made so far.
+
+> [!IMPORTANT]
+> A search finds only text the PDF has as text. A scanned page without a text layer has none, a word
+> can be drawn as a picture, and an account number can be written with different spacing. Look at the
+> pages before you rely on a search to find everything.
+
+To let the user mark by hand, activate the redact tool. With the `Selection` plugin installed it
+marks text the user drags over, and it marks an area anywhere else, once your view sends it
+[pointer input](viewing.md#pointer-touch-and-wheel):
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Redaction.cs#tool)]
+
+## Review the marks
+
+<xref:EmbedPDF.RedactionCapability.GetPendingAsync*> lists the marks, on every page or on one,
+including those another app left in the file. Here `keep` is your reviewer's decision about a mark:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Redaction.cs#review)]
+
+A mark's `PageIndex` counts from 0. `UnmarkAsync` skips a ref that isn't a mark and lists it under
+`Skipped`. <xref:EmbedPDF.RedactionCapability.ClearPendingAsync*> removes every mark.
+
+## Choose what's left in its place
+
+A redacted area is filled with black. The fill and the label's look are settings, and the label's
+text belongs to each mark. Here `mark` is a mark's <xref:EmbedPDF.AnnotationRef>:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Redaction.cs#look)]
+
+| Setting | What it is | Default |
+|---|---|---|
+| `Fill` | The color of the area | `#000000` |
+| `OverlayText.Color` | The label's color | `#ffffff` |
+| `OverlayText.FontFamily` | The label's font | `helvetica` |
+| `OverlayText.FontSize` | Its size in points; 0 fits it to the area | 0 |
+
+The settings are for every document in the viewer, and a change reaches only the marks made after
+it. Pass the same <xref:EmbedPDF.RedactionConfig> as `PdfViewerOptions.Redaction` to start with
+them. In a <xref:EmbedPDF.RedactionLabelPatch>, `Repeat` fills the area with the label over and
+over, and `ClearOverlayText` removes it.
+
+## Apply the marks
+
+> [!IMPORTANT]
+> Applying can't be undone. It also ends undo for every change made before it.
+
+Other annotations and form fields that overlap a mark, even in part, are removed too, because they
+could show what was there. <xref:EmbedPDF.RedactionCapability.EstimateCollateralAsync*> says how
+many before you apply. Here `confirm` asks the user:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Redaction.cs#apply)]
+
+`ApplyAllAsync` applies every mark in the document, including marks another app or another person
+left there. <xref:EmbedPDF.RedactionCapability.ApplyPagesAsync*> applies the ones on some pages, and
+<xref:EmbedPDF.RedactionCapability.ApplyAsync*> the ones you name.
+
+An apply is all or nothing. When a page fails, no page changes and the call throws. The
+<xref:EmbedPDF.RedactionApplyResult> has a <xref:EmbedPDF.RedactionPageStatus> for each page,
+`Applied` or `Unchanged` for a page without marks, and how many other annotations went. The estimate
+is made from rectangles, so the result is the number to trust.
+
+> [!NOTE]
+> A cancelled apply may still have happened. Cancelling stops your wait at once, while the engine
+> may be past the point where it can stop. Look at `GetPendingAsync` or the `Applied` event before
+> you tell the user that nothing changed.
+
+### What is removed and what isn't
+
+| Under a mark | What happens |
+|---|---|
+| Text | The characters are deleted, so nobody can search, select or copy them. Text beside the mark stays. |
+| Images | The pixels inside the mark are erased. |
+| Lines, shapes and fills | The parts inside the mark are cut away. |
+| Annotations and form fields | Removed whole when they overlap the mark, with their popups. |
+
+Redaction works on what a page shows. The same name can also be in the document's title and other
+metadata, in the outline, in an attached file or in a form field elsewhere, and a mark doesn't reach
+any of those. Check them with the [metadata, outline and attachment](document-structure.md) plugins.
+
+## Save the redacted file
+
+Save with `SaveMode.Rewrite` and give people that file. A rewrite holds the document as it is now
+and none of its earlier versions. These don't:
+
+- `SaveMode.Incremental` keeps the original bytes at the start of the file, removed content included.
+- <xref:EmbedPDF.PdfViewer.SaveLayerAsync*> returns only the edits, and restoring them needs the
+  original PDF.
+
+Nothing changes the file, stream or URL you opened, or any copy of it. The source still has
+everything until you replace or delete it, and so do your backups. If the viewer runs on the user's
+own device, the user already had the content.
+
+To check a redacted file, open the saved bytes in a new document and search it for what you removed.
+Open the bytes you're about to hand out, not the document you still have open: that one looks right
+after either kind of save.
+
+## Signed documents
+
+A signature covers the exact bytes of the file, so a signed document refuses `SaveMode.Rewrite` with
+`permission-denied`. What that means for redaction depends on the signature:
+
+| Document | Marking and applying | Clean file |
+|---|---|---|
+| Not signed | Allowed | `SaveMode.Rewrite` |
+| Signed with an approval signature | Allowed | None from a save. The rewrite is refused, and the incremental save still holds the removed content. |
+| Certified, or signed with a lock that limits changes | Marking is refused and `CanApplyAsync` is `false`, but a mark already in the file still applies: [ask first](#permissions) | None |
+
+> [!IMPORTANT]
+> The middle row is the dangerous one. The redaction works, the document on screen looks right, and
+> the only save that succeeds leaks what you removed. It breaks the signature too: a validator
+> reports a change it doesn't allow.
+
+So check before you mark. This needs the `Signature` and `Form` plugins, and `document` is the open
+document:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Redaction.cs#signed)]
+
+The best fix is order: redact, rewrite, and sign the result. When the document is already signed,
+redact the unsigned original if you have it, and have the new file signed again.
+
+Without that original, apply the redaction and then extract every page into a new PDF with the
+`PageEdit` plugin. The new file holds the pages as they are now and no earlier version:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Redaction.cs#extract)]
+
+The cost is that it's another document. It keeps the title and the form fields on its pages, but not
+the outline or attached files, and any signature that comes along no longer validates. Search the
+new file for what you removed before you hand it out.
+
+## Follow redactions
+
+Here `stop` is a token you cancel when you no longer want events:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Redaction.cs#events)]
+
+`Applied` comes after every confirmed apply, and `PendingChanged` when marks are made, changed or
+removed. <xref:EmbedPDF.RedactionCapability.IsApplyingAsync*> says whether an apply is running, and
+<xref:EmbedPDF.RedactionCapability.GetLastResultAsync*> returns the last result. A save waits for a
+running apply. The count of pending marks can lag an apply for a moment, so refresh a badge from the
+events rather than right after the call.
+
+An apply [pauses annotation sync](sync.md#what-pauses-the-exchange), so the redacted file has to be
+saved, shared and opened as a new one. While server-ordered edits wait for an answer, it throws
+`pending-submissions`.
+
+## Permissions
+
+| Action | Permission | Check |
+|---|---|---|
+| Mark | `annotations:create` | `CanMarkAsync` |
+| Remove a mark | `annotations:delete`, for that mark | `CanUnmarkAsync` |
+| Change a label | `annotations:update`, for that mark | `CanUpdateLabelAsync` |
+| Apply | `doc.redact`, `doc.pages.modify` and `doc.annotate.modify` | `CanApplyAsync` |
+
+A reviewer without `doc.redact` can prepare marks for somebody else to apply.
+[Permissions](permissions.md) explains scopes.
+
+> [!IMPORTANT]
+> The apply calls don't check these permissions themselves yet. `ApplyAsync`, `ApplyPagesAsync` and
+> `ApplyAllAsync` remove content even when `CanApplyAsync` is `false`, so
+> [ask it before every apply](permissions.md#applying-redactions-isnt-checked).

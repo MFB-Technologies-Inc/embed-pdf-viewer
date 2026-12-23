@@ -245,7 +245,7 @@ public sealed class AnnotationDraftsCapability : IDisposable
     public async Task<AnnotationCreationDraft?> GetCreationDraftAsync(CancellationToken cancellationToken = default) =>
         await viewer.Run(() => handle.CreationDraft(), cancellationToken).ConfigureAwait(false) is { } d ? Ffi.ToPublic(d) : null;
 
-    /// <summary>Commits the polygon or polyline being drawn; <see langword="null"/> when there was nothing to finish.</summary>
+    /// <summary>Commits the polygon or polyline being drawn; <see langword="null"/> when there was nothing to finish, or when the shape had too few corners and was dropped.</summary>
     public async Task<AnnotationRef?> FinishCreationDraftAsync(CancellationToken cancellationToken = default) =>
         await viewer.RunCancellable(token => handle.FinishCreationDraft(token), cancellationToken).ConfigureAwait(false) is { } r ? Ffi.ToPublic(r) : null;
 
@@ -276,7 +276,7 @@ public sealed class AnnotationDraftsCapability : IDisposable
     public async Task<AnnotationRef?> GetEditingRefAsync(CancellationToken cancellationToken = default) =>
         await viewer.Run(() => handle.EditingRef(), cancellationToken).ConfigureAwait(false) is { } r ? Ffi.ToPublic(r) : null;
 
-    /// <summary>Keystroke-level text, sent once typing pauses or at <see cref="EndTextEditAsync"/>.</summary>
+    /// <summary>Keystroke-level plain text, sent once typing pauses or at <see cref="EndTextEditAsync"/>. It replaces the runs, so every word's own style is lost.</summary>
     public Task DraftContentsAsync(AnnotationRef annotationRef, string text, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(annotationRef);

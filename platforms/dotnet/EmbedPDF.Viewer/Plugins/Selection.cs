@@ -68,7 +68,7 @@ public abstract record SelectionInput
 /// <summary>One run of selected glyphs on a line.</summary>
 /// <param name="Quad">The run's quad in page space.</param>
 /// <param name="Rect">Its bounds.</param>
-/// <param name="Advance">Characters it covers.</param>
+/// <param name="Advance">The reading direction along the quad: 1, or -1 for right-to-left text.</param>
 public sealed record SelectionSegment(PdfQuad Quad, PdfRect Rect, int Advance);
 
 /// <summary>Where a selection starts or ends, for drawing its handles.</summary>

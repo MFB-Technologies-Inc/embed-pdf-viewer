@@ -1,0 +1,320 @@
+# Links and actions
+
+A PDF can carry instructions: a link to a web page, a button that submits a form, a script that
+runs when the document opens. The `Link` plugin follows links. The `Actions` plugin decides which
+of the other instructions run, and hands the ones that leave the viewer to your app.
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#options)]
+
+`Link` needs `Interaction`. `Actions` needs no other plugin, but submitting a form needs `Form`,
+which collects the values, and going to a place in the document needs `Stage`. The rest of the
+examples take `links` from <xref:EmbedPDF.PdfViewer.GetLinkAsync*> and `actions` from
+<xref:EmbedPDF.PdfViewer.GetActionsAsync*>, both for one open document.
+
+## Open web links safely
+
+> [!IMPORTANT]
+> An address in a PDF is untrusted input. Whoever made the file chose it. Open `http`, `https`,
+> `mailto` and `tel` addresses only, and show the address to the person before you open it. Passing
+> it straight to `Process.Start` with `UseShellExecute` lets a document start a program or open a
+> file.
+
+Send every address that comes out of a document through one function. Here `confirm` shows the
+address in your own dialog and answers whether to go on:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#web-links)]
+
+The text of a link can say one site and its address another, so show the address and not the
+text. `Uri.IdnHost` is the host in the ASCII form that gives away look-alike letters. On MAUI, swap
+`Process.Start` for the platform's launcher.
+
+The viewer checks only one of the two ways an address reaches you. <xref:EmbedPDF.IActionUiHandler>
+gets addresses that passed the viewer's list of the same four schemes, and an address with no
+scheme, such as `www.example.com` or `/help`, passes too.
+<xref:EmbedPDF.LinkActivation.Uri> is the document's own text, unchecked. The function above treats
+both alike, and refuses an address with no scheme.
+
+## Read and follow links
+
+A page's links load on demand. Here `page` is a <xref:EmbedPDF.PageRef>:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#list)]
+
+`GetLabelAsync` gives a short name for a tooltip or a screen reader. `GetAllLinksAsync` reads the
+whole document, `GetLinkAtAsync` finds the link under a point, and `ResolveAsync` says where a
+target leads without going there.
+
+When you draw the pages yourself, follow the link under a tap. `point` is in page points:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#follow)]
+
+The answer is `null` when no link is there. Otherwise it says what happened:
+
+| <xref:EmbedPDF.LinkActivation> | What happened | What your app does |
+|---|---|---|
+| `Revealed` | The stage moved to the destination | Nothing |
+| `Destination` | The link leads inside the document, and neither `Stage` nor `Actions` took it | Show that page |
+| `Uri` | The link has a web address | Check it, show it, open it |
+| `Named` | The link asks for a command, such as `NextPage` or `Print` | Run your own, or ignore it |
+| `Reported` | The link points at something the viewer never follows | Nothing, or tell the person |
+| `Dispatched` | The link went to the `Actions` plugin, which ran or refused it | Nothing: an address goes to its UI handler |
+| `None` | Nothing to follow | Nothing |
+
+The viewer never follows a link to another file (`goto-remote`), a link that launches a program
+(`launch`), or a script on a link when `Actions` isn't installed. They arrive as `Reported`, with
+the target as JSON. Don't follow them either.
+
+With `Actions` installed, almost every link comes back as `Dispatched`, since a link usually holds
+its target as an action. What became of it is in the [events](#watch-what-runs).
+
+> [!IMPORTANT]
+> With `Actions` but no `Stage`, a link to a place in the document does nothing and reports
+> `NoExecutor`. If you draw the pages yourself, register an [executor](#run-or-replace-an-action)
+> for `goto`. Its node's JSON has the `destination`.
+
+If you send [pointer events](viewing.md#pointer-touch-and-wheel) to the viewer, taps can follow
+links by themselves. Register the tap handler once for each document, and read what happened from
+the events:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#taps)]
+
+`StageReaderModel` registers it for you when you give it a <xref:EmbedPDF.LinkCapability>. Taps
+follow links while the active tool leaves them live, which the pointer and pan tools do.
+<xref:EmbedPDF.LinkCapability.IsNavigationEngagedAsync*> tells you whether the current one does. To
+add a link to a page, or to follow one attached to another annotation, see
+[Annotations](annotations.md#follow-a-link).
+
+## What a PDF may do by default
+
+The policy has one row per kind of action and one column for what started it: the person clicked,
+the pointer moved over something, or the document did it by itself as it opened, closed or turned
+a page.
+
+| Action | Clicked (`User`) | `Hover` | By itself (`Lifecycle`) |
+|---|---|---|---|
+| Go to a place in the document | runs, with `Stage` installed | the same | the same |
+| Next page and the other named commands | runs, with `Stage` installed | the same | the same |
+| Show or hide fields | runs | runs | runs |
+| Reset the form | runs | runs | runs |
+| JavaScript | off until you [turn it on](#run-document-javascript) | off | off |
+| Open a web address | your UI handler | reported, not opened | reported, not opened |
+| Print | your UI handler | blocked | blocked |
+| Submit the form | your submit handler | blocked | blocked |
+
+Launching a program, opening another PDF, importing data, and playing a sound or a movie never
+run, and no setting turns them on. 3D views, renditions, article threads, layer switches and page
+transitions aren't supported.
+
+Without a handler, an action that needs one does nothing and reports why. An app that installs
+`Actions` and nothing else can't be made to open a site, print or send a form.
+
+## Handle web links, alerts and printing
+
+Implement <xref:EmbedPDF.IActionUiHandler> for what the document asks of your window:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#ui-handler)]
+
+The viewer calls every member on its kernel thread and waits for it, so hand the work to your UI
+thread and return. An exception stops the whole run. A call of yours, such as `ExecuteAsync`, then
+throws a <xref:EmbedPDF.PdfException> named `HostError`, and a click only reports `TriggerFailed` in
+the events. Two arguments need care: `page` in `GotoPage` is whatever the script passed, so check
+it against the page count, and an alert's text is the document's, so show it as a message from the
+document.
+
+Install the handler for each document you open. `documentUi` and `inbox` are your two handlers:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#handlers)]
+
+The viewer keeps a handler until you call `Unregister` on the registration or the document closes.
+If your UI can't show alerts or change the page, say so with
+<xref:EmbedPDF.ActionUiSupport>. Installing the UI handler also starts the document's
+[opening actions](#opening-and-closing-actions), so install it once your window is ready.
+
+## Receive form submissions
+
+The viewer sends nothing anywhere. A submit button resolves the fields it names and calls your
+<xref:EmbedPDF.IActionSubmitHandler>, and the request is yours to make:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#submit-handler)]
+
+`ActionSubmitRequest.Url` is the address the document wants the values sent to. It's as untrusted
+as a link, and it gets everything the person typed. Send to an endpoint of your own, or compare the
+address with a list you keep. `Format` and `Method` say what the document asked for, but the viewer
+builds no request body: it gives you names and values. Throwing from `Submit` marks the action as
+failed. A request that fails later is yours to report.
+
+The `doc.forms.submit` permission doesn't stop your handler from being called. To turn submissions
+off, install no handler or block them in the policy.
+
+## Change the policy
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#policy)]
+
+A row you leave out keeps its value. Set the same patch in <xref:EmbedPDF.ActionsConfig.Policy> to
+start with it. Settings are shared by every document in the viewer.
+
+| <xref:EmbedPDF.ActionPolicyDecision> | Effect |
+|---|---|
+| `Allow` | Runs. For a web address, a print or a submission it still goes to your handler |
+| `Adapter` | Goes to your handler, which decides |
+| `Report` | Doesn't run, and a diagnostic says so |
+| `Block` | Doesn't run, quietly |
+
+There's no "ask first" decision. Ask in the handler, as `confirm` does above.
+
+## Run or replace an action
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#execute)]
+
+An <xref:EmbedPDF.ActionDispatchResult> has a status for the whole run and one per node, with a
+detail for a node that failed. `GetActionTreeAsync` reads an action without running it, from the
+document, a page, an annotation, a field or an outline item. Run what it returns with
+`ExecuteAsync`, and ask `CanExecuteAsync` first if you need to gray out a button.
+
+An executor replaces the viewer's own handling of one kind of action. Here `executor` is this
+class:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#executor)]
+
+It runs on the thread pool, so it may take its time and call the viewer. The policy is still
+checked first. The last executor registered for a kind wins.
+
+## Run document JavaScript
+
+Forms use scripts to add up totals, format numbers and check input. They're off by default, and
+the viewer ships no JavaScript engine of its own. Add the `EmbedPDF.Scripting.Jint` package and
+turn them on:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#scripting)]
+
+`ForCurrentTimeZone` gives scripts your local time. The offset is fixed for the viewer's lifetime,
+so a clock change during a long session isn't picked up; a plain `ActionsConfig` gives them UTC.
+Setting `Enabled` without an engine makes every script fail with a message that starts
+`[actions] no script sandbox`. Changing `Enabled` later, with `UpdateSettingsAsync`, counts for the
+documents you open after that.
+
+A script can read and write field values, show or hide fields, show an alert, move to a page, and
+ask to print, reset or submit the form. The last two and printing still go through the policy and
+your handlers. A script can't reach the network: `app.launchURL` and `mailDoc` do nothing and
+report `BlockedNetwork`. It has no file access and no .NET types. The API is the part of Acrobat's
+JavaScript that forms use, and a call outside it reports `UnsupportedApi`.
+
+XFA scripts never run.
+
+> [!IMPORTANT]
+> In this version, a change that runs more than one field script fails with `operation-failed` and
+> the message `ScriptBudget.maxExecutionMs must be a positive safe integer`, and the value isn't
+> set. That includes any field with a date or time format, a field with both a `validate` and a
+> `format` script, and a form with two or more calculated fields. `SetValuesAsync` doesn't throw
+> then: it lists the fields in `Failed`. A larger budget doesn't help. For forms like these, leave
+> JavaScript off: dates are still checked without it, and totals aren't calculated.
+
+### Limits
+
+Each document gets a JavaScript realm of its own, on a background thread. A script that passes a
+limit fails, and the document stays usable.
+
+| Limit | Default | Set with |
+|---|---|---|
+| Time per script | 50 ms | `ActionsJavaScriptConfig.Budget` |
+| Effects per script, such as setting a field | 256 | `ActionsJavaScriptConfig.Budget` |
+| Output per script | 1 MiB | `ActionsJavaScriptConfig.Budget` |
+| Scripts in one run of actions | 16 | `ActionsJavaScriptConfig.MaxScriptNodesPerDispatch` |
+| Memory one script allocates | 64 MiB | <xref:EmbedPDF.Scripting.Jint.JintScriptEngineOptions> |
+| Stack of a realm's thread | 16 MiB | <xref:EmbedPDF.Scripting.Jint.JintScriptEngineOptions> |
+| One regular expression | 300 ms | <xref:EmbedPDF.Scripting.Jint.JintScriptEngineOptions> |
+
+`MaxMemoryBytes` and `MaxStackBytes` in the budget have no effect. Set memory and stack in the Jint
+options.
+
+> [!NOTE]
+> These limits contain a careless script. Jint runs in your process, so they aren't a security
+> boundary like a separate process. For files from people you don't know, leave JavaScript off
+> unless the form needs it.
+
+To use another engine, implement <xref:EmbedPDF.IScriptEngineFactory> and
+<xref:EmbedPDF.IScriptEngine>, and try it with <xref:EmbedPDF.ScriptEngineCheck.RunAsync*>, which
+runs one script and returns its alerts and its error.
+
+### What scripts know about the person
+
+A script can read a name, a login name, an email address and a company through Acrobat's
+`identity` object. From the viewer's `Identity`, the name is `DisplayName` and the login name is
+`UserId`; the other two read as empty text. Set your own to keep the real ones from the document.
+Set both, since one you leave out still comes from `Identity`:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#identity)]
+
+## Opening and closing actions
+
+A document can name a page to open at and an action to run on opening. With
+`OpenSequence.Auto`, the default, both wait for your UI handler or for the person's first click, so
+an alert has somewhere to go. `Headless` runs them as the document opens. `Off` never runs them.
+
+To stop everything a document starts by itself, turn the triggers off too:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#no-lifecycle)]
+
+`Document` covers saving, printing and closing, `Page` covers turning pages, and `Annotation`
+covers the pointer entering a button and a field gaining focus. A click on a link or a button
+always runs.
+
+`CloseAsync` doesn't run the document's closing action. Ask for it first if you want it:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#close)]
+
+Around your own save or print, `RunDocumentVerbAsync` runs the document's before and after actions
+and calls your operation in between.
+
+## Watch what runs
+
+Blocked and failed actions don't throw. They show up in the events, which is where to look when a
+button does nothing:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#events)]
+
+| <xref:EmbedPDF.ActionsEvent> | When |
+|---|---|
+| `Executed` | An action ran, with the result per node |
+| `DiagnosticReported` | An action was refused or had no handler |
+| `ScriptDiagnosticReported` | A script called something blocked or unsupported |
+| `ScriptFailed` | A script threw or passed a limit |
+| `OpenSequenceCompleted` | The opening actions finished |
+
+Actions have no permission of their own. What they do keeps its usual one: printing needs
+`doc.print`, and setting or resetting fields needs `doc.forms.fill`. Writing scripts into a form
+needs `doc.forms.script`: see [Designing forms](designing-forms.md#scripts-and-calculations).
+
+## A PDF you can't trust
+
+With the defaults, an untrusted PDF can move the reader to a page, hide a field or reset the form.
+It can't run a script, open a site, print, start a program or send data. What you add is what it
+gains, so before you open files from strangers:
+
+1. Leave JavaScript off, or accept that Jint runs in your process.
+2. Send every address through [one check](#open-web-links-safely) and show it before opening it.
+3. Install a submit handler only if your forms use one, and choose the endpoint yourself.
+4. Turn off the triggers and the open sequence if nothing should happen without a click.
+5. Treat file names, metadata, alerts and annotation text as text. Never render them as HTML.
+
+## What the viewer contacts
+
+The viewer sends no usage data and downloads no resources. Every request it makes goes to an address
+your app gave it:
+
+| Request | When | How to control it |
+|---|---|---|
+| The document | You open a URL | <xref:EmbedPDF.IDocumentFetcher> |
+| A timestamp authority | Signing, if you set <xref:EmbedPDF.SignatureConfig.TimestampAuthority> | <xref:EmbedPDF.PdfViewer.SetSignatureTransport*> |
+| Your revocation route | Adding validation information, if you set <xref:EmbedPDF.SignatureConfig.Revocation> | The same transport |
+| Your revocation route | Checking signatures, on open too, if you set <xref:EmbedPDF.SignatureConfig.ValidationRevocation> | The same transport |
+
+Nothing else. It doesn't follow the addresses inside a certificate or a PDF, doesn't download trust
+lists (see [Trust from your own server](forms-and-signatures.md#trust-from-your-own-server)),
+doesn't fetch fonts, and ships no stamps to download: the stamp library starts empty and
+<xref:EmbedPDF.FileStampLibraryStore> writes to a directory you name. Sync and form submissions
+travel over connections your app opens. Restoring NuGet packages is the only network use at build
+time.
+
+To check this for your own app, run it behind a logging proxy and open, sign and save a document.
+`HttpClient` uses the system proxy by default.

@@ -27,6 +27,21 @@ that failed, not the engine.
 > its `Error` says why. You'll find it in <xref:EmbedPDF.PdfViewer.GetDocumentsAsync*>, and
 > <xref:EmbedPDF.PdfViewer.CloseAsync*> removes it.
 
+What a person may do in the document, and whose name goes on their annotations, comes from the
+viewer's options rather than from the open. For another scope or another person, make another
+viewer. See [Permissions](permissions.md).
+
+### Large files
+
+Every open reads the whole file before the first page shows. There's no way to open part of a
+file, or to show pages while the rest of a URL still downloads. The engine keeps its own copy of
+the bytes for as long as the document is open, so a 100 MB file takes about 100 MB of native
+memory, plus your array until you let go of it. Your edits and the rendered pages come on top of
+that. Closing the document frees the engine's copy.
+
+A save returns the whole file as one `byte[]` too; there's no call that writes to a stream.
+[Known gaps](known-gaps.md#output) lists the other limits on output.
+
 ## Open from a URL
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#open-url)]
@@ -36,17 +51,65 @@ default, <xref:EmbedPDF.HttpClientDocumentFetcher>, sends a `GET` through an `Ht
 reads `file:` URLs. Give it your own `HttpClient`, or implement <xref:EmbedPDF.IDocumentFetcher>,
 when you need control of the request. The tab's status is `Loading` while the bytes arrive.
 
+> [!IMPORTANT]
+> The default fetcher opens any address you pass it, and a `file:` URL reads any file your app can
+> read. Check the scheme and the host first when the address comes from a user. Its `HttpClient` is
+> shared by every viewer in the process, cookies included, so a session cookie set for one viewer
+> goes out with the requests of the next. When one process serves several people, give each viewer a
+> fetcher over an `HttpClient` of its own.
+
 Cancelling the token closes the loading tab and cancels the download. An HTTP failure or a
 response that isn't a PDF leaves a failed tab and throws a <xref:EmbedPDF.PdfException>; a `404`,
 for example, throws `not-found`. <xref:EmbedPDF.PdfViewer.RetryAsync*> fetches the failed tab
 again in the same position. Use the document `RetryAsync` returns: the engine may give the tab
 a new id.
 
+`RetryAsync` doesn't make the tab active, and its token can't cancel a retry that's under way.
+Close the loading tab to stop one.
+
+### Files that need a sign-in
+
+Put the token in an `HttpClient` handler. Here `getToken` is your app's own way to a current
+token, and `server` the address of the server the token is for:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#sign-in-handler)]
+
+Then give the viewer a fetcher over that client:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#sign-in)]
+
+The client has to live as long as the viewer, and you dispose it. A `401` or a `403` throws
+`permission-denied` and leaves a failed tab. Once the person has signed in again,
+<xref:EmbedPDF.PdfViewer.RetryAsync*> sends the request again, and this handler asks for the new
+token.
+
+The client follows a redirect without the token. That keeps it from a storage server your own server
+redirects to, but a redirect to another protected address on your server ends in a `401`, so open
+the final address there.
+
+> [!NOTE]
+> A server that answers an expired session with its sign-in page and a `200` sends HTML, not a
+> PDF. That throws `invalid-input`.
+
+### Fetch the bytes yourself
+
+Implement <xref:EmbedPDF.IDocumentFetcher> when a handler isn't enough, such as for a cache or
+an address that isn't HTTP. This one keeps each PDF in `directory`, a folder that exists, and gets
+what it doesn't have from `inner`, another fetcher. `WriteWholeAsync` is the helper from [Save](#save):
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#custom-fetcher)]
+
+Return every HTTP status with its body, and `200` for a source that has no status. Throw only
+when no response arrived. The token fires when the open is cancelled or the loading tab closes.
+This cache never expires and writes documents to disk unencrypted, so decide what may be in it and
+clear it when the person signs out. The viewer itself keeps nothing on disk.
+
 ## Open a password-protected document
 
 A wrong password, or none, doesn't fail the open. The document opens with the status `Locked`,
-and you unlock it once you have the password. Here `bytes` is the PDF and `password` what your
-user typed:
+and you unlock it once you have the password. This method keeps asking until the password is right
+or the person gives up. Its `askForPassword` shows your prompt and returns what was typed, or
+`null` to cancel; its argument says whether the last password was wrong:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#password)]
 
@@ -54,29 +117,157 @@ When you know the password before you open, pass it with the options instead:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#password-up-front)]
 
+Until it's unlocked, the document has no pages, <xref:EmbedPDF.PdfViewer.AllowsAsync*> answers
+`false`, and a save or a plugin call throws `not-ready`. On
+<xref:EmbedPDF.PdfViewer.ObserveDocumentEvents*> it arrives as
+<xref:EmbedPDF.DocumentEvent.Locked>, whose `PasswordProvided` is `true` when the open had a
+password and it was wrong.
+
+A PDF can have two passwords. The user password opens it with [the restrictions its author
+set](permissions.md#the-pdfs-own-restrictions), and the owner password opens it without them. Either one unlocks the document, and nothing in the API
+says which it was. To go from the user password to the owner password, close the document and open
+it again: <xref:EmbedPDF.PdfViewer.UnlockAsync*> throws `invalid-input` for a document that's
+already open.
+
+A protected PDF stays protected, with the same passwords, when you save it in either mode. No call
+adds, changes or removes a password.
+
+> [!IMPORTANT]
+> Pages you take out with [`ExtractAsync`](document-structure.md#extract-pages) come as a PDF
+> without a password, whatever the source had.
+
+## Work with several documents
+
+One viewer holds many documents, and one of them is active. Calls whose document is optional, such
+as `AllowsAsync`, use the active one when you leave it out. This opens every file in `paths`, then
+shows the first that opened:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#several)]
+
+There's no call that opens several at once. A file that isn't a PDF leaves a failed tab, as any
+open does, so close it or show it as failed.
+
+For a tab bar, list the documents in tab order, and move, rename or activate them:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#tabs)]
+
+<xref:EmbedPDF.PdfViewer.SwapAsync*> swaps two tabs and
+<xref:EmbedPDF.PdfViewer.SetDocumentOrderAsync*> sets the whole order. `RenameAsync` changes only
+the tab's name, not the file's.
+
+Each document keeps its own zoom, scroll position, selection, search and undo history, so a
+person who switches tabs comes back to where they were. When the active tab changes, also because
+it closed, <xref:EmbedPDF.DocumentEvent.ActiveChanged> says which one is active now, or `null` when
+none is left.
+
+A <xref:EmbedPDF.Models.PdfReaderModel> shows one document. For panes with tabs of their own, see
+[Show documents side by side](commands-and-panels.md#show-documents-side-by-side).
+
 ## Save
 
 `SaveAsync` returns the whole document as PDF bytes. Here `path` is where you want them:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#save)]
 
-Pick the <xref:EmbedPDF.SaveMode> by what the document carries. `Incremental` appends your edits
-after the original bytes, so every existing signature stays valid; the file grows with each save.
-`Rewrite` writes a smaller file without the revision history, and a signed document refuses it.
+`WriteWholeAsync` replaces the file only once the new one is complete, so a full disk doesn't cost
+the person their last save. On macOS and Linux the new file keeps the old one's permissions. On
+Windows it gets the folder's:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#write-whole)]
+
+Pick the <xref:EmbedPDF.SaveMode> by what the document carries and who gets the file:
+
+| `SaveMode` | What you get | When |
+|---|---|---|
+| `Incremental` | The original bytes, untouched, with your changes added at the end. | The default. Every existing signature stays valid. |
+| `Rewrite` | A new file with only the document as it is now. | After you remove something that mustn't be read again, or for a smaller file. A signed document refuses it with `permission-denied`. |
+
+> [!WARNING]
+> An incremental save still holds everything you removed. Redacted text, a deleted attachment, a
+> deleted page and the old title or author are all in the original bytes at the front of the file,
+> and anyone can get them back by cutting the end off. Save with `SaveMode.Rewrite` before you
+> share a file you removed something from. See [Save the redacted
+> file](redaction.md#save-the-redacted-file).
 
 > [!IMPORTANT]
 > Saving needs the `doc.download` permission in the document's scope. A scope without it throws
 > `permission-denied`; ask <xref:EmbedPDF.PdfViewer.CanDownloadAsync*> first if you show a save
 > button. [Concepts](concepts.md#permissions) explains scopes.
 
-<xref:EmbedPDF.PdfViewer.SaveLayerAsync*> is the other way out: an artifact that holds only your
-edits. <xref:EmbedPDF.PdfViewer.OpenLayerAsync*> restores it over the exact original PDF it was
-made from, so store the two together. It's smaller than a full save when you keep the original
-anyway. The cost is that the artifact is useless without that original.
+A save doesn't end the editing. The document stays open with its undo history, and saves don't
+stack: each one appends everything changed since the open to the bytes you opened, not to the file
+you saved last. The file does grow by one revision each time you open it, edit it and save it
+incrementally. A document you haven't edited saves incrementally as the exact bytes you opened.
 
 Nothing saves on its own, and the viewer never writes back to the file, stream or URL a document
-came from: edits you don't save are gone when the document closes. Both calls return a `byte[]`,
-and your app sends it to wherever the document lives, on disk or on your server.
+came from: edits you don't save are gone when the document closes. `SaveAsync` and
+`SaveLayerAsync` both return a `byte[]`, and your app sends it to wherever the document lives, on
+disk or on your server.
+
+### Save only the edits
+
+<xref:EmbedPDF.PdfViewer.SaveLayerAsync*> is the other way out: an artifact that holds only your
+edits. <xref:EmbedPDF.PdfViewer.OpenLayerAsync*> restores it over the exact original PDF it was
+made from. Here `original` is the bytes `document` was opened from:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#save-layer)]
+
+It's smaller than a full save when you keep the original anyway. The cost is that the artifact is
+useless without that original, so store the two together. Any other base, a saved copy of the same
+document included, throws `invalid-input` and leaves a failed tab. The restored document starts
+with an empty undo history, and a protected original needs its password in the options again.
+
+### Finish what's in progress
+
+A save first waits for changes already on their way to the engine. It also finishes an ink drawing
+that waits for its next stroke, and writes text you sent with
+<xref:EmbedPDF.AnnotationDraftsCapability.DraftContentsAsync*>. Two things aren't in the file
+unless you commit them first:
+
+- Text in an editor of your own, for a form field or a note, that you haven't sent yet.
+- A polygon or polyline that's still being clicked. Call
+  <xref:EmbedPDF.AnnotationDraftsCapability.FinishCreationDraftAsync*> on `GetDrafts()`, or leave
+  the shape out.
+
+> [!NOTE]
+> A change the engine refuses doesn't fail the save. The file is written without it, and an
+> annotation's refusal arrives as <xref:EmbedPDF.AnnotationEvent.WriteFailed>.
+
+## Know when there's something to save
+
+There's no unsaved-changes flag. <xref:EmbedPDF.PdfViewer.ObserveStateRevisions*> isn't one, because
+a scroll is a revision too. Neither is `CanUndoAsync` on the history capability, which stays `true`
+after a save. Count the edits yourself, from the events of the plugins you install:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#unsaved-changes)]
+
+Start following right after the open, since it sees only changes made from then on. Here
+`annotations` and `form` are the document's capabilities, and `askToSave` your own prompt:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#follow-changes)]
+
+Pass the `ObserveEvents` stream of every other plugin that edits as well: outline, attachments,
+metadata, measurement, redaction and signatures. The count errs on the side of asking: undoing back
+to the saved state still counts as a change.
+
+## Print
+
+The packages have no print call. Whether the PDF's author and your scope allow printing is
+<xref:EmbedPDF.DocumentPermission.Print>, and the check is yours to make. After it, save the
+document and hand the bytes to the operating system. On macOS and Linux that's one command:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#print)]
+
+`lp` can't open a password-protected document, and a save stays protected. Windows has no such
+command: it prints a PDF only through an app that's installed for it. In both cases, [render the
+pages](rendering.md#render-a-page) at your printer's resolution and draw the pictures with your UI
+framework's print support. That needs `doc.render` instead of `doc.download`, and it prints
+pictures rather than text. When <xref:EmbedPDF.DocumentPermission.PrintHigh> is refused, the PDF's
+author allows only a low-resolution print. The example prints nothing then, because `lp` prints at
+full quality: render at 150 dpi or less instead.
+
+For a print button inside the PDF itself, see
+[Handle web links, alerts and printing](actions.md#handle-web-links-alerts-and-printing).
 
 ## Close
 
@@ -85,3 +276,5 @@ and your app sends it to wherever the document lives, on disk or on your server.
 Closing a document ends its event streams and makes the capabilities you took for it stop
 working. Closing every document leaves the viewer running, ready for the next open. Disposing the
 viewer closes everything and shuts the engine down.
+
+Unsaved edits are gone when a document closes, and the viewer doesn't ask.

@@ -62,7 +62,7 @@ public interface IActionSubmitHandler
 }
 
 /// <summary>Document JavaScript settings for <see cref="ActionsConfig.JavaScript"/>.</summary>
-/// <param name="Enabled">Whether document JavaScript runs. Enabled with no engine, every script fails with <c>NO_DEFAULT_SANDBOX</c>.</param>
+/// <param name="Enabled">Whether document JavaScript runs. Enabled with no engine, every script fails.</param>
 public sealed partial record ActionsJavaScriptConfig(bool Enabled)
 {
     /// <summary>Script limits; <see langword="null"/> is the engine's default budget (50 ms, 16 MiB).</summary>

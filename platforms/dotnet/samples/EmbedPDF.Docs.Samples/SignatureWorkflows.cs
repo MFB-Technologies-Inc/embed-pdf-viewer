@@ -1,0 +1,455 @@
+using System.Formats.Asn1;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using EmbedPDF;
+
+namespace DocsSamples;
+
+public static class SignatureWorkflows
+{
+    public static async Task PrepareField(PdfViewer viewer, DocumentInfo document, PageRef page)
+    {
+        #region prepare-field
+        using var form = await viewer.GetFormAsync(document);
+        await form.RefreshAsync();
+
+        if (await form.CanDesignAsync())
+        {
+            var field = await form.CreateAsync(
+                new FormCreateFieldInput(FormFieldFamily.Signature, "approval", page, new PdfRect(300, 680, 200, 60)));
+            Console.WriteLine($"{field.Name} is ready to sign");
+        }
+        #endregion
+    }
+
+    public static async Task<byte[]?> SignField(PdfViewer viewer, DocumentInfo document, string pfxPath, string pfxPassword, byte[] artwork)
+    {
+        #region sign
+        using var signatures = await viewer.GetSignaturesAsync(document);
+        await signatures.RefreshAsync();
+
+        // The first field that is unsigned and yours to sign.
+        FormFieldRef? field = null;
+        foreach (var unsigned in await signatures.GetUnsignedFieldsAsync())
+        {
+            if (await signatures.CanSignAsync(unsigned.Field)) { field = unsigned.Field; break; }
+        }
+        if (field is null) return null;
+
+        using var signer = X509CertificateSigner.FromPkcs12File(pfxPath, pfxPassword);
+        var completion = await signatures.SignAsync(
+            new SignatureSignInput(field)
+            {
+                Mark = new SignatureMark.Source(artwork),
+                Signer = new SignatureSignerInput { Reason = "Approved", Location = "Amsterdam" },
+            },
+            signer);
+        Console.WriteLine($"{completion.Status}: {completion.Signature.FieldName}");
+
+        // An incremental save appends after the signed bytes and keeps them as they are.
+        return await viewer.SaveAsync(document, SaveMode.Incremental);
+        #endregion
+    }
+
+    public static async Task DrawMark(SignatureCapability signatures, FormFieldRef field, byte[] artwork)
+    {
+        #region draw-mark
+        if (await signatures.CanFillAsync(field))
+        {
+            await signatures.FillAsync(field, new SignatureMark.Source(artwork));
+        }
+
+        // Takes the mark out again.
+        await signatures.ClearFieldAsync(field);
+        #endregion
+    }
+
+    public static async Task PlaceOnClick(FormCapability form, SignatureCapability signatures, PageRef page, PdfPoint point, Func<FormField, Task<byte[]?>> askForMark)
+    {
+        #region place-on-click
+        await form.EnsureLoadedAsync(page);
+        if (await form.GetWidgetAtAsync(page, point) is not { Field: { Detail: FormFieldDetail.Signature { Signed: false } } clicked }) return;
+        if (!await signatures.CanFillAsync(clicked.FieldRef)) return; // locked, or someone else's
+
+        if (await askForMark(clicked) is { } mark)
+        {
+            var result = await signatures.PlaceAsync(new SignatureMark.Source(mark), new SignaturePlaceTarget.Field(clicked.FieldRef));
+            Console.WriteLine(result switch
+            {
+                SignaturePlaceResult.Signed => "Signed",
+                SignaturePlaceResult.Filled => "Drawn in, not sealed",
+                _ => "Your app decides: SignRequested was raised",
+            });
+        }
+        #endregion
+    }
+
+    public static async Task SavedSignature(PdfViewer viewer, SignatureCapability signatures, FormFieldRef field, IReadOnlyList<IReadOnlyList<PdfPoint>> strokes)
+    {
+        #region saved-signature
+        using var stamps = await viewer.GetStampsAsync();
+        var library = await stamps.CreateLibraryAsync("Sample Signer", new StampCreateLibraryOptions { Kind = "signatures" });
+        var asset = await stamps.CreateAssetAsync(new StampAddAssetInput
+        {
+            LibraryId = library,
+            Name = "signature",
+            Label = "Signature",
+            Mark = new StampMark.Ink(strokes, Color: null, StrokeWidth: null),
+        });
+
+        await signatures.FillAsync(field, new SignatureMark.Asset(asset));
+        #endregion
+    }
+
+    public static async Task Certify(SignatureCapability signatures, FormFieldRef field, ISignatureSigner signer)
+    {
+        #region certify
+        await signatures.UpdateSettingsAsync(new SignatureSettingsPatch { AllowCertify = true });
+
+        // Only the first signature can certify. CanCertifyAsync doesn't check that part.
+        if (await signatures.CanCertifyAsync() && (await signatures.GetSignaturesAsync()).Count == 0)
+        {
+            await signatures.SignAsync(new SignatureSignInput(field) { Certify = 2 }, signer);
+        }
+        #endregion
+    }
+
+    public static async Task Lock(SignatureCapability signatures, FormFieldRef field, ISignatureSigner signer)
+    {
+        #region lock
+        await signatures.SignAsync(
+            new SignatureSignInput(field)
+            {
+                // A name covers the fields below it: "invoice" also locks invoice.total.
+                Lock = new SignatureFieldLock(SignatureFieldLockAction.Include, ["invoice"]),
+            },
+            signer);
+        #endregion
+    }
+
+    public static async Task<byte[]?> Finish(PdfViewer viewer, DocumentInfo document, SignatureCapability signatures, ISignatureSigner signer)
+    {
+        #region finish
+        await signatures.RefreshAsync();
+        if (!await signatures.CanFinishAsync()) return null;
+
+        switch (await signatures.FinishAsync(new SignatureFinishOptions(), signer))
+        {
+            case SignatureFinishResult.Signed signed:
+                Console.WriteLine($"Signed {signed.Result.Signature.FieldName}");
+                return await viewer.SaveAsync(document, SaveMode.Incremental);
+
+            case SignatureFinishResult.Incomplete incomplete:
+                // Nothing was signed.
+                foreach (var missing in incomplete.Missing) Console.WriteLine($"{missing.Name} is empty");
+                foreach (var invalid in incomplete.Invalid) Console.WriteLine($"{invalid.Field.Name}: {invalid.Message ?? "not accepted"}");
+                return null;
+
+            default:
+                return null;
+        }
+        #endregion
+    }
+
+    public static async Task PlaceSignerFields(PdfViewer viewer, DocumentInfo document, PageRef page)
+    {
+        #region signer-fields
+        using var form = await viewer.GetFormAsync(document);
+        await form.RefreshAsync();
+
+        var top = 600.0;
+        foreach (var group in new[] { "buyer", "seller" })
+        {
+            await form.CreateAsync(new FormCreateFieldInput(FormFieldFamily.Text, $"{group}.name", page, new PdfRect(72, top, 180, 24)) { GroupId = group });
+            await form.CreateAsync(new FormCreateFieldInput(FormFieldFamily.Signature, $"{group}.signature", page, new PdfRect(300, top, 200, 48)) { GroupId = group });
+            top += 72;
+        }
+        #endregion
+    }
+
+    public static async Task<PdfViewer> OpenForSigner(ISignatureSigner signer)
+    {
+        #region signer-viewer
+        // Take the group and the identity from your server's session for this person.
+        var viewer = await PdfViewer.CreateAsync(new PdfViewerOptionsBuilder()
+            .Scope(["doc.open", "doc.render", "doc.download", "fields:fill:group=buyer", "fields:sign:group=buyer"])
+            .Identity(new SyncIdentity("user-381") { DisplayName = "Sample Buyer", GroupId = "buyer" })
+            .Interaction()
+            .Form(new FormConfig())
+            .Signature(new SignatureConfig { Mode = SignatureMode.Finish })
+            .Build());
+        viewer.SetSigner(signer);
+        #endregion
+        return viewer;
+    }
+
+    #region remote-signer
+    /// <summary>Signs with a key a service holds. The service gets a SHA-256 hash and answers the bare signature.</summary>
+    public sealed class RemoteKeySigner(
+        IReadOnlyList<ReadOnlyMemory<byte>> certificateChain,
+        SignatureKeyAlgorithm algorithm,
+        Func<byte[], Task<byte[]>> signHash) : ISignatureSigner
+    {
+        // DER, the signer's own certificate first. Fetch it before you build the signer:
+        // the viewer reads this on its kernel thread.
+        public IReadOnlyList<ReadOnlyMemory<byte>> GetCertificateChain() => certificateChain;
+
+        public SignatureKeyAlgorithm Algorithm => algorithm;
+
+        public SignatureDigest Digest => SignatureDigest.Sha256;
+
+        public async Task<ReadOnlyMemory<byte>> SignAsync(ReadOnlyMemory<byte> message) =>
+            await signHash(SHA256.HashData(message.Span));
+    }
+    #endregion
+
+    #region ecdsa-raw
+    /// <summary>An ECDSA signature as r || s, from the DER most services answer. P-256 takes 32 bytes a number.</summary>
+    public static byte[] EcdsaRawFromDer(byte[] der, int bytesPerNumber = 32)
+    {
+        var sequence = new AsnReader(der, AsnEncodingRules.DER).ReadSequence();
+        var raw = new byte[bytesPerNumber * 2];
+        foreach (var offset in new[] { 0, bytesPerNumber })
+        {
+            var number = sequence.ReadInteger().ToByteArray(isUnsigned: true, isBigEndian: true);
+            number.CopyTo(raw, offset + bytesPerNumber - number.Length);
+        }
+        return raw;
+    }
+    #endregion
+
+    public static async Task TwoSteps(SignatureCapability signatures, FormFieldRef field, Func<ReadOnlyMemory<byte>, string, Task<byte[]>> signDigest)
+    {
+        #region two-steps
+        var prepared = await signatures.PrepareSignatureAsync(new SignaturePrepareInput(field)
+        {
+            Signer = new SignatureSignerInput { Name = "Sample Signer", Reason = "Approved" },
+            ContentsSizeBytes = 16384,
+        });
+
+        try
+        {
+            // The service answers a detached CMS over the digest. It may take minutes.
+            byte[] cms = await signDigest(prepared.Digest, prepared.Algorithm);
+            await signatures.CompleteSignatureAsync(prepared.SigningId, cms);
+        }
+        catch
+        {
+            // The document stays read-only until the signing is completed or given up.
+            await signatures.CancelPendingAsync();
+            throw;
+        }
+        #endregion
+    }
+
+    public static async Task<PdfViewer> Timestamps(ISignatureSigner signer, ReadOnlyMemory<byte> companyRoot, ReadOnlyMemory<byte> authorityRoot, string apiKey)
+    {
+        #region timestamps
+        var viewer = await PdfViewer.CreateAsync(new PdfViewerOptionsBuilder()
+            .Interaction()
+            .Form(new FormConfig())
+            .Signature(new SignatureConfig
+            {
+                TimestampAuthority = new SignatureTimestampAuthority("https://tsa.example.com/")
+                {
+                    Headers = [new SignatureTransportHeader("Authorization", $"Bearer {apiKey}")],
+                },
+            })
+            .Build());
+        viewer.SetSigner(signer);
+
+        // Without a transport every request fails, and so does every signing.
+        viewer.SetSignatureTransport(new HttpClientSignatureTransport());
+
+        viewer.SetTrust(SignatureTrustPort.TrustedCertificates([
+            new SignatureTrustedCertificate(companyRoot) { Uses = [SignatureTrustUse.Signatures, SignatureTrustUse.Certification] },
+            new SignatureTrustedCertificate(authorityRoot) { Uses = [SignatureTrustUse.Timestamps] },
+        ]));
+        #endregion
+        return viewer;
+    }
+
+    public static async Task LongTerm(SignatureCapability signatures, FormFieldRef field)
+    {
+        #region long-term
+        var verdict = await signatures.ValidateFieldAsync(field);
+        if (!verdict.LongTerm.Enabled && await signatures.CanAddValidationInfoAsync())
+        {
+            try
+            {
+                var stored = await signatures.AddValidationInfoAsync(field);
+                Console.WriteLine($"Stored {stored.Added.OcspResponses} OCSP responses and {stored.Added.Crls} CRLs");
+            }
+            catch (PdfException error)
+            {
+                // All or nothing: no answers were stored. Offer to try again.
+                Console.WriteLine(error.Detail);
+            }
+        }
+        #endregion
+    }
+
+    public static async Task Protection(SignatureCapability signatures, FormCapability form)
+    {
+        #region protection
+        if (await signatures.GetProtectionAsync() is { Enforced: { } level } protection)
+        {
+            Console.WriteLine($"Certified at level {protection.Certification?.Permission}: changes allowed up to {level}");
+        }
+
+        foreach (var field in await form.GetFieldsAsync())
+        {
+            if (field.LockedBy is { } locked) Console.WriteLine($"{field.Name} is locked by signature {locked.SignatureIndex}");
+        }
+        #endregion
+    }
+
+    public static async Task ReadVerdicts(SignatureCapability signatures)
+    {
+        #region read-verdicts
+        await signatures.RefreshAsync();
+        foreach (var verdict in await signatures.ValidateAsync())
+        {
+            // "Signed by" only when both the file as opened and the file a save would write are valid.
+            var valid = verdict.Summary == SignatureSummary.Valid && verdict.PersistedSummary == SignatureSummary.Valid;
+            var who = $"{(valid ? "Signed by" : "Certificate holder")}: {verdict.SignerName ?? "unknown"}";
+
+            var state = verdict.ShownSummary switch
+            {
+                _ when verdict.InvalidationPredicted => "invalid once saved",
+                SignatureSummary.Valid => "valid",
+                SignatureSummary.ValidUntrusted when verdict.Trust == SignatureTrustStatus.Untrusted => "intact, signer not trusted",
+                SignatureSummary.ValidUntrusted => "intact, signer not checked",
+                SignatureSummary.Invalid => "invalid",
+                _ => "couldn't be checked",
+            };
+
+            // A trusted timestamp proves the time. The signer's own clock proves nothing.
+            var when = verdict.Timestamp is { Summary: SignatureSummary.Valid } stamp
+                ? $"{stamp.StampedAt}, confirmed by {stamp.AuthorityName}"
+                : $"{verdict.Signature.Signer.SignedAt ?? "no time given"}, by the signer's clock";
+
+            Console.WriteLine($"{verdict.Signature.FieldName}: {who} ({state}), {when}");
+        }
+        #endregion
+    }
+
+    public static async Task DocumentLine(SignatureCapability signatures, CancellationToken stop)
+    {
+        #region document-line
+        await foreach (var change in signatures.ObserveEvents(stop))
+        {
+            switch (change)
+            {
+                case SignatureEvent.Validated { DocumentVerdict: { } verdict }:
+                    // ShownSummary alone still reads as the opened file does when a save would break it.
+                    var line = verdict.InvalidationPredicted ? "Invalid once saved" : verdict.ShownSummary.ToString();
+                    Console.WriteLine($"{line}, decided by {verdict.DecidedBy.Signature.FieldName}");
+                    if (!verdict.Coverage.Complete) Console.WriteLine("Something was added after the last signature.");
+                    break;
+                case SignatureEvent.InvalidationPredicted predicted:
+                    Console.WriteLine($"Saving this change breaks a signature: {predicted.Detail}");
+                    break;
+            }
+        }
+        #endregion
+    }
+
+    public static async Task WhatChanged(SignatureCapability signatures)
+    {
+        #region what-changed
+        foreach (var signature in await signatures.GetSignaturesAsync())
+        {
+            var changes = await signatures.AnalyzeChangesAsync(signature.Index);
+            Console.WriteLine($"{signature.FieldName}: {changes.Verdict}, {changes.LaterRevisions} later revisions");
+            if (changes.Primary is { } finding) Console.WriteLine($"  {finding.Rule}: {finding.Detail}");
+
+            if (await signatures.CanReadRevisionAsync())
+            {
+                // The file exactly as this signature sealed it, a complete PDF.
+                ReadOnlyMemory<byte> sealedPdf = await signatures.ReadRevisionAsync(signature.Field);
+                Console.WriteLine($"  sealed {sealedPdf.Length} bytes");
+            }
+        }
+        #endregion
+    }
+
+    /// <summary>One certificate your server read from a trust list.</summary>
+    public sealed record ListedCertificate(byte[] Der, string ServiceName, IReadOnlyList<SignatureTrustUse> Uses);
+
+    public static void TrustFromServer(PdfViewer viewer, IEnumerable<byte[]> ourRoots, IEnumerable<ListedCertificate> fromServer)
+    {
+        #region trust-from-server
+        var port = SignatureTrustPort.Combine([
+            SignatureTrustPort.TrustedCertificates(ourRoots.Select(der => new SignatureTrustedCertificate(der) { Name = "Our root" })),
+            SignatureTrustPort.TrustedCertificates(fromServer.Select(entry => new SignatureTrustedCertificate(entry.Der)
+            {
+                Name = entry.ServiceName,
+                Uses = entry.Uses,
+            })),
+        ]);
+        viewer.SetTrust(port);
+        #endregion
+    }
+
+    public static void TrustOneSeal(PdfViewer viewer, byte[] sealIssuer, byte[] sealCertificate)
+    {
+        #region trust-one-seal
+        viewer.SetTrust(SignatureTrustPort.TrustedCertificates([
+            new SignatureTrustedCertificate(sealIssuer) { Signers = [sealCertificate], Name = "Our seal" },
+        ]));
+        #endregion
+    }
+
+    #region trust-provider
+    /// <summary>Asks your server which certificates could vouch for a signer.</summary>
+    public sealed class ServerTrust(Func<SignatureTrustRequest, Task<IReadOnlyList<ListedCertificate>>> lookUp) : ISignatureTrustProvider
+    {
+        // Nothing is trusted without asking the server.
+        public IReadOnlyList<ReadOnlyMemory<byte>> GetAnchors() => [];
+
+        public async Task<SignatureTrustAnswer> TrustAnchorsAsync(SignatureTrustRequest request)
+        {
+            // A throw here becomes one of the verdict's TrustGaps. The check goes on.
+            var listed = await lookUp(request);
+            return new SignatureTrustAnswer([.. listed.Select(entry =>
+                new SignatureTrustAnchor(entry.Der, entry.Uses, new SignatureTrustSource.TrustList(entry.ServiceName, "our server")))]);
+        }
+    }
+    #endregion
+
+    public static async Task Errors(SignatureCapability signatures, FormFieldRef field, ISignatureSigner signer)
+    {
+        #region errors
+        try
+        {
+            await signatures.SignAsync(new SignatureSignInput(field), signer);
+        }
+        catch (PdfException error) when (error.Code == PdfErrorCode.PermissionDenied)
+        {
+            Console.WriteLine("This field isn't yours to sign, or the document no longer allows it.");
+        }
+        catch (PdfException error) when (error.Code == PdfErrorCode.OperationCancelled)
+        {
+            Console.WriteLine("The signer cancelled. Nothing was signed.");
+        }
+        catch (PdfException error)
+        {
+            Console.WriteLine($"Nothing was signed: {error.Detail}");
+        }
+        #endregion
+    }
+
+    public static X509CertificateSigner TestSigner()
+    {
+        #region test-signer
+        using var key = RSA.Create(2048);
+        var request = new CertificateRequest("CN=Test Signer", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.NonRepudiation, critical: true));
+        var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddYears(1));
+
+        // It signed itself, so trust it as it is: TrustAnchors.FromCertificates([certificate]).
+        return new X509CertificateSigner(certificate);
+        #endregion
+    }
+}

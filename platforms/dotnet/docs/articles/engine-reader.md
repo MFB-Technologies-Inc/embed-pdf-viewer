@@ -18,7 +18,8 @@ PDFium, so an app that loads both loads two copies and pays their memory twice.
 Pick the engine reader when you only read. It's small, it has no plugins to choose, and it
 bounds its own work: a full queue refuses a call at once instead of growing without limit.
 
-Pick [the viewer](getting-started.md) for anything else. The engine reader can't:
+Pick [the viewer](getting-started.md) for anything else. It reads text too: see
+[Read a page's text](text.md#read-a-pages-text). The engine reader can't:
 
 - write anything: no annotations, form filling, page edits, metadata changes or saves;
 - search the whole document in one call, search by regular expression, or keep a search's state;
@@ -84,11 +85,16 @@ the document's bytes:
 Fonts are registered before `CreateAsync` returns, and the engine copies their bytes, so you can
 reuse the memory once it has. There's no way to add a font to a running engine.
 
+`Fallback = true` puts a font among those tried for characters a page's own fonts can't draw, so add
+one font for each script you expect, such as a Chinese one. Leave `FamilyName` empty and `Weight` at
+0 to read both from the file. Each `Key` must be different.
+
 ## Coordinates and indexes
 
 Page geometry is in PDF points from the top left of the page's crop box, with y growing
 downward, and in `double` throughout. A page's size is never swapped for its `/Rotate`: rotation
-and `UserUnit` stay separate values on <xref:EmbedPDF.Engine.PageInfo>.
+and `UserUnit` stay separate values on <xref:EmbedPDF.Engine.PageInfo>. The same type has the page's
+`Label`, its `TabOrder`, and `PdfCropBox` in the file's own numbers.
 
 A page has two names. <xref:EmbedPDF.Engine.PageIndex> is its position from 0, and
 `PageInfo.Reference` is its PDF object number, which doesn't shift when pages before it move.

@@ -27,7 +27,7 @@ public readonly record struct PdfErrorCode(string Value)
     /// <summary><c>not-ready</c>: the document is still loading, is locked, or failed.</summary>
     public static PdfErrorCode NotReady { get; } = new("not-ready");
 
-    /// <summary><c>invalid-input</c>: an argument, or bytes that aren't a PDF.</summary>
+    /// <summary><c>invalid-input</c>: an argument the call can't take. Bytes that aren't a PDF are <see cref="OperationFailed"/>.</summary>
     public static PdfErrorCode InvalidInput { get; } = new("invalid-input");
 
     /// <summary><c>conflict</c>: the document changed under the call.</summary>
@@ -106,10 +106,10 @@ public readonly record struct PdfErrorCode(string Value)
     /// <summary><c>missing-checkpoint</c>: the storage has no checkpoint, and <see cref="ISyncStorage.RequireExisting"/> said one should exist.</summary>
     public static PdfErrorCode MissingCheckpoint { get; } = new("missing-checkpoint");
 
-    /// <summary><c>invalid-checkpoint</c>: the stored checkpoint can't be read, or belongs to another file or user.</summary>
+    /// <summary><c>invalid-checkpoint</c>: the stored checkpoint can't be read.</summary>
     public static PdfErrorCode InvalidCheckpoint { get; } = new("invalid-checkpoint");
 
-    /// <summary><c>stale-checkpoint</c>: the stored checkpoint was written by a newer version.</summary>
+    /// <summary><c>stale-checkpoint</c>: the storage answered that another writer got there first.</summary>
     public static PdfErrorCode StaleCheckpoint { get; } = new("stale-checkpoint");
 
     /// <summary><c>mixed-base-change</c>: a change whose records belong to more than one file.</summary>

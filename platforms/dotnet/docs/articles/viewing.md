@@ -1,0 +1,251 @@
+# Viewing
+
+The `Stage` plugin lays out a document's pages and decides which ones show and where: scrolling,
+zoom, page turns and layout. It has no view of its own. Your app reports the viewport's size and
+what the pointer does, and draws the pages where the stage puts them.
+
+`Stage` needs nothing else to lay pages out. Install `Render` to draw them, and `Interaction` for
+the tools. `StageConfig` holds the settings every document in the viewer starts with:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#install)]
+
+In the examples below, `viewer` is a started <xref:EmbedPDF.PdfViewer>, `document` an open
+<xref:EmbedPDF.DocumentInfo>, and `stage` the document's <xref:EmbedPDF.StageCapability>. If you
+bind to <xref:EmbedPDF.Models.StageReaderModel>, it already does what "Report the viewport" and
+"Pointer, touch and wheel" describe, and its `Stage` property gives you the capability for the
+rest. See [Show the pages](binding-models.md#show-the-pages).
+
+## Report the viewport
+
+`width` and `height` are your view's size in your framework's units, and `pixelRatio` is the number
+of device pixels in one unit:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#viewport)]
+
+Nothing is laid out until the stage has a size. A page you go to before then is remembered, and the
+document opens there. `ScreenX` and `ScreenY` are the page's top left in the viewport.
+
+`ObserveEvents` tells you when to draw again: `CameraChanged` on every frame of a scroll or a zoom,
+and `MotionEnded` when an animation or a glide comes to rest. A wheel or a plain drag ends without
+one, so start expensive work, such as a sharp render, after a short pause in `CameraChanged`.
+
+## Layout
+
+Four settings decide the layout. Change them with
+<xref:EmbedPDF.StageCapability.UpdateSettingsAsync*>, where a member you leave unset stays as it
+is. The view stays on the page it was showing.
+
+| Setting | Values | Default |
+|---|---|---|
+| `Flow` | `Continuous` scrolls through every page. `Paged` shows one at a time | `Continuous` |
+| `Layout` | `Vertical`, `Horizontal` or `Grid`. `Paged` ignores it | `Vertical` |
+| `Spread` | `None`, `Odd` for pairs from page 1, `Even` for a cover and then pairs | `None` |
+| `Sizing` | `Intrinsic` keeps pages in proportion. `Uniform` draws them all at one size | `Intrinsic` |
+
+The combinations people usually ask for:
+
+| To show | Set |
+|---|---|
+| One page at a time | `Flow` to `Paged`, `Zoom` to `FitPage` |
+| Two pages side by side, scrolling | `Spread` to `Odd` |
+| A book with a cover | `Flow` to `Paged`, `Spread` to `Even` |
+| An overview grid | `Layout` to `Grid`, `Columns` to `Auto`, `Zoom` to a `PageWidth` |
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#layouts)]
+
+`Columns` applies to a grid: `Square`, the default, makes it about as wide as it is tall, `Count`
+fixes the number, and `Auto` fits as many as the viewport holds. For a file that reads right to
+left, set `Direction` to `Rtl`: spreads, horizontal layouts and grids run from the right.
+
+In a paged view, a drag that pushes 60 units past the page's edge turns the page, and so does a
+fast flick. One gesture turns one page. Set `TurnGestures` to `false` to leave turning to your
+buttons.
+
+### Spacing
+
+| Setting | What it is | Default |
+|---|---|---|
+| `Padding` | Space around the pages, in viewport units, the same on all four sides | `24` |
+| `Gap` | Space between pages. `World` grows with the zoom, `Px` doesn't | `World(16)` |
+| `PageFrame` | Room beside each page for something you draw, such as a page number | None |
+| `Bounded` | Whether scrolling stops at the edges of the content | `true` |
+
+### Alignment
+
+| Setting | Decides | Default |
+|---|---|---|
+| `FitAlign` | Where pages smaller than the viewport sit | Center |
+| `ArrivalAlign` | Which part of a page shows when you go to it | Its start |
+| `ZoomAlign` | The point that stays put when a button changes the zoom | Center |
+| `AnchorAlign` | The point that stays put when the viewport or the layout changes | Start |
+
+### Narrow and wide windows
+
+A responsive rule applies settings while the viewport's size matches it. The stage comes with one,
+`compact`, which takes the padding down to 4 at 600 units wide or less. Your own list replaces it,
+so repeat it if you want to keep it:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#responsive)]
+
+When two rules that match set the same thing, the later one wins. A matching rule also wins over
+`UpdateSettingsAsync` on the settings it names. `GetSettingsAsync` returns what's in force. To
+have rules from the start, put them in `StageConfig.Responsive`; an empty list is no rules.
+
+There's no way to lock a setting against your own code or a user's command. If a layout is fixed
+in your app, don't show the controls that change it.
+
+## Zoom
+
+`pointer` is a point in the viewport:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#zoom)]
+
+`FitWidthAsync`, `FitPageAsync`, `FitAllAsync` and `FitAutomaticAsync` are modes, not one-time
+moves: they hold until something sets a level. Automatic, the default, fits the width but doesn't
+enlarge a page past its real size. `DoubleTapZoomAsync` is the double tap a phone reader has. It
+goes between the automatic zoom and a closer one.
+
+`MinZoom` and `MaxZoom` limit the level. They default to `0.05` and `64`, which are also the
+furthest they go. A high maximum costs memory only if you render whole pages at that zoom; see
+[Zoom in far](rendering.md#zoom-in-far).
+
+What 100% looks like depends on `ViewUnitsPerPoint`, the number of your viewport units in one PDF
+point at a zoom of 1. The default is `96.0 / 72`, which shows a page at its printed size in a
+framework with 96 units to the inch. For any other, set your framework's units per inch divided by
+72.
+
+`ZoomSpec.PageWidth` and `PageHeight` are a page's size on screen in viewport units, so
+`PageWidth(160)` draws pages 160 units wide.
+
+### Zoom to a box
+
+The zoom tool, `ToolId.Zoom`, draws a box and zooms into it. `StageReaderModel` drives it when it's
+the active tool. In your own view, report the drag to the stage, in viewport units. `drawBox` is
+your own drawing call:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#zoom-box)]
+
+`EndZoomDragAsync(zoomOut: true)` zooms out instead, for a held modifier key. The `ZoomBox` setting
+suggests the box's colors, where `null` means your accent color.
+
+## Move through the pages
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#navigate)]
+
+An index past the end goes to the last page, and a negative one throws `invalid-input`. With a
+spread, next and previous move a whole spread. Moves are animated unless you pass
+`StageScrollBehavior.Instant` or set `ScrollBehavior`; honor the system's reduced-motion setting
+there.
+
+To show one place on a page, such as a comment, reveal it. `area` is a rectangle in page space:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#reveal)]
+
+A PDF describes a place as a destination, which is what outline entries and links hold.
+<xref:EmbedPDF.StageCapability.GoToDestinationAsync*> takes any kind of them:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#destination)]
+
+### Show the current page
+
+`setLabel` puts text in your page box:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#page-label)]
+
+The current page is the one that fills most of the viewport, not the topmost. In a spread it's the
+first of the pair, and `GetCurrentItemPagesAsync` has both. `ZoomChanged` is the event for a zoom
+box. A model bound to your UI has the same page as `StageReaderModel.PageIndex`.
+
+Some files name their pages "iv" or "A-1". The viewer packages don't have those labels, only the
+position. [The engine reader](engine-reader.md) reads them, as `PageInfo.Label`.
+
+### Keyboard
+
+The stage has standard commands with shortcuts, such as the arrow keys, Home, End, and Ctrl or Cmd
+with plus and minus. Install them with `StandardCommandList.Stage` and pass key presses to them; see
+[Handle the keyboard](commands-and-panels.md#handle-the-keyboard).
+
+## Rotate the view
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#rotate)]
+
+This turns every page on screen and never touches the file. `RotateViewByAsync` turns one quarter
+at a time: `90` is clockwise and `-90` counterclockwise. To turn a page in the file, see
+[Edit pages](document-structure.md#edit-pages).
+
+## Pointer, touch and wheel
+
+`pointer` is a point in the viewport:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#pointer)]
+
+To place something over a page, such as a comment's marker, `PageRectToViewportAsync` maps a
+rectangle. The answers hold until the next camera change.
+
+For a wheel or a trackpad, `deltaX` and `deltaY` are viewport units and `zooms` is whether your
+user holds the zoom key:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#wheel)]
+
+The sign is the same as for `PanBy`, how far the pages move, so scrolling down is negative. Many
+frameworks report the opposite sign. When the call answers `false`, let the event go on to the
+scroll view around yours. Set `ScrollChaining` to `false` to keep every wheel event.
+
+A finger drags the pages between a begin and an end. `deltas` are its moves and `velocity` its
+speed when it lifts:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#drag)]
+
+A pinch is the same bracket around `ZoomAround`, with the change in scale since the last event.
+`PanBy` and `ZoomAround` return at once and report a failure through
+<xref:EmbedPDF.PdfViewer.ObserveReportedErrors*>.
+
+In `StageReaderModel`, `IsPanEnabled` turns dragging off for a mouse, where a drag selects text
+and the wheel scrolls. `PanBeginsOnMovement` waits for a drag to move before it stops a glide.
+`ForwardsDrags` is `true` while the active tool wants the drags, and then your view sends pointer
+events instead, as [Forward the pointer](drawing-tools.md#forward-the-pointer) shows. When the system
+takes a gesture away, call `PointerCancelled` so the tool doesn't
+stay pressed.
+
+The `Interaction`, `PanFallback` and `ZoomGestures` settings are for your view to read. The stage
+stores them and changes nothing itself, so a view that wants no pinch checks `ZoomGestures` and
+doesn't report the pinch.
+
+### Scrollbars
+
+No scrollbar comes with the packages. Build one from the scroll metrics. `trackHeight` is the
+length of your track and `top` where the user dragged the thumb:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#scrollbar)]
+
+Hide it when `ScrollableY` is `false`.
+
+## Restore a reading position
+
+A <xref:EmbedPDF.StageViewpoint> is the place on the page and the zoom. Its types have no JSON
+form, so keep what you need in a type of your own:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#place-type)]
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#save-place)]
+
+Save it when the reader closes, or after a pause in `CameraChanged`. To restore, `place` is the
+record you saved for this file:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#restore-place)]
+
+Call it before you report the first viewport size and the document opens there, with no jump from
+page 1. The position is a fraction of the page, so it suits a window of any size.
+
+`GetViewStateAsync` and `ApplyViewStateAsync` carry every setting as well, to move a view within
+one run of your app. For a rule that applies to every file, such as opening at the last page,
+<xref:EmbedPDF.StageCapability.ProvideInitialViewAsync*> asks your provider when the document is
+first placed. The provider runs on the viewer's own thread, so it must answer from what it already
+has and never wait for the viewer.
+
+## Two views of one document
+
+A document has one stage in a viewer. For a strip of thumbnails beside the pages, use
+<xref:EmbedPDF.Models.ThumbnailModel>, which has no stage of its own. For two views that scroll
+apart, open the file twice. That costs the file's memory twice, and an edit in one isn't in the
+other.

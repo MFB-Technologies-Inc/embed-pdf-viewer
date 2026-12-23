@@ -7,6 +7,9 @@ The examples take `viewer`, a started <xref:EmbedPDF.PdfViewer>, and `document`,
 <xref:EmbedPDF.DocumentInfo>. `page` is the <xref:EmbedPDF.PageRef> of a page in it, from
 <xref:EmbedPDF.PdfViewer.GetPagesAsync*>.
 
+[Drawing tools](drawing-tools.md) covers what your users draw, type and measure with, and
+[Stamps and attached files](stamps.md) covers pictures and files on a page.
+
 ## Create
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#create)]
@@ -19,15 +22,73 @@ engine has confirmed it. A value the engine refuses throws `invalid-input` and n
 `WhenSyncedAsync` waits until the plugin has read the document's existing annotations. Call it
 before you list or change annotations right after an open.
 
-A search hit turns into a highlight through its bounds. Here `annotations` is the capability from
-above and `hit` a <xref:EmbedPDF.SearchHit> from [a search](text.md):
+> [!NOTE]
+> The typed drafts and patches cover the fields most apps set. For a subtype or field they leave
+> out, such as a popup, `CreateAsync` and `UpdateAsync` also take the engine's own field bag as
+> JSON. A form field's widget is refused here: [the form](designing-forms.md) creates those.
+
+| Kind | Draft | Without styling of your own |
+|---|---|---|
+| Rectangle, ellipse | <xref:EmbedPDF.SquareAnnotationDraft>, <xref:EmbedPDF.CircleAnnotationDraft> | A red line 1 point wide, no fill |
+| Line, polyline, polygon | <xref:EmbedPDF.LineAnnotationDraft>, <xref:EmbedPDF.PolylineAnnotationDraft>, <xref:EmbedPDF.PolygonAnnotationDraft> | The same |
+| Ink | <xref:EmbedPDF.InkAnnotationDraft> | The same |
+| Highlight | <xref:EmbedPDF.HighlightAnnotationDraft> | Yellow, blended with `multiply` so the text shows through |
+| Underline, squiggly, strikeout | <xref:EmbedPDF.UnderlineAnnotationDraft>, <xref:EmbedPDF.SquigglyAnnotationDraft>, <xref:EmbedPDF.StrikeoutAnnotationDraft> | Black |
+| Note | <xref:EmbedPDF.NoteAnnotationDraft> | Yellow, with the `Note` icon |
+| Text box | <xref:EmbedPDF.FreeTextAnnotationDraft> | Black 12 point Helvetica in a black border, see [Text boxes](drawing-tools.md#text-boxes) |
+| Caret | <xref:EmbedPDF.CaretAnnotationDraft> | Red |
+| Link | <xref:EmbedPDF.LinkAnnotationDraft> | Draws nothing, see [Links](#links) |
+| Redaction mark | <xref:EmbedPDF.RedactionAnnotationDraft> | See [Redaction](redaction.md) |
+
+A stamp and an attached file need bytes, so they have [calls of their own](stamps.md).
+
+### Mark text
+
+The four text markups take a list of quads, one for each line of text. Here `annotations` is the
+capability from above and `hit` a <xref:EmbedPDF.SearchHit> from [a search](text.md):
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#highlight-hit)]
 
-> [!NOTE]
-> The typed drafts and patches cover the fields most apps set. For a subtype or field they leave
-> out, such as a popup or a widget, `CreateAsync` and `UpdateAsync` also take the engine's own
-> field bag as JSON.
+`hit.Bounds` is a single box around the whole match. On a match that wraps, it covers words that
+aren't part of it, so don't mark with it.
+
+What the user selected takes one call. It needs the `Selection` plugin, and the tool decides what
+the mark is and how it looks:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#mark-selection)]
+
+The mark doesn't hold the words it covers. To keep them, read them first with
+<xref:EmbedPDF.SelectionCapability.ReadTextAsync*>, which needs `doc.text.copy`, and write them to
+the mark's `Contents`. To change what a mark covers, set `QuadPoints` in a patch.
+
+`ToolId.InsertText` puts a caret after the selection, and `ToolId.ReplaceText` strikes the
+selection out as well. The caret and the strikeout are one group: one edit, not a comment and its
+reply. `replacement` is the text your user suggests:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#suggest-replacement)]
+
+### Draw shapes
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#shapes)]
+
+Every shape shares `Color` for the line, `InteriorColor` for the fill, `Opacity`, `StrokeWidth`,
+`BorderStyle` and `DashArray`. A color has no transparency of its own; use `Opacity`. Set `Color`
+to `JsonNullable<AnnotationColor>.Null` for a shape with no line. `CloudyIntensity` goes from 0 to
+2, on rectangles, ellipses and polygons. Of the line endings, the arrows drawn as triangles, the
+square, the circle and the diamond are filled with `InteriorColor`.
+
+`Rotation` is in degrees, clockwise as the user sees it. `Box` is the shape before the turn, and
+`Rect` on the created annotation is the upright rectangle that holds the result.
+
+### Author
+
+An annotation carries an author only when you tell the viewer who is using it:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#author)]
+
+Without `Identity`, `Author` stays `null` on everything the user makes. One viewer is one user, and
+`Identity` can't change once it's running, so a new sign-in needs a new viewer. An author you pass
+in a draft's JSON is ignored.
 
 ## List
 
@@ -36,7 +97,12 @@ Here `annotations` is the capability and `page` the page to read:
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#list)]
 
 Each <xref:EmbedPDF.AnnotationInfo> carries the subtype, the rectangle in page space and the
-subtype's own fields. Leave the filter out to list every annotation in the document.
+subtype's own fields. Leave the filter out to list every annotation in the document. They come in
+drawing order.
+
+An annotation of a kind the engine doesn't model is listed as `AnnotationSubtype.Unsupported`, with
+its position and common fields. You can't create one. Form fields aren't in the list; read them
+through [the form](forms-and-signatures.md).
 
 ## Change and delete
 
@@ -50,8 +116,76 @@ same as leaving it alone, so a member the engine can set to nothing is a
 `JsonNullable<T>.Null` to remove the value, or assign a value, which converts implicitly. A patch
 of another subtype's fields throws `invalid-input`.
 
+Each call is one undo step, and there's no way to join several into one. Pass
+`new AnnotationWriteOptions { History = false }` for a change that undo should skip.
+
+### Move
+
+A patch moves an annotation through the member that holds its geometry: `Box`, `Vertices`, `InkList`,
+`QuadPoints` or `Rect`. A line takes `Start` and `End` together. In JSON, `rect` moves any kind:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#move)]
+
+On a drawing with a `Rotation`, `rect` can move it but not resize it. A `rect` of another size throws
+`invalid-input`, so resize it by its `Box`.
+
+An annotation keeps its kind. The JSON update takes a `subtype` without an error and changes
+nothing, so to make an underline of a highlight, create the underline and delete the highlight.
+
+### Copy and reorder
+
+`first` and `second` are two annotations on the same page:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#copy-reorder)]
+
+A copy has its own identity, dates and author, the user who made it. Set `Page` to copy to another
+page. Replies are copied only when you name them too, and `DroppedJson` lists what a copy couldn't
+carry. `CanDuplicateAsync` answers `false` for a locked annotation or one that wouldn't copy whole.
+
+### Delete
+
+`DeleteAsync` also removes the annotation's popup and every reply to it. It deletes all of them or
+none: when one is somebody else's and the user may not delete it, the call throws. `CanDeleteAsync`
+takes the replies into account.
+
+### Flags
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#flags)]
+
+| Flag | Effect |
+|---|---|
+| `Print` | Shows on paper. On for a new annotation, and the only one that is |
+| `Hidden` | Not shown anywhere |
+| `NoView`, `ToggleNoView` | Not shown on screen; the second shows it while it's engaged |
+| `ReadOnly` | Shown, but the user can't select or change it |
+| `Locked` | The user can't move, restyle or delete it |
+| `LockedContents` | The user can't change its text |
+| `NoZoom`, `NoRotate` | Keeps its size when the view zooms, or stays upright on a turned page |
+| `Invisible` | Hides an annotation of a kind no viewer knows |
+
+`Common` also takes a `Subject`, a `GroupId` and `Nm`, a name of your own that has to be unique on its
+page.
+
+`CanUpdateAsync` and `CanDeleteAsync` answer `false` for a locked annotation, and the tools leave it
+alone. Your own `UpdateAsync` and `DeleteAsync` calls go through all the same, as do the ones on the
+selection, so ask first.
+
+### Permissions
+
 Before you offer an edit, ask `CanCreateAsync`, `CanUpdateAsync` or `CanDeleteAsync` whether
 this document's session may make it.
+
+Reading takes `doc.annotate.read` and writing `doc.annotate.modify`. Narrower scopes limit whose
+annotations a user may touch. With these, `userId` adds annotations and changes only their own:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#own-only)]
+
+`:self` compares the `UserId` stored in the annotation with the viewer's, `:group=` followed by a
+name compares the group, and `:all` matches everyone. This user can still reply to other people's
+annotations and set a review status, because both create something. They can't save the file or
+export the annotations: both need `doc.download`, so add it if they should. See [Let people change
+only their own annotations](permissions.md#let-people-change-only-their-own-annotations) for the
+other forms, and [Permissions](concepts.md#permissions) for what a scope doesn't protect.
 
 ## Follow changes
 
@@ -65,13 +199,130 @@ Here `stop` is a token you cancel when you no longer want events:
 > fails, the failure arrives as <xref:EmbedPDF.AnnotationEvent.WriteFailed>, not as an exception
 > from your call, so watch the stream if your app relies on every edit landing.
 
+While a change is on screen and not yet written, `IsPendingAsync` answers `true`. A failed write
+puts the annotation back as it was. To store each change as it happens, see [Keep annotations in your
+own database](import-export.md#keep-annotations-in-your-own-database), and to send changes to other
+people, [Sync](sync.md).
+
+| Event | When |
+|---|---|
+| `Created`, `Updated`, `Deleted`, `Reordered` | An annotation changed |
+| `Resynced` | Many may have changed at once: list them again |
+| `ThreadChanged` | A reply, a status or a check mark changed |
+| `SelectionChanged`, `HoverChanged` | The user pointed at something else |
+| `EditingChanged` | Typing in a text box started or ended |
+| `DraftChanged` | A shape the user is drawing gained or lost a point, or ended |
+| `WriteFailed` | The engine refused a change that was already on screen |
+
+## Comments
+
+Any annotation's `Contents` is its comment, and other annotations can reply to it. A thread is the
+annotation, its replies and its review status. No comments panel ships with the packages; this
+reads what one shows:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#threads)]
+
+Every annotation but a link or a popup starts a thread, whether it has a comment or not, which is why
+the loop skips the silent ones. Read the threads again on `ThreadChanged`, `Created` and `Deleted`.
+Replies other people make reach you through [sync](sync.md). To jump to a comment, scroll to its
+annotation's `Rect` with [the stage](viewing.md#move-through-the-pages) and select it.
+
+`comment` is the ref of any annotation in the thread:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#review)]
+
+A reply always hangs off the thread's root, also when you answer a reply. The status is
+`Accepted`, `Rejected`, `Cancelled`, `Completed` or `None`, and the latest one counts. The mark is a
+personal check: `MarkedBy` lists who set theirs. Hide the buttons that
+<xref:EmbedPDF.AnnotationCommentPermissions> answers `false` for.
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#delete-thread)]
+
+`DeleteAsync` on the threads removes one comment. A measurement's comment is its label, so
+`SetTextAsync` throws `invalid-input` for one.
+
+### Notes and formatted comments
+
+A note is an icon with a comment. A comment can have paragraphs and styled words:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#formatted-comment)]
+
+`Contents` then holds the plain text. Set one or the other; when you send both, they have to match.
+[Style words in a text box](drawing-tools.md#style-words) lists the style keys. The page doesn't
+draw a comment, so its fonts and sizes are a hint to whoever shows it. The other icons are
+`Comment`, `Key`, `NewParagraph`, `Paragraph` and `Insert`.
+
+### Popups
+
+A popup is the window that some PDF readers show a comment in. You don't need one for a comment to
+work here. To place it for those readers, create it as JSON. Here `note` is the annotation it
+belongs to:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#popup)]
+
+An annotation has one popup at most, and a second create throws `invalid-input`.
+
+## Links
+
+A link is a rectangle with a target: a place in the document, a web address, or a page command.
+Here `target` is the <xref:EmbedPDF.PageRef> to go to:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#links)]
+
+| Destination | Shows |
+|---|---|
+| `PageDestination.Xyz` | A point at the top left and a zoom, where 1 is 100%. `null` keeps what the reader has |
+| `Fit`, `FitB` | The whole page, or the box around its content |
+| `FitH`, `FitBH` | The page's or the content's width, with a `Y` at the top |
+| `FitV`, `FitBV` | The page's or the content's height, with an `X` at the left |
+| `FitR` | A rectangle |
+
+`AnnotationLinkTarget.Named` takes `NextPage`, `PrevPage`, `FirstPage` or `LastPage`. You can't
+create a link that opens another file, starts a program or runs a script.
+
+Any other annotation can carry a link too. The threads capability attaches it:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#attach-link)]
+
+This adds invisible link annotations over the annotation, which move with it and show up in
+`ListAsync`. Two cases return without an error and change nothing: a `Named` target, and an
+annotation that is itself a link. Change that one with a <xref:EmbedPDF.LinkAnnotationPatch>.
+
+### Follow a link
+
+The plugin never opens an address. Here `goTo` scrolls to a destination and `open` hands an address
+to the system:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#follow-link)]
+
+> [!IMPORTANT]
+> Whoever made the PDF chose the address. Open `http`, `https`, `mailto` and `tel` and nothing else,
+> and show the address first. [Open web links safely](actions.md#open-web-links-safely) has the
+> whole function, and the `Link` plugin on that page finds and follows the links under a pointer.
+
 ## Tools, selection and comments
 
-<xref:EmbedPDF.AnnotationCapability> also hands out sub-capabilities for what an annotation UI
-needs beyond records: `GetTools()` for the authoring tools and their defaults, `GetSelection()`
-to select, group, rotate and restyle annotations, `GetDrafts()` for drafts in progress and
-stamps, and `GetThreads()` for comment threads and links. Pointer editing reaches the active tool
-through <xref:EmbedPDF.InteractionCapability>.
+<xref:EmbedPDF.AnnotationCapability> hands out four sub-capabilities, each of which you dispose:
+`GetTools()` and `GetDrafts()` for [drawing](drawing-tools.md), `GetThreads()` for
+[comments](#comments) and links, and `GetSelection()` for what follows. Pointer editing reaches the
+active tool through <xref:EmbedPDF.InteractionCapability>.
+
+With the default tool active, a click selects an annotation, a click with Shift adds or removes one,
+and a drag that starts on empty page selects what it touches. A click on empty page clears the
+selection. That works once your view [forwards pointer events](drawing-tools.md#forward-the-pointer).
+From code:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#selection)]
+
+A change to the selection is one undo step however many annotations it covers. `DuplicateAsync` puts
+the copies 10 points right and down unless you pass an offset. A group isn't a thread: its members
+are parts of one drawing, and selecting one selects them all.
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#hit-test)]
+
+`HitTestAsync` finds what a click there would select. An unfilled shape answers on its line, not
+inside it, and a `ReadOnly` annotation doesn't answer. [Build a style
+panel](drawing-tools.md#build-a-style-panel) shows the controls that fit the selection.
 
 After its document closes, every call on the capability throws `instance-closed`.
 
@@ -83,3 +334,11 @@ is deleted. Its width is its `strokeWidth` default, in page points: 16 unless yo
 `UpdateDefaultsAsync` on `GetTools()` for `ToolId.InkEraser`. One gesture is one undo step,
 however many annotations it changes. A .NET reader has no draft overlay, so it shows nothing while
 the eraser moves and shows the cut once the page redraws.
+
+## What isn't there
+
+There's no call that draws one annotation as an image. Render the page with or without its
+annotations instead, see [Annotations and form fields](rendering.md#annotations-and-form-fields), or
+[turn annotations into a stamp](stamps.md#make-a-stamp-from-annotations), which gives you their
+drawing as a PDF. Nor is there a call that flattens annotations into the page, or one that prints.
+[Exporting and importing annotations](import-export.md) moves them between documents.

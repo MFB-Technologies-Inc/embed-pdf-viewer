@@ -128,6 +128,136 @@ public static class BindingModels
         #endregion
     }
 
+    public static async Task Titles(PdfViewer viewer, HistoryCapability history)
+    {
+        #region history-titles
+        // The viewer needs I18n. Add the text for each change you want named.
+        using var i18n = await viewer.GetI18nAsync();
+        await i18n.AddTranslationsAsync("en", new Dictionary<string, string>
+        {
+            ["annotation.create"] = "add annotation",
+            ["pages.rotate.one"] = "rotate page",
+            ["pages.rotate.other"] = "rotate {count} pages",
+        });
+
+        // "Undo rotate 3 pages"
+        var model = new HistoryModel(viewer, history, translator: i18n);
+        #endregion
+        await model.RefreshAsync();
+        Console.WriteLine(model.UndoTitle);
+    }
+
+    public static async Task Tools(PdfViewer viewer, DocumentInfo document)
+    {
+        #region tool-model
+        using var interaction = await viewer.GetInteractionAsync(document);
+        var tools = new ToolModel(interaction);
+        using var shown = new CancellationTokenSource();
+        var following = tools.RunAsync(shown.Token);
+
+        tools.PropertyChanged += (_, e) =>
+        {
+            // Any of these can change what a button shows.
+            if (e.PropertyName is nameof(ToolModel.Tools) or nameof(ToolModel.ActiveToolId)
+                or nameof(ToolModel.Usable) or nameof(ToolModel.Submitting))
+            {
+                foreach (var tool in tools.Tools)
+                {
+                    Console.WriteLine($"{tool.Id} on: {tools.IsSelected(tool.Id)}, disabled: {tools.IsDisabled(tool.Id)}");
+                }
+            }
+        };
+
+        // A button's click. Clicking the active tool's button goes back to the default tool.
+        await tools.ButtonTappedAsync(ToolId.Square);
+        if (tools.Error is { } error) Console.WriteLine(error.Message);
+
+        shown.Cancel();
+        await following;
+        #endregion
+    }
+
+    public static async Task Attachments(PdfViewer viewer, DocumentInfo document, IReadOnlyList<string> paths)
+    {
+        #region attachment-model
+        using var attachments = await viewer.GetAttachmentsAsync(document);
+        var model = new AttachmentModel(viewer, attachments);
+        model.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(AttachmentModel.Files))
+            {
+                Console.WriteLine(string.Join(", ", model.Files.Select(file => file.Name)));
+            }
+        };
+
+        using var shown = new CancellationTokenSource();
+        var following = model.RunAsync(shown.Token);
+
+        // Your user dropped files on the panel. Nothing throws: a failure is model.Error.
+        await model.ImportFilesAsync(paths);
+        if (model.Error is { } error) Console.WriteLine(error.Message);
+
+        shown.Cancel();
+        await following;
+        #endregion
+    }
+
+    public static async Task ViewerState(PdfViewer viewer)
+    {
+        #region viewer-model
+        var model = new ViewerModel(viewer);
+        model.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(ViewerModel.ActiveDocument))
+            {
+                // A document opened from bytes has no name unless you gave it one.
+                Console.WriteLine(model.ActiveDocument is { } active ? active.Name ?? "Untitled" : "nothing open");
+            }
+        };
+
+        using var shown = new CancellationTokenSource();
+        var following = model.RunAsync(shown.Token);
+        #endregion
+        await Task.Delay(200);
+        shown.Cancel();
+        await following;
+    }
+
+    public static async Task WholePicture(string path)
+    {
+        #region whole-picture
+        // On the UI thread, so the models' notifications arrive there.
+        await using var reader = new PdfReaderModel(ReaderFeatures.Search | ReaderFeatures.Links);
+        await reader.OpenAsync(File.ReadAllBytes(path));
+        if (reader.Phase is not ReaderPhase.Ready ready) return;
+
+        var pages = ready.Session.Reader;
+        using var shown = new CancellationTokenSource();
+        var following = pages.RunAsync(shown.Token); // for as long as the view shows the document
+        pages.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(StageReaderModel.VisiblePages))
+            {
+                Console.WriteLine($"{pages.VisiblePages.Count} pages in view");
+            }
+        };
+
+        // What the view's own events turn into.
+        await pages.SizeChangedAsync(800, 600, displayScale: 2);
+        await pages.DragChangedAsync(0, -120);
+        await pages.DragEndedAsync(0, -900);
+        pages.Tapped(new PointerInput(400, 300) { Kind = PointerKind.Mouse });
+
+        var search = ready.Session.Search!;
+        search.Text = "the";
+        await search.SubmitSearchAsync();
+        Console.WriteLine(search.Summary); // "1 of 985"
+
+        shown.Cancel();
+        await following;
+        #endregion
+    }
+
     public static void Generic(INotifyPropertyChanged model)
     {
         #region notify

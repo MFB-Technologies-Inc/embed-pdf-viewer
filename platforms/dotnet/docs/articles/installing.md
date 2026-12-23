@@ -76,6 +76,12 @@ identifiers: `linux-x64`, `linux-arm64`, `osx-arm64`, `osx-x64` and `win-x64`.
 > NativeAOT publishing is supported on `linux-x64` and `linux-arm64` only. On the other runtime
 > identifiers, publish framework-dependent. See [Known gaps](known-gaps.md).
 
+The engine contacts no server by itself:
+[What the viewer contacts](actions.md#what-the-viewer-contacts) lists what you can turn on.
+
+No fonts come with it. On a server or in a container, text in a font that a PDF names but doesn't
+embed needs one installed on the machine: see [Fonts](known-gaps.md#fonts).
+
 ## Where the native library comes from
 
 You don't set `LD_LIBRARY_PATH`, `DYLD_LIBRARY_PATH` or `PATH`. At run time the viewer looks for

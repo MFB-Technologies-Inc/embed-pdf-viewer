@@ -223,7 +223,7 @@ public sealed record SignatureSignInput(FormFieldRef Field)
     public SignatureMark? Mark { get; init; }
     /// <summary>The signer.</summary>
     public SignatureSignerInput? Signer { get; init; }
-    /// <summary>The DocMDP permission (1, 2 or 3) to certify with. Needs allow_certify and doc.sign.certify, and no earlier signature.</summary>
+    /// <summary>The DocMDP permission (1, 2 or 3) to certify with. Needs <c>doc.sign.certify</c> and no earlier signature. <see cref="SignatureConfig.AllowCertify"/> isn't checked here; it decides what <see cref="SignatureCapability.CanCertifyAsync"/> answers.</summary>
     public int? Certify { get; init; }
     /// <summary>A FieldMDP for this signature, mirrored as the field's /Lock.</summary>
     public SignatureFieldLock? Lock { get; init; }
@@ -398,7 +398,7 @@ public sealed record SignatureValidationInfoCounts(int Certificates, int OcspRes
 /// <param name="Summary">The one answer, for what a save would write.</param>
 /// <param name="PersistedSummary"><paramref name="Summary"/> for the loaded file alone. The two differ only when unsaved edits were judged and change the answer.</param>
 /// <param name="InvalidationPredicted">A save would invalidate this signature: <paramref name="Summary"/> is invalid and <paramref name="PersistedSummary"/> isn't.</param>
-/// <param name="ShownSummary">The answer to show: the worse of <paramref name="Summary"/> and <paramref name="PersistedSummary"/>, so it never reads better than the loaded file.</param>
+/// <param name="ShownSummary">The answer to show: the worse of <paramref name="Summary"/> and <paramref name="PersistedSummary"/>, so it never reads better than the loaded file. When <paramref name="InvalidationPredicted"/> is <see langword="true"/> it stays at <paramref name="PersistedSummary"/>, so show the prediction too.</param>
 /// <param name="Revocation">The signer's certificates at validation_time, from the answers the file holds and those the revocation setting fetched.</param>
 /// <param name="RevocationAnswered">Whether a revocation answer contributed to this result. <see langword="false"/> when none was needed.</param>
 /// <param name="RevocationReason">The revocation reason.</param>

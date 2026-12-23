@@ -25,6 +25,27 @@ Any binding engine reads a model through the interface alone. Here `model` is an
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/BindingModels.cs#notify)]
 
+## The models
+
+| Model | A view uses it for | Follows changes | Dispose |
+|---|---|---|---|
+| <xref:EmbedPDF.Models.PdfReaderModel> | [A whole reader](#open-a-document) | by itself | `await using` |
+| <xref:EmbedPDF.Models.StageReaderModel> | [The pages](#show-the-pages) | `RunAsync` | yes |
+| <xref:EmbedPDF.Models.TiledPageModel> | [A sharp page at a high zoom](rendering.md#zoom-in-far) | no: call `UpdateAsync` | `ReleaseAsync` |
+| <xref:EmbedPDF.Models.RenderRevisions> | [Which pages to draw again](#draw-a-page-again-after-an-edit) | by itself | yes |
+| <xref:EmbedPDF.Models.ThumbnailModel> | [Thumbnails](#show-thumbnails) | by itself | yes |
+| <xref:EmbedPDF.Models.SearchModel> | [A find bar](#bind-a-find-bar) | `RunAsync` | no |
+| <xref:EmbedPDF.Models.TextSelectionModel> | [Selected text](#bind-a-text-selection) | by itself | yes |
+| <xref:EmbedPDF.Models.ToolModel> | [A tool picker](#bind-a-tool-picker) | `RunAsync` | no |
+| <xref:EmbedPDF.Models.AnnotationModel> | [Whether to offer annotation tools](#bind-a-tool-picker) | `RunAsync` | no |
+| <xref:EmbedPDF.Models.HistoryModel> | [Undo and redo](#bind-undo-and-redo) | `RunAsync` | no |
+| <xref:EmbedPDF.Models.OutlineModel> | [An outline panel](#bind-an-outline-or-attachments-panel) | `RunAsync` | no |
+| <xref:EmbedPDF.Models.AttachmentModel> | [An attachments panel](#bind-an-outline-or-attachments-panel) | `RunAsync` | no |
+| <xref:EmbedPDF.Models.ViewerModel> | [The active document](#bind-the-open-document) | `RunAsync` | no |
+
+There's no model for commands, panels or languages. [Commands and panels](commands-and-panels.md)
+shows how to follow those from their capabilities.
+
 ## Threads
 
 A model has one home `SynchronizationContext`: the one you pass its constructor, or else the one
@@ -68,8 +89,8 @@ property of the ready session. Every reader also installs the render and stage p
 | `Links` | interaction, link | none: a tap activates a link, and the outcome arrives on `Session.Reader.ObserveLinkActivations` |
 
 With `Tools`, the interaction plugin registers `Pointer`, `Pan` and `Zoom`, and the annotation
-plugin registers its drawing and markup tools, such as `Ink`, `Highlight`, `Square`, `FreeText`
-and `Note`. The default is `ReaderFeatures.All`, every flag above.
+plugin registers its drawing tools, such as `Ink`, `Square`, `FreeText` and `Note`. The tools that mark text, such as `Highlight`, are registered only when `Selection` is on
+too. The default is `ReaderFeatures.All`, every flag above.
 
 For a plugin no feature installs, pass `configure`, which adds to the reader's options. Then make
 its model from `Session.Viewer` and `Session.Document`, as
@@ -82,6 +103,33 @@ appears and cancel its token when the view goes; it returns without throwing. A 
 properties are snapshots that `RunAsync` keeps fresh, so until its first read lands they hold
 their starting values: <xref:EmbedPDF.Models.HistoryModel>'s `CanUndo`, for example, starts
 `false`.
+
+### When something fails
+
+A model's actions and reads don't throw for a failure in the viewer. They set the model's `Error`,
+a <xref:EmbedPDF.PdfException>, and your view shows it. A later success clears it. `PdfReaderModel`
+reports through `Phase` and `UnlockError` instead, and `RenderRevisions` and `TiledPageModel` report
+nothing. An action whose token you cancel ends as an `operation-cancelled` error there too.
+
+The tool, history, outline and attachment models run one action at a time and ignore a second one
+asked for meanwhile. Disable their buttons while `Submitting`, or `Performing` on the last two, is
+`true`.
+
+## Dispose what you made
+
+A model never disposes the viewer or the capabilities you pass it, so those stay yours. How to stop
+one depends on how it follows changes, as [the table](#the-models) says:
+
+- Cancel the token of a `RunAsync` model. There's nothing else to release.
+- Dispose one that follows by itself. It also ends when the document closes or the garbage collector
+  takes it, so a forgotten one doesn't leak, but it does the work until then.
+- `StageReaderModel` needs both, because its `Revisions` count by themselves.
+- Call `ReleaseAsync` on a `TiledPageModel` when its page scrolls away. Pages can share one
+  <xref:EmbedPDF.RenderViewDemand>, and whoever created that disposes it.
+
+`PdfReaderModel` made its viewer, so disposing it shuts all of that down, its session's models
+included. Take the session from `Phase` each time rather than keeping it: after another open, the old
+one's models are dead.
 
 ## Show the pages
 
@@ -108,6 +156,13 @@ A point on a page overlay maps to page space with
 <xref:EmbedPDF.InteractionCapability>, the stage also sends pointer events to the active tool, and
 given a <xref:EmbedPDF.LinkCapability> too, a tap on a link activates it. `PdfReaderModel` passes
 both when its features install them.
+
+### Draw a page again after an edit
+
+`StageReaderModel.Revisions` is a <xref:EmbedPDF.Models.RenderRevisions>, a counter per page that
+rises when an edit changes how the page looks. Keep the number you drew with and render again when
+it differs. Without a stage, make one yourself from the document's
+<xref:EmbedPDF.RenderCapability>.
 
 ## Bind a find bar
 
@@ -137,42 +192,74 @@ This model takes the same `viewer` and `document`:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/BindingModels.cs#history-model)]
 
-<xref:EmbedPDF.Models.HistoryModel>'s `UndoTitle` and `RedoTitle` are English. To word them
-yourself, build your own text from `UndoLabel` and `RedoLabel`.
+<xref:EmbedPDF.Models.HistoryModel>'s `UndoTitle` and `RedoTitle` are English. Without a
+translator they're only "Undo" and "Redo". To name the change, pass the viewer's
+<xref:EmbedPDF.I18nCapability> as `translator` and add a text for each change's key:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/BindingModels.cs#history-titles)]
+
+A change you gave no text reads "Undo change". The words "Undo" and "Redo" stay English, so in
+another language build your own title from `UndoLabel` and `RedoLabel`, whose `Key` tells you which
+texts to write.
+
+## Bind a tool picker
+
+<xref:EmbedPDF.Models.ToolModel> lists the document's tools and knows which one is active:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/BindingModels.cs#tool-model)]
+
+`IsDisabled` is `true` for a tool the document or your scope doesn't allow, and for a moment for
+every tool while a change is on its way. The list has every tool, the pointer included, so pick
+the ones your toolbar shows by id. The names come from
+[the standard commands](commands-and-panels.md#draw-a-toolbar), or from you.
+
+To decide whether to show annotation tools at all, <xref:EmbedPDF.Models.AnnotationModel> has
+`CanRead` and `CanCreate`, and nothing else. For the annotations themselves, use
+<xref:EmbedPDF.AnnotationCapability>, as [Annotations](annotations.md) shows.
+
+## Bind a text selection
+
+<xref:EmbedPDF.Models.TextSelectionModel> takes the document's <xref:EmbedPDF.SelectionCapability>.
+Its `Rects` are the selected rectangles for each page. Draw them over the page through
+<xref:EmbedPDF.Models.StageVisiblePageExtensions.LocalRect*>, which turns page space into the
+overlay's.
+
+They follow every selection, from the pointer tool, from Select All or from code. When your view
+handles the drag itself, without the pointer hub, call `DragBegan`, `DragChanged` and
+`DragEndedAsync`, with `SelectionStart.Word` for a long press.
+[Select by dragging](text.md#select-by-dragging) compares the two.
+
+## Bind an outline or attachments panel
+
+<xref:EmbedPDF.Models.OutlineModel> gives a list view the tree as flat `Rows`, already without the
+children of collapsed items. `ToggleAsync` opens and closes an item, `ActivateAsync` goes to its
+destination, and `CurrentItem` is the one your user is reading. [Getting
+started](getting-started.md#6-add-an-outline) builds a panel with it. `CreateAsync`, `UpdateAsync`,
+`MoveAsync` and `DeleteAsync` edit the outline while `CanEdit` is `true`.
+
+<xref:EmbedPDF.Models.AttachmentModel> does the same for attached files. Here `paths` are files your
+user dropped on the panel:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/BindingModels.cs#attachment-model)]
+
+If one file can't be read, none is attached. `DownloadAsync` gives you a file's bytes to save, and
+when your own save fails, `FileOperationFailed` puts that in the same `Error`. Offer the buttons by
+`CanAdd`, `CanDownload` and `CanRemoveSelection`.
+
+## Bind the open document
+
+<xref:EmbedPDF.Models.ViewerModel> follows the viewer rather than one document. Bind a window title
+to `ActiveDocument` and an empty state to `DocumentCount`:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/BindingModels.cs#viewer-model)]
+
+Both count a document that's still loading, or waiting for a password. For a strip of tabs, read
+<xref:EmbedPDF.PdfViewer.GetDocumentsAsync*> after each state revision, or use
+[panes](commands-and-panels.md#show-documents-side-by-side).
 
 ## The whole picture
 
 This example opens the PDF at `path`, follows the stage, feeds it the events a view would, and
 runs a search. It works the same on a UI thread and with no synchronization context at all.
 
-```csharp
-using EmbedPDF;
-using EmbedPDF.Models;
-
-// On the UI thread, so the models' notifications arrive there.
-await using var reader = new PdfReaderModel(ReaderFeatures.Search | ReaderFeatures.Links);
-await reader.OpenAsync(File.ReadAllBytes(path));
-if (reader.Phase is not ReaderPhase.Ready ready) return;
-
-var pages = ready.Session.Reader;
-using var shown = new CancellationTokenSource();
-var following = pages.RunAsync(shown.Token); // for as long as the view shows the document
-pages.PropertyChanged += (_, e) =>
-{
-    if (e.PropertyName == nameof(StageReaderModel.VisiblePages)) Console.WriteLine($"{pages.VisiblePages.Count} pages in view");
-};
-
-// What the view's own events turn into.
-await pages.SizeChangedAsync(800, 600, displayScale: 2);
-await pages.DragChangedAsync(0, -120);
-await pages.DragEndedAsync(0, -900);
-pages.Tapped(new PointerInput(400, 300) { Kind = PointerKind.Mouse });
-
-var search = ready.Session.Search!;
-search.Text = "the";
-await search.SubmitSearchAsync();
-Console.WriteLine(search.Summary); // "1 of 985"
-
-shown.Cancel();
-await following;
-```
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/BindingModels.cs#whole-picture)]

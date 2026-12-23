@@ -154,10 +154,10 @@ public abstract record ZoomSpec
     /// <summary>A zoom level.</summary>
     public sealed record Level(double Value) : ZoomSpec;
 
-    /// <summary>The page width as this fraction of the viewport width.</summary>
+    /// <summary>The zoom at which the page is this wide, in viewport units.</summary>
     public sealed record PageWidth(double Value) : ZoomSpec;
 
-    /// <summary>The page height as this fraction of the viewport height.</summary>
+    /// <summary>The zoom at which the page is this high, in viewport units.</summary>
     public sealed record PageHeight(double Value) : ZoomSpec;
 
     /// <summary>A named fit.</summary>
