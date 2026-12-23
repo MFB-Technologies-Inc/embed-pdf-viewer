@@ -30,6 +30,41 @@ A failed open also leaves a tab with status `FAILED`. Find it in `viewer.documen
 An open also makes its tab the active one, unless you pass `activate = false`. Calls that take an
 optional document act on the active tab when you leave it out.
 
+There's no call that opens a list. Open the files in a loop, and decide what a failure means for
+the rest:
+
+```kotlin
+val opened = mutableListOf<DocumentInfo>()
+for ((name, bytes) in files) {
+    try {
+        opened += viewer.open(bytes, name = name, activate = false)
+    } catch (e: PdfException) {
+        println("$name didn't open: ${e.detail}") // its FAILED tab stays until you close it
+    }
+}
+opened.firstOrNull()?.let { viewer.setActive(it) }
+```
+
+[Show several documents](/docs/native/android/tabs) puts a tab bar over them.
+
+### Large files
+
+A PDF is read whole before its first page shows, whether it comes from bytes, a URL or a content
+URI, and it stays in memory until its tab closes. There's no way to open one from a file path or to
+fetch it in parts. `save` also returns the whole file, so for a moment the app holds both. For a
+file of hundreds of megabytes, close other documents first, and don't keep your own copy of the
+bytes after `open` returns. To show progress while a download runs, write a
+[fetcher of your own](/docs/native/android/opening-and-saving#fetch-documents-yourself).
+
+Once a document is open, the reader shows a spinner on a page that takes a moment to draw. See
+[While a page loads](/docs/native/android/viewing#while-a-page-loads).
+
+### Where the file goes
+
+The file stays in the app's memory. The SDK writes no copy to disk and uploads nothing. A URL's
+response can reach the disk if your app installs an HTTP cache:
+[Memory and storage](/docs/native/android/concepts#memory-and-storage) says how to keep a document out of it.
+
 ## Open a URL or a content URI
 
 The default `HttpDocumentFetcher` fetches URLs. Supply your own instance to configure the
@@ -139,6 +174,29 @@ it, and `false` when none was given.
 A protected PDF stays protected when you save it, in both save modes and with the same password.
 No call adds, changes or removes a password.
 
+A PDF can have two passwords, and `unlock` takes either. The user password opens the document with
+the restrictions its author set, such as no copying. The owner password lifts them. No call says
+which one was used, so ask [`viewer.allows`](/docs/native/android/concepts#permissions) about the action you care
+about.
+
+## Say who is editing
+
+Give the viewer an identity if the app knows its user. New annotations get the display name as
+their author, permissions that end in `:self` compare against the `userId`, and
+[sync](/docs/native/android/sync) keeps each account's unsent edits apart.
+
+```kotlin
+val viewer = PdfViewer(
+    ViewerConfigBuilder()
+        .identity(SyncIdentity(userId = accountId, displayName = displayName))
+        .interaction()
+        .annotation(),
+)
+```
+
+The identity is fixed for the viewer's life. When another user signs in, destroy the viewer and
+make a new one. It isn't a login: the SDK doesn't check who the user is.
+
 ## Fetch documents yourself
 
 `HttpDocumentFetcher` runs each request on a background thread and times out after 60 seconds
@@ -224,6 +282,9 @@ writes the document as it stands then. A second incremental save holds the first
 it appends everything changed since the open to the bytes you opened, not to the file you saved
 last.
 
+An incremental save of a document nobody changed gives you the bytes you opened, exactly.
+`REWRITE` never does.
+
 Use `saveLayer` if your app stores edits and the base PDF separately. In a suspend function, keep
 the byte-for-byte `original` PDF from before any edits, then use the started `viewer` and the edited
 `document` to save a layer and restore it over that base.
@@ -243,6 +304,81 @@ lives, on disk or on your server. To write back to a content URI, you need write
 which `ACTION_OPEN_DOCUMENT` grants when the provider supports writing. Open the stream with
 `contentResolver.openOutputStream(uri, "wt")`: the `t` truncates, so a shorter save doesn't leave
 the old file's tail behind.
+
+## Share or print a copy
+
+To hand the PDF to another app, write the bytes to a file and share it through a `FileProvider`,
+which `androidx.core` has. This suspend function takes your `context`, the `viewer` and the
+`document`:
+
+```kotlin
+if (!viewer.canDownload(document)) return
+val bytes = viewer.save(document)
+// The name the other app shows. Yours, not the PDF's.
+val file = File(context.cacheDir, "shared/report.pdf")
+withContext(Dispatchers.IO) { file.parentFile?.mkdirs() }
+writeWhole(file, bytes)
+val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+val send = Intent(Intent.ACTION_SEND)
+    .setType("application/pdf")
+    .putExtra(Intent.EXTRA_STREAM, uri)
+    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+context.startActivity(Intent.createChooser(send, null))
+```
+
+Declare the provider in your manifest with the authority the code uses, `${applicationId}.files`,
+and list `<cache-path name="shared" path="shared/" />` in its paths file. The copy stays in the
+cache folder until you or the system delete it. If the file name comes from the document, remove
+slashes and other path characters first. To let the user choose where to save instead, launch
+`ACTION_CREATE_DOCUMENT` and write to the URI it returns.
+
+There's no print call, and the standard `document:print` command does nothing. Hand the saved bytes
+to Android's print system instead. Call this from an activity:
+
+```kotlin
+// The file prints at full quality, which `doc.print` alone doesn't cover.
+if (!viewer.allows(DocumentPermission.PRINT_HIGH, document) || !viewer.canDownload(document)) return
+val bytes = viewer.save(document)
+val name = document.name ?: "Document"
+activity.getSystemService(PrintManager::class.java).print(name, PdfPrintAdapter(bytes, name), null)
+```
+
+```kotlin
+/** Hands a finished PDF to the print system, which scales its pages to the paper. */
+class PdfPrintAdapter(private val pdf: ByteArray, private val name: String) : PrintDocumentAdapter() {
+    override fun onLayout(
+        old: PrintAttributes?,
+        new: PrintAttributes,
+        cancel: CancellationSignal,
+        result: LayoutResultCallback,
+        extras: Bundle?,
+    ) {
+        val info = PrintDocumentInfo.Builder(name).setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT).build()
+        result.onLayoutFinished(info, false) // the pages don't depend on the paper
+    }
+
+    override fun onWrite(
+        pages: Array<out PageRange>,
+        destination: ParcelFileDescriptor,
+        cancel: CancellationSignal,
+        result: WriteResultCallback,
+    ) {
+        try {
+            FileOutputStream(destination.fileDescriptor).use { it.write(pdf) }
+            result.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
+        } catch (e: IOException) {
+            result.onWriteFailed(e.message)
+        }
+    }
+}
+```
+
+`doc.print` covers prints at 150 DPI and `doc.print.high` prints at full quality. The file goes to
+the printer as it is, so this checks the second one. For a document that grants only the first,
+[render its pages](/docs/native/android/viewing#render-a-page-yourself) at 150 DPI and print the pictures.
+
+> Note: A saved copy keeps its password. The print system can't ask for one, so a PDF that needs a
+> password to open has to be printed as pictures too.
 
 ## Finish what's in progress
 
@@ -329,7 +465,8 @@ viewer.destroy()
 viewer.close()
 ```
 
-Edits you haven't saved are gone when a tab closes. `closeAll()` closes every tab in order. Calling
+Closing a tab frees the memory its document holds. Edits you haven't saved are gone when a tab
+closes. `closeAll()` closes every tab in order. Calling
 `viewer.close()` without `destroy()` stops the engine but skips the orderly close, so no closed
 events arrive.
 

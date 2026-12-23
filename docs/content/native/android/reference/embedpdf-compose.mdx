@@ -430,11 +430,9 @@ PdfReader(
     model,
     Modifier.fillMaxSize(),
     tools = listOf(ToolId.POINTER, ToolId.HIGHLIGHT, ToolId.NOTE, ToolId.INK),
-    // The reader never opens a web link itself.
+    // The reader never opens a web link itself. The address comes from the PDF: check it first.
     onLinkActivation = { activation ->
-        if (activation is LinkActivationUri) {
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(activation.uri)))
-        }
+        if (activation is LinkActivationUri) openLink(context, activation.uri)
     },
     onError = { error -> Log.w("Reader", error.detail) },
     // Laid over each visible page, in the page's frame.

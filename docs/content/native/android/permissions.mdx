@@ -1,0 +1,299 @@
+---
+title: "Permissions"
+---
+
+# Permissions
+
+A viewer's scope is the list of things its user may do. The engine checks every call against it, and
+refuses the rest with `permission-denied`. This page has the full list, the scopes for some common
+roles, and what to do about buttons that would be refused.
+
+You set the scope once, on the config, and it holds for every document that viewer opens:
+
+```kotlin
+val model = PdfReaderModel(
+    // No TOOLS and no FORMS, so there is no control for either.
+    features = setOf(
+        PdfReaderModel.Feature.SEARCH,
+        PdfReaderModel.Feature.SELECTION,
+        PdfReaderModel.Feature.LINKS,
+    ),
+    configure = { builder ->
+        builder.scope(
+            listOf(
+                DocumentPermission.OPEN,
+                DocumentPermission.RENDER,
+                DocumentPermission.TEXT_SEARCH,
+                DocumentPermission.TEXT_SELECT,
+                DocumentPermission.TEXT_COPY,
+                // Without these the pages render with no annotations and no field values.
+                DocumentPermission.ANNOTATE_READ,
+                DocumentPermission.FORMS_READ,
+            ).map { it.value },
+        )
+    },
+)
+```
+
+Leave the scope out and the user gets [what the PDF itself allows](/docs/native/android/permissions#what-the-pdf-allows), and the
+rights no PDF can grant, such as saving, importing and certifying.
+
+> Important: The scope guards the viewer, not the file. Your app holds the PDF's bytes, so anyone who
+> gets at them can open them in another app with none of these limits. If someone must never see a
+> page or a value, don't send it to their device: check their rights on your server and send only
+> what they may have.
+
+## Every permission
+
+Each constant is on [`DocumentPermission`](/docs/native/android/reference/embedpdf#api-a51836087f0fe1fb19af1497). A scope takes strings, so pass its `value`. The last
+column is how you ask whether the user has it for the document at hand. Where there's no better
+question, ask `viewer.allows(permission, document)`.
+
+| Permission               | Lets the user                                                                         | Ask with                                                                             |
+| ------------------------ | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `doc.open`               | Open the document and list its pages                                                  | `allows`                                                                             |
+| `doc.render`             | See pages. Includes `doc.render.thumbnail`                                            | `render.canRender()`                                                                 |
+| `doc.render.thumbnail`   | See thumbnails only                                                                   | `render.canRenderThumbnail()`                                                        |
+| `doc.text.select`        | Select text, and get where the text is                                                | `selection.canSelect()`                                                              |
+| `doc.text.copy`          | Read and copy the text                                                                | `selection.canCopy()`                                                                |
+| `doc.text.search`        | Search. Snippets around a match also need `doc.text.copy`                             | `search.canSearch()`, `canSearch(snippets = true)`                                   |
+| `doc.content.copy`       | Take part of a page as a picture, with `doc.render`                                   | `render.canSnapshot()`                                                               |
+| `doc.download`           | Save the file, attached files, a signed revision, a stamp's drawing or a page extract | `viewer.canDownload(document)`, `attachments.canDownload()`, `pageEdit.canExtract()` |
+| `doc.download.flattened` | Get flattened copies of pages                                                         | `allows`                                                                             |
+| `doc.print`              | Print                                                                                 | `allows`                                                                             |
+| `doc.print.high`         | Print at full quality                                                                 | `allows`                                                                             |
+| `doc.pages.modify`       | Change what's drawn on a page                                                         | `redaction.canApply()`                                                               |
+| `doc.pages.assemble`     | Rotate, move, delete and insert pages                                                 | `pageEdit.canEdit()`                                                                 |
+| `doc.redact`             | Apply redactions, with `doc.pages.modify` and `doc.annotate.modify`                   | `redaction.canApply()`                                                               |
+| `doc.annotate.read`      | See annotations                                                                       | `annotations.canRead()`                                                              |
+| `doc.annotate.modify`    | Create, change and delete anyone's annotations                                        | `annotations.canCreate()`, `canUpdate(ref)`, `canDelete(ref)`                        |
+| `doc.annotate.import`    | Import annotations under their original authors                                       | `allows`                                                                             |
+| `doc.forms.read`         | See form fields and their values                                                      | `form.canRead()`                                                                     |
+| `doc.forms.fill`         | Fill in fields                                                                        | `form.canFill(ref)`                                                                  |
+| `doc.forms.modify`       | Create, change and delete fields                                                      | `form.canDesign()`                                                                   |
+| `doc.forms.import`       | Keep who made each field when restoring them, with `doc.forms.modify`                 | `form.canRestoreAttribution()`                                                       |
+| `doc.forms.script`       | Write scripts, submit buttons and links into fields, with `doc.forms.modify`          | `form.canWriteScripts()`                                                             |
+| `doc.forms.submit`       | Deliver a form submission to the document's server                                    | `allows`                                                                             |
+| `doc.metadata.modify`    | Change the title, author and other metadata                                           | `metadata.canUpdate()`                                                               |
+| `doc.attachments.modify` | Add and remove attached files                                                         | `attachments.canAdd()`, `canRemove(file)`                                            |
+| `doc.outline.modify`     | Change the outline                                                                    | `outline.canEdit()`                                                                  |
+| `doc.sign`               | Sign any field                                                                        | `signatures.canSign(field)`                                                          |
+| `doc.sign.certify`       | Certify                                                                               | `signatures.canCertify()`                                                            |
+
+`*` grants everything, and `pdf.permissions` whatever [the PDF allows](/docs/native/android/permissions#what-the-pdf-allows). An
+entry the engine doesn't know isn't skipped: every open fails with `invalid-input`.
+
+A few permissions bring others along. `doc.annotate.modify` and any `annotations:` entry include
+`doc.annotate.read`. `doc.forms.modify` includes filling, and filling or any `fields:` entry includes
+`doc.forms.read`. Nothing else does: `doc.print.high` doesn't include `doc.print`, and `doc.download`
+doesn't include `doc.download.flattened`.
+
+The Android library has no call that prints or flattens. Those permissions still answer `allows`,
+for the printing your app does itself, and the `document:print` command and a document's own print
+script check `doc.print`.
+
+`doc.forms.script` guards writing a script, not running one. A form's scripts run without it, but one
+you write into a field runs for everyone who opens the file later.
+
+`doc.annotate.import` lets the user record annotations under somebody else's name. An import that
+records them under the user's own needs only the right to create. Taking in
+[other people's edits](/docs/native/android/sync) counts as the first kind and needs `doc.annotate.modify` too, so a
+scope with only `annotations:` entries can't receive them.
+
+## Narrow annotations and fields
+
+`doc.annotate.modify` covers everyone's annotations. To cover only some, use an entry of the form
+`annotations:<action>:<whose>`:
+
+| Part   | Values                                                         |
+| ------ | -------------------------------------------------------------- |
+| Action | `create`, `update`, `delete`, `set-group`, or `*` for all four |
+| Whose  | `all`, `self`, `createdBy=<user id>`, `group=<group id>`       |
+
+For form fields it's `fields:<action>:<which>`, with the actions `fill`, `sign`, `set-group` and `*`,
+and `all` or `group=<group id>`. A field has no owner, so `self` isn't valid there. `set-group` isn't
+about owners either, and takes only `all` or `group=`.
+
+Entries narrow one action at a time. As soon as any `annotations:` entry covers an action, those
+entries alone decide it and `doc.annotate.modify` no longer counts for it. So
+`doc.annotate.modify` with `annotations:update:self` changes only the user's own annotations, and
+still deletes anyone's. The same goes for `doc.forms.fill` and `fields:fill:`, and for `doc.sign` and
+`fields:sign:`. `*` beats every narrower entry, so never put it beside one.
+
+### Let people change only their own annotations
+
+```kotlin
+val model = PdfReaderModel(
+    configure = { builder ->
+        builder
+            // `self` compares this userId with the one stored on each annotation.
+            .identity(SyncIdentity(userId = userId, displayName = displayName))
+            .scope(
+                listOf(
+                    DocumentPermission.OPEN.value,
+                    DocumentPermission.RENDER.value,
+                    DocumentPermission.TEXT_SELECT.value,
+                    DocumentPermission.TEXT_SEARCH.value,
+                    DocumentPermission.FORMS_READ.value,
+                    DocumentPermission.DOWNLOAD.value,
+                    // Create, change and delete their own; read everyone's.
+                    "annotations:*:self",
+                ),
+            )
+    },
+)
+```
+
+`self` compares ids, so it needs an identity with a `userId`. Without one it matches nothing, and the
+open doesn't warn you: every create, change and delete is refused. An annotation that doesn't record
+a user id, such as one made in another PDF app, belongs to nobody and stays read-only here. See
+[Set the author](/docs/native/android/annotations#set-the-author) for what gets recorded.
+
+Ask about one annotation with `canUpdate(ref)`. It also answers `false` for a locked one.
+`allows(DocumentPermission.ANNOTATE_MODIFY)` can't tell you: it doesn't know which annotation you
+mean.
+
+The drawing eraser asks for `doc.annotate.modify`, so it's disabled under this scope, even over the
+user's own ink. A delete button of your own can still remove one of their drawings.
+
+### Let a group fill in only its fields
+
+```kotlin
+val config = ViewerConfigBuilder()
+    .identity(SyncIdentity(userId = userId, groupId = "buyer", groups = listOf("buyer")))
+    .scope(
+        listOf(
+            DocumentPermission.OPEN.value,
+            DocumentPermission.RENDER.value,
+            DocumentPermission.DOWNLOAD.value,
+            "fields:fill:group=buyer",
+            "fields:sign:group=buyer",
+        ),
+    )
+```
+
+The scope names the group whose fields the user may fill in. It isn't checked against the identity,
+so `fields:fill:group=buyer` fills the buyer's fields whoever the user is. Decide the group on your
+server, and build the scope from that. A field in no group matches only `fields:fill:all`, and a
+field marked as anyone's can be filled in by whoever may fill in some field.
+
+Leave `pdf.permissions` out of a signer's scope. The `fields:fill:` and `fields:sign:` entries still
+decide who fills in and signs what, but if you name only one of the two, the PDF's flags can grant
+the other for every field: allowing changes, annotating or filling in is each enough for both
+`doc.forms.fill` and `doc.sign`. A PDF that allows changes and annotating also grants
+`doc.forms.modify`, so the user could change or delete the fields themselves.
+[Open it for a signer](/docs/native/android/signing-flow#open-it-for-a-signer) has the whole config.
+
+Show what the user can fill in by asking about each field:
+
+```kotlin
+val form = viewer.form(document)
+form.refresh()
+// Asks about each field, so it covers the group, a signature's lock and the scope at once.
+return form.fields().filter { form.canFill(it.fieldRef) }
+```
+
+### Groups
+
+`groupId` on the `SyncIdentity` is the group new annotations go in. `groups` lists every group the
+user belongs to, but no permission check reads it: only the scope decides whose records they may
+touch.
+
+Putting a record in another group is a right of its own. The user's own `groupId` is always
+allowed. Any other needs `annotations:set-group:all` or `annotations:set-group:group=<group id>`, and
+`fields:set-group:` likewise for a field. Marking a field as anyone's needs `fields:set-group:all`.
+`doc.annotate.modify` and `doc.forms.modify` don't include it. Ask `form.canSetGroup` before you show
+a picker. [The signing flow](/docs/native/android/signing-flow#put-fields-in-groups) puts groups to work.
+
+## What the PDF allows
+
+A PDF can say what its readers may do, and an entry of `pdf.permissions` grants just that. It always
+includes opening, pages and thumbnails, selecting and searching text, and seeing annotations and
+fields. The rest depends on the flags in the file:
+
+| The PDF allows                                           | The scope gets                                                                    |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Copying (bit 5)                                          | `doc.text.copy`, `doc.content.copy`                                               |
+| Printing (bit 3)                                         | `doc.print`, and `doc.print.high` if it also allows full quality (bit 12)         |
+| Changing the document (bit 4)                            | `doc.pages.modify`, `doc.redact`, `doc.metadata.modify`, `doc.attachments.modify` |
+| Changing (bit 4) or assembling (bit 11)                  | `doc.pages.assemble`, `doc.outline.modify`                                        |
+| Annotating (bit 6)                                       | `doc.annotate.modify`                                                             |
+| Changing, annotating or filling in forms (bit 4, 6 or 9) | `doc.forms.fill`, `doc.sign`                                                      |
+| Changing and annotating (bits 4 and 6)                   | `doc.forms.modify`                                                                |
+
+A PDF that isn't encrypted allows all of them. Opening one with its owner password does too.
+
+No flag in a PDF grants `doc.download`, `doc.download.flattened`, `doc.annotate.import`,
+`doc.forms.import`, `doc.forms.script`, `doc.forms.submit` or `doc.sign.certify`. The default scope
+names them, along with `annotations:set-group:all` and `fields:set-group:all`. If you write
+`listOf("pdf.permissions")` yourself, the user can't save until you add `doc.download`.
+
+Entries only add. A permission you name is granted whatever the PDF says, so
+`listOf("pdf.permissions", "doc.text.copy")` copies text out of a file that forbids it. There's no
+entry that takes something away: to leave annotating out, list what you do want.
+
+A signature can take rights away again, `*` included. A certified document, or one with locked
+fields, refuses changes that would break it, and every signed one refuses `doc.download.flattened`.
+`allows` and the `can` calls already count that. See
+[What signatures still allow](/docs/native/android/signatures#what-signatures-still-allow).
+
+## Read-only documents
+
+The scope at the top of this page is the usual read-only one. A user under it can't save either,
+since `doc.download` isn't there. Without `doc.annotate.read` and `doc.forms.read` the pages still
+render, but with no annotations and no field values, so leave those out only on purpose.
+
+For a form that people fill in but don't mark up, add `DocumentPermission.FORMS_FILL` and
+`DocumentPermission.DOWNLOAD`, and put `PdfReaderModel.Feature.FORMS` in `features`.
+
+`features` and the scope are separate. `features` chooses which plugins the reader installs and
+which controls it draws. The scope chooses what's allowed. A feature the scope refuses can leave a
+control that does nothing useful, and a right without its feature is still there for your code.
+
+## One document at a time
+
+A scope belongs to the viewer. `open` takes none, and you can't change it later. For two documents
+with different rights, or after the user signs in, make a second viewer with its own scope. Each
+viewer keeps its own documents, so close the first when you're done with it.
+
+## Find out what's missing
+
+Ask before you act. An exception tells you less than the question does: [`PdfException`](/docs/native/android/reference/embedpdf#api-3accdfa0918b5b8fbe372527) has a
+`code` and a `detail` for your log, but not which permission was missing. A refusal by the scope and
+one by a signature both arrive as `permission-denied`. The errors that come through events, such as
+`AnnotationEventWriteFailed`, do have a `permission`.
+
+Pointer tools don't throw at all. A drag with a tool the user may not use draws nothing and saves
+nothing. So ask `interaction.canUseTool(id)` before you offer a tool. The reader's tool picker
+does, and disables the ones that would fail. The snapshot tool is the exception:
+`canUseTool(ToolId.SNAPSHOT)` is always `true`, so ask `render.canSnapshot()`.
+
+The answers can change while a document is open, when it's unlocked or signed. Ask again when
+[`observeStateRevisions()`](/docs/native/android/concepts#watch-events-and-handle-errors) emits.
+
+## Hide or disable commands
+
+In a toolbar you build from commands, the download, print and snapshot commands are hidden when the
+scope refuses them. You can show them disabled instead, with the reason. Other commands don't say
+what they need: a tool the user may not use is just disabled. You can also turn commands off for
+reasons of your own:
+
+```kotlin
+val commands = viewer.commands()
+commands.setDisabledCommands(listOf("document:print"))
+commands.setDisabledCategories(listOf("snapshot"))
+// A command the session isn't allowed to run is hidden by default. Show it disabled instead.
+commands.updateSettings(CommandsSettingsPatch(notAllowed = NotAllowedMode.DISABLE))
+
+commands.refusal("document:print", document)?.let { refusal ->
+    println("${refusal.reason}: ${refusal.message}") // TURNED_OFF, and a sentence for the user
+}
+```
+
+`refusal` says why a command is off, and is `null` for one that could run or is only unavailable right
+now. [Say why a command can't run](/docs/native/android/commands-and-tools#say-why-a-command-cant-run) has the reasons,
+and [Turn features off](/docs/native/android/commands-and-tools#turn-features-off) the categories.
+
+This changes the interface and nothing else. With `document:print` turned off, the user still has
+`doc.print`, and your own code can still make the call. To forbid something, leave it out of the
+scope.

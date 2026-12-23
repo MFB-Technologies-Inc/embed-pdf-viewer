@@ -1,0 +1,179 @@
+---
+title: "Export and import annotations"
+---
+
+{/* Generated from docs/content — edit there, then `pnpm docs:sync`. */}
+
+# Export and import annotations
+
+Turn a document's annotations into text you can store or send, and put them on another copy of the
+PDF. Use this to keep annotations in your own database, to load them again, or to copy them between
+documents. For people working on the same PDF at the same time, use [sync](/docs/native/android/sync) instead.
+
+Enable `interaction` and `annotation`. The examples are suspend functions that take a started
+`viewer` and an open `document`.
+
+## Export
+
+```kotlin
+// Everything. Pass refs, pages or both for a part.
+val bundle = viewer.annotations(document).export()
+withContext(Dispatchers.IO) { file.writeText(bundle) }
+```
+
+`export(refs)` takes just those annotations and `export(pages = ...)` everything on those pages.
+With both, you get the two together. An empty list adds nothing, so check for it if you mean "all".
+
+Some things come along without being asked for: a note's popup, all replies below an annotation you
+name, and the comment a named reply answers. You can't leave the replies out. Form fields are never
+included: see
+[Store values and fill them in later](/docs/native/android/forms-and-signatures#store-values-and-fill-them-in-later).
+
+The call waits for changes still on their way to the engine, so the text is up to date.
+
+## Import
+
+```kotlin
+val bundle = withContext(Dispatchers.IO) { file.readText() }
+val result = viewer.annotations(document).import(
+    bundle,
+    // Not an edit of the user's, so their first undo doesn't remove it.
+    """{"history": false}""",
+)
+println("${result.annotations.size} added")
+for (mapping in result.refMap) println("${mapping.from} is now ${mapping.to}")
+println("left out: ${result.droppedJson}") // [] when everything came along
+```
+
+An import goes through as a whole or not at all, and is one step to undo. Each annotation arrives
+with a created event, as if the user had drawn it. Annotations that are already in the document
+stay.
+
+`annotations` and `annotationInfos` list what's new, and `refMap` pairs each ref from the exported
+document with its new one.
+
+### Choose the pages
+
+By default, each annotation goes to the page with the same object number. That's right for another
+copy of the same PDF, also after its pages were moved. For a different file, set `pages` in the
+options:
+
+| `pages`                   | Where each page's annotations go                      |
+| ------------------------- | ----------------------------------------------------- |
+| `"same"`                  | the page with the same number inside the file         |
+| `"by-position"`           | the first page to the first, the second to the second |
+| a list of `from` and `to` | the page you name                                     |
+
+This copies one page's annotations to a page of another document:
+
+```kotlin
+val bundle = viewer.annotations(source).export(pages = listOf(from))
+fun ref(page: PageRef) = buildJsonObject {
+    put("kind", "objectNumber")
+    put("objectNumber", page.pageObjectNumber.toLong())
+}
+val options = buildJsonObject {
+    put("attribution", "stamp")
+    putJsonArray("pages") {
+        addJsonObject {
+            put("from", ref(from))
+            put("to", ref(to))
+        }
+    }
+}
+viewer.annotations(target).import(bundle, options.toString())
+```
+
+In a list, name every page the exported text has, once each. A page that's missing or listed twice
+throws `invalid-input`, and so does a link in it to a page you left out. A target page the document
+doesn't have throws `not-found`.
+
+### Choose whose they are
+
+| `attribution`            | Author, dates and names                    | Needs                                                                 |
+| ------------------------ | ------------------------------------------ | --------------------------------------------------------------------- |
+| `"restore"`, the default | as they were                               | `doc.annotate.modify`, `doc.annotate.import` and `annotations:create` |
+| `"stamp"`                | the viewer's own user, now, with new names | `annotations:create`                                                  |
+
+Use `restore` to load what you stored, and `stamp` when a user copies annotations into another
+document. Otherwise their paste is signed by somebody else. A user without the rights for `restore`
+gets `permission-denied`, not a `stamp`.
+
+### See what was left out
+
+`droppedJson` is a list of what didn't come along. Each entry has the annotation's `ref` and a
+`reason`. An entry with a `field` means that the annotation is there and only that part is missing.
+
+| `reason`                           | Why                                                                 |
+| ---------------------------------- | ------------------------------------------------------------------- |
+| `name-conflict`                    | The page already has an annotation with this name                   |
+| `unsupported-kind`, `widget`       | A kind that can't be created, or a form field                       |
+| `unsupported-value`                | It has a value the engine can't write                               |
+| `parent-missing`, `parent-dropped` | A reply to something that isn't in the text, or was left out itself |
+| `popup-taken`                      | The annotation already has a popup                                  |
+| `unsupported-action`               | A link's script, launch or remote file (with a `field`)             |
+| `geospatial`, `unknown-measure`    | A scale the engine doesn't write (with a `field`)                   |
+
+`name-conflict` is why restoring the same text twice doesn't give you everything twice. With
+`stamp`, or for annotations without a name, it does. It also takes the replies with it: a new reply
+to a comment the document already has is left out as `parent-dropped`. So import into a copy without
+annotations, rather than to add what's new.
+
+## Limits
+
+|                                            | At most           |
+| ------------------------------------------ | ----------------- |
+| All of it, and each file or picture in it  | 50 MiB            |
+| The annotations without files and pictures | 16 MiB            |
+| Annotations                                | 10,000            |
+| Pages                                      | 2,000             |
+| Files and pictures                         | 2,000             |
+| A PNG or JPEG                              | 40,000,000 pixels |
+
+They apply to an export, an import and a `duplicate`. If a document has more, export it in parts, by
+page.
+
+Exporting needs `doc.annotate.read` and `doc.download`.
+
+## What the text holds
+
+It's JSON, with every file and picture inside it, so a stamp makes it large. It starts with
+`"format": "embedpdf/annotations"` and a `version`. Store it unchanged. The import refuses a field
+or a version it doesn't know and a picture whose hash doesn't match, all with `invalid-input`. To
+add an annotation of your own, call `create` rather than writing this JSON.
+
+## Keep annotations in your own database
+
+Save the PDF once, and store the annotations beside it. There are three ways to do it.
+
+One text per document is the simplest. Export when the user stops working and import after the open,
+on the PDF without annotations. Each save writes everything, and when two people work at once, the
+last one to save wins.
+
+One row per thread is finer. Collect `observeEvents()`, and on a created, updated or thread event,
+find the thread's first annotation with `threads.thread(ref)` and store `export(listOf(first))`. On
+a deleted event, drop the row or store the thread again. On a resynced event, export everything
+again. Don't store a reply by itself: its export brings the comment it answers, and importing that a
+second time leaves both out. This design writes far more often, and two people editing one
+annotation still overwrite each other.
+
+[Sync](/docs/native/android/sync) handles several people at once: it orders the edits and tells you which one won. It
+asks more of your server.
+
+> Note: The saved PDF has the annotations in it too. If you import into a file saved with them, the
+> ones in your database are left out as `name-conflict`, and their later edits never show. Keep the
+> original PDF.
+
+### Which id to store
+
+An `AnnotationRef` finds an annotation in the open document. Don't use it as a key in your database:
+an import gives new refs. Use the name, `nm`, which `restore` keeps. It's unique on its page, so
+store the page with it. You read it from the annotation's JSON:
+
+```kotlin
+val info = viewer.annotations(document).get(ref) ?: return null
+val name = Json.parseToJsonElement(info.fieldsJson).jsonObject["nm"]?.jsonPrimitive?.contentOrNull
+```
+
+Annotations from other PDF apps may have no name. With sync on, `keyOf(ref)` gives a key that's the
+same on every copy, as in [Find an annotation by its key](/docs/native/android/sync#find-an-annotation-by-its-key).

@@ -123,18 +123,18 @@ actions, link, selection and i18n, and attachment uses annotation and stage.
 Some plugins call back into your app through an interface you implement, or through one the
 package ships:
 
-| Plugin        | Your app provides                                                                |
-| ------------- | -------------------------------------------------------------------------------- |
-| `interaction` | an `InteractionHandler`, for touches of your own                                 |
-| `feedback`    | `HapticFeedback` or your own provider                                            |
-| `stage`       | a `StageInitialViewProvider`, to choose where a document opens                   |
-| `annotation`  | a file picker, with `annotations.setFilePicker`, for the tools that place a file |
-| `form`        | a `FormFocusTarget`, for an editor of your own                                   |
-| `stamp`       | `FileStampLibraryStore` or your own store                                        |
-| `i18n`        | `AssetLocaleLoader` or your own loader                                           |
-| `commands`    | a `CommandHandler` per command, and a `StandardCommandsPlatform`                 |
-| `actions`     | an action executor and a script engine factory                                   |
-| `signature`   | a signer, trust anchors and a signature transport                                |
+| Plugin        | Your app provides                                                                                                                                                                                          |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `interaction` | an `InteractionHandler`, for touches of your own                                                                                                                                                           |
+| `feedback`    | `HapticFeedback` or your own provider                                                                                                                                                                      |
+| `stage`       | a `StageInitialViewProvider`, to choose where a document opens                                                                                                                                             |
+| `annotation`  | a file picker, with `annotations.setFilePicker`, for the tools that place a file                                                                                                                           |
+| `form`        | a `FormFocusTarget`, for an editor of your own                                                                                                                                                             |
+| `stamp`       | `FileStampLibraryStore` or your own store                                                                                                                                                                  |
+| `i18n`        | `AssetLocaleLoader` or your own loader                                                                                                                                                                     |
+| `commands`    | a `CommandHandler` per command, and a `StandardCommandsPlatform`                                                                                                                                           |
+| `actions`     | an `ActionUiHandler` for web links, alerts and print, an `ActionSubmitHandler` for forms, an action executor, and a script engine factory. See [Links and actions](/docs/native/android/links-and-actions) |
+| `signature`   | a signer, trust anchors and a signature transport                                                                                                                                                          |
 
 > Note: The facade targets Kotlin callers. Its API can surface generated `uniffi.*` types
 > through typealiases. The supported API is `com.embedpdf.*`. An engine change can rename a
@@ -228,6 +228,9 @@ it's hidden by default, and shows disabled when the `notAllowed` command setting
 no document, or one that's still loading, locked or failed, it can still show, and running it on
 such a document throws `not-ready`. Leave it out of your menus by its id.
 
+To add commands, show them in a toolbar or turn some off, see
+[Add commands, panels and tools](/docs/native/android/commands-and-tools).
+
 In a suspend function, use the started `viewer` and open `document` to list the commands and run
 one. A run that fails throws its error.
 
@@ -245,7 +248,9 @@ when (val result = commands.execute("zoom:fit-width", document)) {
 The package binds no keys. For a hardware keyboard, pass each key press to
 `commands.matchStroke(stroke, isMac = false, inTextField = editing)` to find its command, where
 `editing` is whether a text field has focus. It's `false` when you leave it out, and then Backspace
-in an editor matches `annotation:delete`.
+in an editor matches `annotation:delete`. When it's `true`, no command matches at all.
+[Run commands from a hardware keyboard](/docs/native/android/commands-and-tools#run-commands-from-a-hardware-keyboard)
+shows the whole handler.
 
 > Important: Without `setCommandsPlatform`, a copy throws `invalid-input`, but `document:download`
 > and `snapshot:save` report that they ran and save nothing.

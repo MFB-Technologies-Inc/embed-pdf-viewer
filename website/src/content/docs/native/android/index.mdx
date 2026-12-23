@@ -19,21 +19,46 @@ come from the compiled Android samples.
 
 * [Build a Compose reader](/docs/native/android/compose-reader)
 * [Use the models with Android Views](/docs/native/android/views-without-compose)
+* [Move around and render pages](/docs/native/android/viewing) covers zoom, layout, page navigation and page images.
+* [Show several documents](/docs/native/android/tabs) covers tabs and documents side by side.
+* [Colors, layout and languages](/docs/native/android/appearance)
+* [Add commands, panels and tools](/docs/native/android/commands-and-tools) covers toolbars, keyboard shortcuts and
+  tools of your own.
+* [Handle links and actions](/docs/native/android/links-and-actions) covers checking an address before you open it,
+  what a PDF may do by itself, and every network request.
 
-## Work with a PDF
+## Read and change a document
 
+* [Open and save documents](/docs/native/android/opening-and-saving) covers fetchers, passwords, saving edits, sharing
+  and printing.
 * [Search and select text](/docs/native/android/text)
-* [Annotations, stamps, measurements and redaction](/docs/native/android/annotations)
+* [Work with a document's structure](/docs/native/android/document-structure) covers pages, bookmarks, attachments,
+  metadata and undo.
+
+## Annotate
+
+* [Annotations, stamps, measurements and redaction](/docs/native/android/annotations) has the calls every kind shares.
+* [Annotation types](/docs/native/android/annotation-types) has the fields of each kind.
+* [Comments and reviews](/docs/native/android/comments)
+* [Use stamps](/docs/native/android/stamps)
+* [Measure on a page](/docs/native/android/measurements)
+* [Redact a document](/docs/native/android/redaction)
+* [Export and import annotations](/docs/native/android/import-export)
+* [Sync annotations between devices](/docs/native/android/sync) covers exchanging edits with other copies or your
+  server, and recovering what a server hasn't confirmed.
+
+## Work with forms and signatures
+
 * [Fill forms and handle signatures](/docs/native/android/forms-and-signatures)
-* [Work with a document's structure](/docs/native/android/document-structure)
+* [Build forms](/docs/native/android/build-forms)
+* [Sign, check and trust signatures](/docs/native/android/signatures)
+* [Build a signing flow](/docs/native/android/signing-flow) covers several people who each sign their own part.
 
 ## Work with the engine
 
-* [Open and save documents](/docs/native/android/opening-and-saving) covers fetchers, passwords, and saving edits.
-* [Sync annotations between devices](/docs/native/android/sync) covers exchanging edits with other copies or your
-  server, and recovering what a server hasn't confirmed.
 * [Coordinates, identity, permissions and events](/docs/native/android/concepts) covers engine conventions, errors,
-  and cancellation.
+  and cancellation, and lists what the reader has and what you build.
+* [Permissions](/docs/native/android/permissions) covers limiting what a user may do.
 * [Configure plugins](/docs/native/android/plugins) maps each plugin to its reader feature, capability, model and
   view.
 * [Build and consume a local engine](/docs/native/android/local-engine) covers a source build and the demo app.

@@ -1,0 +1,221 @@
+---
+title: "Redact a document"
+---
+
+{/* Generated from docs/content — edit there, then `pnpm docs:sync`. */}
+
+# Redact a document
+
+Redacting takes two steps. You mark what has to go, then you apply the marks, which deletes the
+content under them from the document. A mark on its own removes nothing: the text beneath it can
+still be selected, copied and searched. Use `viewer.redaction(document)` to get the
+[`RedactionCapability`](/docs/native/android/reference/embedpdf#api-6b63b7ad07fac137aa7ac8cc).
+
+Enable `interaction`, `annotation` and `redaction` in the
+[viewer config](/docs/native/android/plugins#build-a-viewer-config).
+Marking the selection also needs `selection`, and marking search matches needs `search`. Without
+the one it needs, the call throws `unsupported`.
+
+> Important: Applying can't be undone, and an ordinary save still holds the removed content. Save
+> with `SaveMode.REWRITE` before you share the file. See
+> [Save without the original](/docs/native/android/redaction#save-without-the-original).
+
+## Mark by hand
+
+Turn on the redact tool and let the user select text or drag a box over an area. The tool stays on
+until another one is activated.
+
+```kotlin
+if (viewer.redaction(document).canMark()) {
+    viewer.toolSwitcher(document).activateTool(ToolId.REDACT)
+}
+```
+
+## Mark from code
+
+```kotlin
+val redaction = viewer.redaction(document)
+// Page space: points from the page's top-left corner, y down.
+redaction.markArea(Rect(x = 40.0, y = 30.0, width = 240.0, height = 60.0), letterhead)
+redaction.markPage(appendix)
+// One mark for each page the selection is on, and an empty list with nothing selected.
+redaction.markSelection()
+// One mark for each match. This search replaces the one the user has open.
+redaction.markMatches(SearchQuery(text = """[\w.+-]+@[\w-]+\.[\w.]+""", regex = true))
+```
+
+Each call adds marks, even where there's one already, so `markPage` called twice leaves two on the
+page. A mark is an annotation of the kind `redact`. The user can move, resize and undo it, it's
+saved with the document, and other PDF apps show it.
+
+## Review the marks
+
+Show the user what's marked before anything is deleted.
+
+```kotlin
+// Marks are annotations, so read those first. This also finds marks the file came with.
+viewer.annotations(document).refresh()
+val marks = viewer.redaction(document).pending()
+```
+
+Each `RedactionMark` has its `page`, `pageIndex`, `bounds` and `kind` (`TEXT` or `AREA`), which
+is enough for a list whose rows scroll to the mark. `pendingCount()` gives the number for a badge.
+Both cover only the annotations that are loaded, hence the `refresh()`.
+
+Take a mark off again with `unmark`, or all of them with `clearPending()`.
+
+```kotlin
+val redaction = viewer.redaction(document)
+if (redaction.canUnmark(mark.annotationRef)) {
+    val result = redaction.unmark(listOf(mark.annotationRef))
+    result.failed.forEach { println("still marked: ${it.message}") }
+}
+```
+
+To keep the list current, read it again on each event. `RedactionEventPendingChanged` can also
+arrive when some other annotation on the page was deleted.
+
+```kotlin
+// UNDISPATCHED subscribes before launch returns, so the first read misses nothing.
+launch(start = CoroutineStart.UNDISPATCHED) {
+    val redaction = viewer.redaction(document)
+    redaction.observeEvents().collect { event ->
+        when (event) {
+            is RedactionEventPendingChanged -> show(redaction.pending())
+            is RedactionEventApplied -> println("applied on ${event.result.results.size} pages")
+        }
+    }
+}
+```
+
+## Choose what shows in its place
+
+An applied mark leaves a filled box, black unless you change it. It can carry a label, which is
+white Helvetica by default. The color and font are settings; the label's text belongs to each mark.
+
+```kotlin
+val redaction = viewer.redaction(document)
+// For marks made from now on, in every document this viewer has open.
+redaction.updateSettings(
+    RedactionConfig(
+        fill = "#111827",
+        overlayText = RedactionOverlayText(color = "#ffffff", fontFamily = "helvetica-bold", fontSize = 0.0),
+    ),
+)
+val mark = redaction.markArea(area, page)
+redaction.updateLabel(mark.annotationRef, RedactionLabelPatch(overlayText = "REDACTED"))
+```
+
+| Setting                  | Default     | What it does                                                                              |
+| ------------------------ | ----------- | ----------------------------------------------------------------------------------------- |
+| `fill`                   | `#000000`   | The box's color                                                                           |
+| `overlayText.color`      | `#ffffff`   | The label's color                                                                         |
+| `overlayText.fontFamily` | `helvetica` | The label's font, one of the [built-in ones](/docs/native/android/annotation-types#fonts) |
+| `overlayText.fontSize`   | `0`         | The label's size in points; 0 fits it to the box                                          |
+
+A mark keeps the style it was made with, so change the settings before you mark. To fill the box
+with a repeated label, pass `repeat = true` in the `RedactionLabelPatch`; a repeated label with size
+0 is drawn at 12 points. `clearOverlayText = true` removes a label.
+
+The label becomes ordinary page text, so people can select it and search for it. A mark from
+another app that brings its own drawing for the box uses that drawing.
+
+## Apply
+
+```kotlin
+val redaction = viewer.redaction(document)
+if (!redaction.canApply()) return null
+// The highlights, notes, form fields and other annotations that would go too.
+val alsoRemoved = redaction.estimateCollateral(confirmed).count.toInt()
+if (!confirm(confirmed.size, alsoRemoved)) return null
+
+try {
+    // There's no undo after this. applyPages(pages) and applyAll() take more than these marks.
+    val result = redaction.apply(confirmed)
+    val changed = result.results.count { it.status == RedactionPageStatus.APPLIED }
+    println("redacted $changed pages, removed ${result.removedAnnotationCount} annotations")
+} catch (e: PdfException) {
+    // Every page is as it was, and the marks are still pending.
+    println("nothing was redacted: ${e.message}")
+    return null
+}
+// Any other save keeps the removed content in the file.
+return viewer.save(document, SaveMode.REWRITE)
+```
+
+| Call                | What it applies                                                      |
+| ------------------- | -------------------------------------------------------------------- |
+| `apply(refs)`       | These marks. Throws `not-found` when none of them is pending.        |
+| `applyPages(pages)` | Every mark on these pages. Throws `invalid-input` for an empty list. |
+| `applyAll()`        | Every mark in the document                                           |
+
+> Important: `applyPages` and `applyAll` also apply marks that were in the file when you opened it,
+> including ones made in another app and ones you haven't loaded. Review them first.
+
+An apply is all or nothing. If one page fails, every page stays as it was, and the call throws. One
+cause is an image under a mark that can't be decoded: it can't be redacted in part, so the whole
+apply is refused.
+
+The result has one entry per page, `APPLIED` or `UNCHANGED` for a page without marks, and a
+`removedAnnotationCount` for each page and for the whole apply. The count covers the annotations
+under the marks, their popups and form fields, but not the marks themselves. `estimateCollateral` is
+an estimate for a confirmation dialog: it compares rectangles of the annotations that are loaded,
+and leaves popups out.
+
+After an apply, undo stops there. That change and everything before it can no longer be taken back,
+in any part of the document. If you [sync](/docs/native/android/sync#what-pauses-the-exchange), the exchange pauses too.
+
+Applies run one at a time, and a save waits for one that's running. `isApplying()` tells you whether
+to show progress. An apply that has started finishes even if you cancel your coroutine, so read
+`lastResult()` and `pending()` afterwards to find out what happened.
+
+## What gets removed
+
+Under a mark:
+
+* Text, a whole character at a time. A character goes if any part of its box is under the mark, so an
+  area drawn a little too tall also takes letters from the next line. Check the page afterwards.
+* The pixels of images. The image's data is changed, not just covered. Under slanted text, the
+  smallest upright box around the text is cleared.
+* Lines, shapes and shading, cut off at the mark's edge.
+* Other annotations and form fields that touch the mark, even partly, with their popups. A form field
+  that has no box left elsewhere is removed from the form.
+
+The page also loses its stored thumbnail, its metadata and other apps' private data, which could
+hold a copy of what was there.
+
+Applying looks only at the pages and areas you marked. It doesn't look for the same words elsewhere,
+so check these yourself:
+
+* Other pages, headers and footers. `markMatches` finds the text, but not words inside a picture.
+* Bookmark titles and attached files. See [Document structure](/docs/native/android/document-structure).
+* The document's title, author and other properties.
+* A form field's value, when the field also has a box outside the mark.
+
+## Save without the original
+
+`SaveMode.REWRITE` writes a file with only the current document in it. The default save,
+`SaveMode.INCREMENTAL`, keeps the original bytes and appends the changes: the redacted text is gone
+from the page, but anyone who cuts the appended part off has it back. `saveLayer` holds only the
+changes and has to be opened over the original file, so it's no way to share a redacted document
+either. [Save a PDF or just its edits](/docs/native/android/opening-and-saving#save-a-pdf-or-just-its-edits) compares
+the three.
+
+A signed document refuses a rewrite, because it would break the signatures. Redact before you sign.
+
+The file you opened isn't touched. The original on the device, in the document provider or on your
+server still has everything, and so does any copy you made of it. Replacing or deleting those is up
+to your app.
+
+## Check permissions
+
+| Check                 | True when                                                                      |
+| --------------------- | ------------------------------------------------------------------------------ |
+| `canMark()`           | The user may create annotations (`annotations:create`)                         |
+| `canUnmark(ref)`      | It's a pending mark, and the user may delete it                                |
+| `canUpdateLabel(ref)` | It's a pending mark, and the user may change it                                |
+| `canApply()`          | The user has all of `doc.redact`, `doc.pages.modify` and `doc.annotate.modify` |
+
+A call without its permission throws `permission-denied`. Marking doesn't need `doc.redact`, so one
+person can prepare the marks and another apply them. Saving the result needs `doc.download`. See
+[Permissions](/docs/native/android/concepts#permissions) for where these come from.

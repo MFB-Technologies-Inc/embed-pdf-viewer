@@ -58,7 +58,7 @@ formatting, and validation scripts before exporting values as JSON by fully qual
 ```kotlin
 val form = viewer.form(document)
 form.refresh()
-// The form's own rules: required fields, and its format and validate scripts.
+// Required fields, dates and times, and the form's own scripts when PDF JavaScript is on.
 val check = form.validateValues()
 if (!check.valid) {
     for (field in check.missing) println("${field.name} is required")
@@ -68,6 +68,464 @@ if (!check.valid) {
 // Plain values by full name, as JSON; importValues takes the same.
 return form.exportValues()
 ```
+
+Without [PDF JavaScript](/docs/native/android/plugins#enable-pdf-javascript) the check covers required fields, dates and
+times. It can't run the form's other scripts.
+
+## Read a form's fields
+
+`form.status()` is `ResourceStatus.Ready` once the fields are read, and `Forbidden` when the user may
+not read them. `form.field(ref)` returns one field, and `form.snapshot()` the whole form with its
+`formKind`: `NONE`, `ACROFORM` or `XFA`.
+
+| `FormField` member                 | What it tells you                                                                                    |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `name`                             | The full name, parents included: `applicant.email`                                                   |
+| `family`, `detail`                 | The kind of field, and what only that kind has                                                       |
+| `alternateName`                    | The author's description, which screen readers speak                                                 |
+| `mappingName`, `noExport`          | The name for exported data, and whether a submit action leaves the field out                         |
+| `readOnly`, `required`             | The author's flags                                                                                   |
+| `placeholder`, `purpose`, `format` | What an empty field shows, what the field is for, and its date or time pattern                       |
+| `groupId`, `assignment`            | [Who fills it in](/docs/native/android/forms-and-signatures#fill-in-a-form-for-several-people)       |
+| `lockedBy`                         | The signature that locks it, or `null`                                                               |
+| `recovered`                        | The file lists the field wrongly. [Repair the form](/docs/native/android/build-forms#repair-a-form). |
+| `widgets`                          | Its boxes on the pages                                                                               |
+
+Who created a field has no typed member. It's in the record JSON, `fieldsJson`, as `createdBy`,
+`createdAt` and `importedBy`. Nothing records who filled a field in.
+
+One field can have several boxes: a radio group has one per button, and a name can show on every page.
+`form.widgets(ref)` lists them with their page and `bounds`, in page space.
+
+A field that a file stores without an object of its own can only be addressed by name, with
+`FormFieldRefFqn`. An XFA form's own layout and scripts never run. When the file has regular fields
+too, those work like any others.
+
+## Set each kind of value
+
+| `family`                  | `form.value(ref)`                      | What you write                                  |
+| ------------------------- | -------------------------------------- | ----------------------------------------------- |
+| `TEXT`                    | `FormValueInputValue(text)`            | The same                                        |
+| `CHECKBOX`                | `FormValueInputChecked(checked)`       | The same, or `FormValueInputValue(exportValue)` |
+| `RADIO`                   | `FormValueInputValue(exportValue)`     | The same                                        |
+| `COMBOBOX`                | `FormValueInputValue(value)`           | The same                                        |
+| `LISTBOX`                 | `FormValueInputSelectedValues(values)` | The same                                        |
+| `PUSHBUTTON`, `SIGNATURE` | `null`                                 | Nothing: they hold no value                     |
+
+```kotlin
+val form = viewer.form(document)
+form.setValues(
+    listOf(
+        FormValueEntry(FormFieldRefFqn("name"), FormValueInputValue("Dana Reyes")),
+        FormValueEntry(FormFieldRefFqn("subscribe"), FormValueInputChecked(true)),
+        // A checkbox with several widgets is checked by one widget's export value, as a radio group is.
+        FormValueEntry(FormFieldRefFqn("contact"), FormValueInputValue("phone")),
+        FormValueEntry(FormFieldRefFqn("plan"), FormValueInputValue("monthly")),
+        // An option's `value`, not the `label` a dropdown shows.
+        FormValueEntry(FormFieldRefFqn("country"), FormValueInputValue("nl")),
+        FormValueEntry(FormFieldRefFqn("topics"), FormValueInputSelectedValues(listOf("news", "offers"))),
+        // null clears a field; an empty list clears a list box.
+        FormValueEntry(FormFieldRefFqn("comments"), FormValueInputValue(null)),
+    ),
+)
+```
+
+A `setValues` call is one undo step, and its `applied` list includes fields that already had the
+value. `setValue` tells them apart: `APPLIED`, `UNCHANGED` or `REJECTED`.
+
+A value the field can't hold throws `invalid-input` from `setValue` and lands in `failed` from
+`setValues`. That's an option or an export value the field doesn't have, a second choice in a
+single-choice list, or clearing a radio group whose author doesn't allow it. An editable dropdown
+takes any text from code, but `PdfReader`'s menu offers only its options.
+
+> Note: Text longer than the field's `maxLength` is cut, not refused. And `readOnly` stops the user,
+> not your code: `setValue` writes a read-only field.
+
+### Reset fields
+
+`form.reset()` puts every field the user may fill in back to its default value, or empties it, and
+returns the ones that changed. `form.reset(listOf(ref))` resets only those, and throws
+`permission-denied` if one is locked. Push buttons, pictures and signatures stay as they are.
+
+## Store values and fill them in later
+
+`exportValues` returns every field's value by full name, `null` for an empty choice. Buttons,
+pictures and signatures aren't in it. `importValues` takes the same JSON.
+
+```kotlin
+// {"applicant.name":"Dana Reyes","applicant.subscribe":true,"topics":["news"]}
+val result = viewer.form(document).importValues(valuesJson)
+for (skip in result.skipped) println("${skip.name}: ${skip.reason}")
+for (failure in result.failed) println("${failure.name}: ${failure.error.message}")
+```
+
+A name the form doesn't have, a field the user may not fill in and a value of the wrong type are
+skipped. An option that isn't in the list is in `failed`. The rest is applied in one undo step. To move
+the fields themselves to another file, [export the design](/docs/native/android/build-forms#copy-a-design-to-another-document).
+
+### Save answers as they change
+
+```kotlin
+val form = viewer.form(document)
+form.observeEvents()
+    // A picture going in or out of an image field is an update, not a value.
+    .filter { it is FormEventValueChanged || it is FormEventFieldUpdated }
+    .debounce(1_000)
+    .collect { store(form.exportValues()) }
+```
+
+The values don't hold the pictures themselves, so save the document to keep those.
+
+| Event                                                                     | When                                                                           |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `FormEventValueChanged`                                                   | A field's value changed: the user, your code, a script, undo or another person |
+| `FormEventValidationRejected`                                             | The form refused a value, with its `messages`                                  |
+| `FormEventFocusChanged`                                                   | The cursor went to another field, or left the form                             |
+| `FormEventFieldCreated`, `FormEventFieldUpdated`, `FormEventFieldDeleted` | A field was added, changed or removed                                          |
+| `FormEventGroupsChanged`, `FormEventDesignGroupChanged`                   | The named groups, or who the next placed field is for                          |
+| `FormEventResynced`                                                       | The fields were read again: read what you show again too                       |
+
+## Calculations, formats and refused values
+
+Many forms calculate totals or check answers with JavaScript inside the PDF. Those scripts run only
+with [PDF JavaScript](/docs/native/android/plugins#enable-pdf-javascript) on. Without it, totals stay as they are and
+every value is accepted, except in date and time fields, which the viewer checks and formats itself.
+
+The reader keeps a refused text in its box for the user to correct. It doesn't show why, so show the
+form's message yourself:
+
+```kotlin
+viewer.form(document).observeEvents().collect { event ->
+    if (event is FormEventValidationRejected) {
+        show(event.messages.firstOrNull() ?: "${event.field.name} doesn't take that value")
+    }
+}
+```
+
+## Move between fields
+
+Call this from Next and Previous buttons of your own. `focusNext` scrolls to the field, and returns
+`false` when there's nowhere to go.
+
+```kotlin
+val form = viewer.form(document)
+// Skips what's filled in already, and goes round once from the other end.
+return form.focusNext(FormFocusNextOptions(backward = backward, empty = true, wrap = true))
+```
+
+In `PdfReader` only text fields take the cursor, so `focusNext` passes over checkboxes, choices,
+buttons, pictures and signatures. To take people to anything they still have to fill in, check the
+form and bring the first missing field into view:
+
+```kotlin
+val form = viewer.form(document)
+val missing = form.validateValues().missing.firstOrNull() ?: return false
+if (!form.focus(missing.fieldRef)) {
+    // Not a text field, so nothing took the cursor. Bring its first box into view instead.
+    val box = form.widgets(missing.fieldRef).firstOrNull() ?: return true
+    viewer.stage(document).reveal(box.page, StageRevealOptions(rect = box.bounds))
+}
+return true
+```
+
+`missing` is in reading order and leaves out fields the user may not fill in. `focusedField()` and
+`FormEventFocusChanged` say where the cursor is.
+
+## Fill in dates
+
+A date field's `format` is a `FormFieldFormatDate` with a `pattern` such as `dd/mm/yyyy`. The field
+takes text in that pattern, and refuses a date that doesn't exist. There's no call that formats or
+parses a date for you, so convert the pattern yourself. `form.value(ref)` returns the date as text in
+that pattern.
+
+```kotlin
+/** Writes [date] in a date field's [pattern], such as `dd/mm/yyyy`. */
+fun dateText(date: Calendar, pattern: String): String {
+    // A PDF writes months as m and minutes as M, Java the other way round, and am or pm as tt.
+    val javaPattern = pattern.replace("tt", "a").map { letter ->
+        when (letter) {
+            'm' -> 'M'
+            'M' -> 'm'
+            else -> letter
+        }
+    }.joinToString("")
+    // The form reads month names in English.
+    return SimpleDateFormat(javaPattern, Locale.ENGLISH).format(date.time)
+}
+```
+
+`PdfReader` has no calendar. This composable adds a button to each date field. Call it from
+[`pageOverlay`](/docs/native/android/compose-reader#draw-over-a-page-and-take-its-touches) with the visible page and the
+session.
+
+```kotlin
+val form = session.form ?: return
+val info = session.pageInfo(visiblePage) ?: return
+val items by form.items(visiblePage.page).collectAsState()
+val context = LocalContext.current
+val scope = rememberCoroutineScope()
+Box(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
+    for (item in items.filter { !it.disabled && it.control is FormFillControlText }) {
+        val format = item.format as? FormFieldFormatDate ?: continue
+        val box = visiblePage.localRect(item.bounds, info)
+        Box(
+            Modifier
+                .absoluteOffset((box.right - 24f).dp, box.top.dp)
+                .size(24.dp, box.height().dp)
+                .semantics { contentDescription = "Choose a date for ${item.label}" }
+                .clickable(role = Role.Button) {
+                    val today = Calendar.getInstance()
+                    DatePickerDialog(
+                        context,
+                        { _, year, month, day ->
+                            val text = dateText(GregorianCalendar(year, month, day), format.pattern)
+                            scope.launch { form.commitText(text, item) }
+                        },
+                        today.get(Calendar.YEAR),
+                        today.get(Calendar.MONTH),
+                        today.get(Calendar.DAY_OF_MONTH),
+                    ).show()
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            BasicText("📅")
+        }
+    }
+}
+```
+
+## Put a picture in an image field
+
+An image field is a push button that takes a picture: its `detail` is a `FormFieldDetailPushbutton`
+with `takesImage` set. It has no text value, so `setValue` doesn't fill it.
+
+```kotlin
+// PNG, JPEG or a one-page PDF. `null` takes the picture out.
+return viewer.form(document).setFieldImage(FormFieldRefFqn("applicant.photo"), photo)
+```
+
+`setFieldImage` is one undo step and throws `invalid-input` for a button that takes no picture. To
+change the picture on an ordinary button, [design the form](/docs/native/android/build-forms#buttons-and-image-fields).
+
+## Fill in what you already know
+
+`form.prefill()` writes into empty text fields and dropdowns by their
+[purpose](/docs/native/android/build-forms#say-what-a-field-is-for): the identity's display name into `name` fields, and
+today's date into `date-signed` ones. The identity has no email address, organization or job title, so
+write those yourself.
+
+```kotlin
+val form = viewer.form(document)
+form.refresh()
+// The name comes from the viewer's identity, and the day of signing from the clock.
+form.prefill()
+// Everything else is the app's to write, by the purpose its author gave the field.
+val known = mapOf("email" to email, "organization" to company)
+val entries = form.fields().mapNotNull { field ->
+    val value = known[field.purpose] ?: return@mapNotNull null
+    val empty = (form.value(field.fieldRef) as? FormValueInputValue)?.value.isNullOrEmpty()
+    if (empty && form.canFill(field.fieldRef)) FormValueEntry(field.fieldRef, FormValueInputValue(value)) else null
+}
+form.setValues(entries)
+```
+
+Set the identity with `ViewerConfigBuilder.identity`. The result's `skipped` list gives a reason:
+`FILLED`, `NO_VALUE`, or `FOR_ANYONE` for a field that isn't one person's.
+
+## Fill in a form for several people
+
+A field can belong to a group, to anyone, or to nobody in particular. A group is usually one person.
+[Name the groups](/docs/native/android/signing-flow#put-fields-in-groups) to give each a label and a color, which tints
+that person's fields. A field anyone may fill in shows in `fields.anyoneTintColor` instead.
+
+A group's name and color don't stop others from filling in its fields. The viewer's scope does:
+[let a group fill in only its fields](/docs/native/android/permissions#let-a-group-fill-in-only-its-fields).
+
+## Change how fields look and what can be filled in
+
+```kotlin
+val form = viewer.form(document)
+form.updateSettings(
+    FormSettingsPatch(
+        fields = FormFieldSettingsPatch(tint = 0.1, tintColor = "#2563eb", required = "#dc2626"),
+        // null leaves what may be filled in by hand as it is.
+        fillable = if (readOnly) FormFillableNone else null,
+    ),
+)
+```
+
+The settings apply to every open document. `resetSettings()` brings back the ones the plugin started
+with. These colors are drawn over the page and never saved in the PDF.
+
+| Setting                  | Default                   | What it does                                                                                                        |
+| ------------------------ | ------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `validation`             | `SCRIPTS`                 | `NONE` accepts every value and runs no scripts                                                                      |
+| `fillable`               | `FormFillableAll`         | What the user may fill in by hand: `FormFillableNone`, or `FormFillableKinds(families)`. Your code can still write. |
+| `fields.tint`            | `0.16`                    | How strong a field's tint is, from 0 to 1                                                                           |
+| `fields.tintColor`       | None                      | The tint of fields in no group. Without one they have no tint.                                                      |
+| `fields.anyoneTintColor` | `#0891b2`                 | The tint of fields for anyone                                                                                       |
+| `fields.border`          | None                      | The edge of a field with no tint and no border of its own                                                           |
+| `fields.required`        | None                      | The edge of a required field that's still empty                                                                     |
+| `fields.color`           | `#1f2a44`                 | Text while the user types                                                                                           |
+| `fields.placeholder`     | `rgb(31 42 68 / 0.55)`    | What an empty field shows                                                                                           |
+| `fields.background`      | `rgb(255 255 255 / 0.92)` | Behind the text while the user types                                                                                |
+| `focus.color`            | None                      | The ring around the field with the cursor                                                                           |
+| `toolsJson`              | `[]`                      | [Field tools of your own](/docs/native/android/build-forms#make-a-tool-of-your-own)                                 |
+
+`PdfReader` doesn't use `fields.background` or `focus.color`: its open editor is always white and has no
+ring. Read them for controls you draw yourself.
+
+## Know what the user may fill in
+
+| To                         | Permission               | Check          |
+| -------------------------- | ------------------------ | -------------- |
+| Read fields and values     | `doc.forms.read`         | `canRead()`    |
+| Fill in any field          | `doc.forms.fill`         | `canFill(ref)` |
+| Fill in one group's fields | `fields:fill:group=<id>` | `canFill(ref)` |
+
+`canFill` answers for one field, so it's also `false` for a field a signature locks. Its `lockedBy`
+then has the `signatureIndex` of that signature. A write to it throws `permission-denied`. For
+a signature field, call `viewer.signatures(document).canSign(ref)` instead.
+[Build forms](/docs/native/android/build-forms#undo-events-and-permissions) lists the permissions for designing.
+
+## Draw on top of fields, or draw them yourself
+
+`session.form` in the reader has an item for each box, with its place, label, value and look. This
+composable tags the required fields that are still empty. Call it from `pageOverlay`, as the calendar
+button above.
+
+```kotlin
+val form = session.form ?: return
+val info = session.pageInfo(visiblePage) ?: return
+val items by form.items(visiblePage.page).collectAsState()
+Box(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
+    for (item in items.filter { it.yours && it.required && it.empty }) {
+        val box = visiblePage.localRect(item.bounds, info)
+        // It handles no touches, so a tap still reaches the field under it.
+        BasicText("Required", Modifier.absoluteOffset(box.left.dp, (box.top - 16f).dp).background(Color.Yellow))
+    }
+}
+```
+
+You can't replace a single control: `PdfReader`'s form layer takes no builder for one. Either draw
+over it, or leave out the `FORMS` feature and draw every field yourself. `form.widgets(page)` returns
+the same items without the reader, so this works with Android views too.
+
+| `FormFillItem` member        | Use                                                                                                                                |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `bounds`                     | Where the box stands on the page                                                                                                   |
+| `frame`, `rotation`          | The box before its turn, and the turn: lay your control out in `frame`, then turn it `rotation` degrees clockwise about its middle |
+| `control`                    | What to draw: text, toggle, choice, button, signature or image, with its value                                                     |
+| `label`, `hint`              | What a screen reader should say                                                                                                    |
+| `disabled`                   | The user can't fill it in by hand                                                                                                  |
+| `yours`, `required`, `empty` | Whether it's waiting for this user                                                                                                 |
+| `placeholder`, `format`      | What it shows while empty, and its date or time pattern                                                                            |
+| `accent`, `lookJson`         | The tint, and the border, background and font the author chose                                                                     |
+
+Your controls also have to join the form's order, or `focusNext` and scripts skip them. Lend each one
+as a focus target, tell the form when it gets and loses the cursor, and write its value:
+
+```kotlin
+/** Lends an `EditText` over a text field to the form, so Tab order, focus and values work through it. */
+class FieldEditor(private val viewer: PdfViewer, private val document: DocumentInfo, private val scope: CoroutineScope) {
+    suspend fun bind(item: FormFillItem, editor: EditText): Registration? {
+        val control = item.control as? FormFillControlText ?: return null
+        val widget = item.annotationRef ?: return null
+        val form = viewer.form(document)
+        editor.setText(control.value)
+        editor.hint = item.placeholder
+        editor.contentDescription = item.label
+        editor.isEnabled = !item.disabled
+        editor.onFocusChangeListener = View.OnFocusChangeListener { _, focused ->
+            val text = editor.text.toString()
+            // Undispatched, so a blur is told before the next editor's focus.
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                form.notifyWidgetEvent(item.fieldRef, widget, if (focused) FormWidgetEvent.FOCUS else FormWidgetEvent.BLUR)
+                if (!focused && form.setValue(FormValueInputValue(text), item.fieldRef).status == FormSetValueStatus.REJECTED) {
+                    editor.error = "The form refuses this value"
+                }
+            }
+        }
+        return form.attachFocusTarget(
+            widget,
+            object : FormFocusTarget {
+                override fun takesCursor(): Boolean = true
+
+                // Called on the viewer's thread: post the work and answer at once.
+                override fun focus(select: Boolean): Boolean = editor.post {
+                    editor.requestFocus()
+                    if (select) editor.selectAll()
+                }
+            },
+        )
+    }
+}
+```
+
+Unregister the returned `Registration` when the view goes away. A field that's off screen has no target
+yet. With the stage plugin, `focus` scrolls to it and waits up to two seconds for you to lend one.
+Without the plugin it returns `false`.
+
+### Screen readers
+
+With `PdfReader`, TalkBack speaks a field's label, its kind and its value. The label is the author's
+description of the field, or its full name when there's none, then the group's name. TalkBack doesn't
+hear that a field is required, or its `hint`. Put that in the description when you
+[design the form](/docs/native/android/build-forms#change-a-field), such as `alternateName = "Email, required"`.
+
+## Run a form kiosk
+
+A kiosk shows one form to one person after another. Give the viewer a scope that only fills in, so
+nobody can change the form or save a copy.
+
+```kotlin
+val config = ViewerConfigBuilder()
+    .scope(listOf(DocumentPermission.OPEN, DocumentPermission.RENDER, DocumentPermission.FORMS_FILL).map { it.value })
+    .render(RenderConfig())
+    .stage(StageConfig())
+    .interaction()
+    .form(FormConfig())
+    // No history plugin: undo would bring back the last person's answers.
+    .build()
+```
+
+Show the document with `PdfReader` and its `FORMS` feature. This class counts the required fields that
+are left, sends the answers and starts over. For a Next button, use the
+[first missing field](/docs/native/android/forms-and-signatures#move-between-fields) above.
+
+```kotlin
+/** One form, filled in by one person after another. */
+class FormKiosk(private val viewer: PdfViewer, private val blankForm: ByteArray, private val send: suspend (String) -> Unit) {
+    private lateinit var document: DocumentInfo
+
+    suspend fun start() {
+        document = viewer.open(blankForm, name = "visitor.pdf")
+        viewer.form(document).refresh()
+    }
+
+    /** Calls [show] with how many required fields are left, now and after each change. */
+    fun countRemaining(scope: CoroutineScope, show: (Int) -> Unit): Job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        val form = viewer.form(document)
+        show(form.validate().missing.size)
+        form.observeEvents().collect { show(form.validate().missing.size) }
+    }
+
+    /** Sends the answers, then gets ready for the next person. `false` while an answer is missing or refused. */
+    suspend fun submit(): Boolean {
+        val form = viewer.form(document)
+        if (!form.validateValues().valid) return false
+        send(form.exportValues())
+        // A fresh copy: a reset would leave pictures and signatures in place.
+        viewer.close(document)
+        start()
+        return true
+    }
+}
+```
+
+Closing the document ends the count, so call `countRemaining` again after each `submit`, and give the
+reader the new document. `validate()` only counts empty required fields, which makes it cheap enough
+to run on every change. If `send` throws, the answers are still there to send again.
 
 ## Design fields
 
@@ -93,7 +551,8 @@ return form.update(field.fieldRef, FormFieldPatch(required = true, maxLength = 1
 
 `form.addWidget` puts the same field on another page or in another place, and `form.delete`
 removes it with every widget. `form.fieldSettings(ref)` describes a settings panel for the field,
-with its current values as JSON.
+with its current values as JSON. [Build forms](/docs/native/android/build-forms) covers the other kinds of fields, the
+tools that place them by hand, and copying a design to another file.
 
 For what the typed layer doesn't cover, `create`, `update` and `addWidget` also take the engine's
 own JSON. In a JSON patch, a member you leave out keeps its value and an explicit `null` removes a
@@ -132,6 +591,9 @@ println("signed ${done.signature.fieldName}")
 return viewer.save(document, SaveMode.INCREMENTAL)
 ```
 
+[Sign, check and trust signatures](/docs/native/android/signatures) has the signer's reason and place, certifying,
+locks, timestamps and signing with a service.
+
 To validate signatures, pass your Android `context`, started `viewer`, and open `document` to
 this suspend function. Bundle the PEM trust anchor at `trust/root-ca.pem` in your app's assets.
 
@@ -149,6 +611,9 @@ for (verdict in signatures.validate()) {
 `signatures.hasValidationFailed()` is true when a check failed and there are no verdicts for the
 current document and trust. Call `validate()` to try again. If that call fails while there are
 current verdicts, it throws and the flag stays false.
+
+What each summary means, and when you may say "signed by", is in
+[Check the signatures](/docs/native/android/signatures#check-the-signatures).
 
 ## Trust from your own server
 
@@ -182,6 +647,11 @@ println("${verdict?.shownSummary}, trusted through ${verdict?.decidedBy?.trusted
 A trust change marks the held verdicts out of date at once: `hasPendingVerdicts()` reads
 true until the check that follows publishes a `Validated` event. `documentVerdict()` gives
 the one summary to show for the whole file.
+
+The sample trusts the certificates for ordinary signatures only. A certified document or a timestamp
+needs the `CERTIFICATION` or `TIMESTAMPS` use, and the anchors stay as they are until you call
+`setTrust` again. [Use a trust list from your server](/docs/native/android/signatures#use-a-trust-list-from-your-server)
+says which list entries to send and how often.
 
 These anchors make a signature trusted. They don't make it qualified. Native verdicts carry
 no qualified status: the native viewer doesn't run the EU qualification procedure, so
@@ -267,6 +737,9 @@ A required field that's still empty, or a signature field with no mark in it, co
 `missing`, and nothing is signed. With the Compose form layer, call `session.form?.finish()`
 instead, as [described below](/docs/native/android/forms-and-signatures#save-or-sign-with-open-editors).
 
+[Build a signing flow](/docs/native/android/signing-flow) has the steps `finish` takes, the fields it locks, its errors,
+and several signers on one document.
+
 ## Configure signature HTTP requests
 
 Set `viewer.setSignatureTransport(HttpSignatureTransport())` alongside your signer and trust
@@ -280,6 +753,10 @@ signing.
 Use `viewer.setTrust(TrustAnchors.fromAssets(context.assets, listOf("trust/our-ca.pem")))`
 with your asset path. The transport uses `HttpURLConnection` and sends one POST per request.
 The engine handles retries, delays, status interpretation, and error text.
+
+[Add a timestamp](/docs/native/android/signatures#add-a-timestamp) has a config with both routes, and
+[Keep a signature checkable for years](/docs/native/android/signatures#keep-a-signature-checkable-for-years) says what
+a revocation route receives and has to refuse.
 
 `timeoutMs` covers connecting, sending, and reading. A successful response larger than
 `maxReplyBytes` reports `tooLarge`. A response outside the 2xx range still reports

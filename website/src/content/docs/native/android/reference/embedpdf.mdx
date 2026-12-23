@@ -308,7 +308,7 @@ Wraps a tree in the engine's JSON shape (`{root, incomplete, warningFlags, warni
 fun LocalePack.Companion.decode(json: String): LocalePack
 ```
 
-A locale file in the web's shape (`{code, name, dir?, translations}`). Throws `invalid-input` for a file that isn't one.
+A locale file in the web's shape (`{code, name, direction?, translations}`). Throws `invalid-input` for a file that isn't one.
 
 <a id="api-c763d706e1955af5feff1180" />
 
@@ -19438,7 +19438,7 @@ What [validate](/docs/native/android/reference/embedpdf#api-8729338b8e3b0ec6ede5
 ```kotlin
 val form = viewer.form(document)
 form.refresh()
-// The form's own rules: required fields, and its format and validate scripts.
+// Required fields, dates and times, and the form's own scripts when PDF JavaScript is on.
 val check = form.validateValues()
 if (!check.valid) {
     for (field in check.missing) println("${field.name} is required")
@@ -28446,9 +28446,8 @@ printItems(outline, parent = null, depth = 0)
 // A web link comes back for the app to open.
 val first = outline.children().firstOrNull() ?: return
 val activation = outline.activate(first.itemRef)
-if (activation is LinkActivationUri) {
-    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(activation.uri)))
-}
+// The PDF chose that address, so openLink checks its scheme first.
+if (activation is LinkActivationUri) openLink(context, activation.uri)
 ```
 
 <a id="api-4dfd6d4cfa291ae298ed509b" />
@@ -35151,7 +35150,7 @@ typealias RedactionApplyResult = uniffi.epdf_plugin_redaction.RedactionApplyResu
 
 What an apply did.
 
-`scope` is what was applied, `results` holds one entry per page, and `removedAnnotationCount` counts the annotations removed alongside the marks (popups and detached widgets), not the marks themselves. `opId` is the operation id of the document change.
+`scope` is what was applied, `results` holds one entry per page, and `removedAnnotationCount` counts the annotations removed alongside the marks (every other annotation under them, popups and detached widgets), not the marks themselves. `opId` is the operation id of the document change.
 
 <a id="api-e1ec10561084884ed2231af8" />
 
@@ -43724,7 +43723,7 @@ with [PdfException.Code.INSTANCE\_CLOSED](/docs/native/android/reference/embedpd
 suspend fun settings(): StageSettings
 ```
 
-Current settings shared by every document using this plugin registration.
+This document's current settings. Each document has its own.
 
 <a id="api-8b62569f8165f15f79185909" />
 
@@ -48905,7 +48904,7 @@ Installs the i18n plugin with [config](/docs/native/android/reference/embedpdf#a
 fun identity(identity: SyncIdentity?): ViewerConfigBuilder
 ```
 
-Who opens every document: what annotations are attributed to, what `:self` and `:group=` scopes and collaboration rights are checked against, and the account a server-ordered document's [SyncStorage](/docs/native/android/reference/embedpdf#api-309a5a889ca9439f6f62da2e) belongs to. `null` opens as nobody.
+Who opens every document: what annotations are attributed to, what `:self` scopes are checked against, and the account a server-ordered document's [SyncStorage](/docs/native/android/reference/embedpdf#api-309a5a889ca9439f6f62da2e) belongs to. A `:group=` scope is checked against the record's group, not this identity. `null` opens as nobody.
 
 <a id="api-4650b444af90067050cc1bb3" />
 

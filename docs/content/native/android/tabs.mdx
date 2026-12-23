@@ -1,0 +1,143 @@
+---
+title: "Show several documents"
+---
+
+# Show several documents
+
+A `PdfViewer` holds any number of open documents and keeps their order, their names and which one is
+active. Your app draws the tabs. `PdfReader` shows one document at a time, and `PdfReaderModel`
+closes what's open before it opens the next, so a tabbed app uses a viewer of its own with
+`StageReader`.
+
+## Show a tab bar
+
+Give this composable a started `viewer` with the `stage` and `render` plugins.
+[Open several files](/docs/native/android/opening-and-saving#open-bytes) into it with `activate = false`, so the first
+one doesn't lose its place to each file that follows.
+
+```kotlin
+@Composable
+fun TabbedReader(viewer: PdfViewer) {
+    var tabs by remember(viewer) { mutableStateOf(emptyList<DocumentInfo>()) }
+    var activeId by remember(viewer) { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(viewer) {
+        try {
+            tabs = viewer.documents()
+            activeId = viewer.activeDocumentId()
+            // Opens, closes, renames, moves and switches are all state revisions. So is a scroll.
+            viewer.observeStateRevisions().conflate().collect {
+                tabs = viewer.documents()
+                activeId = viewer.activeDocumentId()
+            }
+        } catch (e: PdfException) {
+            Log.w("Tabs", e.detail) // the viewer was destroyed
+        }
+    }
+    Column(Modifier.fillMaxSize()) {
+        Row {
+            for (tab in tabs) {
+                TextButton(onClick = { scope.launch { viewer.setActive(tab) } }, enabled = tab.id != activeId) { Text(tab.name ?: "Untitled") }
+                TextButton(onClick = { scope.launch { viewer.close(tab) } }) { Text("×") }
+            }
+        }
+        val active = tabs.firstOrNull { it.id == activeId }
+        when (active?.status) {
+            // A key per tab, so each one gets a model of its own.
+            DocumentStatus.READY -> key(active.id) { DocumentPages(viewer, active, Modifier.weight(1f)) }
+            DocumentStatus.LOCKED -> Text("${active.name} needs a password")
+            DocumentStatus.FAILED -> Text("${active.name} didn't open")
+            else -> Unit
+        }
+    }
+}
+```
+
+Each tab's pages need a `StageReaderModel`:
+
+```kotlin
+@Composable
+fun DocumentPages(
+    viewer: PdfViewer,
+    document: DocumentInfo,
+    modifier: Modifier = Modifier,
+    onLinkActivation: (LinkActivation) -> Unit = {},
+) {
+    val reader by produceState<StageReaderModel?>(null, viewer, document.id) {
+        value = try {
+            StageReaderModel(viewer.stage(document), viewer.render(document))
+        } catch (e: PdfException) {
+            Log.w("Tabs", e.detail) // the document closed, say
+            null
+        }
+    }
+    reader?.let { StageReader(it, modifier, onLinkActivation) }
+}
+```
+
+This shows pages that scroll and zoom. For links, tools, search and text selection, add the models
+the [Compose reader guide](/docs/native/android/compose-reader#compose-the-pieces) composes, and give
+[`openLink`](/docs/native/android/links-and-actions#open-links-safely) the links that come back.
+
+If you want the finished reader in every tab, make one `PdfReaderModel` per tab. That's less code,
+but each model has a viewer and an engine thread of its own. Copying pages from one tab to another
+then takes two steps: `extract` their bytes and `insert` those in the other document.
+
+A tab can be loading, locked or failed, and it's in `documents()` all the same.
+[Unlock a PDF](/docs/native/android/opening-and-saving#unlock-a-pdf) and [`retry`](/docs/native/android/opening-and-saving#open-a-url-or-a-content-uri)
+cover the last two. Take the document `retry` returns, since its id can change.
+
+## Rename and reorder tabs
+
+```kotlin
+// The tab's label. The PDF's title and the file's name don't change.
+viewer.rename(document, "Draft")
+viewer.move(document, toIndex = 0)
+// The whole order at once: every open document's id, each once.
+viewer.setDocumentOrder(viewer.documentOrder().reversed())
+```
+
+`move` keeps an index past the end within the list. `setDocumentOrder` throws `invalid-input` if an
+id is missing or repeated. `swap` trades two tabs. When the active tab closes, another one becomes
+active: follow `DocumentEventActiveChanged` or read `activeDocumentId()` again.
+
+## What each tab remembers
+
+The scroll position, zoom, selection, search, active tool, undo history and unsaved edits belong to
+the document. They're all still there when the user comes back to a tab, for as long as it's open.
+The [layout settings](/docs/native/android/viewing#choose-a-layout) are per document too. Every other plugin's settings belong to the
+viewer, so changing one changes every tab.
+
+None of it survives a close, or the end of your app's process. To reopen a file where the user left
+it, save its [reading position](/docs/native/android/compose-reader#return-to-where-the-reader-was).
+
+An open document keeps its whole file in memory, shown or not. In an app where tabs pile up, save and
+close the ones the user hasn't looked at, and open them again when they're tapped.
+
+## Show documents side by side
+
+For two documents at once, compose two `DocumentPages`. If the user can also move tabs between the
+two sides, add the view manager with `ViewerConfigBuilder().viewManager()`. It keeps panes, each
+with its own tabs and the one it shows. It draws nothing.
+
+```kotlin
+val manager = viewer.viewManager()
+// Takes `right` out of its pane and shows it in a new one beside the focused pane.
+val second = manager.splitPane(right)
+manager.pane(document = left)?.let { manager.setActiveDocument(left, paneId = it) }
+for (pane in manager.panes()) {
+    println("${pane.id} shows ${pane.activeDocumentId} of ${pane.documentIds}")
+}
+// Back to one: the documents go with it, and none closes.
+val first = manager.paneOrder().first { it != second }
+manager.removePane(second, movingDocumentsTo = first)
+```
+
+A document is in one pane at a time. The first one you open makes the first pane, a new document goes
+to the focused pane, and a closed one leaves its pane. `moveDocument` moves a tab within a pane or
+to another, and an id that no pane has is ignored.
+
+A pane's document isn't the viewer's active document, which calls without a document use. Pass the
+document to every call, or call `viewer.setActive` when the user taps a pane, along with
+`setFocusedPane`. `observeEvents()` tells you when panes come, go or take the focus and when a
+document moves.

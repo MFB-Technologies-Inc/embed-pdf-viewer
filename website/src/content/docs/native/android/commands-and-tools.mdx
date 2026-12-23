@@ -1,0 +1,611 @@
+---
+title: "Add commands, panels and tools"
+---
+
+{/* Generated from docs/content — edit there, then `pnpm docs:sync`. */}
+
+# Add commands, panels and tools
+
+A command is one thing your app can do, with an id, a name, shortcuts and an answer to whether it can
+run now. Toolbars, menus, a command palette and keyboard shortcuts can all show the same one, so they
+always agree. [Use the standard commands](/docs/native/android/plugins#use-the-standard-commands) installs the
+ready-made ones. This guide adds your own, builds controls from them, and covers the panels and tools
+that usually sit beside them.
+
+You need `commands()` in your config, plus `shell()` for panels and `interaction()` for tools. The
+ready-made reader shows none of this: its bar has
+[controls of its own](/docs/native/android/compose-reader#change-the-readers-controls).
+
+## Add a command of your own
+
+```kotlin
+suspend fun addReadAloudCommand(viewer: PdfViewer, toggle: suspend (documentId: String) -> Unit): Registration =
+    viewer.commands().register(
+        CommandDefinition(
+            id = "app:read-aloud",
+            labelKey = "Read aloud", // shown as is until a language has a string under this key
+            icon = "speaker",
+            shortcuts = listOf("Mod+Shift+R"),
+            categories = listOf("app"),
+            handler = CommandHandler(
+                enabled = { context -> context.documentId != null },
+                active = { context -> JSONObject(context.appStateJson).optBoolean("reading") },
+                run = { context -> context.documentId?.let { toggle(it) } },
+            ),
+        ),
+    )
+
+/** Tells every command what the app is doing now, so its buttons are drawn again. */
+suspend fun setReading(viewer: PdfViewer, reading: Boolean) {
+    viewer.commands().setAppState(JSONObject().put("reading", reading).toString().encodeToByteArray())
+}
+```
+
+`run` gets the document the command is for and whatever `args` its caller passed, as `argsJson`. The
+viewer takes the command as finished when `run` returns, so suspend until the work is done.
+
+The other parts of [`CommandHandler`](/docs/native/android/reference/embedpdf#api-5f8c9bcdc407049ebddaa235) are state hooks. `enabled` says whether it can run now,
+`active` whether it's on, `visible` whether to show it, and `iconAccent` gives colors for its icon. A
+hook that throws counts as disabled, not active and hidden.
+
+> Important: Hooks run on the viewer's own thread. Answer from values you already hold. A hook that
+> waits for a call to the viewer stops the viewer for good.
+
+Hooks are asked again only when the viewer's state changes. When their answer depends on your app,
+put that state in `setAppState`, as `setReading` does. Every hook reads it as `appStateJson`, and
+the change makes every command answer again. It holds one JSON value for all commands, so keep it
+small.
+
+The label is the `labelKey` itself until the [i18n plugin](/docs/native/android/appearance#choose-the-languages) has a
+string for the command's id or for that key. For a label with a value in it, such as "Close 3 files",
+register the command again with the new `labelKey` and `replace = true`.
+
+An icon is only a name. The packages have no artwork for commands, so map the names to drawables of
+your own. The standard commands use `zoom-in`, `zoom-out`, `fit-width`, `fit-page`, `next-page`,
+`previous-page`, `first-page`, `last-page`, `rotate-clockwise`, `rotate-counterclockwise`, `copy`,
+`delete`, `undo`, `redo`, `download` and `print`, and a tool's command uses the tool's id.
+
+## Replace a built-in command
+
+Register a command under an id that's taken, with `replace = true`. Without it, `register` throws
+`conflict`.
+
+```kotlin
+val registration = viewer.commands().register(
+    id = "document:download",
+    labelKey = "Save to my library",
+    icon = "download",
+    shortcuts = listOf("Mod+S"),
+    categories = listOf("document"),
+    replace = true,
+) { context -> context.documentId?.let { upload(it) } }
+// registration.unregister() brings the built-in command back.
+```
+
+`unregister()` brings back a standard command. A command you registered yourself and then replaced is
+gone. Yours starts from nothing: it loses the built-in's permission check, so add an `enabled` hook
+that has one. To keep the built-in's translated name, use its key as your `labelKey`, here
+`commands.document.download`.
+
+## Say why a command can't run
+
+A command is off for one of three reasons that last, or because it can't run right now, as undo with
+nothing to undo.
+
+| `CommandRefusalReason` | Why                                                                                   | What it looks like                                |
+| ---------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| `TURNED_OFF`           | your app [switched it off](/docs/native/android/commands-and-tools#turn-features-off) | hidden                                            |
+| `NOT_ALLOWED`          | the document's permissions forbid it                                                  | hidden, or disabled with `NotAllowedMode.DISABLE` |
+| `LOCKED`               | something else holds the setting it changes                                           | disabled, with the reason                         |
+
+```kotlin
+val refusal = viewer.commands().refusal("document:download", document)
+return refusal?.message // "Download isn't allowed", say. null when it may run, or just can't right now.
+```
+
+A [`ResolvedCommand`](/docs/native/android/commands-and-tools#build-a-toolbar) carries the same sentence as `disabledReason` while it's
+shown disabled for one of the last two reasons.
+
+Only `document:download`, `document:print` and `tool:snapshot` report `NOT_ALLOWED`. The others are
+just disabled. A command of yours can't declare the permission it needs either. Read it with
+[`viewer.allows`](/docs/native/android/permissions) when the document opens, keep the answer, and return it from
+`enabled`. Use `locked` when you want a sentence with it:
+
+```kotlin
+viewer.commands().register(
+    CommandDefinition(
+        id = "app:publish",
+        labelKey = "Publish",
+        handler = CommandHandler(
+            // Read a value you already hold. A hook that calls the viewer never gets an answer.
+            enabled = { mayPublish() },
+            locked = { context ->
+                val published = JSONObject(context.appStateJson).optBoolean("published")
+                if (published) CommandSettingLock(by = "publishing", reasonKey = "app.alreadyPublished") else null
+            },
+            run = { publish() },
+        ),
+    ),
+)
+```
+
+`reasonKey` is a key in your translations. Leave it out for "Publish can't be changed in this
+document".
+
+## Turn features off
+
+A category covers a group of commands. The standard ones are `zoom`, `page`, `view`, `tool`,
+`selection`, `annotation`, `history`, `snapshot` and `document`. Turning off `annotations` also turns
+off `annotations.highlight`, so you can nest your own with dots.
+
+```kotlin
+val commands = viewer.commands()
+commands.updateSettings(
+    CommandsSettingsPatch(
+        disabledCategories = listOf("history", "snapshot"),
+        disabledCommands = listOf("document:print"),
+        notAllowed = NotAllowedMode.DISABLE, // show what the PDF forbids as disabled, with the reason
+    ),
+)
+commands.enableCategory("history") // and back on, while the app runs
+```
+
+The config has no field for this, so call it right after `viewer.start()`. The change reaches every
+open document. It hides the commands and stops `execute`, and nothing more: a direct call to
+`viewer.history(document).undo()` still works. To forbid something, use the
+[viewer's scope](/docs/native/android/permissions).
+
+## Build a toolbar
+
+The viewer sends no event when a command's state changes. Read the commands again after each state
+revision:
+
+```kotlin
+/** Every command as a button shows it now, read again whenever the viewer changes. */
+@Composable
+fun rememberCommands(viewer: PdfViewer, document: DocumentInfo): State<Map<String, ResolvedCommand>> =
+    produceState(emptyMap(), viewer, document.id) {
+        try {
+            val commands = viewer.commands()
+            coroutineScope {
+                // Listen first, so no change falls between the read and the collection.
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    viewer.observeStateRevisions().collect {
+                        value = commands.commands(document).associateBy { it.id }
+                    }
+                }
+                value = commands.commands(document).associateBy { it.id }
+            }
+        } catch (e: PdfException) {
+            Log.w("Toolbar", e.detail) // the viewer closed, say
+        }
+    }
+```
+
+A scroll is a revision too, so this reads the list often. Collect it once, high in your screen, and
+pass it down.
+
+```kotlin
+val commands by rememberCommands(viewer, document)
+val scope = rememberCoroutineScope()
+Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+    for (id in listOf("history:undo", "history:redo", "zoom:fit-width", "app:read-aloud")) {
+        val command = commands[id]?.takeIf { it.visible } ?: continue
+        val mark = if (command.active) "✓ " else ""
+        BasicText(
+            mark + command.label,
+            Modifier.clickable {
+                scope.launch {
+                    try {
+                        if (command.enabled) viewer.commands().execute(id, document)
+                        else command.disabledReason?.let(onRefused)
+                    } catch (e: PdfException) {
+                        Log.w("Toolbar", e.detail) // the command failed
+                    }
+                }
+            },
+        )
+    }
+}
+```
+
+`execute` returns `CommandExecuteResultRejected` for a command that's hidden or disabled, and throws
+the error of one that fails.
+
+### Add a command palette
+
+`search` finds the visible commands whose name or id contains the text, in the order they were
+added. An empty text finds all of them.
+
+```kotlin
+var query by remember { mutableStateOf("") }
+val scope = rememberCoroutineScope()
+val found by produceState(emptyList<ResolvedCommand>(), query) {
+    value = try {
+        viewer.commands().search(query, document).filter { it.enabled }
+    } catch (e: PdfException) {
+        emptyList() // the viewer closed
+    }
+}
+Column {
+    BasicTextField(query, onValueChange = { query = it })
+    for (command in found.take(8)) {
+        BasicText(
+            command.label,
+            Modifier.clickable {
+                scope.launch {
+                    try {
+                        viewer.commands().execute(command.id, document)
+                        onDone()
+                    } catch (e: PdfException) {
+                        Log.w("Palette", e.detail) // the command failed
+                    }
+                }
+            },
+        )
+    }
+}
+```
+
+### Watch what runs
+
+```kotlin
+val commands = viewer.commands()
+launch {
+    commands.observeEvents().collect { event ->
+        when (event) {
+            is CommandsEventExecuted -> println("ran ${event.event.commandId}")
+            is CommandsEventExecutionFailed -> println("${event.event.commandId}: ${event.event.error}")
+        }
+    }
+}
+```
+
+Both events come from `execute`, whoever calls it. A refused command sends none.
+
+## Run commands from a hardware keyboard
+
+The packages bind no keys. A shortcut such as `Mod+Shift+R` is text until you compare it with a key
+press. `Mod` is Ctrl on Android, which `isMac = false` says. Turn each press into the names shortcuts
+use:
+
+```kotlin
+/** A hardware key press in the names shortcuts use, or null for a modifier by itself. */
+fun strokeOf(event: KeyEvent): CommandKeyStroke? {
+    val native = event.nativeKeyEvent
+    val key = when (event.key) {
+        Key.DirectionLeft -> "ArrowLeft"
+        Key.DirectionRight -> "ArrowRight"
+        Key.DirectionUp -> "ArrowUp"
+        Key.DirectionDown -> "ArrowDown"
+        Key.MoveHome -> "Home"
+        Key.MoveEnd -> "End"
+        Key.Backspace -> "Backspace"
+        Key.Delete -> "Delete"
+        Key.Escape -> "Escape"
+        Key.Enter -> "Enter"
+        // The character without Ctrl, which would otherwise hide it.
+        else -> native.getUnicodeChar(native.metaState and AndroidKeyEvent.META_SHIFT_MASK)
+            .takeIf { it > 0 }?.toChar()?.toString() ?: return null
+    }
+    val code = when (event.key) {
+        Key.NumPadAdd -> "NumpadAdd"
+        Key.NumPadSubtract -> "NumpadSubtract"
+        else -> null
+    }
+    return CommandKeyStroke(key, code, event.isCtrlPressed, event.isMetaPressed, event.isAltPressed, event.isShiftPressed)
+}
+```
+
+Then ask which command it names:
+
+```kotlin
+val scope = rememberCoroutineScope()
+val focus = remember { FocusRequester() }
+LaunchedEffect(focus) { focus.requestFocus() } // keys only go where the focus is
+Box(
+    Modifier
+        // Not onPreviewKeyEvent: a focused text field takes the keys it uses first.
+        .onKeyEvent { event ->
+            val stroke = if (event.type == KeyEventType.KeyDown) strokeOf(event) else null
+            if (stroke != null) {
+                scope.launch {
+                    try {
+                        val commands = viewer.commands()
+                        val match = commands.matchStroke(stroke, isMac = false) ?: return@launch
+                        val refusal = match.refusal
+                        if (refusal == null) commands.execute(match.commandId) else onRefused(refusal.message)
+                    } catch (e: PdfException) {
+                        Log.w("Shortcuts", e.detail) // the command failed
+                    }
+                }
+            }
+            false // the match comes later than this answer
+        }
+        .focusRequester(focus)
+        .focusable(),
+) { reader() }
+```
+
+When several commands share a key, the one that can run now wins. A command that isn't allowed or is
+locked still matches, with its `refusal`, so you can say why nothing happened.
+
+If you do catch keys before a text field, pass `inTextField = true` while it has the focus. No
+command matches then: neither the standard commands nor yours can ask for keys in a text field.
+
+For a help sheet, list the shortcuts:
+
+```kotlin
+val commands = viewer.commands()
+return commands.shortcuts().mapNotNull { binding ->
+    val command = commands.resolve(binding.commandId)?.takeIf { it.visible } ?: return@mapNotNull null
+    command.label to binding.shortcut.replace("Mod", "Ctrl")
+}
+```
+
+## Open panels by name
+
+The shell plugin remembers which panels and menus are open in each document. It draws nothing. Use it
+when commands should open your panels, or when several places in your app need to know what's open.
+For one panel with one button, a `mutableStateOf` is simpler. `PdfReader`'s own panels don't follow
+it.
+
+Give a command a `panel`, a `modal` or a `menu` instead of a `run`, and running it opens or closes
+that. The command is `active` while it's open.
+
+```kotlin
+val registration = viewer.commands().register(
+    CommandDefinition(
+        id = "app:notes",
+        labelKey = "Notes",
+        shortcuts = listOf("Mod+Shift+N"),
+        // Opening it closes the other "side" panel, and asks for the cursor.
+        panel = CommandPanel(id = "notes", exclusive = "side", focus = true),
+    ),
+)
+```
+
+Panels opened with the same `exclusive` name replace each other, so "side" allows one side panel at a
+time. A `modal` replaces any other modal. Your screen follows the shell and draws what's open:
+
+```kotlin
+val open by produceState(emptyList<ShellSurface>(), viewer, document.id) {
+    try {
+        val shell = viewer.shell(document)
+        coroutineScope {
+            // Not the shell's events: a change of props or a new focus request sends none.
+            launch(start = CoroutineStart.UNDISPATCHED) {
+                viewer.observeStateRevisions().collect { value = shell.openSurfaces() }
+            }
+            value = shell.openSurfaces()
+        }
+    } catch (e: PdfException) {
+        value = emptyList() // the document closed
+    }
+}
+val panel = open.firstOrNull { it.exclusive == "side" } ?: return
+val cursor = remember(panel.id) { FocusRequester() }
+when (panel.id) {
+    "notes" -> {
+        var note by remember { mutableStateOf("") }
+        BasicTextField(note, onValueChange = { note = it }, modifier = Modifier.focusRequester(cursor))
+        // It rises each time an open asks for the cursor, and is 0 when none has.
+        LaunchedEffect(panel.focusRequest) { if (panel.focusRequest > 0) cursor.requestFocus() }
+    }
+    "comments" -> BasicText("Thread ${panel.propsJson?.let { JSONObject(it).optString("thread") }}")
+}
+```
+
+To have a panel open from the start, call `viewer.shell(document).open("notes", exclusive = "side")`
+after you open the document. `ShellCapability.open` can't ask for the cursor. Only a command's
+`CommandPanel(focus = true)` can, so run the command when you want the keyboard up.
+
+### Open a panel at one item
+
+`propsJson` carries what the panel should show, as a JSON object:
+
+```kotlin
+val shell = viewer.shell(document)
+shell.open("comments", exclusive = "side", propsJson = JSONObject().put("thread", threadId).toString())
+// The panel is open already: change what it shows without reopening it.
+shell.updateProps("comments", JSONObject().put("thread", threadId).put("reply", true).toString())
+```
+
+### Remember the layout
+
+```kotlin
+suspend fun saveLayout(viewer: PdfViewer, document: DocumentInfo): String {
+    val open = viewer.shell(document).snapshot().surfaces.filter { it.open }
+    return JSONArray(open.map { JSONObject().put("id", it.id).put("exclusive", it.exclusive) }).toString()
+}
+
+suspend fun restoreLayout(viewer: PdfViewer, document: DocumentInfo, saved: String) {
+    val entries = JSONArray(saved)
+    val surfaces = List(entries.length()) { index ->
+        val entry = entries.getJSONObject(index)
+        ShellSnapshotSurface(
+            id = entry.getString("id"),
+            open = true,
+            exclusive = if (entry.has("exclusive")) entry.getString("exclusive") else null,
+            propsJson = null, // a thread that was open then may be gone now
+        )
+    }
+    viewer.shell(document).applySnapshot(ShellSnapshot(surfaces = surfaces, openMenus = emptyList()))
+}
+```
+
+`snapshot()` holds panels, menus and props. It leaves out the requests for the cursor. Applying one
+replaces everything that's open.
+
+### Track menus
+
+`openMenu`, `closeMenu` and `toggleMenu` do the same for menus you draw yourself, and several can be
+open at once. `openMenus()` lists them with the topmost last. Call `closeAllMenus()` for a tap outside.
+A Compose `DropdownMenu` keeps its own state and needs none of this.
+
+`observeEvents()` reports each change once:
+
+| Event                                          | When                                         |
+| ---------------------------------------------- | -------------------------------------------- |
+| `ShellEventSurfaceOpened`                      | a panel or dialog opened, with its props     |
+| `ShellEventSurfaceClosed`                      | it closed, also when another one replaced it |
+| `ShellEventMenuOpened`, `ShellEventMenuClosed` | a menu opened or closed                      |
+
+## Choose tools
+
+A tool decides what a touch on the page does. The viewer has these before any other plugin adds its
+own:
+
+| Tool              | A drag                                                                     | Also                                            |
+| ----------------- | -------------------------------------------------------------------------- | ----------------------------------------------- |
+| `ToolId.POINTER`  | selects text                                                               | selects annotations, fills forms, follows links |
+| `ToolId.PAN`      | scrolls                                                                    | moves annotations, fills forms, follows links   |
+| `ToolId.ZOOM`     | nothing: [drive it yourself](/docs/native/android/viewing#zoom-to-an-area) | none of these                                   |
+| `ToolId.SNAPSHOT` | takes a picture of an area                                                 | comes with the render plugin                    |
+
+In `StageReader` and `PdfReader` a drag under the default tool always scrolls instead: see
+[Know what a touch does](/docs/native/android/compose-reader#know-what-a-touch-does).
+
+Each document has its own active tool, so switching tabs doesn't carry it over. Disable the button of
+a tool the user can't use with `canUseTool(id)`. `activateTool` doesn't check: the tool becomes active
+and its gestures are refused. [`ToolPicker`](/docs/native/android/compose-reader#compose-the-pieces) does this for you.
+
+### Group tools by mode
+
+`ToolPicker` shows the tools you pass, so a mode is a list:
+
+```kotlin
+val scope = rememberCoroutineScope()
+var mode by remember { mutableStateOf("Mark up") }
+val modes = mapOf(
+    "Mark up" to listOf(ToolId.HIGHLIGHT, ToolId.UNDERLINE, ToolId.NOTE),
+    "Draw" to listOf(ToolId.INK, ToolId.SQUARE, ToolId.LINE),
+)
+val tools = session.tools
+if (tools != null && annotating) {
+    Column {
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            for (name in modes.keys) {
+                BasicText(
+                    name,
+                    Modifier.clickable {
+                        mode = name
+                        scope.launch { tools.activateDefault() } // else a tool with no button stays active
+                    },
+                )
+            }
+        }
+        ToolPicker(tools, modes.getValue(mode), label = { toolLabel(it) })
+    }
+}
+```
+
+`PdfReader` takes such a list as its `tools` parameter and follows it when it changes.
+
+### Hold a tool for a moment
+
+`pushTool` switches and remembers the tool from before, and `popTool` goes back to it. Hold Space to
+pan:
+
+```kotlin
+val scope = rememberCoroutineScope()
+Box(
+    Modifier.onKeyEvent { event ->
+        if (event.key != Key.Spacebar) return@onKeyEvent false
+        val held = event.nativeKeyEvent.repeatCount > 0 // Android repeats a held key
+        scope.launch {
+            try {
+                if (event.type == KeyEventType.KeyUp) interaction.popTool()
+                else if (!held) interaction.pushTool(ToolId.PAN)
+            } catch (e: PdfException) {
+                Log.w("Reader", e.detail) // the document closed, say
+            }
+        }
+        true
+    },
+) { reader() }
+```
+
+The keys arrive only while something inside has the focus, as in
+[the shortcut sample](/docs/native/android/commands-and-tools#run-commands-from-a-hardware-keyboard). `activateTool` forgets the remembered
+tools, and `activateDefaultTool()` does too.
+
+### Start in another tool
+
+```kotlin
+val interaction = viewer.interaction(document)
+interaction.updateSettings(InteractionSettingsPatch(defaultTool = ToolId.PAN.value))
+interaction.activateDefaultTool() // this document is open already; later ones start in it
+```
+
+The setting belongs to the viewer, but you reach it through a document, so the first one needs the
+second call. `resetSettings()` goes back to `POINTER`.
+
+### Make a tool of your own
+
+A tool is an id with a list of what it leaves switched on. What it does comes from a handler. This one
+drops a pin where you tap:
+
+```kotlin
+val PIN = ToolId("app-pin")
+
+class PinHandler(private val onPin: (PageRef, Point) -> Unit) : InteractionHandler {
+    override fun enabledFor(tool: InteractionTool) = tool.id == PIN.value
+
+    // True takes the touch until it lifts. Between pages there's nothing to pin.
+    override fun onDown(sample: PointerSample) = sample.page != null
+
+    override fun onUp(sample: PointerSample) {
+        val hit = sample.page ?: return
+        onPin(hit.page, hit.point) // in page space, on the viewer's thread
+    }
+
+    // By default a cancelled touch counts as a lift, which would drop a pin.
+    override fun onCancel(sample: PointerSample) {}
+}
+
+/** Adds the tool to one document. Unregister both to take it out. */
+suspend fun addPinTool(viewer: PdfViewer, document: DocumentInfo, onPin: (PageRef, Point) -> Unit): List<Registration> {
+    val interaction = viewer.interaction(document)
+    val tool = interaction.registerTool(
+        InteractionTool(id = PIN.value, cursor = "crosshair", enables = emptyList(), touch = InteractionToolTouch.TAP),
+    )
+    val handler = interaction.registerHandler(PinHandler(onPin), id = "app-pin", priority = 100.0)
+    interaction.activateTool(PIN)
+    return listOf(tool, handler)
+}
+```
+
+`enables` names what else stays live: `text-select`, `scroll`, `annotation-edit`, `form-fill` and
+`link-nav` are the ones the built-in tools use most. An empty list gives your handler the touch with
+nothing in the way. A higher `priority` is asked first. The handler
+runs on the viewer's thread, so return quickly and don't wait for a viewer call in it. Pass a
+`ToolPermission` to `registerTool` when only some users may have it.
+
+The tool belongs to one document: add it after each open. With the `INTERACTION` list of
+[standard commands](/docs/native/android/plugins#use-the-standard-commands), it gets a `tool:app-pin` command as well.
+
+### Read the cursor
+
+Tools and links set a cursor for a mouse or a stylus, as a CSS name such as `crosshair`. `cursor()`
+returns the current one, `setToolCursor` replaces a tool's, and `claimCursor` overrides it while the
+pointer is over something of yours. The readers don't show it. To do that, map the names to a
+`PointerIcon` and use `Modifier.pointerHoverIcon`.
+
+### Watch tools and gestures
+
+```kotlin
+val interaction = viewer.interaction(document)
+launch {
+    interaction.observeEvents().collect { event ->
+        if (event is InteractionEventToolChanged) println("${event.event.previousToolId} -> ${event.event.toolId}")
+    }
+}
+```
+
+| Event                                                              | When                                           |
+| ------------------------------------------------------------------ | ---------------------------------------------- |
+| `InteractionEventToolChanged`                                      | a tool became active, also when it already was |
+| `InteractionEventGestureStarted`                                   | a handler took a touch                         |
+| `InteractionEventGestureEnded`, `InteractionEventGestureCancelled` | it lifted, or the system took it away          |
+| `InteractionEventCursorChanged`                                    | the cursor changed                             |
