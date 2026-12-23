@@ -79,7 +79,7 @@ that's still locked allows nothing, `doc.open` included, so ask again after
 | `doc.text.search` | Finding text, without the words around it | `SearchCapability.CanSearchAsync` |
 | `doc.text.copy` | Reading the text itself, search snippets included | `SelectionCapability.CanCopyAsync` |
 | `doc.content.copy` | The snapshot tool, with `doc.render` | `RenderCapability.CanSnapshotAsync` |
-| `doc.download` | Saving, exporting annotations or form fields, downloading attached files, extracting pages, reading a signed revision | `PdfViewer.CanDownloadAsync` |
+| `doc.download` | Saving, exporting annotations or form fields, downloading attached files, extracting pages, making a stamp from annotations, reading a signed revision | `PdfViewer.CanDownloadAsync` |
 | `doc.download.flattened` | Nothing yet: .NET has no flattened save | |
 | `doc.print` | Running a document's own print action. [The viewer doesn't print](known-gaps.md#output) | `AllowsAsync` |
 | `doc.print.high` | Nothing yet: your print code can read it to choose a resolution | `AllowsAsync` |
@@ -170,7 +170,8 @@ shows, and a field permission names the group:
 
 The form is `fields:<action>:<which>`, where the action is `fill`, `sign`, `set-group` or `*`, and
 which is `all` or `group=<id>`. `fields:fill` replaces `doc.forms.fill`, and `fields:sign` replaces
-`doc.sign`. A field in no group is then refused, and one assigned to anyone is allowed. Any `fields:`
+`doc.sign`. With `group=<id>`, a field in no group is refused, and one assigned to anyone is
+allowed. Any `fields:`
 entry lets the person read the whole form: groups limit what they change, never what they see. They
 don't narrow design either, so leave `doc.forms.modify` and `pdf.permissions` out of a signer's
 scope.

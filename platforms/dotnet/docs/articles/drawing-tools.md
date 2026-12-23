@@ -153,8 +153,12 @@ The selection tells you which controls fit it and what they show:
 | `choice` | `options`, each a `value`, `label` and `labelKey` | An option's `value`. `lineEndings` has a `start` and an `end` |
 | `flag` | | `true` or `false` |
 | `text` | | A string |
-| `textFormat` | `format`: `bold`, `italic` or `underline` | `true` or `false` |
-| `link` | | The link target, or `null` |
+| `textFormat` | `format`: `bold`, `italic` or `underline` | `true` or `false`. Change it with `ToggleAsync` |
+| `link` | | The link target, or `null`. Change it with `UpdateLinkAsync` |
+
+`UpdateAsync` ignores the last two and still reports success, so send them to the call the table
+names. They can't be set as a tool's defaults either: for bold or italic new text boxes, choose a
+bold or italic `FontFamily`.
 
 `{"$undefined":true}` is the value of a property nobody has set. Skip a control you don't know: a
 release can add one. With nothing selected, `GetPropertiesAsync` on the tools gives the same for a

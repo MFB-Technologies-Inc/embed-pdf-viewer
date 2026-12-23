@@ -398,7 +398,7 @@ public sealed record SignatureValidationInfoCounts(int Certificates, int OcspRes
 /// <param name="Summary">The one answer, for what a save would write.</param>
 /// <param name="PersistedSummary"><paramref name="Summary"/> for the loaded file alone. The two differ only when unsaved edits were judged and change the answer.</param>
 /// <param name="InvalidationPredicted">A save would invalidate this signature: <paramref name="Summary"/> is invalid and <paramref name="PersistedSummary"/> isn't.</param>
-/// <param name="ShownSummary">The answer to show: the worse of <paramref name="Summary"/> and <paramref name="PersistedSummary"/>, so it never reads better than the loaded file. When <paramref name="InvalidationPredicted"/> is <see langword="true"/> it stays at <paramref name="PersistedSummary"/>, so show the prediction too.</param>
+/// <param name="ShownSummary">The answer to show: the worse of <paramref name="Summary"/> and <paramref name="PersistedSummary"/>, so it never reads better than the loaded file. A predicted invalidation doesn't lower a file that is <see cref="SignatureSummary.Valid"/> or <see cref="SignatureSummary.ValidUntrusted"/> now, so show <paramref name="InvalidationPredicted"/> too.</param>
 /// <param name="Revocation">The signer's certificates at validation_time, from the answers the file holds and those the revocation setting fetched.</param>
 /// <param name="RevocationAnswered">Whether a revocation answer contributed to this result. <see langword="false"/> when none was needed.</param>
 /// <param name="RevocationReason">The revocation reason.</param>

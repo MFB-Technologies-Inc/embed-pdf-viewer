@@ -183,7 +183,8 @@ own list. `AttachmentHome.Page` is a file pinned to a page as an annotation, lis
 `Annotation` plugin is installed. `RevealAsync` selects that annotation and, with the stage plugin,
 scrolls to it. To make one, see [Attach a file to a page](stamps.md#attach-a-file-to-a-page).
 
-A file that unpacks to more than 256 MB isn't downloaded: the call throws `invalid-input`.
+`DownloadAsync` throws `invalid-input` for a file that unpacks to more than 256 MB, and for an entry
+that names a file but holds no content.
 
 ### Add and remove files
 
@@ -279,9 +280,10 @@ does nothing and no event comes.
 
 ### What an undo covers
 
-Page, outline, attachment, annotation and form edits are recorded, and only the ones this viewer
-made. Each call is one step, however many pages or items it names. You can't join several calls into
-one step, or make them succeed or fail together: when the third of five fails, the first two stay.
+Page, outline, attachment, annotation and form edits are recorded, and so is a change to a page's
+measuring scale, but only what this viewer changed. Each call is one step, however many pages or
+items it names. You can't join several calls into one step, or make them succeed or fail together:
+when the third of five fails, the first two stay.
 
 Some changes can't be undone. Metadata edits aren't recorded at all. Applying redactions and signing
 clear the whole history, because what came before can't be put back.

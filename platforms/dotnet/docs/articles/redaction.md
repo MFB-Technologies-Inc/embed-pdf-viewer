@@ -141,7 +141,7 @@ A signature covers the exact bytes of the file, so a signed document refuses `Sa
 |---|---|---|
 | Not signed | Allowed | `SaveMode.Rewrite` |
 | Signed with an approval signature | Allowed | None from a save. The rewrite is refused, and the incremental save still holds the removed content. |
-| Certified, or signed with a lock that limits changes | Marking is refused and `CanApplyAsync` is `false`, but a mark already in the file still applies: [ask first](#permissions) | None |
+| Certified, or signed with a lock that limits changes | `CanApplyAsync` is `false`, but the apply still goes through: [ask first](#permissions). Marking is refused at levels 1 and 2, and allowed at level 3 | None |
 
 > [!IMPORTANT]
 > The middle row is the dangerous one. The redaction works, the document on screen looks right, and

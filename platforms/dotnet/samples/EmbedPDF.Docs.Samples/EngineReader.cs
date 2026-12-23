@@ -47,7 +47,7 @@ public static class EngineReader
         var text = await document.GetTextAsync(new PageIndex(0));
         var geometry = await document.GetGeometryAsync(new PageIndex(0));
 
-        var range = TextGeometry.GetCharacterRange(text, new Utf16Offset(0), new Utf16Offset(5));
+        var range = TextGeometry.GetCharacterRange(text, new Utf16Offset(0), new Utf16Offset((uint)Math.Min(5, text.Text.Length)));
         Console.WriteLine(TextGeometry.SliceText(text, range));
         foreach (var segment in TextGeometry.GetSegments(geometry, range))
         {

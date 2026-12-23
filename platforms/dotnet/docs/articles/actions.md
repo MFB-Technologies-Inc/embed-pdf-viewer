@@ -6,9 +6,9 @@ of the other instructions run, and hands the ones that leave the viewer to your 
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#options)]
 
-`Link` needs `Interaction`. `Actions` needs no other plugin, but submitting a form needs `Form`,
-which collects the values, and going to a place in the document needs `Stage`. The rest of the
-examples take `links` from <xref:EmbedPDF.PdfViewer.GetLinkAsync*> and `actions` from
+`Link` needs `Interaction`. `Actions` needs no other plugin, but submitting or resetting a form and
+showing or hiding fields need `Form`, and going to a place in the document needs `Stage`. The rest
+of the examples take `links` from <xref:EmbedPDF.PdfViewer.GetLinkAsync*> and `actions` from
 <xref:EmbedPDF.PdfViewer.GetActionsAsync*>, both for one open document.
 
 ## Open web links safely
@@ -43,6 +43,11 @@ A page's links load on demand. Here `page` is a <xref:EmbedPDF.PageRef>:
 `GetLabelAsync` gives a short name for a tooltip or a screen reader. `GetAllLinksAsync` reads the
 whole document, `GetLinkAtAsync` finds the link under a point, and `ResolveAsync` says where a
 target leads without going there.
+
+> [!IMPORTANT]
+> With the `Annotation` plugin installed, links come from its list, and `EnsureLoadedAsync` doesn't
+> wait for that. Await <xref:EmbedPDF.AnnotationCapability.WhenSyncedAsync*> once after the open.
+> Until then every call here can find no links, and a tap on one does nothing.
 
 When you draw the pages yourself, follow the link under a tap. `point` is in page points:
 
@@ -94,8 +99,8 @@ a page.
 |---|---|---|---|
 | Go to a place in the document | runs, with `Stage` installed | the same | the same |
 | Next page and the other named commands | runs, with `Stage` installed | the same | the same |
-| Show or hide fields | runs | runs | runs |
-| Reset the form | runs | runs | runs |
+| Show or hide fields | runs, with `Form` installed | the same | the same |
+| Reset the form | runs, with `Form` installed | the same | the same |
 | JavaScript | off until you [turn it on](#run-document-javascript) | off | off |
 | Open a web address | your UI handler | reported, not opened | reported, not opened |
 | Print | your UI handler | blocked | blocked |

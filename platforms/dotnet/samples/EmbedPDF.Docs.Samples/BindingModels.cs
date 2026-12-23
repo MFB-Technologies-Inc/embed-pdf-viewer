@@ -40,7 +40,7 @@ public static class BindingModels
         {
             if (e.PropertyName == nameof(StageReaderModel.VisiblePages))
             {
-                Console.WriteLine($"{pages.VisiblePages.Count} pages in view");
+                Console.WriteLine($"{pages.VisiblePages.Count} pages to draw");
             }
         };
 
@@ -238,7 +238,7 @@ public static class BindingModels
         {
             if (e.PropertyName == nameof(StageReaderModel.VisiblePages))
             {
-                Console.WriteLine($"{pages.VisiblePages.Count} pages in view");
+                Console.WriteLine($"{pages.VisiblePages.Count} pages to draw");
             }
         };
 

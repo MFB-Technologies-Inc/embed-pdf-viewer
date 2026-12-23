@@ -169,7 +169,10 @@ Here `form` is the <xref:EmbedPDF.FormCapability> from above:
 
 `ExportValuesAsync` writes every exportable value as JSON, and `ImportValuesAsync` takes the same
 JSON back, so you can keep a user's answers apart from the PDF and fill a fresh copy later.
-`ResetAsync` returns every field to its default, or only the fields you name.
+`ResetAsync` returns every field to its default, or only the fields you name. It skips image fields
+and signature fields, even when you name them, so a photo or a drawn signature stays. Clear a
+picture with `SetFieldImageAsync(field, null)`, and a drawn mark with
+<xref:EmbedPDF.SignatureCapability.ClearFieldAsync*>.
 
 The JSON is an object of values by field name. An import is one undo step. A name the document
 doesn't have, or a field that doesn't take the value, is skipped or failed, and the rest go in. Both
@@ -191,7 +194,9 @@ Here `save` stores the JSON wherever you keep it:
 | `ValidationRejected` | The form refused a value, with its messages |
 | `FocusChanged` | The cursor moved to another field, or out of the fields |
 | `Resynced` | The whole form was read again |
-| `FieldCreated`, `FieldUpdated`, `FieldDeleted` | The [design](designing-forms.md) changed |
+| `FieldCreated`, `FieldUpdated`, `FieldDeleted` | The [design](designing-forms.md) changed. `FieldUpdated` also comes when a picture is put in an image field or taken out |
+
+The JSON holds no pictures. If your form has image fields, save the PDF as well.
 
 ## Limit what people can do
 
@@ -202,8 +207,8 @@ Reading needs `doc.forms.read`, filling in needs `doc.forms.fill`, and changing 
 
 Ask with `CanReadAsync`, `CanFillAsync` for one field, and `CanDesignAsync`. A person can also be
 limited to [their own group's fields](permissions.md#let-each-signer-fill-in-their-own-fields).
-Between two people, open a fresh copy of the document or call `ResetAsync`: closing it is the surer
-way to leave no answers behind.
+Between two people, close the document and open a fresh copy. `ResetAsync` isn't enough: it leaves
+photos and drawn signatures in place.
 
 Signing can lock fields. `CanFillAsync` is `false` for a locked one, writing to it throws
 `permission-denied`, and `LockedBy` says which signature did it.
@@ -375,9 +380,9 @@ certificate `Policies` it requires.
 
 | `TrustProblem` | `Trust` | What happened |
 |---|---|---|
-| `NoneConfigured` | `Unknown` | No trust is set, or it holds no certificates. |
+| `NoneConfigured` | `Unknown` | No trust is set, or a <xref:EmbedPDF.TrustAnchors> holds no certificates. |
 | `SourceUnavailable`, `SourceOutOfDate` | `Unknown` | Nobody vouches, and a source that might have couldn't answer. |
-| `NoPath` | `Untrusted` | The certificate doesn't lead to one you trust. |
+| `NoPath` | `Untrusted` | The certificate doesn't lead to one you trust, or your own trust port or server answered with no certificates. |
 | `OutsideDates` | `Untrusted` | A certificate wasn't valid at the time judged. |
 | `OutsideLimits` | `Untrusted` | The anchor's uses, signers, policies or periods rule it out. |
 | `NotForSigning`, `NotForTimestamping` | `Untrusted` | The certificate was issued for something else, such as a web server. |

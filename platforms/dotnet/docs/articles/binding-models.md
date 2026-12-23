@@ -108,7 +108,9 @@ their starting values: <xref:EmbedPDF.Models.HistoryModel>'s `CanUndo`, for exam
 ### When something fails
 
 A model's actions and reads don't throw for a failure in the viewer. They set the model's `Error`,
-a <xref:EmbedPDF.PdfException>, and your view shows it. A later success clears it. `PdfReaderModel`
+a <xref:EmbedPDF.PdfException>, and your view shows it. In most
+models a later success clears it. In `SearchModel` only a successful `SubmitSearchAsync` or
+`ClearAsync` does, and in `ThumbnailModel` only the failed page loading after all. `PdfReaderModel`
 reports through `Phase` and `UnlockError` instead, and `RenderRevisions` and `TiledPageModel` report
 nothing. An action whose token you cancel ends as an `operation-cancelled` error there too.
 
@@ -143,6 +145,10 @@ The stage owns the scroll position. Your view never sets an offset: it reports i
 gestures, and draws `VisiblePages`, each at its `ScreenX` and `ScreenY`, rendered at
 `StageReaderModel.RenderScale(...)`. Everything is in viewport units, with the origin at the top
 left and y growing downward.
+
+`VisiblePages` also holds up to two pages on each side of the ones on screen, so you can have them
+ready before they scroll in. A page off screen has an empty `VisibleRect`. Render those last, or at
+a lower scale, to save memory.
 
 | When your view sees | It calls |
 |---|---|

@@ -276,7 +276,7 @@ Your callbacks run on one of two threads, and each interface's remarks say which
   there: the viewer's next call needs the thread you're holding.
 - On the thread pool: <xref:EmbedPDF.IDocumentFetcher>, <xref:EmbedPDF.ILocaleLoader>,
   <xref:EmbedPDF.IActionExecutor>, <xref:EmbedPDF.IAnnotationFilePicker>,
-  <xref:EmbedPDF.ISyncStorage>, a command's run, the copy members of
+  <xref:EmbedPDF.ISyncStorage>, <xref:EmbedPDF.ISyncConnector>, a command's run, the copy members of
   <xref:EmbedPDF.IStandardCommandsPlatform>, and the signing members that do slow work:
   `ISignatureSigner.SignAsync`, `ISignatureTransport.PostAsync` and
   `ISignatureTrustProvider.TrustAnchorsAsync`. These may take their time.

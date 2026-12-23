@@ -181,7 +181,17 @@ public static class DocumentStructure
             var number = 0;
             foreach (var file in await attachments.ListAsync())
             {
-                var content = await attachments.DownloadAsync(file);
+                AttachmentContent content;
+                try
+                {
+                    content = await attachments.DownloadAsync(file);
+                }
+                catch (PdfException error) when (error.Code == PdfErrorCode.InvalidInput)
+                {
+                    // An entry with no content, or a file that's too large. The others can still be saved.
+                    Console.WriteLine($"{file.Name}: {error.Detail}");
+                    continue;
+                }
 
                 // The number keeps two files of one name apart.
                 var name = $"{++number} {SafeFileName(content.Name)}";

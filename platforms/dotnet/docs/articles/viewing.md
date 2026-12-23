@@ -25,7 +25,8 @@ of device pixels in one unit:
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#viewport)]
 
 Nothing is laid out until the stage has a size. A page you go to before then is remembered, and the
-document opens there. `ScreenX` and `ScreenY` are the page's top left in the viewport.
+document opens there. The list also holds up to two pages on each side of the viewport, for you to
+prepare: their `VisibleRect` is empty. `ScreenX` and `ScreenY` are the page's top left in the viewport.
 
 `ObserveEvents` tells you when to draw again: `CameraChanged` on every frame of a scroll or a zoom,
 and `MotionEnded` when an animation or a glide comes to rest. A wheel or a plain drag ends without
@@ -105,7 +106,8 @@ in your app, don't show the controls that change it.
 `FitWidthAsync`, `FitPageAsync`, `FitAllAsync` and `FitAutomaticAsync` are modes, not one-time
 moves: they hold until something sets a level. Automatic, the default, fits the width but doesn't
 enlarge a page past its real size. `DoubleTapZoomAsync` is the double tap a phone reader has. It
-goes between the automatic zoom and a closer one.
+steps through the automatic zoom, the page's full width where that is larger, and 2.5 times the
+automatic zoom, and then starts over.
 
 `MinZoom` and `MaxZoom` limit the level. They default to `0.05` and `64`, which are also the
 furthest they go. A high maximum costs memory only if you render whole pages at that zoom; see
@@ -225,7 +227,8 @@ gesture away, call `PointerCancelled` so the tool doesn't stay pressed.
 > your user a button that calls `FinishCreationDraftAsync` or `BeginTextEditAsync`.
 
 The hand tool, `ToolId.Pan`, scrolls with a drag only after
-<xref:EmbedPDF.StageCapability.RegisterScrollHandlerAsync*>. `PdfReaderModel` makes that call for you.
+<xref:EmbedPDF.StageCapability.RegisterScrollHandlerAsync*>. With `ReaderFeatures.Tools` on,
+`PdfReaderModel` makes that call for you.
 If you create the `StageReaderModel`, or have a view of your own, make it once per document and keep
 the registration for as long as the tool should work.
 
