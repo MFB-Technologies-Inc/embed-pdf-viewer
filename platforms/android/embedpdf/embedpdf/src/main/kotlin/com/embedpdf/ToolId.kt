@@ -37,8 +37,9 @@ public value class ToolId(public val value: String) {
          */
         public val PAN: ToolId = ToolId("pan")
         /**
-         * `zoom`: a drag draws a box and zooms to it. On a touch screen one finger
-         * draws the box.
+         * `zoom`: for zooming to a box. The Android readers draw no box, so a drag does
+         * nothing by itself: drive it with [StageCapability.beginZoomDrag],
+         * [StageCapability.moveZoomDrag] and [StageCapability.endZoomDrag].
          */
         public val ZOOM: ToolId = ToolId("zoom")
 

@@ -138,8 +138,8 @@ document".
 ## Turn features off
 
 A category covers a group of commands. The standard ones are `zoom`, `page`, `view`, `tool`,
-`selection`, `annotation`, `history`, `snapshot` and `document`. Turning off `annotations` also turns
-off `annotations.highlight`, so you can nest your own with dots.
+`selection`, `annotation`, `history`, `snapshot` and `document`. You can nest your own with dots:
+turning off `app` also turns off `app.reading`.
 
 <!-- sample: CommandsAndTools.kt#turn-off -->
 ```kotlin

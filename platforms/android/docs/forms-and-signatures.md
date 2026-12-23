@@ -41,9 +41,8 @@ val result = form.setValues(
         FormValueEntry(FormFieldRefFqn("applicant.subscribe"), FormValueInputChecked(true)),
     ),
 )
-// A batch is best effort: each field is applied, skipped or failed on its own.
+// An entry the form can't take is in `failed`. The others are written together, as one change.
 for (failure in result.failed) println("${failure.name}: ${failure.error.message}")
-for (skip in result.skipped) println("${skip.name} skipped: ${skip.reason}")
 ```
 
 `form.setValue(value, ref)` writes one field and returns it as it reads after the write. A value the
@@ -156,7 +155,8 @@ takes any text from code, but `PdfReader`'s menu offers only its options.
 ### Reset fields
 
 `form.reset()` puts every field the user may fill in back to its default value, or empties it, and
-returns the ones that changed. `form.reset(listOf(ref))` resets only those, and throws
+returns the ones that changed. That includes read-only fields, so a customer number your app wrote goes
+too. To keep those, pass the fields to reset yourself. `form.reset(listOf(ref))` resets only those, and throws
 `permission-denied` if one is locked. Push buttons, pictures and signatures stay as they are.
 
 ## Store values and fill them in later

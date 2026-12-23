@@ -123,10 +123,12 @@ every new random name, with or without [sync](sync.md).
 
 ### The active document
 
-Most calls take a `document`. Leave it out and they use the active one, which is the last you opened
-unless you call `setActive` or open with `activate = false`. That's fine with one document. With
-[several](tabs.md), name it: the user can switch tabs while your coroutine waits. A capability such
-as `viewer.stage(document)` stays with the document you got it for, also when you left that out.
+Most calls need a `document`, such as `viewer.stage(document)` and `viewer.save(document)`. A few let you
+leave it out: `page`, `index`, `pageRevision`, `allows` and `canDownload` on the viewer, the calls on
+`commands()`, and two checks on `stamps()`. They then use the active document, which is the last you
+opened unless you call `setActive` or open with `activate = false`. That's fine with one document. With
+[several](tabs.md), name it: the user can switch tabs while your coroutine waits. A capability such as
+`viewer.stage(document)` stays with the document you got it for.
 
 ## Permissions
 

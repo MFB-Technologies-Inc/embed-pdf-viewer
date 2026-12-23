@@ -62,9 +62,10 @@ public typealias StampMarkPdf = uniffi.epdf_plugin_stamp.StampMark.Pdf
  */
 public typealias StampAddAssetInput = uniffi.epdf_plugin_stamp.StampAddAssetInput
 /**
- * How [StampCapability.importLibrary] reads a PDF: the `name` when the file has no `/Title` (`null`
- * is `Stamps`), the `categories`, the assets' `kind`, the `libraryKind`, and the `id` to use over
- * the one the file names (a fresh one when it's left out or taken).
+ * How [StampCapability.importLibrary] reads a PDF: the `name` when the file has no title
+ * or library name of its own (`null` is `Stamps`), the `categories`, the assets' `kind`, the
+ * `libraryKind`, and the `id`. Left out, the file's own id is kept. The library gets a fresh one
+ * when the file has none, or when the id is taken.
  */
 public typealias StampImportOptions = uniffi.epdf_plugin_stamp.StampImportOptions
 /** A new library's `id`, `kind` and `categories`. A `null` member takes the plugin's default. */

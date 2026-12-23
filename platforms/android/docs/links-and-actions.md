@@ -377,8 +377,8 @@ always runs its action.
 
 `openSequence` sets when a document's opening actions run. `AUTO`, the default, waits for the first
 UI handler, or for the first action the user sets off, such as a press on a button. Scrolling and zooming
-don't count. If they're still waiting when the document is saved,
-printed or closed, they run before that. `HEADLESS` runs them at once, and `OFF` never does. Page
+don't count. If they're still waiting when you save, print through `runDocumentVerb` or call
+`prepareClose()`, they run before that, unless the document triggers are off. A plain `close` drops them. `HEADLESS` runs them at once, and `OFF` never does. Page
 actions wait for the opening ones.
 
 The viewer doesn't run closing actions by itself. Ask before you close:

@@ -49,7 +49,7 @@ Marks over the page have settings of their own, which the theme doesn't touch:
 | Tint of a form field anyone may fill in | `FormFieldSettingsPatch.anyoneTintColor` | `#0891b2` |
 | Tint of the other fields in no group | `FormFieldSettingsPatch.tintColor` | none |
 | Strength of that tint | `FormFieldSettingsPatch.tint` | `0.16`, and `0` for none |
-| Edge of a required field | `FormFieldSettingsPatch.required` | none |
+| Edge of a required field that's still empty | `FormFieldSettingsPatch.required` | none |
 | Text while you type in a field | `FormFieldSettingsPatch.color` | `#1f2a44` |
 | Placeholder of an empty field | `FormFieldSettingsPatch.placeholder` | `rgb(31 42 68 / 0.55)` |
 

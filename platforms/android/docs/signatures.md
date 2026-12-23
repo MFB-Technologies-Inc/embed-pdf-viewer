@@ -227,6 +227,10 @@ were there by then, which stricter validators ask for. It sits in an invisible s
 like `Timestamp1` and shows up in `signatures()` with the kind `TIMESTAMP`. The setting is the only
 way to add one: there's no separate call for a document timestamp.
 
+> Important: A signature that locks fields with `ALL` or `EXCLUDE` leaves no room for a document timestamp,
+> because that needs a new signature field. The answers are stored, then the timestamp is refused, on
+> every call. The lock can't be taken off afterwards, so use `INCLUDE` when you want one.
+
 The route in `revocation` is yours to write. It gets a JSON POST with `kind` (`ocsp`, `crl` or
 `issuer`), `url`, and for `ocsp` a base64 `body` to send on. Answer with the issuer's reply as raw
 bytes, or with an error status and JSON holding `reason` and `message`.

@@ -260,7 +260,7 @@ form.update(country, FormFieldPatch(options = listOf(FormChoiceOptionInput("Luxe
 `clear` takes `ALTERNATE_NAME`, `MAPPING_NAME`, `DEFAULT_VALUE`, `MAX_LENGTH`, `PURPOSE`, `FORMAT`,
 `GROUP_ID` and `PLACEHOLDER`. A new `name` replaces the last part of the full name, so
 `applicant.comments` becomes `applicant.remarks`. The field stays under its parent. New options drop a
-choice that's no longer among them, and a `maxLength` below the length of the current value is
+choice that's no longer among them, except in an editable dropdown, which keeps it as typed text. A `maxLength` below the length of the current value is
 refused.
 
 ### Say what a field is for

@@ -74,9 +74,8 @@ suspend fun fillAForm(viewer: PdfViewer, document: DocumentInfo) {
             FormValueEntry(FormFieldRefFqn("applicant.subscribe"), FormValueInputChecked(true)),
         ),
     )
-    // A batch is best effort: each field is applied, skipped or failed on its own.
+    // An entry the form can't take is in `failed`. The others are written together, as one change.
     for (failure in result.failed) println("${failure.name}: ${failure.error.message}")
-    for (skip in result.skipped) println("${skip.name} skipped: ${skip.reason}")
     // endregion
 }
 

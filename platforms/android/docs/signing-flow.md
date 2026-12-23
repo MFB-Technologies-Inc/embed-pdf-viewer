@@ -272,6 +272,8 @@ The signature makes the signer's part final, in this viewer and in other PDF app
 
 Name a lock to choose for yourself. This one locks the whole form, so nobody signs after it:
 `SignatureFinishOptions(lock = SignatureFinishLockFields(SignatureFieldLock(SignatureFieldLockAction.ALL, fields = emptyList())))`.
+It keeps out a [document timestamp](signatures.md#keep-a-signature-checkable-for-years) too, which needs a
+signature field of its own. With `documentTimestamp` on, use `INCLUDE` and name the fields.
 `SignatureFinishLockWithout` adds no lock of `finish`'s own and leaves
 [the one `sign` uses](signatures.md#lock-fields).
 
