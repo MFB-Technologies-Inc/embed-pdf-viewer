@@ -58,7 +58,8 @@ It keeps the last 100 steps. Change that with ``HistoryCapability/updateSettings
 shared by every document the viewer opens, a value below 1 counts as 1, and a lower one trims the
 history at the next change. A higher one costs memory, and it isn't a promise. For each document the
 engine keeps at most 64 MB of what your changes replaced and 4,096 changes, and lets the oldest go
-first. Undoing one of those fails with `.unavailable`.
+first. An undo is a change too, so about 2,048 steps can be undone in a row. Undoing one that's gone fails with
+`.unavailable`.
 
 ``HistoryCapability/clear()`` forgets every step.
 

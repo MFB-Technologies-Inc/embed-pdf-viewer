@@ -17,6 +17,9 @@ Swedish and Japanese (`en`, `nl`, `de`, `fr`, `es`, `zh-CN`, `sv`, `ja`). A code
 so `nl-BE` reads the Dutch ones. Traditional Chinese (`zh-TW`, `zh-Hant`) doesn't match `zh-CN`, and needs
 strings of its own.
 
+Two tools have no label in any of them and show their id: add `commands.tool.ink-eraser` and
+`commands.tool.form-button` to your packs. A tool of your own needs one too, under its id.
+
 > Important: A language has to be registered before you can switch to it, even one of those eight.
 > ``I18nCapability/setLocale(_:)`` throws ``PDFError/Code/notFound`` otherwise. A pack with an empty
 > `translations` is enough.

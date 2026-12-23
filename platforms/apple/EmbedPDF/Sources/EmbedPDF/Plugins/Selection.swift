@@ -212,8 +212,9 @@ public struct SelectionCapability: Sendable {
   /// The selection's visual lines on one page, in page space.
   ///
   /// - Parameter page: The page to read.
-  /// - Returns: The page's segments, empty for a page with none or a page that
-  ///   isn't in the document.
+  /// - Returns: The page's segments, empty for a page with none, a page whose
+  ///   text isn't loaded (see ``ensureLoaded(_:)``) or one that isn't in the
+  ///   document.
   /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func segments(on page: PageRef) async throws(PDFError) -> [SelectionSegment] {
     try await bridged { try await handle.segments(page: page) }
@@ -223,15 +224,16 @@ public struct SelectionCapability: Sendable {
   /// space.
   ///
   /// - Parameter page: The page to read.
-  /// - Returns: The boxes, empty for a page with no segments or a page that
-  ///   isn't in the document.
+  /// - Returns: The boxes, empty for a page with no segments, a page whose
+  ///   text isn't loaded (see ``ensureLoaded(_:)``) or one that isn't in the
+  ///   document.
   /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func rects(on page: PageRef) async throws(PDFError) -> [Rect] {
     try await bridged { try await handle.rects(page: page) }
   }
 
   /// Where floating UI for the selection attaches, or `nil` with nothing
-  /// selected.
+  /// selected or while the text of its page isn't loaded.
   ///
   /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func anchor() async throws(PDFError) -> SelectionAnchor? {

@@ -58,7 +58,7 @@ A scroll is a revision too, so the read runs often. Compare before you redraw, a
 
 | Member | Use it for |
 |---|---|
-| `label` | the button's title, already translated |
+| `label` | the button's title, already translated. A `tool:` command's is the tool's id, such as `free-text-callout`, unless the translation plugin is installed: <doc:Translations> |
 | `enabled`, `disabledReason` | graying it out, and the sentence that says why, when there is one |
 | `visible` | leaving it out |
 | `active`, `pressable` | a pressed look; `pressable` says the command is a toggle at all |

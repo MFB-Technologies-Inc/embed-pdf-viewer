@@ -59,7 +59,8 @@ struct SaveButtons: View {
       let isInBox = session.pages.contains { page in
         session.form?.items(on: page.page).contains { session.form?.draft(for: $0) != nil } ?? false
       }
-      failure = isInBox || session.form?.lastRejection != nil ? "An answer wasn't accepted, and isn't in the file." : nil
+      let didFail = session.form?.lastRejection != nil || session.form?.error != nil
+      failure = isInBox || didFail ? "An answer may be missing from the file. Check the form." : nil
       isExporting = true
     } catch {
       failure = error.detail

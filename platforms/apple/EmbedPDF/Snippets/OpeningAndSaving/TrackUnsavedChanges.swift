@@ -59,7 +59,7 @@ final class UnsavedChanges {
     return try await contents(of: session) != saved
   }
 
-  /// `false` when the file is written without something: text the form refuses, or a callout or
+  /// `false` when the file is written without something: form text that didn't get in, or a callout or
   /// distance line that waits for its next click. Tell the user before you close.
   func save(_ session: PDFReaderModel.Session, to url: URL) async throws -> Bool {
     // A save leaves out the text in an open form field and a polygon still being clicked.
@@ -80,9 +80,10 @@ final class UnsavedChanges {
 
   private func isUnfinished(_ session: PDFReaderModel.Session) async throws -> Bool {
     if let form = session.form {
-      // Refused text goes back in its box, or is dropped when its page has scrolled away.
+      // Text that was refused, or whose write failed, goes back in its box. It's dropped when its page
+      // has scrolled away, and then only these two still tell.
       let drafts = session.pages.flatMap { form.items(on: $0.page) }.compactMap { form.draft(for: $0) }
-      if form.lastRejection != nil || !drafts.isEmpty { return true }
+      if form.lastRejection != nil || form.error != nil || !drafts.isEmpty { return true }
     }
     return try await plugins(of: session).annotations?.drafts.hasCreationAwaitingClick() ?? false
   }
