@@ -43,4 +43,6 @@ dependencies {
     // which the guides' app code uses and an app adds itself.
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.activity)
+    // The app's own theme and buttons. `:compose` keeps Material 3 out of its API.
+    implementation(libs.compose.material3)
 }

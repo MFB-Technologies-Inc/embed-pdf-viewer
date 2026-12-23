@@ -1,11 +1,14 @@
 package com.embedpdf.samples
 
-import android.content.Intent
-import android.net.Uri
 import android.util.Log
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -14,20 +17,37 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
 import com.embedpdf.AnnotationEventResynced
 import com.embedpdf.AnnotationEventSelectionChanged
 import com.embedpdf.AnnotationEventUpdated
 import com.embedpdf.AnnotationInfo
+import com.embedpdf.DocumentInfo
 import com.embedpdf.LinkActivationUri
+import com.embedpdf.PageEditCapability
+import com.embedpdf.PageEditPlacementBefore
+import com.embedpdf.PageEditTurn
+import com.embedpdf.PageInfo
+import com.embedpdf.PageRef
 import com.embedpdf.PdfException
+import com.embedpdf.PdfViewer
 import com.embedpdf.StageGoToOptions
 import com.embedpdf.StageScrollBehavior
 import com.embedpdf.StageViewpoint
@@ -45,6 +65,7 @@ import com.embedpdf.compose.ThumbnailStrip
 import com.embedpdf.models.PdfReaderModel
 import com.embedpdf.models.ThumbnailModel
 import com.embedpdf.models.localRect
+import com.embedpdf.pageEdit
 import com.embedpdf.pageNavigator
 import com.embedpdf.render
 import kotlinx.coroutines.CoroutineStart
@@ -80,11 +101,9 @@ fun AnnotatingReader(model: PdfReaderModel) {
         model,
         Modifier.fillMaxSize(),
         tools = listOf(ToolId.POINTER, ToolId.HIGHLIGHT, ToolId.NOTE, ToolId.INK),
-        // The reader never opens a web link itself.
+        // The reader never opens a web link itself. The address comes from the PDF: check it first.
         onLinkActivation = { activation ->
-            if (activation is LinkActivationUri) {
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(activation.uri)))
-            }
+            if (activation is LinkActivationUri) openLink(context, activation.uri)
         },
         onError = { error -> Log.w("Reader", error.detail) },
         // Laid over each visible page, in the page's frame.
@@ -228,3 +247,112 @@ suspend fun restorePosition(session: PdfReaderModel.Session, position: ReadingPo
     )
 }
 // endregion
+
+/** A reader with a menu of the app's own under selected text. */
+@Composable
+fun SelectionMenuReader(model: PdfReaderModel, onAsk: (String) -> Unit) {
+    // region selection-menu
+    val phase by model.phase.collectAsState()
+    val selection = (phase as? PdfReaderModel.Phase.Ready)?.session?.selection
+    // The selected rects by page, and whether the finger is still dragging.
+    val selected = selection?.rects?.collectAsState()?.value.orEmpty()
+    val dragging = selection?.isSelecting?.collectAsState()?.value ?: false
+    val scope = rememberCoroutineScope()
+    PdfReader(
+        model,
+        Modifier.fillMaxSize(),
+        pageOverlay = { visiblePage, shown ->
+            val info = shown.pageInfo(visiblePage)
+            val last = selected[visiblePage.page]?.lastOrNull()
+            if (selection != null && info != null && last != null && !dragging) {
+                // The rect in this page's frame, in dp, zoom and rotation included.
+                val rect = visiblePage.localRect(last, info)
+                Box(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
+                    Box(Modifier.absoluteOffset(rect.left.dp, rect.top.dp).size(rect.width().dp, rect.height().dp)) {
+                        Popup(BelowOrAbove) {
+                            BasicText(
+                                "Ask about this",
+                                Modifier
+                                    .background(Color.White)
+                                    .border(1.dp, Color.Gray)
+                                    .clickable {
+                                        scope.launch { selection.selectedText()?.let(onAsk) }
+                                    }
+                                    .padding(12.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        },
+    )
+    // endregion
+}
+
+// region popup-position
+/** Under the anchor, or over it when there's no room, and never past the window's edges. */
+object BelowOrAbove : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize,
+    ): IntOffset {
+        val fitsBelow = anchorBounds.bottom + popupContentSize.height <= windowSize.height
+        val y = if (fitsBelow) anchorBounds.bottom else anchorBounds.top - popupContentSize.height
+        return IntOffset(
+            anchorBounds.left.coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0)),
+            y.coerceIn(0, (windowSize.height - popupContentSize.height).coerceAtLeast(0)),
+        )
+    }
+}
+// endregion
+
+/** A thumbnail list that rotates, moves and deletes the page you pick. */
+@Composable
+fun PageOrganizer(viewer: PdfViewer, document: DocumentInfo) {
+    // region page-organizer
+    val scope = rememberCoroutineScope()
+    var picked by remember { mutableStateOf<PageRef?>(null) }
+    var edits by remember { mutableIntStateOf(0) }
+    // The page list is a snapshot: read it again, with a new model, after each edit.
+    val strip by produceState<Pair<List<PageInfo>, ThumbnailModel>?>(null, document.id, edits) {
+        value = try {
+            val pages = viewer.pages(document)
+            pages to ThumbnailModel(viewer.render(document), pages)
+        } catch (e: PdfException) {
+            Log.w("Organizer", e.detail) // the document closed, say
+            null
+        }
+    }
+    val (pages, thumbnails) = strip ?: return
+    val index = pages.indexOfFirst { it.page == picked }
+
+    fun edit(change: suspend PageEditCapability.(List<PageRef>) -> Unit) {
+        val page = picked ?: return
+        scope.launch {
+            try {
+                viewer.pageEdit(document).change(listOf(page))
+                edits++
+            } catch (e: PdfException) {
+                Log.w("Organizer", e.detail) // not allowed, say
+            }
+        }
+    }
+
+    Column {
+        if (index >= 0) {
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                BasicText("Rotate", Modifier.clickable { edit { rotate(it, PageEditTurn.CLOCKWISE) } })
+                if (index > 0) {
+                    val before = PageEditPlacementBefore(pages[index - 1].page)
+                    BasicText("Move up", Modifier.clickable { edit { movePages(it, before) } })
+                }
+                // Every document keeps at least one page.
+                if (pages.size > 1) BasicText("Delete", Modifier.clickable { edit { deletePages(it) } })
+            }
+        }
+        ThumbnailStrip(thumbnails, pages, current = picked, onSelect = { picked = it.page }, orientation = Orientation.Vertical)
+    }
+    // endregion
+}

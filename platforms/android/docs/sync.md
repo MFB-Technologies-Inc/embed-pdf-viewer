@@ -60,6 +60,40 @@ Every copy has to start from the same bytes. A change made on another file throw
 and changes from before it are refused the same way. With a `SyncStorage` it pauses instead, as
 [What pauses the exchange](#what-pauses-the-exchange) says.
 
+Only annotations are synced. Form fields and the drawing order of annotations stay on the copy where
+they changed.
+
+### Read what an apply did
+
+`apply` returns a `SyncApplyResult` with every record in one of five lists:
+
+| List | The record |
+|---|---|
+| `applied` | was written |
+| `waiting` | needs an annotation that isn't here yet, such as the comment it answers. It's applied when that arrives. |
+| `keptAside` | is for an annotation with an edit your server hasn't answered. Server order only. |
+| `superseded` | was here already, or a later one was |
+| `dropped` | was left out, with a `reason` |
+
+| `reason` | What's wrong |
+|---|---|
+| `INVALID_REVISION`, `INVALID_KEY`, `INVALID_OWNER` | The record is malformed, or not for this file |
+| `INVALID_LINK` | It answers itself, or an annotation on another page |
+| `UNSUPPORTED_KIND` | A form field, or a kind the engine doesn't know |
+| `PERMISSION_DENIED` | Its author may not do this |
+| `PROTECTED_DOCUMENT` | It has an author, and a signature forbids changing annotations |
+| `WAITING_FULL` | Too many records wait already |
+
+At most 10,000 records wait for each writer, or 16 MiB of them, with 2,000 files and pictures and 50
+MiB in all. A `WAITING_FULL` usually means that changes got lost on the way, so ask an up-to-date
+copy for a snapshot.
+
+### Find an annotation by its key
+
+An `AnnotationRef` belongs to one copy. To name an annotation to the others, or to your server, use
+`sync.keyOf(ref)`, and `sync.refOf(key)` to find it. Both are `null` for something that isn't
+synced, and both keep working while the exchange is paused.
+
 ### Bring a late copy up to date
 
 A copy that joins later applies a snapshot first. The first two parameters are a copy that's up to
@@ -80,6 +114,24 @@ it's applied. A change the snapshot already contains does nothing the second tim
 under `superseded`. `stringifySyncSnapshot` throws for a snapshot past the SDK's own limits, such
 as 50 MiB in all or 10,000 records. `splitSyncSnapshot` cuts one into parts within them that each apply on their own, in order. It doesn't know your transport's
 limit, so split the text yourself for a smaller one.
+
+### Restore a saved snapshot
+
+A snapshot also brings a document back after a restart, so you can keep edits without saving the
+PDF. Store the text from `stringifySyncSnapshot`, and apply it after the next open:
+
+<!-- sample: Sync.kt#restore-snapshot -->
+```kotlin
+// The same bytes the snapshot was made from, not a file saved since.
+val document = viewer.open(bytes, name = "report.pdf", sync = OpenSync.CLIENT)
+val saved = withContext(Dispatchers.IO) { file.readText() }
+val result = viewer.clientSync(document).apply(parseSyncSnapshot(saved))
+println("${result.applied.size} restored")
+// Now collect the changes that come in.
+```
+
+It has the deleted annotations too, as deletions, so they don't come back. If you save the PDF and
+open the saved file, the old snapshot throws `other-version`: start a new one.
 
 ### Check whose change it is
 
@@ -143,6 +195,12 @@ submission exactly once: the row it now holds goes in `records`, and a key it ha
 you already had, and the annotation goes back to that. Rows from other people's edits arrive through
 `apply`, which has no author here because the server's rows are the record.
 
+The library has no helper to decide which of two records is newer, and no server. That decision is
+your server's own code.
+
+At most 1,000 submissions can wait. The next edit then throws `pending-full`, so tell the user
+they're offline before that.
+
 `pending()` needs `doc.annotate.read` and `doc.download`. `answer` needs `doc.annotate.modify` and
 `doc.annotate.import`.
 
@@ -197,10 +255,30 @@ so a storage failure such as `storage-busy` comes from that call. Close the docu
 because it refuses every other call.
 
 `acquire`, `load` and `commit` run on `Dispatchers.Default`, so switch to `Dispatchers.IO` for file
-work. The viewer cancels a call it has given up on. By default that's after 30 seconds, and
-`syncStorageOptions` changes it. Keep every list in the order you got it, and store `json` and
-`changeJson` unchanged. The SDK's own tests include [a storage that keeps each slot in a file],
-which is a starting point and not a supported class.
+work. The viewer cancels a call it has given up on. Keep every list in the order you got it, and
+store `json` and `changeJson` unchanged. The SDK's own tests include [a storage that keeps each slot
+in a file], which is a starting point and not a supported class.
+
+`syncStorageOptions` on `open` changes the time limits, in milliseconds:
+
+| `SyncStorageOptions` | Default | Limits |
+|---|---|---|
+| `storageTimeoutMs` | 30 seconds | each call to your storage |
+| `workerTimeoutMs` | 2 minutes | each write, restore or recovery copy in the engine |
+| `retryDecisionTimeoutMs` | 5 minutes | how long a failed edit waits for your `retry()` |
+| `requireExisting` | `false` | not a time: `true` fails the open when the slot is empty |
+
+An open, or the unlock, that can't use the storage throws one of these:
+
+| Code | Why | What to do |
+|---|---|---|
+| `storage-busy` | Another writer holds the slot | Close the document in the other window or process |
+| `storage-unavailable` | Your storage threw | Fix the cause and open again |
+| `storage-timeout` | Your storage was too slow | Try again, or raise `storageTimeoutMs` |
+| `restore-timeout` | The restore was too slow | Try again, or raise `workerTimeoutMs` |
+| `missing-checkpoint` | The slot is empty, with `requireExisting` | The edits are gone from this device. Open without it. |
+| `invalid-checkpoint` | What's stored can't be read, or is for another file or user | Keep the slot for diagnosis, and open with an empty one |
+| `stale-checkpoint` | Somebody else claimed the slot during the open | Open again |
 
 [`SyncStorageSession`]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-sync-storage-session/index.html
 [a storage that keeps each slot in a file]: https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/0.0.0-android.15/platforms/android/embedpdf/embedpdf/src/test/kotlin/com/embedpdf/SyncStorageSupport.kt

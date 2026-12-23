@@ -1,0 +1,243 @@
+# Comments and reviews
+
+Every annotation can carry a comment, and people can reply to it. A comment with its replies and
+its review state is a thread. Use `viewer.annotations(document).threads`, an
+[`AnnotationThreadsCapability`], to read and change them. You need the `interaction` and `annotation`
+plugins.
+
+There's no ready-made comments panel. This page has the calls to build one.
+
+[`AnnotationThreadsCapability`]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-annotation-threads-capability/index.html
+
+> Note: Give the viewer a user before anyone comments. Without one, comments have no author, and you
+> can't add it later. See [Set the author](annotations.md#set-the-author).
+
+## Add a note
+
+A note is an icon on the page with a comment. With `ToolId.NOTE` active, a tap places one. From code:
+
+<!-- sample: Comments.kt#note -->
+```kotlin
+val note = viewer.annotations(document).create(
+    NoteAnnotationDraft(
+        rect = Rect(x = 520.0, y = 72.0, width = 20.0, height = 20.0),
+        icon = AnnotationNoteIcon.COMMENT,
+        color = AnnotationColor("#facc15"),
+        contents = Nullable.Value("Is this the 2026 rate?"),
+    ),
+    page = page,
+)
+```
+
+| Field | What it is |
+| --- | --- |
+| `rect` | Where the icon goes |
+| `icon` | `COMMENT`, `KEY`, `NOTE`, `HELP`, `NEW_PARAGRAPH`, `PARAGRAPH` or `INSERT` |
+| `color`, `opacity` | How the icon looks |
+| `contents` | The comment |
+| `open` | Whether other PDF apps show the comment's window when the file opens |
+
+The comment on any other annotation is its `contents` as well: set it when you create a highlight or
+a box, or later with `threads.setText(text, ref)`.
+
+### Format a comment
+
+<!-- sample: Comments.kt#formatted -->
+```kotlin
+val comment = AnnotationRichText(
+    paragraphs = listOf(
+        AnnotationRichText.Paragraph(
+            listOf(
+                AnnotationRichText.Run("Use the "),
+                AnnotationRichText.Run("net", mapOf("weight" to JsonPrimitive(700))),
+                AnnotationRichText.Run(" amount."),
+            ),
+        ),
+    ),
+)
+// contents becomes "Use the net amount."
+viewer.annotations(document).update(note, NoteAnnotationPatch(richText = Nullable.Value(comment)))
+```
+
+A comment isn't drawn on the page, so its fonts and sizes are only a hint to the app that shows it.
+Your own list gets plain text from `contents`. For the styles, read the annotation's rich text.
+`setText` makes a comment plain again.
+
+## List the comments
+
+<!-- sample: Comments.kt#list -->
+```kotlin
+val annotations = viewer.annotations(document)
+// Without this, a list read right after opening can be incomplete.
+annotations.whenSynced()
+// Every shape and highlight is a thread, with or without a comment. Show the ones that say something.
+val threads = annotations.threads.threads().filter { thread ->
+    !thread.root.contents.isNullOrBlank() || thread.replies.isNotEmpty() || thread.status != null
+}
+```
+
+Threads come in reading order: by page, then from the top. Each `AnnotationCommentThread` has:
+
+- `root`, the annotation the thread is about, and `replies`, oldest first. Both are comments with an
+  `author`, `contents` and `modifiedAt`, a date in ISO 8601 form.
+- `status`, the latest review state anyone set, in lowercase such as `accepted`, or `null`.
+- `markedBy`, the people who ticked the thread off.
+
+Read the list again when something changes, whether this user did it or it came in through
+[sync](sync.md):
+
+<!-- sample: Comments.kt#follow -->
+```kotlin
+launch(start = CoroutineStart.UNDISPATCHED) {
+    viewer.annotations(document).observeEvents().collect { event ->
+        when (event) {
+            // ThreadChanged is only for this viewer's own changes to a thread.
+            is AnnotationEventThreadChanged,
+            is AnnotationEventCreated,
+            is AnnotationEventUpdated,
+            is AnnotationEventDeleted,
+            is AnnotationEventResynced,
+            -> reload()
+            else -> Unit
+        }
+    }
+}
+```
+
+### Jump to a comment
+
+<!-- sample: Comments.kt#jump -->
+```kotlin
+val annotations = viewer.annotations(document)
+// A thread carries no position, so read its annotation.
+val target = annotations.get(thread.root.annotationRef) ?: return
+viewer.stage(document).reveal(target.page, StageRevealOptions(rect = target.rect))
+annotations.selection.select(listOf(target.annotationRef))
+```
+
+This needs the `stage` plugin, which a reader already has.
+
+To go the other way and show a thread in a sheet when the user selects an annotation, look it up on
+`AnnotationEventSelectionChanged`. `thread(ref)` takes any annotation in the thread, a reply
+included:
+
+<!-- sample: Comments.kt#selected -->
+```kotlin
+val annotations = viewer.annotations(document)
+val thread = annotations.selection.refs().singleOrNull()?.let { annotations.threads.thread(it) }
+```
+
+## Reply and resolve
+
+<!-- sample: Comments.kt#reply -->
+```kotlin
+val threads = viewer.annotations(document).threads
+val root = thread.root.annotationRef
+val allowed = threads.permissions(root)
+if (allowed.canReply) {
+    val reply = threads.reply(root, "Yes, the table in appendix B has it.")
+    threads.setText("Yes. Appendix B has the table.", reply)
+}
+if (allowed.canSetStatus) threads.setStatus(AnnotationThreadStatus.ACCEPTED, root)
+```
+
+A thread has one level. Whichever comment you reply to, the reply answers the first one. It's plain
+text, and it's saved as a note of its own, at the first annotation's top-left corner.
+
+The states are `ACCEPTED`, `REJECTED`, `CANCELLED`, `COMPLETED` and `NONE`, which takes the others back
+(`status` then reads `none`). Setting one adds to the thread's history, so an earlier state stays in
+the file. The thread shows only the latest from anyone; you can't read who said what per reviewer.
+
+`setMarked(true, ref)` is a tick for each person, for "I've seen this". It doesn't change the
+`status`.
+
+## Delete comments
+
+`threads.delete(ref)` deletes one reply. On the first comment, it deletes the annotation and its whole
+thread, as does deleting the note itself.
+
+A user who may only delete their own comments can't delete a thread with somebody else's reply in it.
+`deleteThread` tells you which comment is in the way:
+
+<!-- sample: Comments.kt#delete -->
+```kotlin
+val result = viewer.annotations(document).threads.deleteThread(thread.root.annotationRef)
+// Either everything went, or nothing did and failed says why.
+result.failed.forEach { println("${it.annotationRef} blocks the delete: ${it.error.message}") }
+```
+
+## Check permissions
+
+`threads.permissions(ref)` answers for one comment, so you can hide the buttons that wouldn't work:
+
+| Answer | True when the user may |
+| --- | --- |
+| `canReply`, `canSetStatus` | Create annotations (`annotations:create`). They can reply to other people's comments even when they can't edit them. |
+| `canEditText` | Change this comment. Never for a measurement, whose text is its value. |
+| `canDelete` | Delete this comment |
+| `canDeleteThread` | Delete every comment in the thread |
+
+## Run a review
+
+A review needs a named reviewer, so build the viewer with one:
+
+<!-- sample: Comments.kt#review-viewer -->
+```kotlin
+val viewer = PdfViewer(
+    ViewerConfigBuilder()
+        .stage(StageConfig())
+        .interaction()
+        .selection()
+        .annotation()
+        .identity(SyncIdentity(userId = userId, displayName = displayName)),
+)
+```
+
+Give their notes a color of their own and turn on the note tool:
+
+<!-- sample: Comments.kt#review-start -->
+```kotlin
+val annotations = viewer.annotations(document)
+annotations.tools.updateDefaults(NoteAnnotationPatch(color = AnnotationColor("#2563eb")), ToolId.NOTE)
+viewer.toolSwitcher(document).activateTool(ToolId.NOTE)
+```
+
+From there, the user adds notes, and your panel lists, answers and resolves them with the calls above.
+When every thread has a state, save the file and send it back:
+
+<!-- sample: Comments.kt#review-finish -->
+```kotlin
+val settled = setOf("accepted", "rejected", "cancelled", "completed")
+if (loadComments(viewer, document).any { it.status !in settled }) return null
+val reviewed = viewer.save(document, SaveMode.INCREMENTAL)
+```
+
+`loadComments` is the function from [List the comments](#list-the-comments). Comments and states are
+standard PDF, so other apps show them. When several people review at the same time, share the changes
+through [sync](sync.md) instead of sending files around.
+
+## Group or reply
+
+Grouping isn't replying. `selection.group()` makes the selected annotations on a page one thing to
+move and delete, with one thread for all of them. `selection.ungroup()` splits them up again.
+
+## Popups
+
+A popup is the window another PDF app shows a comment in. You don't need one to make a comment
+visible: those apps open their own. Add one only to choose where the window goes. It has no typed
+draft, so pass JSON:
+
+<!-- sample: Comments.kt#popup -->
+```kotlin
+val annotations = viewer.annotations(document)
+// parent takes the annotation's ref as JSON, which its own fields hold.
+val fields = annotations.get(highlight)?.fieldsJson ?: return
+val parent = Json.parseToJsonElement(fields).jsonObject.getValue("ref")
+annotations.create(
+    """{"subtype":"popup","parent":$parent,"rect":{"x":400,"y":80,"width":180,"height":120},"open":false}""",
+    page = page,
+)
+```
+
+An annotation has at most one, on the same page; a second is refused. A note and its popup share
+`open`: change it on either and both change.

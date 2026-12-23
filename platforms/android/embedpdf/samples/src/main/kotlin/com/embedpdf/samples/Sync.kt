@@ -21,6 +21,7 @@ import com.embedpdf.parseSyncSnapshot
 import com.embedpdf.serverSync
 import com.embedpdf.stringifySyncChange
 import com.embedpdf.stringifySyncSnapshot
+import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -30,6 +31,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 // Annotation sync: exchanging changes between copies, letting a server order
 // them, keeping unconfirmed edits in storage, and connecting every document.
@@ -64,6 +66,19 @@ suspend fun catchUpALateCopy(viewer: PdfViewer, document: DocumentInfo, joining:
     // On the copy that joins, opened from the same bytes:
     joining.clientSync(copy).apply(parseSyncSnapshot(text))
     // endregion
+}
+
+/** Opens the PDF again and puts the annotations saved as a snapshot back on it. */
+suspend fun reopenFromASnapshot(viewer: PdfViewer, bytes: ByteArray, file: File): DocumentInfo {
+    // region restore-snapshot
+    // The same bytes the snapshot was made from, not a file saved since.
+    val document = viewer.open(bytes, name = "report.pdf", sync = OpenSync.CLIENT)
+    val saved = withContext(Dispatchers.IO) { file.readText() }
+    val result = viewer.clientSync(document).apply(parseSyncSnapshot(saved))
+    println("${result.applied.size} restored")
+    // Now collect the changes that come in.
+    // endregion
+    return document
 }
 
 /** Applies one person's change with that person's rights. */

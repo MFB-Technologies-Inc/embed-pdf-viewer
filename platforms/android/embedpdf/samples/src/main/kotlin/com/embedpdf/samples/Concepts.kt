@@ -1,23 +1,32 @@
 package com.embedpdf.samples
 
 import android.graphics.RectF
+import com.embedpdf.AnnotationRef
+import com.embedpdf.AttachmentEventChanged
 import com.embedpdf.DocumentEventActiveChanged
 import com.embedpdf.DocumentEventClosed
 import com.embedpdf.DocumentEventLocked
 import com.embedpdf.DocumentEventOpenFailed
 import com.embedpdf.DocumentEventOpened
+import com.embedpdf.DocumentEventOriginKind
 import com.embedpdf.DocumentEventPagesChanged
 import com.embedpdf.DocumentInfo
 import com.embedpdf.DocumentPermission
 import com.embedpdf.PageEditPlacementStart
+import com.embedpdf.PageRef
 import com.embedpdf.PdfException
 import com.embedpdf.PdfViewer
+import com.embedpdf.Point
 import com.embedpdf.Rect
 import com.embedpdf.RenderConfig
 import com.embedpdf.SearchConfig
+import com.embedpdf.SearchHighlightPatch
 import com.embedpdf.SearchHit
 import com.embedpdf.SearchQuery
+import com.embedpdf.SearchSettingsPatch
 import com.embedpdf.ViewerConfigBuilder
+import com.embedpdf.annotations
+import com.embedpdf.attachments
 import com.embedpdf.geometry
 import com.embedpdf.outline
 import com.embedpdf.pageEdit
@@ -29,6 +38,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONObject
 
 // Concepts: coordinates, identity, permissions, events, errors and
 // cancelling.
@@ -175,4 +185,50 @@ suspend fun CoroutineScope.followTheOutline(viewer: PdfViewer, document: Documen
     show()
     // endregion
     return updates
+}
+
+/** Page space to the file's own coordinates, for a tool that reads the PDF itself. */
+fun toFileCoordinates(point: Point, cropLeft: Double, cropTop: Double): Point {
+    // region file-coordinates
+    // cropLeft and cropTop are the crop box's left and top edges, read from the file.
+    val x = cropLeft + point.x
+    val y = cropTop - point.y // the file counts up, page space counts down
+    // endregion
+    return Point(x, y)
+}
+
+/** Reports the attachment changes other people make. */
+suspend fun followOthersFiles(viewer: PdfViewer, document: DocumentInfo) {
+    // region origin
+    viewer.attachments(document).observeEvents().collect { event ->
+        // LOCAL is a change made through this open document, by the user or by your code.
+        if (event is AttachmentEventChanged && event.origin.kind == DocumentEventOriginKind.REMOTE) {
+            println("${event.kind}: ${event.files.size} files")
+        }
+    }
+    // endregion
+}
+
+/** Changes a plugin's settings while the app runs, and puts them back. */
+suspend fun changeSearchColor(viewer: PdfViewer, document: DocumentInfo) {
+    // region settings
+    val search = viewer.search(document)
+    val before = search.settings()
+    // Name only what changes. What you leave out stays as it is.
+    search.updateSettings(SearchSettingsPatch(highlight = SearchHighlightPatch(color = "#a7f3d0")))
+    println("${before.highlight.color} is now ${search.settings().highlight.color}")
+    search.resetSettings() // back to what the config gave
+    // endregion
+}
+
+/** Stores which annotation a record in your app is about, and finds it again. */
+suspend fun findStoredAnnotation(viewer: PdfViewer, document: DocumentInfo, pageNumber: UInt, name: String): AnnotationRef? {
+    // region find-by-name
+    val annotations = viewer.annotations(document)
+    annotations.whenSynced() // the list loads with the document
+    // pageNumber is a stored PageRef.pageObjectNumber. The name has no typed member, so read it as JSON.
+    return annotations.list().firstOrNull {
+        it.page == PageRef(pageNumber) && JSONObject(it.fieldsJson).optString("nm") == name
+    }?.annotationRef
+    // endregion
 }

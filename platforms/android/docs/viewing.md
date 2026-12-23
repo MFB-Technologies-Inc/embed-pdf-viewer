@@ -1,0 +1,579 @@
+# Move around and render pages
+
+How to zoom and move from code, choose a layout, draw over pages, and turn pages into images of your
+own. The ready-made reader handles the gestures already. This page is for everything you do beside
+them.
+
+Four objects do the work. `viewer.pageZoom(document)` and `viewer.pageNavigator(document)` cover the
+common buttons. [`StageCapability`], from `viewer.stage(document)`, is the whole camera: layout,
+scrolling, landing on a spot. [`RenderCapability`], from `viewer.render(document)`, makes images. In a
+composable with a reader session, `session.reader.stage` is the same stage.
+
+[`StageCapability`]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-stage-capability/index.html
+[`RenderCapability`]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-render-capability/index.html
+
+## Zoom and change pages
+
+<!-- sample: Viewing.kt#move -->
+```kotlin
+val zoom = viewer.pageZoom(document)
+zoom.zoomTo(StageZoomTargetLevel(1.5)) // 150%
+if (zoom.canZoomIn()) zoom.zoomIn() // the next step up
+zoom.fitWidth() // keeps fitting when the view is resized
+
+val pages = viewer.pageNavigator(document)
+pages.goToPageIndex(2) // the third page
+if (pages.canGoNext()) pages.nextPage()
+```
+
+`zoomIn` and `zoomOut` go to the next step on a fixed ladder from 5% to 6400%. `zoomTo` takes any
+level, and `zoomBy` a factor. To keep a point still while zooming, pass it as `around`.
+
+The fit modes keep fitting when the view changes size, until the user zooms:
+
+| Call | `ZoomMode` for the settings | Fits |
+| --- | --- | --- |
+| `fitAutomatic` | `AUTOMATIC`, the default | The width, but never past 100% |
+| `fitWidth` | `FIT_WIDTH` | The width |
+| `fitPage` | `FIT_PAGE` | The whole page |
+| `fitAll` | `FIT_ALL` | Every page |
+
+Whatever you ask for stays between the `minZoom` and `maxZoom` settings.
+
+`nextPage` goes past every page of a spread. A page index past the end lands on the last page, and a
+negative one throws `invalid-input`. Before the pages are on screen, a call waits and then lands
+without animating, so you can go to a page as soon as the document is open.
+
+### Page 3 of 12
+
+<!-- sample: Viewing.kt#page-label -->
+```kotlin
+val index by session.reader.pageIndex.collectAsState()
+BasicText("Page ${index + 1} of ${session.pages.size}")
+```
+
+The current page is the one that fills most of the view, and the first page of a spread.
+`session.reader` also has `visiblePages`, `camera` and `isZooming` as flows. Without a reader, collect
+`stage.observeEvents()`: `StageEventPageChanged`, `StageEventZoomChanged`, `StageEventCameraChanged`,
+`StageEventMotionEnded`, `StageEventViewportChanged` and `StageEventSettingsChanged`. `zoomLevel()`
+gives the zoom, and `zoomMode()` whether it's fitting or a level the user picked.
+
+These are page positions, not the numbers printed on the pages. A PDF can label its pages iv or A-1,
+and the Android library can't read those labels.
+
+### Zoom to an area
+
+The reader has no zoom-box gesture: with `ToolId.ZOOM` active, a drag does nothing. Drive it from a
+drag of your own with `beginZoomDrag`, `moveZoomDrag` and `endZoomDrag`, in dp from the reader's top
+left, and draw the box `zoomBox()` returns. A drag under 4 dp counts as a tap and zooms one step. To
+zoom to an area you know, [reveal it](#bring-a-spot-into-view).
+
+## Choose a layout
+
+Change the layout at any time. What you leave out of the patch stays as it is.
+
+<!-- sample: Viewing.kt#book -->
+```kotlin
+stage.updateSettings(
+    StageSettingsPatch(
+        spread = StageSpreadMode.EVEN, // the cover alone, then 2-3, 4-5
+        zoom = ZoomSpecMode(ZoomMode.FIT_WIDTH),
+    ),
+)
+```
+
+| Setting | Values | Starts as |
+| --- | --- | --- |
+| `flow` | `CONTINUOUS` scrolls through all pages, `PAGED` shows one page or spread at a time | `CONTINUOUS` |
+| `layout` | `VERTICAL`, `HORIZONTAL`, `GRID` | `VERTICAL` |
+| `spread` | `NONE`, `ODD` pairs 1-2 and 3-4, `EVEN` shows the cover alone, then 2-3 | `NONE` |
+| `sizing` | `INTRINSIC` keeps each page's size, `UNIFORM` makes them equally wide | `INTRINSIC` |
+| `columns` | For `GRID`: about square, as many as fit, or a count | About square |
+| `direction` | `LTR`, or `RTL` for books read from the right | `LTR` |
+| `zoom`, `minZoom`, `maxZoom` | A mode or a level, and the limits | Automatic, 0.05, 64 |
+| `padding` | Space around the pages, dp | 24, or 4 up to 600 dp wide |
+| `gap` | Space between pages | 16 |
+| `pageFrame` | Space around each page for things you draw, one inset per side | 0 |
+| `viewRotation` | The whole view, turned | 0 |
+| `scrollBehavior` | `SMOOTH` animates calls, `INSTANT` jumps | `SMOOTH` |
+
+Each document has its own copy of these settings, unlike the settings of other plugins. The ones you
+[pass to the config](#fit-the-layout-to-the-window) are what every document starts with, and
+`resetSettings()` goes back to them.
+
+`RTL` lays horizontal pages out from the right and binds spreads there too. It doesn't change text
+selection or your own interface.
+
+`pageFrame` makes room beside a page for a label or a caption. The page overlay covers the page only,
+so draw into the frame at offsets outside the page's bounds.
+
+There's no lock on a setting. If your app fixes the layout, don't offer a control for it, and turn
+off the [commands](commands-and-tools.md) that change it.
+
+### Show one page at a time
+
+With `flow = StageFlow.PAGED` a swipe turns the page. When the page is zoomed in, the swipe first has
+to start at the page's edge, so panning never turns it by accident. `turnGestures = false` stops the
+swipe, and leaves `nextPage` and your buttons as the way to turn.
+
+### Fit the layout to the window
+
+Rules change settings when the reader's own size changes, in split screen too:
+
+<!-- sample: Viewing.kt#responsive -->
+```kotlin
+val model = PdfReaderModel(
+    configure = {
+        it.stage(
+            StageConfig(
+                settings = StageSettingsPatch(spread = StageSpreadMode.NONE),
+                // Your list replaces the built-in rule, so it brings its own phone padding.
+                responsive = listOf(
+                    StageResponsiveRule("phone", StageBoxQuery(maxWidth = 600.0), StageSettingsPatch(padding = 4.0)),
+                    StageResponsiveRule("wide", StageBoxQuery(minWidth = 840.0), StageSettingsPatch(spread = StageSpreadMode.ODD)),
+                ),
+            ),
+        )
+    },
+)
+```
+
+A rule can test the width, the height and the orientation, in dp with the limits included, and
+applies when all of its tests pass. If several rules set the same thing, the last one wins. The
+built-in rule named `compact` cuts the padding to 4 up to 600 dp wide. A list of your own replaces it,
+and an empty list turns it off. `activeRules()` says which apply now, and `setResponsiveRules` swaps
+them.
+
+### Turn the view
+
+`stage.rotateViewBy(90.0)` turns what the user sees, clockwise. It isn't saved, and other people don't see it.
+To turn a page in the file, use the [page editor](document-structure.md#read-and-edit-pages), which
+needs `doc.pages.assemble`.
+
+### Show pages at their real size
+
+At 100% a page is drawn at 1.33 dp a point, the scale browsers use. A dp is nominally 1/160 inch, so
+that comes out near 60% of the size on paper. For a 100% close to life size, set
+`viewUnitsPerPoint = 160.0 / 72.0`. Phones round their density, so expect it to be a few percent off.
+
+### Turn gestures off
+
+Set `session.reader.isPanEnabled = false` to stop one finger from scrolling, for example over a page
+you want kept still. Pinching and double tapping still zoom.
+
+The stage has settings the Android reader stores and ignores: `zoomGestures`, `interaction`,
+`panFallback` and the look of the zoom box. To keep the zoom fixed, set `minZoom` and `maxZoom` to
+the same level.
+
+The arrow keys and the zoom shortcuts work once you
+[send key presses to the commands](plugins.md#use-the-standard-commands).
+
+## Bring a spot into view
+
+`stage.reveal(page)` moves as little as it can, and not at all when the page is on screen. Give it a
+`rect`, a `zoom` or an `anchor` and it lands exactly there:
+
+<!-- sample: Viewing.kt#reveal -->
+```kotlin
+stage.reveal(
+    hit.page,
+    StageRevealOptions(
+        rect = hit.bounds,
+        zoom = StageRevealZoomLevel(1.5),
+        anchor = StageRevealAnchor(y = StageRevealAnchorValueFraction(0.35)),
+    ),
+)
+```
+
+`rect` is in [page coordinates](concepts.md#page-coordinates). The zoom can fit the rect, its width or
+its height, be a level, or be kept. The anchor says where in the view the rect ends up: a fraction,
+or `StageRevealWord` for the start, center or end.
+
+Four settings decide where things land when a call doesn't say:
+
+| Setting | Decides | Starts as |
+| --- | --- | --- |
+| `fitAlign` | Where pages sit when there's room to spare | Center |
+| `arrivalAlign` | Which part of a page you see after going to it | Top left |
+| `zoomAlign` | Which point stays still when zooming without `around` | Center |
+| `anchorAlign` | Which point stays still when the layout or the view's size changes | Top left |
+
+### Save and open a place
+
+A destination is a page and a place on it, the same thing a PDF's outline and links hold:
+
+<!-- sample: Viewing.kt#destination -->
+```kotlin
+// The point goes to the view's top left. A null zoom keeps the zoom.
+stage.goToDestination(StagePageDestinationXyz(page, x, y, zoom = null))
+// Later, the place to store. It is null until a page is on screen.
+val place = stage.currentDestination()
+if (place is StagePageDestinationXyz) println("${place.page} at ${place.x}, ${place.y}")
+```
+
+Besides `StagePageDestinationXyz` there are kinds that fit the page, its width, its height or a
+rectangle. Going to a page the document no longer has does nothing. The types aren't serializable, so
+store the page's object number, `x`, `y` and `zoom` yourself. To put a user back where they were in
+one step, see [Return to where the reader was](compose-reader.md#return-to-where-the-reader-was).
+
+## Draw a scrollbar
+
+The reader draws no scrollbar. `scrollMetrics()` has what you need for one, in dp:
+
+<!-- sample: Viewing.kt#scroll-thumb -->
+```kotlin
+val stage = session.reader.stage
+val camera by session.reader.camera.collectAsState()
+// Every camera move reads the metrics again.
+val metrics by produceState<StageScrollMetrics?>(null, stage, camera) {
+    value = try {
+        stage.scrollMetrics()
+    } catch (e: PdfException) {
+        null // the document closed, say
+    }
+}
+Box(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopRight) {
+    StageReader(session.reader, Modifier.fillMaxSize())
+    val scroll = metrics
+    if (scroll != null && scroll.scrollableY) {
+        val height = scroll.clientHeight * scroll.clientHeight / scroll.scrollHeight
+        val top = scroll.scrollTop * scroll.clientHeight / scroll.scrollHeight
+        Box(Modifier.absoluteOffset(y = top.dp).size(4.dp, height.dp).background(Color.Gray))
+    }
+}
+```
+
+`scrollTo` and `scrollBy` move the view, for a thumb the user can drag.
+
+## Two views of one document
+
+A document has one camera, so two readers on it scroll together. To show two places in one file side
+by side, open its bytes twice. That costs the memory twice, and an edit in one copy doesn't show in
+the other. For two different documents, see
+[Show documents side by side](tabs.md#show-documents-side-by-side).
+
+## Draw over the pages
+
+The `pageOverlay` of `PdfReader`, and the content of `StageReader`, are drawn on top of each page.
+`visiblePage.localRect(rect, info)` turns page coordinates into dp inside it, so what you draw follows
+every scroll and zoom.
+[Draw over a page and take its touches](compose-reader.md#draw-over-a-page-and-take-its-touches) has
+the basics.
+
+There's no way to replace how one annotation is drawn: annotations are part of the page image. You can
+draw your own on top, or take them all out with `includeAnnotations = false` in
+[images you render yourself](#render-a-page-yourself).
+
+### Pin a badge to an annotation
+
+This puts the number of replies on the corner of each annotation that has some:
+
+<!-- sample: Viewing.kt#badge -->
+```kotlin
+val phase by model.phase.collectAsState()
+val session = (phase as? PdfReaderModel.Phase.Ready)?.session
+val badges by produceState(emptyList<Pair<AnnotationInfo, Int>>(), session) {
+    value = emptyList()
+    if (session == null) return@produceState
+    try {
+        val annotations = session.viewer.annotations(session.document)
+        suspend fun read() = annotations.threads.threads()
+            .filter { it.replies.isNotEmpty() }
+            .mapNotNull { thread -> annotations.get(thread.root.annotationRef)?.let { it to thread.replies.size } }
+        coroutineScope {
+            launch(start = CoroutineStart.UNDISPATCHED) {
+                annotations.observeEvents().collect { event ->
+                    if (event is AnnotationEventCreated || event is AnnotationEventUpdated ||
+                        event is AnnotationEventDeleted || event is AnnotationEventResynced
+                    ) {
+                        value = read()
+                    }
+                }
+            }
+            value = read()
+        }
+    } catch (e: PdfException) {
+        Log.w("Reader", e.detail) // the document closed, say
+    }
+}
+PdfReader(
+    model,
+    Modifier.fillMaxSize(),
+    pageOverlay = { visiblePage, shown ->
+        val info = shown.pageInfo(visiblePage)
+        if (info != null) {
+            Box(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
+                for ((annotation, replies) in badges.filter { it.first.page == visiblePage.page }) {
+                    // Recomputed on every scroll and zoom, so the badge stays on the corner.
+                    val rect = visiblePage.localRect(annotation.rect, info)
+                    BasicText(
+                        "$replies",
+                        Modifier.absoluteOffset(rect.right.dp, rect.top.dp).background(Color.Yellow).padding(2.dp),
+                    )
+                }
+            }
+        }
+    },
+)
+```
+
+The badges move after a drag or an edit lands, not while the finger is down. The model needs the
+annotation plugin, which `Feature.TOOLS` installs.
+
+### Show a card on hover
+
+A mouse or a trackpad can point without pressing. The reader forwards presses only, so send the
+moves to the pointer hub yourself, and the annotation plugin tells you what's under them:
+
+<!-- sample: Viewing.kt#hover-card -->
+```kotlin
+val stage = session.reader.stage
+var hovered by remember(session) { mutableStateOf<AnnotationInfo?>(null) }
+var pointer by remember(session) { mutableStateOf<Point?>(null) }
+LaunchedEffect(session) {
+    try {
+        val annotations = session.viewer.annotations(session.document)
+        annotations.observeEvents().collect { event ->
+            if (event is AnnotationEventHoverChanged) hovered = event.annotationRef?.let { annotations.get(it) }
+        }
+    } catch (e: PdfException) {
+        Log.w("Reader", e.detail) // the document closed, say
+    }
+}
+// The reader forwards touches only, so send the mouse's moves yourself.
+LaunchedEffect(session, pointer) {
+    try {
+        val at = pointer
+        val hit = at?.let { stage.pageAt(it) }
+        session.viewer.interaction(session.document).dispatchPointer(
+            PointerSample(
+                phase = PointerPhase.MOVE,
+                viewport = at ?: Point(0.0, 0.0),
+                page = hit?.let { PointerPageHit(it.page, it.point, it.scale, it.rotation, it.zoom) },
+                modifiers = Modifiers(),
+                pointerType = PointerKind.MOUSE,
+            ),
+        )
+    } catch (e: PdfException) {
+        Log.w("Reader", e.detail)
+    }
+}
+StageReader(
+    session.reader,
+    Modifier.fillMaxSize().pointerInput(session) {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent()
+                val mouse = event.changes.first()
+                if (mouse.type != PointerType.Mouse || mouse.pressed) continue
+                // In dp from the reader's top left, which is what the stage takes.
+                pointer = if (event.type == PointerEventType.Exit) {
+                    null
+                } else {
+                    Point((mouse.position.x / density).toDouble(), (mouse.position.y / density).toDouble())
+                }
+            }
+        }
+    },
+) { visiblePage ->
+    val annotation = hovered?.takeIf { it.page == visiblePage.page } ?: return@StageReader
+    val info = session.pageInfo(visiblePage) ?: return@StageReader
+    val rect = visiblePage.localRect(annotation.rect, info)
+    BasicText(
+        annotation.contents.orEmpty(),
+        Modifier.absoluteOffset(rect.left.dp, rect.bottom.dp).background(Color.White).border(1.dp, Color.Gray).padding(8.dp),
+    )
+}
+```
+
+Put the `pointerInput` on the reader's own modifier, as here. On an overlay it would take the touches
+that select text and fill in fields. A touch screen never hovers, so offer a tap as well.
+
+## Take a snapshot
+
+The snapshot tool copies part of a page as a picture. The user drags a box, or taps for the whole page:
+
+<!-- sample: Viewing.kt#snapshot -->
+```kotlin
+val render = viewer.render(document)
+if (!render.canSnapshot()) return
+viewer.interaction(document).activateTool(ToolId.SNAPSHOT)
+// null means the snapshot was let go.
+render.observeSnapshotChanges().collect { snapshot ->
+    if (snapshot != null) onPicture(snapshot.image().image.toBitmap())
+}
+```
+
+The picture is as the page is shown, turned with the view and with edits that aren't saved yet. It
+has 2 pixels a point, or what `RenderSettings.snapshot` says, and at most 16 million pixels. It needs
+`doc.render` and `doc.content.copy`.
+
+The reader doesn't draw the box. Read `render.snapshotBox(page)` in a page overlay whenever
+`viewer.observeStateRevisions()` emits, and draw it. The snapshot stays until the user picks another
+tool or you call `clearSnapshot()`.
+
+## Render a page yourself
+
+<!-- sample: Viewing.kt#export-page -->
+```kotlin
+val rendered = viewer.render(document).renderPage(
+    page,
+    // 2 pixels a point is 144 DPI. No annotations also leaves the form fields out, so ask for them.
+    RenderPageOptions(scale = 2.0, includeAnnotations = false, includeFormFields = true),
+)
+withContext(Dispatchers.IO) {
+    rendered.image.toBitmap().compress(Bitmap.CompressFormat.PNG, 100, out)
+}
+```
+
+A page is measured in points, 72 to the inch. `scale` is pixels per point, so 1 is 72 DPI and 300 DPI
+is `300.0 / 72.0`. Or give `width` in pixels, which wins over `scale`. A bitmap takes 4 bytes a
+pixel: a Letter page at 300 DPI is 2550 by 3300 pixels, about 34 MB. A `RenderedPage` stays valid
+after the document closes.
+
+The result is pixels, not a file. Use `Bitmap.compress` for PNG, JPEG or WebP. The `format` and
+`quality` settings have no effect on Android.
+
+Pages always render on opaque white. There's no transparent or colored background. See
+[Support dark mode](appearance.md#support-dark-mode) for what that means in the dark.
+
+For printing, `scale = 150.0 / 72.0` gives 150 DPI, about 8.4 MB for a Letter page. Check
+`viewer.allows(DocumentPermission.PRINT, document)` first, because `renderPage` asks only for
+`doc.render`. Above 150 DPI, check `DocumentPermission.PRINT_HIGH`. Render one page, hand it to the
+print job, and then render the next.
+
+To render part of a page, pass `rect`:
+
+<!-- sample: Viewing.kt#render-part -->
+```kotlin
+val part = viewer.render(document).renderPage(
+    page,
+    // 200 by 100 points at 4 pixels a point: 800 by 400 pixels.
+    RenderPageOptions(rect = Rect(72.0, 72.0, 200.0, 100.0), scale = 4.0),
+)
+return part.image.toBitmap()
+```
+
+### Render many pages
+
+<!-- sample: Viewing.kt#render-batch -->
+```kotlin
+val pages = viewer.pages(document).take(12).map { it.page }
+val batch = viewer.render(document).renderPages(pages, RenderPageOptions(width = 300.0))
+for (failure in batch.failed) Log.w("Previews", "${failure.page}: ${failure.error.message}")
+return batch.applied.associate { it.page to it.rendered.image.toBitmap() }
+```
+
+`renderPages` works on four pages at a time unless you change `concurrency`. One bad page doesn't
+stop the rest: it goes in `failed` with its error. All the images are in memory together, so render a
+long document in parts.
+
+### Get a thumbnail
+
+<!-- sample: Viewing.kt#thumbnail -->
+```kotlin
+val render = viewer.render(document)
+if (!render.canRenderThumbnail()) return null
+val first = viewer.pages(document).firstOrNull() ?: return null
+return render.renderThumbnail(first.page).image.toBitmap()
+```
+
+A thumbnail is 512 pixels on its long side and isn't turned with the page. For a scrolling strip use
+[`ThumbnailModel`], which turns them, and keeps the last 128 in memory, up to about 128 MB.
+
+[`ThumbnailModel`]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/models/com.embedpdf.models/-thumbnail-model/index.html
+
+### What the picture includes
+
+`includeAnnotations` and `includeFormFields` start as `null`: draw them if the user may see them.
+`false` leaves them out, and `true` throws `permission-denied` if the user may not. Leaving out the
+annotations leaves out the form fields too, unless you ask for those.
+
+| To get | The user needs |
+| --- | --- |
+| A page | `doc.render` |
+| A thumbnail | `doc.render.thumbnail`, which `doc.render` includes |
+| Annotations in it | `doc.annotate.read` |
+| Form fields in it | `doc.forms.read` |
+| A snapshot | `doc.render` and `doc.content.copy` |
+
+### Keep your own images up to date
+
+An edit makes the images you made out of date. [`RenderRevisions`] counts the changes to each page:
+start it with `run()`, follow `revisions`, and render a page again when its number goes up. The
+reader does this for its own pages. If your app changes something the library can't see, call
+`render.invalidate(pages)` and every view of those pages renders again.
+
+[`RenderRevisions`]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/models/com.embedpdf.models/-render-revisions/index.html
+
+### While a page loads
+
+In the reader each page shows a spinner until its first image is ready, and a short message if it
+can't be rendered. You can't replace either one. Use `pageOverlay` to cover them, or build the page
+from the pieces: `PageImageView` calls `onPresented` when an image is up and `onError` when it fails,
+and `TiledPageImage` reports its progress through `onPhase`. The `slowAfterMs`
+setting is stored and has no effect on Android: nothing tells you a page is slow. Start a timer when
+the page appears and stop it in `onPresented` if you want a message for that.
+
+## Draw pages on your own surface
+
+For huge zoom levels, a page is drawn from tiles. [`TiledPageModel`] asks for them, keeps them and
+tells you what to draw, and `TiledPageImage` puts them in Compose. Use those first.
+
+If you draw into a canvas or a texture of your own, talk to the renderer directly. Take a
+`RenderViewDemand` from `render.viewDemand(id)`, one for each view, and say what's visible:
+
+<!-- sample: Viewing.kt#custom-surface -->
+```kotlin
+val s = pixelsPerPoint.toFloat()
+fun draw(bitmap: Bitmap, at: Rect) {
+    val r = at.toRectF()
+    canvas.drawBitmap(bitmap, null, RectF(r.left * s, r.top * s, r.right * s, r.bottom * s), null)
+}
+// The whole page, at most 640 pixels wide unless the settings say otherwise.
+draw(render.renderSource(page.page, pixelsPerPoint).image.toBitmap(), Rect(0.0, 0.0, page.width, page.height))
+
+demand.setDemand(page.page, RenderPageViewDemand(desiredDeviceWidth = page.width * pixelsPerPoint, visibleRect = visible))
+val painted = mutableSetOf<String>()
+// A tile that fails never arrives, so stop after five seconds.
+withTimeoutOrNull(5.seconds) {
+    while (true) {
+        val plan = demand.plan(page.page)
+        // Coarse tiles first. While the picture above is sharp enough, there are none.
+        for (tile in plan.paint.sortedBy { it.z }) {
+            if (tile.key in painted) continue
+            val image = demand.tileImage(page.page, tile.key) ?: continue
+            draw(image.image.toBitmap(), tile.rect)
+            painted += tile.key
+            // Lets the plan drop the coarser tile this one covers.
+            demand.markPainted(page.page, tile.key)
+        }
+        if (plan.fetching.isEmpty() && plan.paint.all { it.key in painted }) break
+        delay(32)
+    }
+}
+```
+
+The sample draws an unrotated page once. Call `setDemand` again on every scroll and zoom, `release(page)`
+when the page leaves the screen and `dispose()` when the view does. The ready-made reader can't hand
+its page drawing to you: your surface replaces it.
+
+[`TiledPageModel`]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/models/com.embedpdf.models/-tiled-page-model/index.html
+
+### Tune tiles and memory
+
+`RenderSettings` changes how tiled pages load. Pass them with `ViewerConfigBuilder.render`, or change
+them later with `render.updateSettings`.
+
+| Setting | What more of it costs | Starts as |
+| --- | --- | --- |
+| `fullPage.maxWidth` | The blurry picture below the tiles gets sharper, and takes more memory | 640 px |
+| `fullPage.quantize` | Fixed widths reuse more pictures, each a bit larger than needed | Exact widths |
+| `tiles.size` | Fewer, bigger tiles: less overhead, more pixels off screen | 512 px |
+| `tiles.maxScale` | Sharper at extreme zoom | 128 px a point |
+| `tiles.prefetch` | Less white while scrolling, more tiles nobody looks at | Half a view |
+| `tiles.settleMs` | Fewer renders during a zoom, a longer blur after it | 150 ms |
+
+They don't affect `renderPage`, nor `PdfReader` and `StageReader`. Those draw each page as one image of
+at most 16.8 million pixels (64 MB), so text gets soft at high zoom. Use `TiledPageImage` where that matters,
+such as for plans and maps.

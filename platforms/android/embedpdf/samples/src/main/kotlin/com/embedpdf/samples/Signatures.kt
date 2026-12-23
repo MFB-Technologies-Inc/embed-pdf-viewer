@@ -1,0 +1,316 @@
+package com.embedpdf.samples
+
+import com.embedpdf.DocumentInfo
+import com.embedpdf.FormConfig
+import com.embedpdf.FormFieldRef
+import com.embedpdf.HttpSignatureTransport
+import com.embedpdf.PdfException
+import com.embedpdf.PdfViewer
+import com.embedpdf.Point
+import com.embedpdf.SaveMode
+import com.embedpdf.SignatureCompletion
+import com.embedpdf.SignatureConfig
+import com.embedpdf.SignatureEventInvalidationPredicted
+import com.embedpdf.SignatureEventValidated
+import com.embedpdf.SignatureFieldLock
+import com.embedpdf.SignatureFieldLockAction
+import com.embedpdf.SignatureKind
+import com.embedpdf.SignatureMarkAsset
+import com.embedpdf.SignatureMarkSource
+import com.embedpdf.SignaturePlaceTargetField
+import com.embedpdf.SignaturePrepareInput
+import com.embedpdf.SignaturePrepared
+import com.embedpdf.SignatureRevocationRoute
+import com.embedpdf.SignatureSignInput
+import com.embedpdf.SignatureSignerInput
+import com.embedpdf.SignatureSummary
+import com.embedpdf.SignatureTimestampAuthority
+import com.embedpdf.SignatureTransportHeader
+import com.embedpdf.SignatureTrustAnchor
+import com.embedpdf.SignatureTrustAnswer
+import com.embedpdf.SignatureTrustGapReason
+import com.embedpdf.SignatureTrustSourceApp
+import com.embedpdf.SignatureTrustSourceGap
+import com.embedpdf.SignatureTrustStatus
+import com.embedpdf.SignatureTrustUse
+import com.embedpdf.SignatureTrustedCertificate
+import com.embedpdf.SignatureVerdict
+import com.embedpdf.StampAddAssetInput
+import com.embedpdf.StampAssetKind
+import com.embedpdf.StampCreateLibraryOptions
+import com.embedpdf.StampMarkInk
+import com.embedpdf.StampMarkText
+import com.embedpdf.ViewerConfigBuilder
+import com.embedpdf.foreignTrust
+import com.embedpdf.form
+import com.embedpdf.setSignatureTransport
+import com.embedpdf.setTrust
+import com.embedpdf.signatures
+import com.embedpdf.stamps
+import com.embedpdf.trustedCertificates
+import java.io.IOException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+
+// Signatures in depth: signing options, timestamps, validation data, two-step signing,
+// and reading what a verdict says.
+
+/** Signs a field with the signer's own words beside the certificate's name. */
+suspend fun signWithDetails(viewer: PdfViewer, document: DocumentInfo, field: FormFieldRef, mark: ByteArray): ByteArray {
+    // region sign-details
+    val signatures = viewer.signatures(document)
+    val done = signatures.sign(
+        SignatureSignInput(
+            field = field,
+            mark = SignatureMarkSource(mark),
+            signer = SignatureSignerInput(reason = "Approved", location = "Amsterdam"),
+        ),
+    )
+    // The signature is sealed even when the validation data couldn't be added after it.
+    done.validationInfoError?.let { println("signed, but not yet checkable for years: ${it.detail}") }
+    return viewer.save(document, SaveMode.INCREMENTAL)
+    // endregion
+}
+
+/** Certifies a document that nobody has signed, so only filling in and signing stay allowed. */
+suspend fun certifyDocument(viewer: PdfViewer, document: DocumentInfo, field: FormFieldRef, mark: ByteArray) {
+    // region certify
+    // For a viewer built with .signature(SignatureConfig(allowCertify = true)).
+    val signatures = viewer.signatures(document)
+    signatures.refresh()
+    // Only a document's first signature can certify it.
+    if (signatures.canCertify() && signatures.signatures().isEmpty()) {
+        val done = signatures.sign(SignatureSignInput(field = field, mark = SignatureMarkSource(mark), certify = 2u))
+        println("still allowed: ${done.protection.enforced}") // FILL
+    }
+    // endregion
+}
+
+/** Signs and locks the price fields, whatever the form's groups say. */
+suspend fun signAndLock(viewer: PdfViewer, document: DocumentInfo, field: FormFieldRef) {
+    // region lock
+    viewer.signatures(document).sign(
+        SignatureSignInput(
+            field = field,
+            // `price` covers `price.net` and `price.total` too.
+            lock = SignatureFieldLock(SignatureFieldLockAction.INCLUDE, fields = listOf("price", "currency")),
+        ),
+    )
+    val locked = viewer.form(document).fields().filter { it.lockedBy != null }
+    println("locked: ${locked.map { it.name }}")
+    // endregion
+}
+
+/** A viewer whose signatures carry a timestamp and the data to check them years later. */
+suspend fun viewerForLastingSignatures(token: String, companyRoot: ByteArray, authorityRoot: ByteArray): PdfViewer {
+    // region timestamps
+    val headers = listOf(SignatureTransportHeader("Authorization", "Bearer $token"))
+    val viewer = PdfViewer(
+        ViewerConfigBuilder()
+            .interaction()
+            .form(FormConfig())
+            .signature(
+                SignatureConfig(
+                    // Every signature carries a timestamp from here on, or isn't made.
+                    timestampAuthority = SignatureTimestampAuthority(
+                        url = "https://api.example.com/timestamp",
+                        headers = headers,
+                        timeoutMs = 15_000u,
+                        retries = 2u,
+                    ),
+                    // After each signing: ask whether its certificates were good, and store the answers.
+                    revocation = SignatureRevocationRoute(url = "https://api.example.com/revocation", headers = headers),
+                    // Then timestamp the document, answers included.
+                    documentTimestamp = true,
+                ),
+            ),
+    )
+    viewer.start()
+    viewer.setSignatureTransport(HttpSignatureTransport())
+    viewer.setTrust(
+        trustedCertificates(
+            listOf(
+                SignatureTrustedCertificate(
+                    companyRoot,
+                    uses = listOf(SignatureTrustUse.SIGNATURES, SignatureTrustUse.CERTIFICATION),
+                ),
+                SignatureTrustedCertificate(authorityRoot, uses = listOf(SignatureTrustUse.TIMESTAMPS)),
+            ),
+        ),
+    )
+    // endregion
+    return viewer
+}
+
+/** Adds the validation data a signature lacks, and reads how long it lasts. */
+suspend fun addMissingValidationData(viewer: PdfViewer, document: DocumentInfo): ByteArray? {
+    // region validation-info
+    val signatures = viewer.signatures(document)
+    signatures.refresh()
+    var added = false
+    for (verdict in signatures.validate()) {
+        if (verdict.signature.kind != SignatureKind.SIGNATURE || verdict.longTerm.enabled) continue
+        for (gap in verdict.longTerm.missing) println("${gap.certificate}: ${gap.reason}")
+        if (!signatures.canAddValidationInfo()) continue
+        try {
+            signatures.addValidationInfo(verdict.signature.field)
+            added = true
+        } catch (e: PdfException) {
+            // One answer is missing, so none was stored. The signature itself is as it was.
+            println("${verdict.signature.fieldName}: ${e.detail}")
+        }
+    }
+    return if (added) viewer.save(document, SaveMode.INCREMENTAL) else null
+    // endregion
+}
+
+/** Signs with a service that returns a finished signature over the document's digest. */
+suspend fun signWithService(
+    viewer: PdfViewer,
+    document: DocumentInfo,
+    field: FormFieldRef,
+    mark: ByteArray,
+    requestSignature: suspend (SignaturePrepared) -> ByteArray,
+): SignatureCompletion {
+    // region two-step
+    val signatures = viewer.signatures(document)
+    val prepared = signatures.prepareSignature(
+        SignaturePrepareInput(field = field, mark = SignatureMarkSource(mark), contentsSizeBytes = 32_768u),
+    )
+    try {
+        // Send `digest`, `algorithm` and `subFilter`. The answer is a detached CMS signature (DER).
+        val cms = requestSignature(prepared)
+        return try {
+            signatures.completeSignature(prepared.signingId, cms)
+        } catch (e: PdfException) {
+            if (e.code != PdfException.Code.OPERATION_FAILED) throw e
+            // A timestamp authority that didn't answer. The same CMS can go in again.
+            signatures.completeSignature(prepared.signingId, cms)
+        }
+    } catch (e: Exception) {
+        // The document takes no change while a signing is pending, so give it up.
+        withContext(NonCancellable) { signatures.cancelPending() }
+        throw e
+    }
+    // endregion
+}
+
+/** The line to show for one signature: who, how sure, and when. */
+fun describeSignature(verdict: SignatureVerdict): String {
+    // region who-signed
+    val status = when {
+        verdict.invalidationPredicted -> "Will be invalid once saved"
+        verdict.shownSummary == SignatureSummary.VALID -> "Valid"
+        verdict.shownSummary == SignatureSummary.INVALID -> "Invalid"
+        verdict.shownSummary == SignatureSummary.INDETERMINATE -> "Couldn't be checked"
+        // VALID_UNTRUSTED: intact, and the signer isn't one you trust, or nobody could say.
+        verdict.trust == SignatureTrustStatus.UNKNOWN -> "Signer not checked"
+        else -> "Signer not trusted"
+    }
+    // The certificate's name says who signed only when the file as opened and as it is now both check out.
+    val valid = verdict.summary == SignatureSummary.VALID && verdict.persistedSummary == SignatureSummary.VALID
+    val who = "${if (valid) "Signed by" else "Certificate holder:"} ${verdict.signerName ?: "unknown"}"
+
+    val stamp = verdict.timestamp
+    val time = if (stamp?.summary == SignatureSummary.VALID) {
+        "${stamp.stampedAt}, confirmed by ${stamp.authorityName}"
+    } else {
+        "${verdict.signature.signer.signedAt ?: "no time given"}, by the signer's clock"
+    }
+    // endregion
+    return "$status. $who. $time"
+}
+
+/** Follows what unsaved edits do to the signatures, for a banner over the document. */
+suspend fun warnBeforeSaving(viewer: PdfViewer, document: DocumentInfo, showWarning: (String?) -> Unit) {
+    // region before-save
+    val signatures = viewer.signatures(document)
+    signatures.observeEvents().collect { event ->
+        when (event) {
+            is SignatureEventInvalidationPredicted ->
+                showWarning("Saving this change breaks a signature. ${event.detail.orEmpty()}")
+            // Also after an undo, when the prediction no longer holds.
+            is SignatureEventValidated ->
+                if (event.documentVerdict?.invalidationPredicted != true) showWarning(null)
+            else -> Unit
+        }
+    }
+    // endregion
+}
+
+/** Trusts what your own directory answers, one certificate at a time. */
+suspend fun trustYourDirectory(viewer: PdfViewer, findIssuers: suspend (ByteArray) -> List<ByteArray>) {
+    // region trust-provider
+    val source = SignatureTrustSourceApp("Company directory")
+    val directory = foreignTrust { request ->
+        try {
+            SignatureTrustAnswer(
+                anchors = findIssuers(request.certificate).map { der ->
+                    SignatureTrustAnchor(der, uses = listOf(SignatureTrustUse.SIGNATURES), source = source)
+                },
+            )
+        } catch (e: IOException) {
+            // "Couldn't look" and not "found nothing": the signer reads UNKNOWN instead of UNTRUSTED.
+            SignatureTrustAnswer(
+                anchors = emptyList(),
+                missing = listOf(SignatureTrustSourceGap(source, SignatureTrustGapReason.NOT_LOADED, e.message)),
+            )
+        }
+    }
+    viewer.setTrust(directory)
+    // endregion
+}
+
+/** Reads what changed after the first signature, and the file as it was signed. */
+suspend fun inspectChanges(viewer: PdfViewer, document: DocumentInfo): ByteArray? {
+    // region changes
+    val signatures = viewer.signatures(document)
+    signatures.refresh()
+    val first = signatures.signatures().firstOrNull() ?: return null
+    val analysis = signatures.analyzeChanges(since = first.index.toInt())
+    println("${analysis.verdict} after ${first.fieldName}")
+    // The change that decided it.
+    analysis.primary?.let { println("${it.rule}: ${it.detail.orEmpty()}") }
+
+    // The file exactly as the signature sealed it: open it, or keep it as evidence.
+    return if (signatures.canReadRevision()) signatures.readRevision(first.field) else null
+    // endregion
+}
+
+/** Keeps a person's drawn signature and typed initials for the next time. */
+suspend fun keepPersonalMarks(viewer: PdfViewer, name: String, initials: String, strokes: List<List<Point>>): String {
+    // region personal-marks
+    val stamps = viewer.stamps()
+    val library = stamps.createLibrary(name, StampCreateLibraryOptions(kind = "signatures"))
+    val signature = stamps.createAsset(
+        StampAddAssetInput(
+            libraryId = library,
+            label = "Signature",
+            kind = StampAssetKind.SIGNATURE,
+            mark = StampMarkInk(strokes = strokes, color = "#1a237e", strokeWidth = 2.0),
+        ),
+    )
+    stamps.createAsset(
+        StampAddAssetInput(
+            libraryId = library,
+            label = "Initials",
+            kind = StampAssetKind.INITIALS,
+            mark = StampMarkText(text = initials, fontFamily = "times-italic", color = "#1a237e", fontSize = 24.0),
+        ),
+    )
+    // endregion
+    return signature
+}
+
+/** Puts a kept signature in a field, or lets the user tap where it goes. */
+suspend fun usePersonalMark(viewer: PdfViewer, document: DocumentInfo, assetId: String, field: FormFieldRef?) {
+    // region use-mark
+    if (field != null) {
+        // Signs, draws or asks, by the signature mode.
+        viewer.signatures(document).place(SignatureMarkAsset(assetId), SignaturePlaceTargetField(field))
+    } else {
+        // The next tap decides: into the signature or image field under it, or else a stamp on the page.
+        viewer.stamps().arm(assetId, document)
+    }
+    // endregion
+}

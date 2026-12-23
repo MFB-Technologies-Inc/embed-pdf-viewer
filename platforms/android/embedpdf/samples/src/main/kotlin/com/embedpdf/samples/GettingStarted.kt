@@ -2,9 +2,20 @@ package com.embedpdf.samples
 
 import android.app.Application
 import android.util.Log
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -17,6 +28,7 @@ import com.embedpdf.compose.PdfReader
 import com.embedpdf.models.PdfReaderModel
 import com.embedpdf.pageNavigator
 import com.embedpdf.search
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
@@ -109,5 +121,31 @@ suspend fun goToLastPage(reader: PdfReaderModel) {
     // Read the session each time: the next open or close replaces it.
     val session = (reader.phase.value as? PdfReaderModel.Phase.Ready)?.session ?: return
     session.viewer.pageNavigator(session.document).goToLastPage()
+    // endregion
+}
+
+/** The reader under the app's own toolbar and colors. */
+@Composable
+fun ReaderWithToolbar(model: ReaderViewModel = viewModel(), onShare: (PdfReaderModel.Session) -> Unit) {
+    // region reader-toolbar
+    val phase by model.reader.phase.collectAsState()
+    val session = (phase as? PdfReaderModel.Phase.Ready)?.session
+    val scope = rememberCoroutineScope()
+    // The reader and its controls take their colors from the theme.
+    MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF00696D))) {
+        Column(Modifier.fillMaxSize()) {
+            if (session != null) {
+                val stage = session.reader.stage
+                val camera by session.reader.camera.collectAsState()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { scope.launch { stage.zoomOut() } }) { Text("-") }
+                    Text("${((camera?.zoom ?: 1.0) * 100).roundToInt()}%")
+                    TextButton(onClick = { scope.launch { stage.zoomIn() } }) { Text("+") }
+                    TextButton(onClick = { onShare(session) }) { Text("Share") }
+                }
+            }
+            PdfReader(model.reader, Modifier.weight(1f), onError = { error -> Log.w("Reader", error.detail) })
+        }
+    }
     // endregion
 }

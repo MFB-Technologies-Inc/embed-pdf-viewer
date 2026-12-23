@@ -90,7 +90,7 @@ public typealias LocaleLoader = uniffi.epdf_plugin_i18n.LocaleLoader
 public typealias LocaleLoadCompletion = uniffi.epdf_plugin_i18n.LocaleLoadCompletion
 
 /**
- * A locale file in the web's shape (`{code, name, dir?, translations}`).
+ * A locale file in the web's shape (`{code, name, direction?, translations}`).
  * Throws `invalid-input` for a file that isn't one.
  */
 public fun uniffi.epdf_plugin_i18n.LocalePack.Companion.decode(json: String): LocalePack =

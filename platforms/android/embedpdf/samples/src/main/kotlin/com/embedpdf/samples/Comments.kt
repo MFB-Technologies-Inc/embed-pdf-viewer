@@ -1,0 +1,197 @@
+package com.embedpdf.samples
+
+import com.embedpdf.AnnotationColor
+import com.embedpdf.AnnotationCommentThread
+import com.embedpdf.AnnotationEventCreated
+import com.embedpdf.AnnotationEventDeleted
+import com.embedpdf.AnnotationEventResynced
+import com.embedpdf.AnnotationEventThreadChanged
+import com.embedpdf.AnnotationEventUpdated
+import com.embedpdf.AnnotationNoteIcon
+import com.embedpdf.AnnotationRef
+import com.embedpdf.AnnotationRichText
+import com.embedpdf.AnnotationThreadStatus
+import com.embedpdf.DocumentInfo
+import com.embedpdf.NoteAnnotationDraft
+import com.embedpdf.NoteAnnotationPatch
+import com.embedpdf.Nullable
+import com.embedpdf.PageRef
+import com.embedpdf.PdfViewer
+import com.embedpdf.Rect
+import com.embedpdf.SaveMode
+import com.embedpdf.StageConfig
+import com.embedpdf.StageRevealOptions
+import com.embedpdf.SyncIdentity
+import com.embedpdf.ToolId
+import com.embedpdf.ViewerConfigBuilder
+import com.embedpdf.annotations
+import com.embedpdf.stage
+import com.embedpdf.toolSwitcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+
+// Comments: notes, replies, review states and the list a review panel shows.
+
+/** Puts a sticky note on a page. */
+suspend fun addANote(viewer: PdfViewer, document: DocumentInfo, page: PageRef): AnnotationRef {
+    // region note
+    val note = viewer.annotations(document).create(
+        NoteAnnotationDraft(
+            rect = Rect(x = 520.0, y = 72.0, width = 20.0, height = 20.0),
+            icon = AnnotationNoteIcon.COMMENT,
+            color = AnnotationColor("#facc15"),
+            contents = Nullable.Value("Is this the 2026 rate?"),
+        ),
+        page = page,
+    )
+    // endregion
+    return note
+}
+
+/** Gives a note a comment with one bold word. */
+suspend fun formatAComment(viewer: PdfViewer, document: DocumentInfo, note: AnnotationRef) {
+    // region formatted
+    val comment = AnnotationRichText(
+        paragraphs = listOf(
+            AnnotationRichText.Paragraph(
+                listOf(
+                    AnnotationRichText.Run("Use the "),
+                    AnnotationRichText.Run("net", mapOf("weight" to JsonPrimitive(700))),
+                    AnnotationRichText.Run(" amount."),
+                ),
+            ),
+        ),
+    )
+    // contents becomes "Use the net amount."
+    viewer.annotations(document).update(note, NoteAnnotationPatch(richText = Nullable.Value(comment)))
+    // endregion
+}
+
+/** Loads the rows of a comments panel. */
+suspend fun loadComments(viewer: PdfViewer, document: DocumentInfo): List<AnnotationCommentThread> {
+    // region list
+    val annotations = viewer.annotations(document)
+    // Without this, a list read right after opening can be incomplete.
+    annotations.whenSynced()
+    // Every shape and highlight is a thread, with or without a comment. Show the ones that say something.
+    val threads = annotations.threads.threads().filter { thread ->
+        !thread.root.contents.isNullOrBlank() || thread.replies.isNotEmpty() || thread.status != null
+    }
+    // endregion
+    return threads
+}
+
+/** Reloads the panel when this user, or somebody else, changes a comment. */
+fun CoroutineScope.followComments(viewer: PdfViewer, document: DocumentInfo, reload: suspend () -> Unit): Job =
+    // region follow
+    launch(start = CoroutineStart.UNDISPATCHED) {
+        viewer.annotations(document).observeEvents().collect { event ->
+            when (event) {
+                // ThreadChanged is only for this viewer's own changes to a thread.
+                is AnnotationEventThreadChanged,
+                is AnnotationEventCreated,
+                is AnnotationEventUpdated,
+                is AnnotationEventDeleted,
+                is AnnotationEventResynced,
+                -> reload()
+                else -> Unit
+            }
+        }
+    }
+    // endregion
+
+/** Scrolls to the annotation a row is about and selects it. */
+suspend fun jumpToAComment(viewer: PdfViewer, document: DocumentInfo, thread: AnnotationCommentThread) {
+    // region jump
+    val annotations = viewer.annotations(document)
+    // A thread carries no position, so read its annotation.
+    val target = annotations.get(thread.root.annotationRef) ?: return
+    viewer.stage(document).reveal(target.page, StageRevealOptions(rect = target.rect))
+    annotations.selection.select(listOf(target.annotationRef))
+    // endregion
+}
+
+/** The thread to show in a sheet for what the user has selected. */
+suspend fun threadOfTheSelection(viewer: PdfViewer, document: DocumentInfo): AnnotationCommentThread? {
+    // region selected
+    val annotations = viewer.annotations(document)
+    val thread = annotations.selection.refs().singleOrNull()?.let { annotations.threads.thread(it) }
+    // endregion
+    return thread
+}
+
+/** Answers a thread and marks it accepted. */
+suspend fun answerAThread(viewer: PdfViewer, document: DocumentInfo, thread: AnnotationCommentThread) {
+    // region reply
+    val threads = viewer.annotations(document).threads
+    val root = thread.root.annotationRef
+    val allowed = threads.permissions(root)
+    if (allowed.canReply) {
+        val reply = threads.reply(root, "Yes, the table in appendix B has it.")
+        threads.setText("Yes. Appendix B has the table.", reply)
+    }
+    if (allowed.canSetStatus) threads.setStatus(AnnotationThreadStatus.ACCEPTED, root)
+    // endregion
+}
+
+/** Deletes a thread, or says which comment is in the way. */
+suspend fun deleteAThread(viewer: PdfViewer, document: DocumentInfo, thread: AnnotationCommentThread) {
+    // region delete
+    val result = viewer.annotations(document).threads.deleteThread(thread.root.annotationRef)
+    // Either everything went, or nothing did and failed says why.
+    result.failed.forEach { println("${it.annotationRef} blocks the delete: ${it.error.message}") }
+    // endregion
+}
+
+/** Gives a highlight the window other PDF apps show its comment in. */
+suspend fun addAPopup(viewer: PdfViewer, document: DocumentInfo, highlight: AnnotationRef, page: PageRef) {
+    // region popup
+    val annotations = viewer.annotations(document)
+    // parent takes the annotation's ref as JSON, which its own fields hold.
+    val fields = annotations.get(highlight)?.fieldsJson ?: return
+    val parent = Json.parseToJsonElement(fields).jsonObject.getValue("ref")
+    annotations.create(
+        """{"subtype":"popup","parent":$parent,"rect":{"x":400,"y":80,"width":180,"height":120},"open":false}""",
+        page = page,
+    )
+    // endregion
+}
+
+/** A viewer whose comments carry the reviewer's name. */
+fun reviewViewer(userId: String, displayName: String): PdfViewer {
+    // region review-viewer
+    val viewer = PdfViewer(
+        ViewerConfigBuilder()
+            .stage(StageConfig())
+            .interaction()
+            .selection()
+            .annotation()
+            .identity(SyncIdentity(userId = userId, displayName = displayName)),
+    )
+    // endregion
+    return viewer
+}
+
+/** Starts a review: notes are blue, and the note tool is on. */
+suspend fun startAReview(viewer: PdfViewer, document: DocumentInfo) {
+    // region review-start
+    val annotations = viewer.annotations(document)
+    annotations.tools.updateDefaults(NoteAnnotationPatch(color = AnnotationColor("#2563eb")), ToolId.NOTE)
+    viewer.toolSwitcher(document).activateTool(ToolId.NOTE)
+    // endregion
+}
+
+/** Finishes a review: returns the file, or null while a thread is still open. */
+suspend fun finishAReview(viewer: PdfViewer, document: DocumentInfo): ByteArray? {
+    // region review-finish
+    val settled = setOf("accepted", "rejected", "cancelled", "completed")
+    if (loadComments(viewer, document).any { it.status !in settled }) return null
+    val reviewed = viewer.save(document, SaveMode.INCREMENTAL)
+    // endregion
+    return reviewed
+}

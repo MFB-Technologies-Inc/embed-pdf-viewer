@@ -869,7 +869,7 @@ public class StageCapability internal constructor(
 
     // ── settings ──
 
-    /** Current settings shared by every document using this plugin registration. */
+    /** This document's current settings. Each document has its own. */
     public suspend fun settings(): StageSettings = viewer.call { handle.settings() }
 
     /** Restores the values supplied at registration, preserving registered host resources. */

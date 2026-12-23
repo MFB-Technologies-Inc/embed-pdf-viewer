@@ -205,7 +205,8 @@ for that touch: the tool already has its down and up, and a note tool would plac
 the route when the touch lands and keep it until the lift. A pinch still zooms under a tool:
 `magnifyChanged` cancels the drag its first finger opened, so that drag draws nothing.
 
-Follow `linkActivations` for the links a tap opened, and open a `LinkActivationUri` yourself. Made
+Follow `linkActivations` for the links a tap opened, and open a `LinkActivationUri` yourself, after
+[checking its address](links-and-actions.md#open-links-safely). Made
 with a `LinkCapability` too, the model loads a page's links when the page first comes into view,
 with one engine call per page. A tap before that load finishes finds no link.
 
@@ -263,3 +264,6 @@ translator the titles are only `undo` and `redo`.
 
 Use `HistoryModel.noticeText` for the provider's wording. If you supply your own UI wording,
 read `notice` and handle `HistoryNotice.SkippedUndo(count)` and `SkippedRedo(count)`.
+
+[Choose the languages](appearance.md#choose-the-languages) covers the i18n plugin and translating the
+reader's own strings.

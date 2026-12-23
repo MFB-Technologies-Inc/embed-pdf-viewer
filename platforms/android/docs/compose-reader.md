@@ -23,7 +23,8 @@ ready session. Every reader also installs the render and stage plugins.
 With `TOOLS`, the interaction plugin registers `POINTER`, `PAN` and `ZOOM`, and the annotation
 plugin registers its drawing and markup tools, such as `INK`, `HIGHLIGHT`, `SQUARE`,
 `FREE_TEXT` and `NOTE`. The annotation plugin is already there, so `configure` doesn't need to
-add it.
+add it. A drag with `ZOOM` does nothing in the reader:
+[Zoom to an area](viewing.md#zoom-to-an-area) has the calls for it.
 
 `session.overlay` is an `AnnotationOverlayModel`. `PdfReader` runs its `start()` and puts an
 `AnnotationOverlay` on each page, above the form layer and below your `pageOverlay`. It draws
@@ -66,11 +67,9 @@ PdfReader(
     model,
     Modifier.fillMaxSize(),
     tools = listOf(ToolId.POINTER, ToolId.HIGHLIGHT, ToolId.NOTE, ToolId.INK),
-    // The reader never opens a web link itself.
+    // The reader never opens a web link itself. The address comes from the PDF: check it first.
     onLinkActivation = { activation ->
-        if (activation is LinkActivationUri) {
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(activation.uri)))
-        }
+        if (activation is LinkActivationUri) openLink(context, activation.uri)
     },
     onError = { error -> Log.w("Reader", error.detail) },
     // Laid over each visible page, in the page's frame.
@@ -82,9 +81,108 @@ PdfReader(
 )
 ```
 
+A PDF can hold any address, so `openLink` checks it first. [Open links
+safely](links-and-actions.md#open-links-safely) has the function, and says what else a link can do.
+
 > Note: The reader saves open form controls, confirmations, and an attachment copy that's
 > waiting for the save picker across configuration changes. The typed password stays out of
 > saved state.
+
+### Change the reader's controls
+
+`PdfReader` has a fixed bar. You choose the tools, and each panel comes and goes with
+[its plugin](#what-each-feature-installs), but no parameter reorders, removes or adds a button, and
+your code can't open a panel. Put your own buttons in a row beside the reader, as in
+[Add your own toolbar and colors](getting-started.md#add-your-own-toolbar-and-colors), or
+[compose the pieces](#compose-the-pieces) for a screen that's all yours. Colors, languages and the
+sizes of the panels are in [Colors, layout and languages](appearance.md).
+
+These panels come with the package. The rest are for you to draw from a capability:
+
+| Panel | Use |
+|---|---|
+| Thumbnails | `ThumbnailStrip` |
+| Bookmarks | `OutlinePanel` |
+| Attachments | `AttachmentPanel` |
+| Search | `SearchBar`. For a list of hits, see [Show the results](text.md#show-the-results) |
+| Comments | none: see [Comments](comments.md) |
+| Signatures | none: see [Signatures](signatures.md) |
+| Stamps, redactions, an annotation's style | none: see [Stamps](stamps.md), [Redaction](redaction.md) and [Annotations](annotations.md) |
+
+To open your own panels from commands or from the start, see
+[Open panels by name](commands-and-tools.md#open-panels-by-name).
+
+### Show a menu for the selection
+
+`PdfReader` offers Copy for selected text, and nothing for an annotation or a form field. You can't
+add an item to its menu, but you can place one of your own by the selection:
+
+<!-- sample: Reader.kt#selection-menu -->
+```kotlin
+val phase by model.phase.collectAsState()
+val selection = (phase as? PdfReaderModel.Phase.Ready)?.session?.selection
+// The selected rects by page, and whether the finger is still dragging.
+val selected = selection?.rects?.collectAsState()?.value.orEmpty()
+val dragging = selection?.isSelecting?.collectAsState()?.value ?: false
+val scope = rememberCoroutineScope()
+PdfReader(
+    model,
+    Modifier.fillMaxSize(),
+    pageOverlay = { visiblePage, shown ->
+        val info = shown.pageInfo(visiblePage)
+        val last = selected[visiblePage.page]?.lastOrNull()
+        if (selection != null && info != null && last != null && !dragging) {
+            // The rect in this page's frame, in dp, zoom and rotation included.
+            val rect = visiblePage.localRect(last, info)
+            Box(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
+                Box(Modifier.absoluteOffset(rect.left.dp, rect.top.dp).size(rect.width().dp, rect.height().dp)) {
+                    Popup(BelowOrAbove) {
+                        BasicText(
+                            "Ask about this",
+                            Modifier
+                                .background(Color.White)
+                                .border(1.dp, Color.Gray)
+                                .clickable {
+                                    scope.launch { selection.selectedText()?.let(onAsk) }
+                                }
+                                .padding(12.dp),
+                        )
+                    }
+                }
+            }
+        }
+    },
+)
+```
+
+A `Popup` draws in a window of its own, so the page's edge doesn't cut it off. This provider keeps it
+on the screen:
+
+<!-- sample: Reader.kt#popup-position -->
+```kotlin
+/** Under the anchor, or over it when there's no room, and never past the window's edges. */
+object BelowOrAbove : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize,
+    ): IntOffset {
+        val fitsBelow = anchorBounds.bottom + popupContentSize.height <= windowSize.height
+        val y = if (fitsBelow) anchorBounds.bottom else anchorBounds.top - popupContentSize.height
+        return IntOffset(
+            anchorBounds.left.coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0)),
+            y.coerceIn(0, (windowSize.height - popupContentSize.height).coerceAtLeast(0)),
+        )
+    }
+}
+```
+
+For an annotation, use the `bounds` of the selected one, read as in
+[the outline below](#select-move-and-resize-annotations). For a form field, call
+`viewer.form(document).widgetAnchor(widget)`, which gives the page and bounds, or `null` when it isn't
+on a page. `localRect` takes either. Compose moves the popup when the page scrolls or zooms, since its
+anchor moves. If you scroll the reader yourself to show something, leave room for the menu.
 
 ## Know what a touch does
 
@@ -117,7 +215,8 @@ it moves that annotation, and nothing is drawn. The ink eraser is an exception. 
 for editing because it never draws.
 
 `PdfReader` draws nothing around a selected annotation, so without an outline of your own the user
-can't tell what's selected. This composable adds one in the page overlay.
+can't tell what's selected. This composable adds one in the page overlay. A
+[menu for the annotation](annotations.md#add-a-menu) goes in the same overlay.
 
 <!-- sample: Reader.kt#selection-outline -->
 ```kotlin
@@ -409,7 +508,8 @@ session ends at a new open or close. The rendered page paints the fields. The fo
 adds a tint, edge, placeholder, and controls. A tap toggles a checkbox or radio, runs a
 button's action, opens a text editor, a dropdown menu, or a list box dialog, or makes a
 signature or image widget the target of the next mark or picture. TalkBack reads the field
-label and the value of text and choice controls.
+label and the value of text and choice controls, but not that a field is required: see
+[Screen readers](forms-and-signatures.md#screen-readers).
 
 A single-line field's keyboard Next action commits and moves to the next field. Done or
 lost focus also commits. Text commits when you tap outside the widgets, hide the keyboard,
@@ -473,3 +573,57 @@ after a delete.
 from when the document opened, and can outline the wrong page. Open the saved bytes to refresh it,
 or lay out a `ThumbnailStrip` of your own with a new `ThumbnailModel` made from
 `viewer.pages(document)`.
+
+### Let people organize pages
+
+There's no page organizer in the package. A `ThumbnailStrip` with a row of buttons does the job. This
+one needs `pageEdit()` in your `configure`, and an open `viewer` and `document`:
+
+<!-- sample: Reader.kt#page-organizer -->
+```kotlin
+val scope = rememberCoroutineScope()
+var picked by remember { mutableStateOf<PageRef?>(null) }
+var edits by remember { mutableIntStateOf(0) }
+// The page list is a snapshot: read it again, with a new model, after each edit.
+val strip by produceState<Pair<List<PageInfo>, ThumbnailModel>?>(null, document.id, edits) {
+    value = try {
+        val pages = viewer.pages(document)
+        pages to ThumbnailModel(viewer.render(document), pages)
+    } catch (e: PdfException) {
+        Log.w("Organizer", e.detail) // the document closed, say
+        null
+    }
+}
+val (pages, thumbnails) = strip ?: return
+val index = pages.indexOfFirst { it.page == picked }
+
+fun edit(change: suspend PageEditCapability.(List<PageRef>) -> Unit) {
+    val page = picked ?: return
+    scope.launch {
+        try {
+            viewer.pageEdit(document).change(listOf(page))
+            edits++
+        } catch (e: PdfException) {
+            Log.w("Organizer", e.detail) // not allowed, say
+        }
+    }
+}
+
+Column {
+    if (index >= 0) {
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            BasicText("Rotate", Modifier.clickable { edit { rotate(it, PageEditTurn.CLOCKWISE) } })
+            if (index > 0) {
+                val before = PageEditPlacementBefore(pages[index - 1].page)
+                BasicText("Move up", Modifier.clickable { edit { movePages(it, before) } })
+            }
+            // Every document keeps at least one page.
+            if (pages.size > 1) BasicText("Delete", Modifier.clickable { edit { deletePages(it) } })
+        }
+    }
+    ThumbnailStrip(thumbnails, pages, current = picked, onSelect = { picked = it.page }, orientation = Orientation.Vertical)
+}
+```
+
+The strip has no drag to reorder, and marks one page at a time. Both need a list of your own over
+`ThumbnailModel`. Moving and deleting take several pages in one call.

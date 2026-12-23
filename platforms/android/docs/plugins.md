@@ -136,7 +136,7 @@ package ships:
 | `stamp` | `FileStampLibraryStore` or your own store |
 | `i18n` | `AssetLocaleLoader` or your own loader |
 | `commands` | a `CommandHandler` per command, and a `StandardCommandsPlatform` |
-| `actions` | an action executor and a script engine factory |
+| `actions` | an `ActionUiHandler` for web links, alerts and print, an `ActionSubmitHandler` for forms, an action executor, and a script engine factory. See [Links and actions](links-and-actions.md) |
 | `signature` | a signer, trust anchors and a signature transport |
 
 > Note: The facade targets Kotlin callers. Its API can surface generated `uniffi.*` types
@@ -233,6 +233,9 @@ it's hidden by default, and shows disabled when the `notAllowed` command setting
 no document, or one that's still loading, locked or failed, it can still show, and running it on
 such a document throws `not-ready`. Leave it out of your menus by its id.
 
+To add commands, show them in a toolbar or turn some off, see
+[Add commands, panels and tools](commands-and-tools.md).
+
 In a suspend function, use the started `viewer` and open `document` to list the commands and run
 one. A run that fails throws its error.
 
@@ -251,7 +254,9 @@ when (val result = commands.execute("zoom:fit-width", document)) {
 The package binds no keys. For a hardware keyboard, pass each key press to
 `commands.matchStroke(stroke, isMac = false, inTextField = editing)` to find its command, where
 `editing` is whether a text field has focus. It's `false` when you leave it out, and then Backspace
-in an editor matches `annotation:delete`.
+in an editor matches `annotation:delete`. When it's `true`, no command matches at all.
+[Run commands from a hardware keyboard](commands-and-tools.md#run-commands-from-a-hardware-keyboard)
+shows the whole handler.
 
 > Important: Without `setCommandsPlatform`, a copy throws `invalid-input`, but `document:download`
 > and `snapshot:save` report that they ran and save nothing.

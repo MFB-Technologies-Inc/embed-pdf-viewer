@@ -57,9 +57,9 @@ public class ViewerConfigBuilder(
 
     /**
      * Who opens every document: what annotations are attributed to, what
-     * `:self` and `:group=` scopes and collaboration rights are checked
-     * against, and the account a server-ordered document's [SyncStorage]
-     * belongs to. `null` opens as nobody.
+     * `:self` scopes are checked against, and the account a server-ordered
+     * document's [SyncStorage] belongs to. A `:group=` scope is checked
+     * against the record's group, not this identity. `null` opens as nobody.
      */
     public fun identity(identity: SyncIdentity?): ViewerConfigBuilder = changing { copy(identity = identity) }
 

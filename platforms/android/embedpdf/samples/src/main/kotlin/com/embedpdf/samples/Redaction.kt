@@ -1,0 +1,135 @@
+package com.embedpdf.samples
+
+import com.embedpdf.AnnotationRef
+import com.embedpdf.DocumentInfo
+import com.embedpdf.PageRef
+import com.embedpdf.PdfException
+import com.embedpdf.PdfViewer
+import com.embedpdf.Rect
+import com.embedpdf.RedactionConfig
+import com.embedpdf.RedactionEventApplied
+import com.embedpdf.RedactionEventPendingChanged
+import com.embedpdf.RedactionLabelPatch
+import com.embedpdf.RedactionMark
+import com.embedpdf.RedactionOverlayText
+import com.embedpdf.RedactionPageStatus
+import com.embedpdf.SaveMode
+import com.embedpdf.SearchQuery
+import com.embedpdf.ToolId
+import com.embedpdf.annotations
+import com.embedpdf.redaction
+import com.embedpdf.toolSwitcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+
+// Redaction: marking, reviewing, applying and saving without the original.
+
+/** Turns on the tool that marks text or areas by hand. */
+suspend fun markByHand(viewer: PdfViewer, document: DocumentInfo) {
+    // region tool
+    if (viewer.redaction(document).canMark()) {
+        viewer.toolSwitcher(document).activateTool(ToolId.REDACT)
+    }
+    // endregion
+}
+
+/** Marks an area, a page, the selection and every email address. */
+suspend fun markFromCode(viewer: PdfViewer, document: DocumentInfo, letterhead: PageRef, appendix: PageRef) {
+    // region mark
+    val redaction = viewer.redaction(document)
+    // Page space: points from the page's top-left corner, y down.
+    redaction.markArea(Rect(x = 40.0, y = 30.0, width = 240.0, height = 60.0), letterhead)
+    redaction.markPage(appendix)
+    // One mark for each page the selection is on, and an empty list with nothing selected.
+    redaction.markSelection()
+    // One mark for each match. This search replaces the one the user has open.
+    redaction.markMatches(SearchQuery(text = """[\w.+-]+@[\w-]+\.[\w.]+""", regex = true))
+    // endregion
+}
+
+/** Loads the marks a review list shows. */
+suspend fun loadPendingMarks(viewer: PdfViewer, document: DocumentInfo): List<RedactionMark> {
+    // region review
+    // Marks are annotations, so read those first. This also finds marks the file came with.
+    viewer.annotations(document).refresh()
+    val marks = viewer.redaction(document).pending()
+    // endregion
+    return marks
+}
+
+/** Takes one mark off the list again. */
+suspend fun removeAMark(viewer: PdfViewer, document: DocumentInfo, mark: RedactionMark) {
+    // region unmark
+    val redaction = viewer.redaction(document)
+    if (redaction.canUnmark(mark.annotationRef)) {
+        val result = redaction.unmark(listOf(mark.annotationRef))
+        result.failed.forEach { println("still marked: ${it.message}") }
+    }
+    // endregion
+}
+
+/** Gives new marks a dark blue fill and white label text, and one mark a label. */
+suspend fun labelTheMarks(viewer: PdfViewer, document: DocumentInfo, area: Rect, page: PageRef) {
+    // region label
+    val redaction = viewer.redaction(document)
+    // For marks made from now on, in every document this viewer has open.
+    redaction.updateSettings(
+        RedactionConfig(
+            fill = "#111827",
+            overlayText = RedactionOverlayText(color = "#ffffff", fontFamily = "helvetica-bold", fontSize = 0.0),
+        ),
+    )
+    val mark = redaction.markArea(area, page)
+    redaction.updateLabel(mark.annotationRef, RedactionLabelPatch(overlayText = "REDACTED"))
+    // endregion
+}
+
+/** Applies the marks the user confirmed and writes a file without the removed content. */
+suspend fun applyAndExport(
+    viewer: PdfViewer,
+    document: DocumentInfo,
+    confirmed: List<AnnotationRef>,
+    confirm: suspend (marks: Int, otherAnnotations: Int) -> Boolean,
+): ByteArray? {
+    // region apply
+    val redaction = viewer.redaction(document)
+    if (!redaction.canApply()) return null
+    // The highlights, notes, form fields and other annotations that would go too.
+    val alsoRemoved = redaction.estimateCollateral(confirmed).count.toInt()
+    if (!confirm(confirmed.size, alsoRemoved)) return null
+
+    try {
+        // There's no undo after this. applyPages(pages) and applyAll() take more than these marks.
+        val result = redaction.apply(confirmed)
+        val changed = result.results.count { it.status == RedactionPageStatus.APPLIED }
+        println("redacted $changed pages, removed ${result.removedAnnotationCount} annotations")
+    } catch (e: PdfException) {
+        // Every page is as it was, and the marks are still pending.
+        println("nothing was redacted: ${e.message}")
+        return null
+    }
+    // Any other save keeps the removed content in the file.
+    return viewer.save(document, SaveMode.REWRITE)
+    // endregion
+}
+
+/** Keeps a review list current while marks come and go. */
+fun CoroutineScope.followRedaction(
+    viewer: PdfViewer,
+    document: DocumentInfo,
+    show: (List<RedactionMark>) -> Unit,
+): Job =
+    // region events
+    // UNDISPATCHED subscribes before launch returns, so the first read misses nothing.
+    launch(start = CoroutineStart.UNDISPATCHED) {
+        val redaction = viewer.redaction(document)
+        redaction.observeEvents().collect { event ->
+            when (event) {
+                is RedactionEventPendingChanged -> show(redaction.pending())
+                is RedactionEventApplied -> println("applied on ${event.result.results.size} pages")
+            }
+        }
+    }
+    // endregion

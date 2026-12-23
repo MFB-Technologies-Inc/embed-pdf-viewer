@@ -1,0 +1,307 @@
+package com.embedpdf.samples
+
+import android.content.Context
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.AbsoluteAlignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.embedpdf.ActionAlertOptions
+import com.embedpdf.ActionContext
+import com.embedpdf.ActionExecutor
+import com.embedpdf.ActionExecutorCompletion
+import com.embedpdf.ActionOrigin
+import com.embedpdf.ActionPolicyDecision
+import com.embedpdf.ActionPolicyPatch
+import com.embedpdf.ActionSourceDocument
+import com.embedpdf.ActionSubmitHandler
+import com.embedpdf.ActionSubmitRequest
+import com.embedpdf.ActionTreeSourceDocument
+import com.embedpdf.ActionTriggerEventDocument
+import com.embedpdf.ActionUiContext
+import com.embedpdf.ActionUiHandler
+import com.embedpdf.ActionUriOptions
+import com.embedpdf.ActionsConfig
+import com.embedpdf.ActionsEventDiagnosticReported
+import com.embedpdf.ActionsEventExecuted
+import com.embedpdf.ActionsEventScriptFailed
+import com.embedpdf.ActionsJavaScriptSettingsPatch
+import com.embedpdf.ActionsScriptIdentity
+import com.embedpdf.ActionsSettingsPatch
+import com.embedpdf.DocumentInfo
+import com.embedpdf.DocumentTriggerEvent
+import com.embedpdf.FormSubmissionEntry
+import com.embedpdf.LinkActivation
+import com.embedpdf.LinkActivationDestination
+import com.embedpdf.LinkActivationDispatched
+import com.embedpdf.LinkActivationNamed
+import com.embedpdf.LinkActivationNone
+import com.embedpdf.LinkActivationReported
+import com.embedpdf.LinkActivationRevealed
+import com.embedpdf.LinkActivationUri
+import com.embedpdf.LinkItem
+import com.embedpdf.OpenSequence
+import com.embedpdf.PageRef
+import com.embedpdf.PartialActionPolicyRow
+import com.embedpdf.PdfActionNode
+import com.embedpdf.PdfException
+import com.embedpdf.PdfViewer
+import com.embedpdf.Registration
+import com.embedpdf.StageVisiblePage
+import com.embedpdf.StageConfig
+import com.embedpdf.TriggerGates
+import com.embedpdf.ViewerConfig
+import com.embedpdf.ViewerConfigBuilder
+import com.embedpdf.actions
+import com.embedpdf.link
+import com.embedpdf.models.PdfReaderModel
+import com.embedpdf.models.localRect
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+
+// Links, the actions a PDF carries, and what the app does with each.
+
+/** Lists a page's links with a label a person can read. */
+suspend fun readLinks(viewer: PdfViewer, document: DocumentInfo, page: PageRef) {
+    // region read-links
+    val links = viewer.link(document)
+    links.ensureLoaded(page) // links() is empty until the page's links have loaded
+    for (link in links.links(page)) {
+        println("${links.label(link)} at ${link.bounds}")
+    }
+    // endregion
+}
+
+/** Follows a link and does the part that is the app's. */
+suspend fun followLink(context: Context, viewer: PdfViewer, document: DocumentInfo, link: LinkItem) {
+    // region follow-link
+    when (val outcome = viewer.link(document).activate(link)) {
+        is LinkActivationRevealed -> {} // the stage has already scrolled there
+        is LinkActivationUri -> openLink(context, outcome.uri)
+        is LinkActivationNamed -> println("the link asks for ${outcome.name}")
+        is LinkActivationDestination -> println("show ${outcome.destinationJson} yourself")
+        is LinkActivationReported -> println("not followed: ${outcome.targetJson}")
+        is LinkActivationDispatched -> {} // the actions plugin has it
+        is LinkActivationNone -> {}
+    }
+    // endregion
+}
+
+// region link-buttons
+/** A button TalkBack can reach for each link on a page. Use it in a page overlay. */
+@Composable
+fun LinkButtons(visiblePage: StageVisiblePage, session: PdfReaderModel.Session, onActivated: (LinkActivation) -> Unit) {
+    val info = session.pageInfo(visiblePage) ?: return
+    val scope = rememberCoroutineScope()
+    val links by produceState(emptyList<Pair<LinkItem, String>>(), session, visiblePage.page) {
+        value = try {
+            val links = session.viewer.link(session.document)
+            links.ensureLoaded(visiblePage.page)
+            links.links(visiblePage.page).map { it to links.label(it) }
+        } catch (e: PdfException) {
+            Log.w("Reader", e.detail) // the document closed, say
+            emptyList()
+        }
+    }
+    Box(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
+        for ((link, label) in links) {
+            val rect = visiblePage.localRect(link.bounds, info)
+            // Semantics only: a touch still goes to the reader under it.
+            Box(
+                Modifier
+                    .absoluteOffset(rect.left.dp, rect.top.dp)
+                    .size(rect.width().dp, rect.height().dp)
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = label
+                        onClick {
+                            scope.launch {
+                                try {
+                                    onActivated(session.viewer.link(session.document).activate(link))
+                                } catch (e: PdfException) {
+                                    Log.w("Reader", e.detail)
+                                }
+                            }
+                            true
+                        }
+                    },
+            )
+        }
+    }
+}
+// endregion
+
+/** A viewer whose documents can't send forms, and whose open actions never run. */
+fun cautiousActions(): ViewerConfig {
+    // region action-policy
+    val config = ViewerConfigBuilder()
+        .stage(StageConfig())
+        .actions(
+            ActionsConfig(
+                // Rows and columns you leave out keep their defaults.
+                policy = ActionPolicyPatch(submitForm = PartialActionPolicyRow(user = ActionPolicyDecision.BLOCK)),
+                openSequence = OpenSequence.OFF,
+                triggers = TriggerGates(document = true, page = false, annotation = true),
+            ),
+        )
+        .build()
+    // endregion
+    return config
+}
+
+/** Stops web links from now on, in every open document. */
+suspend fun blockWebLinks(viewer: PdfViewer, document: DocumentInfo) {
+    // region update-policy
+    viewer.actions(document).updatePolicy(
+        ActionPolicyPatch(uri = PartialActionPolicyRow(user = ActionPolicyDecision.BLOCK)),
+    )
+    // endregion
+}
+
+// region ui-handler
+class AppActionHandler(
+    private val context: Context,
+    private val showMessage: (String) -> Unit,
+    private val printDocument: () -> Unit,
+    private val showPage: (Int) -> Unit,
+) : ActionUiHandler {
+    // The viewer calls these on its own thread: hand the work to the main one and return.
+    private val main = Handler(Looper.getMainLooper())
+
+    override fun openUri(uri: String, options: ActionUriOptions) {
+        main.post { openLink(context, uri) }
+    }
+
+    override fun alert(message: String, options: ActionAlertOptions) {
+        main.post { showMessage(message) }
+    }
+
+    override fun print(context: ActionUiContext?) {
+        main.post { printDocument() }
+    }
+
+    // Zero-based, and whatever number the script gave: check it against the page count.
+    override fun gotoPage(page: Double, context: ActionUiContext) {
+        main.post { showPage(page.toInt()) }
+    }
+}
+// endregion
+
+/** Installs the handler for one document. */
+suspend fun handleActions(viewer: PdfViewer, document: DocumentInfo, handler: AppActionHandler): Registration {
+    // region install-ui-handler
+    // One document's handler. Do this after each open; unregister() takes it out again.
+    val registration = viewer.actions(document).setUiHandler(handler)
+    // endregion
+    return registration
+}
+
+// region submit-handler
+class AppSubmitHandler(
+    private val allowedHost: String,
+    private val send: (Uri, List<FormSubmissionEntry>) -> Unit,
+) : ActionSubmitHandler {
+    override fun submit(request: ActionSubmitRequest) {
+        // The PDF chose this address too, and no scheme check has run on it.
+        val address = Uri.parse(request.url.orEmpty())
+        require(address.scheme == "https" && address.host == allowedHost) { "won't send a form to $address" }
+        // Returning accepts the submission. Queue the request: this is the viewer's thread.
+        send(address, request.entries)
+    }
+}
+// endregion
+
+/** Installs the submit handler for one document. */
+suspend fun handleSubmissions(viewer: PdfViewer, document: DocumentInfo, handler: AppSubmitHandler) {
+    // region install-submit-handler
+    viewer.actions(document).setSubmitHandler(handler)
+    // endregion
+}
+
+/** Looks at what a document runs when it opens, and runs it only when it's complete. */
+suspend fun runOpenAction(viewer: PdfViewer, document: DocumentInfo) {
+    // region run-action
+    val actions = viewer.actions(document)
+    val event = DocumentTriggerEvent.OPEN
+    val tree = actions.actionTree(ActionTreeSourceDocument(event)) ?: return // it has none
+    println("starts with ${tree.rootType()}: ${tree.json()}")
+
+    val context = ActionContext(ActionOrigin.USER, ActionSourceDocument, ActionTriggerEventDocument(event))
+    if (actions.canExecute(tree, context)) {
+        val result = actions.execute(tree, context)
+        println("${result.status}: ${result.nodes.map { it.nodeType to it.status }}")
+    }
+    // endregion
+}
+
+/** Runs the go-to actions of a document shown without the stage plugin. */
+suspend fun showGotoTargets(viewer: PdfViewer, document: DocumentInfo, show: (String) -> Unit): Registration {
+    // region executor
+    val registration = viewer.actions(document).registerExecutor(
+        "goto",
+        object : ActionExecutor {
+            override fun execute(node: PdfActionNode, context: ActionContext, completion: ActionExecutorCompletion) {
+                // The viewer's thread again. Answer through `completion`, now or later.
+                show(node.json())
+                completion.executed()
+            }
+        },
+    )
+    // endregion
+    return registration
+}
+
+/** Tells scripts who the user is, in place of the document's own user. */
+suspend fun setScriptUser(viewer: PdfViewer, document: DocumentInfo) {
+    // region script-identity
+    viewer.actions(document).updateSettings(
+        ActionsSettingsPatch(
+            javascript = ActionsJavaScriptSettingsPatch(
+                // Empty text gives a script nothing. A field left out falls back to the document's user.
+                identity = ActionsScriptIdentity(name = "Reader", loginName = "", corporation = "", email = ""),
+            ),
+        ),
+    )
+    // endregion
+}
+
+/** Closes a document after the actions it has for closing. */
+suspend fun closeWithActions(viewer: PdfViewer, document: DocumentInfo) {
+    // region prepare-close
+    viewer.actions(document).prepareClose()
+    viewer.close(document)
+    // endregion
+}
+
+/** Logs what a document's actions did. */
+suspend fun CoroutineScope.logActions(viewer: PdfViewer, document: DocumentInfo) {
+    // region action-events
+    val actions = viewer.actions(document)
+    launch {
+        actions.observeEvents().collect { event ->
+            when (event) {
+                is ActionsEventExecuted -> println("ran: ${event.event.result.status}")
+                is ActionsEventDiagnosticReported -> println("${event.event.code}: ${event.event.action}")
+                is ActionsEventScriptFailed -> println("script failed: ${event.event.error}")
+                else -> {}
+            }
+        }
+    }
+    // endregion
+}

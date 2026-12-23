@@ -76,8 +76,8 @@ public typealias RedactionUnmarkFailure = uniffi.epdf_plugin_redaction.Redaction
  * What an apply did.
  *
  * `scope` is what was applied, `results` holds one entry per page, and `removedAnnotationCount`
- * counts the annotations removed alongside the marks (popups and detached widgets), not the marks
- * themselves. `opId` is the operation id of the document change.
+ * counts the annotations removed alongside the marks (every other annotation under them, popups and
+ * detached widgets), not the marks themselves. `opId` is the operation id of the document change.
  */
 public typealias RedactionApplyResult = uniffi.epdf_plugin_redaction.RedactionApplyResult
 /**

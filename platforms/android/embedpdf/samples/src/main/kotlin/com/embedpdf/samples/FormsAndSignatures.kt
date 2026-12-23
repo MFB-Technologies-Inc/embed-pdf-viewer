@@ -85,7 +85,7 @@ suspend fun checkAndExportValues(viewer: PdfViewer, document: DocumentInfo): Str
     // region values
     val form = viewer.form(document)
     form.refresh()
-    // The form's own rules: required fields, and its format and validate scripts.
+    // Required fields, dates and times, and the form's own scripts when PDF JavaScript is on.
     val check = form.validateValues()
     if (!check.valid) {
         for (field in check.missing) println("${field.name} is required")

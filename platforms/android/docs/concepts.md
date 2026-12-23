@@ -9,6 +9,10 @@ Engine geometry uses PDF points, with the origin at the top left and the y-axis 
 the unrotated page. Map to display coordinates before you draw over a rotated page, then apply
 your scale and the page frame's offset.
 
+The origin is the corner of the visible part of the page, its crop box, so margins that the PDF cuts
+off don't count. Turning a page, zooming and the density of the screen never change these numbers: a
+position you store stays right.
+
 In a suspend function, pass the started `viewer`, the open `document`, a search `hit`, and the width
 you draw the page at in `pageWidthPixels`. The result is local to the page image.
 
@@ -36,6 +40,33 @@ space, such as for a tap. Divide pixels by your scale first. Both directions tak
 > whole view, so over a page that a `StageReader` shows, use `visiblePage.geometry(info)`, which
 > includes both.
 
+### Numbers from other PDF tools
+
+A PDF counts up from the bottom left, and so do most tools that read one directly. To convert a
+point, you need the crop box from the file:
+
+<!-- sample: Concepts.kt#file-coordinates -->
+```kotlin
+// cropLeft and cropTop are the crop box's left and top edges, read from the file.
+val x = cropLeft + point.x
+val y = cropTop - point.y // the file counts up, page space counts down
+```
+
+If the crop box starts at 0,0, as it often does, `cropTop` is `PageInfo.height` and `cropLeft` is 0.
+The library doesn't tell you the crop box, so read it with the other tool. A rect's top edge here is
+its largest y there.
+
+### Colors
+
+A color is an [`AnnotationColor`], such as `AnnotationColor("#ffd400")`. The string is always `#` and
+six hex digits, and anything else throws `IllegalArgumentException`. `fromHex` returns `null`
+instead, for text a user typed. Opacity is a member of its own, so `fromColorInt` drops the alpha.
+
+A PDF can also hold a color as gray or CMYK. You read it as the nearest RGB. Writing the same color
+back leaves the file's own value alone, and a different one is written as RGB.
+
+[`AnnotationColor`]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-annotation-color/index.html
+
 ## Stable references
 
 A document ID identifies one open tab. A `PageRef` identifies a page through reordering, and
@@ -52,6 +83,50 @@ val third = pages[2].page
 viewer.pageEdit(document).movePages(listOf(third), PageEditPlacementStart)
 println(viewer.index(third, document)) // 0: the same page, now first
 ```
+
+### Annotation refs
+
+An annotation's `annotationRef` is one of two kinds. Most are an `AnnotationRefObjectNumber`: the
+page, and the number the PDF gives the annotation. Some PDFs store annotations without a number, and
+those get an `AnnotationRefIndex`: the page, and the position in the file as you opened it. Neither
+changes while the document is open, however many others are added, moved or deleted. Use a ref as it
+is, and don't work out the next one from it.
+
+You can't choose a ref, or have one before the object exists. `create` returns it. If your own
+record comes first, create the annotation and then store its ref with the record.
+
+### Store a reference
+
+The ref types aren't serializable. Store the page's `pageObjectNumber` and the annotation's
+`annotObjectNumber`, and build the ref again after you reopen the file. An incremental save keeps
+those numbers. An `AnnotationRefIndex` is about the file as it was opened, so don't store it: read
+the annotations again after you open a saved copy. After a `SaveMode.REWRITE`, do the same for every
+ref.
+
+A name lasts longer. Every annotation can have one, `nm` in the PDF, that's unique on its page. A new
+annotation gets a random name unless you give it one with
+`common = AnnotationCommonFields(nm = Nullable.Value("invoice-42"))` in the draft. Creating a second
+one with that name on the page throws `invalid-input`, and you can't change a name later.
+
+<!-- sample: Concepts.kt#find-by-name -->
+```kotlin
+val annotations = viewer.annotations(document)
+annotations.whenSynced() // the list loads with the document
+// pageNumber is a stored PageRef.pageObjectNumber. The name has no typed member, so read it as JSON.
+return annotations.list().firstOrNull {
+    it.page == PageRef(pageNumber) && JSONObject(it.fieldsJson).optString("nm") == name
+}?.annotationRef
+```
+
+To tell apart what different people make, pass `annotationNamePrefix` to `open`. It's put in front of
+every new random name, with or without [sync](sync.md).
+
+### The active document
+
+Most calls take a `document`. Leave it out and they use the active one, which is the last you opened
+unless you call `setActive` or open with `activate = false`. That's fine with one document. With
+[several](tabs.md), name it: the user can switch tabs while your coroutine waits. A capability such
+as `viewer.stage(document)` stays with the document you got it for, also when you left that out.
 
 ## Permissions
 
@@ -94,6 +169,9 @@ val canCopy = viewer.allows(DocumentPermission.TEXT_COPY, document)
 
 `DocumentPermission` is a value class, not an enum. A plugin's own permission is
 `DocumentPermission("protected-display.view")`, and a newer engine can add more.
+
+[Permissions](permissions.md) has the full list, scopes for common roles, and what each flag in a PDF
+allows.
 
 ## Watch events and handle errors
 
@@ -151,6 +229,70 @@ val updates = launch(start = CoroutineStart.UNDISPATCHED) {
 show()
 ```
 
+### Events of each plugin
+
+Every capability in this table has `observeEvents()`. The cases of an event are types you can match
+with `is`, such as `AnnotationEventCreated`.
+
+| Capability | Events |
+|---|---|
+| `annotations` | `Created`, `Updated`, `Deleted`, `Reordered`, `Resynced`, `SelectionChanged`, `DraftChanged`, `EditingChanged`, `HoverChanged`, `ThreadChanged`, `WriteFailed` |
+| `form` | `ValueChanged`, `ValidationRejected`, `FocusChanged`, `FieldCreated`, `FieldUpdated`, `FieldDeleted`, `DesignGroupChanged`, `GroupsChanged`, `Resynced` |
+| `signatures` | `Signed`, `Filled`, `Cleared`, `Validated`, `ProtectionChanged`, `InvalidationPredicted`, `TargetChanged`, `SignRequested`, `InspectionRequested` |
+| `stage` | `PageChanged`, `ZoomChanged`, `CameraChanged`, `MotionEnded`, `ViewportChanged`, `SettingsChanged` |
+| `render` | `Invalidated`, `Completed`, `Failed` |
+| `search` | `Started`, `ProgressChanged`, `Completed`, `Cancelled`, `Failed`, `ActiveHitChanged`, `Cleared` |
+| `selection` | `Changed`, `Committed`, `Cleared` |
+| `history` | `Undone`, `UndoFailed`, `SettingsChanged` |
+| `interaction` | `ToolChanged`, `GestureStarted`, `GestureEnded`, `GestureCancelled`, `CursorChanged` |
+| `commands` | `Executed`, `ExecutionFailed` |
+| `link` | `Activated`, `Loaded` |
+| `actions` | `Executed`, `DiagnosticReported`, `ScriptDiagnosticReported`, `ScriptFailed`, `OpenSequenceCompleted` |
+| `redaction` | `PendingChanged`, `Applied` |
+| `measurement` | `ScaleChanged`, `CalibrationRequested`, `CalibrationCompleted`, `CalibrationDismissed` |
+| `stamps` | `LibraryChanged`, `LibraryCreated`, `LibraryUpdated`, `LibraryDeleted`, `AssetCreated`, `AssetUpdated`, `AssetDeleted`, `ArmChanged` |
+| `outline`, `attachments` | `Changed`, `Resynced` |
+| `metadata` | `Updated`, `Resynced`, `CustomUpdated`, `CustomResynced` |
+| `shell` | `SurfaceOpened`, `SurfaceClosed`, `MenuOpened`, `MenuClosed` |
+| `i18n` | `LocaleChanged`, `LocaleLoadFailed` |
+| `viewManager` | `PaneCreated`, `PaneRemoved`, `FocusChanged`, `DocumentMoved` |
+
+`Resynced` means a lot changed at once, so read everything again. There's no event for a change to
+the settings, except from `stage` and `history`.
+
+### When an edit is done
+
+A call such as `create` or `update` returns once the engine has the change. An edit the user makes
+with a tool shows at once and is written after. `annotations.isPending(ref)` is `true` in between,
+and reads such as `get` and `list` already include it. The `Created` or `Updated` event confirms it.
+If the engine refuses, the edit disappears again and you get an `AnnotationEventWriteFailed` with the
+refs and the error. "In the engine" isn't "in your file": that takes a
+[save](opening-and-saving.md).
+
+### Who made a change
+
+Attachment and outline changes say where they came from, in `origin`:
+
+<!-- sample: Concepts.kt#origin -->
+```kotlin
+viewer.attachments(document).observeEvents().collect { event ->
+    // LOCAL is a change made through this open document, by the user or by your code.
+    if (event is AttachmentEventChanged && event.origin.kind == DocumentEventOriginKind.REMOTE) {
+        println("${event.kind}: ${event.files.size} files")
+    }
+}
+```
+
+`origin` also has the user and the time where they're known. One action can fire several events:
+`origin.transaction` gives them the same `id`, with each one's place and the count. For an undo,
+`origin.undoOf` is the `id` of the change it took back. Form events hold the same data as JSON, in
+`originJson`. Annotation and metadata events have no origin. For annotations in a shared document,
+see [Check whose change it is](sync.md#check-whose-change-it-is).
+
+You can't name a write yourself, so match an event to your own call by the ref that call returned.
+
+### Errors
+
 Collect the started `viewer`'s reported errors from a coroutine to log asynchronous failures
 such as listener or callback exceptions. When a fetcher throws, the viewer reports that
 exception through the flow, which keeps the newest 16 for a slow collector. The pending open also fails with a `PdfException` that carries its
@@ -203,8 +345,49 @@ The codes you're most likely to handle:
 | `OPERATION_FAILED` | The work failed. `detail` says why. |
 | `INVALID_STATE` | A value didn't survive the trip from the engine. In a model, `run()` isn't running. |
 
+A file or a value that's too large, or a PDF too broken to read, is `INVALID_INPUT` as well. A change
+that a signature forbids is `PERMISSION_DENIED`, the same as one the scope forbids.
+[Find out what's missing](permissions.md#find-out-whats-missing) has how to tell what was refused.
+
 `Code` is a value class, not an enum, so a newer engine can add one. Always keep an `else` branch.
 The sync codes, such as `NEEDS_NEW_BASE`, are in the [sync guide](sync.md).
+
+## Settings
+
+Most plugins have settings, and they all work the same way. Give them to the config when you build the
+viewer, and change them later with a patch:
+
+<!-- sample: Concepts.kt#settings -->
+```kotlin
+val search = viewer.search(document)
+val before = search.settings()
+// Name only what changes. What you leave out stays as it is.
+search.updateSettings(SearchSettingsPatch(highlight = SearchHighlightPatch(color = "#a7f3d0")))
+println("${before.highlight.color} is now ${search.settings().highlight.color}")
+search.resetSettings() // back to what the config gave
+```
+
+| Capability | What its settings hold |
+|---|---|
+| `stage` | [Layout, zoom limits, spacing](viewing.md#choose-a-layout). The only ones each document has for itself |
+| `render` | [Tiles and memory](viewing.md#tune-tiles-and-memory), and the snapshot's scale |
+| `search` | How a hit is shown, and the highlight colors |
+| `selection` | The selection's color and handles, and how far a drag goes before it selects |
+| `interaction` | The tool a newly opened document starts with |
+| `annotations` | Each tool's defaults, what happens after a create, snapping. Read and patched as JSON |
+| `form` | Validation, focus, which fields can be filled. Read when a document opens |
+| `signatures` | How signing works, certifying, timestamps |
+| `stamps`, `redaction`, `measurement` | A stamp's preview and dates, a mark's fill and text, the scale and its presets |
+| `history` | How many steps to keep, 100 at first |
+| `actions` | What links and scripts may do |
+| `commands` | [Which commands are off](permissions.md#hide-or-disable-commands) |
+| `i18n` | The language and its fallback |
+
+The other plugins have none. `viewer.settings()` holds an accent, a page background and a page shadow
+for an interface of your own to read. The ready-made reader doesn't use them.
+
+Which plugins there are, the scope, the identity and sync are fixed once the viewer exists. To change
+one of those, make a new viewer.
 
 ## Cancellation
 
@@ -271,3 +454,100 @@ timings say little about a phone. Before Android 12, a release build records the
 your manifest has `<profileable android:shell="true" />` (Android 10 and 11) or your app calls
 `androidx.tracing.Trace.forceEnableAppTracing()`, which needs `androidx.tracing:tracing` in your
 app's dependencies.
+
+## What the reader has and what you build
+
+`PdfReader` draws the common parts of a viewer. Everything else is a capability you call from your
+own controls. "Set up" means that the reader shows it once you turn it on.
+
+| Feature | In `PdfReader` | What you build | Guide |
+|---|---|---|---|
+| Pages, zoom, thumbnails | Yes | Nothing | [Viewing](viewing.md) |
+| Search | Yes | Nothing | [Text](text.md) |
+| Selecting and copying text | Yes | Nothing | [Text](text.md) |
+| Links | Yes | What opens a web address | [Links and actions](links-and-actions.md) |
+| Outline, attachments, undo | Set up, with the plugin in `configure` | Nothing to read them, controls to edit them | [Document structure](document-structure.md) |
+| Drawing, shapes and markup | Set up, with `Feature.TOOLS` and `tools` | Selection handles, a style panel | [Annotations](annotations.md) |
+| Filling in forms | Set up, with `Feature.FORMS` | Nothing | [Fill in forms](forms-and-signatures.md) |
+| Designing forms | No | The controls | [Build forms](build-forms.md) |
+| Comments | No | The list, the editor and replies | [Comments](comments.md) |
+| Stamps | No | The picker | [Stamps](stamps.md) |
+| Signatures | No | The signing dialog and the list | [Signatures](signatures.md) |
+| Redaction | No | The marks' controls and the apply button | [Redaction](redaction.md) |
+| Measuring | No | The tools and the scale dialog | [Measurements](measurements.md) |
+| Snapshots | The tool works, no box is drawn | The box, and where the picture goes | [Viewing](viewing.md#take-a-snapshot) |
+| Moving, turning and adding pages | No | The controls | [Document structure](document-structure.md#read-and-edit-pages) |
+| Several documents | No | The tab bar | [Tabs](tabs.md) |
+| Opening and saving | No | The file picker and the save button | [Open and save](opening-and-saving.md) |
+
+Some things have no call in the Android library: printing, flattening pages into plain content,
+drawing an annotation your own way, and reading the page labels a PDF gives its pages. For printing,
+[render the pages](viewing.md#render-a-page-yourself) and hand them to Android's `PrintManager`.
+
+### Extend it
+
+You can't register a plugin of your own. You can add to the ones there are: your own commands and
+tools, an executor for actions, a script engine, translations, a place to keep stamps, and a fetcher
+that opens addresses. [Commands and tools](commands-and-tools.md) and [Plugins](plugins.md) show how.
+
+### A calm reading screen
+
+You don't have to use all of it. This reader shows one page at a time, two on a wide window, and
+nothing else:
+
+<!-- sample: Viewing.kt#calm-model -->
+```kotlin
+val model = PdfReaderModel(
+    features = setOf(PdfReaderModel.Feature.LINKS),
+    configure = {
+        it.stage(
+            StageConfig(
+                settings = StageSettingsPatch(
+                    flow = StageFlow.PAGED,
+                    layout = StageLayout.HORIZONTAL,
+                    zoom = ZoomSpecMode(ZoomMode.FIT_PAGE),
+                ),
+                responsive = listOf(
+                    StageResponsiveRule("wide", StageBoxQuery(minWidth = 840.0), StageSettingsPatch(spread = StageSpreadMode.EVEN)),
+                ),
+            ),
+        )
+    },
+)
+```
+
+`StageReader` draws the pages without a toolbar. Start the model as in
+[Getting started](getting-started.md), then show it and keep the user's place:
+
+<!-- sample: Viewing.kt#calm-reader -->
+```kotlin
+val phase by model.phase.collectAsState()
+val session = (phase as? PdfReaderModel.Phase.Ready)?.session ?: return
+LaunchedEffect(session) {
+    val stage = session.reader.stage
+    try {
+        if (savedPage in session.pages.indices) {
+            stage.goToPageIndex(savedPage, StageGoToOptions(behavior = StageScrollBehavior.INSTANT))
+        }
+        stage.observeEvents().collect { event ->
+            if (event is StageEventPageChanged) onPage(event.event.pageIndex.toInt())
+        }
+    } catch (e: PdfException) {
+        Log.w("Reader", e.detail) // the document closed, say
+    }
+}
+StageReader(session.reader, Modifier.fillMaxSize())
+```
+
+Keep `savedPage` wherever your app keeps its state. The sample goes there before it listens, so the
+first page never overwrites it. The pages keep their own colors, also
+in [dark mode](appearance.md#support-dark-mode).
+
+### Accessibility
+
+The reader names the page area and says "Page 3 of 12" for each page. TalkBack can scroll it, read
+the labels of the toolbar, the thumbnails and the outline, fill in form fields by their names and
+values, and copy selected text.
+
+It can't read the text on a page, nor the annotations. If your users need the text, get it with
+[text extraction](text.md) and show it in a view of your own.

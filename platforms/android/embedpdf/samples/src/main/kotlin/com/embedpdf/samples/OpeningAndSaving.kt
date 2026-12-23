@@ -1,8 +1,19 @@
 package com.embedpdf.samples
 
+import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
+import android.os.CancellationSignal
+import android.os.ParcelFileDescriptor
+import android.print.PageRange
+import android.print.PrintAttributes
+import android.print.PrintDocumentAdapter
+import android.print.PrintDocumentInfo
+import android.print.PrintManager
 import android.system.Os
+import androidx.core.content.FileProvider
 import com.embedpdf.AnnotationEventCreated
 import com.embedpdf.AnnotationEventDeleted
 import com.embedpdf.AnnotationEventReordered
@@ -13,6 +24,7 @@ import com.embedpdf.DocumentFetchCancellation
 import com.embedpdf.DocumentFetchCompletion
 import com.embedpdf.DocumentFetcher
 import com.embedpdf.DocumentInfo
+import com.embedpdf.DocumentPermission
 import com.embedpdf.DocumentStatus
 import com.embedpdf.FormEventFieldCreated
 import com.embedpdf.FormEventFieldDeleted
@@ -24,11 +36,13 @@ import com.embedpdf.PdfException
 import com.embedpdf.PdfViewer
 import com.embedpdf.RenderConfig
 import com.embedpdf.SaveMode
+import com.embedpdf.SyncIdentity
 import com.embedpdf.ViewerConfigBuilder
 import com.embedpdf.annotations
 import com.embedpdf.form
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.net.URL
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -263,6 +277,94 @@ class AppDocumentFetcher(
         return object : DocumentFetchCancellation {
             // Called when the loading tab closes.
             override fun cancel() = request.cancel()
+        }
+    }
+}
+// endregion
+
+/** Opens several files, each in a tab, and keeps going past the ones that fail. */
+suspend fun openSeveral(viewer: PdfViewer, files: List<Pair<String, ByteArray>>): List<DocumentInfo> {
+    // region open-several
+    val opened = mutableListOf<DocumentInfo>()
+    for ((name, bytes) in files) {
+        try {
+            opened += viewer.open(bytes, name = name, activate = false)
+        } catch (e: PdfException) {
+            println("$name didn't open: ${e.detail}") // its FAILED tab stays until you close it
+        }
+    }
+    opened.firstOrNull()?.let { viewer.setActive(it) }
+    // endregion
+    return opened
+}
+
+/** A viewer that opens documents for a signed-in user. */
+fun viewerFor(accountId: String, displayName: String): PdfViewer {
+    // region identity
+    val viewer = PdfViewer(
+        ViewerConfigBuilder()
+            .identity(SyncIdentity(userId = accountId, displayName = displayName))
+            .interaction()
+            .annotation(),
+    )
+    // endregion
+    return viewer
+}
+
+/** Hands a copy of the PDF to another app through the share sheet. */
+suspend fun sharePdf(context: Context, viewer: PdfViewer, document: DocumentInfo) {
+    // region share
+    if (!viewer.canDownload(document)) return
+    val bytes = viewer.save(document)
+    // The name the other app shows. Yours, not the PDF's.
+    val file = File(context.cacheDir, "shared/report.pdf")
+    withContext(Dispatchers.IO) { file.parentFile?.mkdirs() }
+    writeWhole(file, bytes)
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+    val send = Intent(Intent.ACTION_SEND)
+        .setType("application/pdf")
+        .putExtra(Intent.EXTRA_STREAM, uri)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    context.startActivity(Intent.createChooser(send, null))
+    // endregion
+}
+
+/** Prints the document as it stands, edits included. */
+suspend fun printPdf(activity: Activity, viewer: PdfViewer, document: DocumentInfo) {
+    // region print
+    // The file prints at full quality, which `doc.print` alone doesn't cover.
+    if (!viewer.allows(DocumentPermission.PRINT_HIGH, document) || !viewer.canDownload(document)) return
+    val bytes = viewer.save(document)
+    val name = document.name ?: "Document"
+    activity.getSystemService(PrintManager::class.java).print(name, PdfPrintAdapter(bytes, name), null)
+    // endregion
+}
+
+// region print-adapter
+/** Hands a finished PDF to the print system, which scales its pages to the paper. */
+class PdfPrintAdapter(private val pdf: ByteArray, private val name: String) : PrintDocumentAdapter() {
+    override fun onLayout(
+        old: PrintAttributes?,
+        new: PrintAttributes,
+        cancel: CancellationSignal,
+        result: LayoutResultCallback,
+        extras: Bundle?,
+    ) {
+        val info = PrintDocumentInfo.Builder(name).setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT).build()
+        result.onLayoutFinished(info, false) // the pages don't depend on the paper
+    }
+
+    override fun onWrite(
+        pages: Array<out PageRange>,
+        destination: ParcelFileDescriptor,
+        cancel: CancellationSignal,
+        result: WriteResultCallback,
+    ) {
+        try {
+            FileOutputStream(destination.fileDescriptor).use { it.write(pdf) }
+            result.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
+        } catch (e: IOException) {
+            result.onWriteFailed(e.message)
         }
     }
 }

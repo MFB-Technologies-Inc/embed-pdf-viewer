@@ -1,0 +1,465 @@
+package com.embedpdf.samples
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.RectF
+import android.util.Log
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.dp
+import com.embedpdf.AnnotationEventCreated
+import com.embedpdf.AnnotationEventDeleted
+import com.embedpdf.AnnotationEventHoverChanged
+import com.embedpdf.AnnotationEventResynced
+import com.embedpdf.AnnotationEventUpdated
+import com.embedpdf.AnnotationInfo
+import com.embedpdf.ContentInclusion
+import com.embedpdf.DocumentInfo
+import com.embedpdf.Modifiers
+import com.embedpdf.PageInfo
+import com.embedpdf.PageRef
+import com.embedpdf.PdfException
+import com.embedpdf.PdfViewer
+import com.embedpdf.Point
+import com.embedpdf.PointerKind
+import com.embedpdf.PointerPageHit
+import com.embedpdf.PointerPhase
+import com.embedpdf.PointerSample
+import com.embedpdf.Rect
+import com.embedpdf.RenderCapability
+import com.embedpdf.RenderPageOptions
+import com.embedpdf.RenderPageViewDemand
+import com.embedpdf.RenderViewDemand
+import com.embedpdf.SearchHit
+import com.embedpdf.StageBoxQuery
+import com.embedpdf.StageCapability
+import com.embedpdf.StageConfig
+import com.embedpdf.StageEventPageChanged
+import com.embedpdf.StageFlow
+import com.embedpdf.StageGoToOptions
+import com.embedpdf.StageLayout
+import com.embedpdf.StagePageDestinationXyz
+import com.embedpdf.StageResponsiveRule
+import com.embedpdf.StageRevealAnchor
+import com.embedpdf.StageRevealAnchorValueFraction
+import com.embedpdf.StageRevealOptions
+import com.embedpdf.StageRevealZoomLevel
+import com.embedpdf.StageScrollBehavior
+import com.embedpdf.StageScrollMetrics
+import com.embedpdf.StageSettingsPatch
+import com.embedpdf.StageSpreadMode
+import com.embedpdf.StageZoomTargetLevel
+import com.embedpdf.ToolId
+import com.embedpdf.ZoomMode
+import com.embedpdf.ZoomSpecMode
+import com.embedpdf.annotations
+import com.embedpdf.compose.PdfReader
+import com.embedpdf.compose.StageReader
+import com.embedpdf.interaction
+import com.embedpdf.models.PdfReaderModel
+import com.embedpdf.models.localRect
+import com.embedpdf.pageNavigator
+import com.embedpdf.pageZoom
+import com.embedpdf.render
+import com.embedpdf.stage
+import com.embedpdf.toRectF
+import java.io.OutputStream
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+// Viewing: the camera, layouts, and rendering pages yourself.
+
+/** Moves to the third page and shows it at 150%. */
+suspend fun showThirdPage(viewer: PdfViewer, document: DocumentInfo) {
+    // region move
+    val zoom = viewer.pageZoom(document)
+    zoom.zoomTo(StageZoomTargetLevel(1.5)) // 150%
+    if (zoom.canZoomIn()) zoom.zoomIn() // the next step up
+    zoom.fitWidth() // keeps fitting when the view is resized
+
+    val pages = viewer.pageNavigator(document)
+    pages.goToPageIndex(2) // the third page
+    if (pages.canGoNext()) pages.nextPage()
+    // endregion
+}
+
+/** "Page 3 of 12", following the reader. */
+@Composable
+fun PageLabel(session: PdfReaderModel.Session) {
+    // region page-label
+    val index by session.reader.pageIndex.collectAsState()
+    BasicText("Page ${index + 1} of ${session.pages.size}")
+    // endregion
+}
+
+/** Facing pages with a cover, fitted to the width. */
+suspend fun showAsBook(stage: StageCapability) {
+    // region book
+    stage.updateSettings(
+        StageSettingsPatch(
+            spread = StageSpreadMode.EVEN, // the cover alone, then 2-3, 4-5
+            zoom = ZoomSpecMode(ZoomMode.FIT_WIDTH),
+        ),
+    )
+    // endregion
+}
+
+/** One page on a phone, facing pages on a wide window. */
+fun responsiveReader(): PdfReaderModel {
+    // region responsive
+    val model = PdfReaderModel(
+        configure = {
+            it.stage(
+                StageConfig(
+                    settings = StageSettingsPatch(spread = StageSpreadMode.NONE),
+                    // Your list replaces the built-in rule, so it brings its own phone padding.
+                    responsive = listOf(
+                        StageResponsiveRule("phone", StageBoxQuery(maxWidth = 600.0), StageSettingsPatch(padding = 4.0)),
+                        StageResponsiveRule("wide", StageBoxQuery(minWidth = 840.0), StageSettingsPatch(spread = StageSpreadMode.ODD)),
+                    ),
+                ),
+            )
+        },
+    )
+    // endregion
+    return model
+}
+
+/** Brings a search hit into view, a third of the way down. */
+suspend fun showHit(stage: StageCapability, hit: SearchHit) {
+    // region reveal
+    stage.reveal(
+        hit.page,
+        StageRevealOptions(
+            rect = hit.bounds,
+            zoom = StageRevealZoomLevel(1.5),
+            anchor = StageRevealAnchor(y = StageRevealAnchorValueFraction(0.35)),
+        ),
+    )
+    // endregion
+}
+
+/** Opens a stored place in a document: a page and a point on it. */
+suspend fun openPlace(stage: StageCapability, page: PageRef, x: Double, y: Double) {
+    // region destination
+    // The point goes to the view's top left. A null zoom keeps the zoom.
+    stage.goToDestination(StagePageDestinationXyz(page, x, y, zoom = null))
+    // Later, the place to store. It is null until a page is on screen.
+    val place = stage.currentDestination()
+    if (place is StagePageDestinationXyz) println("${place.page} at ${place.x}, ${place.y}")
+    // endregion
+}
+
+/** The reader's pages with a scroll thumb at the right edge. */
+@Composable
+fun ReaderWithScrollThumb(session: PdfReaderModel.Session) {
+    // region scroll-thumb
+    val stage = session.reader.stage
+    val camera by session.reader.camera.collectAsState()
+    // Every camera move reads the metrics again.
+    val metrics by produceState<StageScrollMetrics?>(null, stage, camera) {
+        value = try {
+            stage.scrollMetrics()
+        } catch (e: PdfException) {
+            null // the document closed, say
+        }
+    }
+    Box(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopRight) {
+        StageReader(session.reader, Modifier.fillMaxSize())
+        val scroll = metrics
+        if (scroll != null && scroll.scrollableY) {
+            val height = scroll.clientHeight * scroll.clientHeight / scroll.scrollHeight
+            val top = scroll.scrollTop * scroll.clientHeight / scroll.scrollHeight
+            Box(Modifier.absoluteOffset(y = top.dp).size(4.dp, height.dp).background(Color.Gray))
+        }
+    }
+    // endregion
+}
+
+/** Two pages at a time with no controls, back at the page the user left. */
+@Composable
+fun CalmReader(model: PdfReaderModel, savedPage: Int, onPage: (Int) -> Unit) {
+    // region calm-reader
+    val phase by model.phase.collectAsState()
+    val session = (phase as? PdfReaderModel.Phase.Ready)?.session ?: return
+    LaunchedEffect(session) {
+        val stage = session.reader.stage
+        try {
+            if (savedPage in session.pages.indices) {
+                stage.goToPageIndex(savedPage, StageGoToOptions(behavior = StageScrollBehavior.INSTANT))
+            }
+            stage.observeEvents().collect { event ->
+                if (event is StageEventPageChanged) onPage(event.event.pageIndex.toInt())
+            }
+        } catch (e: PdfException) {
+            Log.w("Reader", e.detail) // the document closed, say
+        }
+    }
+    StageReader(session.reader, Modifier.fillMaxSize())
+    // endregion
+}
+
+/** The model [CalmReader] shows: a page or a spread at a time, and links. */
+fun calmReaderModel(): PdfReaderModel {
+    // region calm-model
+    val model = PdfReaderModel(
+        features = setOf(PdfReaderModel.Feature.LINKS),
+        configure = {
+            it.stage(
+                StageConfig(
+                    settings = StageSettingsPatch(
+                        flow = StageFlow.PAGED,
+                        layout = StageLayout.HORIZONTAL,
+                        zoom = ZoomSpecMode(ZoomMode.FIT_PAGE),
+                    ),
+                    responsive = listOf(
+                        StageResponsiveRule("wide", StageBoxQuery(minWidth = 840.0), StageSettingsPatch(spread = StageSpreadMode.EVEN)),
+                    ),
+                ),
+            )
+        },
+    )
+    // endregion
+    return model
+}
+
+/** Writes a page as a PNG at 144 DPI, without its annotations. */
+suspend fun exportPage(viewer: PdfViewer, document: DocumentInfo, page: PageRef, out: OutputStream) {
+    // region export-page
+    val rendered = viewer.render(document).renderPage(
+        page,
+        // 2 pixels a point is 144 DPI. No annotations also leaves the form fields out, so ask for them.
+        RenderPageOptions(scale = 2.0, includeAnnotations = false, includeFormFields = true),
+    )
+    withContext(Dispatchers.IO) {
+        rendered.image.toBitmap().compress(Bitmap.CompressFormat.PNG, 100, out)
+    }
+    // endregion
+}
+
+/** Part of a page, sharp enough to read. */
+suspend fun renderPart(viewer: PdfViewer, document: DocumentInfo, page: PageRef): Bitmap {
+    // region render-part
+    val part = viewer.render(document).renderPage(
+        page,
+        // 200 by 100 points at 4 pixels a point: 800 by 400 pixels.
+        RenderPageOptions(rect = Rect(72.0, 72.0, 200.0, 100.0), scale = 4.0),
+    )
+    return part.image.toBitmap()
+    // endregion
+}
+
+/** Small pictures of several pages, with the ones that failed left out. */
+suspend fun renderPreviews(viewer: PdfViewer, document: DocumentInfo): Map<PageRef, Bitmap> {
+    // region render-batch
+    val pages = viewer.pages(document).take(12).map { it.page }
+    val batch = viewer.render(document).renderPages(pages, RenderPageOptions(width = 300.0))
+    for (failure in batch.failed) Log.w("Previews", "${failure.page}: ${failure.error.message}")
+    return batch.applied.associate { it.page to it.rendered.image.toBitmap() }
+    // endregion
+}
+
+/** A cover picture, for a session that may only have thumbnails too. */
+suspend fun coverPicture(viewer: PdfViewer, document: DocumentInfo): Bitmap? {
+    // region thumbnail
+    val render = viewer.render(document)
+    if (!render.canRenderThumbnail()) return null
+    val first = viewer.pages(document).firstOrNull() ?: return null
+    return render.renderThumbnail(first.page).image.toBitmap()
+    // endregion
+}
+
+/** Switches to the snapshot tool and hands over each picture taken. */
+suspend fun takeSnapshots(viewer: PdfViewer, document: DocumentInfo, onPicture: (Bitmap) -> Unit) {
+    // region snapshot
+    val render = viewer.render(document)
+    if (!render.canSnapshot()) return
+    viewer.interaction(document).activateTool(ToolId.SNAPSHOT)
+    // null means the snapshot was let go.
+    render.observeSnapshotChanges().collect { snapshot ->
+        if (snapshot != null) onPicture(snapshot.image().image.toBitmap())
+    }
+    // endregion
+}
+
+/** Draws one page into a canvas: the whole-page picture first, then its tiles as they arrive. */
+suspend fun paintTiles(
+    render: RenderCapability,
+    demand: RenderViewDemand,
+    page: PageInfo,
+    pixelsPerPoint: Double,
+    visible: Rect,
+    canvas: Canvas,
+) {
+    // region custom-surface
+    val s = pixelsPerPoint.toFloat()
+    fun draw(bitmap: Bitmap, at: Rect) {
+        val r = at.toRectF()
+        canvas.drawBitmap(bitmap, null, RectF(r.left * s, r.top * s, r.right * s, r.bottom * s), null)
+    }
+    // The whole page, at most 640 pixels wide unless the settings say otherwise.
+    draw(render.renderSource(page.page, pixelsPerPoint).image.toBitmap(), Rect(0.0, 0.0, page.width, page.height))
+
+    demand.setDemand(page.page, RenderPageViewDemand(desiredDeviceWidth = page.width * pixelsPerPoint, visibleRect = visible))
+    val painted = mutableSetOf<String>()
+    // A tile that fails never arrives, so stop after five seconds.
+    withTimeoutOrNull(5.seconds) {
+        while (true) {
+            val plan = demand.plan(page.page)
+            // Coarse tiles first. While the picture above is sharp enough, there are none.
+            for (tile in plan.paint.sortedBy { it.z }) {
+                if (tile.key in painted) continue
+                val image = demand.tileImage(page.page, tile.key) ?: continue
+                draw(image.image.toBitmap(), tile.rect)
+                painted += tile.key
+                // Lets the plan drop the coarser tile this one covers.
+                demand.markPainted(page.page, tile.key)
+            }
+            if (plan.fetching.isEmpty() && plan.paint.all { it.key in painted }) break
+            delay(32)
+        }
+    }
+    // endregion
+}
+
+/** A reply count on the corner of every annotation people have answered. */
+@Composable
+fun ReaderWithReplyBadges(model: PdfReaderModel) {
+    // region badge
+    val phase by model.phase.collectAsState()
+    val session = (phase as? PdfReaderModel.Phase.Ready)?.session
+    val badges by produceState(emptyList<Pair<AnnotationInfo, Int>>(), session) {
+        value = emptyList()
+        if (session == null) return@produceState
+        try {
+            val annotations = session.viewer.annotations(session.document)
+            suspend fun read() = annotations.threads.threads()
+                .filter { it.replies.isNotEmpty() }
+                .mapNotNull { thread -> annotations.get(thread.root.annotationRef)?.let { it to thread.replies.size } }
+            coroutineScope {
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    annotations.observeEvents().collect { event ->
+                        if (event is AnnotationEventCreated || event is AnnotationEventUpdated ||
+                            event is AnnotationEventDeleted || event is AnnotationEventResynced
+                        ) {
+                            value = read()
+                        }
+                    }
+                }
+                value = read()
+            }
+        } catch (e: PdfException) {
+            Log.w("Reader", e.detail) // the document closed, say
+        }
+    }
+    PdfReader(
+        model,
+        Modifier.fillMaxSize(),
+        pageOverlay = { visiblePage, shown ->
+            val info = shown.pageInfo(visiblePage)
+            if (info != null) {
+                Box(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
+                    for ((annotation, replies) in badges.filter { it.first.page == visiblePage.page }) {
+                        // Recomputed on every scroll and zoom, so the badge stays on the corner.
+                        val rect = visiblePage.localRect(annotation.rect, info)
+                        BasicText(
+                            "$replies",
+                            Modifier.absoluteOffset(rect.right.dp, rect.top.dp).background(Color.Yellow).padding(2.dp),
+                        )
+                    }
+                }
+            }
+        },
+    )
+    // endregion
+}
+
+/** Shows an annotation's comment while a mouse or trackpad pointer is over it. */
+@Composable
+fun ReaderWithHoverCard(session: PdfReaderModel.Session) {
+    // region hover-card
+    val stage = session.reader.stage
+    var hovered by remember(session) { mutableStateOf<AnnotationInfo?>(null) }
+    var pointer by remember(session) { mutableStateOf<Point?>(null) }
+    LaunchedEffect(session) {
+        try {
+            val annotations = session.viewer.annotations(session.document)
+            annotations.observeEvents().collect { event ->
+                if (event is AnnotationEventHoverChanged) hovered = event.annotationRef?.let { annotations.get(it) }
+            }
+        } catch (e: PdfException) {
+            Log.w("Reader", e.detail) // the document closed, say
+        }
+    }
+    // The reader forwards touches only, so send the mouse's moves yourself.
+    LaunchedEffect(session, pointer) {
+        try {
+            val at = pointer
+            val hit = at?.let { stage.pageAt(it) }
+            session.viewer.interaction(session.document).dispatchPointer(
+                PointerSample(
+                    phase = PointerPhase.MOVE,
+                    viewport = at ?: Point(0.0, 0.0),
+                    page = hit?.let { PointerPageHit(it.page, it.point, it.scale, it.rotation, it.zoom) },
+                    modifiers = Modifiers(),
+                    pointerType = PointerKind.MOUSE,
+                ),
+            )
+        } catch (e: PdfException) {
+            Log.w("Reader", e.detail)
+        }
+    }
+    StageReader(
+        session.reader,
+        Modifier.fillMaxSize().pointerInput(session) {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val mouse = event.changes.first()
+                    if (mouse.type != PointerType.Mouse || mouse.pressed) continue
+                    // In dp from the reader's top left, which is what the stage takes.
+                    pointer = if (event.type == PointerEventType.Exit) {
+                        null
+                    } else {
+                        Point((mouse.position.x / density).toDouble(), (mouse.position.y / density).toDouble())
+                    }
+                }
+            }
+        },
+    ) { visiblePage ->
+        val annotation = hovered?.takeIf { it.page == visiblePage.page } ?: return@StageReader
+        val info = session.pageInfo(visiblePage) ?: return@StageReader
+        val rect = visiblePage.localRect(annotation.rect, info)
+        BasicText(
+            annotation.contents.orEmpty(),
+            Modifier.absoluteOffset(rect.left.dp, rect.bottom.dp).background(Color.White).border(1.dp, Color.Gray).padding(8.dp),
+        )
+    }
+    // endregion
+}

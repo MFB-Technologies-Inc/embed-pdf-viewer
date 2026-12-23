@@ -1,12 +1,18 @@
 package com.embedpdf.samples
 
 import android.content.Context
+import android.net.Uri
 import com.embedpdf.AnnotationColor
+import com.embedpdf.AnnotationDuplicateOptions
 import com.embedpdf.AnnotationEventCreated
 import com.embedpdf.AnnotationEventDeleted
 import com.embedpdf.AnnotationEventUpdated
+import com.embedpdf.AnnotationFilePicker
+import com.embedpdf.AnnotationFilePromptRequest
 import com.embedpdf.AnnotationFilter
 import com.embedpdf.AnnotationLinkTarget
+import com.embedpdf.AnnotationPickedFile
+import com.embedpdf.AnnotationPosition
 import com.embedpdf.AnnotationRef
 import com.embedpdf.CreateMeasurementInput
 import com.embedpdf.DocumentInfo
@@ -29,12 +35,14 @@ import com.embedpdf.Registration
 import com.embedpdf.SaveMode
 import com.embedpdf.SearchQuery
 import com.embedpdf.SquareAnnotationDraft
+import com.embedpdf.SquareAnnotationPatch
 import com.embedpdf.StampAssetFilter
 import com.embedpdf.SyncIdentity
 import com.embedpdf.ToolId
 import com.embedpdf.ViewerConfigBuilder
 import com.embedpdf.annotationInfo
 import com.embedpdf.annotations
+import com.embedpdf.interaction
 import com.embedpdf.measurement
 import com.embedpdf.redaction
 import com.embedpdf.search
@@ -267,4 +275,120 @@ suspend fun joinInkStrokes(viewer: PdfViewer, document: DocumentInfo): Registrat
     val behavior = tools.setInkBehavior(InkToolBehavior(joinWindow = 2.seconds, straightens = true), ToolId.INK)
     // endregion
     return behavior
+}
+
+/** Moves and turns a square, and makes a highlight an underline. */
+suspend fun moveAndConvert(viewer: PdfViewer, document: DocumentInfo, square: AnnotationRef, highlight: AnnotationRef) {
+    // region move
+    val annotations = viewer.annotations(document)
+    val box = annotations.get(square)?.square?.box ?: return
+    // Half an inch to the right, and a quarter turn clockwise about its own middle.
+    annotations.update(
+        square,
+        SquareAnnotationPatch(
+            box = Rect(box.x + 36, box.y, box.width, box.height),
+            rotation = Nullable.Value(90.0),
+        ),
+    )
+    // A change of kind is JSON only: the typed patches each belong to one kind.
+    annotations.update(highlight, """{"subtype": "underline", "color": "#d0021b"}""")
+    // endregion
+}
+
+/** Puts an annotation under all others and copies it to another page. */
+suspend fun arrangeAndCopy(viewer: PdfViewer, document: DocumentInfo, ref: AnnotationRef, other: PageRef) {
+    // region arrange
+    val annotations = viewer.annotations(document)
+    // Behind everything on its page. End is in front, and Before and After take a neighbour.
+    annotations.reorder(listOf(ref), AnnotationPosition.Start)
+    if (annotations.canDuplicate(listOf(ref))) {
+        val copy = annotations.duplicate(
+            listOf(ref),
+            AnnotationDuplicateOptions(page = other, select = true),
+        )
+        println("${copy.annotations.size} copied, left out: ${copy.droppedJson}")
+    }
+    // endregion
+}
+
+/** Selects the annotations in part of a page, groups them, and turns and copies the group. */
+suspend fun arrangeTheSelection(viewer: PdfViewer, document: DocumentInfo, page: PageRef, area: Rect) {
+    // region select
+    val selection = viewer.annotations(document).selection
+    // Everything the area touches. select(refs) and selectAll(page) do it by ref and by page.
+    selection.select(area, page)
+    if (selection.canGroup()) selection.group()
+    selection.rotate(90.0)
+    // Selects the copies, so what follows changes those.
+    if (selection.canDuplicate()) selection.duplicate(offset = Point(24.0, 0.0))
+    selection.clear()
+    // endregion
+}
+
+/** Finishes the polygon the user is tapping out: call it from a Done button. */
+suspend fun finishTheShape(viewer: PdfViewer, document: DocumentInfo): AnnotationRef? {
+    // region finish-shape
+    val drafts = viewer.annotations(document).drafts
+    if (drafts.creationDraft() == null) return null // no corner tapped yet
+    val shape = drafts.finishCreationDraft() // drafts.cancel() drops it instead
+    // endregion
+    return shape
+}
+
+/** Adds a red pen beside the built-in ink tool and makes it active. */
+suspend fun addARedPen(viewer: PdfViewer, document: DocumentInfo): Registration {
+    // region custom-tool
+    val redPen = ToolId("red-pen")
+    val registration = viewer.annotations(document).tools.register(
+        """{"id": "red-pen", "extends": "ink", "defaults": {"color": "#d0021b", "strokeWidth": 2}}""",
+    )
+    viewer.interaction(document).activateTool(redPen)
+    // registration.unregister() takes the tool away again.
+    // endregion
+    return registration
+}
+
+/** Applies the ink style kept from the last run, and hands back the one to keep now. */
+suspend fun rememberTheInkStyle(viewer: PdfViewer, document: DocumentInfo, kept: String?): String {
+    // region remember-defaults
+    val tools = viewer.annotations(document).tools
+    // Defaults belong to one open document, so do this after each open.
+    if (kept != null) tools.updateDefaults(kept, ToolId.INK)
+    // Later, when the user closes your style panel: store this text.
+    val current = tools.defaults(ToolId.INK)
+    // endregion
+    return current
+}
+
+/** Asks the user for the file a stamp or attachment tool places. */
+suspend fun answerTheFilePrompt(
+    context: Context,
+    viewer: PdfViewer,
+    document: DocumentInfo,
+    chooseDocument: suspend (mimeTypes: String?) -> Uri?,
+) {
+    // region file-picker
+    viewer.annotations(document).setFilePicker(object : AnnotationFilePicker {
+        // chooseDocument shows your document picker. null means the user backed out.
+        override suspend fun pick(request: AnnotationFilePromptRequest): AnnotationPickedFile? {
+            val uri = withContext(Dispatchers.Main) { chooseDocument(request.accept) } ?: return null
+            return AnnotationPickedFile(context.contentResolver, uri)
+        }
+    })
+    // endregion
+}
+
+/** Lets people edit only text boxes and notes, and goes back to the pointer after each drawing. */
+suspend fun changeTheSettings(viewer: PdfViewer, document: DocumentInfo) {
+    // region settings
+    viewer.annotations(document).updateSettings(
+        """
+        {
+          "editable": ["free-text", "text"],
+          "afterCreate": {"tool": "default"},
+          "snap": {"alignment": false}
+        }
+        """,
+    )
+    // endregion
 }

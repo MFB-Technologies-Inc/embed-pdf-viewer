@@ -1,0 +1,472 @@
+# Annotation types
+
+What each kind of annotation is made of: its fields, their defaults, and the parts that catch people
+out. [Annotations](annotations.md) covers the calls every kind shares, such as `create`, `update`
+and `delete`. The examples here need the `interaction` and `annotation` plugins, and use a started
+`viewer`, an open `document` and a `page` ref in a suspend function.
+
+## The kinds
+
+| Kind | Draft | Tool |
+|---|---|---|
+| Highlight, underline, squiggly underline, strikeout | `HighlightAnnotationDraft`, `UnderlineAnnotationDraft`, `SquigglyAnnotationDraft`, `StrikeoutAnnotationDraft` | `HIGHLIGHT`, `UNDERLINE`, `SQUIGGLY`, `STRIKEOUT` |
+| Caret, where text should go in | `CaretAnnotationDraft` | `INSERT_TEXT`; `REPLACE_TEXT` adds a strikeout |
+| Rectangle, ellipse | `SquareAnnotationDraft`, `CircleAnnotationDraft` | `SQUARE`, `CIRCLE` |
+| Line, open path, closed shape | `LineAnnotationDraft`, `PolylineAnnotationDraft`, `PolygonAnnotationDraft` | `LINE`, `POLYLINE`, `POLYGON` |
+| Freehand drawing | `InkAnnotationDraft` | `INK`, `INK_HIGHLIGHT` |
+| Text box, callout | `FreeTextAnnotationDraft` | `FREE_TEXT`, `FREE_TEXT_CALLOUT` |
+| Note icon | `NoteAnnotationDraft` | `NOTE`, see [Comments and reviews](comments.md) |
+| Link | `LinkAnnotationDraft` | `LINK` |
+| Redaction mark | `RedactionAnnotationDraft` | `REDACT`, see [Redact a document](redaction.md) |
+| Stamp | none, `drafts.placeStamp` | `STAMP`, see [Use stamps](stamps.md) |
+| Attached file | none, `drafts.createAttachment` | `ATTACHMENT` |
+
+Each draft has a patch of the same name, such as `CircleAnnotationPatch`, and stamps and attached
+files have one too. The measuring tools make lines, polylines and polygons with a scale: see
+[Measure on a page](measurements.md).
+
+`list()` also returns kinds you can't create, such as a sound or a 3D model. Their `subtype` is
+`AnnotationSubtype.UNSUPPORTED`. You get their position and common fields, and can't change them. A
+note's popup window is listed as `POPUP`. Form fields are never in the list: read them with
+[`viewer.form(document)`](forms-and-signatures.md).
+
+## Fields every kind has
+
+`contents` is the comment, and for a text box the text itself. The rest is in `common`:
+
+<!-- sample: AnnotationTypes.kt#common -->
+```kotlin
+viewer.annotations(document).create(
+    SquareAnnotationDraft(
+        box = Rect(36.0, 36.0, 540.0, 720.0),
+        contents = Nullable.Value("Drawing frame"),
+        common = AnnotationCommonFields(
+            nm = Nullable.Value(frameId),
+            subject = Nullable.Value("Frame"),
+            locked = true,
+            print = false,
+        ),
+    ),
+    page,
+)
+```
+
+| Field | What it is |
+|---|---|
+| `nm` | The annotation's name, unique on its page. You get a fresh one if you leave it out. It can't change after the create, so a patch ignores it. |
+| `subject` | A short title, which some PDF apps show above the comment |
+| `reply` | The annotation this one answers, or is grouped with: see [Comments and reviews](comments.md) |
+| `groupId` | The group of people it belongs to, for [permissions by group](permissions.md#groups) |
+
+The others are flags. `print` is on for a new annotation and the rest are off.
+
+| Flag | Effect when on |
+|---|---|
+| `print` | It prints with the page. An annotation without it shows on screen only. |
+| `hidden` | It isn't shown or printed |
+| `noView` | It isn't shown on screen, but may print |
+| `invisible` | It isn't shown by an app that doesn't know its kind |
+| `readOnly` | People can't select or change it |
+| `locked` | People can't move, restyle or delete it, and can still select it |
+| `lockedContents` | People can't change its text |
+| `noZoom`, `noRotate` | It keeps its size as the page zooms, or stays upright as the page turns |
+| `toggleNoView` | Some events turn `noView` around |
+
+Flags stop people, not code: see [What people may change](annotations.md#what-people-may-change).
+The Android library doesn't print, so `print` counts in the app that prints your file.
+
+## Style fields
+
+Each kind's draft has the ones that apply to it.
+
+| Field | What it is | Default from code |
+|---|---|---|
+| `color` | The line, or the mark on text | `#ff0000`; `#ffff00` for a highlight, a note and an attached file; `#000000` for the other marks on text and a text box's border |
+| `interiorColor` | The fill, or the fill of a closed line ending | none |
+| `opacity` | 0 to 1, for the whole annotation | 1 |
+| `strokeWidth` | The line's width in points | 1 |
+| `borderStyle` | `SOLID` or `DASHED` | `SOLID` |
+| `dashArray` | Dash and gap lengths in points | `[3, 3]` when dashed |
+| `cloudyIntensity` | How large the bumps of a cloudy border are, above 0. Rectangles, ellipses, polygons and text boxes only. | no cloud |
+| `rotation` | Degrees clockwise | none |
+| `blendMode` | How it mixes with the page under it | `NORMAL`; `MULTIPLY` for a highlight, so the text stays readable |
+
+A color has no transparency of its own, so use `opacity`. On a shape, `color = Nullable.Clear`
+leaves out the line. A file from another app can read back a `beveled` or `inset` border, which you
+can't write.
+
+> Note: These defaults are for a draft you create from code. The tools have their own, brighter
+> ones: `SQUARE` draws a `#e5484d` line 6 points wide. To start a draft from a tool's style, pass
+> `tool = ToolId.SQUARE` to `create`. What the draft sets still wins.
+
+## Mark text
+
+The easy way is from the user's selection, as in
+[Create, read and update annotations](annotations.md#create-read-and-update-annotations). That needs
+the `selection` plugin and `doc.text.select`. It doesn't need the right to copy text, unless you
+also keep the words:
+
+<!-- sample: AnnotationTypes.kt#keep-text -->
+```kotlin
+val annotations = viewer.annotations(document)
+// Read it first: createFromSelection clears the selection. Needs doc.text.copy.
+val quoted = viewer.selection(document).readText()
+for (ref in annotations.drafts.createFromSelection(ToolId.HIGHLIGHT)) {
+    annotations.update(ref, HighlightAnnotationPatch(contents = Nullable.Value(quoted)))
+}
+```
+
+From code, `quadPoints` takes one `Quad` per line of text, so a single highlight can cover a whole
+paragraph. Take them from a search hit's segments or from `selection.segments(page)`. If you build
+one yourself, `upperLeft` and `upperRight` are the start and end of the line's top edge as the text
+reads, and `lowerLeft` and `lowerRight` those of its bottom edge.
+
+A mark doesn't follow its text and can't be dragged. To cover other words, send new `quadPoints` in
+a patch. They replace the old ones.
+
+### Suggest a change to the text
+
+A caret marks where words should go in, and its `contents` are the words. To suggest a replacement,
+`REPLACE_TEXT` strikes the selected text out and puts a caret after it:
+
+<!-- sample: AnnotationTypes.kt#suggest -->
+```kotlin
+val annotations = viewer.annotations(document)
+// Strikes the text out and puts a caret after it. The ref is the caret's.
+for (ref in annotations.drafts.createFromSelection(ToolId.REPLACE_TEXT)) {
+    annotations.update(ref, CaretAnnotationPatch(contents = Nullable.Value(newWords)))
+}
+```
+
+The two are one group, so people select, move and delete them together. `ToolId.INSERT_TEXT` makes
+only the caret, at the end of the selection. Nothing changes the page's own text: a suggestion is a
+comment for whoever edits the original.
+
+## Draw shapes and lines
+
+<!-- sample: AnnotationTypes.kt#shapes -->
+```kotlin
+val annotations = viewer.annotations(document)
+val red = AnnotationColor("#d0021b")
+// Filled, with no line around it: Clear removes the color a shape has by default.
+annotations.create(
+    CircleAnnotationDraft(
+        box = Rect(72.0, 72.0, 120.0, 80.0),
+        color = Nullable.Clear,
+        interiorColor = Nullable.Value(AnnotationColor("#ffe9a8")),
+        opacity = 0.5,
+    ),
+    page,
+)
+annotations.create(
+    LineAnnotationDraft(
+        start = Point(220.0, 72.0),
+        end = Point(320.0, 140.0),
+        color = Nullable.Value(red),
+        strokeWidth = 2.0,
+        // interiorColor fills a closed ending.
+        interiorColor = Nullable.Value(red),
+        lineEndings = AnnotationLineEndings(AnnotationLineEnding.NONE, AnnotationLineEnding.CLOSED_ARROW),
+    ),
+    page,
+)
+// Dashes of 6 points with gaps of 3.
+annotations.create(
+    PolylineAnnotationDraft(
+        vertices = listOf(Point(72.0, 200.0), Point(140.0, 240.0), Point(220.0, 200.0)),
+        borderStyle = AnnotationBorderStyle.DASHED,
+        dashArray = Nullable.Value(listOf(6.0, 3.0)),
+    ),
+    page,
+)
+// A cloudy border, as reviewers draw around a revision.
+annotations.create(
+    PolygonAnnotationDraft(
+        vertices = listOf(Point(260.0, 200.0), Point(400.0, 200.0), Point(400.0, 290.0), Point(260.0, 290.0)),
+        cloudyIntensity = Nullable.Value(2.0),
+    ),
+    page,
+)
+```
+
+A polyline needs at least 2 points and a polygon at least 3. An empty dash list throws
+`invalid-input`.
+
+The line endings are `SQUARE`, `CIRCLE`, `DIAMOND`, `OPEN_ARROW`, `CLOSED_ARROW`, `BUTT`, `SLASH`,
+`REVERSED_OPEN_ARROW`, `REVERSED_CLOSED_ARROW` and `NONE`. `interiorColor` fills the square, circle,
+diamond and closed arrows. Without it they're outlines. A patch sets both ends at once, so repeat
+the one you keep.
+
+### Draw ink from points
+
+If your app records a pen itself, pass the strokes:
+
+<!-- sample: AnnotationTypes.kt#ink -->
+```kotlin
+viewer.annotations(document).create(
+    InkAnnotationDraft(
+        inkList = strokes, // one list of page-space points per stroke
+        color = Nullable.Value(AnnotationColor("#1f6feb")),
+        strokeWidth = 3.0,
+    ),
+    page,
+)
+```
+
+`strokeWidth` has to be above 0 here. Ink has no fill, and no pressure: a stroke has one width.
+
+### Turned shapes
+
+`rotation` turns a shape clockwise about its middle, as it shows on the page. `box` is the shape
+before the turn. `rect`, which you read but don't set, is the upright rectangle around the result,
+line width and cloud included. So use `box` to resize, and `rect` to place something beside it.
+
+## Text boxes
+
+<!-- sample: AnnotationTypes.kt#text-box -->
+```kotlin
+val box = viewer.annotations(document).create(
+    FreeTextAnnotationDraft(
+        box = Rect(72.0, 72.0, 200.0, 48.0),
+        contents = Nullable.Value("Approved for construction"),
+        fontFamily = "times-bold",
+        fontSize = 14.0,
+        fontColor = AnnotationColor("#0b3d2e"), // the text
+        color = AnnotationColor("#2e7d32"), // the border
+        interiorColor = Nullable.Value(AnnotationColor("#e8f5e9")), // the fill
+        textAlign = AnnotationTextAlignment.CENTER,
+        verticalAlign = AnnotationVerticalAlignment.MIDDLE,
+    ),
+    page,
+)
+```
+
+The three colors are easy to mix up: `fontColor` is the text, `color` the border and `interiorColor`
+the fill. You get black 12 point Helvetica, left and top aligned, in a 1 point black border and no
+fill. `strokeWidth = 0.0` removes the border.
+
+The text starts twice the border's width inside the box and wraps there. Text that doesn't fit is
+cut off, in the file too, and the box doesn't grow. `JUSTIFY` shows here, but PDF apps that ignore
+rich text show it left aligned.
+
+To let people type on the page, see
+[Edit free text on the page](annotations.md#edit-free-text-on-the-page).
+
+### Fonts
+
+`fontFamily` takes one of these 14 names. Any other throws `invalid-input`.
+
+| Family | Names |
+|---|---|
+| Helvetica | `helvetica`, `helvetica-bold`, `helvetica-oblique`, `helvetica-bold-oblique` |
+| Times | `times-roman`, `times-bold`, `times-italic`, `times-bold-italic` |
+| Courier | `courier`, `courier-bold`, `courier-oblique`, `courier-bold-oblique` |
+| Symbols | `symbol`, `zapf-dingbats` |
+
+The same names go for redaction labels and form fields. For a font picker, offer this list: no call
+returns it.
+
+> Important: You can't add a font of your own, and there's no fallback font. A character the font
+> doesn't have is drawn as an empty box. These fonts have no Hebrew, Arabic, Chinese, Japanese or
+> Korean, so new text in those scripts comes out as boxes. `contents` keeps the real text, and no
+> call tells you which characters are missing.
+
+If your users write in those scripts, draw the text with Android and
+[place it as a picture](stamps.md#place-a-picture). It looks right everywhere, but nobody can edit
+it as text.
+
+The library also can't list the fonts a document has or say whether their license allows editing. A
+run of [rich text](#style-part-of-the-text) can name a font that's embedded in the document, and
+it's used if it has every character of the run.
+
+Text that's already on the page is another matter. An embedded font draws as it should. For one the
+PDF only names, the viewer uses a built-in font for the standard names, and otherwise the closest
+match among the device's own fonts. Chinese, Japanese and Korean then depend on the device, and on
+the PDF saying which of them it uses. A character the substitute lacks is left blank. There's no
+setting for this. If you make the PDFs, embed their fonts.
+
+### Callouts
+
+A callout is a text box with a line to the spot it's about.
+
+<!-- sample: AnnotationTypes.kt#callout -->
+```kotlin
+val annotations = viewer.annotations(document)
+val callout = annotations.create(
+    FreeTextAnnotationDraft(
+        box = Rect(300.0, 80.0, 160.0, 40.0),
+        contents = Nullable.Value("Check this dimension"),
+        // From the point it's about, over a bend, to the box.
+        calloutLine = Nullable.Value(
+            AnnotationCalloutLine.Kneed(from = Point(180.0, 200.0), knee = Point(260.0, 100.0), to = Point(300.0, 100.0)),
+        ),
+        lineEnding = Nullable.Value(AnnotationLineEnding.OPEN_ARROW),
+    ),
+    page,
+)
+
+// A plain box again: both members, in one patch.
+annotations.update(
+    callout,
+    FreeTextAnnotationPatch(
+        intent = Nullable.Value(AnnotationFreeTextIntent.FREE_TEXT),
+        calloutLine = Nullable.Clear,
+    ),
+)
+```
+
+`AnnotationCalloutLine.Straight` leaves out the bend. When you move or turn the box without giving a
+line, the end at the box follows it.
+
+### Style part of the text
+
+`richText` holds paragraphs, and each paragraph holds runs of text with their own style:
+
+<!-- sample: AnnotationTypes.kt#rich-text -->
+```kotlin
+val annotations = viewer.annotations(document)
+annotations.update(
+    ref,
+    FreeTextAnnotationPatch(
+        richText = AnnotationRichText(
+            paragraphs = listOf(
+                AnnotationRichText.Paragraph(
+                    listOf(
+                        AnnotationRichText.Run("Do "),
+                        AnnotationRichText.Run(
+                            "not",
+                            mapOf("weight" to JsonPrimitive(700), "color" to JsonPrimitive("#d0021b")),
+                        ),
+                        AnnotationRichText.Run(" scale this drawing"),
+                    ),
+                ),
+            ),
+        ),
+    ),
+)
+
+for (paragraph in annotations.get(ref)?.freeText?.richText?.paragraphs.orEmpty()) {
+    for (run in paragraph.runs) println("${run.text}: ${run.style.orEmpty()}")
+}
+```
+
+A run lists only what differs from the box. The optional `body` is the style of the whole box, and a
+paragraph can have `properties` of its own.
+
+| Key | Value | Where |
+|---|---|---|
+| `family` | a font name, or a family in the document | body, run |
+| `weight` | 700 for bold, 400 for regular | body, run |
+| `italic` | `true` or `false` | body, run |
+| `size` | points | body, run |
+| `color` | `"#rrggbb"` | body, run |
+| `decoration` | `["underline"]`, `["line-through"]` or both | body, run |
+| `script` | `"normal"`, `"sub"` or `"super"` | body, run |
+| `letterSpacing`, `horizontalScale` | spacing and width of the letters | body, run |
+| `align`, `dir` | alignment and reading direction | body, paragraph |
+
+What a change does to the styles depends on what you send:
+
+| You send | The text | The styles |
+|---|---|---|
+| `contents` | is replaced | the box's style stays, the runs' styles are gone |
+| `richText` without `body` | is replaced | the box's style stays, the runs are the new ones |
+| `richText` with `body` | is replaced | all new. A key you leave out of `body` goes back to its default. |
+| `fontFamily`, `fontSize`, `fontColor`, `textAlign` | stays | changes the box. A run with a style of its own keeps it. |
+
+### Turned text boxes
+
+`rotation` works as it does for shapes. Acrobat turns text boxes by quarters only: it shows another
+angle, but may straighten the box when somebody edits it there.
+
+## Links
+
+A link annotation is an area people can tap. To make an existing highlight or shape act as a link
+instead, see [Attach a link](annotations.md#attach-a-link).
+
+<!-- sample: AnnotationTypes.kt#links -->
+```kotlin
+val annotations = viewer.annotations(document)
+annotations.create(
+    LinkAnnotationDraft(
+        rect = Rect(72.0, 100.0, 180.0, 16.0),
+        // The top left corner of the view, at twice the size.
+        target = AnnotationLinkTarget.Goto(PageDestinationXyz(chapter, x = 0.0, y = 240.0, zoom = 2.0)),
+    ),
+    page,
+)
+annotations.create(
+    LinkAnnotationDraft(
+        rect = Rect(72.0, 124.0, 180.0, 16.0),
+        target = AnnotationLinkTarget.Uri("https://example.com/terms"),
+    ),
+    page,
+)
+```
+
+A new link has no border or color, so nothing on the page shows where it is. The destinations:
+
+| Destination | Shows |
+|---|---|
+| `PageDestinationFit(page)` | the whole page |
+| `PageDestinationXyz(page, x, y, zoom)` | that point at the top left. `zoom` is a factor: 1.5 is 150%. |
+| `PageDestinationFitH(page, y)`, `PageDestinationFitV(page, x)` | the page's full width from `y` down, or its full height from `x` on |
+| `PageDestinationFitR(page, x, y, width, height)` | that area |
+| `PageDestinationFitB(page)`, `PageDestinationFitBh(page, y)`, `PageDestinationFitBv(page, x)` | like the first three, fitted to the page's content instead of the page |
+
+`null` for a coordinate or a zoom keeps what the reader has now. `AnnotationLinkTarget.Named` takes
+`NEXT_PAGE`, `PREVIOUS_PAGE`, `FIRST_PAGE` or `LAST_PAGE`.
+
+A link in a file can also run a script, start a program or open another file. The engine keeps such
+a link and never runs it. You can't create one, and a copy or an import leaves the action out. What
+your app does with a tapped link is in [Handle links and actions](links-and-actions.md). Links need
+the same permissions as other annotations.
+
+## Attached files
+
+<!-- sample: AnnotationTypes.kt#attach -->
+```kotlin
+val annotations = viewer.annotations(document)
+val ref = annotations.drafts.createAttachment(
+    AnnotationAttachmentFile(
+        bytes = csv,
+        name = "loads.csv",
+        mimeType = "text/csv",
+        description = "Load table for this floor",
+    ),
+    point = Point(500.0, 60.0),
+    page = page,
+)
+annotations.update(
+    ref,
+    FileAttachmentAnnotationPatch(icon = AnnotationFileAttachmentIcon.GRAPH, color = AnnotationColor("#1f6feb")),
+)
+
+val file = annotations.get(ref)?.fileAttachment?.file
+println("${file?.name}, ${file?.sizeBytes} bytes")
+val bytes = annotations.drafts.readAttachment(ref)
+```
+
+The file needs a name. For one the user picked, `AnnotationAttachmentFile(resolver, uri)` reads it,
+up to 64 MiB. The icon is 20 by 20 points and keeps its size as the page zooms. It's one of
+`PAPERCLIP`, `PUSH_PIN`, `GRAPH` and `TAG`, a yellow paperclip unless you change it, and an icon it
+doesn't know from another app reads as `PUSH_PIN`.
+
+`file` also has the MIME type, the description, an MD5 and two dates. Files from other apps often
+leave the dates out, and they're `null` then. `readAttachment` needs `doc.download`. Attaching needs
+the right to create annotations, not `doc.attachments.modify`.
+
+You can't replace the bytes: delete the annotation and attach the new file. `duplicate` copies an
+attachment with its file, up to [50 MiB](import-export.md#limits).
+
+A PDF can also hold files that belong to the document and not to a page. The attachment plugin's
+`files()` lists both, and each entry's `home` says which it is. See
+[Read and add attachments](document-structure.md#read-and-add-attachments).
+
+## Draw a page without its annotations
+
+Pass `includeAnnotations = false` when you render: see
+[What the picture includes](viewing.md#what-the-picture-includes). You can't render one annotation
+as an image. For a drawing of annotations alone, make a one-page PDF of those on a page, as
+[Get a stamp's drawing](stamps.md#get-a-stamps-drawing) does. Its `createAsset` takes several refs,
+of any kind, and needs the `stamp` plugin and `doc.download`.

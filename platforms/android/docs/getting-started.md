@@ -8,6 +8,39 @@ Android 7.0 (API 24) or later.
 [`PdfReader`]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/compose/com.embedpdf.compose/-pdf-reader.html
 [`PdfViewer`]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-pdf-viewer/index.html
 
+## Choose what to build on
+
+| You want | Start with | You write |
+|---|---|---|
+| A finished reader | [`PdfReader`](#show-a-pdf-in-compose) and a `PdfReaderModel` | The screen around it |
+| Your own interface | [`StageReader` and the other pieces](compose-reader.md#compose-the-pieces), or [the models with Views](views-without-compose.md) | The toolbars, panels and layout |
+| No interface | [`PdfViewer`](#work-with-the-viewer-directly) | Everything the user sees |
+
+You can start with the first and move down. The ready-made reader is built from the same pieces,
+over the same viewer. What it can't do is show several documents: it holds one at a time, and a
+[tabbed app](tabs.md) builds on the pieces.
+
+## What stays on the device
+
+The engine is a native library that runs inside your app's process. It opens, renders, searches,
+edits and saves on the device, so nothing is uploaded and it all works offline. There's no cloud
+engine to switch to.
+
+The network comes in only where you ask for it: a URL you open, the signature services you
+configure, and the [sync connection](sync.md) you provide. A PDF can also ask to open a link or
+send a form, and your app decides what happens then. [Links and actions](links-and-actions.md)
+lists every case, which is what you need for an app that runs without a network.
+
+## Options the native viewer doesn't have
+
+If you know the web viewer, a few of its options have no counterpart here:
+
+- Fonts. You can't register a font, set a fallback one or list the fonts. Text whose font isn't in
+  the PDF is drawn with a substitute, so check your own files if they use Chinese, Japanese or
+  Korean text without embedding the font.
+- An image encoder. A page image arrives as raw pixels, and your app encodes it.
+- A policy for editing signed documents, and a render policy.
+
 ## Choose your dependency
 
 | What you're building | Depend on | It brings |
@@ -204,7 +237,8 @@ passes the exception to `onError`. A locked document shows a password prompt. Us
 ## Add a tool picker
 
 The `TOOLS` feature, on by default, registers the `POINTER`, `PAN` and `ZOOM` tools and the
-annotation tools, such as `INK`, `HIGHLIGHT`, `SQUARE`, `FREE_TEXT` and `NOTE`. Name the ones to
+annotation tools, such as `INK`, `HIGHLIGHT`, `SQUARE`, `FREE_TEXT` and `NOTE`. Leave `ZOOM` out of
+your picker: in the reader, [a drag with it does nothing](viewing.md#zoom-to-an-area). Name the ones to
 offer in `tools`, and the reader shows a picker under the pages:
 
 <!-- sample: GettingStarted.kt#reader-tools -->
@@ -222,6 +256,41 @@ The picker has translated labels for those five tools. Any other tool reads as i
 pass `toolLabel`. A tool the session doesn't register, such as a form tool without `FORMS`,
 shows a disabled chip. `ToolId.builtIn` lists every tool id the SDK names, which is more than
 any one reader registers.
+
+## Add your own toolbar and colors
+
+`PdfReader` is a composable like any other, so your buttons go beside it. They act on the document
+through the session, which is there once the phase is `Ready`. This toolbar zooms, shows the
+current level and hands the document to a share function of yours:
+
+<!-- sample: GettingStarted.kt#reader-toolbar -->
+```kotlin
+val phase by model.reader.phase.collectAsState()
+val session = (phase as? PdfReaderModel.Phase.Ready)?.session
+val scope = rememberCoroutineScope()
+// The reader and its controls take their colors from the theme.
+MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF00696D))) {
+    Column(Modifier.fillMaxSize()) {
+        if (session != null) {
+            val stage = session.reader.stage
+            val camera by session.reader.camera.collectAsState()
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { scope.launch { stage.zoomOut() } }) { Text("-") }
+                Text("${((camera?.zoom ?: 1.0) * 100).roundToInt()}%")
+                TextButton(onClick = { scope.launch { stage.zoomIn() } }) { Text("+") }
+                TextButton(onClick = { onShare(session) }) { Text("Share") }
+            }
+        }
+        PdfReader(model.reader, Modifier.weight(1f), onError = { error -> Log.w("Reader", error.detail) })
+    }
+}
+```
+
+[Share a copy](opening-and-saving.md#share-or-print-a-copy) has a share function. For zoom modes,
+page navigation and layouts, see [Pages, zoom and layout](viewing.md). To give an action a label,
+a shortcut and an enabled state that several buttons share, register a
+[command](commands-and-tools.md). [Appearance](appearance.md) covers dark mode, page colors and
+the reader's languages.
 
 ## Add bookmarks, attachments and history
 
@@ -298,6 +367,22 @@ You can call the viewer from any thread or dispatcher. The engine runs on a thre
 Calls you make one after another in a coroutine run in that order, because each suspends until it's
 done. Calls that overlap, from separate coroutines, can start and finish in any order, so wait for
 a save to return before you close the document.
+
+### Use one viewer or several
+
+One viewer holds many documents, and one is enough for most apps. The permission scope and the
+[identity](opening-and-saving.md#say-who-is-editing) are fixed when you make it, so a second user,
+or documents with other permissions, need a viewer of their own. Two viewers share no documents,
+settings or history and can be on screen together. Each one costs an engine thread and the memory
+of what it has open.
+
+### Change settings later
+
+The plugins, scope, identity and fetcher can't change after you make the viewer. Most plugins'
+settings can. Search, selection, history, rendering and the stage each have `updateSettings`, which
+keeps the fields you leave out, and `resetSettings`, which goes back to what you configured. The
+viewer has the same pair for its accent and page colors. The new values apply to every document in
+that viewer, except the stage's: each document has its own [layout](viewing.md#choose-a-layout).
 
 See [Plugin configuration](plugins.md) for the other ways to build `ViewerConfig` and the full
 list of capabilities.
