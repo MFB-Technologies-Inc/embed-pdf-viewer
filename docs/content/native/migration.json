@@ -1,10 +1,10 @@
 {
-  "source": "838b0193f4349a17c79efdb1cdff1d51c9a3a675",
+  "source": "fe604e56467e384b6c2c285eb92d7c570dbbaf73",
   "pages": [
     {
       "platform": "android",
       "source": "platforms/android/docs/README.md",
-      "blob": "b813d468ca8d4d8e4d5edd5d107ce8015d9b04a7",
+      "blob": "bbe7692b374437bbfb797a306e238ed47b323593",
       "destination": "android/index.mdx",
       "legacyRoutes": [
         "/android/guides"
@@ -13,7 +13,7 @@
     {
       "platform": "android",
       "source": "platforms/android/docs/annotations.md",
-      "blob": "92f829aa420204eb18419edbc67bb310792fbd9d",
+      "blob": "0e6d6333e01c7774bb65a6342c2812e990c4870b",
       "destination": "android/annotations.mdx",
       "legacyRoutes": [
         "/android/guides/annotations.html"
@@ -22,7 +22,7 @@
     {
       "platform": "android",
       "source": "platforms/android/docs/compose-reader.md",
-      "blob": "067bd74bc26d9738ac2f450478cda955ff41d6f3",
+      "blob": "0411fcea345bd8f983f6e59abb3fe1c19f4378ad",
       "destination": "android/compose-reader.mdx",
       "legacyRoutes": [
         "/android/guides/compose-reader.html"
@@ -31,7 +31,7 @@
     {
       "platform": "android",
       "source": "platforms/android/docs/concepts.md",
-      "blob": "c45cf12c9249b748a8b58a8a723544b5053f8b74",
+      "blob": "10530340d3366568e51d01f63304e1784e08fbef",
       "destination": "android/concepts.mdx",
       "legacyRoutes": [
         "/android/guides/concepts.html"
@@ -40,7 +40,7 @@
     {
       "platform": "android",
       "source": "platforms/android/docs/document-structure.md",
-      "blob": "5080c943ed5101bea8bc52a74d0ad29faed8a633",
+      "blob": "166c9a23d4aaa75b8b1dce430568816d1ce2d7a4",
       "destination": "android/document-structure.mdx",
       "legacyRoutes": [
         "/android/guides/document-structure.html"
@@ -49,7 +49,7 @@
     {
       "platform": "android",
       "source": "platforms/android/docs/forms-and-signatures.md",
-      "blob": "eddcb5adfe6f2d726cd9aa628e14352cd975b4d7",
+      "blob": "98024605eab629acf19b859e496a9780e8db9734",
       "destination": "android/forms-and-signatures.mdx",
       "legacyRoutes": [
         "/android/guides/forms-and-signatures.html"
@@ -58,7 +58,7 @@
     {
       "platform": "android",
       "source": "platforms/android/docs/getting-started.md",
-      "blob": "115aafa008ca8a7e2780faad2ceceb1603152b01",
+      "blob": "f9d9e23727bbafda1e345b382ddb581b423ad070",
       "destination": "android/getting-started.mdx",
       "legacyRoutes": [
         "/android/guides/getting-started.html"
@@ -67,7 +67,7 @@
     {
       "platform": "android",
       "source": "platforms/android/docs/local-engine.md",
-      "blob": "6b7ce855fe7dd3f64c1b4a4403777004da277e32",
+      "blob": "a2ded15be3a0e39ca8df034c6aeb9be00d9bd04f",
       "destination": "android/local-engine.mdx",
       "legacyRoutes": [
         "/android/guides/local-engine.html"
@@ -76,7 +76,7 @@
     {
       "platform": "android",
       "source": "platforms/android/docs/opening-and-saving.md",
-      "blob": "5a15fe8672572134bf1a8a71967d762396402fef",
+      "blob": "15301d64dd8cf08b77cfa870b79b0bfb4eb28797",
       "destination": "android/opening-and-saving.mdx",
       "legacyRoutes": [
         "/android/guides/opening-and-saving.html"
@@ -85,7 +85,7 @@
     {
       "platform": "android",
       "source": "platforms/android/docs/plugins.md",
-      "blob": "eb27f844354f08c3d10475756b3d367d61ef8d8d",
+      "blob": "741dbe826303cbc0b780e280f6958a809f97bc2a",
       "destination": "android/plugins.mdx",
       "legacyRoutes": [
         "/android/guides/plugins.html"
@@ -93,8 +93,17 @@
     },
     {
       "platform": "android",
+      "source": "platforms/android/docs/sync.md",
+      "blob": "341efb65d337817971baec30873488a26bd27183",
+      "destination": "android/sync.mdx",
+      "legacyRoutes": [
+        "/android/guides/sync.html"
+      ]
+    },
+    {
+      "platform": "android",
       "source": "platforms/android/docs/text.md",
-      "blob": "2df9a93afaa530b6dfd3352955aa5edca58ed6ca",
+      "blob": "e2a94f2153220d01f9d862eab51b5b16cc11eae0",
       "destination": "android/text.mdx",
       "legacyRoutes": [
         "/android/guides/text.html"
@@ -103,7 +112,7 @@
     {
       "platform": "android",
       "source": "platforms/android/docs/views-without-compose.md",
-      "blob": "f3b847f514104e45f49345a479f38180096a7061",
+      "blob": "afedf5ae8193e6c61e70f394f3c582783a589d72",
       "destination": "android/views-without-compose.mdx",
       "legacyRoutes": [
         "/android/guides/views-without-compose.html"
@@ -119,14 +128,14 @@
     {
       "platform": "android",
       "source": "platforms/android/embedpdf/compose/Module.md",
-      "blob": "1b50b653da3853e2a257c5263a4dbf995c64487e",
+      "blob": "5d14fc8195bafc76df8d97e2a6b73aef93a892f6",
       "destination": "android/modules/compose.mdx",
       "legacyRoutes": []
     },
     {
       "platform": "android",
       "source": "platforms/android/embedpdf/embedpdf/Module.md",
-      "blob": "723bb963fe474020e60c5d149c969299d5fbc39f",
+      "blob": "0034cf24e72a2f1971f4f226c586b2afcfcc5006",
       "destination": "android/modules/embedpdf.mdx",
       "legacyRoutes": []
     },
@@ -140,7 +149,7 @@
     {
       "platform": "android",
       "source": "platforms/android/embedpdf/models/Module.md",
-      "blob": "6ffa56019ae721e088474a965364c2cc7730ed8e",
+      "blob": "9cfbacf3957da264632d9e0d2fb641c9052e0d49",
       "destination": "android/modules/models.mdx",
       "legacyRoutes": []
     },

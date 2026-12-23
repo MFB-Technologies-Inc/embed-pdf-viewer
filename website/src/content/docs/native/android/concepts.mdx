@@ -30,11 +30,18 @@ val scale = pageWidthPixels / geometry.displaySize.width
 return Rect(shown.x * scale, shown.y * scale, shown.width * scale, shown.height * scale).toRectF()
 ```
 
+A render is unrotated unless you pass a rotation in its options, and a thumbnail render always is.
+`geometry.toDisplay(bitmap)` turns the image, at the cost of a second bitmap.
+
+> Important: `PageInfo.geometry` knows only the page's own rotation. A stage can also turn the
+> whole view, so over a page that a `StageReader` shows, use `visiblePage.geometry(info)`, which
+> includes both.
+
 ## Stable references
 
 A document ID identifies one open tab. A `PageRef` identifies a page through reordering, and
 `PageInfo.index` is its current zero-based position. Store refs when you need an action to address
-the same page after an edit. Read positions again after a pages-changed event.
+the same page after an edit. A deleted page's number never goes to another page. Read positions again after a pages-changed event.
 
 In a suspend function, take `pages` from `viewer.pages(document)` on a started viewer with
 `pageEdit` installed, and check that it has at least three entries before moving the third page.
@@ -79,6 +86,8 @@ val canPrint = viewer.allows(DocumentPermission.PRINT, document)
 val canCopy = viewer.allows(DocumentPermission.TEXT_COPY, document)
 ```
 
+`allows` is false for a document that is locked, failed or no longer open.
+
 ## Watch events and handle errors
 
 Collect a flow on a scope you own. Subscriptions see new events from the time they start,
@@ -106,9 +115,28 @@ viewer.open(bytes, name = "report.pdf")
 // The flow completes when the viewer is destroyed; cancel `events` to stop listening sooner.
 ```
 
+Document and plugin events are buffered until you read them, so cancel a collection you no longer
+need instead of suspending it.
+
+To keep a view current, collect `observeStateRevisions()`. It emits a number whenever the viewer's
+state changes, a scroll included. Revisions carry no data and coalesce to the newest, and there's
+none for the state as you found it. Treat one as "what I read is stale" and read again. In a
+suspend function on your `CoroutineScope`, use a started `viewer` with the outline plugin and an
+open `document`.
+
+```kotlin
+val outline = viewer.outline(document)
+suspend fun show() = println("${outline.rows().size} bookmarks showing")
+// Subscribe first, so a change made during the first read still arrives.
+val updates = launch(start = CoroutineStart.UNDISPATCHED) {
+    viewer.observeStateRevisions().collect { show() }
+}
+show()
+```
+
 Collect the started `viewer`'s reported errors from a coroutine to log asynchronous failures
 such as listener or callback exceptions. When a fetcher throws, the viewer reports that
-exception through the flow. The pending open also fails with a `PdfException` that carries its
+exception through the flow, which keeps the newest 16 for a slow collector. The pending open also fails with a `PdfException` that carries its
 message.
 
 ```kotlin
@@ -138,6 +166,24 @@ return try {
     }
 }
 ```
+
+The codes you're most likely to handle:
+
+| `PdfException.Code`   | What happened                                                                       |
+| --------------------- | ----------------------------------------------------------------------------------- |
+| `PERMISSION_DENIED`   | The scope or the PDF's permissions refuse it, or the password is wrong.             |
+| `UNSUPPORTED`         | The plugin isn't installed, or the platform can't do it.                            |
+| `NOT_FOUND`           | What you named isn't there: a page, an annotation, a URL.                           |
+| `NOT_READY`           | The document is still loading, or locked.                                           |
+| `INVALID_INPUT`       | The engine refused a value you passed.                                              |
+| `CONFLICT`            | The document changed under the call.                                                |
+| `INSTANCE_CLOSED`     | The document closed, or the viewer was destroyed.                                   |
+| `OPERATION_CANCELLED` | The work was cancelled.                                                             |
+| `OPERATION_FAILED`    | The work failed. `detail` says why.                                                 |
+| `INVALID_STATE`       | A value didn't survive the trip from the engine. In a model, `run()` isn't running. |
+
+`Code` is a value class, not an enum, so a newer engine can add one. Always keep an `else` branch.
+The sync codes, such as `NEEDS_NEW_BASE`, are in the [sync guide](/docs/native/android/sync).
 
 ## Cancellation
 
@@ -190,3 +236,10 @@ remove.
 `HttpDocumentFetcher` uses `HttpURLConnection`, which caches responses only when your app installs
 an `HttpResponseCache`. If it does, and a document shouldn't reach disk, set
 `connection.useCaches = false` in the fetcher's `configure` block.
+
+## Profile the viewer
+
+The package marks its longer calls as async trace sections, which a system trace in Android Studio
+or Perfetto shows: `EmbedPDF.open`, `EmbedPDF.pages`, `EmbedPDF.save`, `EmbedPDF.search`,
+`EmbedPDF.hits` and `EmbedPDF.renderPage`. Trace a release build on a device. An emulator's
+timings say little about a phone.

@@ -25,6 +25,9 @@ if (document.status == DocumentStatus.LOCKED) {
 > Note: A locked PDF opens with status `LOCKED`. The open can succeed even when you supply the
 > wrong password. Wait for `READY` before calling plugins that need the document's contents.
 
+An open also makes its tab the active one, unless you pass `activate = false`. Calls that take an
+optional document act on the active tab when you leave it out.
+
 ## Open a URL or a content URI
 
 The default `HttpDocumentFetcher` fetches URLs. Supply your own instance to configure the
@@ -127,6 +130,47 @@ val document = viewer.open(bytes, name = "protected.pdf", password = password)
 val unlocked = document.status == DocumentStatus.READY
 ```
 
+A protected PDF stays protected when you save it, in both save modes and with the same password.
+No call adds, changes or removes a password.
+
+## Fetch documents yourself
+
+`HttpDocumentFetcher` runs each request on a background thread and times out after 60 seconds
+of connecting or reading. Its `configure` block can change both timeouts, as well as the headers
+above. To fetch some other way, such as through your app's HTTP client or a cache, implement
+[`DocumentFetcher`](/docs/native/android/reference/embedpdf#api-6be103bff5b65fbe36f629aa) and pass it to `PdfViewer`.
+
+```kotlin
+class AppDocumentFetcher(
+    private val scope: CoroutineScope,
+    private val download: suspend (url: String) -> Pair<Int, ByteArray>,
+) : DocumentFetcher {
+    override fun fetch(url: String, completion: DocumentFetchCompletion): DocumentFetchCancellation {
+        val request = scope.launch {
+            try {
+                val (status, body) = download(url)
+                // Any status, a 404 included: the viewer decides what it means.
+                completion.finish(status.toUShort(), body)
+            } catch (e: Throwable) {
+                completion.failWith(HostFailure(e))
+            }
+        }
+        return object : DocumentFetchCancellation {
+            // Called when the loading tab closes.
+            override fun cancel() = request.cancel()
+        }
+    }
+}
+```
+
+Answer the completion once. Pass every HTTP status to `finish` with its body, because the viewer
+decides what each one means: a 404 becomes `not-found` and a `FAILED` tab. Use `failWith` when no
+response arrived. The viewer calls `cancel()` when the loading tab closes. Give the fetcher a
+`scope` that lives as long as the viewer does.
+
+> Note: These interfaces come from the engine's generated bindings, so their shape follows the
+> engine and `fetch` is a callback, not a suspend function.
+
 ## Save a PDF or just its edits
 
 In a suspend function, pass the started `viewer`, its open `document`, and the destination
@@ -144,6 +188,11 @@ withContext(Dispatchers.IO) { output.writeBytes(bytes) }
 > Important: If you use the Compose form layer, flush [pending form drafts](/docs/native/android/forms-and-signatures#save-or-sign-with-open-editors)
 > before saving. For redaction, [apply the marks and rewrite](/docs/native/android/annotations#redact-content)
 > so the original revisions don't carry the redacted content into the output.
+
+A save doesn't end the editing. The document stays open with its undo history, and each save
+writes the document as it stands then. A second incremental save holds the first one's edits too:
+it appends everything changed since the open to the bytes you opened, not to the file you saved
+last.
 
 Use `saveLayer` if your app stores edits and the base PDF separately. In a suspend function, keep
 the byte-for-byte `original` PDF from before any edits, then use the started `viewer` and the edited
@@ -165,6 +214,75 @@ which `ACTION_OPEN_DOCUMENT` grants when the provider supports writing. Open the
 `contentResolver.openOutputStream(uri, "wt")`: the `t` truncates, so a shorter save doesn't leave
 the old file's tail behind.
 
+## Finish what's in progress
+
+`save` and `saveLayer` first wait for changes already on their way to the engine, such as an undo
+you just called. They also finish an ink drawing that waits for its next stroke, and write text
+you sent with `drafts.draftContents`. Three things aren't in the file unless you commit them
+first:
+
+* Text in a form layer's open editor. Call `session.form?.commitDrafts()`.
+* A polygon or polyline the user is still clicking. Call `drafts.finishCreationDraft()`, or leave
+  the shape out. A callout or a distance line that waits for its next click is left out too, and
+  only that click finishes it. `drafts.hasCreationAwaitingClick()` is true while any of them
+  waits.
+* Text in an editor of your own that you haven't sent to `drafts.draftContents` yet.
+
+`drafts` is `viewer.annotations(document).drafts`. A stroke whose finger or pen is still down
+isn't in the file either, and no call commits it.
+
+> Note: A change the engine refuses doesn't fail the save. The file is written without it, and an
+> annotation's refusal arrives as `AnnotationEventWriteFailed` from `observeEvents()`.
+
+## Know when there's something to save
+
+There's no unsaved-changes flag. `viewer.observeStateRevisions()` isn't one, because a scroll is a
+revision too. Neither is `canUndo()` on the history capability, which stays true after a save.
+Keep a flag of your own from the events of the plugins you install. This one needs `annotation`
+and `form`:
+
+```kotlin
+class UnsavedChanges {
+    private val _hasChanges = MutableStateFlow(false)
+    val hasChanges: StateFlow<Boolean> = _hasChanges.asStateFlow()
+
+    /** Run it in one coroutine for as long as the document is open, and cancel that to stop. */
+    suspend fun observe(viewer: PdfViewer, document: DocumentInfo) {
+        val annotations = viewer.annotations(document).observeEvents().filter { event ->
+            event is AnnotationEventCreated || event is AnnotationEventUpdated ||
+                event is AnnotationEventDeleted || event is AnnotationEventReordered
+        }
+        val form = viewer.form(document).observeEvents().filter { event ->
+            event is FormEventValueChanged || event is FormEventFieldCreated ||
+                event is FormEventFieldUpdated || event is FormEventFieldDeleted
+        }
+        val pages = viewer.observeDocumentEvents().filter { event ->
+            event is DocumentEventPagesChanged && event.documentId == document.id
+        }
+        merge(annotations, form, pages).collect { _hasChanges.value = true }
+    }
+
+    suspend fun save(viewer: PdfViewer, document: DocumentInfo, output: File) {
+        val hadChanges = _hasChanges.value
+        // Cleared first, so a change made while the save runs sets it again.
+        _hasChanges.value = false
+        try {
+            val bytes = viewer.save(document)
+            withContext(Dispatchers.IO) { output.writeBytes(bytes) }
+        } catch (e: Throwable) {
+            if (hadChanges) _hasChanges.value = true
+            throw e
+        }
+    }
+}
+```
+
+Launch `observe` before the user can edit, since it sees only the changes made while it collects.
+Merge in a flow for each other plugin that edits: outline, attachments, metadata, redaction and
+signatures each have an `observeEvents()` of their own. The flag errs on the side of asking. A
+drawing that the save itself finishes can report a change after the flag was cleared, and an undo
+back to the saved state still counts as one.
+
 ## Close a tab and release the viewer
 
 In a suspend function, pass the `document` you want to close to its `viewer`. When you're done with
@@ -178,3 +296,7 @@ viewer.close(document)
 viewer.destroy()
 viewer.close()
 ```
+
+Edits you haven't saved are gone when a tab closes. `closeAll()` closes every tab in order. Calling
+`viewer.close()` without `destroy()` stops the engine but skips the orderly close, so no closed
+events arrive.

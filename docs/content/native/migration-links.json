@@ -107456,6 +107456,15 @@
     "https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-annotation-capability/index.html": {
       "url": "/docs/native/android/reference/embedpdf#api-63dfbcef6c72af381748b704"
     },
+    "https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-annotation-info/index.html": {
+      "url": "/docs/native/android/reference/embedpdf#api-7ea4f68901da18e73db75f96"
+    },
+    "https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-document-fetcher/index.html": {
+      "url": "/docs/native/android/reference/embedpdf#api-6be103bff5b65fbe36f629aa"
+    },
+    "https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-document-sync/index.html": {
+      "url": "/docs/native/android/reference/embedpdf#api-d1e1ccb56cd5f9a71ad68a43"
+    },
     "https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-form-capability/index.html": {
       "url": "/docs/native/android/reference/embedpdf#api-6060e5fea9685b511cbcdf08"
     },
@@ -107476,6 +107485,27 @@
     },
     "https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-signature-capability/index.html": {
       "url": "/docs/native/android/reference/embedpdf#api-932c2bf413841cde7cb6f6d9"
+    },
+    "https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-sync-answer/index.html": {
+      "url": "/docs/native/android/reference/embedpdf#api-966d00157b369fc151effc07"
+    },
+    "https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-sync-author/index.html": {
+      "url": "/docs/native/android/reference/embedpdf#api-cc53cf9a91693c93a9301936"
+    },
+    "https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-sync-change/index.html": {
+      "url": "/docs/native/android/reference/embedpdf#api-29c618ad728b63f405e76422"
+    },
+    "https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-sync-connect/index.html": {
+      "url": "/docs/native/android/reference/embedpdf#api-500266ae04f38a49e5bf1afa"
+    },
+    "https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-sync-storage-session/index.html": {
+      "url": "/docs/native/android/reference/embedpdf#api-720a0d22db2d11c672c96802"
+    },
+    "https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-sync-storage/index.html": {
+      "url": "/docs/native/android/reference/embedpdf#api-309a5a889ca9439f6f62da2e"
+    },
+    "https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-sync-submission/index.html": {
+      "url": "/docs/native/android/reference/embedpdf#api-e784955ce184857976e059d4"
     },
     "https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-viewer-config-builder/index.html": {
       "url": "/docs/native/android/reference/embedpdf#api-a2b09291be4b76bc000883be"

@@ -33,6 +33,9 @@ if (result.status == SearchResultStatus.COMPLETE && result.hitCount > 0u) {
 search.clear()
 ```
 
+The scan starts at the stage's current page when the stage plugin is installed. `goToHit(index)`
+jumps to one hit, and a search for an empty text clears the session.
+
 ## Scan without a session
 
 In a suspend function, use the started `viewer` and open `document` with search enabled.
@@ -53,7 +56,7 @@ for (hit in hits) {
 
 > Note: A search hit can carry geometry even when the document doesn't allow you to read the
 > matching text. With `ContentInclusion.WHEN_PERMITTED`, check the optional `snippet` before
-> displaying it.
+> displaying it. `ContentInclusion.ALWAYS` throws `permission-denied` for such a document instead.
 
 ## Follow progress
 
@@ -97,5 +100,33 @@ if (selection.canCopy()) {
     clipboard.setPrimaryClip(ClipData.newPlainText("PDF text", text))
 }
 ```
+
+Text indices, as in a hit or a range, count the page's own characters. They aren't offsets into a
+Kotlin `String`.
+
+## Select by dragging
+
+To select from a drag of your own, pass its `start` and its later `moves`, in page space, to this
+suspend function. `StageReader`'s `visiblePage.pagePoint` converts from the page's frame.
+
+```kotlin
+val selection = viewer.selection(document)
+selection.ensureLoaded(page)
+// false when there's no text at the point.
+if (!selection.beginGesture(start, page)) return
+try {
+    moves.collect { point -> selection.extend(point, page) }
+} finally {
+    // Ends the gesture when the drag is cancelled too.
+    withContext(NonCancellable) { selection.endGesture() }
+}
+```
+
+`observeEvents()` delivers `SelectionEventChanged` as the range changes, `SelectionEventCleared`
+when it goes from a range to nothing, and `SelectionEventCommitted` when a gesture ends with a
+selection.
+
+> Important: Only `endGesture()` commits. `select` and the other select calls never send
+> `SelectionEventCommitted`, so don't wait for one after selecting from code.
 
 For a ready-made search bar and selection overlay, see the [Compose reader](/docs/native/android/compose-reader).

@@ -8,6 +8,7 @@ export default {
   'forms-and-signatures': 'Fill forms and handle signatures',
   'document-structure': "Work with a document's structure",
   'opening-and-saving': 'Open and save documents',
+  sync: 'Sync annotations between copies',
   concepts: 'Coordinates, identity, permissions and events',
   plugins: 'Configure plugins',
   'local-engine': 'Build and consume a local engine',

@@ -67,6 +67,10 @@ val tools = viewer.toolSwitcher(document)
 if (tools.hasTool(ToolId.INK)) tools.activateTool(ToolId.INK)
 ```
 
+The entry points forward to a capability, and every member has that member's name, parameters and
+errors. `PageNavigator.stage`, `PageZoom.stage` and `ToolSwitcher.interaction` hand back the whole
+capability for everything else.
+
 ## The pointer hub
 
 The interaction plugin, `interaction()`, is each document's pointer hub. It owns the active tool
@@ -108,6 +112,27 @@ A feature installs its plugins and makes their models in the ready session: `sea
 other plugin, make its model from `session.viewer`, as the
 [Compose reader guide](/docs/native/android/compose-reader#compose-the-pieces) does for thumbnails.
 
+Creating the viewer throws when a plugin another one needs is missing. The table's last column
+lists what each needs. Installed alongside, some plugins use each other without needing to:
+annotation uses selection for markup from selected text and history for undo, outline uses stage,
+actions, link, selection and i18n, and attachment uses annotation and stage.
+
+Some plugins call back into your app through an interface you implement, or through one the
+package ships:
+
+| Plugin        | Your app provides                                                                |
+| ------------- | -------------------------------------------------------------------------------- |
+| `interaction` | an `InteractionHandler`, for touches of your own                                 |
+| `feedback`    | `HapticFeedback` or your own provider                                            |
+| `stage`       | a `StageInitialViewProvider`, to choose where a document opens                   |
+| `annotation`  | a file picker, with `annotations.setFilePicker`, for the tools that place a file |
+| `form`        | a `FormFocusTarget`, for an editor of your own                                   |
+| `stamp`       | `FileStampLibraryStore` or your own store                                        |
+| `i18n`        | `AssetLocaleLoader` or your own loader                                           |
+| `commands`    | a `CommandHandler` per command, and a `StandardCommandsPlatform`                 |
+| `actions`     | an action executor and a script engine factory                                   |
+| `signature`   | a signer, trust anchors and a signature transport                                |
+
 > Note: The facade targets Kotlin callers. Its API can surface generated `uniffi.*` types
 > through typealiases. The supported API is `com.embedpdf.*`. An engine change can rename a
 > generated type without notice.
@@ -118,6 +143,112 @@ Some calls need a second plugin and throw `UNSUPPORTED` when it is absent.
 `SignatureCapability.place()` needs `stamp` for a stamp asset or `annotation` for source
 artwork. Stamp placement itself needs `annotation`. Without it, `canPlace` returns false
 and placement throws `PERMISSION_DENIED`.
+
+> Note: There's no call that prints a document or flattens annotations and form fields into the
+> page. `PageEditCapability.extract` copies pages with their annotations still editable.
+> `DocumentPermission.PRINT` and the flattened download permission exist because the engine checks
+> them. To print, hand the saved bytes to a print adapter of your own.
+
+## Use the standard commands
+
+The commands plugin can install ready-made commands for the other plugins' actions, for your menus
+and toolbars. They need the clipboard and somewhere to put a file from your app.
+
+```kotlin
+class AppCommandsPlatform(
+    private val context: Context,
+    // Shows a save dialog, say. Runs on the main thread.
+    private val onSaveFile: (bytes: ByteArray, fileName: String, contentType: String) -> Unit,
+) : StandardCommandsPlatform {
+    // The viewer calls these on its own thread.
+    private val main = Handler(Looper.getMainLooper())
+
+    override fun saveFile(bytes: ByteArray, fileName: String, contentType: String) {
+        main.post { onSaveFile(bytes, fileName, contentType) }
+    }
+
+    override fun copyText(text: String, completion: StandardCommandCompletion) {
+        main.post {
+            try {
+                val clipboard = context.getSystemService(ClipboardManager::class.java)
+                clipboard.setPrimaryClip(ClipData.newPlainText("PDF text", text))
+                completion.finish()
+            } catch (e: Throwable) {
+                completion.fail(e)
+            }
+        }
+    }
+
+    // Only snapshot:copy calls this, from the RENDER list. An image needs a content provider to copy.
+    override fun copyImage(png: ByteArray, completion: StandardCommandCompletion) {
+        completion.fail(UnsupportedOperationException("this app doesn't copy images"))
+    }
+}
+```
+
+Name the lists you want beside `commands()`, and pass your `platform` to the viewer.
+
+```kotlin
+val viewer = PdfViewer(
+    ViewerConfigBuilder()
+        .stage(StageConfig())
+        .interaction()
+        .selection()
+        .history()
+        .commands()
+        // Name only the lists whose plugins you install.
+        .standardCommands(
+            listOf(
+                StandardCommandList.STAGE,
+                StandardCommandList.SELECTION,
+                StandardCommandList.HISTORY,
+                StandardCommandList.DOCUMENT,
+            ),
+        ),
+)
+viewer.setCommandsPlatform(platform)
+```
+
+| List          | Commands                                                                                                                                                                   |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `STAGE`       | `zoom:in`, `zoom:out`, `zoom:fit-width`, `zoom:fit-page`, `page:next`, `page:previous`, `page:first`, `page:last`, `view:rotate-clockwise`, `view:rotate-counterclockwise` |
+| `INTERACTION` | `tool:pointer`, `tool:pan`, `tool:zoom`, and `tool:<id>` for every other registered tool                                                                                   |
+| `SELECTION`   | `selection:copy`                                                                                                                                                           |
+| `ANNOTATION`  | `annotation:delete`                                                                                                                                                        |
+| `HISTORY`     | `history:undo`, `history:redo`                                                                                                                                             |
+| `RENDER`      | `tool:snapshot`, `snapshot:copy`, `snapshot:save`, `snapshot:clear`                                                                                                        |
+| `DOCUMENT`    | `document:download`, `document:print`                                                                                                                                      |
+
+A list doesn't install its plugin. Without the plugin its commands are there, but disabled or
+hidden. `document:print` never runs, because printing isn't implemented. It's hidden by default, and
+shows disabled when the `notAllowed` command setting is `DISABLE`.
+
+In a suspend function, use the started `viewer` and open `document` to list the commands and run
+one. A run that fails throws its error.
+
+```kotlin
+val commands = viewer.commands()
+for (command in commands.commands(document).filter { it.visible }) {
+    println("${command.label} ${command.shortcuts}${if (command.enabled) "" else " (disabled)"}")
+}
+when (val result = commands.execute("zoom:fit-width", document)) {
+    is CommandExecuteResultExecuted -> println("done")
+    is CommandExecuteResultRejected -> println("didn't run: ${result.reason}")
+}
+```
+
+The package binds no keys. For a hardware keyboard, pass each key press to
+`commands.matchStroke(stroke, isMac = false)` to find its command.
+
+> Important: Without `setCommandsPlatform`, a copy throws `invalid-input`, but `document:download`
+> reports that it ran and saves nothing.
+
+## Use JSON where the typed API stops
+
+A few calls take the engine's own JSON, for a field the typed layer doesn't cover yet:
+`annotation(settingsJson)` on the builder, `AnnotationCapability.update(ref, patchJson)`, and the
+`create`, `update` and `addWidget` overloads of `FormCapability`. Prefer the typed calls. The JSON
+follows the engine and can change with it.
 
 ## Enable PDF JavaScript
 

@@ -36,6 +36,18 @@ val added = edit.insertBlank(PageEditBlankOptions(size = Size(612.0, 792.0), pla
 val extract = edit.extract(listOf(pages.first()) + added.inserted)
 ```
 
+Every edit needs `doc.pages.assemble`, which `canEdit()` asks about, and the engine refuses to
+delete every page. An empty list, or one that repeats a page, throws `invalid-input`.
+`movePages` moves the pages as one block. An index in its placement counts the pages left once the
+moved ones are lifted out.
+
+`extract` needs `doc.download`, which `canExtract()` asks about. Inserting pages from another open
+document needs it on that document. `duplicate` doesn't, because its copies stay in the document.
+
+After an edit, read `viewer.pages(document)` again. Every change of the list arrives as
+`DocumentEventPagesChanged` on `viewer.observeDocumentEvents()`. For what a Compose reader does
+then, see [Change the pages of an open document](/docs/native/android/compose-reader#change-the-pages-of-an-open-document).
+
 ## Follow a bookmark
 
 Pass the started `viewer`, open `document`, and Android `context` to a suspend function with
@@ -68,6 +80,25 @@ suspend fun printItems(outline: OutlineCapability, parent: OutlineItemRef?, dept
 }
 ```
 
+For a list view, `outline.rows()` gives the tree flattened in order, with each row's `depth` and
+whether it's expanded.
+
+Editing needs `doc.outline.modify`. In a suspend function, use a started `viewer` with the stage
+and outline plugins and an open `document`.
+
+```kotlin
+val outline = viewer.outline(document)
+outline.ensureLoaded()
+if (!outline.canEdit()) return
+// With no target, the bookmark goes to where the stage is now.
+val added = outline.create(OutlineItemInput(title = "Read this", color = "#d0021b"))
+// A member you leave out keeps its value; `clear` removes one.
+outline.update(added.itemRef, OutlineItemPatch(bold = true, clear = listOf(OutlinePatchKey.COLOR)))
+```
+
+To make a bookmark with no destination, set `clearTarget`. `move` and `delete` take several items
+at once.
+
 ## Read and add attachments
 
 Pass the started `viewer`, open `document`, and your `notes` file bytes to a suspend function.
@@ -90,6 +121,10 @@ if (attachments.canAdd()) {
 }
 ```
 
+An added file whose name is taken gets a number, such as `notes (2).txt`, so nothing is replaced.
+With the annotation plugin installed, `files()` also lists the file attachment annotations. The
+package never opens a downloaded file.
+
 ## Update metadata
 
 Use the started `viewer` and open `document` in a suspend function. Load the current metadata
@@ -106,6 +141,21 @@ if (metadata.canUpdate()) {
     println("now: ${updated.title} by ${updated.author}")
 }
 ```
+
+Custom keys have calls of their own. In a suspend function, use the same `viewer` and `document`.
+
+```kotlin
+val metadata = viewer.metadata(document)
+metadata.ensureLoaded()
+println(metadata.customSnapshot())
+if (metadata.canUpdate()) {
+    // null removes a key, and a key you leave out stays.
+    metadata.updateCustom(mapOf("CaseNumber" to "2026-014", "DraftOf" to null))
+}
+```
+
+A key is 1 to 127 printable ASCII characters with no leading slash. A standard name such as
+`Title` is refused here: set it with `update`.
 
 ## Undo a change
 
@@ -131,3 +181,7 @@ coroutineScope {
     }
 }
 ```
+
+With nothing to undo, `undo()` does nothing and no event arrives. The limit on how many steps the
+history keeps is 100 by default, set with `updateSettings` and shared by every document in the
+viewer.

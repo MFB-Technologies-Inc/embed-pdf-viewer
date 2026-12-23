@@ -62,6 +62,38 @@ if (!check.valid) {
 return form.exportValues()
 ```
 
+## Design fields
+
+In a suspend function, use the started `viewer` and open `document` to add a text field to
+`page`. The box is in page space. `canDesign()` says whether the document and the viewer's scope
+allow it.
+
+```kotlin
+val form = viewer.form(document)
+if (!form.canDesign()) return null
+val field = form.create(
+    FormCreateFieldInput(
+        family = FormFieldFamily.TEXT,
+        name = "applicant.email",
+        page = page,
+        bounds = Rect(x = 72.0, y = 200.0, width = 240.0, height = 24.0),
+        placeholder = "name@example.com",
+    ),
+)
+// A patch changes the members it sets and keeps the rest.
+return form.update(field.fieldRef, FormFieldPatch(required = true, maxLength = 120u))
+```
+
+`form.addWidget` puts the same field on another page or in another place, and `form.delete`
+removes it with every widget. `form.fieldSettings(ref)` describes a settings panel for the field,
+with its current values as JSON.
+
+For what the typed layer doesn't cover, `create`, `update` and `addWidget` also take the engine's
+own JSON. In a JSON patch, a member you leave out keeps its value and an explicit `null` removes a
+nullable one. A field script goes inside its event as
+`{"type":"javascript","script":"event.value = 7"}`. Malformed JSON, or JSON that isn't an object,
+throws `invalid-input` before anything changes.
+
 ## Sign with an Android Keystore key
 
 Create or import a private key and certificate chain in the Android Keystore. Set the signer on
@@ -103,6 +135,9 @@ for (verdict in signatures.validate()) {
 }
 ```
 
+`signatures.hasValidationFailed()` is true when the last check failed instead of reaching a
+verdict. Call `validate()` to try again.
+
 ## Trust from your own server
 
 The native viewer doesn't download or parse the EU trusted lists or the Adobe Approved Trust
@@ -138,10 +173,88 @@ no qualified status: the native viewer doesn't run the EU qualification procedur
 `qualification` is always `null`. Show a qualified status only where your server worked it
 out.
 
+`viewer.setTimestampTrust(port)` sets apart which timestamp authorities may timestamp what this
+viewer signs, starting with the next signing. Without it the signing trust decides. Set it when
+your trust holds more than your own certificates, so an authority from a list doesn't stamp your
+signatures.
+
+## Draw a signature without a certificate
+
+To put a picture of a signature in a field and seal nothing, install the signature plugin with
+`SignatureMode.VISUAL`. In a `PdfReaderModel` with `Feature.FORMS`, pass
+`configure = { it.signature(SignatureConfig(mode = SignatureMode.VISUAL)) }`. A tap on a signature
+box then makes that field the target, and this suspend function asks for the mark and places it.
+`askForMark` returns PDF, PNG or JPEG bytes, or `null` when the user cancels.
+
+```kotlin
+// For a viewer built with .signature(SignatureConfig(mode = SignatureMode.VISUAL)).
+val signatures = viewer.signatures(document)
+check(signatures.mode() == SignatureMode.VISUAL)
+signatures.observeEvents().collect { event ->
+    // Placing a mark clears the target, which arrives as a null field.
+    val field = (event as? SignatureEventTargetChanged)?.field ?: return@collect
+    val mark = askForMark(field)
+    if (mark == null) {
+        // Without this, a second tap on the same box reports nothing.
+        signatures.setTarget(null)
+    } else {
+        try {
+            signatures.place(SignatureMarkSource(mark), SignaturePlaceTargetField(field))
+        } catch (e: PdfException) {
+            println("the mark wasn't placed: ${e.detail}")
+            signatures.setTarget(null)
+        }
+    }
+}
+```
+
+`SignatureMode` decides what `place` does with a mark in a field:
+
+| Mode                | A mark placed in a field                                                                                                                                               |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SIGN`, the default | Signs with the viewer's signer. Without one it throws `invalid-input`. With the `allowCertify` setting on, the first mark sends `SignatureEventSignRequested` instead. |
+| `VISUAL`            | Is drawn in, and nothing is sealed.                                                                                                                                    |
+| `FINISH`            | Is drawn in. `finish` seals it later.                                                                                                                                  |
+| `ASK`               | Isn't drawn. `SignatureEventSignRequested` arrives, and your app decides.                                                                                              |
+
+`signatures.fill(field, mark)` draws a mark in whatever the mode, and `signatures.clearField(field)`
+takes it out again.
+
+> Important: A drawn mark proves nothing about who made it or whether the document changed since.
+> The field still counts as unsigned: it stays in `unsignedFields()`, and `validate()` has no
+> verdict for it.
+
+## Finish a signer's part
+
+With `SignatureMode.FINISH`, the user fills the fields and draws marks first, and one call seals
+the result. Set a signer on the viewer, then use the started `viewer` and open `document` in a
+suspend function.
+
+```kotlin
+val signatures = viewer.signatures(document)
+signatures.refresh()
+if (!signatures.canFinish()) return null
+when (val result = signatures.finish()) {
+    is SignatureFinishResultSigned -> return viewer.save(document, SaveMode.INCREMENTAL)
+    is SignatureFinishResultIncomplete -> {
+        // Nothing was signed.
+        for (field in result.missing) println("${field.name} is empty")
+        for (invalid in result.invalid) println("${invalid.field.name}: ${invalid.message.orEmpty()}")
+        return null
+    }
+}
+```
+
+A required field that's still empty, or a signature field with no mark in it, comes back in
+`missing`, and nothing is signed. With the Compose form layer, call `session.form?.finish()`
+instead, as [described below](/docs/native/android/forms-and-signatures#save-or-sign-with-open-editors).
+
 ## Configure signature HTTP requests
 
 Set `viewer.setSignatureTransport(HttpSignatureTransport())` alongside your signer and trust
-anchors when your signing or validation configuration uses a timestamp or revocation route.
+anchors when your signing or validation configuration uses a timestamp or revocation route. Set those routes
+on `SignatureConfig`, as `timestampAuthority` and `revocation`, or a timestamp authority for one
+signing on `SignatureSignInput`.
 Use `viewer.setTrust(TrustAnchors.fromAssets(context.assets, listOf("trust/our-ca.pem")))`
 with your asset path. The transport uses `HttpURLConnection` and sends one POST per request.
 The engine handles retries, delays, status interpretation, and error text.
