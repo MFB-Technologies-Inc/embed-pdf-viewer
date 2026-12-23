@@ -114,7 +114,7 @@ gets `permission-denied`, not a `stamp`.
 | `unsupported-value` | It has a value the engine can't write |
 | `parent-missing`, `parent-dropped` | A reply to something that isn't in the text, or was left out itself |
 | `popup-taken` | The annotation already has a popup |
-| `unsupported-action` | A link's script, launch or remote file (with a `field`) |
+| `unsupported-action` | An action the engine can't write. With the `field` `target`, a link's script, launch or remote file. With `actions`, any other: on hover, after another action, or on an annotation that isn't a link. A link can keep its own target then |
 | `geospatial`, `unknown-measure` | A scale the engine doesn't write (with a `field`) |
 
 `name-conflict` is why restoring the same text twice doesn't give you everything twice. With

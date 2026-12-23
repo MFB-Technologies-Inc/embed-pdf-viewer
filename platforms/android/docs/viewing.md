@@ -596,8 +596,9 @@ its page drawing to you: your surface replaces it.
 
 ### Tune tiles and memory
 
-`RenderSettings` changes how tiled pages load. Pass them with `ViewerConfigBuilder.render`, or change
-them later with `render.updateSettings`.
+`RenderSettings` changes how tiled pages load. Change them with `render.updateSettings` once a document
+is open, and the change reaches every document. Only `fullPage` can also go in the config, with
+`ViewerConfigBuilder.render(RenderConfig(fullPage = …))`.
 
 | Setting | What more of it costs | Starts as |
 | --- | --- | --- |

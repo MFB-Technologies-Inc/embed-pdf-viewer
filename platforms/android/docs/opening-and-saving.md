@@ -527,10 +527,12 @@ Merge in a flow for each other plugin that edits: outline, attachments, metadata
 measurement and signatures each have an `observeEvents()` of their own. From measurement, keep only
 `MeasurementEventScaleChanged`. Call `ensureLoaded()` on the outline and the
 attachments first, or they report nothing, and keep only their `Changed` events: loading sends a
-`Resynced` one. Four form changes send
-no event this class listens for: set the flag yourself after `repair`, `updateWidget`,
-`reorderCalculations`, and an annotation `reorder` of form boxes. Otherwise the flag errs on
-the side of asking. A drawing that the save itself finishes can report a change after the flag was cleared, and an undo
+`Resynced` one. Some form changes send
+no event this class listens for. Set the flag yourself after `repair`, `updateWidget`,
+`reorderCalculations`, and an annotation `reorder` of form boxes. Moving, resizing, turning or
+restyling a form box in design mode is silent too, by touch or through the annotation selection, and a
+touch makes no call you could set the flag after. So count the document as changed while design mode is
+on, and after it, until a save made with design mode off. Otherwise the flag errs on the side of asking. A drawing that the save itself finishes can report a change after the flag was cleared, and an undo
 back to the saved state still counts as one.
 
 ## Close a tab and release the viewer

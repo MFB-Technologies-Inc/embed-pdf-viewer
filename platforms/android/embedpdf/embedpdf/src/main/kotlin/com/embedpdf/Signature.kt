@@ -540,8 +540,10 @@ public typealias SignatureTransportHeader = uniffi.epdf_plugin_signature.Signatu
  * and `sign(message, completion)`, which answers through
  * [SignatureSignCompletion] from any thread. Every member is called on the
  * viewer's kernel thread; `sign` returns at once and signs elsewhere, so a
- * prompt waiting on the user doesn't hold the viewer. A synchronous member
- * that fails throws [ViewerExceptionKernel]. [AndroidKeyStoreSigner] is the
+ * prompt waiting on the user doesn't hold the viewer. `certificateChain`
+ * reports a failure by throwing [ViewerExceptionKernel], and `sign` through its
+ * completion. An exception that leaves `sign`, `algorithm` or `digest` stops the
+ * viewer. [AndroidKeyStoreSigner] is the
  * one this package ships.
  */
 public typealias SignatureSigner = uniffi.epdf_plugin_signature.SignatureSigner
@@ -654,7 +656,7 @@ public typealias SignatureTransport = uniffi.epdf_plugin_signature.SignatureTran
 public typealias SignatureTransportCompletion = uniffi.epdf_plugin_signature.SignatureTransportCompletion
 
 /**
- * What a [SignatureSigner]'s synchronous members or a [SignatureTrust]
+ * What a [SignatureSigner]'s `certificateChain` or a [SignatureTrust]
  * throws: [ViewerExceptionKernel] with a kernel code.
  */
 public typealias ViewerException = uniffi.epdf_ffi.ViewerException

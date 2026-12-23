@@ -93,20 +93,23 @@ internal object AnnotationReplySerializer : KSerializer<AnnotationReply> {
  * @property nm `/NM`: the annotation's name, unique on its page. A draft left
  *   without one gets a fresh name; [Nullable.Clear] or an empty string asks
  *   for none. The create throws `invalid-input` for a name the page already
- *   uses. Only a draft writes it: the engine refuses to change a name after
- *   create, so a patch leaves it out of its JSON.
+ *   uses. Only a draft writes it: a name can't change after the create, so
+ *   a patch leaves it out of its JSON.
  * @property subject `/Subj`. [Nullable.Clear] is none.
  * @property reply `/IRT` and `/RT`: the annotation this one answers.
  *   [Nullable.Clear] answers none.
  * @property groupId the group the annotation belongs to, at least one
- *   character. On a draft, [Nullable.Clear] is none. A patch can change the
+ *   character. A draft that leaves it out gets the group of the viewer's
+ *   identity. [Nullable.Clear] is none, and the create throws `invalid-input`
+ *   for it when that identity has a group. A patch can change the
  *   group but not remove it: [Nullable.Clear] throws `invalid-input` for an
  *   annotation that has one.
  * @property invisible `/F` bit 1: not shown when the viewer has no handler for
  *   the subtype.
  * @property hidden `/F` bit 2: neither shown nor printed.
  * @property print `/F` bit 3: printed with the page. On for a new annotation.
- * @property noZoom `/F` bit 4: the appearance keeps its size as the page zooms.
+ * @property noZoom `/F` bit 4: the appearance keeps its size as the page zooms
+ *   in past 100%, and shrinks with the page below that.
  * @property noRotate `/F` bit 5: the appearance stays upright as the page
  *   rotates.
  * @property noView `/F` bit 6: not shown on screen, though it may print.
@@ -134,7 +137,7 @@ public data class AnnotationCommonFields(
     /**
      * Writes the members that are set into [members], beside whatever else it
      * holds: what a draft writes. A patch ([asPatch]) leaves `nm` out, which
-     * the engine refuses to change after create.
+     * can't change after the create.
      */
     internal fun writeTo(members: MutableMap<String, JsonElement>, asPatch: Boolean = false) {
         if (!asPatch) nm.writeTo(members, "nm") { JsonPrimitive(it) }

@@ -297,7 +297,8 @@ with an authority set, a CMS that already has a timestamp is refused.
 A service that returns a raw signature over a hash isn't a case for two steps. Implement
 `SignatureSigner` over it, and `sign` builds the CMS for you. Its `sign(message, completion)` gets
 the bytes to hash with its `digest()` and sign, and may answer later from any thread, with ECDSA
-signatures as `r || s`.
+signatures as `r || s`. Catch everything in `sign` and answer `completion.fail(e)`: an exception that
+gets out [stops the viewer](concepts.md#errors).
 
 While a signing is pending, the document takes no changes and no second signing. Those throw
 `conflict`; reading still works. `pending()` holds it. Complete it while the same document is open:
@@ -516,8 +517,10 @@ time `at` which it's judged. Three things to get right:
 The viewer reads no trust lists, so your server picks the certificates. From the EU lists, take
 granted `CA/QC` services for `SIGNATURES` and `CERTIFICATION`, but only those listed for signatures
 or seals, not for websites. Take granted `TSA/QTST` services for `TIMESTAMPS`. Don't drop a service
-that was withdrawn: give its `SignatureTrustAnchor` a `periods` entry that ends on that day, and
-signatures timestamped before it stay trusted. `trustedCertificates` has no periods, so use a source
+that was withdrawn: give its `SignatureTrustAnchor` a `periods` entry that ends on that day. For a
+`CA/QC` service, signatures timestamped before that day stay trusted. A `TSA/QTST` service's own
+timestamps stop counting on that day, unless a document timestamp from before it, by an authority you
+still trust, covers them. `trustedCertificates` has no periods, so use a source
 of your own for this. A period includes its `from` and ends before its `until`.
 
 What you set with `setTrust` stays until you set something else, however old it gets. Fetch it again

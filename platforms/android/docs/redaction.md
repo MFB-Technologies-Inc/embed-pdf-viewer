@@ -49,8 +49,9 @@ are then incomplete or on the wrong text, with no error.
 in the file.
 
 Each call adds marks, even where there's one already, so `markPage` called twice leaves two on the
-page. A mark is an annotation of the kind `redact`. The user can move, resize and undo it, it's
-saved with the document, and other PDF apps show it.
+page. A mark is an annotation of the kind `redact`. The user can undo it. One drawn
+over an area can be moved and resized. One made on text stays with its text: to change it, take it off
+and mark again. Marks are saved with the document, and other PDF apps show them.
 
 ## Review the marks
 

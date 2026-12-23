@@ -302,8 +302,9 @@ message.
 
 > Important: Some callbacks have no way to report an error, and in those an exception stops the viewer's
 > thread, with every document in the viewer. Catch everything in an `ActionExecutor`, an `InteractionHandler`,
-> a `ToolPermission`, a `FormFocusTarget`, a `PlatformFeedback`, a `LocaleLoader`, a `SignatureTransport` and
-> a `StandardCommandsPlatform` of your own.
+> a `ToolPermission`, a `FormFocusTarget`, a `PlatformFeedback`, a `LocaleLoader`, a `SignatureTransport`, a
+> `StandardCommandsPlatform`, a `ScriptEngine`, a `CommandRunner`'s `run` and a `SignatureSigner` of your
+> own. A signer's `certificateChain()` may throw, and `CommandHandler` catches for you.
 
 <!-- sample: Concepts.kt#reported-errors -->
 ```kotlin
@@ -362,8 +363,7 @@ The sync codes, such as `NEEDS_NEW_BASE`, are in the [sync guide](sync.md).
 
 ## Settings
 
-Most plugins have settings, and they all work the same way. Give them to the config when you build the
-viewer, and change them later with a patch:
+Most plugins have settings, and you change them all the same way, with a patch:
 
 <!-- sample: Concepts.kt#settings -->
 ```kotlin
@@ -390,6 +390,10 @@ search.resetSettings() // back to what the config gave
 | `actions` | What links and scripts may do |
 | `commands` | [Which commands are off](permissions.md#hide-or-disable-commands) |
 | `i18n` | The language and its fallback |
+
+Many can also be given when you build the viewer, in the plugin's config. These can't, so patch them once the
+capability is there: everything of `interaction`, `selection`, `history` and `commands`, all of `form`
+except its validation, the search colors, and the tiles and snapshot of `render`.
 
 The other plugins have none. `viewer.settings()` holds an accent, a page background and a page shadow
 for an interface of your own to read. The ready-made reader doesn't use them.

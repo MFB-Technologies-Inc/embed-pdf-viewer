@@ -335,7 +335,8 @@ public class MeasurementCapability internal constructor(
      * pending.
      *
      * [startCalibration] arms the tool. Once a person has drawn the known length, the request is
-     * pending until [calibrate] writes a scale on its page or [dismissCalibration] drops it.
+     * pending until a [calibrate] for its page returns, or [dismissCalibration] drops it. Over several
+     * pages [calibrate] returns even when pages failed, so read its reports.
      *
      * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
      *   the viewer is destroyed.
