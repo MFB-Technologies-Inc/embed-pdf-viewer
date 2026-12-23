@@ -22,10 +22,11 @@ import com.embedpdf.PdfViewer
 import com.embedpdf.RenderConfig
 import com.embedpdf.RenderPageOptions
 import com.embedpdf.SearchConfig
-import com.embedpdf.compose.PdfReader
 import com.embedpdf.ViewerConfig
+import com.embedpdf.compose.PdfReader
 import com.embedpdf.history
 import com.embedpdf.models.HistoryModel
+import com.embedpdf.models.PdfReaderModel
 import com.embedpdf.models.PdfViewerViewModel
 import com.embedpdf.models.SearchModel
 import com.embedpdf.render
@@ -130,7 +131,8 @@ class ReaderActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // A ComposeView hosts the ready-made reader in a View hierarchy.
         setContentView(ComposeView(this).apply { setContent { PdfReader(model.reader, Modifier.fillMaxSize()) } })
-        if (savedInstanceState == null) {
+        // Idle after a fresh start and after the system ended the process, but not after a rotation.
+        if (model.reader.phase.value is PdfReaderModel.Phase.Idle) {
             lifecycleScope.launch {
                 model.open(withContext(Dispatchers.IO) { assets.open("report.pdf").use { it.readBytes() } })
             }

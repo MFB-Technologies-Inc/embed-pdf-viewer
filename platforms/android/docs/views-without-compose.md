@@ -20,7 +20,8 @@ class ReaderActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // A ComposeView hosts the ready-made reader in a View hierarchy.
         setContentView(ComposeView(this).apply { setContent { PdfReader(model.reader, Modifier.fillMaxSize()) } })
-        if (savedInstanceState == null) {
+        // Idle after a fresh start and after the system ended the process, but not after a rotation.
+        if (model.reader.phase.value is PdfReaderModel.Phase.Idle) {
             lifecycleScope.launch {
                 model.open(withContext(Dispatchers.IO) { assets.open("report.pdf").use { it.readBytes() } })
             }

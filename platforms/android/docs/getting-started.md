@@ -294,9 +294,10 @@ PdfViewer(ViewerConfigBuilder().search(SearchConfig())).use { viewer ->
 }
 ```
 
-You can call the viewer from any thread or dispatcher. The engine runs on a thread of its own and
-starts your calls in the order you make them. A call that waits on document work, such as an open,
-a save or a close, can finish after a later call.
+You can call the viewer from any thread or dispatcher. The engine runs on a thread of its own.
+Calls you make one after another in a coroutine run in that order, because each suspends until it's
+done. Calls that overlap, from separate coroutines, can start and finish in any order, so wait for
+a save to return before you close the document.
 
 See [Plugin configuration](plugins.md) for the other ways to build `ViewerConfig` and the full
 list of capabilities.

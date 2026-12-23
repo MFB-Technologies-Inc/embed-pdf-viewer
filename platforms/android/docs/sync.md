@@ -238,7 +238,8 @@ PDF, and needs `doc.download`.
 ## Connect every document
 
 Instead of wiring each document after it opens, give the viewer a [`SyncConnect`]. It runs for each
-document before the document's plugins exist, so no edit can come before it. `joinRoom` stands for
+document opened in the viewer's order, before the document's plugins exist, so no edit can come
+before it. `joinRoom` stands for
 your transport.
 
 <!-- sample: Sync.kt#connect -->
@@ -296,7 +297,8 @@ On a client-order document, the close waits for each `SyncSend` you haven't answ
 or `failed(error)`. The whole close has 10 seconds, the `SyncCleanup` included. A server-order close
 doesn't wait for what you're sending, so keep the transport open until the cleanup runs.
 
-To leave one document out, open it with `sync = OpenSync.OFF`.
+To leave one document out, open it with `sync = OpenSync.OFF`. A document you open in
+the other order isn't connected either, so wire that one yourself.
 
 [`SyncConnect`]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-sync-connect/index.html
 

@@ -154,8 +154,8 @@ current verdicts, it throws and the flag stays false.
 The native viewer doesn't download or parse the EU trusted lists or the Adobe Approved Trust
 List (AATL). Read them on your server instead, for example with upstream's
 `readEuTrustedLists` or `trustListRoute`, and send the app the certificates to trust. Pass
-them to `trustedCertificates`, which takes each certificate with the uses it may vouch for
-and the name a verdict shows, and set the port with `viewer.setTrust`. Several sources combine
+them to `trustedCertificates`, which takes each certificate with the uses it may vouch for,
+the signers allowed under it (`signers`, any when left out) and the name a verdict shows, and set the port with `viewer.setTrust`. Several sources combine
 with `combineTrust`, and a source the app asks itself goes through `foreignTrust`.
 
 <!-- sample: FormsAndSignatures.kt#trust-from-server -->

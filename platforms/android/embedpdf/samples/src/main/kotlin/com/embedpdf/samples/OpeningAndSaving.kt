@@ -165,7 +165,8 @@ suspend fun saveToFile(viewer: PdfViewer, document: DocumentInfo, output: File) 
 // region write-whole
 suspend fun writeWhole(output: File, bytes: ByteArray) = withContext(Dispatchers.IO) {
     // The old file stays until the new one is complete. Every step throws when it fails.
-    val partial = File(output.path + ".new")
+    // Each save writes a file of its own, so two at once can't mix.
+    val partial = File.createTempFile("save", ".new", output.absoluteFile.parentFile)
     try {
         FileOutputStream(partial).use { stream ->
             stream.write(bytes)

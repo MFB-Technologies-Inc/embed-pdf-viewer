@@ -128,7 +128,8 @@ if (attachments.canAdd()) {
 
 An added file whose name is taken gets a number, such as `notes (2).txt`, so nothing is replaced.
 With the annotation plugin installed, `files()` also lists the file attachment annotations. The
-package never opens a downloaded file.
+package never opens a downloaded file. `content.name` has control characters removed but can still
+hold path separators, so choose your own filename when you write the bytes to disk.
 
 ## Update metadata
 

@@ -186,13 +186,13 @@ The codes you're most likely to handle:
 
 | `PdfException.Code` | What happened |
 |---|---|
-| `PERMISSION_DENIED` | The scope or the PDF's permissions refuse it, or the password is wrong. |
+| `PERMISSION_DENIED` | The scope or the PDF's permissions refuse it, the password is wrong, or a URL answered 401 or 403. |
 | `UNSUPPORTED` | The plugin isn't installed, or the platform can't do it. |
-| `NOT_FOUND` | What you named isn't there: a page, an annotation, a URL. |
-| `NOT_READY` | The document is still loading, is locked, or failed to open. |
+| `NOT_FOUND` | What you named isn't there: a page, an annotation, a URL, or a closed document you ask the viewer for. |
+| `NOT_READY` | The document is still loading, is locked, or failed to open, or you saved one that's closed. |
 | `INVALID_INPUT` | The engine refused a value you passed, or a URL answered with something that isn't a PDF. |
 | `CONFLICT` | The document changed under the call. |
-| `INSTANCE_CLOSED` | The document closed, or the viewer was destroyed. |
+| `INSTANCE_CLOSED` | The document of a capability you hold closed, or the viewer was destroyed. |
 | `OPERATION_CANCELLED` | The work was cancelled. |
 | `OPERATION_FAILED` | The work failed. `detail` says why. |
 | `INVALID_STATE` | A value didn't survive the trip from the engine. In a model, `run()` isn't running. |
@@ -263,4 +263,5 @@ or Perfetto shows: `EmbedPDF.open`, `EmbedPDF.pages`, `EmbedPDF.save`, `EmbedPDF
 `EmbedPDF.hits` and `EmbedPDF.renderPage`. Trace a release build on a device. An emulator's
 timings say little about a phone. Before Android 12, a release build records these sections only if
 your manifest has `<profileable android:shell="true" />` (Android 10 and 11) or your app calls
-`androidx.tracing.Trace.forceEnableAppTracing()`.
+`androidx.tracing.Trace.forceEnableAppTracing()`, which needs `androidx.tracing:tracing` in your
+app's dependencies.

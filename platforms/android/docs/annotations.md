@@ -222,14 +222,17 @@ fun FreeTextReader(model: PdfReaderModel) {
             val capability = annotations
             if (box != null && box.page == visiblePage.page && info != null && capability != null) {
                 val rect = visiblePage.localRect(box.rect, info)
-                key(box.annotationRef) {
-                    FreeTextEditor(
-                        capability,
-                        box,
-                        text,
-                        onTextChange = { text = it },
-                        Modifier.absoluteOffset(rect.left.dp, rect.top.dp).size(rect.width().dp, rect.height().dp),
-                    )
+                // Offsets count from the page's left edge, in a right-to-left layout too.
+                Box(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
+                    key(box.annotationRef) {
+                        FreeTextEditor(
+                            capability,
+                            box,
+                            text,
+                            onTextChange = { text = it },
+                            Modifier.absoluteOffset(rect.left.dp, rect.top.dp).size(rect.width().dp, rect.height().dp),
+                        )
+                    }
                 }
             }
         },

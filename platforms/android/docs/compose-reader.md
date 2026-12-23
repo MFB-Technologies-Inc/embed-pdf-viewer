@@ -97,8 +97,9 @@ On a ready document, a drag pans, a pinch zooms and a double tap zooms. The feat
   active.
 
 > Note: With `SELECTION`, a pan begins only once the finger has moved 10 dp past the system's touch
-> slop, so a long press can start a selection. The pan starts from where the drag crossed, so the page doesn't
-> jump, but a still touch no longer stops a fling.
+> slop, so a tap that moves a little doesn't cancel a double tap's zoom or the scroll to a link. The
+> pan starts from where the drag crossed, so the page doesn't jump, but a still touch no longer stops
+> a fling.
 
 ## Select, move and resize annotations
 
@@ -146,15 +147,18 @@ PdfReader(
     pageOverlay = { visiblePage, shown ->
         val info = shown.pageInfo(visiblePage)
         if (info != null) {
-            for (annotation in selected.filter { it.page == visiblePage.page }) {
-                val rect = visiblePage.localRect(annotation.rect, info)
-                // Handles no touches, so a drag still reaches the tool under it.
-                Box(
-                    Modifier
-                        .absoluteOffset(rect.left.dp, rect.top.dp)
-                        .size(rect.width().dp, rect.height().dp)
-                        .border(1.dp, Color.Blue),
-                )
+            // Offsets count from the page's left edge, in a right-to-left layout too.
+            Box(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
+                for (annotation in selected.filter { it.page == visiblePage.page }) {
+                    val rect = visiblePage.localRect(annotation.rect, info)
+                    // Handles no touches, so a drag still reaches the tool under it.
+                    Box(
+                        Modifier
+                            .absoluteOffset(rect.left.dp, rect.top.dp)
+                            .size(rect.width().dp, rect.height().dp)
+                            .border(1.dp, Color.Blue),
+                    )
+                }
             }
         }
     },
@@ -288,7 +292,9 @@ dialog, import or download of the old one is dropped. In a layout of your own, y
 for passwords, closes documents and destroys the viewer.
 
 `ThumbnailStrip` doesn't scroll to `current` and shows no error. The page list is a snapshot, so
-after a page edit make a new `ThumbnailModel` from the new list.
+after a page edit make a new `ThumbnailModel` from the new list. The strip's cell isn't public. For a
+layout of your own, such as a grid, run the `ThumbnailModel` with `run()`, call `load(page)` when a
+cell appears and again when its entry in `pageRevisions` changes, and draw the bitmaps in `images`.
 
 `PAN` scrolls only while the stage's `registerScrollHandler()` registration is held. `PdfReaderModel`
 makes that call for you with `TOOLS`. Make it yourself for a `StageReaderModel` you build.
@@ -309,8 +315,9 @@ in the text toolbar, and TalkBack gets the same action.
 
 `SearchBar` calls its `onActiveHit` for each hit that becomes active. Call the model's
 `revealActiveHit()` there to scroll to it, as `PdfReader` does. A query submitted again can report
-the same hit again, so make the callback safe to repeat. A hit that was already active when the bar
-appears isn't reported. For a bar of your own, `SearchModel.canClear` says when to enable the clear
+the same hit again, so make the callback safe to repeat. A hit the model already
+holds when the bar appears isn't reported. A new model over a search that's already running reports
+its active hit once. For a bar of your own, `SearchModel.canClear` says when to enable the clear
 button.
 
 The engine leaves search highlights to the UI. `SearchHighlightOverlay` draws each line of
@@ -328,7 +335,9 @@ override the settings.
 
 ## Draw over a page and take its touches
 
-`pageOverlay` draws in the page's frame, with its origin at the page's top left. In a `StageReader`
+`pageOverlay` draws in the page's frame, with its origin at the page's top left. In a right-to-left
+layout `PdfReader` starts a child smaller than the page at the right edge, so place children in a
+`Box(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft)`. In a `StageReader`
 of your own, `visiblePage.localRect(rect, info)` turns a page-space rect into one in that frame, in
 dp, and `visiblePage.pagePoint` turns a point back. Both include the page's own rotation and the
 stage's.

@@ -177,7 +177,8 @@ class AppDocumentFetcher(
 ```
 
 Answer the completion once. Pass every HTTP status to `finish` with its body, because the viewer
-decides what each one means: a 404 becomes `not-found` and a `FAILED` tab. Use `failWith` when no
+decides what each one means: a 404 becomes `not-found`, a 401 or 403 `permission-denied`, and any
+other failure `operation-failed`, each with a `FAILED` tab. Use `failWith` when no
 response arrived. The viewer calls `cancel()` when the loading tab closes. Give the fetcher a
 `scope` that lives as long as the viewer does.
 
@@ -206,7 +207,8 @@ reader their last save:
 ```kotlin
 suspend fun writeWhole(output: File, bytes: ByteArray) = withContext(Dispatchers.IO) {
     // The old file stays until the new one is complete. Every step throws when it fails.
-    val partial = File(output.path + ".new")
+    // Each save writes a file of its own, so two at once can't mix.
+    val partial = File.createTempFile("save", ".new", output.absoluteFile.parentFile)
     try {
         FileOutputStream(partial).use { stream ->
             stream.write(bytes)

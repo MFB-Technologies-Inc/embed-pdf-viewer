@@ -89,18 +89,18 @@ call it the hub.
 | Plugin | `PdfReaderModel` feature | Kotlin | `ViewerConfig` |
 |---|---|---|---|
 | `metadata` | none | `MetadataCapability` | `metadata = true` |
-| `search` | `SEARCH` | `SearchCapability`, `SearchModel`, `SearchBar` | `search = SearchConfig()` |
-| `render` | every reader | `RenderCapability`, `PageImageView`, `TiledPageImage` | `render = RenderConfig()` |
+| `search` | `SEARCH` | `SearchCapability`, `SearchModel`, `SearchBar`, `SearchHighlightOverlay` | `search = SearchConfig()` |
+| `render` | every reader | `RenderCapability`, `PageImageView`, `TiledPageModel`, `TiledPageImage`, `ThumbnailModel`, `ThumbnailStrip` | `render = RenderConfig()` |
 | `interaction` | `SELECTION`, `TOOLS`, `LINKS`, `FORMS` | `InteractionCapability`, `ToolModel`, `ToolPicker` | `interaction = true` |
 | `feedback` | none | `FeedbackCapability`, `HapticFeedback` | `feedback = FeedbackConfig(HapticFeedback(view))` |
 | `stage` | every reader | `StageCapability`, `StageReaderModel`, `StageReader` | `stage = StageConfig()` |
 | `selection` | `SELECTION` | `SelectionCapability`, `TextSelectionModel`, `TextSelectionOverlay` | `interaction = true, selection = true` |
 | `link` | `LINKS` | `LinkCapability` | `interaction = true, link = true` |
-| `annotation` | `TOOLS` | `AnnotationCapability`, `AnnotationModel` | `interaction = true, annotation = ""` |
+| `annotation` | `TOOLS` | `AnnotationCapability`, `AnnotationModel`, `AnnotationOverlayModel`, `AnnotationOverlay` | `interaction = true, annotation = ""` |
 | `history` | none | `HistoryCapability`, `HistoryModel`, `HistoryControls` | `history = true` |
 | `outline` | none | `OutlineCapability`, `OutlineModel`, `OutlinePanel` | `outline = true` |
 | `attachment` | none | `AttachmentCapability`, `AttachmentModel`, `AttachmentPanel` | `attachment = true` |
-| `form` | `FORMS` | `FormCapability` | `interaction = true, form = FormConfig()` |
+| `form` | `FORMS` | `FormCapability`, `FormLayerModel`, `FormLayer` | `interaction = true, form = FormConfig()` |
 | `redaction` | none | `RedactionCapability` | `interaction = true, annotation = "", redaction = RedactionConfig()` |
 | `measurement` | none | `MeasurementCapability` | `interaction = true, annotation = "", measurement = MeasurementConfig()` |
 | `stamp` | none | `StampCapability`, `FileStampLibraryStore` | `stamp = StampConfig()` (with `interaction = true, annotation = ""` to place) |
@@ -113,7 +113,7 @@ call it the hub.
 | `signature` | `FORMS` | `SignatureCapability`, `AndroidKeyStoreSigner`, `TrustAnchors`, `HttpSignatureTransport` | `interaction = true, form = FormConfig(), signature = SignatureConfig()` |
 
 A feature installs its plugins and makes their models in the ready session: `search`,
-`selection`, `tools` and `form`. For a plugin no feature installs, add it in the model's
+`selection`, `tools`, `overlay` (with `TOOLS`) and `form`. For a plugin no feature installs, add it in the model's
 `configure`. `PdfReader` then shows the outline, attachment and history views itself. For any
 other plugin, make its model from `session.viewer`, as the
 [Compose reader guide](compose-reader.md#compose-the-pieces) does for thumbnails.
@@ -254,17 +254,18 @@ The package binds no keys. For a hardware keyboard, pass each key press to
 
 ## Use JSON where the typed API stops
 
-A few calls take the engine's own JSON, for a field the typed layer doesn't cover yet:
+Some calls take the engine's own JSON, for a field the typed layer doesn't cover yet, such as
 `annotation(settingsJson)` on the builder, `AnnotationCapability.update(ref, patchJson)`, and the
-`create`, `update` and `addWidget` overloads of `FormCapability`. Prefer the typed calls. The JSON
-follows the engine and can change with it.
+`create`, `update` and `addWidget` overloads of `FormCapability`. Prefer the typed calls where
+there is one: `FormCapability.updateWidget` takes only JSON. The JSON follows the engine and can
+change with it.
 
 ## Enable PDF JavaScript
 
 Add the `embedpdf-javascript` artifact to your app and give the actions plugin your
 `JavaScriptSandboxEngineFactory`. This suspend function takes your Android `context` and the
 PDF `bytes` to open. Use `ActionsConfig.forCurrentTimeZone` if the scripts should use the
-current device time zone.
+current device time zone. The offset stays fixed for the viewer's lifetime.
 
 Install the form and annotation plugins too, because they apply what a script changes in a field
 or an annotation. Without them the script still runs, but its changes are dropped. The events of
@@ -301,3 +302,8 @@ JavaScriptSandboxEngineFactory(context).use { scripts ->
 > Note: PDF JavaScript needs API 26 and a WebView for which `JavaScriptSandbox.isSupported()`
 > is true. The viewer runs without scripts when the sandbox isn't available and reports the
 > reason through `observeReportedErrors()`.
+
+> Important: A script that runs past its time budget, 50 ms by default, is abandoned. On a WebView
+> whose sandbox can't stop a running script, that script runs on, and the viewer reports
+> `unsupported` once through `observeReportedErrors()`. Memory and stack budgets aren't enforced.
+> The sandbox's own limits apply.

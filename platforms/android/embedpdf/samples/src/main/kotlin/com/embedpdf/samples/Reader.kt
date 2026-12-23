@@ -16,6 +16,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -175,15 +176,18 @@ fun OutliningReader(model: PdfReaderModel) {
         pageOverlay = { visiblePage, shown ->
             val info = shown.pageInfo(visiblePage)
             if (info != null) {
-                for (annotation in selected.filter { it.page == visiblePage.page }) {
-                    val rect = visiblePage.localRect(annotation.rect, info)
-                    // Handles no touches, so a drag still reaches the tool under it.
-                    Box(
-                        Modifier
-                            .absoluteOffset(rect.left.dp, rect.top.dp)
-                            .size(rect.width().dp, rect.height().dp)
-                            .border(1.dp, Color.Blue),
-                    )
+                // Offsets count from the page's left edge, in a right-to-left layout too.
+                Box(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
+                    for (annotation in selected.filter { it.page == visiblePage.page }) {
+                        val rect = visiblePage.localRect(annotation.rect, info)
+                        // Handles no touches, so a drag still reaches the tool under it.
+                        Box(
+                            Modifier
+                                .absoluteOffset(rect.left.dp, rect.top.dp)
+                                .size(rect.width().dp, rect.height().dp)
+                                .border(1.dp, Color.Blue),
+                        )
+                    }
                 }
             }
         },
