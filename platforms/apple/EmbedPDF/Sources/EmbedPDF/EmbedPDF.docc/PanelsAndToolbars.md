@@ -65,8 +65,8 @@ CommandDefinition(
   panel: CommandPanel(id: "search", exclusive: "side", focus: true))
 ```
 
-With `focus: true`, `focusRequest` on the ``ShellSurface`` goes up by one each time the command opens
-the panel. Watch it and set your `@FocusState`. ``ShellCapability/open(_:exclusive:props:)`` has no
+With `focus: true`, `focusRequest` on the ``ShellSurface`` is 1 once the command has opened the panel, and 0
+again after it closes. Read it when the panel appears, and set your `@FocusState`. ``ShellCapability/open(_:exclusive:props:)`` has no
 such option: only a command asks for focus. A command like this needs the shell plugin; without it the
 command runs and nothing opens.
 

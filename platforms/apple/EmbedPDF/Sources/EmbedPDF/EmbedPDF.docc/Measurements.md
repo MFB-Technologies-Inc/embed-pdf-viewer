@@ -40,6 +40,10 @@ call returns a ``ScaleChangeReport`` per page. Read `skipped` in it: a locked me
 the user may not change, keeps its old value. With one page a failure throws, and with several it comes
 back as `.scaleFailed`.
 
+> Warning: Pass `recalculate: false` to `clearScale` when the page has a scale from another app. That scale
+> comes back, but the measurements already there are recalculated with your `defaultScale` instead. Their
+> values are then wrong, and no report says so. An undo puts them back.
+
 ## Calibrate from a known length
 
 ``MeasurementCapability/startCalibration()`` lets the user draw the line. Ask for its length when
@@ -55,7 +59,8 @@ The unit has to be one of ``MeasurementCapability/units()``: `pt`, `mm`, `cm`, `
 
 ``MeasurementCapability/setUnit(_:unit:options:)`` changes the length unit and
 ``MeasurementCapability/setAreaUnit(_:unit:options:)`` the area unit, one of
-``MeasurementCapability/areaUnits()``: a length unit with a `2`, such as `m2`, or `ha` or `acre`. Set the length unit first: it sets the area unit to match.
+``MeasurementCapability/areaUnits()``: a length unit with a `2`, such as `m2`, or `ha` or
+`acre`. Set the length unit first: it sets the area unit to match.
 ``MeasurementCapability/setPrecision(_:precision:options:)`` takes a power of ten: `100` writes two decimals. An
 area in `acre` needs more decimals than one in `ft2`, or a room reads `0.00 acre`.
 
@@ -114,15 +119,18 @@ read theirs. ``MeasurementCapability/pageScale(_:)`` says whose it is:
 | `.default` | none of these, so your `defaultScale`. The page can still have viewports elsewhere |
 
 Each measurement also carries a copy of its scale, so it keeps its value in another file.
+
 ### A sheet with several scales
 
 A drawing can hold details at different scales, each in its own viewport. The tools handle that: a
-measurement drawn by hand uses the viewport under its first point. Calls from code don't. `pageScale(_:)`,
+measurement drawn by hand uses the viewport under its first point, or your `defaultScale` where there is
+none. Calls from code don't. `pageScale(_:)`,
 `measureDistance`, `measureArea` and `createMeasurement` use one scale for the whole page, the one in the table,
 and nothing says when that's the wrong one. No call lists the viewports.
 
 > Important: Don't set a scale on a page whose viewports are right. Yours covers the whole page, for the tools
-> too, and recalculates the measurements already there. When you have to, because the sheet has no viewports
+> too, and recalculates the measurements already there. `setUnit`, `setAreaUnit` and `setPrecision` do the same
+> with the scale at the middle of the page. When you have to, because the sheet has no viewports
 > or you measure from code, set the scale of one detail at a time and pass `recalculate: false`.
 
 ## Follow changes

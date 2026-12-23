@@ -6,7 +6,7 @@ import EmbedPDFModels
 import EmbedPDFUI
 import SwiftUI
 
-/// The document as a PDF, saved when the user picks where it goes, so it has every edit.
+/// The document as a PDF, saved only when the user picks where it goes.
 struct SharedPDF: Transferable {
   let viewer: PDFViewer
   let document: DocumentInfo

@@ -78,8 +78,9 @@ A ``CommandDefinition`` with a ``CommandHandler`` is a command of yours. `run` i
 
 ``CommandsCapability/execute(_:document:args:)`` returns `.executed`, or `.rejected` with
 `.notFound`, `.disabled` or `.hidden`. It asks the hooks again when it's called, so a button that's a
-moment out of date can't run a disabled command. If `run` throws, `execute` throws the same error and
-``CommandsCapability/events`` reports `.executionFailed`. The bytes you pass as `args` reach `run` as
+moment out of date can't run a disabled command. If `run` throws, ``CommandsCapability/events``
+reports `.executionFailed` and `execute` throws a ``PDFError``: yours if `run` threw one, `operation-cancelled`
+for a `CancellationError`, otherwise `operation-failed`. The bytes you pass as `args` reach `run` as
 `argsJson`.
 
 > Important: `enabled`, `active`, `visible`, `iconAccent` and `locked` run on the viewer's kernel

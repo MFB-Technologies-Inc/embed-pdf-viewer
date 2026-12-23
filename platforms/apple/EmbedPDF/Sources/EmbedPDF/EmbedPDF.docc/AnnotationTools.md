@@ -221,7 +221,8 @@ To write a value back, pass `{key: value}` as the patch of
 - `textFormat`: call ``AnnotationSelectionCapability/toggle(_:)``. The patch reports success and changes nothing.
 - `link`: call ``AnnotationSelectionCapability/updateLink(_:)``, for the same reason.
 - The `cloudy` option of `borderStyle`: write `{"borderStyle":"solid","cloudyIntensity":2}`. A cloudy shape
-  reads that way too, so look at `cloudyIntensity` before you show it as solid.
+  reads that way too, so look at `cloudyIntensity` before you show it as solid. Add
+  `"cloudyIntensity":null` to every other style you write, or the cloud stays.
 
 > Important: This JSON is the engine's, so a release can add a control or a member. Skip a `control`
 > you don't know instead of failing on it.
@@ -299,6 +300,6 @@ A lock isn't protection. ``AnnotationInfo/canUpdate`` reads `false` for a locked
 
 ## Rotated pages
 
-On a page shown turned, a text box, a note or a stamp is placed so it reads level for the person placing
-it. So is what a tap with the square, circle or line tool makes. Pass `displayRotation` to the `drafts`
+On a page shown turned, a text box, a note, an attachment or a stamp is placed so it reads level for the
+person placing it. So is what a tap with the square, circle or line tool makes. Pass `displayRotation` to the `drafts`
 calls that take a point. Everything else, a drag with those three included, draws along the page.

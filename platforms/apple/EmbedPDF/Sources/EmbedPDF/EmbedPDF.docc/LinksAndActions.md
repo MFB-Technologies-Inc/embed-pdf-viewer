@@ -182,8 +182,9 @@ A script gets 50 ms unless you set another `budget`, and one action runs 16 scri
 form calculations but not the scripts that opening, turning a page or closing sets off, block the
 lifecycle column: `ActionPolicyPatch(javascript: PartialActionPolicyRow(lifecycle: .block))`.
 
-> Warning: That doesn't stop the scripts a PDF keeps for the whole document. No policy does. With the
-> lifecycle column blocked they run at the first form write instead, where they can show an alert and
-> change other fields. For a file you don't trust, leave `javascript` out.
+> Warning: That doesn't stop the scripts a PDF keeps for the whole document. They run just
+> before the first script that does, such as a field's own script at a form write, or the script of a link
+> or button at a click, and they can show an alert and change other fields. No policy stops them when a
+> form's fields have scripts. For a file you don't trust, leave `javascript` out.
 
 Scripts are a reason to be careful with files you don't know. <doc:Security> has the settings for those.

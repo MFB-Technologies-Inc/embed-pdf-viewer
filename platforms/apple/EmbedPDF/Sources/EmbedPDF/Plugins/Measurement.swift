@@ -445,6 +445,10 @@ public struct MeasurementCapability: Sendable {
   }
 
   /// Removes EmbedPDF's scale; another producer's stays.
+  ///
+  /// Measurements on the pages are recalculated with the settings' default
+  /// scale, also where another producer's scale takes over. Pass
+  /// `recalculate: false` in `options` to keep their values.
   public func clearScale(
     _ pages: MeasurementPageTarget, options: MeasurementScaleChangeOptions = MeasurementScaleChangeOptions()
   ) async throws(PDFError) -> [ScaleChangeReport] {
