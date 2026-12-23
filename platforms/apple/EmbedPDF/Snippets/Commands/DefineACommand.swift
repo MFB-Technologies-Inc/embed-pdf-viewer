@@ -1,0 +1,58 @@
+// Register a command of your own, run it, then turn it off with its category.
+
+import EmbedPDF
+import Foundation
+
+// snippet.hide
+let data = try Data(contentsOf: URL(fileURLWithPath: "Sample.pdf"))
+// snippet.show
+let viewer = try PDFViewer(ViewerConfigBuilder().stage(StageConfig()).commands().standardCommands([.stage]))
+try await viewer.start()
+let document = try await viewer.open(data, name: "Sample.pdf")
+let commands = try await viewer.commands()
+
+// snippet.define
+// The hooks run on the viewer's kernel thread, so they answer from what they're given.
+let approve = CommandDefinition(
+  id: "review:approve",
+  labelKey: "Approve",
+  icon: "checkmark.seal",
+  shortcuts: ["Mod+Shift+A"],
+  categories: ["review"],
+  handler: CommandHandler(
+    run: { context in
+      // Your work goes here. A throw fails the command with that error.
+      print("Approved", context.documentId ?? "nothing")
+    },
+    enabled: { $0.documentId != nil }))
+
+let registration = try await commands.register(approve)
+
+switch try await commands.execute("review:approve", document: document) {
+case .executed: print("Ran")
+case let .rejected(reason): print("Refused:", reason)
+}
+// snippet.end
+
+// snippet.off
+try await commands.disableCategory("review")
+if let refusal = try await commands.refusal("review:approve", document: document) {
+  print(refusal.message)  // "Approve isn't available"
+}
+try await commands.enableCategory("review")
+// snippet.end
+
+// snippet.replace
+let bigger = CommandDefinition(
+  id: "zoom:in", labelKey: "Bigger", shortcuts: ["Mod+="],
+  handler: CommandHandler(run: { _ in print("Your own zoom") }))
+let replacement = try await commands.register(bigger, replace: true)
+print(try await commands.execute("zoom:in", document: document))
+
+// The standard command comes back.
+replacement.unregister()
+// snippet.end
+
+// snippet.hide
+registration.unregister()
+try await viewer.destroy()

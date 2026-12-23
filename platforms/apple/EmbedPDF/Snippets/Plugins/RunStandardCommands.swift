@@ -16,7 +16,10 @@ final class AppCommandsPlatform: StandardCommandsPlatform {
 
   func saveFile(bytes: Data, fileName: String, contentType: String) {
     let file = folder.appending(path: fileName)
-    Task.detached { try? bytes.write(to: file) }
+    Task.detached {
+      // The name is the document's own, so never write over a file that's already there.
+      do { try bytes.write(to: file, options: .withoutOverwriting) } catch { print("Not saved:", error) }
+    }
   }
 
   func copyText(text: String, completion: StandardCommandCompletion) {

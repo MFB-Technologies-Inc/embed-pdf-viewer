@@ -1,0 +1,79 @@
+# Known limits
+
+What the package doesn't do, so you can plan around it before you build.
+
+Each row names the article with the details, and the workaround when there is one.
+
+## Files and output
+
+| Limit | What to do instead |
+|---|---|
+| No printing | Save a copy and print it with the system's print API: <doc:OpeningAndSaving> |
+| No flattened copy | None. ``PageEditCapability/extract(_:)`` keeps annotations editable |
+| The whole file is in memory on open and on save, with no streaming | Close documents you aren't showing: <doc:SeveralDocuments> |
+| A render is pixels on opaque white, with no image encoder | Encode the `CGImage` with ImageIO: <doc:Rendering> |
+| No server engine | The engine runs on the device only: <doc:Security> |
+| No call adds, changes or removes a password | None: <doc:OpeningAndSaving> |
+| A signed document refuses a rewrite, the save that leaves redacted content out | Redact before anyone signs, or extract the pages: <doc:Redaction> |
+| A rewrite keeps a deleted page that an outline item, link, form field or tag still points to | Extract the pages you keep: <doc:Pages> |
+
+## Fonts
+
+No call registers a font, sets a fallback, or lists the fonts a document uses. A text box draws Western
+European characters. Others, Hebrew and Arabic included, become empty boxes, and nothing reports it.
+Text in the PDF whose font isn't embedded depends on the fonts of the system, so check yours on a
+device. <doc:FreeText> has the names you can use.
+
+## Pages and viewing
+
+Page labels, page boxes, tab order and named pages aren't exposed, and nothing converts to the PDF's own
+bottom-up coordinates (<doc:Concepts>). A document has one stage, so it can't show in two independent
+views. The reader has no scrollbars, no dark pages and no lock for a view setting: <doc:ViewingPages> and
+<doc:Theming> say what you can change.
+
+`SearchModel` searches with the default options. Use ``SearchCapability`` for the others: <doc:Text>.
+
+## Editing
+
+| Limit | What to do instead |
+|---|---|
+| Separate calls can't be joined into one undo step | <doc:UndoAndRedo> |
+| No check that a value is unchanged before a write, and no operation id for a safe retry | Read again before you write |
+| Metadata edits, a form repair and applied redactions can't be undone | <doc:UndoAndRedo> |
+| An attached file's bytes and a placed stamp's picture can't be replaced | Delete it and add another: <doc:Annotations>, <doc:Stamps> |
+| No way to draw an annotation yourself in place of the engine | Lay a view over the page: <doc:ViewingPages> |
+| No standard stamps in the package | Import a library: <doc:Stamps> |
+
+## Forms and signing
+
+`FormLayer`'s controls can't be replaced, and only its text boxes take the cursor. Some field settings
+go in as JSON only, and there's no helper that turns a `Date` into a field's text: <doc:BuildingForms>.
+Form data has no FDF or XFDF form: <doc:FormData>. XFA forms never run.
+
+> Important: With JavaScript on, a write that runs more than one script fails with
+> ``PDFError/Code/operationFailed``. <doc:FormsAndSignatures> has the details.
+
+The package has no signature pad, no test certificate authority and no standalone document timestamp. It
+doesn't read the EU or Adobe trusted lists on the device, and iOS can't list the system's root
+certificates. The protection a signature gives a document can't be turned off. See <doc:Signatures>.
+
+## Permissions and sync
+
+The scope and the identity belong to the viewer, so a document that needs another scope needs another
+viewer. There's no read-only switch: write a scope without the edit permissions (<doc:Permissions>). A
+thrown ``PDFError`` doesn't name the permission that was missing.
+
+Sync needs a transport, a server and a ``SyncStorage`` of your own, and it covers annotations, not form
+fields or stacking order: <doc:SyncingAnnotations>.
+
+## Interface
+
+`PDFReaderView` takes no colors or layout options. It draws no outline or handles around a selected
+annotation, no selection handles on text, no mark on links, and no editor for text boxes. It has no
+panels for comments, styles, stamps, signatures or page organizing. The articles show the calls to build
+each. It binds no keys except in `HistoryControls`: <doc:Commands>.
+
+VoiceOver can't read a page's text, its drawn annotations or its links. Form fields have labels.
+
+You can't write a plugin of your own. Commands, tools, action executors and overlays are the places to
+add behavior: <doc:Plugins>.

@@ -44,8 +44,8 @@ public struct ViewerConfigBuilder: Sendable {
   public func scope(_ scope: [String]?) -> ViewerConfigBuilder { changing { $0.scope = scope } }
 
   /// Who opens every document: what annotations are attributed to, what
-  /// `:self` and `:group=` scopes are checked against, and the account a
-  /// ``SyncStorage`` belongs to. `nil` opens as nobody.
+  /// `:self` scopes are checked against, the group new annotations go into,
+  /// and the account a ``SyncStorage`` belongs to. `nil` opens as nobody.
   public func identity(_ identity: SyncIdentity?) -> ViewerConfigBuilder { changing { $0.identity = identity } }
 
   /// The annotation sync every document keeps unless its open says

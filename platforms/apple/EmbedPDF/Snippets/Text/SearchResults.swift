@@ -1,0 +1,54 @@
+// List a search's hits beside a reader, and make a match on the page tappable.
+
+import EmbedPDF
+import EmbedPDFUI
+import SwiftUI
+
+// snippet.list
+struct SearchResults: View {
+  let model: SearchModel
+
+  var body: some View {
+    List(Array(model.hits.enumerated()), id: \.offset) { index, hit in
+      Button {
+        Task { await model.goToHit(index) }
+      } label: {
+        VStack(alignment: .leading) {
+          if let snippet = hit.snippet {
+            Text(snippet.before) + Text(snippet.matched).bold() + Text(snippet.after)
+          }
+          Text("Page \(hit.pageIndex + 1)").font(.caption).foregroundStyle(.secondary)
+        }
+      }
+    }
+    .overlay(alignment: .bottom) {
+      if model.status == .searching, model.progress.pageCount > 0 {
+        ProgressView(value: model.progress.pagesSearched, total: model.progress.pageCount).padding()
+      }
+    }
+  }
+}
+// snippet.end
+
+// snippet.tap
+struct TappableMatches: View {
+  let search: SearchModel
+  let page: StageVisiblePage
+  let info: PageInfo
+
+  var body: some View {
+    ForEach(Array(search.hits.enumerated()), id: \.offset) { index, hit in
+      if hit.page == page.page {
+        ForEach(Array(hit.segments.enumerated()), id: \.offset) { _, segment in
+          let frame = page.localRect(segment.rect, info: info)
+          Color.clear
+            .contentShape(.rect)
+            .frame(width: frame.width, height: frame.height)
+            .onTapGesture { Task { await search.goToHit(index) } }
+            .position(x: frame.midX, y: frame.midY)
+        }
+      }
+    }
+  }
+}
+// snippet.end

@@ -1,0 +1,162 @@
+# Rendering
+
+Turn pages into images: whole pages, details, thumbnails and snapshots, and keep them current.
+
+Install the render plugin, and ``RenderCapability`` draws any page of a document to a `CGImage`:
+
+@Snippet(path: "EmbedPDF/Snippets/Rendering/RenderPagesToImages")
+
+You need these calls for exports, previews and your own page views. A reader view
+(<doc:ViewingPages>) renders its pages by itself.
+
+## Choose the size
+
+``RenderCapability/renderPage(_:options:)`` takes a `RenderPageOptions` with either a `width` in
+pixels or a `scale` in pixels per PDF point. With both, `width` wins, and with neither the scale
+is 1. The height follows from the page's shape. For a sharp image on screen, multiply the width in
+points by the display scale, as the sample does for a 3x screen.
+
+A ``RenderedPage`` owns its pixels, at 4 bytes each, so it stays valid after the document closes.
+A 1200 by 1600 image takes 7.7 MB, and doubling the width makes that four times as much. An image
+whose pixels pass 2 GiB fails with ``PDFError/Code/operationFailed``.
+
+A render is unrotated unless you pass a `rotation`. The page's ``PageGeometry/turn`` draws it the
+way it shows; <doc:Concepts> has the rest on turned pages.
+
+## Render part of a page
+
+Set `rect`, in page points, to draw only that part. Raise `scale` with it, and you get a sharp
+detail without paying for the whole page at that scale. The rect is cut at the page's edges, and
+one that misses the page throws ``PDFError/Code/invalidInput``.
+
+## Leave out annotations or form fields
+
+By default a render draws annotations and form fields when the session may read them.
+`includeAnnotations` and `includeFormFields` change that: `false` leaves the layer out, and `true`
+throws ``PDFError/Code/permissionDenied`` instead of leaving out one it may not draw. Setting
+`includeAnnotations` to `false` leaves form fields out too, unless you set `includeFormFields` to
+`true`.
+
+The thumbnail and epoch calls take the same choice as a ``ContentInclusion``.
+
+## Render several pages
+
+``RenderCapability/renderPages(_:options:concurrency:)`` renders up to `concurrency` pages at a
+time, 4 by default. A page that fails doesn't stop the others: the ``RenderBatchResult`` has the
+images in `applied` and the failures in `failed`. Every image is in memory at once, so for a long
+document call it with a few pages at a time and write each group out before the next.
+
+Cancelling the task throws ``PDFError/Code/operationCancelled``, and you get no partial result.
+
+## Save as PNG or JPEG
+
+The package has no image encoder. Hand the `CGImage` to ImageIO, as `pngData` does above, or pass
+`UTType.jpeg` for a JPEG. The `format` and `quality` render settings change nothing here.
+
+Unpainted paper renders as opaque white. There's no option for another background or for
+transparency.
+
+## Render thumbnails
+
+``RenderCapability/renderThumbnail(_:includeAnnotations:includeFormFields:)`` draws the whole page
+with its long side at 512 pixels. It needs only `doc.render.thumbnail`, so a document that forbids
+full rendering can still show its thumbnails. Check with ``RenderCapability/canRenderThumbnail()``.
+
+`ThumbnailModel` in `EmbedPDFModels` caches them, turned to the way each page shows. `EmbedPDFUI`
+draws a `ThumbnailStrip` or single `ThumbnailCell`s from it. The strip highlights the page you
+pass as `current` but doesn't scroll to it. This one is built from cells so that it can, and a tap
+moves the reader:
+
+@Snippet(path: "EmbedPDF/Snippets/Rendering/ShowPageImages", slice: "strip")
+
+> Note: Page labels such as "iv" or "A-1" aren't available. ``PageInfo`` has only the zero-based
+> `index`, so show `index + 1`.
+
+## Show one page in SwiftUI
+
+`PageImageView` in `EmbedPDFUI` renders a page when it's on screen and again when its `scale` or
+`revision` changes:
+
+@Snippet(path: "EmbedPDF/Snippets/Rendering/ShowPageImages", slice: "singlePage")
+
+The trailing closure is what shows until the first image arrives, a spinner when you leave it out.
+A page whose first render fails shows "Page unavailable". `onPhase` reports `.began`, `.painted`
+and `.settled`. A render that ends without `.painted` has failed, and the phase doesn't carry the
+error; call ``RenderCapability/renderPage(_:options:)`` yourself when you need it.
+
+In a `StageReaderView`, `pageBackground(_:)` sets the placeholder and `onPagePhase(_:)` reports the
+same phases for each page. Nothing reports that a render is slow, so time it from `.began` if you
+want to say so.
+
+## Redraw after a change
+
+An edit made through the package invalidates the pages it touches, and the reader views and
+thumbnails redraw them. For your own images, `RenderRevisions` in `EmbedPDFModels` counts each
+page's invalidations, or follow `.invalidated` in ``RenderCapability/events``.
+``RenderCapability/renderEpoch(_:includeAnnotations:includeFormFields:)`` is a number that rises
+when a page's pixels change, which makes it a good cache key.
+
+``RenderCapability/invalidate(_:scope:)`` forces a redraw of the pages you name, or of every page.
+The scope is `.content` unless you pass `.annotations` or `.fields`, which leave alone the renders
+that don't draw that layer.
+
+## Take a snapshot
+
+The snapshot tool turns a box dragged on a page into an image, and a click takes the whole page.
+It needs the interaction plugin, and both `doc.render` and `doc.content.copy`; check with
+``RenderCapability/canSnapshot()``.
+
+@Snippet(path: "EmbedPDF/Snippets/Rendering/TakeASnapshot")
+
+Activate ``ToolID/snapshot``, and ``RenderCapability/snapshotChanges`` delivers a
+``RenderSnapshot`` for each box, or `nil` when it's cleared. Picking another tool clears it.
+``RenderSnapshot/image()`` renders on demand, turned as the page is shown, at 2 pixels per point
+unless you change the `snapshot.scale` setting. Get the image before the document closes.
+
+No view draws the box, which is why the sample does. ``RenderCapability/snapshotBox(on:)`` has it
+in page points while it's dragged and after.
+
+## Change the settings
+
+``RenderCapability/updateSettings(_:)`` changes how the on-screen views spend memory, for every
+open document. ``RenderCapability/renderPage(_:options:)`` ignores it.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `fullPage.maxWidth` | 640 | Widest whole-page image under the tiles, in pixels, in `TiledPageImage` and surfaces of your own. Higher is sharper before tiles arrive, and costs memory for every visible page |
+| `tiles` | on | Sharp detail over the visible part. `.off` saves memory and leaves zoomed pages soft |
+| `tiles` `size` | 512 | Side of a tile, in pixels |
+| `tiles` `maxScale` | 128 | Sharpest scale a tile is drawn at |
+| `tiles` `prefetch.margin` | 0.5 | How far past the visible part to render ahead. Lower saves memory and shows more blank edges in a fast scroll |
+| `tiles` `settleMs` | 150 | How long a zoom rests before new tiles are drawn |
+| `snapshot.scale` | 2 | Pixels per point of a snapshot |
+
+`format`, `quality`, `slowAfterMs` and `snapshot.boxLook` are stored but have no visible effect in
+the package's views.
+
+`StageReaderView` picks the size of its whole-page image itself, up to the pixels of a 4096 by 4096
+image (64 MB), and uses the tiles for detail past that.
+
+## Draw pages on your own surface
+
+Most apps should use `StageReaderView`, or `TiledPageImage` for a single deeply zoomed page. When
+neither fits, ``RenderCapability/viewDemand(_:)`` gives you the plan they work from. Tell the
+``RenderViewDemand`` what's visible with
+``RenderViewDemand/setDemand(_:_:includeAnnotations:includeFormFields:)``, ask
+``RenderViewDemand/plan(_:)`` which tiles to paint, and fetch each with
+``RenderViewDemand/tileImage(_:key:)``. Call ``RenderViewDemand/markPainted(_:key:)`` once a tile
+is on screen, so that the plan can retire what it replaces, and ``RenderViewDemand/dispose()`` when
+the surface goes away. The memory stays held if you don't.
+
+## Permissions
+
+| To do this | The session needs |
+| --- | --- |
+| Render a page or part of one | `doc.render` |
+| Render a thumbnail | `doc.render.thumbnail`, which `doc.render` includes |
+| Draw annotations | `doc.annotate.read` as well |
+| Draw form fields | `doc.forms.read` as well |
+| Take a snapshot | `doc.render` and `doc.content.copy` |
+
+``RenderCapability/canRender()`` answers for a full render. A refused call throws
+``PDFError/Code/permissionDenied``, and <doc:Permissions> covers where the scopes come from.

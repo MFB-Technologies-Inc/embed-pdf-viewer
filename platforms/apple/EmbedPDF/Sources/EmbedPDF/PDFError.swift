@@ -94,7 +94,7 @@ public struct PDFError: Error, Sendable, Equatable {
     /// or a signing while submissions wait for the server's answer.
     public static let pendingSubmissions = Code("pending-submissions")
     /// `recovery-required`: a storage failure left the document refusing
-    /// every edit. ``SyncRecovery`` says what can still be done.
+    /// edits, reads and saves. ``SyncRecovery`` says what can still be done.
     public static let recoveryRequired = Code("recovery-required")
     /// `storage-unavailable`: the ``SyncStorage`` failed to reserve or read
     /// the slot, so the open failed.

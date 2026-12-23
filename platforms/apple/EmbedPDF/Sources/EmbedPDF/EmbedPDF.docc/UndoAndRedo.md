@@ -1,0 +1,83 @@
+# Undo and redo
+
+Undo and redo a document's changes, and know which changes can't be undone.
+
+Here `data` holds the bytes of a PDF you've read, from a file or the network:
+
+@Snippet(path: "EmbedPDF/Snippets/UndoAndRedo/UndoAndWaitForIt")
+
+``HistoryCapability`` needs `history()` in the viewer's configuration. Every plugin's changes to a
+document land in that document's one history.
+
+## Undo a step
+
+``HistoryCapability/undo()`` and ``HistoryCapability/redo()`` return once the step is submitted, not
+once it's applied. The document shows the change at once, and ``HistoryCapability/events`` delivers
+`.undone` when the engine applies it, or `.undoFailed` when it refuses. With nothing to undo,
+``HistoryCapability/undo()`` does nothing and no event arrives, so check
+``HistoryCapability/canUndo()`` before you wait for one.
+
+`.undone` has a `skipped` count. An undo puts back only what still shows what the step set. A part that
+someone changed since, through sync or a later change that isn't a step, is left as it is and counted.
+Tell the user when it isn't `0`.
+
+`.undoFailed` has a `reason`. After `.refused` the step is still there and you can try again.
+`.unavailable` means the engine can't undo it any more, and the history has dropped it and every step
+before it.
+
+## What a step is
+
+One call is one step. A call that takes a list, such as deleting five pages or attaching three files,
+is one step for all of them. Typing in one place joins into one step. Scrolling, zooming and selecting
+aren't changes, so they aren't steps.
+
+You can't group calls into one step. When an edit of yours takes several calls, it takes as many undos,
+so prefer the call that takes a list.
+
+## What can't be undone
+
+| Change | What happens to the history |
+|---|---|
+| metadata, standard fields and your own keys | not a step; earlier steps stay |
+| ``FormCapability/setButtonImage(_:image:)`` | not a step; earlier steps stay |
+| an annotation change made with `history: false` | not a step; earlier steps stay |
+| applying redactions | ends it: every earlier step is gone |
+| completing a signature | ends it |
+| ``FormCapability/repair(bakeAppearances:)`` | ends it |
+
+The last three take content out of the document or seal it, so there's nothing to go back to. Warn
+before you apply redactions. ``HistoryCapability/canUndo()`` is `false` right after, and changes you
+make later can be undone as usual.
+
+## How long it lasts
+
+The history lives as long as the document is open. Saving doesn't end it, closing does, and nothing of
+it is in the saved file.
+
+It keeps the last 100 steps. Change that with ``HistoryCapability/updateSettings(_:)``: the `limit` is
+shared by every document the viewer opens, a value below 1 counts as 1, and a lower one trims the
+history at the next change. A higher one costs memory, and it isn't a promise. For each document the
+engine keeps at most 64 MB of what your changes replaced and 4,096 changes, and lets the oldest go
+first. Undoing one of those fails with `.unavailable`.
+
+``HistoryCapability/clear()`` forgets every step.
+
+## Who can undo
+
+The history holds only the changes made in this viewer. A change that arrives through sync isn't a step
+here, so nobody undoes someone else's work.
+
+## Show it
+
+``HistoryCapability/undoLabel()`` and ``HistoryCapability/redoLabel()`` name the next step, for a
+tooltip. A ``HistoryChangeLabel`` is a translation key with values, not text to show. With the i18n
+plugin installed, `EmbedPDFModels`' `HistoryModel` translates it, and puts the skipped parts and
+failures in its `notice`. `EmbedPDFUI`'s `HistoryControls` are the two buttons, with Command-Z and
+Shift-Command-Z. <doc:GettingStarted> adds them to a reader.
+
+## Conflicts and retries
+
+The last write wins. No edit takes the value you expect to find, so you can't have a change refused
+because someone else got there first: read again and compare before you write. There's no operation id
+to pass either. After an error that leaves you unsure whether an edit landed, read the document before
+you try again, or you may create the same thing twice.

@@ -1,0 +1,128 @@
+# Importing annotations
+
+Take annotations out of one PDF and put them into another, or keep them in your own database apart
+from the file.
+
+``AnnotationCapability/export(refs:pages:)`` returns a bundle: JSON text with the annotations and the
+images and files they use. Save it as it is, and pass it to
+``AnnotationCapability/import(_:optionsJSON:)`` later.
+
+@Snippet(path: "EmbedPDF/Snippets/ImportingAnnotations/CopyAnnotationsToAnotherFile")
+
+Treat the bundle as opaque. An import refuses text that isn't a bundle, or whose images don't match
+their hashes, with ``PDFError/Code/invalidInput``. To make annotations from your own data, call
+``AnnotationCapability/create(_:on:tool:select:history:)-(String,_,_,_,_)`` instead. To copy within one document, use
+``AnnotationCapability/duplicate(_:options:)``, which can also move the copies.
+
+## Choose what to export
+
+With neither argument the bundle holds every annotation. `refs` picks annotations, `pages` picks
+pages, and with both you get the union. Threads stay whole: exporting a comment brings its replies,
+and exporting a reply brings the comments above it. You can't turn that off.
+
+Form fields aren't in the bundle. <doc:FormData> covers moving their values. Exporting needs
+`doc.annotate.read` and `doc.download`, and an unknown ref or page throws
+``PDFError/Code/notFound``.
+
+## Match the pages
+
+The `pages` option says where each annotation goes:
+
+| `pages` | Use it for |
+|---|---|
+| `"same"`, the default | The same file, or a saved copy of it. Pages match by their ``PageRef`` |
+| `"by-position"` | Another file with the same layout: page 1 to page 1 |
+| A list of pairs | Anything else, one pair per page |
+
+A pair names two pages by object number:
+
+```json
+{"pages": [{"from": {"kind": "objectNumber", "objectNumber": 2},
+            "to": {"kind": "objectNumber", "objectNumber": 14}}]}
+```
+
+When a page in the bundle has no match, the import throws ``PDFError/Code/invalidInput``; a `to` page
+the document doesn't have is ``PDFError/Code/notFound``. Annotations keep their position on the page.
+Nothing is scaled, so a page of another size can leave them in the wrong place.
+
+> Warning: `"same"` compares object numbers, not files. Two unrelated PDFs can both have a page 2, and
+> then the import succeeds onto a page that has nothing to do with the original.
+
+The options have no Swift type. A misspelled option name is ignored without an error, and a value the
+engine can't read throws ``PDFError/Code/operationFailed``.
+
+## Keep the authors, or become the author
+
+By default an import restores who wrote each annotation, and when. That needs `doc.annotate.modify`
+and `doc.annotate.import`, because it writes comments in other people's names.
+
+Pass `{"attribution": "stamp"}` and the annotations become yours, dated now. That's right for pasting
+or for reusing a set of marks, and needs only the right to create annotations. An annotation that
+belongs to a group still takes the right to use that group. ``ViewerConfigBuilder/identity(_:)`` is who
+"you" are; without one the author is empty.
+
+## Read the result
+
+An import that throws has changed nothing. One that returns can still have left things out, so read
+all three members of ``AnnotationImportResult``:
+
+- `annotationInfos` are the annotations as they are now in the document.
+- `refMap` pairs each ref in the bundle with the new one. Use it to update refs you stored.
+- `droppedJson` is a JSON list of what was left out. An entry with a `field` lost only that field; the
+  annotation itself arrived.
+
+| Reason | What it means |
+|---|---|
+| `name-conflict` | The document already has an annotation with this name |
+| `parent-missing`, `parent-dropped` | A reply whose comment isn't in the bundle, or was left out |
+| `popup-taken` | The comment already has a popup |
+| `unsupported-kind`, `widget` | A kind the engine doesn't write, or a form field |
+| `unsupported-action`, `unsupported-value`, `unknown-measure`, `geospatial` | A link action, a value or a measurement scale this engine can't write |
+
+Names are why a second import does no harm. Every annotation made here has one, so importing the same
+bundle twice adds nothing the second time, and `droppedJson` lists each as `name-conflict`. With
+`"stamp"` they get new names, and a second import adds a second copy.
+
+An import is one step to undo, and each annotation arrives as `.created` on
+``AnnotationCapability/events``. Pass `{"history": false}` for annotations the user didn't add.
+
+## Limits
+
+A bundle past one of these is refused with ``PDFError/Code/invalidInput``, and `detail` names the
+limit: 50 MiB in all, 16 MiB of JSON, 10,000 annotations, 2,000 pages, 2,000 images and files of up to
+50 MiB each, and 40 million pixels in one image. Export page by page to stay under them.
+
+## Keep annotations in your own database
+
+The file stays as it was, and your database holds what people added. There are three ways.
+
+One snapshot per document is the simplest. Open the document with `sync: .client`, apply the stored
+snapshot, and store a new one when something changes. Nothing is sent anywhere:
+
+@Snippet(path: "EmbedPDF/Snippets/ImportingAnnotations/KeepAnnotationsInYourDatabase")
+
+A snapshot holds every difference from the file as you opened it: what people added, and what they
+changed or deleted of the file's own annotations. It applies only to the same bytes, needs the
+permissions <doc:SyncingAnnotations> lists, and stops once pages are edited or redactions applied. Each
+store writes the whole snapshot, so with many annotations wait for a pause in the edits. The last writer
+wins: two people with the same document overwrite each other.
+
+> Warning: Don't use an export bundle for this when the file has annotations of its own. An import
+> leaves out an annotation the document already has, so a change to one is dropped, a reply to one is
+> dropped with it, and a deleted one is back. If you then export and store again, the edits are lost
+> for good.
+
+One row per annotation fits when you query them on the server. Write from the events: `.created` and
+`.updated` carry the annotation, and `.deleted` its refs. An event means the engine applied the
+change. When `.resynced` arrives, after a load, a flatten or applied redactions, read
+``AnnotationCapability/list(_:)`` again. Events don't say who made a change: one that sync applied
+looks like the user's own.
+
+For several people at once, use <doc:SyncingAnnotations>, which merges edits instead of replacing
+them.
+
+### Which id to store
+
+Store the annotation's name, `nm` in ``AnnotationInfo/fieldsJSON``, with your document's id. It's in the
+file, it survives every save, and it's the same in every copy. An ``AnnotationRef`` identifies the
+annotation in this file only: <doc:Concepts> says how long it holds.

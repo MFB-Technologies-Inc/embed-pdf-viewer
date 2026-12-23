@@ -1,0 +1,552 @@
+# Signatures
+
+Sign a document's signature fields, keep the signatures checkable for years, and tell a reader
+which ones hold.
+
+The signature plugin needs the form plugin, which needs interaction. ``PDFViewer/signatures(for:)``
+gives you a ``SignatureCapability`` over one document. Call ``SignatureCapability/refresh()`` before
+you read it: until the first read lands, its lists are empty.
+
+For a document that several people sign in turn, start with <doc:SigningFlow>.
+
+## Sign a field
+
+Here `data` holds the bytes of a PDF with an empty signature field, `markBytes` a picture of the
+signature, and `privateKey` and `certificates` the signer's key and its chain:
+
+@Snippet(path: "EmbedPDF/Snippets/Signatures/SignAField")
+
+The mark is a PNG, a JPEG or a one-page PDF, fitted whole into the field's box. Leave it out and the
+box keeps the look it has. Unsaved changes become part of what is signed, so you don't save first.
+You do save afterwards: the open document becomes the signed file, a new version, and only
+``PDFViewer/save(_:mode:)`` hands you its bytes. Signing also empties the document's undo history.
+
+``SignatureCapability/sign(_:with:)`` uses the signer you pass, or the viewer's from
+``PDFViewer/setSigner(_:)``. ``KeychainSigner`` signs with a `SecKey` and its certificate chain, so a
+Keychain or Secure Enclave key stays where it is. Build one from a `SecIdentity` your app imported,
+or from a key and its certificates, leaf first. This makes one from a PKCS#12 file:
+
+@Snippet(path: "EmbedPDF/Snippets/Signatures/ImportASigningIdentity")
+
+> Note: ``KeychainSigner`` runs no Keychain query of its own and sets no access control. Any
+> prompt at signing time comes from the access control the item already has.
+
+> Important: The form layer in `EmbedPDFUI` keeps its own drafts, which the form plugin doesn't
+> know about. Called directly, `sign` or `finish` seals the value a field held before its editor
+> opened. Sign through `FormLayerModel.sign(_:with:)` or `finish(_:with:)` in `EmbedPDFModels`
+> instead: each commits the drafts first, and stops before anything is sealed when one doesn't
+> land.
+
+`sign` and `prepareSignature` write the form plugin's own pending text before they sign, and refuse
+when the form rejects it.
+
+### Options
+
+`SignatureSignInput` takes all but the last two rows, and `SignaturePrepareInput`, for signing in
+two steps, takes them all:
+
+| Member | What it is | Left out |
+|---|---|---|
+| `field` | The signature field. It can't be signed yet. | |
+| `mark` | The picture its box shows. | The box as it is |
+| `signer` | `name`, `reason`, `location` and `contactInfo`, written into the file. | The certificate's name |
+| `certify` | `1`, `2` or `3`: certify the document. | Not certified |
+| `lock` | The fields this signature locks. | The rest of its group, see <doc:SigningFlow> |
+| `timestampAuthority` | `.http(authority:)` for this call, or `.without` for no timestamp. | The setting |
+| `contentsSizeBytes` | The room reserved for the signature. | Worked out |
+| `digest` | `.sha256`, `.sha384` or `.sha512`. | `.sha256` |
+| `subFilter` | `"ETSI.CAdES.detached"` or `"adbe.pkcs7.detached"`. | `"ETSI.CAdES.detached"` |
+
+You can't set the time of signing. The device's clock writes it, and only a
+timestamp proves it.
+
+### Room for the signature
+
+The file reserves room for the signature before the key signs. `sign` measures it from the signer's
+certificates and key: at least 8 KB, or 16 KB with a timestamp authority. When your own
+`contentsSizeBytes` is too small, `sign` throws `operation-failed` before the key is used, and the
+message names the size to pass.
+
+`prepareSignature` doesn't know who will sign, so it reserves 8 KB unless you say otherwise. Pass
+more when your service returns large signatures, with timestamps or a long chain in them. The range
+is 256 bytes to 4 MiB, and the file grows by two bytes for each one, used or not: 16 KB of room
+adds 32 KB.
+
+## Certify a document
+
+The first signature can certify the document, which says what may change afterwards:
+
+@Snippet(path: "EmbedPDF/Snippets/Signatures/CertifyAndLock")
+
+| `certify` | What may still change |
+|---|---|
+| `1` | Nothing, not even another signature or a timestamp. |
+| `2` | Filling in the form and signing. |
+| `3` | Filling in the form, signing and comments. |
+
+Every level refuses page changes, new or changed fields, attachments and redaction. Choose `2` over
+`1` for a document that has to stay checkable for years: `1` also refuses the validation data and
+document timestamps that need. The cost is that fields stay open, so lock the ones that matter.
+
+Certifying after someone has signed throws `operation-failed`.
+``SignatureCapability/canCertify()`` answers whether to offer it, and needs `allowCertify` in
+``SignatureConfig`` and the `doc.sign.certify` permission.
+
+> Important: `allowCertify` guards your interface, not the call. `sign` with a `certify` level
+> checks only the permission. To keep a user from certifying, leave `doc.sign.certify` out of the
+> viewer's scope.
+
+## Lock fields
+
+A signature can lock fields, so nobody changes what the signer saw. `SignatureFieldLock` takes an
+`action`: `.include` locks the fields you name, `.exclude` all the others, `.all` every one. A name
+covers the fields under it, so `"invoice"` locks `invoice.total`.
+
+On the document's first signature, its `permission` limits the whole document as `certify` does, with
+the same levels. On a later signature it changes nothing the engine enforces.
+
+Writing a locked field throws `permission-denied`, `canFill(_:)` answers `false` for it, and
+`FormField.lockedBy` says which signature locked it. A field whose PDF gives it a lock of its own
+(`SignatureInfo.lock`) applies that one, and a different `lock` in your call is refused.
+
+## Timestamp a signature
+
+A timestamp authority vouches that the signature existed by a given time. Without one, a verdict has
+only the signer's own clock, and the signature stops being trusted when its certificate expires.
+
+@Snippet(path: "EmbedPDF/Snippets/Signatures/TimestampASignature")
+
+Timestamps and revocation answers come over the network, through one transport per viewer that
+you set with ``PDFViewer/setSignatureTransport(_:)``. The package ships
+``URLSessionSignatureTransport``. Without a transport every request fails with no reply.
+
+The authority and the routes are data. Set them on ``SignatureConfig``, or the authority on one call:
+
+| Member | What it's for |
+|---|---|
+| `timestampAuthority` | Timestamps each signature you make. |
+| `revocation` | Fetches the revocation answers stored in the file right after each signing. |
+| `documentTimestamp` | Timestamps the whole document after those answers are stored. Needs `timestampAuthority`. |
+| `validationRevocation` | Looks up revocation answers and missing issuer certificates whenever signatures are checked, including when a signed document opens. The answers serve that check only. |
+
+Both revocation routes need trust anchors. Setting `revocation` alone looks nothing up when
+signatures are checked.
+
+`SignatureTimestampAuthority` takes a `url`, and `headers` for an API key. An attempt may take
+`timeoutMs` (10000 by default), and `retries` (1) more follow when no answer came, or a 5xx or 429
+status. `hash` and `policy` go into the request. `maxCmsBytes` reserves room for a token over 10 KB.
+A key in `headers` ships inside your app, and `URLSession` sends it along when the authority redirects
+to another host. Prefer a route of your own that adds it.
+
+The RFC 3161 query, retries and what a status means stay in the engine. The transport only posts:
+
+- It makes one attempt per call.
+- It holds the exchange to the request's `timeoutMs`, from connecting to the last byte.
+- It stops reading a 2xx reply past `maxReplyBytes`.
+- It answers every status as a reply. A status outside 2xx whose body runs long, breaks off or
+  stalls is answered with no body.
+
+> Note: On iOS, a cleartext `http://` authority or route also needs App Transport Security to
+> allow it.
+
+``PDFViewer/setTimestampTrust(_:)`` sets apart which timestamp authorities may timestamp what this
+viewer seals. Without it the signing trust decides. Set it when your trust holds more than your own
+certificates, so a list's authorities don't stamp your seals.
+
+### When the authority fails
+
+Nothing is signed without the timestamp you asked for. `sign` throws `operation-failed` when the
+authority doesn't answer, refuses, or isn't one you trust, and the field stays unsigned. The code is
+the same for all three and ``PDFError`` carries no machine-readable reason, so show `detail` and let
+the person try again. To sign without a timestamp, call again with `timestampAuthority: .without`.
+
+## Keep a signature checkable for years
+
+A certificate's issuer won't answer questions about it forever. With `revocation` set, each signing
+asks now and stores the answers in the file. With `documentTimestamp` too, a timestamp then covers
+the answers, which is the strongest form a signed PDF has.
+
+The signature lands first. When an answer is missing, `sign` still returns, with
+`validationInfoError` in its result, and ``SignatureCapability/addValidationInfo(_:)`` tries again
+later. It's all or nothing: one missing answer stores none. It needs `doc.sign`, trust anchors, the
+`revocation` setting, and a timestamp you trust on the signature.
+``SignatureCapability/canAddValidationInfo()`` checks the first three.
+
+The verdict's `longTerm` says where a signature stands:
+
+| Member | What it is |
+|---|---|
+| `enabled` | The file alone holds all it takes to check the signature, at a time you trust. |
+| `provenAt` | The earliest trusted time that covers the signature. |
+| `expiresAt` | When the last covering timestamp's certificate expires, and the proof of when gets weaker. |
+| `documentTimestampedAt` | The last document timestamp over it. |
+| `missing` | What stands in the way: a certificate and `.noTimestamp`, `.untrusted`, `.noAnswer` or `.revoked`. |
+
+A document timestamp shows up as a signature of its own, of kind `.timestamp`, in a field without a
+size such as `Timestamp1`. There's no call that adds one alone: it only follows validation data that
+no timestamp covers yet. So Swift can't renew a finished file before `expiresAt`, and a repeated
+`addValidationInfo` adds nothing. Renew on your server, with upstream's `@embedpdf/core-signature`.
+
+A certificate names its issuer's address, which your app doesn't call directly. The engine posts
+JSON to your route instead: `kind` (`"ocsp"`, `"crl"` or `"issuer"`), the `url` to ask, and for
+`"ocsp"` the request in base64 as `body`. Answer `200` with the bytes you got, or an error status.
+The addresses come out of a file someone sent you, so refuse private and local ones. On a JavaScript
+server, `revocationRoute()` from `@embedpdf/core-signature/server` does all of this.
+
+## Sign in two steps
+
+When a service holds the key and returns a finished signature, prepare the document, send the digest
+out, and complete it with the CMS that comes back:
+
+@Snippet(path: "EmbedPDF/Snippets/Signatures/SignInTwoSteps")
+
+Between the two calls the document is read-only: a write, `sign` and `finish` all throw `conflict`.
+You can still save it, and get the unsigned file. ``SignatureCapability/pending()`` returns the
+signing that waits. ``SignatureCapability/cancelPending()`` gives it up, and so does closing the
+document.
+
+| ``SignatureCapability/completeSignature(_:cms:)`` throws | What to do |
+|---|---|
+| `operation-failed`, the timestamp authority failed | The signing still waits. Call again with the same CMS. |
+| `operation-failed`, the CMS is refused | The same CMS is refused again. Get another, or cancel. |
+| `not-found` | The signing was completed or cancelled. |
+
+The default format, `ETSI.CAdES.detached`, refuses a CMS that carries the signing-time attribute.
+For a service that always adds it, pass `subFilter: "adbe.pkcs7.detached"`.
+
+This is also how to run a last check before the key signs. `sign` has no hook for one, so prepare,
+read what you need from the document, then complete or cancel.
+
+### A service that signs a hash
+
+A service that returns the bare signature, not a CMS, fits ``SignatureSigner`` instead. The engine
+builds the CMS, and you use `sign` and `finish` as with a local key:
+
+@Snippet(path: "EmbedPDF/Snippets/Signatures/SignWithAHashService")
+
+Every call arrives on the viewer's thread, so return at once and finish later. An ECDSA answer is
+`r` and `s` side by side, not the DER that most services send.
+
+## Draw a signature without a certificate
+
+To put a picture of a signature in a field and seal nothing, set the mode to `.visual`:
+
+@Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/DrawAVisualSignature")
+
+`mark` is the bytes of a PDF or an image. In a `PDFReaderModel` reader with `.forms`, a tap on a
+signature box makes that field the target, and ``SignatureCapability/events`` delivers
+`.targetChanged` with it. Ask for the mark then, and pass it to
+``SignatureCapability/place(_:at:)``. Placing it clears the target, which arrives as `.targetChanged`
+with `nil`. When the user cancels instead, call ``SignatureCapability/setTarget(_:)`` with `nil`
+yourself: a tap on the box that's already the target reports nothing.
+
+> Important: A tap on an image field makes it the target too, and `place` puts the mark in as its
+> picture whatever the mode. That's why the snippet reads the field's `family` before it asks, and
+> passes over anything but a signature field. To fill image fields as well, ask for a picture there.
+
+``SignatureMode`` decides what `place` does with a mark in a field:
+
+| Mode | A mark placed in a field |
+|---|---|
+| `.sign`, the default | Signs with the viewer's signer. Without one it throws ``PDFError/Code/invalidInput`` ("no signer: set one on the viewer first"). With `allowCertify` and nothing signed yet, `.signRequested` arrives instead, so you can offer to certify. |
+| `.visual` | Is drawn in, and nothing is sealed. |
+| `.finish` | Is drawn in. ``SignatureCapability/finish(_:with:)`` seals it later. |
+| `.ask` | Isn't drawn. `.signRequested` arrives, and your app decides. |
+
+``SignatureCapability/fill(_:with:)`` draws a mark in whatever the mode, and
+``SignatureCapability/clearField(_:)`` takes it out again. `place` with `.free` puts the mark on a
+page as a stamp, and needs the annotation plugin.
+
+> Important: A drawn mark proves nothing about who made it or whether the document changed since. The
+> field still counts as unsigned: it stays in ``SignatureCapability/unsignedFields()`` and
+> ``SignatureCapability/validate(_:)-(SignatureValidateRequest)`` has no verdict for it.
+
+To add a signature field to a document that has none, create one of family `.signature`, as
+<doc:BuildingForms> shows.
+
+## Keep a person's signatures
+
+The package has no signature pad and no typed-signature picker: draw those yourself. It does store
+what they produce. A stamp library of kind `"signatures"` holds one person's marks:
+
+@Snippet(path: "EmbedPDF/Snippets/Signatures/KeepAPersonsSignature")
+
+An asset named `initials` counts as initials, and any other name as a signature. An uploaded picture
+goes in as `.image(bytes:)`, a PDF page as `.pdf(bytes:pageIndex:)`. To offer them again, read
+``StampCapability`` for `libraries(kinds: ["signatures"])` and the assets of each. The library lives
+in memory until you persist it with a ``FileStampLibraryStore``; see <doc:Stamps>.
+
+An armed mark follows the person's next tap. On an empty signature or image field they may fill, it
+goes in as the mode says and is disarmed. On a signed field, or one that isn't theirs, nothing
+happens and it stays armed. Anywhere else on a page it becomes a stamp. Call `disarm(in:)` when they
+change their mind.
+
+## Read the signatures
+
+``SignatureCapability/signatures()`` lists every signed field as a `SignatureInfo`, and
+``SignatureCapability/unsignedFields()`` the ones still open. `signer` holds the name, reason,
+location and time the file states.
+
+> Warning: Those details are claims. Nobody checks them, and anyone can write any name there. Show the
+> verdict's name instead, as "Who signed, and when" describes.
+
+`coverage` is `.wholeRevision` for a normal signature. `.partial` and `.malformed` ones don't seal a
+version of the file.
+
+## Validate signatures
+
+Here `data` holds the bytes of a signed PDF, and `rootCertificateDER` is the DER encoding of the
+root certificate you trust, such as your organization's:
+
+@Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/ValidateSignatures")
+
+``SignatureCapability/validate(_:)-(SignatureValidateRequest)`` judges every signature and answers a
+``SignatureVerdict`` for each. You rarely have to call it: a signed document is checked when it
+opens, after each edit and when the trust changes, and each check ends with a `.validated` event.
+``SignatureCapability/verdicts()`` is `nil` until the first one.
+
+``SignatureCapability/documentVerdict()`` reads the whole document's verdict from every signature's,
+and each `.validated` event carries it too. A trust change marks every verdict pending:
+``SignatureCapability/hasPendingVerdicts()`` is `true` until the check under the new trust ends with
+a `.validated` event. ``SignatureCapability/hasValidationFailed()`` is `true` when a check failed and
+there are no current verdicts; `validate` tries again. If a repeat check fails while the verdicts you
+have are still current, they stay and the flag stays `false`.
+
+### Read a verdict
+
+`summary` is one of four:
+
+| `summary` | What it means |
+|---|---|
+| `.valid` | The bytes are intact, you trust the signer, and nothing changed that the signature forbids. |
+| `.validUntrusted` | The signature is good, and its signer isn't one you trust, or couldn't be checked. |
+| `.invalid` | There's proof: changed bytes, a signature that doesn't match, a forbidden change, or a withdrawn certificate. |
+| `.indeterminate` | Something couldn't be established. |
+
+For `.validUntrusted`, look at `trust`. `.untrusted` means the signer didn't meet your terms.
+`.unknown` means nobody could say, so don't show it as a refusal. The other members answer one
+question each:
+
+| Member | What it answers |
+|---|---|
+| `integrity` | Are the signed bytes unchanged? |
+| `cryptography` | Does the signature match its own certificate? `.unsupported` when this version can't tell. |
+| `trust`, `trustProblem`, `trustReason` | Does the certificate lead to one you trust, and if not, why? |
+| `trustedThrough`, `path` | Which of your sources vouches for it, through which certificates (DER, signer first)? |
+| `trustGaps` | Which sources couldn't answer? |
+| `modifications` | What changed since, and is it allowed? |
+| `revocation`, `revocationAnswered` | Was a certificate withdrawn, and did an answer say so? |
+| `timestamp` | When did an authority see it? |
+| `longTerm` | Can the file prove it alone? |
+| `persistedSummary`, `invalidationPredicted`, `shownSummary` | What will a save do to it? |
+
+This turns one into words a person can rely on:
+
+@Snippet(path: "EmbedPDF/Snippets/Signatures/ReadAVerdict")
+
+### Who signed, and when
+
+`signerName` comes from the certificate. A certificate anybody made for themselves can carry any
+name too, so write "Signed by" only when `summary` and `persistedSummary` are both `.valid`. Trust
+alone isn't enough: a file changed after signing still holds its trusted certificate. For the
+organization, country or email in the certificate, give the first entry of `path` to
+`SecCertificateCreateWithData` in Security.
+
+`signature.signer.signedAt` is the signer's own clock. `timestamp.stampedAt` is an authority's, and
+counts when `timestamp.summary` is `.valid`. It proves the signature existed by then, not that it was
+made at that moment. A broken timestamp doesn't change the signature's own `summary`.
+
+A signer is judged at the earliest time a trusted timestamp proves, so a certificate that expired
+since still reads `.valid`. Without such a timestamp it's judged now. `validationTime` says which it
+was. Pass `SignatureValidateRequest(validationTime: .now)` to judge everything as of today.
+
+### Revocation
+
+`revocation` is `.good`, `.revoked` or `.unknown`, at the time the signature is judged. `.revoked`
+makes the summary `.invalid`. `.unknown` changes nothing.
+
+Show "not revoked" only when it's `.good` and `revocationAnswered` is `true`. A self-signed
+certificate you trust reads `.good` with nobody asked, because nobody issued it.
+
+By default the answers come from the file. Set `validationRevocation` to ask for the ones it lacks.
+The cost is privacy: it tells the certificate's issuer that someone is checking that signature, each
+time a signed document opens.
+
+## Decide whom you trust
+
+Trust anchors are your app's own, set with `PDFViewer.setTrust(_:)`, usually as
+``TrustAnchors`` built from your organization's root certificate.
+
+> Important: Without anchors, a good signature tops out at `.validUntrusted`. iOS can't list the
+> system's root certificates (`SecTrustCopyAnchorCertificates` is macOS only), so the package
+> can't validate against the system store.
+
+``TrustAnchors`` vouches for every use under the name in each certificate, unless you pass `uses` or
+a `name`. To say more, build a ``SignatureTrustPort``. ``trustedCertificates(_:)`` takes your
+certificates, each with what it may vouch for (`uses`), which signers may sign under it, and the
+`name` a verdict gives it in `trustedThrough`. ``combineTrust(_:)`` joins ports.
+
+`uses` keeps a timestamp authority's root from vouching for signers. `.signatures` doesn't cover a
+signature that certifies the document: add `.certification` for that. Name `signers` when the anchor
+is a public issuer and only your own certificate under it should count.
+
+### Trust from your own server
+
+``foreignTrust(_:)`` asks a ``SignatureTrustProvider`` of yours for each check, so the anchors can
+come from a list your app fetches:
+
+@Snippet(path: "EmbedPDF/Snippets/Signatures/FetchTrustAnchors")
+
+Set it with `viewer.setTrust(foreignTrust(DirectoryTrust(roots: …)))`. The provider is asked for each
+signature and each timestamp, and can be asked again for the same one, with the same `check` number.
+Return everything you have, or filter by the request's `use`, `at` and `certificate`. Each anchor's
+limits are checked again either way. Don't drop an anchor because it expired: a signature is judged
+at its timestamp.
+
+A `SignatureTrustAnchor` can also carry `signers`, `policies` (OIDs the certificates must name) and
+`periods`, the times it counted.
+
+### Trusted lists
+
+The EU trusted lists and Adobe's AATL are not read on the device. Read them on your server, with
+upstream's `readEuTrustedLists` or behind its `trustListRoute`, and send your app the certificates.
+A verdict then names your app as the source, not the list. What you send decides what is trusted:
+
+- Send a granted `CA/QC` service for signatures or seals with `.signatures` and `.certification`,
+  and a granted `TSA/QTST` service with `.timestamps`. A service for website certificates vouches
+  for neither.
+- Send a withdrawn service too, with the `periods` it was granted for. Drop it, and signatures made
+  while it was good stop being trusted.
+- Send the list's next update with it, and fetch again before then. The device trusts what it was
+  given until you replace it.
+- When a list can't be read or is out of date, answer with a `SignatureTrustSourceGap` in `missing`,
+  not with fewer anchors. A signer then reads `.unknown`, not `.untrusted`.
+
+``trustedCertificates(_:)`` has no `periods`, so a list with withdrawn services needs a
+``SignatureTrustProvider``.
+
+> Important: Native verdicts carry no qualified status. `qualification` is always `nil`, because
+> no native trust port answers it. Use the web viewer where qualified status matters.
+
+### Why a signer isn't trusted
+
+| `trustProblem` | `trust` | What happened |
+|---|---|---|
+| `.noneConfigured` | `.unknown` | You set no trust. |
+| `.sourceUnavailable` | `.unknown` | Nothing vouches, and a source that might have couldn't answer. |
+| `.sourceOutOfDate` | `.unknown` | The same, and every such source is out of date. |
+| `.noPath` | `.untrusted` | The certificate doesn't lead to one you trust. |
+| `.outsideDates` | `.untrusted` | A certificate was outside its dates when judged. |
+| `.outsideLimits` | `.untrusted` | An anchor's `uses`, `signers`, `policies` or `periods` leave it out. |
+| `.notForSigning` | `.untrusted` | The certificate is made for something else, such as a web server. |
+| `.notForTimestamping` | `.untrusted` | The authority's certificate isn't made for timestamps alone. |
+| `.other` | either | Anything else. `trustReason` has it in words, for a log. |
+
+A source that fails never fails the check. The verdict lists it in `trustGaps`, with a `reason` and a
+`detail`, and another source can still vouch.
+
+## See what changed since a signature
+
+@Snippet(path: "EmbedPDF/Snippets/Signatures/ReviewSignedChanges")
+
+``SignatureCapability/analyzeChanges(since:until:)`` takes the signature's index:
+
+| `verdict` | What it means |
+|---|---|
+| `.unchanged` | Nothing changed. |
+| `.permitted` | The signature allows what changed, such as a filled field or another signature. |
+| `.forbidden` | It doesn't, such as a rotated page. `primary` is the change that decided it. |
+| `.indeterminate` | Part of the file can't be read. |
+
+``SignatureCapability/readRevision(_:)`` returns the file as that signature sealed it, a complete PDF
+you can open next to the current one. It needs `doc.download`. It takes a signed field, so a revision
+that no signature seals can't be read. Neither can a signature's raw CMS or the digest it covers.
+
+### Warn before an edit breaks a signature
+
+A plain signature doesn't stop anyone from editing. You can turn a page after signing and save it,
+and other PDF apps then report the document as changed. So checks count your unsaved edits: `summary` is
+what a save would give, `persistedSummary` what the file says now. When an edit would break a
+signature, `invalidationPredicted` turns `true` and an `.invalidationPredicted` event names the
+field. Warn then, and offer undo.
+
+Label with `shownSummary`. It stays `.invalid` for a file that was already broken when it opened,
+even when an unsaved edit hides the damage. To judge the saved file alone, pass
+`SignatureValidateRequest(until: .persisted)`.
+
+## What signatures forbid
+
+``SignatureCapability/protection()`` answers two questions. `enforced` is the level the engine holds
+everyone to. Only a certification or the first signature's lock `permission` sets it, and it's `nil` otherwise.
+`judged` is what keeps the signatures valid in other apps, `.annotate` after a plain signature.
+`fieldLocks` lists what each signature locked, which the engine refuses too.
+
+| Level | What may still happen |
+|---|---|
+| `.annotate` | Filling in, signing and comments. |
+| `.fill` | Filling in and signing. |
+| `.lta` | Nothing. |
+
+A call that goes past `enforced` throws `permission-denied`, whatever the user's scope, and
+``PDFViewer/allows(_:in:)`` answers `false`. The gap between the two levels is yours to handle: hide
+the page tools once something is signed, or warn.
+
+`save(mode: .rewrite)` throws `permission-denied` on a signed document, because it would remove every
+signature. The default save keeps them. There's no setting that turns the protection off.
+
+## Events
+
+``SignatureCapability/events`` delivers these:
+
+| Event | When |
+|---|---|
+| `.signed` | A field was sealed. Save the document. |
+| `.filled`, `.cleared` | A mark was drawn in, or taken out. |
+| `.validated` | A check ended, with every verdict and the document's. |
+| `.invalidationPredicted` | An unsaved edit would break a signature. |
+| `.protectionChanged` | What the signatures allow changed. |
+| `.targetChanged` | A tap chose a field for the next mark, or `nil` cleared it. |
+| `.signRequested` | A mark was placed in a field, and your app decides what happens. |
+| `.inspectionRequested` | Your app called ``SignatureCapability/requestInspection(_:)``. |
+
+The form layer doesn't ask for an inspection when a signed field is tapped. To show a signature's
+details on a tap, find the field under the point yourself and call `requestInspection(_:)`, or open
+your panel directly.
+
+Change the settings of ``SignatureConfig`` later with
+``SignatureCapability/updateSettings(_:)``. In a `SignatureSettingsPatch`, a member you leave out
+stays as it is, and `clearRevocation` and its siblings remove one. The settings are the viewer's, so
+every open document follows.
+
+## Permissions
+
+| To | The scope needs | Ask first |
+|---|---|---|
+| Sign, or draw a mark in a field | `doc.sign`, or `fields:sign` for the field | ``SignatureCapability/canSign(_:)``, ``SignatureCapability/canFill(_:)`` |
+| Certify | `doc.sign.certify` as well | ``SignatureCapability/canCertify()`` |
+| Store validation data | `doc.sign` | ``SignatureCapability/canAddValidationInfo()`` |
+| Read a signed revision | `doc.download` | ``SignatureCapability/canReadRevision()`` |
+
+Without a scope, the viewer may do all of it, unless the PDF's own flags refuse `doc.sign`.
+<doc:Permissions> has the rest.
+
+## When signing fails
+
+| Code | What happened |
+|---|---|
+| `invalid-input` | No signer is set, the mark isn't a PNG, a JPEG or a one-page PDF, or a setting is missing. |
+| `permission-denied` | The scope, a certification or a lock refuses it. |
+| `conflict` | A two-step signing waits, another `finish` runs, or the field you fill or clear is signed. |
+| `not-found` | There's no such field, nothing left to finish, or the signing already ended. |
+| `operation-failed` | The field is already signed, the room is too small, or the authority or the key failed. |
+| `operation-cancelled` | The task was cancelled. |
+
+None of these leaves a half-signed document behind. <doc:Concepts> explains ``PDFError``.
+
+## Test signing
+
+The package ships no test certificate authority and no test trust lists. Make a self-signed
+certificate once with `openssl`, sign with it through ``KeychainSigner``, and pass the same
+certificate to ``TrustAnchors``. The verdict reads `.valid`, with `revocation` `.good`. For
+timestamps, write a ``SignatureTransport`` that answers from `openssl ts`, so tests need no network.
+There's no call that checks a certificate path by itself: validate a signed file instead.

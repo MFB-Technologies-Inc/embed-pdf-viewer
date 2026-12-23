@@ -21,8 +21,7 @@ public struct FreeTextAnnotationDraft: AnnotationDraft, Hashable {
   /// style below. Styled runs are `richText`; a draft that sets both needs
   /// `contents` to be `richText`'s plain text.
   public var contents: Nullable<String>?
-  /// The body font: a standard font's name (`helvetica`) or a registered
-  /// font's key.
+  /// The body font: a standard font's name, such as `helvetica`.
   public var fontFamily: String?
   /// Points, above 0.
   public var fontSize: Double?
@@ -32,9 +31,9 @@ public struct FreeTextAnnotationDraft: AnnotationDraft, Hashable {
   public var textAlign: AnnotationTextAlignment?
   /// Positions the text at the top, center, or bottom of the box.
   public var verticalAlign: AnnotationVerticalAlignment?
-  /// `/C`: the border.
+  /// The border, kept in `/DA`.
   public var color: AnnotationColor?
-  /// `/IC`, the fill. `.null` is none.
+  /// `/C`, the fill. `.null` is none.
   public var interiorColor: Nullable<AnnotationColor>?
   /// `/CA`, 0 to 1.
   public var opacity: Double?
@@ -123,7 +122,7 @@ public struct FreeTextAnnotationPatch: AnnotationPatch, Hashable {
   public var box: Rect?
   /// Replaces the text, plain. `.null` removes it.
   public var contents: Nullable<String>?
-  /// The body font. Pass a standard font name such as `helvetica` or a registered font key.
+  /// The body font. Pass a standard font name such as `helvetica`.
   public var fontFamily: String?
   /// The body text size in points. Use a value above 0.
   public var fontSize: Double?

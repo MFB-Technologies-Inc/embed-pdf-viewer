@@ -1,0 +1,110 @@
+// A form-filling kiosk: fill in, see what's left, submit, and start over for the next person.
+
+import EmbedPDF
+import EmbedPDFModels
+import EmbedPDFUI
+import SwiftUI
+
+struct FormKiosk: View {
+  let blankForm: Data
+  /// Sends the values, JSON by field name, to your server.
+  let submit: (String) async throws -> Void
+
+  @State private var reader = PDFReaderModel(
+    features: [.forms],
+    configure: { $0.scope(["doc.open", "doc.render", "doc.forms.read", "doc.forms.fill"]) })
+  @State private var progress = ""
+  @State private var problem: String?
+  @State private var busy = false
+  /// Goes up for each person; a new one opens the blank form again.
+  @State private var visitor = 0
+
+  var body: some View {
+    PDFReaderView(model: reader)
+      .safeAreaInset(edge: .bottom) {
+        HStack {
+          Text(problem ?? progress)
+          Spacer()
+          Button("Next empty field") { act { try await nextEmptyField($0, $1) } }
+          Button("Submit") { act { try await send($0, $1) } }
+            .buttonStyle(.borderedProminent)
+        }
+        .disabled(busy)
+        .padding()
+        .background(.bar)
+      }
+      .task(id: visitor) { await run() }
+  }
+
+  /// Opens the form and keeps the count of required fields right.
+  private func run() async {
+    await reader.open(blankForm, name: "Registration")
+    guard case let .ready(session) = reader.phase,
+      let form = try? await session.viewer.form(for: session.document)
+    else { return }
+    let events = form.events
+    try? await form.refresh()
+    await count(form)
+    for await event in events {
+      switch event {
+      case .valueChanged, .resynced: await count(form)
+      case let .validationRejected(_, messages): problem = messages.first
+      default: break
+      }
+    }
+  }
+
+  private func count(_ form: FormCapability) async {
+    guard let check = try? await form.validate() else { return }
+    let done = check.required.count - check.missing.count
+    progress = "\(done) of \(check.required.count) required fields filled in"
+  }
+
+  private func nextEmptyField(_ session: PDFReaderModel.Session, _ form: FormCapability) async throws {
+    await session.form?.commitDrafts()
+    _ = try await form.focusNext(FormFocusNextOptions(empty: true, wrap: true))
+  }
+
+  private func send(_ session: PDFReaderModel.Session, _ form: FormCapability) async throws {
+    // Text in an open editor isn't in the form yet.
+    await session.form?.commitDrafts()
+    if session.form?.lastRejection != nil { return }
+
+    let check = try await form.validateValues()
+    guard check.valid else {
+      let field = check.missing.first ?? check.invalid.first?.field
+      problem = field.map { "Please check “\($0.alternateName ?? $0.name)”" }
+      if let field { try await show(field, session, form) }
+      return
+    }
+    try await submit(try await form.exportValues())
+    // Opening the blank form again leaves nothing of this person's behind.
+    visitor += 1
+  }
+
+  private func show(
+    _ field: FormField, _ session: PDFReaderModel.Session, _ form: FormCapability
+  ) async throws {
+    if let widget = field.widgets.first?.annotationRef, let anchor = try await form.widgetAnchor(widget) {
+      let stage = try await session.viewer.stage(for: session.document)
+      try await stage.reveal(anchor.page, options: StageRevealOptions(rect: anchor.bounds))
+    }
+    _ = try await form.focus(field.fieldRef)
+  }
+
+  private func act(
+    _ work: @escaping @MainActor (PDFReaderModel.Session, FormCapability) async throws -> Void
+  ) {
+    guard case let .ready(session) = reader.phase, !busy else { return }
+    problem = nil
+    busy = true
+    Task {
+      defer { busy = false }
+      do {
+        try await work(session, try await session.viewer.form(for: session.document))
+      } catch {
+        problem = "That didn't work. Please try again."
+      }
+    }
+  }
+}

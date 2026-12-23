@@ -1,0 +1,118 @@
+// A signing screen: the contract, a count of what is left, a button to the next field, and Finish.
+
+import EmbedPDF
+import EmbedPDFUI
+import SwiftUI
+
+struct SigningScreen: View {
+  let contract: URL
+  let signer: any SignatureSigner
+  @State private var model = PDFReaderModel(features: [.search, .selection, .forms]) {
+    $0.scope([
+      "doc.open", "doc.render", "doc.forms.read", "doc.download",
+      "fields:fill:group=buyer", "fields:sign:group=buyer",
+    ])
+    .identity(SyncIdentity(userId: "u_381", displayName: "Dana Smith"))
+    .signature(SignatureConfig(mode: .finish))
+  }
+
+  var body: some View {
+    VStack {
+      PDFReaderView(model: model)
+      if case .ready(let session) = model.phase {
+        SigningBar(session: session, signer: signer)
+      }
+    }
+    .task { await model.open(contract) }
+  }
+}
+
+struct SigningBar: View {
+  let session: PDFReaderModel.Session
+  let signer: any SignatureSigner
+  @State private var progress: FormValidationResult?
+  @State private var canFinish = false
+  @State private var isAsking = false
+  @State private var isFinishing = false
+  @State private var message: String?
+
+  var body: some View {
+    HStack {
+      if let progress {
+        Text("\(progress.required.count - progress.missing.count) of \(progress.required.count)")
+        Button("Next") { Task { await goToNext(progress.missing) } }
+          .disabled(progress.missing.isEmpty)
+      }
+      if canFinish {
+        Button("Finish") { isAsking = true }
+          .disabled(isFinishing)
+      }
+      if let message { Text(message) }
+    }
+    .confirmationDialog("Sign this contract?", isPresented: $isAsking, titleVisibility: .visible) {
+      Button("I agree, sign it") { Task { await finish() } }
+    }
+    .task(id: session.document.id) { await follow() }
+  }
+
+  private func follow() async {
+    let viewer = session.viewer
+    guard let form = try? await viewer.form(for: session.document),
+      let signatures = try? await viewer.signatures(for: session.document)
+    else { return }
+    let revisions = viewer.observeStateRevisions()
+    try? await form.refresh()
+    _ = try? await signatures.refresh()
+    _ = try? await form.prefill()
+    progress = try? await form.validate()
+    canFinish = (try? await signatures.canFinish()) ?? false
+    for await _ in revisions {
+      let latest = try? await form.validate()
+      if latest != progress { progress = latest }
+      canFinish = (try? await signatures.canFinish()) ?? false
+    }
+  }
+
+  private func goToNext(_ missing: [FormField]) async {
+    guard let field = missing.first else { return }
+    let viewer = session.viewer
+    do {
+      if field.family == .text {
+        _ = try await viewer.form(for: session.document).focus(field.fieldRef)
+        return
+      }
+      // Only a text box takes the cursor, so bring any other field into view.
+      let widgets = try await viewer.form(for: session.document).widgets(of: field.fieldRef)
+      if let widget = widgets.first {
+        try await viewer.stage(for: session.document)
+          .reveal(widget.page, options: StageRevealOptions(rect: widget.bounds))
+      }
+      if field.family == .signature {
+        // The same `.targetChanged` a tap on the box sends: show your signature pad.
+        try await viewer.signatures(for: session.document).setTarget(field.fieldRef)
+      }
+    } catch {
+      message = error.localizedDescription
+    }
+  }
+
+  private func finish() async {
+    guard let form = session.form else { return }
+    isFinishing = true
+    defer { isFinishing = false }
+    do {
+      // Through the form model, so text still in an open editor is part of what is signed.
+      switch try await form.finish(with: signer) {
+      case .signed:
+        message = "Signed. Save the document to keep it."
+      case .incomplete(let missing, let invalid):
+        message = "\(missing.count) missing, \(invalid.count) to correct"
+        await goToNext(missing + invalid.map(\.field))
+      }
+    } catch PDFError.Code.operationCancelled {
+      message = "Not signed"
+    } catch {
+      message = error.localizedDescription
+    }
+  }
+}

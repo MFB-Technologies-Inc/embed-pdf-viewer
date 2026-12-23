@@ -37,82 +37,43 @@ There are three ways in:
 @Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/OpenAPickedFile")
 
 `activate` makes the new tab the active one, which the calls that take an optional document act
-on when you pass `nil`.
+on when you pass `nil`. <doc:SeveralDocuments> has tabs, panes and opening a list of files.
+
+> Note: Every open reads the whole file into memory before the first page shows, from a file URL and a
+> remote one alike. There's no opening by byte range, so a large PDF takes as long as its download, and
+> its memory stays in use until you close the document.
 
 > Important: Use the document ``PDFViewer/retry(_:)`` returns. The engine may give the retried tab
 > a new id, so the ``DocumentInfo`` you passed in can name a tab that's gone. Task cancellation
 > doesn't cancel a retry; close its loading tab instead.
 
-## Exchange annotations with other copies
+## Share edits with other people
 
-Open a document with `sync: .client`, and ``PDFViewer/clientSync(for:)`` gives you its
-``ClientDocumentSync``. ``PDFViewer/sync(for:)`` answers the order a document was opened with, as a
-``DocumentSync``. Each change a person makes to an annotation arrives on
-``ClientDocumentSync/observeChanges()`` as a ``SyncChange``. Send
-``DocumentSync/stringifyChange(_:)``'s text to another copy of the same file, read it there with
-``DocumentSync/parseChange(_:)``, and apply it. A copy that joins later takes a
-``ClientDocumentSync/snapshot()`` first. Moving the text is your app's job: there's no transport
-here.
+Sync is chosen when a document opens. Pass `sync: .client` to exchange annotation edits with other
+copies of the same file, or `sync: .server` to let a server accept or refuse each one, with a
+`syncStorage` to keep unanswered edits across restarts. Without either, nothing is exchanged.
+<doc:SyncingAnnotations> covers both, and <doc:ImportingAnnotations> covers moving annotations between
+files.
 
-> Important: `apply(_:origin:)` trusts what it's given and checks nobody's rights. Use it for changes
-> your own server already checked. For a change that is one person's, pass their ``SyncAuthor`` to
-> `apply(_:author:origin:)`, which leaves out what their scope doesn't allow. The author isn't
-> optional, so a lookup that found nobody doesn't compile until you decide what it means. Take the
-> author's identity and scope from your app's authenticated session for the sender, never from the
-> records.
+## Who opens it, and what they may do
 
-If an edit can reach a copy before the annotation it edits, open each person's document with an
-`annotationNamePrefix` of their own, such as `alice:`, and pass the same value as their
-``SyncAuthor``'s `namePrefix` where you apply their changes. No prefix may start with another's. When
-the two values differ, a new annotation waits for an owner that may never arrive.
+The viewer decides both, for every document it opens:
 
-Every copy has to start from the same bytes. A change of another file throws
-``PDFError/Code/otherVersion``. A completed signature makes another file too: sync starts over on the
-signed one, and records from before it are refused the same way.
+```swift
+let viewer = try PDFViewer(
+  ViewerConfigBuilder()
+    .identity(SyncIdentity(userId: "user-17", displayName: "Alex", groupId: "legal", groups: ["legal"]))
+    .scope(["doc.open", "doc.render", "doc.annotate.read", "annotations:create:self", "annotations:update:self"]))
+```
 
-Adding, deleting, restoring, reordering or rotating pages pauses the exchange, and so do flattening
-and applying redactions. Undo doesn't lift the pause. Editing goes on, but `apply` and
-``ClientDocumentSync/snapshot()`` throw ``PDFError/Code/needsNewBase`` until you save the document and open
-it again. Filling in a form doesn't pause anything.
+``ViewerConfigBuilder/identity(_:)`` says who the user is. New annotations carry the name and the
+`groupId`, a rule ending in `:self` is checked against the `userId`, and a ``SyncStorage`` keeps its
+data under the `userId`. A `:group=<id>` rule looks at the annotation's group, not at the user's
+`groups`. The package takes your word for all of it, so sign the user in yourself.
 
-> Important: An open ``ClientDocumentSync/observeChanges()`` stream doesn't end or throw when the
-> exchange pauses. It stays open and gives nothing more. Watch for `.pagesChanged` on
-> ``PDFViewer/documentEvents`` and `.applied` on ``RedactionCapability/events``, then call
-> ``ClientDocumentSync/snapshot()`` to see whether it throws.
-
-## Let a server order the edits
-
-Open a document with `sync: .server` and each local edit waits as a ``SyncSubmission`` until your
-server answers it. ``ServerDocumentSync/observePending()`` hints that there is something to send;
-send what ``ServerDocumentSync/pending()`` lists, in order, and pass each server's ``SyncAnswer`` to
-``ServerDocumentSync/answer(_:)``. An answer that keeps the server's row refuses the edit, and the
-annotation goes back to that row. While submissions wait, a page edit or a signing throws
-``PDFError/Code/pendingSubmissions``.
-
-Pass a ``SyncStorage`` of your own as `syncStorage` and the document keeps what the server hasn't
-confirmed, so an edit survives a restart. The open restores the stored checkpoint first, and each
-edit finishes only once it is stored. That needs the viewer's ``ViewerConfigBuilder/identity(_:)``:
-the storage slot belongs to its `userId`. The storage protocol is async, and the viewer cancels a
-call's task when it gives up on it.
-
-> Important: A failed store is retried once on its own. If that fails too, the edit is refused and
-> every later engine call on the document throws ``PDFError/Code/recoveryRequired``, reads and
-> ``PDFViewer/save(_:mode:)`` included. Only closing the document and
-> ``ServerDocumentSync/recovery()`` still work. The ``SyncRecovery`` it gives retries the store or
-> downloads a copy of the file.
-
-``ViewerConfigBuilder/sync(_:connect:)`` gives every document the viewer opens an order, unless its
-open passes a `sync` of its own. It runs a ``SyncConnect`` for each document opened in the viewer's
-order, before the document's plugins exist, to join your transport. A document opened in the other
-order isn't connected, and nothing reports it: call ``PDFViewer/sync(for:)`` and wire that one
-yourself. On a client-order
-document, send from ``ClientDocumentSync/observeSends()`` and call ``SyncSend/sent()``: the close
-waits for each send you haven't answered, up to 10 seconds, before the connection aborts and its
-``SyncCleanup`` runs.
-
-> Important: A server-order document's close doesn't wait for what you send from
-> ``ServerDocumentSync/observePending()``. Whatever the server hasn't answered stays pending, and in
-> the ``SyncStorage`` when there is one, for the next open.
+``ViewerConfigBuilder/scope(_:)`` says what they may do, and `nil` follows the PDF's own restrictions.
+Neither can change after the viewer is made, and no open takes its own. A document that needs another
+scope needs another viewer. <doc:Permissions> lists what a scope can hold.
 
 ## Passwords
 
@@ -125,6 +86,15 @@ A wrong password, or none, doesn't fail the open. The document opens locked, and
 Read the document again after unlocking, with ``PDFViewer/document(id:)``: the ``DocumentInfo``
 you hold is a snapshot, and its `status` still says locked.
 
+Until then a locked document refuses nearly everything. Its page list is empty, ``PDFViewer/allows(_:in:)``
+answers `false`, and saving it or asking for a plugin's capability throws ``PDFError/Code/notReady``.
+
+A PDF can have two passwords, and either one opens it. The user password leaves the file's restrictions
+in force, such as no printing or no copying. The owner password lifts them. The package doesn't say which
+one it got, so ask ``PDFViewer/allows(_:in:)`` for what you need. To go from the user password to the
+owner's, close the document and open it again: ``PDFViewer/unlock(_:password:)`` on an open document
+throws ``PDFError/Code/invalidInput``.
+
 ## Save
 
 ``PDFViewer/save(_:mode:)`` returns the whole document as PDF bytes, for you to write wherever
@@ -134,6 +104,15 @@ your app keeps files. ``SaveMode`` picks how:
   signature stays valid.
 - `.rewrite` writes a fresh, smaller file without the revision history. A signed document refuses
   it with ``PDFError/Code/permissionDenied``.
+
+> Warning: An `.incremental` file still holds the document as you opened it. Redacted text, a deleted
+> page, a removed attachment and an old author name are all in there, and PDF tools can get them back.
+> After you take out something sensitive, save with `.rewrite`, and don't hand out the original or a
+> ``PDFViewer/saveLayer(_:)`` pair, which includes it. A rewrite drops only what nothing in the file
+> points to any more, so a deleted page can survive it. <doc:Pages> has the way around that, and
+> <doc:AttachmentsAndMetadata> the exception for attached files.
+
+A document you haven't changed saves incrementally as the exact bytes you opened.
 
 Saving needs the ``DocumentPermission/download`` permission, which
 ``PDFViewer/canDownload(_:)`` asks about. Cancelling the task throws
@@ -146,6 +125,9 @@ is kept elsewhere anyway. The cost is that the artifact is useless without that 
 A save doesn't end the editing. The document stays open with its undo history, and every save writes
 the document as it stands then. A second `.incremental` save holds the first one's edits too: it
 appends everything changed since the open to the bytes you opened, not to the file you saved last.
+
+Both saves return the whole result as one `Data`; there's no streaming to a file. For a large PDF, count
+on memory for the open document and the saved copy at the same time.
 
 A password-protected document stays protected in both modes, with the same password. The package has
 no call that adds, changes or removes a password.
@@ -196,6 +178,31 @@ To replace the stored PDF, send what ``PDFViewer/save(_:mode:)`` returns. To sto
 leave the original PDF where it is, store the ``PDFViewer/saveLayer(_:)`` artifact beside it, and
 reopen the pair with `open(base:layer:name:password:activate:sync:syncStorage:annotationNamePrefix:)`.
 
+### Share or export it
+
+The bytes go through the system's own controls. `ShareLink` covers mail, AirDrop and other apps, and
+`fileExporter` lets the user pick a folder:
+
+@Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/ShareASavedCopy")
+
+You choose the file name. ``DocumentInfo``'s `name` is a good start when you passed one to the open, but
+it can be `nil`, and nothing adds `.pdf` to it.
+
+### Print it
+
+The package doesn't print, so hand the saved bytes to the system:
+
+@Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/PrintASavedCopy")
+
+Check first, because the system doesn't know your scope or the PDF's restrictions.
+``DocumentPermission/print`` alone allows only pictures of the pages at 150 DPI.
+``DocumentPermission/printHigh`` allows full quality, and printing the PDF itself takes
+``DocumentPermission/download`` as well. Where a document grants less than that, render the pages
+(<doc:Rendering>) and print the images.
+
+> Note: The system draws the page here, not this package's engine, so an annotation or a form field can
+> look slightly different on paper.
+
 ## Close
 
 ``PDFViewer/close(_:)`` closes one tab in any state; closing a loading tab cancels its load.
@@ -207,6 +214,17 @@ then on. ``PDFViewer/closeAll()`` closes every tab in order.
 The default fetcher is a ``URLSessionDocumentFetcher`` on `URLSession.shared`. To add headers,
 cookies or authentication, pass it a session of your own:
 `PDFViewer(config, documentFetcher: URLSessionDocumentFetcher(session: session))`.
+
+A session's headers are fixed when you make it. For a token that expires, write a fetcher that asks for
+one each time:
+
+@Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/SendABearerToken")
+
+A 401 or 403 leaves a failed tab whose `error` has the `permission-denied` code, and a 404 one with
+`not-found`. ``PDFViewer/retry(_:)`` calls your fetcher again, so it gets a fresh token.
+
+> Important: One fetcher serves every URL the viewer opens. Compare the host before you add a
+> credential, as the sample does, or a link to someone else's server gets your token.
 
 To fetch some other way, conform to ``DocumentFetcher``. Your `fetch(url:completion:)` answers
 its ``DocumentFetchCompletion`` once, with `finish(status:bytes:)` for any HTTP status or

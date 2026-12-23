@@ -1,0 +1,32 @@
+// Make an area of a page open a web address, and give a shape a link of its own.
+
+import EmbedPDF
+import Foundation
+
+// snippet.hide
+let data = try Data(contentsOf: URL(fileURLWithPath: "Sample.pdf"))
+// snippet.show
+let viewer = try PDFViewer(ViewerConfigBuilder().interaction().annotation().link())
+try await viewer.start()
+let document = try await viewer.open(data, name: "Sample.pdf")
+let page = try await viewer.pages(of: document)[0].page
+
+let annotations = try await viewer.annotations(for: document)
+let link = try await annotations.create(
+  LinkAnnotationDraft(
+    rect: Rect(x: 72, y: 300, width: 200, height: 24), target: .uri("https://example.com/")),
+  on: page)
+try await annotations.update(link, LinkAnnotationPatch(target: .value(.named(.nextPage))))
+
+// Any other annotation can act as a link too.
+let square = try await annotations.create(
+  SquareAnnotationDraft(box: Rect(x: 72, y: 400, width: 200, height: 40), color: "#1f6feb"),
+  on: page)
+try await annotations.threads.setLink(.uri("https://example.com/help"), on: square)
+if let target = try await annotations.threads.linkTarget(square) { print(target) }
+
+let links = try await viewer.link(for: document)
+try await links.ensureLoaded(page)
+for item in try await links.links(on: page) { print(try await links.label(for: item)) }
+
+try await viewer.destroy()

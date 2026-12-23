@@ -92,7 +92,8 @@ A tool's annotation reaches the page image once its gesture commits, and an ink 
 
 Made with a `LinkCapability` too, it activates the link under a tap, and each activation arrives
 on ``StageReaderModel/linkActivations``. A link to a place in the document moves the stage there
-and reports `.revealed`. A web link reports `.uri`, and the package never opens it. The model
+and reports `.revealed`. A web link reports `.uri`, and the package never opens it or
+checks it: open only the schemes you expect, such as `https`. The model
 loads a page's links when the page first comes into view, so there's nothing for you to load.
 That costs one engine call per page the first time it shows, and a tap that lands before its
 page's load has finished finds no link.

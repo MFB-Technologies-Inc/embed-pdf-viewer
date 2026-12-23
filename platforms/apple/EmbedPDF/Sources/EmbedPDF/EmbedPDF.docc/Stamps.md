@@ -1,0 +1,119 @@
+# Stamps
+
+Place a picture or a PDF page on a document, and keep libraries of stamps to pick from.
+
+There are two ways in. ``AnnotationDraftsCapability/placeStamp(_:at:targetWidth:)`` places bytes you have,
+with the annotation plugin alone. ``StampCapability`` adds libraries: named stamps with previews, which the
+user picks and you can keep between launches.
+
+## Place an image or a PDF
+
+@Snippet(path: "EmbedPDF/Snippets/Stamps/PlaceAnImageStamp")
+
+The bytes are a PNG, a JPEG or a one-page PDF. Anything else throws `invalid-input`, a PDF of several
+pages included. Without `targetWidth` the stamp takes the picture's own size, so pass one for a photo.
+It's kept inside the page's edges.
+
+| On the stamp | What it is |
+|---|---|
+| `box` | the box before any turn, in points. `rect` on ``AnnotationInfo`` is the box around the turned stamp |
+| `rotation` | degrees clockwise. `.null` puts it upright |
+| `fit` | how the picture fills the box: `.contain` keeps it whole, `.cover` fills the box and crops, `.fill` stretches |
+| `opacity` | 0 to 1 |
+| `name` | the name saved in the PDF, such as `Approved` |
+
+To let the user choose where it goes, arm it with ``AnnotationDraftsCapability/armStamp(_:targetWidth:)``.
+Each tap then places one, until you call ``AnnotationDraftsCapability/disarmStamp()`` or another tool
+becomes active. With nothing armed, the stamp tool asks your file picker; see <doc:AnnotationTools>.
+
+You can't create a stamp with a draft and `create(_:on:)`, because it needs its picture. Nor can you
+replace the picture of a stamp that's placed: delete it and place another in its `box`.
+
+``AnnotationCapability/duplicate(_:options:)`` copies a stamp, onto another page too, and that works for a
+stamp from another app.
+
+## Libraries
+
+A library is a PDF with one stamp, called an asset, on each page. Install the plugin with
+`stamp(StampConfig())` and get ``StampCapability`` from ``PDFViewer/stamps()``. Libraries belong to the viewer,
+not to a document, so every open document can use them.
+
+@Snippet(path: "EmbedPDF/Snippets/Stamps/BuildAStampLibrary")
+
+``StampCapability/persist(to:except:)`` writes each change to a ``StampLibraryStore``, and
+``StampCapability/restore(from:)`` reads them back at launch. ``FileStampLibraryStore`` keeps a file per
+library in a folder. Implement the protocol yourself to keep them elsewhere. Persist after the restore,
+and list in `except` a library you ship with the app, so it isn't stored twice.
+
+``StampCapability/importLibrary(_:options:)`` takes any PDF. One made as a stamp library keeps its names, and
+in any other PDF each page becomes a stamp called `Stamp1`, `Stamp2` and so on. An imported id that's
+taken gets a new one, so importing the same file at every launch makes copies.
+``StampCapability/exportLibrary(_:)`` gives the PDF back.
+
+### Kinds of library
+
+A library has a `kind`: `stamps` by default, `signatures`, or a name of your own such as `review`.
+``StampCapability/libraries(kinds:)`` lists only the ones you name. Each asset also has a
+``StampAssetKind``, `.stamp`, `.signature` or `.initials`. Saved signatures live here too, so filter by
+kind in a stamp picker; <doc:Signatures> uses the others.
+
+### Draw or type a stamp
+
+``StampCapability/createAsset(_:)`` takes PNG, JPEG or PDF bytes in `source`, or a ``StampMark``:
+
+| ``StampMark`` | What it makes |
+|---|---|
+| `.ink(strokes:color:strokeWidth:)` | a drawing, from points with y down |
+| `.text(text:fontFamily:color:fontSize:)` | a line of text |
+| `.image(bytes:)` | a picture |
+| `.pdf(bytes:pageIndex:)` | one page of a PDF |
+
+Colors are `#rrggbb`. `fontFamily` takes only the standard PDF fonts, such as `helvetica` or
+`times-italic`; any other name throws `invalid-input`. For a handwriting font, draw the text yourself with
+Core Text and pass the image or PDF.
+
+### Make a stamp from annotations
+
+``StampCapability/createAsset(from:in:on:input:)`` turns annotations on one page into a stamp as they look.
+It needs the `doc.download` permission, which ``StampCapability/canCreateFromAnnotations(in:)`` checks. It's
+also how you get the drawing of a stamp that's already placed: make an asset from it, then read
+``StampCapability/assetBytes(_:)``, a one-page PDF.
+
+## Show a picker
+
+@Snippet(path: "EmbedPDF/Snippets/Stamps/StampPicker")
+
+The cached preview is 256 pixels wide, which `previewWidth` in ``StampConfig`` changes.
+``StampCapability/renderAssetPreview(_:width:)`` draws a sharper one.
+
+For the reader, install the plugin with `PDFReaderModel(configure: { $0.stamp(StampConfig()) })`.
+
+## Place from code
+
+``StampCapability/place(_:in:on:center:targetWidth:rotation:)`` puts an asset on a page.
+``StampCapability/place(_:in:onPages:center:targetWidth:rotation:)`` puts it on the pages you list, or on
+every page for `nil`, and answers which were applied, skipped and failed instead of throwing for one page.
+
+## Standard stamps
+
+The Swift package ships no stamps. The npm package `@embedpdf/default-stamps` holds a standard set
+(Approved, Draft, Confidential and others) as plain PDFs, one for each of eight languages: `de`, `en`, `es`,
+`fr`, `ja`, `nl`, `sv` and `zh-CN`. Copy the `stamps.pdf` of the languages you need into your app, choose
+one by the user's locale, and import it.
+
+## Dynamic stamps
+
+A stamp page can carry form fields that a script fills in, such as the user's name and today's date. That
+happens as it's placed when the actions plugin runs with JavaScript on; see <doc:LinksAndActions>. Without
+it, the stamp is placed as drawn. `StampConfig(dynamic: false)` turns the filling off.
+
+## Follow changes
+
+``StampCapability/events`` delivers `.libraryChanged` for any change to a library, a finer event for each
+library and asset created, updated or deleted, and `.armChanged` when a stamp is armed or dropped.
+
+## Permissions
+
+Placing needs the permission to create annotations, which ``StampCapability/canPlace(in:)`` checks. Changing or
+deleting a placed stamp follows the annotation rules in <doc:Permissions>. The libraries themselves have
+no permissions.

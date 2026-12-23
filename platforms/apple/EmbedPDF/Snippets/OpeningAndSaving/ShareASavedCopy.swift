@@ -1,0 +1,73 @@
+// Share the edited PDF, or export it to a file the user picks.
+
+import CoreTransferable
+import EmbedPDF
+import EmbedPDFUI
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// The document as a PDF, saved only when the user picks where it goes.
+struct EditedPDF: Transferable {
+  let viewer: PDFViewer
+  let document: DocumentInfo
+  let fileName: String
+
+  static var transferRepresentation: some TransferRepresentation {
+    DataRepresentation(exportedContentType: .pdf) { pdf in
+      try await pdf.viewer.save(pdf.document)
+    }
+    .suggestedFileName { $0.fileName }
+  }
+}
+
+struct SaveButtons: View {
+  let session: PDFReaderModel.Session
+  let fileName: String
+  @State private var canDownload = false
+  @State private var export: SavedFile?
+  @State private var isExporting = false
+  @State private var failure: String?
+
+  var body: some View {
+    HStack {
+      ShareLink(
+        item: EditedPDF(viewer: session.viewer, document: session.document, fileName: fileName),
+        preview: SharePreview(fileName))
+      Button("Export") { Task { await prepareExport() } }
+      if let failure { Text(failure) }
+    }
+    .disabled(!canDownload)
+    .task { canDownload = (try? await session.viewer.canDownload(session.document)) ?? false }
+    .fileExporter(
+      isPresented: $isExporting, document: export, contentType: .pdf, defaultFilename: fileName
+    ) { result in
+      if case let .failure(error) = result { failure = error.localizedDescription }
+      export = nil
+    }
+  }
+
+  private func prepareExport() async {
+    do {
+      export = SavedFile(data: try await session.viewer.save(session.document))
+      isExporting = true
+    } catch {
+      failure = error.detail
+    }
+  }
+}
+
+struct SavedFile: FileDocument {
+  static let readableContentTypes: [UTType] = [.pdf]
+  let data: Data
+
+  init(data: Data) { self.data = data }
+  init(configuration: ReadConfiguration) throws {
+    guard let data = configuration.file.regularFileContents else {
+      throw CocoaError(.fileReadCorruptFile)
+    }
+    self.data = data
+  }
+  func fileWrapper(configuration: WriteConfiguration) -> FileWrapper {
+    FileWrapper(regularFileWithContents: data)
+  }
+}

@@ -955,7 +955,8 @@ public struct FormCapability: Sendable {
   }
 
   /// Fix a form other apps read differently. Resolves the repair's result as
-  /// JSON (`FormRepairResult`).
+  /// JSON (`FormRepairResult`). It can't be undone, and it clears the undo
+  /// history.
   @discardableResult
   public func repair(bakeAppearances: Bool = false) async throws(PDFError) -> String {
     try await bridgedCancellable { token in try await handle.repair(bakeAppearances: bakeAppearances, cancel: token) }

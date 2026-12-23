@@ -22,7 +22,7 @@ final class UnsavedChanges {
     }
     async let formChanges: Void = watch(form) { event in
       switch event {
-      case .valueChanged, .fieldCreated, .fieldUpdated, .fieldDeleted: true
+      case .valueChanged, .fieldCreated, .fieldUpdated, .fieldDeleted, .groupsChanged: true
       default: false
       }
     }

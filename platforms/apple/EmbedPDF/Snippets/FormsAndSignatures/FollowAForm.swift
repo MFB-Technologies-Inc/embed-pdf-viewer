@@ -1,0 +1,37 @@
+// Save as people type, and take them to the first required field that is empty.
+
+import EmbedPDF
+import EmbedPDFModels
+import Foundation
+
+// snippet.autosave
+func autosave(_ form: FormCapability, store: @Sendable (String) async -> Void) async {
+  for await event in form.events {
+    switch event {
+    case .valueChanged, .resynced:
+      if let values = try? await form.exportValues() { await store(values) }
+    case let .validationRejected(field, messages):
+      print(field.name, messages.joined(separator: "\n"))
+    default: break
+    }
+  }
+}
+// snippet.end
+
+// snippet.goToMissing
+@MainActor
+func goToFirstMissing(in session: PDFReaderModel.Session) async throws -> Bool {
+  await session.form?.commitDrafts()
+  let form = try await session.viewer.form(for: session.document)
+  guard let field = try await form.validate().missing.first else { return false }
+  // A checkbox or a list takes no cursor in the built-in layer, so bring the box into view first.
+  if let widget = field.widgets.first?.annotationRef,
+    let anchor = try await form.widgetAnchor(widget)
+  {
+    let stage = try await session.viewer.stage(for: session.document)
+    try await stage.reveal(anchor.page, options: StageRevealOptions(rect: anchor.bounds))
+  }
+  _ = try await form.focus(field.fieldRef)
+  return true
+}
+// snippet.end

@@ -1,0 +1,108 @@
+# Translations
+
+Show commands and your own strings in the user's language, and translate the text the SwiftUI views
+draw.
+
+Text comes from two places, and each has its own way in. Command labels and your own strings go
+through the i18n plugin. The SwiftUI views' words are looked up in your app's string catalog.
+
+## Install the languages
+
+Register a ``LocalePack`` for each language you offer, and start in the one the device prefers:
+
+@Snippet(path: "EmbedPDF/Snippets/Translations/TranslateCommands")
+
+The package brings its command labels in English, Dutch, German, French, Spanish, Simplified Chinese,
+Swedish and Japanese (`en`, `nl`, `de`, `fr`, `es`, `zh-CN`, `sv`, `ja`). A code matches its language,
+so `nl-BE` reads the Dutch ones.
+
+> Important: A language has to be registered before you can switch to it, even one of those eight.
+> ``I18nCapability/setLocale(_:)`` throws ``PDFError/Code/notFound`` otherwise. A pack with an empty
+> `translations` is enough.
+
+The plugin doesn't look at the device's settings. `Bundle.preferredLocalizations(from:forPreferences:)`
+picks the best of your codes, as the snippet does.
+
+## Look up a string
+
+``I18nCapability/t(_:params:fallback:)`` looks in the current language, your strings before the
+package's, then in `fallbackLocale`. After that comes `fallback`, and last the key itself, with a line
+in the log.
+
+`{name}` in a string is a slot for a parameter, and a slot you give no value stays as it is. A
+`count` parameter picks a plural form by the language's rules: `found` reads `found.one` or
+`found.other`.
+
+@Snippet(path: "EmbedPDF/Snippets/Translations/TranslateCommands", slice: "strings")
+
+``I18nCapability/addTranslations(_:to:)`` adds strings to a registered language, or replaces the
+package's under the same key. The keys for command labels are `commands.zoom.in`, `commands.page.next`
+and so on.
+
+### Your own commands
+
+A command's label is the string under its id, or else under its `labelKey`. Without the i18n plugin
+the `labelKey` shows as it is, which is why `labelKey: "Approve"` works in an app with one language.
+
+> Warning: Once the plugin is installed, a `labelKey` with no string behind it isn't shown. The label is
+> then the command's id, such as `review:approve`. Add the string in the fallback language at least.
+
+## Switch the language
+
+``I18nCapability/locales()`` lists the languages with their names, for a picker, and
+``I18nCapability/setLocale(_:)`` switches. Every command label changes with it:
+
+@Snippet(path: "EmbedPDF/Snippets/Translations/TranslateCommands", slice: "switch")
+
+The choice isn't stored. Keep the code yourself and pass it as `locale` next time.
+``I18nCapability/events`` yields `.localeChanged` and `.localeLoadFailed`.
+
+## Load a language when it's needed
+
+Name codes in `lazyLocales` and give the config a ``LocaleLoader``. ``BundleLocaleLoader`` reads
+`<code>.json` from your bundle:
+
+```swift
+I18nConfig(
+  locale: "en", fallbackLocale: "en", locales: [english],
+  lazyLocales: ["de", "fr"], loader: BundleLocaleLoader(subdirectory: "Locales"))
+```
+
+```json
+{
+  "code": "de",
+  "name": "Deutsch",
+  "translations": { "review": { "approve": "Freigeben" } }
+}
+```
+
+Nested objects become dotted keys, here `review.approve`. The optional `dir` is `ltr` or `rtl`.
+`setLocale` waits for the load, and ``I18nCapability/loadingLocale()`` names the one on its way. If it
+fails, the old language stays and the call throws.
+
+## The SwiftUI views
+
+`EmbedPDFUI` ships its words in English only: "Search", "Bookmarks", "Unlock" and the rest. They're
+SwiftUI string literals, which SwiftUI looks up in your app, not in the package. So a string catalog
+in your app translates them, with the English text as the key:
+
+```text
+"Search" = "Suchen";
+"Undo" = "Zurück";
+```
+
+These follow the app's language, not `setLocale`. The package has no list of the strings and Xcode
+doesn't extract them for you, so go through the views you show. A release can reword one, and that
+word goes back to English.
+
+The `detail` of a ``PDFError`` is always English. It's for a log; write your own message for the user
+from its `code`.
+
+## Right-to-left languages
+
+``I18nCapability/direction()`` is `.rtl` when the pack's `dir` says so, and nothing in the package acts
+on it. SwiftUI mirrors the controls from the app's language by itself. If the user picks a language in
+your app instead, set the `layoutDirection` environment value from it.
+
+Pages never mirror: their coordinates start at the top left in every language. Whether a document's
+pages run right to left is a stage setting (<doc:ViewingPages>).

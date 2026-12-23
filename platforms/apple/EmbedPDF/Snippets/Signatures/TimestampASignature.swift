@@ -1,0 +1,55 @@
+// Sign with a timestamp, and store what a reader needs to check the signature years from now.
+
+// snippet.hide
+import EmbedPDF
+import Foundation
+
+let data = try Data(contentsOf: URL(fileURLWithPath: "Unsigned.pdf"))
+let rootCertificateDER = try TrustAnchors(
+  pem: [String(contentsOfFile: "Root.pem", encoding: .utf8)]
+).certificates[0]
+let privateKey = try KeychainSigner.privateKey(
+  pkcs8PEM: String(contentsOfFile: "Key.pem", encoding: .utf8))
+let certificates = [
+  try KeychainSigner.certificate(pem: String(contentsOfFile: "Certificate.pem", encoding: .utf8))
+]
+// snippet.show
+
+let configuration = SignatureConfig(
+  timestampAuthority: SignatureTimestampAuthority(
+    url: "https://tsa.example.com/",
+    headers: [SignatureTransportHeader(name: "x-api-key", value: "your key")],
+    retries: 2),
+  revocation: SignatureRevocationRoute(url: "https://app.example.com/api/revocation"),
+  documentTimestamp: true)
+
+let viewer = try PDFViewer(
+  ViewerConfigBuilder().interaction().form(FormConfig()).signature(configuration))
+viewer.setSigner(try KeychainSigner(privateKey: privateKey, certificates: certificates))
+// The stored answers are for the certificates between the signer and one you trust.
+viewer.setTrust(TrustAnchors(der: [rootCertificateDER]))
+// Without a transport, nothing goes out and the signing fails.
+viewer.setSignatureTransport(URLSessionSignatureTransport())
+try await viewer.start()
+let document = try await viewer.open(data)
+
+let signatures = try await viewer.signatures(for: document)
+_ = try await signatures.refresh()
+
+if let field = try await signatures.unsignedFields().first?.field {
+  do {
+    let result = try await signatures.sign(SignatureSignInput(field: field))
+    if let failure = result.validationInfoError {
+      // Signed and timestamped, but the answers aren't in the file yet. Ask again later with
+      // `addValidationInfo(_:)`.
+      print("not checkable for years yet:", failure.detail)
+    } else if let info = result.validationInfo {
+      print("stored \(info.added.ocspResponses) OCSP responses and \(info.added.crls) CRLs")
+    }
+  } catch {
+    // Nothing was signed: a signature you asked a timestamp for is never made without one.
+    print("not signed:", error)
+  }
+}
+
+try await viewer.destroy()

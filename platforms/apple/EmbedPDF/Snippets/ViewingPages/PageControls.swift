@@ -1,0 +1,87 @@
+// Show the current page and zoom beside a reader, with keys to turn pages and a number per page.
+
+import EmbedPDF
+import EmbedPDFUI
+import SwiftUI
+
+// snippet.controls
+struct PageControls: View {
+  let session: PDFReaderModel.Session
+  @State private var zoom: Double?
+
+  var body: some View {
+    let stage = session.reader.stage
+    HStack {
+      Button("Previous", systemImage: "chevron.left") { Task { try? await stage.previousPage() } }
+        .disabled(session.reader.pageIndex == 0)
+      Text("Page \(session.reader.pageIndex + 1) of \(session.pages.count)")
+      Button("Next", systemImage: "chevron.right") { Task { try? await stage.nextPage() } }
+        .disabled(session.reader.pageIndex + 1 >= session.pages.count)
+      Button("Zoom out", systemImage: "minus") { Task { try? await stage.zoomOut() } }
+        .keyboardShortcut("-")
+      if let zoom { Text(zoom, format: .percent.precision(.fractionLength(0))) }
+      Button("Zoom in", systemImage: "plus") { Task { try? await stage.zoomIn() } }
+        .keyboardShortcut("=")
+      Button("Fit width") { Task { try? await stage.fitWidth() } }
+    }
+    .labelStyle(.iconOnly)
+    .task {
+      let events = stage.events
+      zoom = try? await stage.zoomLevel()
+      for await event in events {
+        if case let .zoomChanged(change) = event { zoom = change.level }
+      }
+    }
+  }
+}
+// snippet.end
+
+// snippet.keys
+struct KeyboardReader: View {
+  let session: PDFReaderModel.Session
+  var rightToLeft = false
+
+  var body: some View {
+    StageReaderView(model: session.reader)
+      .focusable()
+      .onKeyPress(keys: [.leftArrow, .rightArrow, .home, .end]) { press in
+        let stage = session.reader.stage
+        Task {
+          switch press.key {
+          case .home: try? await stage.goToFirstPage()
+          case .end: try? await stage.goToLastPage()
+          case .rightArrow where !rightToLeft, .leftArrow where rightToLeft:
+            try? await stage.nextPage()
+          default: try? await stage.previousPage()
+          }
+        }
+        return .handled
+      }
+  }
+}
+// snippet.end
+
+// snippet.numbers
+struct NumberedReader: View {
+  let url: URL
+  @State private var model = PDFReaderModel { builder in
+    builder.stage(
+      StageConfig(
+        settings: StageSettingsPatch(
+          pageFrame: PageFrameInsets(top: 0, right: 0, bottom: 24, left: 0))))
+  }
+
+  var body: some View {
+    PDFReaderView(model: model) { page, _ in
+      // The overlay is the page's own frame, so step below it into the room `pageFrame` kept.
+      Text("\(page.pageIndex + 1)")
+        .font(.caption)
+        .frame(height: 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .offset(y: 24)
+        .allowsHitTesting(false)
+    }
+    .task { await model.open(url) }
+  }
+}
+// snippet.end

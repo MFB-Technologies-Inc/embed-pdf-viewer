@@ -23,6 +23,32 @@ Its parameter list grows with every plugin we add, which is why the builder exis
 a second spelling we keep in step; a test fails when `ViewerConfig` gains a field the builder
 lacks.
 
+| Plugin | What it gives you | Guide |
+|---|---|---|
+| render | a page, or part of one, as an image | <doc:Rendering> |
+| stage | a scrolling, zooming viewport over the pages | <doc:ViewingPages> |
+| interaction | the active tool, and touches sent to whoever handles them | <doc:PanelsAndToolbars> |
+| selection | selecting and copying text | <doc:Text> |
+| search | finding text | <doc:Text> |
+| link | finding and following links | <doc:LinksAndActions> |
+| annotation | reading, drawing and editing annotations, comments included | <doc:Annotations> |
+| stamp | libraries of stamps to place | <doc:Stamps> |
+| measurement | scales, distances and areas | <doc:Measurements> |
+| redaction | removing content for good | <doc:Redaction> |
+| form | filling and building forms | <doc:FormsAndSignatures> |
+| signature | signing, and checking signatures | <doc:Signatures> |
+| history | undo and redo | <doc:UndoAndRedo> |
+| outline | the bookmarks | <doc:Outline> |
+| attachment | embedded files | <doc:AttachmentsAndMetadata> |
+| metadata | the title, the author and the other properties | <doc:AttachmentsAndMetadata> |
+| page-edit | turning, moving, inserting, removing and extracting pages | <doc:Pages> |
+| view-manager | which documents are open in which pane | <doc:SeveralDocuments> |
+| commands | actions with an id, a label, a state and a shortcut | <doc:Commands> |
+| shell | which of your panels and menus are open | <doc:PanelsAndToolbars> |
+| i18n | your strings and the command labels in several languages | <doc:Translations> |
+| actions | what a PDF's buttons, links and scripts do | <doc:LinksAndActions> |
+| feedback | haptics, when your code asks for them | none; see ``FeedbackCapability`` |
+
 ## Reach a plugin
 
 Each plugin has an accessor on ``PDFViewer``. A per-document plugin takes the document, as
@@ -86,7 +112,8 @@ selection and i18n; attachment uses annotation and stage.
 > Every other optional companion is skipped without an error.
 
 > Note: Printing isn't implemented. It needs a native `HostPrinter`, with prepared PDF or picture
-> representations and their disposal, which the package doesn't have yet.
+> representations and their disposal, which the package doesn't have yet. <doc:OpeningAndSaving> shows
+> how to print a saved copy with the system instead.
 
 > Note: Flattening, which draws annotations and form fields into the page itself, has no call in the
 > package either. ``PageEditCapability/extract(_:)`` copies pages with their annotations still
@@ -119,39 +146,32 @@ strip, make a `ThumbnailModel` from `session.viewer.render(for: session.document
 
 ## Standard commands
 
-The commands plugin can install ready-made commands for the other plugins' actions, for your menus,
-buttons and command palette. Name the lists you want with
-``ViewerConfigBuilder/standardCommands(_:)``, beside
-``ViewerConfigBuilder/commands(_:)``, and give the viewer a ``StandardCommandsPlatform`` for the
-clipboard and the files:
+<doc:Commands> lists each standard command's id and covers shortcuts, a palette and commands of your
+own.
 
-@Snippet(path: "EmbedPDF/Snippets/Plugins/RunStandardCommands")
+## Change settings while it runs
 
-| List | Commands |
-|---|---|
-| `.stage` | `zoom:in`, `zoom:out`, `zoom:fit-width`, `zoom:fit-page`, `page:next`, `page:previous`, `page:first`, `page:last`, `view:rotate-clockwise`, `view:rotate-counterclockwise` |
-| `.interaction` | `tool:pointer`, `tool:pan`, `tool:zoom`, and `tool:<id>` for every other registered tool |
-| `.selection` | `selection:copy` |
-| `.annotation` | `annotation:delete` |
-| `.history` | `history:undo`, `history:redo` |
-| `.render` | `tool:snapshot`, `snapshot:copy`, `snapshot:save`, `snapshot:clear` |
-| `.document` | `document:download`, `document:print` |
+Fifteen of the plugins have settings you can change at any time, with `updateSettings(_:)` on their
+capability: stage, render, search, selection, interaction, annotation, measurement, redaction, stamp,
+form, signature, history, i18n, commands and actions. <doc:Concepts> shows how, how far a change
+reaches, and what needs a new viewer instead.
 
-A list doesn't install its plugin. Without the plugin its commands are there but disabled or
-hidden, so name only the lists whose plugins you install.
+## One viewer or several
 
-`document:print` never prints, because printing isn't implemented. For an open document it's hidden by
-default, and shows disabled when the `notAllowed` setting in ``CommandsSettings`` is `.disable`. With
-no document, or one that's still loading, locked or failed, it can still show. Leave it out of your
-menus by its id.
+One viewer holds any number of documents (<doc:SeveralDocuments>), and that's the usual choice for an
+app. Make a second one when something fixed at creation has to differ: another person's identity,
+another scope, another set of plugins. Two viewers can run side by side and share nothing. Each has an
+engine thread of its own, and a document open in both is loaded twice, with edits that don't meet.
 
-``CommandsCapability/commands(document:)`` gives each command's label, shortcuts and whether it's
-enabled, and ``CommandsCapability/execute(_:document:args:)`` runs one. The package binds no keys. Pass
-a key press to ``CommandsCapability/matchStroke(_:isMac:inTextField:)`` to find its command, or give
-your own menu items the shortcuts.
+## What the viewer doesn't have
 
-> Important: Without ``PDFViewer/setCommandsPlatform(_:)``, a copy throws
-> ``PDFError/Code/invalidInput``, but `document:download` reports `.executed` and saves nothing.
+- Fonts of your own. There's no way to register a font or a fallback, and no list of a document's
+  fonts. For text whose font isn't embedded, the engine looks in the system's font folders. On a Mac
+  that covers Chinese, for example; on iOS try your own files on a device, since a script with no match
+  can draw blank.
+- An engine on a server. The Swift package always runs on the device (<doc:Security>).
+- A setting for how images are encoded or for how edits to signed documents are treated.
+  ``RenderCapability/renderPolicy()`` reads the render policy, and nothing sets it.
 
 ## Task-named entry points
 
@@ -191,17 +211,5 @@ for a typed member.
 
 ## Scripts
 
-The actions plugin runs a document's JavaScript through the script engine you give it, set on
-the ``ActionsConfig`` that the actions plugin installs with. Build that config with
-``EmbedPDFBindings/ActionsConfig/forCurrentTimeZone(policy:triggers:openSequence:javascript:)``
-to capture the device's current UTC offset for script dates. You can pass `policy`, `triggers`,
-`openSequence` and `javascript` as needed. The offset stays fixed for the viewer's lifetime.
-
-The package ships a script engine on JavaScriptCore. Pass
-`ActionsJavaScriptConfig(enabled: true, engine: JavaScriptCoreEngineFactory())` as `javascript`.
-
-> Important: JavaScriptCore has no public execution time limit, so
-> ``JavaScriptCoreEngineFactory`` enforces a script's time budget by abandoning its realm. A
-> runaway script keeps one thread busy until the app exits. Memory and stack budgets aren't
-> enforced. JavaScript on a real document also needs the form and annotation plugins, whose
-> engine paths the script world reads.
+A document's JavaScript is off until you give the actions plugin a script engine.
+<doc:LinksAndActions> shows how, and what it can do.

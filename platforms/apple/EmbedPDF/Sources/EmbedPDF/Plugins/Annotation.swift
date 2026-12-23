@@ -692,8 +692,8 @@ public struct AnnotationSelectionCapability: Sendable {
   /// Other selected kinds are left as they are.
   ///
   /// The style turns on unless every selected annotation already has it.
-  /// While text is being edited it applies to the selected range, or, at a
-  /// bare caret, to what's typed next.
+  /// While text is being edited it applies to the selected range. At a
+  /// bare caret it changes nothing.
   ///
   /// - Throws: The engine's refusal of the change;
   ///   ``PDFError/Code/operationCancelled`` when the task is cancelled; or
@@ -934,8 +934,9 @@ public struct AnnotationDraftsCapability: Sendable {
     try await bridged { try await handle.creationDraft() }
   }
 
-  /// Commit the polygon or polyline being drawn. `nil` when there was
-  /// nothing to finish.
+  /// Commit the polygon or polyline being drawn. It answers `nil` even when
+  /// it made the shape: `.created` on ``AnnotationCapability/events`` names
+  /// the new annotation.
   public func finishCreationDraft() async throws(PDFError) -> AnnotationRef? {
     try await bridgedCancellable { token in try await handle.finishCreationDraft(cancel: token) }
   }

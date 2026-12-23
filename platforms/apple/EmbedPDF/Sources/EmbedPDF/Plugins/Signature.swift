@@ -188,9 +188,10 @@ public typealias SignatureSignerInput = EmbedPDFBindings.SignatureSignerInput
 /// drawn into it (`nil` signs with no appearance), what the signature
 /// dictionary says about the signer, and the options below.
 ///
-/// `certify` is a DocMDP permission, 1 to 3: it needs `allowCertify`,
-/// `doc.sign.certify` and no earlier signature in the document. `lock` is
-/// a field lock for this signature, also written as the field's `/Lock`.
+/// `certify` is a DocMDP permission, 1 to 3: it needs
+/// `doc.sign.certify` and no earlier signature in the document. The
+/// `allowCertify` setting governs `canCertify()` and `place(_:at:)` only.
+/// `lock` is a field lock for this signature, also written as the field's `/Lock`.
 /// `timestampAuthority` overrides the setting for this call; `nil` uses
 /// it.
 ///
@@ -685,8 +686,10 @@ public struct SignatureCapability: Sendable {
   /// field while no mark is drawn in it.
   ///
   /// Throws before anything is written for no field to sign, a field you may
-  /// not sign, another `finish` running, a pending two-step signing, or no
-  /// key. Cancelling the task throws `operation-cancelled`.
+  /// not sign, another `finish` running or a pending two-step signing. A
+  /// missing key throws `invalid-input` only after the form is checked, when
+  /// the day of signing is already written. Cancelling the task throws
+  /// `operation-cancelled`.
   ///
   /// "What is still typed" is the form plugin's drafts. The native form
   /// layer (`FormLayerModel` in EmbedPDFModels) keeps its own: finish through

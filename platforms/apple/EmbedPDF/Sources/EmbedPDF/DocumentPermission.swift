@@ -62,7 +62,7 @@ public struct DocumentPermission: RawRepresentable, Hashable, Sendable, Codable,
   /// `doc.pages.modify`: change page content, such as flattening, and
   /// redacting with ``redact``.
   public static let pagesModify = DocumentPermission("doc.pages.modify")
-  /// `doc.pages.assemble`: rotate, move, delete, insert and name pages.
+  /// `doc.pages.assemble`: rotate, move, delete and insert pages.
   public static let pagesAssemble = DocumentPermission("doc.pages.assemble")
   /// `doc.forms.read`: see form fields and their values.
   public static let formsRead = DocumentPermission("doc.forms.read")

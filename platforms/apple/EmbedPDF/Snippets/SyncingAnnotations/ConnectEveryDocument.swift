@@ -1,0 +1,44 @@
+// Join a room for each document the viewer opens, before anyone can edit it.
+
+import EmbedPDF
+
+/// Your transport.
+protocol Room: Sendable {
+  var incoming: AsyncStream<String> { get }
+  func send(_ text: String) async throws
+  func leave() async
+}
+
+func makeViewer(joinRoom: @escaping @Sendable (String) async throws -> any Room) throws -> PDFViewer {
+  let config = ViewerConfigBuilder().interaction().annotation().sync(.client) { connection in
+    guard case .client(let sync) = connection.sync else { return nil }
+    let sends = try await sync.observeSends()
+    // The document id is this viewer's own. The file's hash is the same on every copy.
+    let room = try await joinRoom(sync.snapshot().base.sha256)
+    let sending = Task {
+      for await send in sends {
+        do {
+          try await room.send(DocumentSync.stringifyChange(send.change))
+          send.sent()
+        } catch {
+          send.failed(error)  // Arrives on observeReportedErrors().
+        }
+      }
+    }
+    let receiving = Task {
+      for await text in room.incoming {
+        do {
+          _ = try await sync.apply(DocumentSync.parseChange(text))
+        } catch {
+          print("a change wasn't applied: \(error)")
+        }
+      }
+    }
+    return {
+      sending.cancel()
+      receiving.cancel()
+      await room.leave()
+    }
+  }
+  return try PDFViewer(config)
+}

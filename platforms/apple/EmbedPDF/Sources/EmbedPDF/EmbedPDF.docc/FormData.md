@@ -1,0 +1,125 @@
+# Moving form data
+
+Take a form's values out as JSON, put them into another copy, copy the form itself between
+documents, and run a form for one person after another.
+
+## Values out and in
+
+@Snippet(path: "EmbedPDF/Snippets/FormData/MoveFormData", slice: "values")
+
+``FormCapability/exportValues()`` gives one JSON object with the full field names as keys. Text,
+dropdowns and radio groups are strings, checkboxes are `true` or `false`, and lists are arrays.
+Fields that never had a value aren't in it, and neither are buttons and signatures. Pictures in
+image fields don't come along.
+
+``FormCapability/importValues(_:)`` takes the same shape, so it's also the way to fill in a form from
+your database: build an object with the names you know. It's one step to undo. Read the result,
+since a problem with one name isn't thrown:
+
+| Result | What it holds |
+|---|---|
+| `applied` | The fields that were written |
+| `skipped` | Names the form doesn't have, and fields this user may not fill in, each with a reason |
+| `failed` | Entries that couldn't be written, with the error |
+
+Two things to watch. The import doesn't run the fields' own checks, so follow it with
+``FormCapability/validateValues()``. And if the document itself refuses one entry, the whole import
+fails and nothing is written; <doc:FormsAndSignatures> says which fields do that.
+
+The package doesn't read or write FDF or XFDF. To exchange values with a tool that speaks one of
+them, convert it to and from this JSON.
+
+## Reset
+
+@Snippet(path: "EmbedPDF/Snippets/FormData/MoveFormData", slice: "reset")
+
+``FormCapability/reset(_:)`` puts back each field's default, or empties a field without one, and
+returns the fields it wrote. Without an argument it resets every field this user may fill in.
+Locked fields, signatures and the pictures in image fields stay as they are.
+
+## Fill in what you know
+
+``FormCapability/prefill()`` fills in empty text fields and dropdowns by their `purpose` (see
+<doc:BuildingForms>). The names come from the identity you gave the viewer:
+
+@Snippet(path: "EmbedPDF/Snippets/FormData/PrefillKnownValues")
+
+It knows two purposes: `name`, from the identity's `displayName`, and `date-signed`, which is today
+in the field's own pattern, or `yyyy-mm-dd`. The identity has no email or organization, so
+`email`, `organization` and `organization-title` come back skipped as `.noValue`. Write those
+yourself, as above. `prefill()` also skips fields that already hold something (`.filled`) and
+fields for anyone (`.forAnyone`).
+
+## Copy the form itself
+
+A bundle holds fields with their settings, scripts, boxes and values, as one JSON text you can
+store in a file or a database:
+
+@Snippet(path: "EmbedPDF/Snippets/FormData/MoveFormData", slice: "design")
+
+``FormCapability/export(_:)`` takes the fields to copy, or none for the whole form.
+``FormCapability/import(_:optionsJSON:)`` adds them to another document as one step to undo. The
+options are JSON:
+
+| Option | Values |
+|---|---|
+| `pages` | `"same"` (default) needs the very same pages, as in two copies of one file. `"by-position"` puts page 3 on page 3. A list of `{"from": page, "to": page}` pairs says it exactly |
+| `attribution` | `"restore"` (default) keeps who created each field. `"stamp"` makes them yours |
+| `values` | `false` leaves the values out. Default `true` |
+| `history` | `false` keeps the import out of undo |
+
+If a page of the bundle has no counterpart, the import throws ``PDFError/Code/invalidInput`` and
+adds nothing. A bundle carries only the fields' pages when you export some fields, but a repeated
+field brings all of its pages.
+
+What can't come along is left out and listed in `droppedJson`, and the rest is imported:
+
+| `reason` | What was left out |
+|---|---|
+| `name-conflict` | A field whose name the document already has. Importing twice adds nothing |
+| `script-not-allowed` | A script, a submit action or a link, without `doc.forms.script` |
+| `unsupported-action` | An action the engine can't write |
+| `unsupported-kind` | A field of a kind the engine doesn't know |
+| `no-field` | A box whose field isn't in the bundle |
+
+`refMapJson` maps each field's old ref to its new one. Calculated fields join the end of the
+document's calculation order, in the order they had.
+
+``FormCapability/importValues(_:)`` doesn't take a bundle. It would read the bundle's own keys as
+field names and skip them all, so export values for that.
+
+A bundle holds at most 10,000 fields and boxes together, 2,000 pages and 50 MB.
+
+### Permissions
+
+| Call | Needs |
+|---|---|
+| ``FormCapability/exportValues()`` | `doc.forms.read` |
+| ``FormCapability/importValues(_:)``, ``FormCapability/reset(_:)``, ``FormCapability/prefill()`` | `doc.forms.fill`, or `fields:fill` for a group |
+| ``FormCapability/export(_:)`` | `doc.forms.read` and `doc.download` |
+| ``FormCapability/import(_:optionsJSON:)`` | `doc.forms.modify`; `doc.forms.import` to restore who created the fields; `doc.forms.script` to keep scripts |
+
+A viewer without a scope has them all, unless the PDF's own flags forbid filling in or changing its
+form (<doc:Permissions>).
+
+## A form-filling kiosk
+
+This view opens a blank form, lets a visitor fill it in and do nothing else, and hands the values
+to your server:
+
+@Snippet(path: "EmbedPDF/Snippets/FormData/FormKiosk")
+
+The scope is what makes it a kiosk: without `doc.forms.modify`, `doc.annotate.modify` or `doc.download`,
+nobody can redesign the form, draw on it or save it. The reader has no search, links or tools,
+because `features` names only `.forms`.
+
+Two steps in `send` are easy to miss. `commitDrafts()` writes the text that's still in an open
+editor, and `lastRejection` tells you a rule refused it. Then the form opens again instead of
+resetting. That costs a moment, but ``FormCapability/reset(_:)`` would leave pictures in image fields and
+keep the page and zoom of the last visitor.
+
+"Next empty field" goes to text boxes only, since the layer's checkboxes and lists take no cursor.
+"Submit" reaches the others, because it scrolls to the first field that needs an answer.
+
+A kiosk also needs things this package doesn't do: Guided Access or a managed single-app mode to
+keep people in your app, and a timer that raises `visitor` when somebody walks away.
