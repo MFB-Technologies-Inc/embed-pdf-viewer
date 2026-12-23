@@ -193,8 +193,8 @@ On a ready document, a drag pans, a pinch zooms and a double tap zooms. The feat
 - With `SELECTION`, a long press and then a drag selects text, and a tap clears the selection.
 - With `LINKS`, a tap on a link activates it. The reader moves to a link inside the document
   itself, and the outcome reaches `onLinkActivation`.
-- With `TOOLS`, a drag goes to the active tool instead of the pan while a tool other than the
-  default is active. Text selection and the double tap's zoom are off until the default tool is
+- With `TOOLS`, a drag that starts on a page goes to the active tool instead of the pan while a tool
+  other than the default is active. One from the space between pages still pans. Text selection and the double tap's zoom are off until the default tool is
   back.
 - With `FORMS`, a tap on a field goes to the field, unless a tool other than the default is
   active.

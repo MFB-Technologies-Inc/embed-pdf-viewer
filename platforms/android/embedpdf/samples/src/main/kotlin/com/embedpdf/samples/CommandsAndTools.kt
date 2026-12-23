@@ -494,7 +494,7 @@ class PinHandler(private val onPin: (PageRef, Point) -> Unit) : InteractionHandl
     override fun onCancel(sample: PointerSample) {}
 }
 
-/** Adds the tool to one document. Unregister both to take it out. */
+/** Adds the tool to one document. To take it out, call activateDefaultTool() if it's active, then unregister both. */
 suspend fun addPinTool(viewer: PdfViewer, document: DocumentInfo, onPin: (PageRef, Point) -> Unit): List<Registration> {
     val interaction = viewer.interaction(document)
     val tool = interaction.registerTool(

@@ -519,8 +519,9 @@ class UnsavedChanges {
 
 Launch `observe` before the user can edit, since it sees only the changes made while it collects.
 Merge in a flow for each other plugin that edits: outline, attachments, metadata, redaction and
-signatures each have an `observeEvents()` of their own. Two form calls report
-nothing: set the flag yourself after `updateWidget` and `reorderCalculations`. Otherwise the flag errs on
+signatures each have an `observeEvents()` of their own. Three form calls send
+no event this class listens for: set the flag yourself after `repair`, `updateWidget` and
+`reorderCalculations`. Otherwise the flag errs on
 the side of asking. A drawing that the save itself finishes can report a change after the flag was cleared, and an undo
 back to the saved state still counts as one.
 

@@ -597,7 +597,7 @@ class PinHandler(private val onPin: (PageRef, Point) -> Unit) : InteractionHandl
     override fun onCancel(sample: PointerSample) {}
 }
 
-/** Adds the tool to one document. Unregister both to take it out. */
+/** Adds the tool to one document. To take it out, call activateDefaultTool() if it's active, then unregister both. */
 suspend fun addPinTool(viewer: PdfViewer, document: DocumentInfo, onPin: (PageRef, Point) -> Unit): List<Registration> {
     val interaction = viewer.interaction(document)
     val tool = interaction.registerTool(
@@ -611,8 +611,9 @@ suspend fun addPinTool(viewer: PdfViewer, document: DocumentInfo, onPin: (PageRe
 
 `enables` names what else stays live: `text-select`, `scroll`, `annotation-edit`, `form-fill` and
 `link-nav` are the ones the built-in tools use most. An empty list gives your handler the touch with
-nothing in the way. While the tool is active one finger doesn't scroll, and a drag drops the pin where
-it lifts. The Android readers ignore a tool's `touch`. A higher `priority` is asked first. The handler
+nothing in the way. While the tool is active one finger scrolls only from the space between pages, and a drag
+that starts on a page drops the pin where it lifts. Unregistering a tool that's still active leaves its id
+active with nothing behind it, so taps and drags on a page do nothing until you activate another tool. The Android readers ignore a tool's `touch`. A higher `priority` is asked first. The handler
 runs on the viewer's thread, so return quickly and don't wait for a viewer call in it. Pass a
 `ToolPermission` to `registerTool` when only some users may have it.
 

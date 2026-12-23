@@ -480,8 +480,9 @@ viewer.
 
 ### What one step holds
 
-Each call is a step of its own, and a call that takes a list is one step for the whole list. Three kinds
-of call add no step, so `undo()` takes back the edit before them: a metadata change, `setButtonImage`, and
+Most calls are one step, also when they take a list. These make one step for each annotation instead:
+placing a stamp on several pages, `markMatches`, `unmark`, and `createFromSelection` over several pages.
+Three kinds of call add no step, so `undo()` takes back the edit before them: a metadata change, `setButtonImage`, and
 an annotation call with `history = false`. You
 can't group several calls into one step, or make a set of them succeed or fail together.
 

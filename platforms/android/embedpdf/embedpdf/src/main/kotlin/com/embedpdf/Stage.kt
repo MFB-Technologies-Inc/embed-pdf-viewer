@@ -486,7 +486,7 @@ public class StageCapability internal constructor(
     /**
      * The current page's zero-based index: the page nearest the middle of the
      * view, or the one last navigated to. In a spread it can be either page;
-     * [currentPages] gives both.
+     * [currentItemPages] gives both.
      *
      * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the
      *   document closes or the viewer is destroyed.

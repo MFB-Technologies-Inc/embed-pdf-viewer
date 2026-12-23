@@ -345,7 +345,8 @@ The codes you're most likely to handle:
 | `OPERATION_FAILED` | The work failed. `detail` says why. |
 | `INVALID_STATE` | A value didn't survive the trip from the engine. In a model, `run()` isn't running. |
 
-A file or a value that's too large, or a PDF too broken to read, is `INVALID_INPUT` as well. A change
+A file or a value that's too large, or damage the engine meets after the PDF has opened, is
+`INVALID_INPUT` as well. Bytes that can't be opened as a PDF at all are `OPERATION_FAILED`. A change
 that a signature forbids is `PERMISSION_DENIED`, the same as one the scope forbids.
 [Find out what's missing](permissions.md#find-out-whats-missing) has how to tell what was refused.
 

@@ -58,7 +58,7 @@ BasicText("Page ${index + 1} of ${session.pages.size}")
 ```
 
 The current page is the one nearest the middle of the view, or the one you last went to. In a spread it
-can be either page, and `currentPages()` on the stage gives both.
+can be either page, and `currentItemPages()` on the stage gives both.
 `session.reader` also has `visiblePages`, `camera` and `isZooming` as flows. Without a reader, collect
 `stage.observeEvents()`: `StageEventPageChanged`, `StageEventZoomChanged`, `StageEventCameraChanged`,
 `StageEventMotionEnded`, `StageEventViewportChanged` and `StageEventSettingsChanged`. `zoomLevel()`

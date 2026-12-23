@@ -360,7 +360,8 @@ val registration = viewer.actions(document).registerExecutor(
 ```
 
 The policy is asked first. The latest executor for a kind wins, with a `DUPLICATE_EXECUTOR` event.
-Web addresses, printing, submissions and hiding never reach one: they go to the handlers above.
+Web addresses, printing and submissions never reach one: they go to the handlers above. Nor does
+hiding, which the form and annotation plugins carry out.
 
 ### Know when actions run by themselves
 
@@ -404,9 +405,9 @@ memory and stack budgets aren't enforced on Android, only the sandbox's own limi
 stops the document's opening actions but not its document-level scripts: those run before the first
 script of any kind does.
 
-A script can also read who the user is. It gets the name, id, organization and email you gave the
-viewer's `identity`, or empty text in a local document without one. Replace them if a document
-shouldn't know:
+A script can also read who the user is. It gets the id and the display name from the viewer's
+`identity`, the id twice when there's no name, or empty text without an identity. The organization and
+email are empty unless you set them here. Replace the name and id if a document shouldn't know them:
 
 <!-- sample: LinksAndActions.kt#script-identity -->
 ```kotlin
