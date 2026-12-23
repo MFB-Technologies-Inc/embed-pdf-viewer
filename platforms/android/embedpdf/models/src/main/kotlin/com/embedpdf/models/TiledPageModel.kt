@@ -63,7 +63,11 @@ public class TiledPageModel(
     private val demand: RenderViewDemand,
     /** Stable page reference served by this model for its entire lifetime. */
     public val page: PageRef,
-    /** Whether both raster planes include annotations; fixed at construction. */
+    /**
+     * Whether both raster planes include annotations; fixed at construction. `true` needs
+     * `doc.annotate.read`: without it every render is refused and the page stays blank. `false`
+     * leaves the form fields out too.
+     */
     public val includeAnnotations: Boolean = true,
     private val pool: BitmapPool? = null,
 ) {

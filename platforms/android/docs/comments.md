@@ -156,7 +156,10 @@ text, and it's saved as a note of its own, at the first annotation's top-left co
 
 The states are `ACCEPTED`, `REJECTED`, `CANCELLED`, `COMPLETED` and `NONE`, which takes the others back
 (`status` then reads `none`). Setting one adds to the thread's history, so an earlier state stays in
-the file. The thread shows only the latest from anyone; you can't read who said what per reviewer.
+the file. The thread shows only the latest from anyone. For each reviewer's own, read the
+state notes from `annotations.list()`: those whose `details` is an `AnnotationInfo.Details.Note` with the
+`stateModel` `review`. Each has its `state`, `author` and `modifiedAt`, and `inReplyTo` leads to the
+comment, or to an earlier state.
 
 `setMarked(true, ref)` is a tick for each person, for "I've seen this". It doesn't change the
 `status`.

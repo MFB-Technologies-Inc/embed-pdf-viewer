@@ -538,6 +538,11 @@ the page appears and stop it in `onPresented` if you want a message for that.
 For huge zoom levels, a page is drawn from tiles. [`TiledPageModel`] asks for them, keeps them and
 tells you what to draw, and `TiledPageImage` puts them in Compose. Use those first.
 
+A `TiledPageModel` always asks for the annotations. If the user may not see them
+(`viewer.allows(DocumentPermission.ANNOTATE_READ, document)` is false), make it with
+`includeAnnotations = false`, or the page stays blank and nothing reports why. That leaves the form
+fields out too.
+
 If you draw into a canvas or a texture of your own, talk to the renderer directly. Take a
 `RenderViewDemand` from `render.viewDemand(id)`, one for each view, and say what's visible:
 

@@ -900,8 +900,9 @@ public class FormCapability internal constructor(
         viewer.callCancellable { token -> handle.setFieldImage(field, image, token) }
 
     /**
-     * What [validate] finds, and every value of yours one of its field's own rules refuses: the
-     * format, validate and keystroke scripts run in a script realm of their own.
+     * What [validate] finds, and every value of yours one of its field's own rules refuses. With
+     * PDF JavaScript on, the keystroke and validate scripts run in a script realm of their own.
+     * Without it, only dates and times are checked.
      * @sample com.embedpdf.samples.checkAndExportValues
      */
     public suspend fun validateValues(): FormValuesValidation =

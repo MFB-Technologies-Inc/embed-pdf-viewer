@@ -175,6 +175,8 @@ suspend fun openProtected(
                 wrongBefore = true
             }
         }
+        // The open itself can't be cancelled, so a cancel that came during it counts here.
+        currentCoroutineContext().ensureActive()
         unlocked = true
         return document
     } finally {

@@ -42,6 +42,9 @@ redaction.markSelection()
 redaction.markMatches(SearchQuery(text = """[\w.+-]+@[\w-]+\.[\w.]+""", regex = true))
 ```
 
+`markPage` covers the visible page. Text and pictures in margins the PDF crops off aren't removed, and stay
+in the file.
+
 Each call adds marks, even where there's one already, so `markPage` called twice leaves two on the
 page. A mark is an annotation of the kind `redact`. The user can move, resize and undo it, it's
 saved with the document, and other PDF apps show it.
@@ -203,6 +206,8 @@ Applying looks only at the pages and areas you marked. It doesn't look for the s
 so check these yourself:
 
 - Other pages, headers and footers. `markMatches` finds the text, but not words inside a picture.
+- Margins the PDF crops off. Nobody sees them in a reader, but what's in them stays in the file, also
+  after `markPage`.
 - Comments. A note beside the mark stays, and so can the replies to a comment that was removed, because
   each reply has a small box of its own. Read `annotations.list()` after you apply, and delete what
   repeats the content.

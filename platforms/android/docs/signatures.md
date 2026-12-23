@@ -82,8 +82,9 @@ if (signatures.canCertify() && signatures.signatures().isEmpty()) {
 | `2u` | Filling in fields and signing |
 | `3u` | The same, and annotations |
 
-At every level the viewer then refuses page changes, redaction, attachments, the outline and form
-design with `permission-denied`. A second certification, or one after an ordinary signature, is
+At every level the viewer then refuses page changes, attachments, the outline and form design with
+`permission-denied`. Applying redactions isn't refused. It breaks the signatures and can't be undone, so
+check `redaction.canApply()` first. A second certification, or one after an ordinary signature, is
 refused too. `canCertify()` needs both the `allowCertify` setting and `doc.sign.certify`. It doesn't
 look at the signatures already there, so check `signatures()` as the sample does.
 
@@ -278,7 +279,8 @@ pending already, and that one isn't yours to give up. If you cancel `prepareSign
 signing may stay pending and you don't get its id, which is why the sample doesn't let that happen.
 
 With the Compose form layer, call `session.form?.commitDrafts()` before `prepareSignature`, or text
-still in an open editor isn't in what is signed.
+still in an open editor isn't in what is signed. It doesn't throw for text the form refused or couldn't
+write, so don't prepare while `session.form?.drafts` isn't empty.
 
 Send the service `digest`, `algorithm` and `subFilter`. It answers with a detached CMS signature
 over that digest. For the default `subFilter`, `ETSI.CAdES.detached`, the CMS must hold the
@@ -318,8 +320,12 @@ the revision it sealed (`revisionIndex`), and whether it covers that whole revis
 ## Check the signatures
 
 The viewer checks every signature when a signed document opens, after edits, and when you change the
-trust or the validation route. `verdicts()` holds the results and `validate()` checks now. While
-`hasPendingVerdicts()` is true, show "checking" instead of the old results.
+trust or the validation route. `verdicts()` holds the results and `validate()` checks now.
+
+Until the first check ends, `verdicts()` and `documentVerdict()` are `null` and `hasPendingVerdicts()` is
+false, and a signed file must not look unsigned then. So ask `signatures()` whether anything is signed,
+and show "checking" while something is and there's no verdict, or while `hasPendingVerdicts()` is true.
+`hasValidationFailed()` says that a check failed.
 
 | `summary` | What it means |
 |---|---|
@@ -330,7 +336,8 @@ trust or the validation route. `verdicts()` holds the results and `validate()` c
 
 The other fields say how it got there. `integrity`, `cryptography` and `modifications` are about the
 document, `trust` and `revocation` about the signer. `documentVerdict()` gives one answer for the
-whole file, with the signature behind it in `decidedBy`, and is `null` when nothing is signed.
+whole file, with the signature behind it in `decidedBy`, and is `null` when nothing is signed or
+the first check hasn't ended.
 
 ### Say who signed, and when
 
@@ -407,7 +414,9 @@ stored.
 `longTerm.enabled` is true when the file itself holds a trusted timestamp and a good answer for
 every certificate. `missing` lists what stands in the way: `NO_TIMESTAMP`, `UNTRUSTED`, `NO_ANSWER`
 or `REVOKED`, with the certificate's name. `expiresAt` is the day the last timestamp's certificate
-expires. The signature doesn't become invalid then, but the proof of its time gets weaker.
+expires. After that the timestamp is no longer trusted, and once the signer's certificate has expired
+too, the signature drops to `VALID_UNTRUSTED`. `addValidationInfo` doesn't renew it: it adds another
+document timestamp only when it stored new answers, or when a signature has none over it.
 `documentTimestampedAt` is the last document timestamp over it, or `null`.
 
 ### Warn before a save breaks a signature

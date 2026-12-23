@@ -30,6 +30,10 @@ in the file once.
 To let the user choose the spot, call `drafts.armStamp(source, targetWidth)` instead. Each tap on
 the page then places the picture until you call `drafts.disarmStamp()`.
 
+`armStamp` checks the format but not a PDF's pages. With a PDF that has several, or that can't be opened,
+a tap places nothing. No call throws then: `observeEvents()` on the annotations delivers
+`AnnotationEventWriteFailed`.
+
 ## Turn, resize or fade a stamp
 
 <!-- sample: Stamps.kt#adjust -->

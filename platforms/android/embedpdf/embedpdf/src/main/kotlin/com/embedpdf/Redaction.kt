@@ -210,12 +210,12 @@ public class RedactionCapability internal constructor(
         viewer.callCancellable { token -> handle.markArea(page, bounds, token) }
 
     /**
-     * Marks a whole page.
+     * Marks the whole visible page.
      *
      * @param page the page to mark. Each call adds a new mark, so marking a page twice gives it
      *   two.
      * @return the new [uniffi.epdf_plugin_redaction.RedactionMarkKind.AREA] mark, covering the
-     *   page's full size.
+     *   page's crop box. Content outside it isn't removed.
      * @throws PdfException with [PdfException.Code.PERMISSION_DENIED] without `annotations:create`,
      *   [PdfException.Code.NOT_FOUND] for a page that isn't in the document,
      *   [PdfException.Code.INSTANCE_CLOSED] after the document closes, or the annotation plugin's

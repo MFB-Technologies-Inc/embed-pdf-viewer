@@ -60,7 +60,7 @@ fun formsConfig(): ViewerConfig {
 suspend fun fillAForm(viewer: PdfViewer, document: DocumentInfo) {
     // region fill
     val form = viewer.form(document)
-    // The fields load on demand: refresh reads them and waits.
+    // The fields are read after the document opens. refresh reads them again and waits.
     form.refresh()
     for (field in form.fields()) {
         val kind = if (field.detail is FormFieldDetailText) "text" else field.family.name.lowercase()

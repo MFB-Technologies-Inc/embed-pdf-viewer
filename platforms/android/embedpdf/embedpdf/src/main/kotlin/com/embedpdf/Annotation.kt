@@ -37,7 +37,7 @@ public typealias AnnotationRecord = uniffi.epdf_plugin_annotation.AnnotationReco
 public typealias AnnotationCreationDraft = uniffi.epdf_plugin_annotation.AnnotationCreationDraft
 /**
  * One control in a style panel, for a tool or the selection: the field `key` it edits, the kind of
- * `control` (`color`, `number`, `choice`, `flag`, `text` or `link`), its English `label` and the
+ * `control` (`color`, `number`, `choice`, `flag`, `text`, `textFormat` or `link`), its English `label` and the
  * `labelKey` to translate it with. The range or options it offers are in `propertyJson`.
  */
 public typealias AnnotationProperty = uniffi.epdf_plugin_annotation.AnnotationProperty
@@ -640,8 +640,8 @@ public class AnnotationCapability internal constructor(
     public suspend fun canCreate(): Boolean = viewer.call { handle.canCreate() }
 
     /**
-     * Whether a person may move, resize or restyle the annotation now: its permission and its own
-     * `locked` flag, asked fresh. `false` for an annotation the document doesn't have.
+     * Whether a person may move, resize or restyle the annotation now: its permission and its
+     * flags (`locked`, `readOnly`, `hidden`, `noView`), asked fresh. `false` for an annotation the document doesn't have.
      *
      * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
      *   the viewer is destroyed.
@@ -1199,7 +1199,7 @@ public class AnnotationDraftsCapability internal constructor(
     public suspend fun createFromSelection(tool: ToolId, clear: Boolean = true): List<AnnotationRef> =
         viewer.callCancellable { token -> handle.createFromSelection(tool.value, clear, token) }
 
-    /** Arms a stamp: the next click on a page places it. */
+    /** Arms a stamp: each tap on a page places it, until [disarmStamp]. */
     public suspend fun armStamp(source: AnnotationStampSource, targetWidth: Double? = null) {
         viewer.callCancellable { token -> handle.armStamp(source, targetWidth, token) }
     }

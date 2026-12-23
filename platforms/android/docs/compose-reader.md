@@ -385,7 +385,8 @@ redo show. It caps each page image at `StageReaderModel.MAX_PAGE_PIXELS`, the pi
 `PdfReader`. `PageImageView` renders one page straight from a `RenderCapability`, with no model.
 `TiledPageImage` composes a page from a base image and detail tiles over a `TiledPageModel`, for a
 surface of your own that zooms deep. Make one `RenderViewDemand` for the surface with
-`render.viewDemand(viewId)`, share it between the page models, and dispose of it with the surface.
+`render.viewDemand(viewId)`, share it between the page models, and dispose of it with the surface. For a user
+who may not see annotations, [make the models without them](viewing.md#draw-pages-on-your-own-surface).
 Neither follows edits by itself. Pass a new `revision` when the page is invalidated. A
 `RenderRevisions` counts invalidations for each page while its `run()` is running.
 

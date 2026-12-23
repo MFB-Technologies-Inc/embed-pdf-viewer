@@ -27,7 +27,7 @@ In a suspend function, use the started `viewer` and open `document`. Use the nam
 <!-- sample: FormsAndSignatures.kt#fill -->
 ```kotlin
 val form = viewer.form(document)
-// The fields load on demand: refresh reads them and waits.
+// The fields are read after the document opens. refresh reads them again and waits.
 form.refresh()
 for (field in form.fields()) {
     val kind = if (field.detail is FormFieldDetailText) "text" else field.family.name.lowercase()
@@ -159,7 +159,8 @@ returns the ones that changed. `form.reset(listOf(ref))` resets only those, and 
 ## Store values and fill them in later
 
 `exportValues` returns every field's value by full name, `null` for an empty choice. Buttons,
-pictures and signatures aren't in it. `importValues` takes the same JSON.
+pictures and signatures aren't in it. `importValues` takes the same JSON. It
+[doesn't check or format dates](#fill-in-dates).
 
 > Note: What people type in password fields is in it as plain text, and so are fields with `noExport`.
 > Take out what you don't want to store or send. A password field's `detail` is a
@@ -223,7 +224,8 @@ keep those.
 
 Many forms calculate totals or check answers with JavaScript inside the PDF. Those scripts run only
 with [PDF JavaScript](plugins.md#enable-pdf-javascript) on. Without it, totals stay as they are and
-every value is accepted, except in date and time fields, which the viewer checks and formats itself.
+every value is accepted, except in date and time fields, which the viewer
+[checks and formats itself](#fill-in-dates).
 With it on, a change that needs more than one script
 [fails in this version](plugins.md#enable-pdf-javascript), so test your form before you turn it on.
 
@@ -276,13 +278,16 @@ signature locks. It includes read-only ones: a required total stays empty withou
 ## Fill in dates
 
 A date field's `format` is a `FormFieldFormatDate` with a `pattern` such as `dd/mm/yyyy`. The field
-refuses a date that doesn't exist. There's no call that formats or parses a date for you, so convert
+refuses a date that doesn't exist, when the user types it or you write it with `setValue`. There's no call that formats or parses a date for you, so convert
 the pattern yourself when you write one.
 
 The page shows the date in the pattern, but `form.value(ref)` and `exportValues` return the text as it
 was typed. The field takes more than its pattern: `3-1-26` is fine for `dd/mm/yyyy`, and so is a month's
 English name. A year left out is this year, and a day left out is the first. Don't parse the value with
 the pattern alone.
+
+`setValues` and `importValues` don't check or format a date: the page shows the text as you wrote it. Write
+it in the pattern already, or use `setValue`, and call `validateValues()` after an import.
 
 <!-- sample: FillForms.kt#date-text -->
 ```kotlin
@@ -909,6 +914,7 @@ For signing, call `session.form?.sign(input, signer)` or
 then sign. The signature capability itself flushes form plugin drafts. Compose editor
 drafts reach the plugin after you commit them.
 
-> Important: A refused draft throws `invalid-input` and appears in `lastRejection`. A failed
-> write throws its own error and appears in `error`. Both keep the draft, except in a disabled
-> box or on an unloaded page. Either failure stops signing before it seals anything.
+> Important: A draft the form refuses appears in `lastRejection`, and a failed write in `error`.
+> Both keep the draft, except in a disabled box or on an unloaded page. The layer's `sign` and
+> `finish` then throw, `invalid-input` or the write's own error, before they seal anything.
+> `commitDrafts()` returns normally, so check that `session.form?.drafts` is empty before you go on.

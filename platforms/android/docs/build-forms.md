@@ -98,8 +98,8 @@ form.setDesignAssignment(signer)
 Pass `FormFieldAssignmentAnyone` for fields any signer may fill in, or `FormFieldAssignmentUnassigned`
 to take a field back. A signature field and a date of signing always need a person: giving one to
 anyone throws `invalid-input`, and while the design assignment is anyone their tools place nothing.
-`canAssign` needs the right to change that group, `fields:set-group:group=<id>` or
-`fields:set-group:all`.
+Giving a field to a group needs `fields:set-group:group=<id>` or `fields:set-group:all`, except the
+user's own group. Giving it to anyone needs `fields:set-group:all`. Taking it back needs neither.
 
 [Place the fields](signing-flow.md#place-the-fields) creates each signer's fields from code, and says
 what the signing tools' fields do later.
@@ -525,5 +525,6 @@ picker to update.
 | --- | --- | --- |
 | Create, change, move or remove fields | `doc.forms.modify` | `canDesign()` |
 | Write scripts, links and submit actions | `doc.forms.script` too | `canWriteScripts()` |
-| Give a field to a group | `fields:set-group` for that group too | `canAssign(assignment)`, `canSetGroup(id)` |
+| Give a field to a group other than the user's own | `fields:set-group` for that group too | `canAssign(assignment)`, `canSetGroup(id)` |
+| Give a field to anyone | `fields:set-group:all` too | `canAssign(FormFieldAssignmentAnyone)` |
 | Import and keep who created the fields | `doc.forms.import` too | `canRestoreAttribution()` |

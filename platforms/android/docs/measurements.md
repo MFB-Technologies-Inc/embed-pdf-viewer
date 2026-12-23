@@ -229,7 +229,8 @@ A whole number of feet usually reads `2 ft 0 in`, and a length just short of one
 
 ## Read a value
 
-`readout` takes a measurement's ref, its `AnnotationInfo` or its JSON.
+`readout` takes a measurement's ref, its `AnnotationInfo`, or the ref's JSON as
+`createMeasurement` returns it.
 [Measure a distance](annotations.md#measure-a-distance) shows it for a distance.
 
 `MeasurementReadingValue` has a `label` to show and a `value` to calculate with, in the unit of the
@@ -338,5 +339,7 @@ be measured with them here: the readout is unavailable with `FOREIGN_MEASURE`, a
 | `canCalibrate()` | The user may change every annotation (`doc.annotate.modify`). Every scale change needs it. |
 
 `isBusy()` is true while a scale change is being written, and `lastReports()` returns the reports of
-the last one. `observeEvents()` delivers `MeasurementEventScaleChanged` for each page and the start,
-end or dismissal of a calibration.
+the last one. `observeEvents()` delivers `MeasurementEventScaleChanged` for each page. For a
+calibration it delivers `MeasurementEventCalibrationRequested` once the line is drawn, then
+`MeasurementEventCalibrationCompleted` or `MeasurementEventCalibrationDismissed`. Starting one sends no
+event.

@@ -476,11 +476,12 @@ own:
 | Tool | A drag | Also |
 |---|---|---|
 | `ToolId.POINTER` | selects text | selects annotations, fills forms, follows links |
-| `ToolId.PAN` | scrolls | moves annotations, fills forms, follows links |
+| `ToolId.PAN` | scrolls | moves annotations, follows links |
 | `ToolId.ZOOM` | nothing: [drive it yourself](viewing.md#zoom-to-an-area) | none of these |
 | `ToolId.SNAPSHOT` | takes a picture of an area | comes with the render plugin |
 
-In `StageReader` and `PdfReader` a drag under the default tool always scrolls instead: see
+In `StageReader` and `PdfReader` a drag under the default tool always scrolls instead, and form fields
+take touches only under that tool: see
 [Know what a touch does](compose-reader.md#know-what-a-touch-does).
 
 Each document has its own active tool, so switching tabs doesn't carry it over. Disable the button of

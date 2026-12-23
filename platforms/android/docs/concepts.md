@@ -375,7 +375,7 @@ search.resetSettings() // back to what the config gave
 | `selection` | The selection's color and handles, and how far a drag goes before it selects |
 | `interaction` | The tool a newly opened document starts with |
 | `annotations` | Each tool's defaults, what happens after a create, snapping. Read and patched as JSON |
-| `form` | Validation, focus, which fields can be filled. Read when a document opens |
+| `form` | Validation, focus, how fields look, which fields can be filled. Your own field tools are here too, and only those are read when a document opens |
 | `signatures` | How signing works, certifying, timestamps |
 | `stamps`, `redaction`, `measurement` | A stamp's preview and dates, a mark's fill and text, the scale and its presets |
 | `history` | How many steps to keep, 100 at first |

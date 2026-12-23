@@ -69,7 +69,7 @@ The others are flags. `print` is on for a new annotation and the rest are off.
 | `readOnly` | People can't select or change it |
 | `locked` | People can't move, restyle or delete it, and can still select it |
 | `lockedContents` | People can't change its text |
-| `noZoom`, `noRotate` | It keeps its size as the page zooms, or stays upright as the page turns |
+| `noZoom`, `noRotate` | It keeps its size as the page zooms in past 100% (below that it shrinks with the page), or stays upright as the page turns |
 | `toggleNoView` | Some events turn `noView` around |
 
 Flags stop people, not code: see [What people may change](annotations.md#what-people-may-change).
@@ -81,7 +81,7 @@ Each kind's draft has the ones that apply to it.
 
 | Field | What it is | Default from code |
 |---|---|---|
-| `color` | The line, or the mark on text | `#ff0000`; `#ffff00` for a highlight, a note and an attached file; `#000000` for the other marks on text and a text box's border |
+| `color` | The line, or the mark on text | `#ff0000`; `#ffff00` for a highlight, a note and an attached file; `#000000` for an underline, a squiggly line, a strikeout and a text box's border |
 | `interiorColor` | The fill, or the fill of a closed line ending | none |
 | `opacity` | 0 to 1, for the whole annotation | 1 |
 | `strokeWidth` | The line's width in points | 1 |
@@ -453,7 +453,7 @@ val bytes = annotations.drafts.readAttachment(ref)
 
 The file needs a name. For one the user picked, `AnnotationAttachmentFile(resolver, uri)` reads it,
 up to 64 MiB. From code, the icon is 24 by 24 points with `point` at its top left. The `ATTACHMENT`
-tool places one of 20 by 20 with the tap in its middle. Both keep their size as the page zooms. It's
+tool places one of 20 by 20 with the tap in its middle. Both keep their size as the page zooms in past 100%, and shrink with it below that. It's
 one of `PAPERCLIP`, `PUSH_PIN`, `GRAPH` and `TAG`, a yellow paperclip unless you change it, and an
 icon it doesn't know from another app reads as `PUSH_PIN`.
 

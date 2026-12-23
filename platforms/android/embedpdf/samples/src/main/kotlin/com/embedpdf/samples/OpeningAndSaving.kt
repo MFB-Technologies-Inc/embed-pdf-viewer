@@ -50,6 +50,8 @@ import kotlin.concurrent.thread
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -168,6 +170,8 @@ suspend fun openProtected(
                 wrongBefore = true
             }
         }
+        // The open itself can't be cancelled, so a cancel that came during it counts here.
+        currentCoroutineContext().ensureActive()
         unlocked = true
         return document
     } finally {

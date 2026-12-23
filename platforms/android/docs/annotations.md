@@ -397,8 +397,9 @@ To style part of the text, report the editor's selection with
 `BasicTextField` above takes a `String`, which reports no selection. Use the one that takes a
 `TextFieldValue`, and pass `value.selection.min until value.selection.max`.
 
-With only a cursor, an empty range, the format applies to what the user types next. With no range it
-applies to the whole box. Text that's partly bold turns bold first, and regular on the next call.
+With only a cursor, an empty range, a format does nothing: `draftContents` sends plain text, so what the
+user types next stays as it was. Style a range once it's typed. With no range the format applies to the
+whole box. Text that's partly bold turns bold first, and regular on the next call.
 `selection.update` with a font, size or color follows the same rules.
 
 > Important: `draftContents` replaces the text as plain text. The next change you send drops the
@@ -503,7 +504,7 @@ A tool starts with its own style and decides what a touch makes. Activate one wi
 | `FREE_TEXT_CALLOUT` | Points at the spot, then places the bend and the box |
 | `NOTE`, `ATTACHMENT` | Taps to place a 20 by 20 point icon |
 | `STAMP` | Taps to place a picture |
-| `LINK` | Drags the area |
+| `LINK` | Drags the area. The link leads nowhere until you set its target: on `AnnotationEventCreated`, ask for one and [update it](#create-read-and-update-annotations) with a `LinkAnnotationPatch` |
 
 `DISTANCE`, `PERIMETER`, `AREA` and `CALIBRATE` are for [measuring](measurements.md), and `REDACT`
 for [redaction](redaction.md). On a turned page, new text, stamps, notes and shapes are placed so

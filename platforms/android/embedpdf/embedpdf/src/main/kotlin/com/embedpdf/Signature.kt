@@ -326,12 +326,13 @@ public typealias SignatureCompletionStatus = uniffi.epdf_plugin_signature.Signat
 public typealias SignatureFinishOptions = uniffi.epdf_plugin_signature.SignatureFinishOptions
 /**
  * What [SignatureCapability.finish] locks over the signer's part:
- * [SignatureFinishLockWithout], no lock of its own, or
+ * [SignatureFinishLockWithout], the lock `sign` uses by default, or
  * [SignatureFinishLockFields]. Left out, it is the signer's part.
  */
 public typealias SignatureFinishLock = uniffi.epdf_plugin_signature.SignatureFinishLock
 /**
- * A [SignatureFinishLock]: no lock of the signature's own.
+ * A [SignatureFinishLock]: no lock of `finish`'s own. The one [SignatureCapability.sign] uses by
+ * default still applies.
  */
 public typealias SignatureFinishLockWithout = uniffi.epdf_plugin_signature.SignatureFinishLock.Without
 /**
@@ -438,7 +439,8 @@ public typealias SignatureEventTargetChanged = uniffi.epdf_plugin_signature.Sign
  */
 public typealias SignatureEventSignRequested = uniffi.epdf_plugin_signature.SignatureEvent.SignRequested
 /**
- * A [SignatureEvent]: a signed field was activated, and your app shows its facts.
+ * A [SignatureEvent]: your app called [SignatureCapability.requestInspection], and shows the signed
+ * field's facts.
  */
 public typealias SignatureEventInspectionRequested = uniffi.epdf_plugin_signature.SignatureEvent.InspectionRequested
 /**
@@ -884,8 +886,10 @@ public class SignatureCapability internal constructor(
      * signature field while no mark is drawn in it.
      *
      * Throws before anything is written for no field to sign, a field you
-     * may not sign, another `finish` running, a pending two-step signing, or
-     * no key. Cancelling the caller throws its `CancellationException`. While
+     * may not sign, another `finish` running, or a pending two-step signing.
+     * With no signer it throws `invalid-input` only once the form is
+     * complete, after the day of signing and the typed text are written.
+     * Cancelling the caller throws its `CancellationException`. While
      * the call waits for the signer, the cancel reaches the kernel on the
      * cancelling thread. A signer that answers after the cancel seals nothing.
      *

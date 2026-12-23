@@ -130,7 +130,8 @@ public typealias ActionPolicyDecision = uniffi.epdf_plugin_actions.ActionPolicyD
  */
 public typealias TriggerGates = uniffi.epdf_plugin_actions.TriggerGates
 /**
- * When a document's opening actions run. `AUTO` waits for a UI handler or the first user action.
+ * When a document's opening actions run. `AUTO` waits for a UI handler, or for the first
+ * action the user sets off (a scroll isn't one).
  * If they're still waiting when a will-save, will-print or will-close event starts, they run
  * before that event. `HEADLESS` runs them as the document opens, for an app without a stage.
  * `OFF` skips them.

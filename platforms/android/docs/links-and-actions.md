@@ -281,7 +281,7 @@ For a print action, the document's print actions already run around your handler
 `runDocumentVerb` there, or they run twice.
 
 > Important: Inside the block, don't save (`save`, `saveLayer`), run an action (`dispatch`, `execute`,
-> `executeNamed`), or call `prepareClose` or `runDocumentVerb` again. They wait for the block to end and
+> `executeNamed`, or the form capability's `activate`), or call `prepareClose` or `runDocumentVerb` again. They wait for the block to end and
 > the block waits for them, so neither finishes, and later saves and actions wait too.
 
 ### Take a form submission
@@ -375,7 +375,8 @@ always runs its action.
 | annotation | a pointer enters, leaves or presses it, or focus moves | `TriggerGates(annotation = false, …)` |
 
 `openSequence` sets when a document's opening actions run. `AUTO`, the default, waits for the first
-UI handler or the first thing the user does. If they're still waiting when the document is saved,
+UI handler, or for the first action the user sets off, such as a press on a button. Scrolling and zooming
+don't count. If they're still waiting when the document is saved,
 printed or closed, they run before that. `HEADLESS` runs them at once, and `OFF` never does. Page
 actions wait for the opening ones.
 

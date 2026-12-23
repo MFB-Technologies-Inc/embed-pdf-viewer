@@ -480,7 +480,9 @@ viewer.
 
 ### What one step holds
 
-Each call is a step of its own, except a metadata change, which is none, and a call that takes a list is one step for the whole list. You
+Each call is a step of its own, and a call that takes a list is one step for the whole list. Three kinds
+of call add no step, so `undo()` takes back the edit before them: a metadata change, `setButtonImage`, and
+an annotation call with `history = false`. You
 can't group several calls into one step, or make a set of them succeed or fail together.
 
 If a part of a step has changed since, by another user's synced edit for example, the undo leaves
