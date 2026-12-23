@@ -32,8 +32,9 @@ public typealias FormFocusSettings = uniffi.epdf_plugin_form.FormFocusSettings
 public typealias FormFocusSettingsPatch = uniffi.epdf_plugin_form.FormFocusSettingsPatch
 /**
  * How the viewer paints fields over the PDF's own look, as CSS colors: the edge of a field with no
- * border of its own and no tint (`border`), the fill of one with no background (`background`), its
- * text and check mark where it has no color (`color`), the tint of the user's fields and how
+ * border of its own and no tint (`border`), what's behind the text of one with no background while
+ * the user types (`background`, which `PdfReader` doesn't use), its text and check mark where it has
+ * no color (`color`), the tint of the user's fields and how
  * strongly it shows (`tint`, 0 to 1), the placeholder's color, and the edge of a required field
  * that's still empty (`required`, `null` for none). None of it is written into the PDF.
  */

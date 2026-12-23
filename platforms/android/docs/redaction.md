@@ -160,7 +160,7 @@ return viewer.save(document, SaveMode.REWRITE)
 | Call | What it applies |
 | --- | --- |
 | `apply(refs)` | These marks. Skips any that aren't pending, and throws `not-found` when none is. |
-| `applyPages(pages)` | Every mark on these pages. Throws `invalid-input` for an empty list. |
+| `applyPages(pages)` | Every mark on these pages. Throws `invalid-input` for an empty list or a page listed twice. |
 | `applyAll()` | Every mark in the document |
 
 > Important: `applyPages` and `applyAll` also apply marks that were in the file when you opened it,
@@ -214,8 +214,8 @@ so check these yourself:
 - Bookmark titles and attached files. See [Document structure](document-structure.md).
 - The document's title, author and other properties.
 - A form field's value, when the field also has a box outside the mark.
-- A calculated field's value, when the field has several boxes and all of them are removed. The list of
-  calculations can keep the field in the file. Clear the field before you apply.
+- A calculated field's value, even when all its boxes are removed and also when it has only one. The list
+  of calculations can keep the field, and its value, in the file. Clear the field before you apply.
 - The form's XFA data, when `formKind` is [`XFA`](forms-and-signatures.md). It can repeat field
   values inside the file, and applying doesn't change it.
 

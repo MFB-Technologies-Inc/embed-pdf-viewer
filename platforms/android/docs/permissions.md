@@ -84,7 +84,7 @@ misspelled `doc.` entry isn't skipped: every open fails with `invalid-input`. Le
 in `annotate.modify`, and the entry counts as a plugin's permission, so it grants nothing and nothing
 tells you.
 
-A few permissions bring others along. `doc.annotate.modify` and any `annotations:` entry include
+A few permissions bring others along. `doc.render` includes `doc.render.thumbnail`. `doc.annotate.modify` and any `annotations:` entry include
 `doc.annotate.read`. `doc.forms.modify` includes filling, and filling or any `fields:` entry includes
 `doc.forms.read`. Nothing else does: `doc.print.high` doesn't include `doc.print`, and `doc.download`
 doesn't include `doc.download.flattened`.
@@ -292,7 +292,7 @@ The answers can change while a document is open, when it's unlocked or signed. A
 ## Hide or disable commands
 
 In a toolbar you build from commands, the download command and the snapshot tool are hidden when the
-scope refuses them, and the print command always is. You can show them disabled instead, with the reason.
+scope refuses them, and the print command always is for an open document. You can show them disabled instead, with the reason.
 Other commands don't say what they need: a tool the user may not use is just disabled, and so are
 `snapshot:copy`, `snapshot:save` and `snapshot:clear` while there's no snapshot. You can also turn
 commands off for reasons of your own:

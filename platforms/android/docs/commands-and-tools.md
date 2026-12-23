@@ -108,7 +108,7 @@ A [`ResolvedCommand`](#build-a-toolbar) carries the same sentence as `disabledRe
 shown disabled for one of the last two reasons.
 
 Only `document:download`, `document:print` and `tool:snapshot` report `NOT_ALLOWED`, and
-`document:print` always does, unless you replace it. The others are just disabled. A command of
+`document:print` always does for an open document, unless you replace it. The others are just disabled. A command of
 yours can't declare the permission it needs either. Read it with [`viewer.allows`](permissions.md)
 when the document opens, keep the answer, and return it from `enabled`. Use `locked` when you want a
 sentence with it:

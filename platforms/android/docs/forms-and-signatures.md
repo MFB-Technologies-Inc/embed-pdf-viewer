@@ -161,8 +161,8 @@ returns the ones that changed. `form.reset(listOf(ref))` resets only those, and 
 
 ## Store values and fill them in later
 
-`exportValues` returns the values by full name. A field that has never held a value isn't in it, and
-neither is a dropdown or list box that was cleared. To restore answers into a form that already has some,
+`exportValues` returns the values by full name. A field that holds no value isn't in it: one never
+filled in, a dropdown or list box that was cleared, or a text field that was reset and has no default. To restore answers into a form that already has some,
 add those names yourself with `null`. Buttons, pictures and signatures are never
 in it. `importValues` takes the same JSON. It
 [doesn't check or format dates](#fill-in-dates).

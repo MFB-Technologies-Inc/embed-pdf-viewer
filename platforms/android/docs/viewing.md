@@ -235,13 +235,17 @@ The reader draws no scrollbar. `scrollMetrics()` has what you need for one, in d
 <!-- sample: Viewing.kt#scroll-thumb -->
 ```kotlin
 val stage = session.reader.stage
-val camera by session.reader.camera.collectAsState()
-// Every camera move reads the metrics again.
-val metrics by produceState<StageScrollMetrics?>(null, stage, camera) {
-    value = try {
-        stage.scrollMetrics()
+val metrics by produceState<StageScrollMetrics?>(null, session) {
+    try {
+        coroutineScope {
+            // A scroll, a resize and a page edit are all revisions. Listen first, then read once.
+            launch(start = CoroutineStart.UNDISPATCHED) {
+                session.viewer.observeStateRevisions().collect { value = stage.scrollMetrics() }
+            }
+            value = stage.scrollMetrics()
+        }
     } catch (e: PdfException) {
-        null // the document closed, say
+        value = null // the document closed, say
     }
 }
 Box(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopRight) {

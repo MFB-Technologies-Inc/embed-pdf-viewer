@@ -147,8 +147,9 @@ public typealias ScaleChangeReportScaleFailed = uniffi.epdf_plugin_measurement.S
 /**
  * One page's re-measurement after its scale changed.
  *
- * `scale` is the scale written (`null` after a clear), `updatedJson` the `AnnotationRef` records of
- * the annotations re-measured, and `skipped` and `failed` the ones that weren't. `error` is set,
+ * `scale` is the scale the page now measures in: the one written, or the default after a clear.
+ * `updatedJson` is the `AnnotationRef` records of
+ * the annotations re-measured, and `skipped` and `failed` are the ones that weren't. `error` is set,
  * and nothing is re-measured, when the document's annotations aren't loaded.
  */
 public typealias ScaleRecalibration = uniffi.epdf_plugin_measurement.ScaleRecalibration

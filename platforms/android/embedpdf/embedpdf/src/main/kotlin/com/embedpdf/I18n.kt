@@ -85,7 +85,8 @@ public typealias LocaleLoader = uniffi.epdf_plugin_i18n.LocaleLoader
 /**
  * Where a [LocaleLoader] answers one load. Call `finish(pack)` with the
  * [LocalePack], or fail it with [fail]; the first answer wins. A pack whose
- * keys don't form a tree fails the switch with `invalid-input`.
+ * keys don't form a tree fails the switch with `operation-failed`, and the
+ * `LocaleLoadFailed` event gives `invalid-input` as the reason.
  */
 public typealias LocaleLoadCompletion = uniffi.epdf_plugin_i18n.LocaleLoadCompletion
 

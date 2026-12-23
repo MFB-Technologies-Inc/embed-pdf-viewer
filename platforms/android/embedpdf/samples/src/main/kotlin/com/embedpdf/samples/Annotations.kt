@@ -320,6 +320,8 @@ suspend fun arrangeAndCopy(viewer: PdfViewer, document: DocumentInfo, ref: Annot
 suspend fun arrangeTheSelection(viewer: PdfViewer, document: DocumentInfo, page: PageRef, area: Rect) {
     // region select
     val selection = viewer.annotations(document).selection
+    // A select that finds nothing keeps the old selection, so clear that first.
+    selection.clear()
     // Everything the area touches. select(refs) and selectAll(page) do it by ref and by page.
     selection.select(area, page)
     if (selection.canGroup()) selection.group()

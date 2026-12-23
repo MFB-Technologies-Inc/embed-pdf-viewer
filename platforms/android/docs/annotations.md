@@ -166,13 +166,15 @@ size moves the drawing and another size stretches it. A turned drawing can only 
 unless it's a box at a quarter turn: resize its `box` instead. A `rect` together with new points or
 a new `box`, or one without a width or height, throws `invalid-input`.
 
-The four marks on text turn into each other, and so do a rectangle and an ellipse. Any other change
+The four marks on text turn into each other, and so do a rectangle and an ellipse. A strikeout made by
+`REPLACE_TEXT` needs `"intent": null` in the same JSON. Any other change
 of kind throws `invalid-input`.
 
 `delete` takes everything that hangs on an annotation: replies and their replies, and the popup. A
 group made here hangs on its backmost member, so deleting that one takes the whole group, and deleting another
-takes only that one. To delete a group whichever member you have, select it and call
-`selection.delete()`. It's one undo step. If the user may not delete one of those, a colleague's
+takes only that one. To delete a group whichever member you have, call `selection.clear()`, select
+the member and call `selection.delete()`. Without the `clear()`, a member that can't be selected, such as
+a read-only one, leaves the user's own selection in place, and that is what goes. It's one undo step. If the user may not delete one of those, a colleague's
 reply for instance, nothing is deleted. `canDelete(ref)` has checked all of it.
 
 ## Copy and reorder
@@ -590,6 +592,8 @@ From code:
 <!-- sample: Annotations.kt#select -->
 ```kotlin
 val selection = viewer.annotations(document).selection
+// A select that finds nothing keeps the old selection, so clear that first.
+selection.clear()
 // Everything the area touches. select(refs) and selectAll(page) do it by ref and by page.
 selection.select(area, page)
 if (selection.canGroup()) selection.group()

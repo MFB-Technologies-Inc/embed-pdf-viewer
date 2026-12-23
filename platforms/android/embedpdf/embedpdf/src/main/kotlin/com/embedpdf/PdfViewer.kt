@@ -538,6 +538,9 @@ public class PdfViewer(
      * An editing-layer artifact, which needs its original base to restore with
      * `open(base, layer)`. Use [save] for a standalone PDF. Needs `doc.download`.
      *
+     * Completing a signature makes the signed bytes the base: a layer saved afterwards holds only
+     * what came after the signature, and is refused over the PDF you opened.
+     *
      * A save that started runs to its end even when the caller is cancelled, and the caller then
      * sees its cancellation rather than the bytes (see the
      * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).

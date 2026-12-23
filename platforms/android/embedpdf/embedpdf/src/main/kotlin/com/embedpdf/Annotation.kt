@@ -703,17 +703,23 @@ public class AnnotationSelectionCapability internal constructor(
     private val handle: AnnotationSelectionHandle,
     internal val viewer: PdfViewer,
 ) {
-    /** Selects [refs], replacing the selection, or adding to it with [adding]. */
+    /**
+     * Selects [refs], replacing the selection, or adding to it with [adding]. When none of them can
+     * be selected, the selection stays as it was. An empty list clears it, unless [adding] is set.
+     */
     public suspend fun select(refs: List<AnnotationRef>, adding: Boolean = false) {
         viewer.call { handle.select(refs, adding) }
     }
 
-    /** Every annotation, or every one on [page]. */
+    /**
+     * Every annotation, or every one on [page]. When there is none to select, the selection stays
+     * as it was; a page the document doesn't have clears it.
+     */
     public suspend fun selectAll(page: PageRef? = null) {
         viewer.call { handle.selectAll(page) }
     }
 
-    /** Every annotation in a page-space [rect]. */
+    /** Every annotation in a page-space [rect]. When there is none, the selection stays as it was. */
     public suspend fun select(rect: Rect, page: PageRef) {
         viewer.call { handle.selectInRect(page, rect) }
     }

@@ -28,7 +28,8 @@ a PDF](#unlock-a-pdf) shows how to close it in that case.
 > Note: A locked PDF opens with status `LOCKED`. The open can succeed even when you supply the
 > wrong password. Wait for `READY` before calling plugins that need the document's contents.
 
-An open also makes its tab the active one, unless you pass `activate = false`. Calls that take an
+An open also makes its tab the active one, unless you pass `activate = false`. The first tab in an empty
+viewer becomes active either way. Calls that take an
 optional document act on the active tab when you leave it out.
 
 There's no call that opens a list. Open the files in a loop, and decide what a failure means for
@@ -342,6 +343,10 @@ Use `saveLayer` if your app stores edits and the base PDF separately. In a suspe
 the byte-for-byte `original` PDF from before any edits, then use the started `viewer` and the edited
 `document` to save a layer and restore it over that base.
 
+> Important: Signing changes the base. A layer saved after a signature holds only what came after it, and
+> doesn't open over `original`. Once the document is signed, call `save` and keep those bytes as the new
+> base.
+
 <!-- sample: OpeningAndSaving.kt#save-layer -->
 ```kotlin
 // The layer holds the edits alone, and needs the original PDF to open again.
@@ -519,7 +524,9 @@ class UnsavedChanges {
 
 Launch `observe` before the user can edit, since it sees only the changes made while it collects.
 Merge in a flow for each other plugin that edits: outline, attachments, metadata, redaction and
-signatures each have an `observeEvents()` of their own. Three form calls send
+signatures each have an `observeEvents()` of their own. Call `ensureLoaded()` on the outline and the
+attachments first, or they report nothing, and keep only their `Changed` events: loading sends a
+`Resynced` one. Three form calls send
 no event this class listens for: set the flag yourself after `repair`, `updateWidget` and
 `reorderCalculations`. Otherwise the flag errs on
 the side of asking. A drawing that the save itself finishes can report a change after the flag was cleared, and an undo

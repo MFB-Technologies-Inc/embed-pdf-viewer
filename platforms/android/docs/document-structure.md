@@ -405,7 +405,8 @@ A key is 1 to 127 printable ASCII characters with no leading slash. A standard n
 ## Follow changes
 
 The outline, attachments and metadata each report changes, whether from your code, the user, an
-undo or a synced edit. Start this before the first edit, with the three capabilities:
+undo or a synced edit. Start this before the first edit, with the three capabilities. Then
+call `ensureLoaded()` on the outline and the attachments: until they're loaded, they report no changes.
 
 <!-- sample: DocumentStructure.kt#structure-events -->
 ```kotlin

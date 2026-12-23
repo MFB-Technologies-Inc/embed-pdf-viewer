@@ -297,7 +297,7 @@ public class RedactionCapability internal constructor(
      *
      * Doesn't check the user's permissions: call [canApply] first.
      *
-     * @throws PdfException with [PdfException.Code.INVALID_INPUT] for an empty [pages],
+     * @throws PdfException with [PdfException.Code.INVALID_INPUT] for an empty [pages] or a page listed twice,
      *   [PdfException.Code.NOT_FOUND] for a page that isn't in the document,
      *   [PdfException.Code.UNSUPPORTED] when the engine has no redaction service, or
      *   [PdfException.Code.INSTANCE_CLOSED] after the document closes.

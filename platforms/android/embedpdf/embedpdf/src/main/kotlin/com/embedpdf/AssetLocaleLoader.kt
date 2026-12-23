@@ -13,8 +13,10 @@ import java.io.FileNotFoundException
  * `I18nConfig(lazyLocales = listOf("es"), loader = AssetLocaleLoader(context.assets))`.
  * Reads off the kernel thread, on [Dispatchers.IO].
  *
- * A missing file fails the switch with `operation-failed`, and a file that
- * isn't a locale pack with `invalid-input`.
+ * A missing file, or one that isn't a locale pack, makes
+ * [I18nCapability.setLocale] throw `operation-failed`. The `LocaleLoadFailed`
+ * event says which: `operation-failed` for a missing file, `invalid-input` for
+ * one that isn't a locale pack.
  */
 public class AssetLocaleLoader(
     private val assets: AssetManager,
