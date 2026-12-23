@@ -366,11 +366,14 @@ those, but it covers actions only.
 > \[!IMPORTANT]
 > Two kinds of script run whatever the policy, the open sequence and the triggers say: a field's own
 > scripts, each time a value is set, and the document's start-up scripts, before the first script of
-> any kind. Only leaving JavaScript off stops them.
+> any kind. Leaving JavaScript off stops them all. To keep button scripts and stop field scripts,
+> set `Validation = FormValidation.None` on the form's [FormConfig](/docs/native/dotnet/reference/embedpdf-viewer#api-981588299e57c821fdc29dc8). Then values
+> aren't checked as they're set, totals aren't calculated, and `ValidateValuesAsync` and
+> `FinishAsync` still run the field scripts.
 
-A script can read and write field values, show or hide fields, show an alert, move to a page, and
-ask to print, reset or submit the form. A submission always goes through the policy and your
-handler. The other two don't:
+A script can read and write field values, show or hide fields, read annotations and, when the scope
+allows it, change them, show an alert, move to a page, and ask to print, reset or submit the form. A
+submission always goes through the policy and your handler. The other two don't:
 
 * A script's reset ignores the policy, so `ResetForm` set to `Block` doesn't stop it.
 * A print from a field's own script, such as a `validate` one, reaches your handler's `Print`
@@ -388,11 +391,16 @@ XFA scripts never run.
 > the message `ScriptBudget.maxExecutionMs must be a positive safe integer`, and the value isn't
 > set. That includes any field with a date or time format, a field with both a `validate` and a
 > `format` script, and a form with two or more calculated fields. `SetValuesAsync` doesn't throw
-> then: it lists the fields in `Failed`. `ValidateValuesAsync` and
-> [`FinishAsync`](/docs/native/dotnet/articles/signature-workflows#finish-a-signers-part) check every filled-in field, so they
-> fail the same way as soon as two of them have scripts, and the signer can't finish. A larger
-> budget doesn't help. For forms like these, leave JavaScript off: dates are still checked without
-> it, and totals aren't calculated.
+> then: it lists the fields in `Failed`. A larger budget doesn't help.
+>
+> `ValidateValuesAsync` and [`FinishAsync`](/docs/native/dotnet/articles/signature-workflows#finish-a-signers-part) fail the
+> same way as soon as one filled-in text field has a `keystroke` script, which every date and time
+> format adds. One such field is enough, and the signer can't finish. Fields with the `date-signed`
+> purpose are skipped and don't count.
+>
+> For forms like these, leave JavaScript off: dates are still checked without it, and totals aren't
+> calculated. `FormValidation.None` also lets the values be set, but doesn't help the two calls that
+> check.
 
 ### Limits
 
@@ -440,9 +448,11 @@ await actions.UpdateSettingsAsync(new ActionsSettingsPatch
 
 ## Opening and closing actions
 
-A document can name a page to open at and an action to run on opening. With
-`OpenSequence.Auto`, the default, both wait for your UI handler or for the person's first click, so
-an alert has somewhere to go. `Headless` runs them as the document opens. `Off` never runs them.
+A document can name a page to open at and an action to run on opening. With `OpenSequence.Auto`, the
+default, both wait for your UI handler or for the person's first click, so an alert has somewhere to
+go. The first save, print or `PrepareCloseAsync` runs them too, so a server that opens and saves a
+file runs its opening action unless you choose `Off`. `Headless` runs them as the document opens.
+`Off` never runs them.
 
 To stop every action a document starts by itself, turn the triggers off too. With JavaScript on,
 that still leaves [the scripts no policy stops](/docs/native/dotnet/articles/actions#run-document-javascript):
@@ -526,8 +536,8 @@ gains, so before you open files from strangers:
 1. Leave JavaScript off, or accept that Jint runs in your process.
 2. Send every address through [one check](/docs/native/dotnet/articles/actions#open-web-links-safely) and show it before opening it.
 3. Install a submit handler only if your forms use one, and choose the endpoint yourself.
-4. Turn off the triggers and the open sequence if nothing should happen without a click. That holds
-   only with JavaScript off.
+4. Turn off the triggers and the open sequence if nothing should happen without a click. With
+   JavaScript on, [field scripts and start-up scripts](/docs/native/dotnet/articles/actions#run-document-javascript) can still run.
 5. Treat file names, metadata, alerts and annotation text as text. Never render them as HTML.
 
 ## What the viewer contacts

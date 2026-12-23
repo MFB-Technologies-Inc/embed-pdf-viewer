@@ -275,9 +275,11 @@ missing permission in a sentence for your logs, and there's no property to read 
 arrive in an event, such as [AnnotationEvent.WriteFailed](/docs/native/dotnet/reference/embedpdf-viewer#api-8a1207e1e12d76ff44c1cc91), carry a
 [PluginErrorInfo](/docs/native/dotnet/reference/embedpdf-viewer#api-0e0a5329ad5e334f811dc163), whose `Permission` holds the name when there is one.
 
-Two things don't throw. A list the person may not read comes back empty: without `doc.annotate.read`,
-`ListAsync` returns no annotations. And a tool they may not use still activates, but draws nothing.
-Disable its button when [CanUseToolAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-04e026cdf47f8c61901ba420) is `false`.
+Two things don't throw. A list the person may not read comes back empty: without
+`doc.annotate.read`, `ListAsync` returns no annotations. And an annotation tool they may not use
+still activates, but draws nothing. A [tool of your
+own](/docs/native/dotnet/articles/commands-and-panels#make-a-tool-of-your-own) has to check for itself. Disable its button
+when [CanUseToolAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-04e026cdf47f8c61901ba420) is `false`.
 
 [Commands](/docs/native/dotnet/articles/commands-and-panels) do these checks for you. They hide what the person may never do,
 or show it disabled with [NotAllowedMode](/docs/native/dotnet/reference/embedpdf-viewer#api-f14023816906ea5077910bb6). Turning a command or a tool off only changes

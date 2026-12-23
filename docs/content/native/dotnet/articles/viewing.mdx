@@ -116,6 +116,9 @@ fast flick. Only a gesture that starts at that edge turns: zoomed in, the first 
 edge and the next one turns the page. One gesture turns one page. Set `TurnGestures` to `false` to
 leave turning to your buttons.
 
+`WheelByAsync` turns pages the same way, once for each push of the wheel, and a pause of 200 ms ends
+a push. So don't add page turning of your own to the wheel. `TurnGestures` turns this off too.
+
 ### Spacing
 
 | Setting     | What it is                                                            | Default     |

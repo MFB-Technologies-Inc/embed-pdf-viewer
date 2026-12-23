@@ -254,15 +254,15 @@ await form.UpdateSettingsAsync(new FormSettingsPatch
 });
 ```
 
-| [FormSettings](/docs/native/dotnet/reference/embedpdf-viewer#api-0c95152afca73a84870ecfd3) | Default                | What it does                                                          |
-| ------------------------------------------------------------------------------------------ | ---------------------- | --------------------------------------------------------------------- |
-| `Validation`                                                                               | `Scripts`              | `None` checks nothing, not even dates                                 |
-| `Fillable`                                                                                 | `All`                  | The kinds people may fill in; `None` makes the form read-only to them |
-| `Fields.Tint`                                                                              | 0.16                   | How strongly a field that's yours is tinted; 0 turns it off           |
-| `Fields.TintColor`                                                                         | none                   | The tint of a field in no group                                       |
-| `Fields.AnyoneTintColor`                                                                   | `#0891b2`              | The tint of a field anyone may fill in                                |
-| `Fields.Placeholder`                                                                       | `rgb(31 42 68 / 0.55)` | The color of placeholder text                                         |
-| `Fields.Required`                                                                          | none                   | The edge of a required field that's still empty                       |
+| [FormSettings](/docs/native/dotnet/reference/embedpdf-viewer#api-0c95152afca73a84870ecfd3) | Default                | What it does                                                                                              |
+| ------------------------------------------------------------------------------------------ | ---------------------- | --------------------------------------------------------------------------------------------------------- |
+| `Validation`                                                                               | `Scripts`              | `None` accepts any value as it's set, dates included. `ValidateValuesAsync` and `FinishAsync` still check |
+| `Fillable`                                                                                 | `All`                  | The kinds people may fill in; `None` makes the form read-only to them                                     |
+| `Fields.Tint`                                                                              | 0.16                   | How strongly a field that's yours is tinted; 0 turns it off                                               |
+| `Fields.TintColor`                                                                         | none                   | The tint of a field in no group                                                                           |
+| `Fields.AnyoneTintColor`                                                                   | `#0891b2`              | The tint of a field anyone may fill in                                                                    |
+| `Fields.Placeholder`                                                                       | `rgb(31 42 68 / 0.55)` | The color of placeholder text                                                                             |
+| `Fields.Required`                                                                          | none                   | The edge of a required field that's still empty                                                           |
 
 `Fields.Border`, `Fields.Background`, `Fields.Color` and `Focus.Color` style the controls too. None
 of these colors is saved in the PDF: they're for the controls you draw.
