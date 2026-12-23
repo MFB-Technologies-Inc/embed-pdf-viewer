@@ -16,14 +16,19 @@ the document's [RenderCapability](/docs/native/dotnet/reference/embedpdf-viewer#
 
 ## Render a page
 
-`widthOnScreen` is how wide you'll draw the page, in your framework's units, and `pixelRatio` the
-display's device pixels in one unit:
+`info` is the page's [PageInfo](/docs/native/dotnet/reference/embedpdf-viewer#api-2903bceff52b157e0a2520b7) from `GetPagesAsync`, `widthOnScreen` how wide you'll
+draw the page, in your framework's units, and `pixelRatio` the display's device pixels in one unit:
 
 ```csharp
 using var render = await viewer.GetRenderAsync(document);
 
 // Ask for device pixels: the width on screen times the display's pixels per unit.
-var rendered = await render.RenderPageAsync(page, new RenderPageOptions { Width = widthOnScreen * pixelRatio });
+// A page can carry a turn of its own, which a render leaves out unless you pass it.
+var rendered = await render.RenderPageAsync(info.Page, new RenderPageOptions
+{
+    Width = widthOnScreen * pixelRatio,
+    Rotation = info.Geometry.Turn,
+});
 Console.WriteLine($"{rendered.Width} by {rendered.Height} pixels, {rendered.Scale} per point");
 ```
 
@@ -34,8 +39,11 @@ inch, and 2 is 144. `Width` wins when you set both, and with neither the scale i
 A page is drawn on opaque white. There's no option for another color or for a transparent
 background.
 
-`Rotation` turns the picture on top of the page's own rotation, and `Width` is then the turned
-picture's width. `Rect` picks a part of the page, in page space:
+Without `Rotation` you get the page unturned, even when the file says it shows turned. Pass the
+page's own `Turn`, as above, or turn the picture afterwards with `PageGeometry.ToDisplay`. The value
+is the whole turn and isn't added to the page's own. `Width` is the turned picture's width.
+
+`Rect` picks a part of the page, in page space:
 
 ```csharp
 // A 2 by 1 inch piece from the page's top left, at 300 pixels an inch.

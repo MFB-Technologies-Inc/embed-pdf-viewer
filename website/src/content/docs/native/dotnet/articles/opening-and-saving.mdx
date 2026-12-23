@@ -513,7 +513,9 @@ metadata, measurement, redaction and signatures. Always pass the history's: undo
 annotation or form field raises no other event that says so. Undoing back to the saved state counts
 as a change too, so the prompt can come up with nothing new to save.
 
-`UpdateWidgetAsync` on the form capability raises no event at all. Call `MarkChanged` after it.
+Three calls change the file without an event you can count: `UpdateWidgetAsync` and `RepairAsync` on
+the form capability, and `AddValidationInfoAsync` on the signature capability. Call `MarkChanged`
+after each.
 
 A drawing or text that's still in progress raises no event until it's committed, which is why the
 example finishes it before it reads `HasChanges`. Text in an editor of your own isn't known to the

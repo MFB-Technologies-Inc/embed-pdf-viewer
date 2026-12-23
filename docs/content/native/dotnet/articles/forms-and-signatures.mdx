@@ -57,7 +57,7 @@ The value you set depends on the field's `Family`, and what it holds is in its `
 | ------------ | -------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | `Text`       | `Value`                                                                                                  | `Value`, with `MaxLength`, `Multiline`, `Password`, `Comb`                                                 |
 | `Checkbox`   | `Checked`, or `Value` with the export value of one box                                                   | `Checked`, `ExportValue`                                                                                   |
-| `Radio`      | `Value`, the export value of one button                                                                  | `Value`                                                                                                    |
+| `Radio`      | `Value`, the export value of one button                                                                  | `Value`, which is `Off` when none is chosen                                                                |
 | `Combobox`   | `Value`, one option's value                                                                              | `Value`, `Options`, `Edit`                                                                                 |
 | `Listbox`    | `SelectedValues`, more than one only with `MultiSelect`                                                  | `SelectedValues`, `Options`, `MultiSelect`                                                                 |
 | `Pushbutton` | A picture, if it's an [image field](/docs/native/dotnet/articles/forms-and-signatures#image-fields)      | `HasImage`, `TakesImage`                                                                                   |
@@ -306,10 +306,12 @@ with `SetFieldImageAsync(field, null)`, and a drawn mark with
 The JSON is an object of values by field name. An import is one undo step. A name the document
 doesn't have, or a field that doesn't take the value, is skipped or failed, and the rest go in. Both
 lists are in the [FormBatchResult](/docs/native/dotnet/reference/embedpdf-viewer#api-b631e2a0a9fbd4db04c08e53). Signatures and push buttons are left out of the
-export. Fields marked `NoExport` are in it: that mark only keeps a field out of the PDF's own submit
+export. So is a drop-down or a list with nothing chosen, so a choice the person cleared comes back
+as the template's when you import into a fresh copy: clear the ones missing from the JSON yourself.
+Fields marked `NoExport` are in it: that mark only keeps a field out of the PDF's own submit
 actions. What people type in a password field is in it as plain text, so keep the JSON as safe as
-the PDF. FDF and XFDF aren't supported. To move the fields themselves to another document,
-see [Move a design between documents](/docs/native/dotnet/articles/designing-forms#move-a-design-between-documents).
+the PDF. FDF and XFDF aren't supported. To move the fields themselves to another document, see [Move
+a design between documents](/docs/native/dotnet/articles/designing-forms#move-a-design-between-documents).
 
 ## Save answers as they change
 

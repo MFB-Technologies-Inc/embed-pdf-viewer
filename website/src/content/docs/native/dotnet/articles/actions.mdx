@@ -157,16 +157,16 @@ The policy has one row per kind of action and one column for what started it: th
 the pointer moved over something, or the document did it by itself as it opened, closed or turned
 a page.
 
-| Action                                 | Clicked (`User`)                                                                         | `Hover`              | By itself (`Lifecycle`) |
-| -------------------------------------- | ---------------------------------------------------------------------------------------- | -------------------- | ----------------------- |
-| Go to a place in the document          | runs, with `Stage` installed                                                             | the same             | the same                |
-| Next page and the other named commands | runs, with `Stage` installed                                                             | the same             | the same                |
-| Show or hide fields                    | runs, with `Form` installed                                                              | the same             | the same                |
-| Reset the form                         | runs, with `Form` installed                                                              | the same             | the same                |
-| JavaScript                             | off until you [turn it on](/docs/native/dotnet/articles/actions#run-document-javascript) | off                  | off                     |
-| Open a web address                     | your UI handler                                                                          | reported, not opened | reported, not opened    |
-| Print                                  | your UI handler                                                                          | blocked              | blocked                 |
-| Submit the form                        | your submit handler                                                                      | blocked              | blocked                 |
+| Action                                 | Clicked (`User`)                                                                                    | `Hover`              | By itself (`Lifecycle`) |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------- | -------------------- | ----------------------- |
+| Go to a place in the document          | runs, with `Stage` installed                                                                        | the same             | the same                |
+| Next page and the other named commands | runs, with `Stage` installed                                                                        | the same             | the same                |
+| Show or hide fields                    | runs, with `Form` installed                                                                         | the same             | the same                |
+| Reset the form                         | runs, with `Form` installed                                                                         | the same             | the same                |
+| JavaScript                             | off until you [turn it on](/docs/native/dotnet/articles/actions#run-document-javascript), then runs | the same             | the same                |
+| Open a web address                     | your UI handler                                                                                     | reported, not opened | reported, not opened    |
+| Print                                  | your UI handler                                                                                     | blocked              | blocked                 |
+| Submit the form                        | your submit handler                                                                                 | blocked              | blocked                 |
 
 Launching a program, opening another PDF, importing data, and playing a sound or a movie never
 run, and no setting turns them on. 3D views, renditions, article threads, layer switches and page
@@ -329,10 +329,11 @@ public sealed class LoggedNamedActions : IActionExecutor
 }
 ```
 
-It runs on the thread pool, so it may take its time and call the viewer. The policy is still
-checked first. The last executor registered for a kind wins. Disposing the registration doesn't
-bring the viewer's own handling back: actions of that kind then do nothing, so keep it for the
-life of the document.
+It runs on the thread pool, so it may take its time and call the viewer, with one exception: never
+wait there for `SaveAsync`, `PrepareCloseAsync` or another action. Those wait for the action you're
+in, so neither ever finishes. The policy is still checked first. The last executor registered for a
+kind wins. Disposing the registration doesn't bring the viewer's own handling back: actions of that
+kind then do nothing, so keep it for the life of the document.
 
 ## Run document JavaScript
 
@@ -360,6 +361,10 @@ Setting `Enabled` without an engine makes every script fail with a message that 
 `[actions] no script sandbox`. Changing `Enabled` later, with `UpdateSettingsAsync`, counts for the
 documents you open after that.
 
+Once on, scripts also run without a click: when the pointer moves over a button, and as the document
+opens, saves or prints. To allow clicks only, set `Hover` and `Lifecycle` to `Block` for
+`JavaScript` in an [ActionPolicyPatch](/docs/native/dotnet/reference/embedpdf-viewer#api-b4cb1093e7ff37714249fc86).
+
 A script can read and write field values, show or hide fields, show an alert, move to a page, and
 ask to print, reset or submit the form. A submission always goes through the policy and your
 handler. The other two don't:
@@ -380,8 +385,11 @@ XFA scripts never run.
 > the message `ScriptBudget.maxExecutionMs must be a positive safe integer`, and the value isn't
 > set. That includes any field with a date or time format, a field with both a `validate` and a
 > `format` script, and a form with two or more calculated fields. `SetValuesAsync` doesn't throw
-> then: it lists the fields in `Failed`. A larger budget doesn't help. For forms like these, leave
-> JavaScript off: dates are still checked without it, and totals aren't calculated.
+> then: it lists the fields in `Failed`. `ValidateValuesAsync` and
+> [`FinishAsync`](/docs/native/dotnet/articles/signature-workflows#finish-a-signers-part) check every filled-in field, so they
+> fail the same way as soon as two of them have scripts, and the signer can't finish. A larger
+> budget doesn't help. For forms like these, leave JavaScript off: dates are still checked without
+> it, and totals aren't calculated.
 
 ### Limits
 
@@ -458,8 +466,14 @@ await actions.PrepareCloseAsync();
 await viewer.CloseAsync(document);
 ```
 
-Around your own save or print, `RunDocumentVerbAsync` runs the document's before and after actions
-and calls your operation in between.
+`SaveAsync` runs the document's before and after save actions by itself. Around your own printing,
+`RunDocumentVerbAsync` with `DocumentVerb.Print` runs the print ones and calls your operation in
+between.
+
+> \[!WARNING]
+> Never call `SaveAsync`, or run another action, inside that operation. Each waits for the other,
+> and the document's saves and actions hang for good, with no error. Save the bytes to print before
+> the call.
 
 ## Watch what runs
 

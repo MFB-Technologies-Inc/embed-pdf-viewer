@@ -91,13 +91,13 @@ before it are refused the same way.
 `ApplyAsync` and `ApplySnapshotAsync` return a [SyncApplyResult](/docs/native/dotnet/reference/embedpdf-viewer#api-275ac6a7a2716c61b486a617) that puts each
 record in one list:
 
-| List         | What happened                                                                                                          |
-| ------------ | ---------------------------------------------------------------------------------------------------------------------- |
-| `Applied`    | It's in the document now.                                                                                              |
-| `Superseded` | This copy already had it, or something newer.                                                                          |
-| `Waiting`    | It needs an annotation that hasn't arrived, such as the note a reply belongs to. It shows by itself once that does.    |
-| `KeptAside`  | Server order only: a local edit of the same annotation still waits for its answer.                                     |
-| `Dropped`    | It was left out, with an [SyncDropReason](/docs/native/dotnet/reference/embedpdf-viewer#api-d5e30a4cccec814d2e11d151). |
+| List         | What happened                                                                                                         |
+| ------------ | --------------------------------------------------------------------------------------------------------------------- |
+| `Applied`    | It's in the document now.                                                                                             |
+| `Superseded` | This copy already had it, or something newer.                                                                         |
+| `Waiting`    | It needs an annotation that hasn't arrived, such as the note a reply belongs to. It shows by itself once that does.   |
+| `KeptAside`  | Server order only: a local edit of the same annotation still waits for its answer.                                    |
+| `Dropped`    | It was left out, with a [SyncDropReason](/docs/native/dotnet/reference/embedpdf-viewer#api-d5e30a4cccec814d2e11d151). |
 
 Of the drop reasons, only `WaitingFull` is worth sending again: the records waiting have reached
 [their limit](/docs/native/dotnet/articles/sync#size-limits). `PermissionDenied` and `ProtectedDocument` come only from an apply

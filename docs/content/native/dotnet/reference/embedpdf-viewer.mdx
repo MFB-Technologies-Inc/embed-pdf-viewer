@@ -4787,7 +4787,9 @@ Public Function RunDocumentVerbAsync(verb As DocumentVerb, operation As Func(Of 
 
 The document's will- trees, then <code class="paramref">operation</code> on the
 thread pool, then its did- trees. A [PdfException](/docs/native/dotnet/reference/embedpdf-viewer#api-a734a2a0c87d4ab0fa42c148) the
-operation throws keeps its code.
+operation throws keeps its code. Never save or run another action
+inside the operation: it waits for this call, and both hang.
+[SaveAsync(DocumentInfo, SaveMode, CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-d5b616f0618b5e540fb1a863) runs the save trees by itself.
 
 <a id="api-033a69f229b79de27c4b8cac" />
 
@@ -46217,7 +46219,10 @@ It never sees the tree or the capability.
 #### Remarks
 
 Called on the thread pool, never on the kernel thread, so it may take its
-time and may call the viewer. An exception or a faulted task fails the
+time and may call the viewer. The exceptions are
+[SaveAsync(DocumentInfo, SaveMode, CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-d5b616f0618b5e540fb1a863), [PrepareCloseAsync(CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-35d841c8f87c9defb9ff9852)
+and running another action: they wait for this one, so awaiting them here
+never ends. An exception or a faulted task fails the
 node with the exception's message.
 
 <a id="api-dd0600102366a3225f363c0f" />
