@@ -177,15 +177,16 @@ takes the strikeout along. Deleting another member removes only that one. To kee
 | `ReadOnly` | Shown, but the user can't select or change it |
 | `Locked` | The user can't move, restyle or delete it |
 | `LockedContents` | The user can't change its text |
-| `NoZoom`, `NoRotate` | Keeps its size when the view zooms, or stays upright on a turned page |
+| `NoZoom`, `NoRotate` | Meant to keep its size when the view zooms, or stay upright on a turned page. Clicks follow them, but the drawing doesn't: see [Notes](#notes-and-formatted-comments) |
 | `Invisible` | Hides an annotation of a kind no viewer knows |
 
 `Common` also takes a `Subject`, a `GroupId` and `Nm`, a name of your own that has to be unique on its
 page.
 
-`CanUpdateAsync` and `CanDeleteAsync` answer `false` for a locked annotation, and the tools leave it
-alone. Your own `UpdateAsync` and `DeleteAsync` calls go through all the same, as do the ones on the
-selection, so ask first.
+`CanUpdateAsync` and `CanDeleteAsync` answer `false` for a locked annotation, and the tools don't
+move, restyle or erase it. A double click still opens a locked text box for typing, unless
+`LockedContents` is on too. Your own `UpdateAsync` and `DeleteAsync` calls go through all the same,
+as do the ones on the selection, so ask first.
 
 ### Permissions
 
@@ -252,9 +253,10 @@ stage](viewing.md#move-through-the-pages) and select it.
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#review)]
 
-A reply always hangs off the thread's root, also when you answer a reply. The status is
-`Accepted`, `Rejected`, `Cancelled`, `Completed` or `None`, and the latest one counts. The mark is a
-personal check: `MarkedBy` lists who set theirs. Hide the buttons that
+A reply always hangs off the thread's root, also when you answer a reply. It's drawn on the page, as
+a small comment icon at the annotation's top left, and a click there selects the annotation. The
+status is `Accepted`, `Rejected`, `Cancelled`, `Completed` or `None`, and the latest one counts. The
+mark is a personal check: `MarkedBy` lists who set theirs. Hide the buttons that
 <xref:EmbedPDF.AnnotationCommentPermissions> answers `false` for.
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#delete-thread)]
@@ -274,6 +276,13 @@ A note is an icon with a comment. A comment can have paragraphs and styled words
 [Style words in a text box](drawing-tools.md#style-words) lists the style keys. The page doesn't
 draw a comment, so its fonts and sizes are a hint to whoever shows it. The other icons are
 `Comment`, `Key`, `NewParagraph`, `Paragraph` and `Insert`.
+
+> [!IMPORTANT]
+> Clicks can miss a note or an attached file. A render draws the icon larger as the user zooms in,
+> and turned on a turned page, while a click only counts on the spot the icon would take at its fixed
+> size, upright. At a zoom of 3, a click just 8 points into a 20 point note misses. When a tap
+> selects nothing, call `HitTestAsync` with its point on the page, which goes by the icon as drawn,
+> and select what it returns.
 
 ### Popups
 
@@ -350,9 +359,10 @@ all.
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#hit-test)]
 
-`HitTestAsync` finds what a click there would select. An unfilled shape answers on its line, not
-inside it, and a `ReadOnly` annotation doesn't answer. [Build a style
-panel](drawing-tools.md#build-a-style-panel) shows the controls that fit the selection.
+`HitTestAsync` finds what a click there would select, and [a note](#notes-and-formatted-comments)
+wherever its icon is drawn. An unfilled shape answers on its line, not inside it, and a `ReadOnly`
+annotation doesn't answer. [Build a style panel](drawing-tools.md#build-a-style-panel) shows the
+controls that fit the selection.
 
 After its document closes, every call on the capability throws `instance-closed`.
 

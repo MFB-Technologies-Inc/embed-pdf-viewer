@@ -179,10 +179,12 @@ Here `form` is the <xref:EmbedPDF.FormCapability> from above:
 JSON back, so you can keep a user's answers apart from the PDF and fill a fresh copy later.
 `ResetAsync` returns every field this person may fill in to its default, or only the fields you
 name. Another signer's fields and locked ones keep their values, and naming one throws
-`permission-denied`. You set a field's default with `DefaultValue` in a
-<xref:EmbedPDF.FormFieldPatch>. The reset skips image fields and signature fields, even when you
-name them, so a photo or a drawn signature stays. Clear a picture with `SetFieldImageAsync(field,
-null)`, and a drawn mark with <xref:EmbedPDF.SignatureCapability.ClearFieldAsync*>.
+`permission-denied`. You set the default of a text field or a drop-down with `DefaultValue` in a
+<xref:EmbedPDF.FormFieldPatch>, and of a list with the JSON `{"defaultValue":["b"]}` in
+`UpdateAsync`. A check box or a radio group can't be given one. The reset skips image fields and
+signature fields, even when you name them, so a photo or a drawn signature stays. Clear a picture
+with `SetFieldImageAsync(field, null)`, and a drawn mark with
+<xref:EmbedPDF.SignatureCapability.ClearFieldAsync*>.
 
 The JSON is an object of values by field name. An import is one undo step. A name the document
 doesn't have, or a field that doesn't take the value, is skipped or failed, and the rest go in. Both
@@ -203,13 +205,13 @@ Here `save` stores the JSON wherever you keep it:
 
 | <xref:EmbedPDF.FormEvent> | When |
 |---|---|
-| `ValueChanged` | A field's value changed |
+| `ValueChanged` | A field's value was set, even to the value it had. Don't set a value from this event without comparing first |
 | `ValidationRejected` | The form refused a value, with its messages |
 | `FocusChanged` | The cursor moved to another field, or out of the fields |
 | `Resynced` | The whole form was read again |
 | `FieldCreated`, `FieldUpdated`, `FieldDeleted` | The [design](designing-forms.md) changed. `FieldUpdated` also comes when a picture is put in an image field or taken out |
 
-The JSON holds no pictures. If your form has image fields, save the PDF as well.
+The JSON holds no pictures. If your form has image fields, save the PDF as well, which needs `doc.download` in the scope.
 
 ## Limit what people can do
 

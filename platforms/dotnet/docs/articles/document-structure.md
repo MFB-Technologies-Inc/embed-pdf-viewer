@@ -52,7 +52,8 @@ but shows nowhere.
 > [!WARNING]
 > Deleting a page doesn't reliably remove its content from the file, even with `SaveMode.Rewrite`: the
 > text and pictures stay when a bookmark, a link or a form field still refers to the page. If nobody
-> may read it again, pass the pages you keep to `ExtractAsync` and share the PDF it returns.
+> may read it again, share an extract of the pages you keep, after the steps in [When a rewrite isn't
+> enough](redaction.md#when-a-rewrite-isnt-enough).
 
 > [!NOTE]
 > Deleting every page throws and keeps them all.
@@ -94,6 +95,12 @@ Splitting a document is a loop. Here `directory` is where the files go:
 
 The new file keeps the form fields and annotations of its pages. It never has a password, even when
 the source did.
+
+> [!WARNING]
+> An extract can hold more than its pages show. When a button, a link or a signature on them refers
+> to a field or an annotation on another page, that one is in the file too, with its value. Before
+> you split a document so that people see only their part, read [When a rewrite isn't
+> enough](redaction.md#when-a-rewrite-isnt-enough).
 
 There's no call that flattens pages, painting annotations and form fields into them. For a copy
 nobody can edit, [render the pages](rendering.md) to pictures.
@@ -208,8 +215,7 @@ such as `data (2).csv`, so nothing is replaced. The `MimeType` is never guessed.
 > [!WARNING]
 > A removed file is still inside an incremental save. A save with `SaveMode.Rewrite` drops it, unless
 > the PDF also lists it as an associated file, as PDF/A-3 and e-invoice files do. When it has to be
-> gone, share an [extract](#extract-pages) of the pages, and see [When a rewrite isn't
-> enough](redaction.md#when-a-rewrite-isnt-enough).
+> gone, follow [When a rewrite isn't enough](redaction.md#when-a-rewrite-isnt-enough).
 
 ## Metadata
 

@@ -9,7 +9,7 @@ that no longer has it.
 > incremental save appends the redaction after the original bytes, so the file still holds
 > everything you removed, and anyone can cut it back to the earlier version. The two files look the
 > same in a reader. When a mark covered an annotation or a form field, a rewrite isn't
-> enough either: [extract the pages](#when-a-rewrite-isnt-enough).
+> enough either: see [what to do instead](#when-a-rewrite-isnt-enough).
 
 Install `Interaction`, `Annotation` and `Redaction` together, and `Search` or `Selection` for the
 calls that need them. Here `path` is the PDF and `redactedPath` where the redacted one goes:
@@ -150,22 +150,43 @@ fields or what comments and links say.
 
 You can't see from the viewer whether something refers to it. A tagged PDF refers to its
 annotations and fields, a form to its calculated fields, a bookmark or a link to its page, and a
-PDF/A-3 or e-invoice file to its attachments. So when a mark covers an annotation or a form field,
-don't hand out the rewrite:
+PDF/A-3 or e-invoice file to its attachments. An XFA form also keeps a second copy of every value,
+which a rewrite leaves in.
 
-1. Before you apply, delete what an extract would keep too. That is every annotation under a mark
-   that has replies or is in a [group](annotations.md#delete), and every form field with more than
-   one box. Applying removes only the box under the mark, and the field keeps its value.
-   `DeleteAsync` on the annotation the others hang off removes them all, and
-   <xref:EmbedPDF.FormCapability.DeleteAsync*> removes a field with all its boxes.
+When a mark covers an annotation or a form field, or you deleted something that mustn't be read
+again, there are two ways out:
+
+- Pictures. [Render the pages](rendering.md) after you apply, and share those. This is the only
+  output that can't hold anything but what the page shows. The cost is that it has no text to search
+  or copy and no form.
+- An extract, a new PDF of the pages. It leaves out the outline, the XFA copy and nearly everything
+  else outside the pages, but it takes along whatever the pages it has still refer to. That can be a
+  field or an annotation you removed, or one on a page you left out.
+
+For an extract:
+
+1. Before you apply, delete what would bring something along, on every page you keep:
+   - Annotations under a mark that have replies or are in a [group](annotations.md#delete).
+     `DeleteAsync` on the one the others hang off removes them all.
+   - Form fields under a mark that have more than one box, with
+     <xref:EmbedPDF.FormCapability.DeleteAsync*>. Applying removes only the box under the mark, and
+     the field keeps its value.
+   - Buttons and links with an [action](actions.md) that resets, submits or hides fields, and in a
+     tagged PDF every link to a place in the document.
+   - Signature fields. In files other programs signed, one can bring the whole original document
+     along.
 2. Apply the marks.
-3. Extract every page into a new PDF with the `PageEdit` plugin, and hand out that file:
+3. Extract the pages with the `PageEdit` plugin, and hand out that file:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Redaction.cs#extract)]
 
-The cost is that it's another document. It keeps the title and the form fields on its pages, but not
-the outline or attached files. One case stays even there: a file that a page itself lists as
-associated with it.
+> [!IMPORTANT]
+> The steps cover the cases we know of, not every PDF. An action that runs when a page opens and a
+> file listed on a page itself can bring something along too, and no call here removes either. For a
+> file from another program that must be clean, use pictures.
+
+The extract is another document. It keeps the title and the form fields on its pages, but not the
+outline or the document's list of attached files.
 
 ## Signed documents
 
@@ -174,7 +195,7 @@ A signature covers the exact bytes of the file, so a signed document refuses `Sa
 
 | Document | Marking and applying | Clean file |
 |---|---|---|
-| Not signed | Allowed | `SaveMode.Rewrite`, or [an extract](#when-a-rewrite-isnt-enough) when a mark covered an annotation or a field |
+| Not signed | Allowed | `SaveMode.Rewrite`, or [pictures or an extract](#when-a-rewrite-isnt-enough) when a mark covered an annotation or a field |
 | Signed with an approval signature, also one that locks fields only | Allowed | None from a save. The rewrite is refused, and the incremental save still holds the removed content. |
 | Certified, or a [lock with a `Permission`](signature-workflows.md#lock-fields) on the first signature | `CanApplyAsync` is `false`, but the apply still goes through: [ask first](#permissions). Marking is refused at levels 1 and 2, and allowed at level 3 | None |
 
@@ -191,10 +212,10 @@ document:
 The best fix is order: redact, rewrite, and sign the result. When the document is already signed,
 redact the unsigned original if you have it, and have the new file signed again.
 
-Without that original, apply the redaction and [extract every page into a new
-PDF](#when-a-rewrite-isnt-enough). The new file holds the pages as they are now and no earlier
-version. Any signature that comes along no longer validates. Search the new file for what you removed
-before you hand it out.
+Without that original, share [pictures or an extract](#when-a-rewrite-isnt-enough). Follow the steps
+there, and delete the signature fields before you apply: a signature another program made can carry
+the whole original document into the extract, removed content included. The extract is unsigned.
+Search it for what you removed before you hand it out.
 
 ## Follow redactions
 

@@ -61,6 +61,9 @@ public sealed class FormInbox(HttpClient http, Uri endpoint) : IActionSubmitHand
                 case FormSubmissionValue.List list:
                     values.AddRange(list.Values.Select(value => new KeyValuePair<string, string>(entry.Name, value)));
                     break;
+                case FormSubmissionValue.NameOnly: // an empty field the form asked to include
+                    values.Add(new(entry.Name, ""));
+                    break;
             }
         }
 

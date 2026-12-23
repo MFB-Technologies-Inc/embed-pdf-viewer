@@ -105,7 +105,8 @@ An exception you throw cancels the placement, like `null`.
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Stamps.cs#attach-file)]
 
-The name is required, and the point is the icon's top left. The icons are `Graph`, `PushPin`,
+The name is required, and the point is the icon's top left. When the user zooms in, [clicks can miss
+the icon](annotations.md#notes-and-formatted-comments). The icons are `Graph`, `PushPin`,
 `Paperclip` and `Tag`. A file over 50 MiB attaches, but `DuplicateAsync` refuses to copy it. To read
 it back:
 

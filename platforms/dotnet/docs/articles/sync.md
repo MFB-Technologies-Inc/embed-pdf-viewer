@@ -55,6 +55,13 @@ refused the same way.
 > When the close has to wait, use <xref:EmbedPDF.DocumentSync.Client.OnChangeAsync*> in a
 > connector, as in [Connect every document](#connect-every-document).
 
+> [!IMPORTANT]
+> When two people change the same annotation before either has seen the other's change, every copy
+> ends up with one of the two versions, whole. The other one is lost, also when it changed something
+> else, such as the text and not the color. It can be the one made last: the version with more edits
+> behind it wins, not the newer one. The person who lost gets an ordinary `Updated` event and no
+> error. If your app has to decide, use [server order](#let-a-server-order-the-edits).
+
 ### Read the result of an apply
 
 `ApplyAsync` and `ApplySnapshotAsync` return a <xref:EmbedPDF.SyncApplyResult> that puts each

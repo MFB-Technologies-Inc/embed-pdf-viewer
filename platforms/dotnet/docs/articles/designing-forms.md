@@ -71,7 +71,9 @@ A field's settings and its look are apart. The look belongs to a widget, one box
 A field turns by quarter turns only, since that's all a PDF field can hold. If a page is stored
 sideways, turn the page with the page editor before you place fields.
 
-There's no call that restacks widgets, so a widget keeps its place in the page's order.
+To restack a widget, use `ReorderAsync` on the document's <xref:EmbedPDF.AnnotationCapability> with
+the widget's ref. It works only while the `form-edit` tool is active and throws `not-found`
+otherwise.
 
 ## Change a field
 

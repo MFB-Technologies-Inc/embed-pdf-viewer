@@ -131,6 +131,12 @@ and lock the fields when the signature has to stay checkable.
 you name a lock, only that lock applies. A field that carries a lock of its own from whoever made
 the PDF keeps that one, and naming a different one is refused.
 
+> [!IMPORTANT]
+> On a second or later signature, a lock must not cover another signature field, signed or not. If it
+> does, as `All` always does, the signing succeeds and the earlier signature becomes invalid, with no
+> error or warning. Name the ordinary fields with `Include`, or name every other signature field in
+> `Exclude`. The lock `FinishAsync` makes by itself is safe.
+
 A lock can also limit the whole document. Set `Permission` on the
 <xref:EmbedPDF.SignatureFieldLock> to 1, 2 or 3, with the same meaning as the levels in
 [Certify a document](#certify-a-document). The engine then refuses what that level forbids, although
@@ -307,8 +313,8 @@ lists the locks. Here `form` is the document's <xref:EmbedPDF.FormCapability>:
 
 | After | The engine refuses | What breaks a signature without being refused |
 |---|---|---|
-| An approval signature, with no `Permission` in its lock | `SaveMode.Rewrite` | Everything beyond filling in, signing and annotating, such as a new field or a turned page. |
-| A certification, or a lock with a `Permission` on the first signature | The same, and what its [level](#certify-a-document) forbids | Nothing it allows. |
+| An approval signature, with no `Permission` in its lock | `SaveMode.Rewrite` | Everything beyond filling in, signing and annotating, such as a new field or a turned page. So does a later signature whose [lock covers another signature field](#lock-fields), and that one isn't announced. |
+| A certification, or a lock with a `Permission` on the first signature | The same, and what its [level](#certify-a-document) forbids | Nothing it allows, except a later signature whose [lock covers another signature field](#lock-fields). |
 | A field lock | The same, and writing the locked fields | As for an approval signature. |
 
 A refusal throws `permission-denied`. After an approval signature the engine lets a breaking change
@@ -340,7 +346,7 @@ is set, and they stay `true` for a field that is already signed, so look at
 
 | Code | What happened |
 |---|---|
-| `invalid-input` | No signer, or typed text the form refuses. Adding validation data without a revocation route or trust. |
+| `invalid-input` | No signer, typed text the form refuses, or a `Mark` that isn't a PNG, a JPEG or a one-page PDF. Adding validation data without a revocation route or trust. |
 | `permission-denied` | The scope doesn't allow it, or a certification or lock forbids it. |
 | `conflict` | A two-step signing is open. For `FinishAsync` and `FillAsync` also a field that is already signed. |
 | `not-found` | No such field, or no prepared signing with that id. |
