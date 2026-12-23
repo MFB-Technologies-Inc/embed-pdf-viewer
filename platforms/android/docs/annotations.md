@@ -150,8 +150,8 @@ leaves their name on it. `import` keeps the names in the bundle, unless its opti
 
 ## Attach a link
 
-Any annotation can act as a link. In a suspend function, pass its `ref` and the `page` it should
-go to. The `threads` part of the capability reads and writes the target.
+Any annotation except a link can act as one. In a suspend function, pass its `ref` and the `page`
+it should go to. The `threads` part of the capability reads and writes the target.
 
 <!-- sample: Annotations.kt#link -->
 ```kotlin
@@ -168,7 +168,8 @@ threads.clearLink(ref)
 
 A destination is in page space, measured from the top left of the page's visible box, y down.
 `linkTarget` throws `operation-failed` for a target `AnnotationLinkTarget` can't hold, such as
-another file or a script. Read those as JSON with `threads.link(ref)`. To follow a target or name
+another file or a script. Read those as JSON with `threads.link(ref)`. On a link annotation,
+`setLink` and `clearLink` do nothing: change its own target with a `LinkAnnotationPatch`. To follow a target or name
 it in your UI, pass the same type to `activate` or `label` on `viewer.link(document)`, which needs
 the `link` plugin.
 
@@ -353,8 +354,9 @@ val behavior = tools.setInkBehavior(InkToolBehavior(joinWindow = 2.seconds, stra
 ```
 
 `Duration.ZERO` commits each stroke on its own. A longer window means the annotation, and its undo
-step, appears that much later. With `straightens`, a stroke that strays less than 15% from a
-straight line becomes one, and snaps to horizontal or vertical within 15 degrees. The ink
+step, appears that much later. With `straightens`, a stroke within 15 degrees of
+horizontal or vertical becomes an exactly horizontal or vertical line, if it strays from straight
+by less than 15% of its length. Any other stroke stays as drawn. The ink
 highlighter straightens by default. Each tool is set on its own, so changing `INK` leaves
 `INK_HIGHLIGHT` alone.
 
@@ -452,8 +454,9 @@ val redacted = viewer.save(document, SaveMode.REWRITE)
 
 `AnnotationCapability` covers the document's annotations as a whole and hands out four parts:
 
-- `selection` selects and edits the selected annotations. Its calls that change annotations return
-  an `AnnotationBatchResult` instead of throwing for one that failed.
+- `selection` selects and edits the selected annotations. Its `update`, `delete` and
+  `updateLink` return an `AnnotationBatchResult` instead of throwing for one that failed. The other
+  calls that change annotations, such as `rotate` and `group`, throw.
 - `tools` reads and writes each tool's defaults. Tools that share a preset share their defaults.
 - `drafts` drives the plugin's own drawing and typing from your controls.
 - `threads` holds replies, review statuses, marks and links. `threads.reply(ref, text)` answers

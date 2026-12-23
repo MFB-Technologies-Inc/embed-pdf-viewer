@@ -270,7 +270,9 @@ Column(Modifier.fillMaxSize()) {
 ```
 
 `StageReader` renders each page and redraws it when the engine invalidates it, so edits, undo and
-redo show. `PageImageView` renders one page straight from a `RenderCapability`, with no model.
+redo show. It caps each page image at `StageReaderModel.MAX_PAGE_PIXELS`, the pixels of a 4096 by
+4096 image, and draws no detail tiles, so a page goes soft at deep zoom. The same goes for
+`PdfReader`. `PageImageView` renders one page straight from a `RenderCapability`, with no model.
 `TiledPageImage` composes a page from a base image and detail tiles over a `TiledPageModel`, for a
 surface of your own that zooms deep. Make one `RenderViewDemand` for the surface with
 `render.viewDemand(viewId)`, share it between the page models, and dispose of it with the surface.
@@ -293,7 +295,10 @@ moves nothing until it is 10 dp past the touch slop. When a drag ends on text, t
 in the text toolbar, and TalkBack gets the same action.
 
 `SearchBar` calls its `onActiveHit` for each hit that becomes active. Call the model's
-`revealActiveHit()` there to scroll to it, as `PdfReader` does.
+`revealActiveHit()` there to scroll to it, as `PdfReader` does. A query submitted again can report
+the same hit again, so make the callback safe to repeat. A hit that was already active when the bar
+appears isn't reported. For a bar of your own, `SearchModel.canClear` says when to enable the clear
+button.
 
 The engine leaves search highlights to the UI. `SearchHighlightOverlay` draws each line of
 each hit on the page, using `highlight.color`, `highlight.activeColor`, and the
@@ -316,7 +321,9 @@ stage's.
 
 A drag your overlay consumes never pans the page. A tap is different: one your overlay handles
 still reaches the reader, where it follows a link or selects an annotation, unless your overlay
-also consumes the lift. `Modifier.pointerInput(Unit) { detectTapGestures { } }` does that. When an
+also consumes the lift. `Modifier.pointerInput(Unit) { detectTapGestures { } }` does that. It
+consumes the down too, so a drag that starts there neither pans nor draws. Put it only on the parts
+of the overlay that handle taps. When an
 overlay needs every touch, such as a drawing surface, set `session.reader.isPanEnabled` to false
 while it works. That stops only the pan: a pinch still zooms.
 

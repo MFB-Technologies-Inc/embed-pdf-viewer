@@ -119,17 +119,25 @@ need instead of suspending it.
 
 To keep a view current, collect `observeStateRevisions()`. It emits a number whenever the viewer's
 state changes, a scroll included. Revisions carry no data and coalesce to the newest, and there's
-none for the state as you found it. Treat one as "what I read is stale" and read again. In a
+none for the state as you found it. Treat one as "what I read is stale" and read again. Revisions
+belong to the viewer, so they go on after the document closes, and a read of that document then
+throws `instance-closed`. In a
 suspend function on your `CoroutineScope`, use a started `viewer` with the outline plugin and an
 open `document`.
 
 <!-- sample: Concepts.kt#state-revisions -->
 ```kotlin
 val outline = viewer.outline(document)
+outline.ensureLoaded() // nothing reads the bookmarks until you ask
 suspend fun show() = println("${outline.rows().size} bookmarks showing")
 // Subscribe first, so a change made during the first read still arrives.
 val updates = launch(start = CoroutineStart.UNDISPATCHED) {
-    viewer.observeStateRevisions().collect { show() }
+    try {
+        viewer.observeStateRevisions().collect { show() }
+    } catch (e: PdfException) {
+        // The document closed, which ends the updates.
+        if (e.code != PdfException.Code.INSTANCE_CLOSED) throw e
+    }
 }
 show()
 ```
@@ -162,7 +170,7 @@ return try {
     when (e.code) {
         // The viewer was built without the search plugin.
         PdfException.Code.UNSUPPORTED -> emptyList()
-        // The document is still loading, or locked.
+        // The document is still loading, is locked, or failed to open.
         PdfException.Code.NOT_READY -> emptyList()
         // The scope or the document's permissions refuse searching.
         PdfException.Code.PERMISSION_DENIED -> emptyList()
@@ -178,7 +186,7 @@ The codes you're most likely to handle:
 | `PERMISSION_DENIED` | The scope or the PDF's permissions refuse it, or the password is wrong. |
 | `UNSUPPORTED` | The plugin isn't installed, or the platform can't do it. |
 | `NOT_FOUND` | What you named isn't there: a page, an annotation, a URL. |
-| `NOT_READY` | The document is still loading, or locked. |
+| `NOT_READY` | The document is still loading, is locked, or failed to open. |
 | `INVALID_INPUT` | The engine refused a value you passed. |
 | `CONFLICT` | The document changed under the call. |
 | `INSTANCE_CLOSED` | The document closed, or the viewer was destroyed. |

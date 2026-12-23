@@ -157,15 +157,25 @@ belongs to one document, so when you reopen one, make new capabilities and new m
 of models can observe one viewer without taking each other's updates.
 
 Most models have a `run()`. `FormLayerModel` and `AnnotationOverlayModel` have a `start()` instead.
-Run each once: the Compose views run theirs, so don't run a model you gave to one.
+Run or start each once. `PdfReader` does it for every model of its session. `StageReader`,
+`SearchBar`, `ThumbnailStrip`, `ToolPicker`, `HistoryControls`, `OutlinePanel` and `AttachmentPanel`
+run the model you give them, so don't run it too. `TextSelectionOverlay`, `SearchHighlightOverlay`,
+`FormLayer` and `AnnotationOverlay` only draw. If nothing else runs or starts their model, do it
+yourself.
 
 `PdfReaderModel` needs neither. It starts the viewer, opens one document at a time and puts the
-document's models in its `Ready` phase. You can draw that phase with your own views too.
+document's models in its `Ready` phase. You can draw that phase with your own views too. `open`,
+`unlock` and `close` report through `phase`. A protected document ends in `Locked`, and a failed
+open in `Failed`. A wrong password leaves it `Locked`, with the reason in `unlockError`. A newer
+call supersedes an open that's still loading.
 
 ### Read errors as state
 
-Model actions don't throw a `PdfException`. A model's `error` holds its latest failure, from your
-call or from a read the model made itself.
+Most model actions don't throw a `PdfException`. A model's `error` holds its latest failure, from
+your call or from a read the model made itself. Two kinds of call do throw one.
+`FormLayerModel.sign` and `finish` throw what stopped them. A queued call you wait for, such as
+`dragEnded()`, throws `operation-cancelled` when the coroutine running `run()` is cancelled under
+it.
 
 - `StageReaderModel` clears it on the next good call of the kind that failed.
 - `ToolModel` clears an action's error on the next good action, and a read's error on the next good
@@ -190,7 +200,8 @@ drawn, draw the items of an `AnnotationOverlayModel` over the page.
 
 To select text, call `dragBegan`, `dragChanged` and `dragEnded` on `TextSelectionModel` with page
 points, and draw its `rects`. Pass `TextSelectionModel.Start.WORD` to `dragBegan` to begin from the
-word under the finger.
+word under the finger. While the drag is down, `isSelecting` says whether it found text.
+`dragEnded()` suspends and returns whether the drag began on text.
 
 ### Know the costs
 

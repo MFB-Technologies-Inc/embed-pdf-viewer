@@ -225,6 +225,9 @@ signatures.observeEvents().collect { event ->
 | `FINISH` | Is drawn in. `finish` seals it later. |
 | `ASK` | Isn't drawn. `SignatureEventSignRequested` arrives, and your app decides. |
 
+A tap on an image field makes it the target too, and `place` puts the mark in as its picture
+whatever the mode. If your form has image fields, check which kind `askForMark` was given.
+
 `signatures.fill(field, mark)` draws a mark in whatever the mode, and `signatures.clearField(field)`
 takes it out again.
 
@@ -262,8 +265,10 @@ instead, as [described below](#save-or-sign-with-open-editors).
 
 Set `viewer.setSignatureTransport(HttpSignatureTransport())` alongside your signer and trust
 anchors when your signing or validation configuration uses a timestamp or revocation route. Set those routes
-on `SignatureConfig`, as `timestampAuthority` and `revocation`, or a timestamp authority for one
-signing on `SignatureSignInput`.
+on `SignatureConfig`: `timestampAuthority` for timestamps, `revocation` for the answers stored in
+the file after each signing, and `validationRevocation` for the lookups `validate()` makes. Both
+revocation routes need trust anchors. `SignatureSignInput` takes a timestamp authority for one
+signing.
 Use `viewer.setTrust(TrustAnchors.fromAssets(context.assets, listOf("trust/our-ca.pem")))`
 with your asset path. The transport uses `HttpURLConnection` and sends one POST per request.
 The engine handles retries, delays, status interpretation, and error text.

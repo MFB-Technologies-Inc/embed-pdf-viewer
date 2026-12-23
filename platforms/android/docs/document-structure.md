@@ -35,7 +35,8 @@ val extract = edit.extract(listOf(pages.first()) + added.inserted)
 ```
 
 Every edit needs `doc.pages.assemble`, which `canEdit()` asks about, and the engine refuses to
-delete every page. An empty list, or one that repeats a page, throws `invalid-input`.
+delete every page. An empty list throws `invalid-input`. So does one that repeats a page, except in
+`duplicate`, which copies the page once for each time you name it.
 `movePages` moves the pages as one block. An index in its placement counts the pages left once the
 moved ones are lifted out.
 

@@ -21,9 +21,9 @@ import kotlin.time.Duration.Companion.milliseconds
  * @property joinWindow How long a finished stroke waits for the next one to join it. While it
  *   waits the drawing isn't committed. [Duration.ZERO] makes each stroke its own annotation,
  *   committed when the stroke ends.
- * @property straightens Whether a nearly straight stroke becomes a straight line. The stroke's
- *   deviation from a line must stay under 15% of its length, and a line within 15 degrees of
- *   horizontal or vertical snaps to it.
+ * @property straightens Whether a nearly straight stroke within 15 degrees of horizontal or
+ *   vertical becomes an exactly horizontal or vertical line. The stroke's deviation from a line
+ *   must stay under 15% of its length. Any other stroke stays as drawn.
  */
 public data class InkToolBehavior(val joinWindow: Duration, val straightens: Boolean) {
     internal fun registrationJson(tool: ToolId, alreadyStraightens: Boolean): String {

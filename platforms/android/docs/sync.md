@@ -28,7 +28,8 @@ throws `wrong-sync-order`.
 
 In a suspend function, pass a started `viewer`, the PDF `bytes`, a `send` function for your
 transport, and the `incoming` text from the other copies. The function runs until you cancel its
-coroutine. After the document closes, the next change that comes in throws.
+coroutine, or until `send` fails or a change can't be applied. After the document closes, the next
+change that comes in throws.
 
 <!-- sample: Sync.kt#client-exchange -->
 ```kotlin
@@ -44,8 +45,13 @@ coroutineScope {
 }
 ```
 
-`observeChanges()` needs the `doc.annotate.read` and `doc.download` permissions, and throws
-`permission-denied` without them. The flow doesn't wait for your `send`. If closing the document
+A change whose `send` failed isn't sent again. Once you're connected, send the other copies a
+`snapshot()` of the document, which is still open, and collect again without opening the file a
+second time.
+
+`observeChanges()` and `snapshot()` need the `doc.annotate.read` and `doc.download` permissions.
+`apply` needs `doc.annotate.modify` and `doc.annotate.import`, so a viewer that may only read can't
+take in changes. Without them the calls throw `permission-denied`. The flow doesn't wait for your `send`. If closing the document
 has to wait, collect `sends()` instead, as in [Connect every document](#connect-every-document).
 
 Every copy has to start from the same bytes. A change made on another file throws
@@ -174,8 +180,12 @@ user, and returns `null` when another writer holds it, which fails the open with
 
 - `load()` returns the stored checkpoint, or `null` for an empty slot.
 - `commit(batch)` compares the slot's version and generation with `batch.version` and
-  `batch.expected`, then applies all of `batch.changes` or none of it. Return `STORED`, `STALE` when
-  another generation or owner holds the slot, or `ABORTED` when you know nothing was written.
+  `batch.expected`, which is `null` for an empty slot. A batch without `changes` claims the slot:
+  store its `owner` and `generation`, whoever owned it before. For a batch with `changes`, the
+  slot's owner must match too. Then apply all of them with the new generation, or none, and return
+  `STORED`. A slot that already holds `batch.generation` from the same owner means a retry of a
+  commit that worked, so return `STORED` for that too. Return `STALE` for any other mismatch, or
+  `ABORTED` when you know nothing was written.
 - `release()` gives the slot back. It isn't a suspend function and runs on the viewer's thread, so
   don't block in it.
 
@@ -264,6 +274,9 @@ val config = ViewerConfigBuilder().interaction().annotation().sync(SyncOrder.CLI
 }
 val viewer = PdfViewer(config)
 ```
+
+A change you answer with `failed` isn't sent again. Send the other copies a `snapshot()` when the
+connection is back.
 
 The connector is a suspend function on `Dispatchers.Default`, never the viewer's thread. The
 document stays loading until it returns, so wait only for the setup. A connector that waits for the

@@ -134,7 +134,7 @@ suspend fun findWithErrors(viewer: PdfViewer, document: DocumentInfo): List<Sear
         when (e.code) {
             // The viewer was built without the search plugin.
             PdfException.Code.UNSUPPORTED -> emptyList()
-            // The document is still loading, or locked.
+            // The document is still loading, is locked, or failed to open.
             PdfException.Code.NOT_READY -> emptyList()
             // The scope or the document's permissions refuse searching.
             PdfException.Code.PERMISSION_DENIED -> emptyList()
@@ -161,10 +161,16 @@ suspend fun searchWithATimeout(viewer: PdfViewer, document: DocumentInfo) {
 suspend fun CoroutineScope.followTheOutline(viewer: PdfViewer, document: DocumentInfo): Job {
     // region state-revisions
     val outline = viewer.outline(document)
+    outline.ensureLoaded() // nothing reads the bookmarks until you ask
     suspend fun show() = println("${outline.rows().size} bookmarks showing")
     // Subscribe first, so a change made during the first read still arrives.
     val updates = launch(start = CoroutineStart.UNDISPATCHED) {
-        viewer.observeStateRevisions().collect { show() }
+        try {
+            viewer.observeStateRevisions().collect { show() }
+        } catch (e: PdfException) {
+            // The document closed, which ends the updates.
+            if (e.code != PdfException.Code.INSTANCE_CLOSED) throw e
+        }
     }
     show()
     // endregion

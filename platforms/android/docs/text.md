@@ -102,6 +102,8 @@ if (selection.canCopy()) {
 }
 ```
 
+`readText()` joins the pages of a selection with a newline.
+
 `select` needs `doc.text.select` and throws `permission-denied` without it. Check `canSelect()`
 first if a document might not allow selecting.
 
@@ -111,19 +113,21 @@ Kotlin `String`.
 ## Select by dragging
 
 To select from a drag of your own, pass its `start` and its later `moves`, in page space, to this
-suspend function. `StageReader`'s `visiblePage.pagePoint` converts from the page's frame.
+suspend function. `StageReader`'s `visiblePage.pagePoint(point, info)` converts from the page's
+frame, in dp. Divide a Compose pointer position, which is in pixels, by the density first.
 
 <!-- sample: Text.kt#selection-gesture -->
 ```kotlin
 val selection = viewer.selection(document)
 selection.ensureLoaded(page)
-// false when there's no text at the point.
-if (!selection.beginGesture(start, page)) return
+var began = false
 try {
-    moves.collect { point -> selection.extend(point, page) }
+    // Not cancellable, so a gesture that opened is always known and ended.
+    withContext(NonCancellable) { began = selection.beginGesture(start, page) }
+    // false when there's no text at the point.
+    if (began) moves.collect { point -> selection.extend(point, page) }
 } finally {
-    // Ends the gesture when the drag is cancelled too.
-    withContext(NonCancellable) { selection.endGesture() }
+    if (began) withContext(NonCancellable) { selection.endGesture() }
 }
 ```
 

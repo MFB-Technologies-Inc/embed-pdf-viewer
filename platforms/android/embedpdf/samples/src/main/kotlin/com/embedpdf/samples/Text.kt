@@ -112,13 +112,14 @@ suspend fun selectByDragging(
     // region selection-gesture
     val selection = viewer.selection(document)
     selection.ensureLoaded(page)
-    // false when there's no text at the point.
-    if (!selection.beginGesture(start, page)) return
+    var began = false
     try {
-        moves.collect { point -> selection.extend(point, page) }
+        // Not cancellable, so a gesture that opened is always known and ended.
+        withContext(NonCancellable) { began = selection.beginGesture(start, page) }
+        // false when there's no text at the point.
+        if (began) moves.collect { point -> selection.extend(point, page) }
     } finally {
-        // Ends the gesture when the drag is cancelled too.
-        withContext(NonCancellable) { selection.endGesture() }
+        if (began) withContext(NonCancellable) { selection.endGesture() }
     }
     // endregion
 }
