@@ -77,7 +77,8 @@ Core Text and pass the image or PDF.
 ``StampCapability/createAsset(from:in:on:input:)`` turns annotations on one page into a stamp as they look.
 It needs the `doc.download` permission, which ``StampCapability/canCreateFromAnnotations(in:)`` checks. It's
 also how you get the drawing of a stamp that's already placed: make an asset from it, then read
-``StampCapability/assetBytes(_:)``, a one-page PDF.
+``StampCapability/assetBytes(_:)``, a one-page PDF. Without a `libraryId` in the input, each call makes a new
+library for its asset.
 
 ## Show a picker
 

@@ -205,7 +205,7 @@ of annotations. Two changes to annotations don't arrive as you made them, and no
 > Warning: One kind of record can't be applied at all. Lock or move a text box whose PDF names no font for it,
 > and applying the change or a snapshot that holds it throws ``PDFError/Code/invalidInput``, with
 > `fontFamily` in `detail`. Nothing in that snapshot is applied. Such boxes are rare and come from other
-> software. An edit that sets the box's `contents` or `box` isn't affected.
+> software. An edit that sets the box's `contents` works, and so does locking it after that.
 
 Adding, deleting, restoring, reordering or rotating pages pauses the exchange, and so do flattening
 and applying redactions. Undo doesn't lift the pause. Editing goes on, but `apply` and `snapshot()`

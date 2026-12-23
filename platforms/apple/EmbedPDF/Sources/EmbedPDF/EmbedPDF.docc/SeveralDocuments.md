@@ -33,8 +33,8 @@ is metadata (<doc:AttachmentsAndMetadata>).
 | set the whole order | ``PDFViewer/setDocumentOrder(_:)``, with every open document's id |
 
 Being active changes nothing about a document. It's the one you mean when a call takes an optional
-document and you pass `nil`. Every plugin's accessor takes the document, so you can work on one in the
-background.
+document and you pass `nil`. The accessor of a per-document plugin takes the document, so you can work on
+one in the background.
 
 ``PDFViewer/documentEvents`` delivers `.activeChanged`, `.opened` and `.closed`. For renames and
 reorders, read again on ``PDFViewer/observeStateRevisions()``, as the snippet does.

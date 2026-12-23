@@ -47,7 +47,7 @@ lacks.
 | shell | which of your panels and menus are open | <doc:PanelsAndToolbars> |
 | i18n | your strings and the command labels in several languages | <doc:Translations> |
 | actions | what a PDF's buttons, links and scripts do | <doc:LinksAndActions> |
-| feedback | haptics, when your code asks for them | none; see ``FeedbackCapability`` |
+| feedback | haptics, when your code or a long press that selects a word asks for them | none; see ``FeedbackCapability`` |
 
 ## Reach a plugin
 

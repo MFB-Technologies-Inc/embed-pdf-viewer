@@ -54,7 +54,7 @@ go in as JSON only, and there's no helper that turns a `Date` into a field's tex
 Form data has no FDF or XFDF form: <doc:FormData>. XFA forms never run.
 
 > Important: With JavaScript on, a write that runs more than one script fails with
-> ``PDFError/Code/operationFailed``, and so do checking and finishing a form with a filled-in date field.
+> ``PDFError/Code/operationFailed``, and so do checking and finishing a form with a filled-in date or time field.
 > <doc:FormsAndSignatures> has the details.
 
 The package has no signature pad, no test certificate authority and no standalone document timestamp. It

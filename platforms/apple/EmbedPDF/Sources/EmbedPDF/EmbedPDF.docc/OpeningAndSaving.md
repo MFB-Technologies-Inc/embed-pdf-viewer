@@ -164,10 +164,12 @@ save. Keep a flag of your own from the change events of the plugins you install:
 
 Add a stream for each other plugin that edits: outline, attachments, metadata, redaction and
 signatures each have their own `events`. As written it needs both the annotation and the form
-plugin: leave out the stream of one you don't install, or `observe` throws `unsupported`. The flag errs
-on the side of asking. A drawing the save
-itself finishes can report `.created` after the flag was cleared, and an undo back to the saved state
-still counts as a change.
+plugin: leave out the stream of one you don't install, or `observe` throws `unsupported`.
+
+What's still being typed or drawn hasn't sent an event, so ask `needsSaving(_:)` before you close, not
+the flag alone. It sees the three cases above except an editor of your own, which you add. For what has
+been reported, the flag errs on the side of asking. A drawing the save itself finishes can report
+`.created` after the flag was cleared, and an undo back to the saved state still counts as a change.
 
 ### Send the bytes back
 

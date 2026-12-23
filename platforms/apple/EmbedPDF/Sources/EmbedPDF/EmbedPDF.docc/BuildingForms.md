@@ -186,7 +186,7 @@ offer in a menu. A field with a format some other app wrote reads as `.other`, w
 but not set.
 
 A format needs no script permission. <doc:FormsAndSignatures> shows how to turn a `Date` into a
-field's text, and what goes wrong with date fields while JavaScript is on.
+field's text, and what goes wrong with date and time fields while JavaScript is on.
 
 ## The look of a box
 

@@ -30,6 +30,9 @@ next corner.
 | `.distance`, `.perimeter`, `.area`, `.calibrate` | a measurement; see <doc:Measurements> | one corner of a `.perimeter` or an `.area`, otherwise nothing |
 | `.redact` | a redaction mark, over text or an area; see <doc:Redaction> | nothing |
 
+In JSON, and wherever a tool is a string, write its id with hyphens: `ink-highlight`, `free-text`,
+`free-text-callout`, `insert-text`. ``ToolID``'s `rawValue` has it.
+
 ``AnnotationToolsCapability/tools()`` lists the registered ones at run time with their subtype, cursor
 and defaults. `.pointer`, `.pan` and `.zoom` come from the interaction plugin and make nothing.
 
@@ -116,11 +119,11 @@ A `nil` answer places nothing, and so does a file that arrives after the user sw
 
 ## Preview before placing
 
-With a pointer that hovers, the `.stamp`, `.note` and `.attachment` tools can show what a tap will
-place, at half opacity. ``AnnotationDraftsCapability/hoverGhost(tool:at:on:displayRotation:zoom:)`` puts
+With a pointer that hovers, the `.note` and `.attachment` tools can show what a tap will place, at half opacity. ``AnnotationDraftsCapability/hoverGhost(tool:at:on:displayRotation:zoom:)`` puts
 it at a point, and it comes back from ``AnnotationDraftsCapability/overlayItems(on:view:)`` with the
 source `.ghost`. ``AnnotationDraftsCapability/clearGhost()`` takes it away. The reader sends no hover, so
-this is for a view of your own. Give any other tool a preview with `"ghost":true`.
+this is for a view of your own. Give any other tool a preview with `"ghost":true`, except `.stamp`: its
+preview isn't exposed, so draw your own from ``StampCapability/assetPreview(_:)`` or the picture you armed.
 
 ## The cursor
 
@@ -256,7 +259,9 @@ it from a key press. Nothing else here has a command. Call these from key handle
 
 ## What people may change
 
-`editable` names what may be changed by hand: `true`, `false`, or a list of kinds.
+`editable` names what may be changed by hand: `true`, `false`, or a list of kinds, spelled as the
+`rawValue` of ``AnnotationSubtype``, such as `free-text`. A name it doesn't know is ignored without an
+error, and that kind can't be changed.
 
 ```swift
 try await annotations.updateSettings(#"{"editable":["highlight","ink"]}"#)

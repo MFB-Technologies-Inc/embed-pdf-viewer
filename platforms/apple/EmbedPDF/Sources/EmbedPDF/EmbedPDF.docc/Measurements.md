@@ -55,9 +55,9 @@ The unit has to be one of ``MeasurementCapability/units()``: `pt`, `mm`, `cm`, `
 
 ``MeasurementCapability/setUnit(_:unit:options:)`` changes the length unit and
 ``MeasurementCapability/setAreaUnit(_:unit:options:)`` the area unit, one of
-``MeasurementCapability/areaUnits()``: a length unit with a `2`, such as `m2`, or `ha` or `acre`.
+``MeasurementCapability/areaUnits()``: a length unit with a `2`, such as `m2`, or `ha` or `acre`. Set the length unit first: it sets the area unit to match.
 ``MeasurementCapability/setPrecision(_:precision:options:)`` takes a power of ten: `100` writes two decimals. An
-area in `acre` needs more decimals than one in `ft2`, or a room reads `0.0 acre`.
+area in `acre` needs more decimals than one in `ft2`, or a room reads `0.00 acre`.
 
 Feet and inches need a ``PdfMeasurement`` of your own, with two distance formats:
 
@@ -110,11 +110,15 @@ read theirs. ``MeasurementCapability/pageScale(_:)`` says whose it is:
 | `source` | Whose scale |
 |---|---|
 | `.owned` | one set here. Clearing it uncovers what was there before |
-| `.foreign` | one another app wrote |
-| `.default` | none on the page, so your `defaultScale` |
+| `.foreign` | one another app wrote, whose viewport covers the middle of the page |
+| `.default` | neither, so your `defaultScale` |
 
 Each measurement also carries a copy of its scale, so it keeps its value in another file. Swift answers one
 scale per page: it has no call that lists the viewports of a page that holds several.
+
+> Important: That one scale is used for the whole page. On a sheet with details at different scales, or with a
+> viewport away from the middle, a measurement can use the wrong scale and nothing says so. Set the scale
+> yourself before people measure there, for one detail at a time.
 
 ## Follow changes
 

@@ -7,14 +7,19 @@ import SwiftUI
 struct FieldSettingsPanel: View {
   let form: FormCapability
   let field: FormFieldRef
+
+  var body: some View {
+    // A new view for each field, so nothing typed for one can end up in another.
+    FieldSettings(form: form, field: field).id(field)
+  }
+}
+
+private struct FieldSettings: View {
+  let form: FormCapability
+  let field: FormFieldRef
   @State private var properties: [FormSettingProperty] = []
   @State private var values: [String: Any] = [:]
-  /// The settings with typed text that isn't written yet, or was refused.
-  @State private var edited: Set<String> = []
-  /// The field `values` belongs to.
-  @State private var shown: FormFieldRef?
   @State private var problem: String?
-  @FocusState private var focused: String?
 
   var body: some View {
     Form {
@@ -25,18 +30,12 @@ struct FieldSettingsPanel: View {
             property.label,
             isOn: Binding(
               get: { values[property.key] as? Bool ?? false },
-              set: { on in Task { await write(property.key, on, to: field) } }))
+              set: { on in Task { problem = await write(property.key, on) } }))
         case .text:
-          TextField(
-            property.label,
-            text: Binding(
-              get: { values[property.key] as? String ?? "" },
-              set: {
-                values[property.key] = $0
-                edited.insert(property.key)
-              }))
-            .focused($focused, equals: property.key)
-            .onSubmit { writeEdited(to: field) }
+          TextSetting(label: property.label, stored: values[property.key] as? String ?? "") { text in
+            // An empty text clears the setting; a name can't be cleared, so the form refuses that one.
+            await write(property.key, text.isEmpty ? NSNull() : text)
+          }
         default:
           // `.number`, `.options`, `.choice`, `.choices`, `.assignment` and `.format`.
           LabeledContent(property.label, value: "Not shown here")
@@ -44,44 +43,58 @@ struct FieldSettingsPanel: View {
       }
       if let problem { Text(problem).foregroundStyle(.red) }
     }
-    // Typed text is written when the cursor leaves its box, and when the panel moves on or closes.
-    .onChange(of: focused) { writeEdited(to: field) }
-    .onChange(of: field) { old, _ in writeEdited(to: old) }
-    .onDisappear { writeEdited(to: field) }
-    .task(id: field) {
-      shown = field
-      await load(field)
-    }
+    .task { await load() }
   }
 
-  private func load(_ field: FormFieldRef) async {
-    guard let settings = try? await form.fieldSettings(field), shown == field else { return }
+  private func load() async {
+    guard let settings = try? await form.fieldSettings(field) else { return }
     let json = try? JSONSerialization.jsonObject(with: Data(settings.valuesJson.utf8))
-    // Text the person is still working on stays.
-    let typed = values.filter { edited.contains($0.key) }
-    values = (json as? [String: Any] ?? [:]).merging(typed) { _, typed in typed }
+    values = json as? [String: Any] ?? [:]
     properties = settings.properties
   }
 
-  private func writeEdited(to field: FormFieldRef) {
-    let changes = values.filter { edited.contains($0.key) }
-    edited = []
-    guard !changes.isEmpty else { return }
-    Task { for (key, value) in changes { await write(key, value, to: field) } }
+  /// Why the form refused the value, or `nil` once it's written.
+  private func write(_ key: String, _ value: Any) async -> String? {
+    do {
+      let patch = try JSONSerialization.data(withJSONObject: [key: value])
+      _ = try await form.update(field, patchJSON: String(decoding: patch, as: UTF8.self))
+      await load()
+      return nil
+    } catch {
+      return (error as? PDFError)?.detail ?? error.localizedDescription
+    }
+  }
+}
+
+/// Writes what's typed when the cursor leaves the box, and when the panel closes or changes fields.
+private struct TextSetting: View {
+  let label: String
+  let stored: String
+  let write: (String) async -> String?
+  /// What's typed and not written yet. Refused text stays here to be corrected, until the panel closes.
+  @State private var typed: String?
+  @State private var problem: String?
+  @FocusState private var isFocused: Bool
+
+  var body: some View {
+    TextField(
+      label,
+      text: Binding(
+        get: { typed ?? stored },
+        // SwiftUI also sets the text it already shows, when the cursor enters the box.
+        set: { if typed != nil || $0 != stored { typed = $0 } }))
+      .focused($isFocused)
+      .onSubmit(commit)
+      .onChange(of: isFocused) { if !isFocused { commit() } }
+      .onDisappear(perform: commit)
+    if let problem { Text(problem).foregroundStyle(.red) }
   }
 
-  private func write(_ key: String, _ value: Any?, to field: FormFieldRef) async {
-    // An empty text clears the setting; a name can't be cleared, so the form refuses that one.
-    let member: Any = (value as? String)?.isEmpty == true ? NSNull() : value ?? NSNull()
-    do {
-      let patch = try JSONSerialization.data(withJSONObject: [key: member])
-      _ = try await form.update(field, patchJSON: String(decoding: patch, as: UTF8.self))
-      problem = nil
-    } catch {
-      problem = (error as? PDFError)?.detail ?? error.localizedDescription
-      // Refused text stays in its box, to be corrected.
-      if value is String, shown == field { edited.insert(key) }
+  private func commit() {
+    guard let text = typed else { return }
+    Task {
+      problem = await write(text)
+      if problem == nil, typed == text { typed = nil }
     }
-    await load(field)
   }
 }

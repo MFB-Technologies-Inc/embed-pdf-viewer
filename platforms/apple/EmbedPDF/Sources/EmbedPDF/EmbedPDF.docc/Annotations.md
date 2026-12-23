@@ -25,7 +25,7 @@ The annotation plugin needs interaction. Reach it with ``PDFViewer/annotations(f
 | File attachment | An icon that holds a file | None: see Attach a file, below | `attachment` |
 | Redaction | A region to remove | ``RedactionAnnotationDraft``: <doc:Redaction> | `redact` |
 
-The tools are ``ToolID`` values, and <doc:AnnotationTools> says what a tap or a drag does with each. A
+The tools are ``ToolID`` values, written with hyphens in JSON (`free-text`), and <doc:AnnotationTools> says what a tap or a drag does with each. A
 measurement is a line, polyline or polygon with a scale: <doc:Measurements>.
 
 ## Read
@@ -40,7 +40,8 @@ subtype except popup and widget has typed members of its own. `record` gives the
 ``AnnotationRecord`` back when you need a field the typed layer doesn't have.
 
 A list is in drawing order, the bottom annotation first. ``AnnotationFilter`` narrows it to pages, or to
-a subtype by its PDF name, such as `"highlight"`. A list can hold more than what your users drew:
+a subtype by the `rawValue` of its ``AnnotationSubtype``, such as `"free-text"`. Another spelling finds
+nothing and doesn't throw. A list can hold more than what your users drew:
 
 - Replies and review verdicts, which are hidden notes. A list for people should start from
   ``AnnotationThreadsCapability/threads()``.
@@ -411,10 +412,12 @@ a few annotations as a PDF, make them a stamp and take its bytes:
 let stamps = try await viewer.stamps()
 let asset = try await stamps.createAsset(from: [square], in: document, on: page)
 let pdf = try await stamps.assetBytes(asset)
+// Each call made a library for its asset.
+if let library = try await stamps.asset(asset)?.libraryId { try await stamps.deleteLibrary(library) }
 ```
 
-The result is a one-page PDF the size of the box around them. It also adds the asset to a stamp library,
-so delete it with ``StampCapability/deleteAsset(_:)`` when you're done. A hidden annotation is refused.
+The result is a one-page PDF the size of the box around them. Deleting only the asset
+would leave an empty library behind. A hidden annotation is refused.
 
 ## Tools, selection and style panels
 
