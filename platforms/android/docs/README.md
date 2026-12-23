@@ -26,6 +26,8 @@ come from the compiled Android samples.
 ## Work with the engine
 
 - [Open and save documents](opening-and-saving.md) covers fetchers, passwords, and saving edits.
+- [Sync annotations between devices](sync.md) covers exchanging edits with other copies or your
+  server, and recovering what a server hasn't confirmed.
 - [Coordinates, identity, permissions and events](concepts.md) covers engine conventions, errors,
   and cancellation.
 - [Configure plugins](plugins.md) maps each plugin to its reader feature, capability, model and

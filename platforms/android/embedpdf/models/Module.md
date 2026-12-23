@@ -8,4 +8,12 @@ state as `StateFlow`s, so you can drive a View-based screen or a Compose one fro
 The module takes no Compose dependency. `PdfViewerViewModel` keeps one viewer alive across
 configuration changes.
 
+Where to start:
+
+- A whole reader: `PdfReaderModel`, `PdfViewerViewModel`
+- Pages: `StageReaderModel`, `TiledPageModel`, `ThumbnailModel`, `RenderRevisions`
+- Text: `SearchModel`, `TextSelectionModel`
+- Tools, annotations and forms: `ToolModel`, `AnnotationOverlayModel`, `FormLayerModel`
+- Panels: `OutlineModel`, `AttachmentModel`, `HistoryModel`
+
 See the [Android guides](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/) for installation and examples.
