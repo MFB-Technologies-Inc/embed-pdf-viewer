@@ -14,7 +14,8 @@ fun openLink(context: Context, uri: String): Boolean {
     val link = Uri.parse(uri.trim()).normalizeScheme()
     if (link.scheme !in setOf("http", "https", "mailto", "tel")) return false
     return try {
-        context.startActivity(Intent(Intent.ACTION_VIEW, link))
+        // The flag lets you pass any Context. Without it, only an Activity can start another.
+        context.startActivity(Intent(Intent.ACTION_VIEW, link).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         true
     } catch (_: ActivityNotFoundException) {
         false // No app on this device handles it.

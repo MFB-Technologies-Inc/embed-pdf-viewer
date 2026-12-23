@@ -22,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -47,7 +48,6 @@ import com.embedpdf.InteractionEventToolChanged
 import com.embedpdf.InteractionHandler
 import com.embedpdf.InteractionSettingsPatch
 import com.embedpdf.InteractionTool
-import com.embedpdf.InteractionToolTouch
 import com.embedpdf.NotAllowedMode
 import com.embedpdf.PageRef
 import com.embedpdf.PdfException
@@ -442,20 +442,27 @@ fun ModeToolbar(session: PdfReaderModel.Session, annotating: Boolean) {
 fun HoldSpaceToPan(interaction: InteractionCapability, reader: @Composable () -> Unit) {
     // region hold-tool
     val scope = rememberCoroutineScope()
-    Box(
-        Modifier.onKeyEvent { event ->
-            if (event.key != Key.Spacebar) return@onKeyEvent false
-            val held = event.nativeKeyEvent.repeatCount > 0 // Android repeats a held key
-            scope.launch {
-                try {
-                    if (event.type == KeyEventType.KeyUp) interaction.popTool()
-                    else if (!held) interaction.pushTool(ToolId.PAN)
-                } catch (e: PdfException) {
-                    Log.w("Reader", e.detail) // the document closed, say
-                }
+    var held by remember { mutableStateOf(false) }
+    fun hold(down: Boolean) {
+        if (down == held) return // Android repeats a held key
+        held = down
+        scope.launch {
+            try {
+                if (down) interaction.pushTool(ToolId.PAN) else interaction.popTool()
+            } catch (e: PdfException) {
+                Log.w("Reader", e.detail) // the document closed, say
             }
-            true
-        },
+        }
+    }
+    Box(
+        Modifier
+            // Without the focus the key's lift doesn't arrive here.
+            .onFocusChanged { if (!it.hasFocus) hold(false) }
+            .onKeyEvent { event ->
+                if (event.key != Key.Spacebar) return@onKeyEvent false
+                hold(event.type == KeyEventType.KeyDown)
+                true
+            },
     ) { reader() }
     // endregion
 }
@@ -491,7 +498,7 @@ class PinHandler(private val onPin: (PageRef, Point) -> Unit) : InteractionHandl
 suspend fun addPinTool(viewer: PdfViewer, document: DocumentInfo, onPin: (PageRef, Point) -> Unit): List<Registration> {
     val interaction = viewer.interaction(document)
     val tool = interaction.registerTool(
-        InteractionTool(id = PIN.value, cursor = "crosshair", enables = emptyList(), touch = InteractionToolTouch.TAP),
+        InteractionTool(id = PIN.value, cursor = "crosshair", enables = emptyList()),
     )
     val handler = interaction.registerHandler(PinHandler(onPin), id = "app-pin", priority = 100.0)
     interaction.activateTool(PIN)

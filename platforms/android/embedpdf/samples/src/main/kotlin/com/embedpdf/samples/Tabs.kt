@@ -37,6 +37,13 @@ fun TabbedReader(viewer: PdfViewer) {
     var tabs by remember(viewer) { mutableStateOf(emptyList<DocumentInfo>()) }
     var activeId by remember(viewer) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    fun run(action: suspend () -> Unit) = scope.launch {
+        try {
+            action()
+        } catch (e: PdfException) {
+            Log.w("Tabs", e.detail) // the tab or the viewer closed first, say
+        }
+    }
     LaunchedEffect(viewer) {
         try {
             tabs = viewer.documents()
@@ -53,8 +60,8 @@ fun TabbedReader(viewer: PdfViewer) {
     Column(Modifier.fillMaxSize()) {
         Row {
             for (tab in tabs) {
-                TextButton(onClick = { scope.launch { viewer.setActive(tab) } }, enabled = tab.id != activeId) { Text(tab.name ?: "Untitled") }
-                TextButton(onClick = { scope.launch { viewer.close(tab) } }) { Text("×") }
+                TextButton(onClick = { run { viewer.setActive(tab) } }, enabled = tab.id != activeId) { Text(tab.name ?: "Untitled") }
+                TextButton(onClick = { run { viewer.close(tab) } }) { Text("×") }
             }
         }
         val active = tabs.firstOrNull { it.id == activeId }

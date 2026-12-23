@@ -26,9 +26,10 @@ public typealias InteractionSettingsPatch = uniffi.epdf_plugin_interaction.Inter
  */
 public typealias InteractionTool = uniffi.epdf_plugin_interaction.InteractionTool
 /**
- * What one finger does on a touch screen while a tool is active: `DRAW`
+ * What one finger should do on a touch screen while a tool is active: `DRAW`
  * drives the tool, leaving two fingers to scroll and zoom, and `TAP` makes a
- * tap a click and a drag a scroll.
+ * tap a click and a drag a scroll. The Android readers don't read it: they
+ * send one finger to any active tool but the default one.
  */
 public typealias InteractionToolTouch = uniffi.epdf_plugin_interaction.InteractionToolTouch
 /**

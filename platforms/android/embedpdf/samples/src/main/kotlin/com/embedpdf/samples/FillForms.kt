@@ -25,8 +25,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.embedpdf.DocumentInfo
 import com.embedpdf.DocumentPermission
-import com.embedpdf.FormConfig
 import com.embedpdf.FormEventFieldUpdated
+import com.embedpdf.FormEventResynced
 import com.embedpdf.FormEventValidationRejected
 import com.embedpdf.FormEventValueChanged
 import com.embedpdf.FormField
@@ -45,14 +45,10 @@ import com.embedpdf.FormValueInputChecked
 import com.embedpdf.FormValueInputSelectedValues
 import com.embedpdf.FormValueInputValue
 import com.embedpdf.FormWidgetEvent
+import com.embedpdf.PdfException
 import com.embedpdf.PdfViewer
-import com.embedpdf.Registration
-import com.embedpdf.RenderConfig
-import com.embedpdf.StageConfig
 import com.embedpdf.StageRevealOptions
 import com.embedpdf.StageVisiblePage
-import com.embedpdf.ViewerConfig
-import com.embedpdf.ViewerConfigBuilder
 import com.embedpdf.form
 import com.embedpdf.models.PdfReaderModel
 import com.embedpdf.models.localRect
@@ -64,10 +60,15 @@ import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.FlowPreview
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 // Filling forms in: values, the cursor, dates, pictures, settings and a kiosk.
 
@@ -116,7 +117,8 @@ suspend fun moveToNextField(viewer: PdfViewer, document: DocumentInfo, backward:
 suspend fun goToFirstMissing(viewer: PdfViewer, document: DocumentInfo): Boolean {
     // region first-missing
     val form = viewer.form(document)
-    val missing = form.validateValues().missing.firstOrNull() ?: return false
+    // A required field can be read-only, such as a total: nobody can fill that one in.
+    val missing = form.validateValues().missing.firstOrNull { !it.readOnly } ?: return false
     if (!form.focus(missing.fieldRef)) {
         // Not a text field, so nothing took the cursor. Bring its first box into view instead.
         val box = form.widgets(missing.fieldRef).firstOrNull() ?: return true
@@ -142,7 +144,7 @@ fun dateText(date: Calendar, pattern: String): String {
 }
 // endregion
 
-/** A calendar button over the right end of each date field: pass it to `PdfReader`'s `pageOverlay`. */
+/** A calendar button over the right end of each text field that takes a date: pass it to `PdfReader`'s `pageOverlay`. */
 @Composable
 fun DateFieldButtons(visiblePage: StageVisiblePage, session: PdfReaderModel.Session) {
     // region date-buttons
@@ -241,7 +243,16 @@ suspend fun autosaveValues(viewer: PdfViewer, document: DocumentInfo, store: sus
         // A picture going in or out of an image field is an update, not a value.
         .filter { it is FormEventValueChanged || it is FormEventFieldUpdated }
         .debounce(1_000)
-        .collect { store(form.exportValues()) }
+        .collect {
+            val values = try {
+                form.exportValues()
+            } catch (e: PdfException) {
+                // The document closed within the second, and the last change comes through after it.
+                if (e.code == PdfException.Code.INSTANCE_CLOSED) return@collect
+                throw e
+            }
+            store(values)
+        }
     // endregion
 }
 
@@ -263,27 +274,50 @@ fun RequiredTags(visiblePage: StageVisiblePage, session: PdfReaderModel.Session)
 }
 
 // region own-control
-/** Lends an `EditText` over a text field to the form, so Tab order, focus and values work through it. */
+/**
+ * Lends an `EditText` over a text field to the form, so Tab order, focus and values work through it.
+ * [scope] and every call run on the main thread.
+ */
 class FieldEditor(private val viewer: PdfViewer, private val document: DocumentInfo, private val scope: CoroutineScope) {
-    suspend fun bind(item: FormFillItem, editor: EditText): Registration? {
+    suspend fun bind(item: FormFillItem, editor: EditText): AutoCloseable? {
         val control = item.control as? FormFillControlText ?: return null
         val widget = item.annotationRef ?: return null
         val form = viewer.form(document)
-        editor.setText(control.value)
+        // The field's value as the editor last showed or wrote it. Other text in the editor is the user's.
+        var known = control.value
+        editor.setText(known)
         editor.hint = item.placeholder
         editor.contentDescription = item.label
         editor.isEnabled = !item.disabled
+
+        suspend fun reread() {
+            val value = (form.value(item.fieldRef) as? FormValueInputValue)?.value.orEmpty()
+            if (value != known && editor.text.toString() == known) editor.setText(value)
+            known = value
+        }
+
         editor.onFocusChangeListener = View.OnFocusChangeListener { _, focused ->
             val text = editor.text.toString()
             // Undispatched, so a blur is told before the next editor's focus.
             scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                form.notifyWidgetEvent(item.fieldRef, widget, if (focused) FormWidgetEvent.FOCUS else FormWidgetEvent.BLUR)
-                if (!focused && form.setValue(FormValueInputValue(text), item.fieldRef).status == FormSetValueStatus.REJECTED) {
-                    editor.error = "The form refuses this value"
+                try {
+                    form.notifyWidgetEvent(item.fieldRef, widget, if (focused) FormWidgetEvent.FOCUS else FormWidgetEvent.BLUR)
+                    // Writing text the user didn't change would undo a newer value.
+                    if (focused || text == known) return@launch
+                    if (form.setValue(FormValueInputValue(text), item.fieldRef).status == FormSetValueStatus.REJECTED) {
+                        editor.error = "The form refuses this value"
+                    } else {
+                        known = text
+                        // The form may have cut or changed it.
+                        reread()
+                    }
+                } catch (e: PdfException) {
+                    // The view can lose the focus because the document closed.
+                    if (e.code != PdfException.Code.INSTANCE_CLOSED) editor.error = "The value wasn't saved"
                 }
             }
         }
-        return form.attachFocusTarget(
+        val target = form.attachFocusTarget(
             widget,
             object : FormFocusTarget {
                 override fun takesCursor(): Boolean = true
@@ -295,51 +329,79 @@ class FieldEditor(private val viewer: PdfViewer, private val document: DocumentI
                 }
             },
         )
+        // An undo, a reset, a calculation or another person can change the value too.
+        val changes = scope.launch {
+            try {
+                form.observeEvents().collect { event ->
+                    if (event is FormEventResynced || (event is FormEventValueChanged && event.field.fieldRef == item.fieldRef)) reread()
+                }
+            } catch (e: PdfException) {
+                if (e.code != PdfException.Code.INSTANCE_CLOSED) throw e
+            }
+        }
+        return AutoCloseable {
+            changes.cancel()
+            target.unregister()
+        }
     }
 }
 // endregion
 
-/** A viewer that can show a form and fill it in, and nothing else. */
-fun kioskConfig(): ViewerConfig {
-    // region kiosk-config
-    val config = ViewerConfigBuilder()
-        .scope(listOf(DocumentPermission.OPEN, DocumentPermission.RENDER, DocumentPermission.FORMS_FILL).map { it.value })
-        .render(RenderConfig())
-        .stage(StageConfig())
-        .interaction()
-        .form(FormConfig())
-        // No history plugin: undo would bring back the last person's answers.
-        .build()
-    // endregion
-    return config
-}
-
 // region kiosk
 /** One form, filled in by one person after another. */
-class FormKiosk(private val viewer: PdfViewer, private val blankForm: ByteArray, private val send: suspend (String) -> Unit) {
-    private lateinit var document: DocumentInfo
+class FormKiosk(private val blankForm: ByteArray, private val send: suspend (String) -> Unit) {
+    /** Give this to `PdfReader`. */
+    val model = PdfReaderModel(
+        features = setOf(PdfReaderModel.Feature.FORMS),
+        configure = { builder ->
+            builder.scope(listOf(DocumentPermission.OPEN, DocumentPermission.RENDER, DocumentPermission.FORMS_FILL).map { it.value })
+        },
+    )
 
-    suspend fun start() {
-        document = viewer.open(blankForm, name = "visitor.pdf")
-        viewer.form(document).refresh()
+    private val _submitting = MutableStateFlow(false)
+
+    /** While `true`, turn the Submit button off and cover the form. */
+    val submitting: StateFlow<Boolean> = _submitting.asStateFlow()
+
+    /** Shows an empty form. The document before it is closed, with everything typed in it. */
+    suspend fun start() = model.open(blankForm, name = "visitor.pdf")
+
+    /** Calls [show] with how many required fields are left, for each new form and after each change. */
+    suspend fun countRemaining(show: (Int) -> Unit) {
+        model.phase.collectLatest { phase ->
+            val session = (phase as? PdfReaderModel.Phase.Ready)?.session ?: return@collectLatest
+            try {
+                val form = session.viewer.form(session.document)
+                form.refresh()
+                show(form.validate().missing.count { !it.readOnly })
+                form.observeEvents().collect { show(form.validate().missing.count { !it.readOnly }) }
+            } catch (e: PdfException) {
+                // The document can close between a change and its count.
+                if (e.code != PdfException.Code.INSTANCE_CLOSED) throw e
+            }
+        }
     }
 
-    /** Calls [show] with how many required fields are left, now and after each change. */
-    fun countRemaining(scope: CoroutineScope, show: (Int) -> Unit): Job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
-        val form = viewer.form(document)
-        show(form.validate().missing.size)
-        form.observeEvents().collect { show(form.validate().missing.size) }
-    }
-
-    /** Sends the answers, then gets ready for the next person. `false` while an answer is missing or refused. */
+    /** Sends the answers, then shows an empty form. `false` when nothing was sent: an answer is missing or refused. */
     suspend fun submit(): Boolean {
-        val form = viewer.form(document)
-        if (!form.validateValues().valid) return false
-        send(form.exportValues())
-        // A fresh copy: a reset would leave pictures and signatures in place.
-        viewer.close(document)
-        start()
-        return true
+        val session = (model.phase.value as? PdfReaderModel.Phase.Ready)?.session ?: return false
+        val fields = session.form ?: return false
+        // A second tap while the first one sends does nothing.
+        if (!_submitting.compareAndSet(expect = false, update = true)) return false
+        try {
+            // Text in an open editor isn't in the form yet. Text the form refuses comes back as a draft.
+            fields.commitDrafts()
+            if (fields.drafts.value.isNotEmpty()) return false
+            val form = session.viewer.form(session.document)
+            val check = form.validateValues()
+            if (check.invalid.isNotEmpty() || check.missing.any { !it.readOnly }) return false
+            send(form.exportValues())
+            // The answers are sent: clear them even if the caller is cancelled now.
+            withContext(NonCancellable) { start() }
+            return true
+        } finally {
+            _submitting.value = false
+        }
     }
 }
 // endregion

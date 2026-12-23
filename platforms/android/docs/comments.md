@@ -37,8 +37,10 @@ val note = viewer.annotations(document).create(
 | `contents` | The comment |
 | `open` | Whether other PDF apps show the comment's window when the file opens |
 
-The comment on any other annotation is its `contents` as well: set it when you create a highlight or
-a box, or later with `threads.setText(text, ref)`.
+For most other annotations, `contents` is the comment as well: set it when you create a highlight
+or a rectangle, or later with `threads.setText(text, ref)`. Two kinds differ. A text box's `contents` is
+the text on the page, so `setText` changes what the page shows. A measurement's is its value, and
+`setText` throws. To comment on either, reply to it.
 
 ### Format a comment
 
@@ -61,7 +63,7 @@ viewer.annotations(document).update(note, NoteAnnotationPatch(richText = Nullabl
 
 A comment isn't drawn on the page, so its fonts and sizes are only a hint to the app that shows it.
 Your own list gets plain text from `contents`. For the styles, read the annotation's rich text.
-`setText` makes a comment plain again.
+`setText` puts in new words and drops the bold, italic and other styles inside the old ones.
 
 ## List the comments
 
@@ -70,9 +72,16 @@ Your own list gets plain text from `contents`. For the styles, read the annotati
 val annotations = viewer.annotations(document)
 // Without this, a list read right after opening can be incomplete.
 annotations.whenSynced()
+// The contents of a text box is its text on the page, and a measurement's is its value.
+val notComments = annotations.list().filter { info ->
+    val intent = (info.line?.intent ?: info.polyline?.intent ?: info.polygon?.intent)?.value
+    info.subtype == AnnotationSubtype.FREE_TEXT || intent?.endsWith("-dimension") == true
+}.map { it.annotationRef }.toSet()
 // Every shape and highlight is a thread, with or without a comment. Show the ones that say something.
 val threads = annotations.threads.threads().filter { thread ->
-    !thread.root.contents.isNullOrBlank() || thread.replies.isNotEmpty() || thread.status != null
+    val root = thread.root
+    val comments = !root.contents.isNullOrBlank() && root.annotationRef !in notComments
+    comments || thread.replies.isNotEmpty() || thread.status != null
 }
 ```
 
@@ -81,7 +90,8 @@ Threads come in reading order: by page, then from the top. Each `AnnotationComme
 - `root`, the annotation the thread is about, and `replies`, oldest first. Both are comments with an
   `author`, `contents` and `modifiedAt`, a date in ISO 8601 form.
 - `status`, the latest review state anyone set, in lowercase such as `accepted`, or `null`.
-- `markedBy`, the people who ticked the thread off.
+- `markedBy`, who ticked the thread off: user ids, or the author's name for someone without an id. To
+  show names, look the ids up in your own user list.
 
 Read the list again when something changes, whether this user did it or it came in through
 [sync](sync.md):
@@ -203,7 +213,7 @@ viewer.toolSwitcher(document).activateTool(ToolId.NOTE)
 ```
 
 From there, the user adds notes, and your panel lists, answers and resolves them with the calls above.
-When every thread has a state, save the file and send it back:
+When every thread in the list has a state, save the file and send it back:
 
 <!-- sample: Comments.kt#review-finish -->
 ```kotlin

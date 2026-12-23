@@ -87,8 +87,10 @@ suspend fun checkAndExportValues(viewer: PdfViewer, document: DocumentInfo): Str
     form.refresh()
     // Required fields, dates and times, and the form's own scripts when PDF JavaScript is on.
     val check = form.validateValues()
-    if (!check.valid) {
-        for (field in check.missing) println("${field.name} is required")
+    // A required field can be read-only, such as a total: nobody can fill that one in.
+    val missing = check.missing.filter { !it.readOnly }
+    if (missing.isNotEmpty() || check.invalid.isNotEmpty()) {
+        for (field in missing) println("${field.name} is required")
         for (invalid in check.invalid) println("${invalid.field.name}: ${invalid.message.orEmpty()}")
         return null
     }

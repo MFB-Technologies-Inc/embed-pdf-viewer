@@ -59,6 +59,7 @@ fun buyerConfig(userId: String): ViewerConfigBuilder {
             listOf(
                 DocumentPermission.OPEN.value,
                 DocumentPermission.RENDER.value,
+                DocumentPermission.ANNOTATE_READ.value, // to show the notes, stamps and text boxes
                 DocumentPermission.DOWNLOAD.value,
                 "fields:fill:group=buyer",
                 "fields:sign:group=buyer",
@@ -101,12 +102,12 @@ fun readOnlyReader(): PdfReaderModel {
 suspend fun turnCommandsOff(viewer: PdfViewer, document: DocumentInfo) {
     // region turn-off-commands
     val commands = viewer.commands()
-    commands.setDisabledCommands(listOf("document:print"))
+    commands.setDisabledCommands(listOf("document:download"))
     commands.setDisabledCategories(listOf("snapshot"))
     // A command the session isn't allowed to run is hidden by default. Show it disabled instead.
     commands.updateSettings(CommandsSettingsPatch(notAllowed = NotAllowedMode.DISABLE))
 
-    commands.refusal("document:print", document)?.let { refusal ->
+    commands.refusal("document:download", document)?.let { refusal ->
         println("${refusal.reason}: ${refusal.message}") // TURNED_OFF, and a sentence for the user
     }
     // endregion

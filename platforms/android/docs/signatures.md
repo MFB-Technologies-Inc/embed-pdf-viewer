@@ -193,25 +193,31 @@ nothing was attempted, as without `doc.sign`. Add what's missing later:
 ```kotlin
 val signatures = viewer.signatures(document)
 signatures.refresh()
-var added = false
+val wantsTimestamp = signatures.settings().documentTimestamp
+var tried = false
 for (verdict in signatures.validate()) {
-    if (verdict.signature.kind != SignatureKind.SIGNATURE || verdict.longTerm.enabled) continue
-    for (gap in verdict.longTerm.missing) println("${gap.certificate}: ${gap.reason}")
+    if (verdict.signature.kind != SignatureKind.SIGNATURE) continue
+    val longTerm = verdict.longTerm
+    if (longTerm.enabled && (longTerm.documentTimestampedAt != null || !wantsTimestamp)) continue
+    for (gap in longTerm.missing) println("${gap.certificate}: ${gap.reason}")
     if (!signatures.canAddValidationInfo()) continue
+    tried = true
     try {
         signatures.addValidationInfo(verdict.signature.field)
-        added = true
     } catch (e: PdfException) {
-        // One answer is missing, so none was stored. The signature itself is as it was.
+        // An answer is missing and none was stored, or only the document timestamp failed.
         println("${verdict.signature.fieldName}: ${e.detail}")
     }
 }
-return if (added) viewer.save(document, SaveMode.INCREMENTAL) else null
+// Save after a failure too: the answers can be in the document without the timestamp.
+return if (tried) viewer.save(document, SaveMode.INCREMENTAL) else null
 ```
 
 `addValidationInfo` needs the `revocation` setting, trust anchors and `doc.sign`, which
 `canAddValidationInfo()` checks, and a timestamp you trust on the signature. It stores every answer
-the signature needs or none. Without a `field` it covers every signature, and one that can't be
+the signature needs or none. With `documentTimestamp` on, the timestamp is asked for after that, so
+the call can also throw with the answers already in the document. Save then too, and call it again
+for the timestamp. Without a `field` it covers every signature, and one that can't be
 covered fails the whole call. The reason is only in the exception's `detail`, as text; read
 `longTerm.missing` for a value to branch on. After a level 1 certification it's refused.
 
@@ -236,9 +242,12 @@ document, get the signature, then complete it.
 <!-- sample: Signatures.kt#two-step -->
 ```kotlin
 val signatures = viewer.signatures(document)
-val prepared = signatures.prepareSignature(
-    SignaturePrepareInput(field = field, mark = SignatureMarkSource(mark), contentsSizeBytes = 32_768u),
-)
+// Not cancellable, so a signing that was prepared always comes back with its id.
+val prepared = withContext(NonCancellable) {
+    signatures.prepareSignature(
+        SignaturePrepareInput(field = field, mark = SignatureMarkSource(mark), contentsSizeBytes = 32_768u),
+    )
+}
 try {
     // Send `digest`, `algorithm` and `subFilter`. The answer is a detached CMS signature (DER).
     val cms = requestSignature(prepared)
@@ -250,11 +259,23 @@ try {
         signatures.completeSignature(prepared.signingId, cms)
     }
 } catch (e: Exception) {
-    // The document takes no change while a signing is pending, so give it up.
-    withContext(NonCancellable) { signatures.cancelPending() }
+    // The document takes no change while a signing is pending, so give this one up.
+    withContext(NonCancellable) {
+        try {
+            if (signatures.pending()?.signingId == prepared.signingId) signatures.cancelPending()
+        } catch (failed: PdfException) {
+            // For instance because the document was closed. `e` is still what went wrong.
+            e.addSuppressed(failed)
+        }
+    }
     throw e
 }
 ```
+
+`cancelPending()` gives up whichever signing is pending, also one that another part of your app
+prepared. Compare the id first, as the sample does. `prepareSignature` throws `conflict` when one is
+pending already, and that one isn't yours to give up. If you cancel `prepareSignature` itself, the
+signing may stay pending and you don't get its id, which is why the sample doesn't let that happen.
 
 With the Compose form layer, call `session.form?.commitDrafts()` before `prepareSignature`, or text
 still in an open editor isn't in what is signed.
@@ -263,7 +284,9 @@ Send the service `digest`, `algorithm` and `subFilter`. It answers with a detach
 over that digest. For the default `subFilter`, `ETSI.CAdES.detached`, the CMS must hold the
 signing-certificate-v2 attribute and no signing time; pass `adbe.pkcs7.detached` for a service that
 can't do that. `prepareSignature` can't measure the service's signatures. It reserves 8 KiB, or
-16 KiB with a timestamp authority, so say how much you need.
+16 KiB with a timestamp authority, so say how much you need. If the service timestamps its
+signatures itself, pass `timestampAuthority = SignatureCallAuthorityWithout` to `prepareSignature`:
+with an authority set, a CMS that already has a timestamp is refused.
 
 A service that returns a raw signature over a hash isn't a case for two steps. Implement
 `SignatureSigner` over it, and `sign` builds the CMS for you. Its `sign(message, completion)` gets
@@ -602,7 +625,7 @@ headers.
 | Setting | What it does |
 |---|---|
 | `mode` | [What a mark does in a field](forms-and-signatures.md#draw-a-signature-without-a-certificate). |
-| `allowCertify` | Lets a first signature certify. Off by default. |
+| `allowCertify` | Whether your UI offers certifying: `canCertify()` needs it, and in `SIGN` mode `place` asks your app before the first signature. Off by default. It doesn't stop `sign` with `certify`; leaving out `doc.sign.certify` does. |
 | `timestampAuthority` | Timestamps every signature. |
 | `revocation` | Stores validation data after each signing. |
 | `documentTimestamp` | Timestamps the document after that. Needs `timestampAuthority`. |
@@ -629,9 +652,14 @@ that allows digital signatures, pass its key and chain to
 [`AndroidKeyStoreSigner(privateKey, certificates)`][`AndroidKeyStoreSigner`], and put the same
 certificate in [`TrustAnchors`]. A self-signed certificate you list is trusted as it is, so the
 signature reads `VALID`, and revocation `GOOD` with no answer. Leave it out of the anchors to see
-`VALID_UNTRUSTED`. For lists, answer from `foreignTrust` with fixed certificates and gaps, and for
-timestamps and routes implement `SignatureTransport` with stored replies. To check only a
-certificate's path, you need a signature made with it: there's no call for the path alone.
+`VALID_UNTRUSTED`. For lists, answer from `foreignTrust` with fixed certificates and gaps.
+
+For failures and for the revocation route, implement `SignatureTransport` with stored replies. A
+stored revocation answer works until it expires. A timestamp can't be stored: each request carries a
+new random number that the reply must repeat, so send those to a test RFC 3161 authority.
+
+To check only a certificate's path, you need a signature made with it: there's no call for the path
+alone.
 
 [`AndroidKeyStoreSigner`]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-android-key-store-signer/index.html
 [`TrustAnchors`]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-trust-anchors/index.html

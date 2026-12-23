@@ -99,6 +99,7 @@ fun signerConfig(signer: SyncIdentity, groupId: String): ViewerConfig {
             listOf(
                 "doc.open",
                 "doc.render",
+                "doc.annotate.read", // to show the notes and stamps the signature covers
                 "doc.download", // to save the signed file
                 "fields:fill:group=$groupId",
                 "fields:sign:group=$groupId",

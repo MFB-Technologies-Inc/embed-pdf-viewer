@@ -189,8 +189,8 @@ suspend fun measureADistance(viewer: PdfViewer, document: DocumentInfo, page: Pa
     // endregion
 }
 
-/** Redacts every match of an account code and saves a file without it. */
-suspend fun redactAName(viewer: PdfViewer, document: DocumentInfo): ByteArray {
+/** Redacts every match of an account code and saves a file without it, or `null` when the user may not. */
+suspend fun redactAName(viewer: PdfViewer, document: DocumentInfo): ByteArray? {
     // region redaction
     // Marks are redaction annotations: load the annotations first.
     viewer.annotations(document).refresh()
@@ -198,10 +198,14 @@ suspend fun redactAName(viewer: PdfViewer, document: DocumentInfo): ByteArray {
     // Marking needs the search plugin. The marks stay pending, for review, until applied.
     val marks = redaction.markMatches(SearchQuery(text = "ACCOUNT-1234"))
     println("${marks.size} marks")
+    // Ask first: the apply calls don't check the user's permissions.
+    if (!redaction.canApply()) return null
+    // Throws now, before anything is redacted, if this save is refused, as it is for a signed document.
+    viewer.save(document, SaveMode.REWRITE)
     // Applies every redaction mark in the document, these and any it had before. It can't be undone.
     redaction.applyAll()
     // An incremental save keeps the original bytes before the edits, redacted text included.
-    // REWRITE writes a file without them. A signed document refuses it.
+    // REWRITE writes a file without them.
     val redacted = viewer.save(document, SaveMode.REWRITE)
     // endregion
     return redacted

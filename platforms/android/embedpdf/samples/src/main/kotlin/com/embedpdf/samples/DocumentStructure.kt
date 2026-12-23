@@ -51,10 +51,12 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 // Pages, outline, attachments, metadata and history.
@@ -208,13 +210,16 @@ suspend fun mergePages(viewer: PdfViewer, document: DocumentInfo, appendix: Byte
     edit.insert(appendix, PageEditBytesOptions(pageIndexes = listOf(0u, 2u), placement = PageEditPlacementStart))
 
     // Bytes that need a password can't be inserted. Open that PDF beside this one instead.
-    val other = viewer.open(protectedPdf, password = password, activate = false)
+    var opened: DocumentInfo? = null
     try {
-        if (other.status == DocumentStatus.READY) {
+        // Not cancellable, so a tab that opened is always closed again.
+        withContext(NonCancellable) { opened = viewer.open(protectedPdf, password = password, activate = false) }
+        val other = opened
+        if (other != null && other.status == DocumentStatus.READY) {
             edit.insert(viewer.pages(other).map { it.page }, source = other, placement = PageEditPlacementEnd)
         }
     } finally {
-        viewer.close(other)
+        opened?.let { closeTab(viewer, it) }
     }
     // endregion
 }

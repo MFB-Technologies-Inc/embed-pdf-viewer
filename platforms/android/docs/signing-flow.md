@@ -39,7 +39,7 @@ A field is for one of three:
 
 `groupId` is the short form of the first. A field you create without either is unassigned, whatever
 group you're in yourself. Naming both throws `invalid-input`, and so does `Anyone` on a signature
-field, which one person signs.
+field or on one with the purpose `date-signed`, which belong to one signer.
 
 ## Place the fields
 
@@ -92,7 +92,8 @@ To let the sender place fields by hand, call `setDesignGroup("buyer")` and activ
 signing tools: `signer-signature`, `signer-initials`, `signer-name`, `signer-email`,
 `signer-organization`, `signer-organization-title` or `signer-date-signed`. Each places a field with
 that purpose in the group you set, required except for the date. `setDesignAssignment` does the same
-for `Anyone`. [Tools](commands-and-tools.md) has how to activate one.
+for `Anyone`, but `signer-signature` and `signer-date-signed` then place nothing.
+[Tools](commands-and-tools.md) has how to activate one.
 
 Move fields that exist already with `moveToGroup`, or with `assign` for any of the three:
 
@@ -128,6 +129,7 @@ val config = ViewerConfigBuilder()
         listOf(
             "doc.open",
             "doc.render",
+            "doc.annotate.read", // to show the notes and stamps the signature covers
             "doc.download", // to save the signed file
             "fields:fill:group=$groupId",
             "fields:sign:group=$groupId",
@@ -144,11 +146,15 @@ val config = ViewerConfigBuilder()
 Start it, call [`setSigner`](forms-and-signatures.md#sign-with-an-android-keystore-key) with that
 person's key, open the document and call `setGroups`.
 
+Keep `doc.annotate.read` in. Without it the pages show no text boxes, stamps or comments that are
+already in the PDF, and the person signs over things they never saw.
+
 The scope names the group, so this signer fills in and signs the buyer's fields and any field for
 anyone. The viewer checks every change against it, whatever your UI does. Leave `doc.forms.modify`
 and `pdf.permissions` out: the first can delete and recreate any field, and the second grants what
-the file allows to everybody, which can include `doc.forms.modify`. Have your server work out the scope for the signed-in person. It limits what this viewer does, not what
-someone does with the file elsewhere, so check the file you get back.
+the file allows to everybody, which can include `doc.forms.modify`. Have your server work out the
+scope for the signed-in person. It limits what this viewer does, not what someone does with the file
+elsewhere, so check the file you get back.
 
 > Important: Groups decide who changes a field, not who sees it. Every signer sees every value.
 > When one signer must not see another's answers, give each their own document.

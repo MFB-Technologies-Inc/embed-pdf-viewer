@@ -5,7 +5,8 @@ ready-made builder screen: the form plugin gives you the tools, the selection an
 you draw the toolbar and the panels. To fill a form in, see
 [Fill forms and handle signatures](forms-and-signatures.md).
 
-Everything here changes the document, so it needs the `doc.forms.modify` permission.
+Everything here changes the document, so it needs the `doc.forms.modify` permission. The one
+exception is [`setButtonImage`](#buttons-and-image-fields), which only needs the right to fill in.
 `form.canDesign()` says whether the user has it. On a signed document, a change the signatures don't
 allow is refused with `permission-denied`.
 
@@ -130,6 +131,10 @@ return document
 all your tools each time. An entry with a built-in tool's id and no `extends` changes that tool.
 Documents that are already open keep the tools they have.
 
+> Note: `updateSettings` only checks that `toolsJson` is a JSON list. An entry with a mistake, such as
+> an unknown tool in `extends` or an id that's already taken, makes every document you open after it
+> fail. Set a corrected list, or call `resetSettings()`, and documents open again.
+
 ## Create fields from code
 
 [The first example](forms-and-signatures.md#design-fields) creates a text field. `bounds` is in page
@@ -165,7 +170,9 @@ form.addWidget(
 ```
 
 `addWidget` works for every kind. For a text field it adds a second box that shows the same value.
-For a checkbox, give each box its own `exportValue` to make the boxes a choice. Leave out the bounds
+For a checkbox, give each box its own `exportValue` to make the boxes a choice. If you store the
+values, use a radio group for that: [exported values](forms-and-signatures.md#store-values-and-fill-them-in-later)
+don't say which box of a checkbox is checked. Leave out the bounds
 and the new box goes next in line after the last one, with the same size and look. A radio button
 without an `exportValue` gets the next free `Choice1`, `Choice2`.
 
@@ -222,7 +229,8 @@ form.updateWidget(
 ```
 
 To give a button a picture of its own, such as a logo, call `form.setButtonImage(ref, bytes)` with a
-PNG, a JPEG or a one-page PDF, and pass `null` to take it out. Undo doesn't cover that call. The
+PNG, a JPEG or a one-page PDF, and pass `null` to take it out. Undo doesn't cover that call, and
+anyone who may fill the button's field in may make it: `doc.forms.fill` is enough. The
 widget's `layout` places the picture against the caption: `caption`, `image`, `caption-below`,
 `caption-above`, `caption-right`, `caption-left` or `caption-over`.
 
@@ -261,8 +269,8 @@ placeholder is never the field's value and isn't exported. Both texts are
 
 ### Dates and times
 
-`format` makes a text field or a dropdown take only a date or a time, with no script. The field
-rewrites what the user types in its pattern.
+`format` makes a text field or a dropdown take only a date or a time, with no script. The page shows
+the date in the field's pattern, and the field's value stays [as the user typed it](forms-and-signatures.md#fill-in-dates).
 
 <!-- sample: BuildForms.kt#date-field -->
 ```kotlin
@@ -315,7 +323,8 @@ form.reorderCalculations(listOf(total), FormCalculationPositionEnd)
 
 Fields calculate in the order of `form.snapshot()?.calculationOrder`. Put a field that reads another
 calculated field after it, or it uses the old result. Scripts run only in a viewer with
-[PDF JavaScript](plugins.md#enable-pdf-javascript).
+[PDF JavaScript](plugins.md#enable-pdf-javascript), where a change that needs more than one script
+fails in this version. That includes a form with two or more calculated fields.
 
 ### Build a settings panel
 
@@ -490,8 +499,9 @@ println("${report.getInt("fieldsLinked")} fields and ${report.getInt("widgetsLin
 println("${report.getInt("fieldsUnrepairable")} fields can't be repaired")
 ```
 
-`bakeAppearances` also redraws every field, for a file whose snapshot has `needsAppearances`. Running
-it again changes nothing. You can't undo a repair.
+`bakeAppearances` also draws each box that has no appearance of its own in the file, and redraws them
+all when the form's snapshot has `needsAppearances`. It leaves buttons and signature fields alone.
+Running a repair again changes nothing. You can't undo a repair.
 
 ## Undo, events and permissions
 

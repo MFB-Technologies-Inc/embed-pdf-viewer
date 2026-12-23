@@ -105,7 +105,7 @@ public typealias SyncConnectAbortListener = uniffi.epdf_viewer_host.SyncConnectA
  * without an author is the trusted restore on both, and one with an author on a server-ordered
  * document throws `invalid-input` ("sync: server rows must be authoritative").
  *
- * Adding, deleting, restoring, reordering or rotating pages, flattening, and
+ * Adding, deleting, restoring, reordering or rotating pages, and
  * applying redactions pause the exchange, and undo doesn't lift the pause. From
  * then on `apply` and [snapshot] throw [PdfException.Code.NEEDS_NEW_BASE], and
  * no more changes go out. Local editing, [keyOf] and [refOf] go on working.

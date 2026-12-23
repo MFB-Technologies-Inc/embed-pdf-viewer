@@ -160,7 +160,7 @@ showing those controls. Use each plugin's `can*` methods for its own actions.
 <!-- sample: Concepts.kt#permissions -->
 ```kotlin
 // Whether this session may do it on this document. Use it to choose which controls to show;
-// the viewer checks every call anyway.
+// calls outside the scope are refused anyway, except the ones that apply redactions.
 val canPrint = viewer.allows(DocumentPermission.PRINT, document)
 val canCopy = viewer.allows(DocumentPermission.TEXT_COPY, document)
 ```

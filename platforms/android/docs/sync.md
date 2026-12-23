@@ -28,8 +28,8 @@ throws `wrong-sync-order`.
 
 In a suspend function, pass a started `viewer`, the PDF `bytes`, a `send` function for your
 transport, and the `incoming` text from the other copies. The function runs until you cancel its
-coroutine, or until `send` fails or a change can't be applied. After the document closes, the next
-change that comes in throws.
+coroutine, or until `incoming` fails or a change can't be applied. A `send` that fails doesn't stop
+it. After the document closes, the next change that comes in throws.
 
 <!-- sample: Sync.kt#client-exchange -->
 ```kotlin
@@ -38,17 +38,29 @@ val sync = viewer.clientSync(document)
 coroutineScope {
     // Subscribed before anyone edits: a change made earlier is in snapshot() only.
     launch(start = CoroutineStart.UNDISPATCHED) {
-        sync.observeChanges().collect { change -> send(stringifySyncChange(change)) }
+        sync.observeChanges().collect { change ->
+            try {
+                send(stringifySyncChange(change))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                println("not sent: $e") // send a snapshot() once you're connected
+            }
+        }
     }
     // Trusts what it's given: `incoming` holds changes your own server already checked.
     incoming.collect { text -> sync.apply(parseSyncChange(text)) }
 }
 ```
 
-A change whose `send` failed isn't sent again. Once you're connected, start collecting
-`observeChanges()` again, and then send the other copies a `snapshot()` of the document, which is
-still open. In the other order, an edit made between the two reaches nobody. A change that's in both
-does nothing the second time.
+A change whose `send` failed isn't sent again. Once you're connected, send the other copies a
+`snapshot()` of the document, which is still open. If you stopped collecting `observeChanges()`,
+start again before you take the snapshot. In the other order, an edit made between the two reaches
+nobody. A change that's in both does nothing the second time.
+
+You also missed what the others did in the meantime, unless your transport replays it. Start
+receiving again but hold what comes in, apply a snapshot from an up-to-date copy or your server, and
+then apply what you held, as for [a late copy](#bring-a-late-copy-up-to-date).
 
 `observeChanges()` and `snapshot()` need the `doc.annotate.read` and `doc.download` permissions.
 `apply` needs `doc.annotate.modify` and `doc.annotate.import`, so a viewer that may only read can't
@@ -188,6 +200,8 @@ sync.pendingFlow.collect {
 
 If `submit` throws, the collection ends and the submission keeps waiting. Run the function again
 when the connection is back: a retry sends the same id and the same change, even after later edits.
+That sends your edits only. To get the rows you missed, receive again but hold what comes in, apply
+a snapshot of your server's rows, and then apply what you held.
 
 Your server answers with a [`SyncAnswer`] for that `submissionId`. It decides every key in the
 submission exactly once: the row it now holds goes in `records`, and a key it has no row for goes in
@@ -198,8 +212,8 @@ you already had, and the annotation goes back to that. Rows from other people's 
 The library has no helper to decide which of two records is newer, and no server. That decision is
 your server's own code.
 
-At most 1,000 submissions can wait. The next edit then throws `pending-full`, so tell the user
-they're offline before that.
+At most 1,000 submissions can wait, or 50 MiB of them with their files and pictures. The next edit
+then throws `pending-full`, so tell the user they're offline before that.
 
 `pending()` needs `doc.annotate.read` and `doc.download`. `answer` needs `doc.annotate.modify` and
 `doc.annotate.import`.
@@ -277,7 +291,8 @@ An open, or the unlock, that can't use the storage throws one of these:
 | `storage-timeout` | Your storage was too slow | Try again, or raise `storageTimeoutMs` |
 | `restore-timeout` | The restore was too slow | Try again, or raise `workerTimeoutMs` |
 | `missing-checkpoint` | The slot is empty, with `requireExisting` | The edits are gone from this device. Open without it. |
-| `invalid-checkpoint` | What's stored can't be read, or is for another file or user | Keep the slot for diagnosis, and open with an empty one |
+| `invalid-checkpoint` | What's stored can't be read | Keep the slot for diagnosis, and open with an empty one |
+| `other-version` | `load()` returned what was stored for another file | Return only what's in the slot of the `scope` you were given |
 | `stale-checkpoint` | Somebody else claimed the slot during the open | Open again |
 
 [`SyncStorageSession`]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-sync-storage-session/index.html
@@ -315,8 +330,10 @@ recovery.failureFlow.collect {
 
 A waiting edit gets one `retry()`. If it fails, or comes after those 5 minutes, `status().state` is
 `REOPEN`: close the document and open it again. A commit your storage answers with `STALE` can't be
-retried, so it refuses the edit at once and `failureFlow` stays silent. `downloadCopy()` returns the file with the edits that weren't stored, as a separate
-PDF, and needs `doc.download`.
+retried, so it refuses the edit at once and `failureFlow` stays silent. That edit is lost: reopening
+gives you what the slot holds. After any other failed store, `downloadCopy()` returns the file
+with the edits that weren't stored, as a separate PDF, and needs `doc.download`. After a `STALE` it
+throws `no-recovery-copy`, so check `canDownloadCopy` first.
 
 ## Connect every document
 
@@ -368,8 +385,9 @@ val config = ViewerConfigBuilder().interaction().annotation().sync(SyncOrder.CLI
 val viewer = PdfViewer(config)
 ```
 
-A change you answer with `failed` isn't sent again. Send the other copies a `snapshot()` when the
-connection is back.
+A change you answer with `failed` isn't sent again. When the connection is back, send the other
+copies a `snapshot()`, and catch up on theirs: receive again but hold what comes in, apply a snapshot
+from an up-to-date copy or your server, and then apply what you held.
 
 The connector is a suspend function on `Dispatchers.Default`, never the viewer's thread. The
 document stays loading until it returns, so wait only for the setup. A connector that waits for the
@@ -387,8 +405,8 @@ the other order isn't connected either, so wire that one yourself.
 
 ## What pauses the exchange
 
-Adding, deleting, restoring, reordering or rotating pages pauses the exchange, and so do flattening
-and applying redactions. Undo doesn't lift the pause. The user can go on editing, but `apply` and
+Adding, deleting, restoring, reordering or rotating pages pauses the exchange, and so does applying
+redactions. Undo doesn't lift the pause. The user can go on editing, but `apply` and
 `snapshot()` throw `needs-new-base` until you save the document, share the new file, and open it
 again. Filling in a form doesn't pause anything.
 

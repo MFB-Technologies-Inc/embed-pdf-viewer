@@ -61,6 +61,7 @@ An icon is only a name. The packages have no artwork for commands, so map the na
 your own. The standard commands use `zoom-in`, `zoom-out`, `fit-width`, `fit-page`, `next-page`,
 `previous-page`, `first-page`, `last-page`, `rotate-clockwise`, `rotate-counterclockwise`, `copy`,
 `delete`, `undo`, `redo`, `download` and `print`, and a tool's command uses the tool's id.
+`document:print` never runs on Android: the library has no printer, so replace it with your own.
 
 ## Replace a built-in command
 
@@ -105,10 +106,11 @@ return refusal?.message // "Download isn't allowed", say. null when it may run, 
 A [`ResolvedCommand`](#build-a-toolbar) carries the same sentence as `disabledReason` while it's
 shown disabled for one of the last two reasons.
 
-Only `document:download`, `document:print` and `tool:snapshot` report `NOT_ALLOWED`. The others are
-just disabled. A command of yours can't declare the permission it needs either. Read it with
-[`viewer.allows`](permissions.md) when the document opens, keep the answer, and return it from
-`enabled`. Use `locked` when you want a sentence with it:
+Only `document:download`, `document:print` and `tool:snapshot` report `NOT_ALLOWED`, and
+`document:print` always does, unless you replace it. The others are just disabled. A command of
+yours can't declare the permission it needs either. Read it with [`viewer.allows`](permissions.md)
+when the document opens, keep the answer, and return it from `enabled`. Use `locked` when you want a
+sentence with it:
 
 <!-- sample: CommandsAndTools.kt#guarded-command -->
 ```kotlin
@@ -334,8 +336,10 @@ Box(
 ) { reader() }
 ```
 
-When several commands share a key, the one that can run now wins. A command that isn't allowed or is
-locked still matches, with its `refusal`, so you can say why nothing happened.
+When several commands share a key, the one that can run now wins. A command that's turned off, not
+allowed or locked still matches, with its `refusal`, so you can say why nothing happened. To stay
+silent about a command you turned off yourself, skip the message when `refusal.reason` is
+`CommandRefusalReason.TURNED_OFF`.
 
 If you do catch keys before a text field, pass `inTextField = true` while it has the focus. No
 command matches then: neither the standard commands nor yours can ask for keys in a text field.
@@ -523,20 +527,27 @@ pan:
 <!-- sample: CommandsAndTools.kt#hold-tool -->
 ```kotlin
 val scope = rememberCoroutineScope()
-Box(
-    Modifier.onKeyEvent { event ->
-        if (event.key != Key.Spacebar) return@onKeyEvent false
-        val held = event.nativeKeyEvent.repeatCount > 0 // Android repeats a held key
-        scope.launch {
-            try {
-                if (event.type == KeyEventType.KeyUp) interaction.popTool()
-                else if (!held) interaction.pushTool(ToolId.PAN)
-            } catch (e: PdfException) {
-                Log.w("Reader", e.detail) // the document closed, say
-            }
+var held by remember { mutableStateOf(false) }
+fun hold(down: Boolean) {
+    if (down == held) return // Android repeats a held key
+    held = down
+    scope.launch {
+        try {
+            if (down) interaction.pushTool(ToolId.PAN) else interaction.popTool()
+        } catch (e: PdfException) {
+            Log.w("Reader", e.detail) // the document closed, say
         }
-        true
-    },
+    }
+}
+Box(
+    Modifier
+        // Without the focus the key's lift doesn't arrive here.
+        .onFocusChanged { if (!it.hasFocus) hold(false) }
+        .onKeyEvent { event ->
+            if (event.key != Key.Spacebar) return@onKeyEvent false
+            hold(event.type == KeyEventType.KeyDown)
+            true
+        },
 ) { reader() }
 ```
 
@@ -555,6 +566,10 @@ interaction.activateDefaultTool() // this document is open already; later ones s
 
 The setting belongs to the viewer, but you reach it through a document, so the first one needs the
 second call. `resetSettings()` goes back to `POINTER`.
+
+The readers scroll with a drag under the default tool, whichever it is, and send it to any other tool.
+So with `PAN` as the default, `PAN` no longer moves or resizes annotations, and a drag under `POINTER`
+selects text instead of scrolling.
 
 ### Make a tool of your own
 
@@ -584,7 +599,7 @@ class PinHandler(private val onPin: (PageRef, Point) -> Unit) : InteractionHandl
 suspend fun addPinTool(viewer: PdfViewer, document: DocumentInfo, onPin: (PageRef, Point) -> Unit): List<Registration> {
     val interaction = viewer.interaction(document)
     val tool = interaction.registerTool(
-        InteractionTool(id = PIN.value, cursor = "crosshair", enables = emptyList(), touch = InteractionToolTouch.TAP),
+        InteractionTool(id = PIN.value, cursor = "crosshair", enables = emptyList()),
     )
     val handler = interaction.registerHandler(PinHandler(onPin), id = "app-pin", priority = 100.0)
     interaction.activateTool(PIN)
@@ -594,7 +609,8 @@ suspend fun addPinTool(viewer: PdfViewer, document: DocumentInfo, onPin: (PageRe
 
 `enables` names what else stays live: `text-select`, `scroll`, `annotation-edit`, `form-fill` and
 `link-nav` are the ones the built-in tools use most. An empty list gives your handler the touch with
-nothing in the way. A higher `priority` is asked first. The handler
+nothing in the way. While the tool is active one finger doesn't scroll, and a drag drops the pin where
+it lifts. The Android readers ignore a tool's `touch`. A higher `priority` is asked first. The handler
 runs on the viewer's thread, so return quickly and don't wait for a viewer call in it. Pass a
 `ToolPermission` to `registerTool` when only some users may have it.
 

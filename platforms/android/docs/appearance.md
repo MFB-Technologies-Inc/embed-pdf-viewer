@@ -87,7 +87,9 @@ and `blendMode`.
 
 A few settings exist and draw nothing here. The viewer's `accent`, `pageBackground` and `pageShadow`,
 and the form's `background` and `focus.color`, have no effect in the Compose reader. A field you're
-typing in is always white. For a page shadow, draw it in `pageOverlay`.
+typing in is always white. For a page shadow, use `pageOverlay`. It
+sits on top of the page, so draw outside the page's bounds, in the room that
+[`pageFrame`](viewing.md#choose-a-layout) makes.
 
 ### Colors saved in the PDF
 
@@ -128,23 +130,26 @@ Android 15 an app that targets API 35 draws behind them, so pad it:
 PdfReader(model, Modifier.fillMaxSize().safeDrawingPadding())
 ```
 
-`safeDrawingPadding` includes the keyboard, so a form field near the bottom stays visible. In a
-`Scaffold`, pass its content padding to the reader instead and add `imePadding()`.
+`safeDrawingPadding` includes the keyboard, so the reader ends above it. The reader doesn't scroll to
+the field being typed in when the keyboard comes up, though, so a field near the bottom can end up out
+of view. Scrolling to it keeps the edit going. In a `Scaffold`, give the reader its content padding
+instead: `Modifier.padding(padding).consumeWindowInsets(padding).imePadding()`.
 
 ## Choose the languages
 
-Words come from two places, and each needs its own translation.
+Words come from three places:
 
 | Words | Where they live | Follows |
 |---|---|---|
-| The reader's controls, panels, errors and TalkBack labels | string resources, in English only | the app's language |
+| The reader's controls, panels and TalkBack labels, and its messages for a file or page that won't open | string resources, in English only | the app's language |
+| The reason a password, search, tool, undo, bookmark or attachment action failed | the library, in English | nothing: you can't translate it in `PdfReader` |
 | Names of commands, tools and history steps | the i18n plugin | `setLocale` |
 
 ### Translate the reader
 
-Every string of the reader is a resource whose name starts with `embedpdf_`. Give one the same name
-in your app and yours wins. To add a language, copy the [strings you need][strings] into that
-language's folder:
+Apart from those reasons, every string of the reader is a resource whose name starts with `embedpdf_`.
+Give one the same name in your app and yours wins. To add a language, copy the
+[strings you need][strings] into that language's folder:
 
 [strings]: https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/research/multi-platform-rust-core-impl-plugins/platforms/android/embedpdf/compose/src/main/res/values/strings.xml
 
@@ -227,6 +232,9 @@ sentences for [commands that can't run](commands-and-tools.md#say-why-a-command-
 only. Translate them under `commands.notAllowed.default`, `commands.turnedOff` and
 `commands.locked.default`.
 
+The names of history steps aren't in the packs, so the undo button says "Undo change" until you
+[add them](views-without-compose.md#localize-labels-and-summaries).
+
 The labels of a style panel aren't in the packs either. They stay English until you add the
 `annotation.style.*` keys, as [Annotations](annotations.md) shows.
 
@@ -235,7 +243,8 @@ The labels of a style panel aren't in the packs either. They stay English until 
 <!-- sample: Appearance.kt#language-picker -->
 ```kotlin
 val scope = rememberCoroutineScope()
-val languages by produceState(emptyList<LocaleInfo>(), viewer) {
+var switches by remember { mutableIntStateOf(0) }
+val languages by produceState(emptyList<LocaleInfo>(), viewer, switches) {
     value = try {
         viewer.i18n().locales()
     } catch (e: PdfException) {
@@ -250,6 +259,7 @@ Column {
                 scope.launch {
                     try {
                         viewer.i18n().setLocale(language.code)
+                        switches++ // reads the list again, for the name of a language that just loaded
                     } catch (e: PdfException) {
                         // A newer choice replaced this one, or it didn't load. The old language stays.
                         if (e.code != PdfException.Code.OPERATION_CANCELLED) onError(e.detail)
@@ -272,7 +282,7 @@ val i18n = viewer.i18n()
 launch {
     i18n.observeEvents().collect { event ->
         when (event) {
-            is I18nEventLocaleChanged -> println("now ${event.event.locale}, ${i18n.direction()}")
+            is I18nEventLocaleChanged -> println("now ${event.event.locale}")
             is I18nEventLocaleLoadFailed -> println("${event.event.locale} didn't load")
         }
     }
@@ -287,8 +297,9 @@ To change the fallback or the packs later, use `updateSettings(I18nSettingsPatch
 ### Right-to-left languages
 
 The reader's controls mirror with Compose's layout direction, which follows the app's language. The
-pages don't move: a PDF page looks the same in every language, and pages side by side run left to
-right. An overlay on a page must therefore measure from the left. Use `AbsoluteAlignment` and
+pages don't follow it: a PDF page looks the same in every language, and pages side by side run left to
+right unless you set the stage's `direction` to `RTL` ([Choose a layout](viewing.md#choose-a-layout)).
+An overlay on a page must therefore measure from the left. Use `AbsoluteAlignment` and
 `absoluteOffset`, as [the selection menu](compose-reader.md#show-a-menu-for-the-selection) does.
 
 `direction()` on the i18n capability gives the direction of its language. Nothing applies it for you.

@@ -21,6 +21,7 @@ import com.embedpdf.MeasurementReadingValue
 import com.embedpdf.MeasurementUnavailable
 import com.embedpdf.Nullable
 import com.embedpdf.PageRef
+import com.embedpdf.PdfException
 import com.embedpdf.PdfNumberFormat
 import com.embedpdf.PdfViewer
 import com.embedpdf.Point
@@ -73,7 +74,7 @@ suspend fun drawAPerimeter(viewer: PdfViewer, document: DocumentInfo, page: Page
 /** Ends the measurement being drawn at its last corner. */
 suspend fun finishThePerimeter(viewer: PdfViewer, document: DocumentInfo): AnnotationRef? {
     // region finish
-    // null when there was nothing to finish.
+    // null when nothing was saved.
     val ref = viewer.annotations(document).drafts.finishCreationDraft()
     // endregion
     return ref
@@ -87,7 +88,12 @@ suspend fun setOneScale(viewer: PdfViewer, document: DocumentInfo) {
         when (report) {
             is ScaleChangeReportRecalibrated -> {
                 val change = report.report
-                println("${change.updatedJson.size} measurements follow the new scale")
+                val problem = change.error
+                if (problem != null) {
+                    println("nothing was recalculated: ${problem.detail}")
+                } else {
+                    println("${change.updatedJson.size} measurements follow the new scale")
+                }
                 // Locked, somebody else's, or measured at a scale this can't compute.
                 change.skipped.forEach { println("kept its old value: ${it.reason}") }
             }
@@ -102,6 +108,7 @@ fun CoroutineScope.calibrateFromALine(
     viewer: PdfViewer,
     document: DocumentInfo,
     askForMetres: suspend (MeasurementCalibrationRequest) -> Double?,
+    onError: (String) -> Unit,
 ): Job =
     // region calibrate
     // UNDISPATCHED subscribes before the tool starts, so the request can't come too early.
@@ -111,16 +118,20 @@ fun CoroutineScope.calibrateFromALine(
             measurement.observeEvents().collect { event ->
                 if (event !is MeasurementEventCalibrationRequested) return@collect
                 val request = event.request
-                val metres = askForMetres(request)
-                if (metres == null) {
-                    measurement.dismissCalibration()
-                    return@collect
+                try {
+                    val metres = askForMetres(request)
+                    if (metres == null) {
+                        measurement.dismissCalibration()
+                        return@collect
+                    }
+                    measurement.calibrate(
+                        MeasurementCalibrateInput(request.page, request.from, request.to, metres, "m"),
+                        // Leave this out to change only the page the line is on.
+                        MeasurementCalibrateOptions(applyTo = MeasurementPageTargetAll),
+                    )
+                } catch (e: PdfException) {
+                    onError(e.detail) // a length of 0, say, or the document closed
                 }
-                measurement.calibrate(
-                    MeasurementCalibrateInput(request.page, request.from, request.to, metres, "m"),
-                    // Leave this out to change only the page the line is on.
-                    MeasurementCalibrateOptions(applyTo = MeasurementPageTargetAll),
-                )
             }
         }
         if (measurement.canCalibrate()) measurement.startCalibration()

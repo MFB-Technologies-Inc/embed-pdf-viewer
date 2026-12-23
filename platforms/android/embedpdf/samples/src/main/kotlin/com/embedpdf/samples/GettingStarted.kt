@@ -1,10 +1,17 @@
 package com.embedpdf.samples
 
 import android.app.Application
+import android.net.Uri
+import android.os.Bundle
 import android.util.Log
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -28,12 +35,14 @@ import com.embedpdf.compose.PdfReader
 import com.embedpdf.models.PdfReaderModel
 import com.embedpdf.pageNavigator
 import com.embedpdf.search
+import java.io.IOException
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 // Getting started: the ready-made Compose reader built up one step at a time, a
 // plugin call on the document the reader shows, and a viewer with no UI.
@@ -66,6 +75,21 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
 
     fun open(bytes: ByteArray) = viewModelScope.launch { reader.open(bytes, name = "report.pdf") }
 
+    /** Opens the `content:` Uri a file picker returned. */
+    fun open(uri: Uri) = viewModelScope.launch {
+        val resolver = getApplication<Application>().contentResolver
+        val bytes = try {
+            withContext(Dispatchers.IO) { resolver.openInputStream(uri)?.use { it.readBytes() } }
+        } catch (e: IOException) {
+            Log.w("Reader", "couldn't read the file", e) // tell the user here
+            null
+        } catch (e: SecurityException) {
+            Log.w("Reader", "no access to the file", e)
+            null
+        }
+        if (bytes != null) reader.open(bytes, name = "report.pdf")
+    }
+
     // close() destroys the viewer. viewModelScope is already cancelled here, so a
     // scope that outlives the ViewModel has to run it, or the viewer never closes.
     @OptIn(DelicateCoroutinesApi::class)
@@ -82,6 +106,31 @@ fun ReaderScreen(model: ReaderViewModel = viewModel()) {
     PdfReader(model.reader, Modifier.fillMaxSize(), onError = { error -> Log.w("Reader", error.detail) })
     // endregion
 }
+
+/** An app with one screen: a button that picks a PDF, and the reader under it. */
+// region reader-activity
+class MainActivity : ComponentActivity() {
+    private val model: ReaderViewModel by viewModels()
+
+    // Gets the file the user picked, or null if they went back.
+    private val picker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) model.open(uri)
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            MaterialTheme {
+                // The padding keeps the button and the reader clear of the system bars.
+                Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+                    TextButton(onClick = { picker.launch(arrayOf("application/pdf")) }) { Text("Open a PDF") }
+                    ReaderScreen(model)
+                }
+            }
+        }
+    }
+}
+// endregion
 
 /** The reader with a tool picker under the pages. */
 @Composable

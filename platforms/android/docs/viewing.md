@@ -38,11 +38,14 @@ The fit modes keep fitting when the view changes size, until the user zooms:
 | `fitPage` | `FIT_PAGE` | The whole page |
 | `fitAll` | `FIT_ALL` | Every page |
 
-Whatever you ask for stays between the `minZoom` and `maxZoom` settings.
+Whatever you ask for stays between the `minZoom` and `maxZoom` settings, except a
+[zoom box](#zoom-to-an-area).
 
-`nextPage` goes past every page of a spread. A page index past the end lands on the last page, and a
+`nextPage` goes past every page of a spread while the spread fits across the view, and one page at a
+time when it's zoomed in past that. A page index past the end lands on the last page, and a
 negative one throws `invalid-input`. Before the pages are on screen, a call waits and then lands
-without animating, so you can go to a page as soon as the document is open.
+without animating, so you can go to a page as soon as the document is open. Only the last such call
+counts.
 
 ### Page 3 of 12
 
@@ -65,12 +68,14 @@ and the Android library can't read those labels.
 
 The reader has no zoom-box gesture: with `ToolId.ZOOM` active, a drag does nothing. Drive it from a
 drag of your own with `beginZoomDrag`, `moveZoomDrag` and `endZoomDrag`, in dp from the reader's top
-left, and draw the box `zoomBox()` returns. A drag under 4 dp counts as a tap and zooms one step. To
+left, and draw the box `zoomBox()` returns. A drag under 4 dp counts as a tap and zooms one step. A
+box ignores `minZoom` and `maxZoom`, and can zoom anywhere from 5% to 6400%. To
 zoom to an area you know, [reveal it](#bring-a-spot-into-view).
 
 ## Choose a layout
 
-Change the layout at any time. What you leave out of the patch stays as it is.
+Change the layout at any time. What you leave out of the patch stays as it is. A
+[rule for the window's size](#fit-the-layout-to-the-window) that applies wins over the patch.
 
 <!-- sample: Viewing.kt#book -->
 ```kotlin
@@ -139,8 +144,10 @@ val model = PdfReaderModel(
 ```
 
 A rule can test the width, the height and the orientation, in dp with the limits included, and
-applies when all of its tests pass. If several rules set the same thing, the last one wins. The
-built-in rule named `compact` cuts the padding to 4 up to 600 dp wide. A list of your own replaces it,
+applies when all of its tests pass. If several rules set the same thing, the last one wins. While a
+rule applies, it also wins over the config and `updateSettings` for the settings it names. The
+built-in rule named `compact` cuts the padding to 4 up to 600 dp wide, so a `padding` you set does
+nothing there until you change the rule. A list of your own replaces it,
 and an empty list turns it off. `activeRules()` says which apply now, and `setResponsiveRules` swaps
 them.
 
@@ -170,8 +177,8 @@ The arrow keys and the zoom shortcuts work once you
 
 ## Bring a spot into view
 
-`stage.reveal(page)` moves as little as it can, and not at all when the page is on screen. Give it a
-`rect`, a `zoom` or an `anchor` and it lands exactly there:
+`stage.reveal(page)` moves as little as it can, and not at all when the page is on screen. With a
+`rect` it does the same for that part of the page. Add a `zoom` or an `anchor` to say where it lands:
 
 <!-- sample: Viewing.kt#reveal -->
 ```kotlin
@@ -213,7 +220,8 @@ if (place is StagePageDestinationXyz) println("${place.page} at ${place.x}, ${pl
 
 Besides `StagePageDestinationXyz` there are kinds that fit the page, its width, its height or a
 rectangle. Going to a page the document no longer has does nothing. The types aren't serializable, so
-store the page's object number, `x`, `y` and `zoom` yourself. To put a user back where they were in
+store the page's object number, `x` and `y` yourself. The `zoom` of `currentDestination()` is always
+`null`, so store `zoomLevel()` beside them if you want the zoom back. To put a user back where they were in
 one step, see [Return to where the reader was](compose-reader.md#return-to-where-the-reader-was).
 
 ## Draw a scrollbar
@@ -400,7 +408,12 @@ if (!render.canSnapshot()) return
 viewer.interaction(document).activateTool(ToolId.SNAPSHOT)
 // null means the snapshot was let go.
 render.observeSnapshotChanges().collect { snapshot ->
-    if (snapshot != null) onPicture(snapshot.image().image.toBitmap())
+    if (snapshot == null) return@collect
+    try {
+        onPicture(snapshot.image().image.toBitmap())
+    } catch (e: PdfException) {
+        Log.w("Snapshot", e.detail) // a new press or another tool cancelled it, say
+    }
 }
 ```
 
@@ -409,8 +422,8 @@ has 2 pixels a point, or what `RenderSettings.snapshot` says, and at most 16 mil
 `doc.render` and `doc.content.copy`.
 
 The reader doesn't draw the box. Read `render.snapshotBox(page)` in a page overlay whenever
-`viewer.observeStateRevisions()` emits, and draw it. The snapshot stays until the user picks another
-tool or you call `clearSnapshot()`.
+`viewer.observeStateRevisions()` emits, and draw it. The snapshot stays until the user starts
+another, picks another tool, or you call `clearSnapshot()`.
 
 ## Render a page yourself
 
@@ -535,9 +548,13 @@ draw(render.renderSource(page.page, pixelsPerPoint).image.toBitmap(), Rect(0.0, 
 
 demand.setDemand(page.page, RenderPageViewDemand(desiredDeviceWidth = page.width * pixelsPerPoint, visibleRect = visible))
 val painted = mutableSetOf<String>()
+var stamp: String? = null
+var quietPolls = 0
 // A tile that fails never arrives, so stop after five seconds.
 withTimeoutOrNull(5.seconds) {
-    while (true) {
+    // After a zoom, new tiles are asked for only once `tiles.settleMs` (150 ms) has passed. So
+    // finish when nothing has changed for 8 polls, about 250 ms.
+    while (quietPolls < 8) {
         val plan = demand.plan(page.page)
         // Coarse tiles first. While the picture above is sharp enough, there are none.
         for (tile in plan.paint.sortedBy { it.z }) {
@@ -548,7 +565,10 @@ withTimeoutOrNull(5.seconds) {
             // Lets the plan drop the coarser tile this one covers.
             demand.markPainted(page.page, tile.key)
         }
-        if (plan.fetching.isEmpty() && plan.paint.all { it.key in painted }) break
+        val waiting = plan.fetching.isNotEmpty() || (plan.engaged && plan.paint.isEmpty()) ||
+            plan.paint.any { it.key !in painted }
+        quietPolls = if (waiting || plan.stamp != stamp) 0 else quietPolls + 1
+        stamp = plan.stamp
         delay(32)
     }
 }

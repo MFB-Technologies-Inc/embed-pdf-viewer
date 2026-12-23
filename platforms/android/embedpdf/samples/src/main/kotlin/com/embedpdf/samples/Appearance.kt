@@ -16,8 +16,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import com.embedpdf.AssetLocaleLoader
@@ -146,7 +149,8 @@ suspend fun addWords(viewer: PdfViewer) {
 fun LanguagePicker(viewer: PdfViewer, onError: (String) -> Unit) {
     // region language-picker
     val scope = rememberCoroutineScope()
-    val languages by produceState(emptyList<LocaleInfo>(), viewer) {
+    var switches by remember { mutableIntStateOf(0) }
+    val languages by produceState(emptyList<LocaleInfo>(), viewer, switches) {
         value = try {
             viewer.i18n().locales()
         } catch (e: PdfException) {
@@ -161,6 +165,7 @@ fun LanguagePicker(viewer: PdfViewer, onError: (String) -> Unit) {
                     scope.launch {
                         try {
                             viewer.i18n().setLocale(language.code)
+                            switches++ // reads the list again, for the name of a language that just loaded
                         } catch (e: PdfException) {
                             // A newer choice replaced this one, or it didn't load. The old language stays.
                             if (e.code != PdfException.Code.OPERATION_CANCELLED) onError(e.detail)
@@ -180,7 +185,7 @@ suspend fun CoroutineScope.logLanguages(viewer: PdfViewer) {
     launch {
         i18n.observeEvents().collect { event ->
             when (event) {
-                is I18nEventLocaleChanged -> println("now ${event.event.locale}, ${i18n.direction()}")
+                is I18nEventLocaleChanged -> println("now ${event.event.locale}")
                 is I18nEventLocaleLoadFailed -> println("${event.event.locale} didn't load")
             }
         }

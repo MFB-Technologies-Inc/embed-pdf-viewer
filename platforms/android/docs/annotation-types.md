@@ -276,14 +276,15 @@ If your users write in those scripts, draw the text with Android and
 it as text.
 
 The library also can't list the fonts a document has or say whether their license allows editing. A
-run of [rich text](#style-part-of-the-text) can name a font that's embedded in the document, and
-it's used if it has every character of the run.
+run of [rich text](#style-part-of-the-text) can name a TrueType or OpenType font that's embedded in
+the document, and it's used if it has every character of the run.
 
 Text that's already on the page is another matter. An embedded font draws as it should. For one the
-PDF only names, the viewer uses a built-in font for the standard names, and otherwise the closest
-match among the device's own fonts. Chinese, Japanese and Korean then depend on the device, and on
-the PDF saying which of them it uses. A character the substitute lacks is left blank. There's no
-setting for this. If you make the PDFs, embed their fonts.
+PDF only names, the viewer uses a built-in font for the standard names, and otherwise a device font
+that matches the name, or a built-in one when none does. Chinese, Japanese and Korean then depend on
+the device, and on the PDF saying which of them it uses. A character the substitute lacks is drawn
+from a stand-in for Arial, and left blank if that lacks it too. There's no setting for this. If you
+make the PDFs, embed their fonts.
 
 ### Callouts
 
@@ -448,9 +449,10 @@ val bytes = annotations.drafts.readAttachment(ref)
 ```
 
 The file needs a name. For one the user picked, `AnnotationAttachmentFile(resolver, uri)` reads it,
-up to 64 MiB. The icon is 20 by 20 points and keeps its size as the page zooms. It's one of
-`PAPERCLIP`, `PUSH_PIN`, `GRAPH` and `TAG`, a yellow paperclip unless you change it, and an icon it
-doesn't know from another app reads as `PUSH_PIN`.
+up to 64 MiB. From code, the icon is 24 by 24 points with `point` at its top left. The `ATTACHMENT`
+tool places one of 20 by 20 with the tap in its middle. Both keep their size as the page zooms. It's
+one of `PAPERCLIP`, `PUSH_PIN`, `GRAPH` and `TAG`, a yellow paperclip unless you change it, and an
+icon it doesn't know from another app reads as `PUSH_PIN`.
 
 `file` also has the MIME type, the description, an MD5 and two dates. Files from other apps often
 leave the dates out, and they're `null` then. `readAttachment` needs `doc.download`. Attaching needs

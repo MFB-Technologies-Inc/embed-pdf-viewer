@@ -89,13 +89,16 @@ edit.insert(appendix)
 edit.insert(appendix, PageEditBytesOptions(pageIndexes = listOf(0u, 2u), placement = PageEditPlacementStart))
 
 // Bytes that need a password can't be inserted. Open that PDF beside this one instead.
-val other = viewer.open(protectedPdf, password = password, activate = false)
+var opened: DocumentInfo? = null
 try {
-    if (other.status == DocumentStatus.READY) {
+    // Not cancellable, so a tab that opened is always closed again.
+    withContext(NonCancellable) { opened = viewer.open(protectedPdf, password = password, activate = false) }
+    val other = opened
+    if (other != null && other.status == DocumentStatus.READY) {
         edit.insert(viewer.pages(other).map { it.page }, source = other, placement = PageEditPlacementEnd)
     }
 } finally {
-    viewer.close(other)
+    opened?.let { closeTab(viewer, it) }
 }
 ```
 
@@ -105,7 +108,10 @@ insert removes those fields too. The same happens in `duplicate`, so a copied fo
 of its own and doesn't repeat what the user types on the first one.
 
 Protected bytes throw `permission-denied`, and `insert` takes no password, which is why the example
-opens that PDF first.
+opens that PDF first. [`closeTab`](opening-and-saving.md#unlock-a-pdf) is in the opening guide.
+
+> Important: The pages lose the other PDF's password. The merged file has the protection of the
+> document you insert into, and none if that has none.
 
 ### Split a PDF
 
@@ -122,6 +128,12 @@ for (page in viewer.pages(document)) {
 ```
 
 Each file has the fields and annotations of its own pages, and the original's title.
+
+> Important: The files have no password, even when `document` needs one to open. `extract` asks only
+> for `doc.download`, and no permission flag in a PDF withholds that. Under the
+> [default scope](permissions.md#what-the-pdf-allows), anyone who can open a protected PDF can
+> extract its pages, also when it forbids copying. If yours has to stay protected, give the viewer a
+> `scope` without `doc.download`, which stops saving too.
 
 ## Follow a bookmark
 
@@ -481,6 +493,6 @@ and can't be undone themselves: [applying redactions](annotations.md#redact-cont
 signature and repairing a form.
 
 The oldest steps go first when a document passes the limit, and also when the data the engine keeps
-for its undo passes 64 MiB. `HistoryEventUndoFailed` has a
-`reason`: `UNAVAILABLE` means the step and the ones before it are gone, and `REFUSED` means it's
-still there and you can try again.
+for its undo passes 64 MiB. `HistoryEventUndoFailed` has a `reason`: `UNAVAILABLE` means the step
+and the ones before it are gone, and `REFUSED` means it's still there and you can try again. When a
+step has several parts, the refused ones stay, and the others may already have been undone.

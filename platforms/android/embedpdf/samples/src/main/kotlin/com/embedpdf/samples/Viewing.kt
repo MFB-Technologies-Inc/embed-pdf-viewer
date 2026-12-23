@@ -303,7 +303,12 @@ suspend fun takeSnapshots(viewer: PdfViewer, document: DocumentInfo, onPicture: 
     viewer.interaction(document).activateTool(ToolId.SNAPSHOT)
     // null means the snapshot was let go.
     render.observeSnapshotChanges().collect { snapshot ->
-        if (snapshot != null) onPicture(snapshot.image().image.toBitmap())
+        if (snapshot == null) return@collect
+        try {
+            onPicture(snapshot.image().image.toBitmap())
+        } catch (e: PdfException) {
+            Log.w("Snapshot", e.detail) // a new press or another tool cancelled it, say
+        }
     }
     // endregion
 }
@@ -328,9 +333,13 @@ suspend fun paintTiles(
 
     demand.setDemand(page.page, RenderPageViewDemand(desiredDeviceWidth = page.width * pixelsPerPoint, visibleRect = visible))
     val painted = mutableSetOf<String>()
+    var stamp: String? = null
+    var quietPolls = 0
     // A tile that fails never arrives, so stop after five seconds.
     withTimeoutOrNull(5.seconds) {
-        while (true) {
+        // After a zoom, new tiles are asked for only once `tiles.settleMs` (150 ms) has passed. So
+        // finish when nothing has changed for 8 polls, about 250 ms.
+        while (quietPolls < 8) {
             val plan = demand.plan(page.page)
             // Coarse tiles first. While the picture above is sharp enough, there are none.
             for (tile in plan.paint.sortedBy { it.z }) {
@@ -341,7 +350,10 @@ suspend fun paintTiles(
                 // Lets the plan drop the coarser tile this one covers.
                 demand.markPainted(page.page, tile.key)
             }
-            if (plan.fetching.isEmpty() && plan.paint.all { it.key in painted }) break
+            val waiting = plan.fetching.isNotEmpty() || (plan.engaged && plan.paint.isEmpty()) ||
+                plan.paint.any { it.key !in painted }
+            quietPolls = if (waiting || plan.stamp != stamp) 0 else quietPolls + 1
+            stamp = plan.stamp
             delay(32)
         }
     }

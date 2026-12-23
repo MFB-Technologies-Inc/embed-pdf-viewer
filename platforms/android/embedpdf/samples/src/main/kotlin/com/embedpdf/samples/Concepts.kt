@@ -94,7 +94,7 @@ suspend fun limitedScope(bytes: ByteArray) {
 suspend fun checkPermissions(viewer: PdfViewer, document: DocumentInfo) {
     // region permissions
     // Whether this session may do it on this document. Use it to choose which controls to show;
-    // the viewer checks every call anyway.
+    // calls outside the scope are refused anyway, except the ones that apply redactions.
     val canPrint = viewer.allows(DocumentPermission.PRINT, document)
     val canCopy = viewer.allows(DocumentPermission.TEXT_COPY, document)
     // endregion

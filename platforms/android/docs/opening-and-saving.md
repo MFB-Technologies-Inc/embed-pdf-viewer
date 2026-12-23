@@ -22,6 +22,8 @@ if (document.status == DocumentStatus.LOCKED) {
 ```
 
 A failed open also leaves a tab with status `FAILED`. Find it in `viewer.documents()` and close it.
+Cancelling the coroutine doesn't stop an open from bytes, so the tab can still appear there. [Unlock
+a PDF](#unlock-a-pdf) shows how to close it in that case.
 
 > Note: A locked PDF opens with status `LOCKED`. The open can succeed even when you supply the
 > wrong password. Wait for `READY` before calling plugins that need the document's contents.
@@ -50,11 +52,11 @@ opened.firstOrNull()?.let { viewer.setActive(it) }
 ### Large files
 
 A PDF is read whole before its first page shows, whether it comes from bytes, a URL or a content
-URI, and it stays in memory until its tab closes. There's no way to open one from a file path or to
-fetch it in parts. `save` also returns the whole file, so for a moment the app holds both. For a
-file of hundreds of megabytes, close other documents first, and don't keep your own copy of the
-bytes after `open` returns. To show progress while a download runs, write a
-[fetcher of your own](#fetch-documents-yourself).
+URI, and it stays in memory until its tab closes. A `file:` URL opens too, but that also reads the
+whole file, and there's no way to fetch one in parts. `save` also returns the whole file, so for a
+moment the app holds both. For a file of hundreds of megabytes, close other documents first, and
+don't keep your own copy of the bytes after `open` returns. To show progress while a download runs,
+write a [fetcher of your own](#fetch-documents-yourself).
 
 Once a document is open, the reader shows a spinner on a page that takes a moment to draw. See
 [While a page loads](viewing.md#while-a-page-loads).
@@ -67,17 +69,23 @@ response can reach the disk if your app installs an HTTP cache:
 
 ## Open a URL or a content URI
 
-The default `HttpDocumentFetcher` fetches URLs. Supply your own instance to configure the
-connection before each request. This suspend function takes the bearer `token` you want to
-send. It closes the new viewer on failure. On success, the caller takes ownership of the
-returned viewer and closes it when finished.
+The default `HttpDocumentFetcher` fetches URLs. Supply your own instance to configure the connection
+before each request. The block runs for every URL the viewer opens, whatever its host, so check the
+address before you add a secret. This suspend function takes the bearer `token` you want to send. It
+closes the new viewer on failure. On success, the caller takes ownership of the returned viewer and
+closes it when finished.
 
 <!-- sample: OpeningAndSaving.kt#open-url -->
 ```kotlin
 // The fetcher carries every URL open; `configure` runs on each connection before it connects.
 val viewer = PdfViewer(
     ViewerConfigBuilder().render(RenderConfig()),
-    HttpDocumentFetcher { connection -> connection.setRequestProperty("Authorization", "Bearer $token") },
+    HttpDocumentFetcher { connection ->
+        // Only to your own server and only over HTTPS, or whoever runs the other host gets the token.
+        if (connection.url.protocol == "https" && connection.url.host == "example.com") {
+            connection.setRequestProperty("Authorization", "Bearer $token")
+        }
+    },
 )
 try {
     viewer.start()
@@ -98,9 +106,16 @@ retry running.
 
 <!-- sample: OpeningAndSaving.kt#retry -->
 ```kotlin
-val failed = viewer.documents().filter { it.status == DocumentStatus.FAILED }
-// Keep what retry returns: the engine may give the reopened tab a new id.
-return failed.map { viewer.retry(it) }
+val reopened = mutableListOf<DocumentInfo>()
+for (tab in viewer.documents().filter { it.status == DocumentStatus.FAILED }) {
+    try {
+        // Keep what retry returns: the engine may give the reopened tab a new id.
+        reopened += viewer.retry(tab)
+    } catch (e: PdfException) {
+        println("${tab.name} failed again: ${e.detail}")
+    }
+}
+return reopened
 ```
 
 For a URI from the system picker or a share intent, pass your Android `context` and its `uri`
@@ -131,7 +146,7 @@ For the manifest and cleartext settings for URL opens, see [Package your app](ge
 
 Pass your started `viewer`, PDF `bytes`, and an `askForPassword` callback that returns the
 password or `null` if the user cancels. The callback can use `wrongBefore` to display an error on
-the next prompt.
+the next prompt. The tab closes if the user gives up, the coroutine is cancelled or a call fails.
 
 <!-- sample: OpeningAndSaving.kt#password -->
 ```kotlin
@@ -140,25 +155,46 @@ suspend fun openProtected(
     bytes: ByteArray,
     askForPassword: suspend (wrongBefore: Boolean) -> String?,
 ): DocumentInfo? {
-    var document = viewer.open(bytes, name = "protected.pdf")
-    var wrongBefore = false
-    while (document.status == DocumentStatus.LOCKED) {
-        val password = askForPassword(wrongBefore)
-        if (password == null) {
-            viewer.close(document)
-            return null
+    var tab: DocumentInfo? = null
+    var unlocked = false
+    try {
+        // Not cancellable, so a tab that opened is always known and can be closed.
+        withContext(NonCancellable) { tab = viewer.open(bytes, name = "protected.pdf") }
+        var document = tab ?: return null
+        var wrongBefore = false
+        while (document.status == DocumentStatus.LOCKED) {
+            val password = askForPassword(wrongBefore) ?: return null
+            try {
+                viewer.unlock(document, password)
+                // A DocumentInfo is a snapshot: read the tab again to see it unlocked.
+                document = viewer.document(document.id) ?: return null
+            } catch (e: PdfException) {
+                // A wrong password is `permission-denied`, and the tab stays locked.
+                if (e.code != PdfException.Code.PERMISSION_DENIED) throw e
+                wrongBefore = true
+            }
         }
-        try {
-            viewer.unlock(document, password)
-            // A DocumentInfo is a snapshot: read the tab again to see it unlocked.
-            document = viewer.document(document.id) ?: return null
-        } catch (e: PdfException) {
-            // A wrong password is `permission-denied`, and the tab stays locked.
-            if (e.code != PdfException.Code.PERMISSION_DENIED) throw e
-            wrongBefore = true
-        }
+        unlocked = true
+        return document
+    } finally {
+        // The user gave up, the coroutine was cancelled, or a call failed.
+        if (!unlocked) tab?.let { closeTab(viewer, it) }
     }
-    return document
+}
+```
+
+`closeTab` closes the tab even in a cancelled coroutine, where a plain `viewer.close(document)`
+wouldn't be sure to run:
+
+<!-- sample: OpeningAndSaving.kt#close-tab -->
+```kotlin
+suspend fun closeTab(viewer: PdfViewer, document: DocumentInfo) = withContext(NonCancellable) {
+    try {
+        viewer.close(document)
+    } catch (e: PdfException) {
+        // `instance-closed` means the viewer closed first, and the tab with it.
+        if (e.code != PdfException.Code.INSTANCE_CLOSED) throw e
+    }
 }
 ```
 
@@ -176,13 +212,16 @@ If you follow `observeDocumentEvents()` instead, a protected document arrives as
 `DocumentEventLocked`. Its `passwordProvided` is `true` when a password was given and didn't unlock
 it, and `false` when none was given.
 
-A protected PDF stays protected when you save it, in both save modes and with the same password.
-No call adds, changes or removes a password.
+A protected PDF stays protected when you save it, in both save modes and with the same password. No
+call adds or changes a password. Copying pages out does lose it: the PDFs that `extract` makes have
+none. See [Split a PDF](document-structure.md#split-a-pdf).
 
 A PDF can have two passwords, and `unlock` takes either. The user password opens the document with
-the restrictions its author set, such as no copying. The owner password lifts them. No call says
-which one was used, so ask [`viewer.allows`](concepts.md#permissions) about the action you care
-about.
+the restrictions its author set, such as no copying. The owner password lifts them. `unlock` works
+only while the tab is `LOCKED`, and throws `invalid-input` on an open document. That includes a PDF
+that opens without a password but has restrictions. To lift those, save what you need, close the tab
+and open the PDF again with `password` set to the owner password. No call says which one was used,
+so ask [`viewer.allows`](concepts.md#permissions) about the action you care about.
 
 ## Say who is editing
 
@@ -320,23 +359,24 @@ the old file's tail behind.
 ## Share or print a copy
 
 To hand the PDF to another app, write the bytes to a file and share it through a `FileProvider`,
-which `androidx.core` has. This suspend function takes your `context`, the `viewer` and the
-`document`:
+which `androidx.core` has. This suspend function takes your `activity`, the `viewer` and the
+`document`. A context that isn't an activity can't start the share sheet without
+`FLAG_ACTIVITY_NEW_TASK`:
 
 <!-- sample: OpeningAndSaving.kt#share -->
 ```kotlin
 if (!viewer.canDownload(document)) return
 val bytes = viewer.save(document)
 // The name the other app shows. Yours, not the PDF's.
-val file = File(context.cacheDir, "shared/report.pdf")
+val file = File(activity.cacheDir, "shared/report.pdf")
 withContext(Dispatchers.IO) { file.parentFile?.mkdirs() }
 writeWhole(file, bytes)
-val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.files", file)
 val send = Intent(Intent.ACTION_SEND)
     .setType("application/pdf")
     .putExtra(Intent.EXTRA_STREAM, uri)
     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-context.startActivity(Intent.createChooser(send, null))
+activity.startActivity(Intent.createChooser(send, null))
 ```
 
 Declare the provider in your manifest with the authority the code uses, `${applicationId}.files`,
@@ -345,8 +385,8 @@ cache folder until you or the system delete it. If the file name comes from the 
 slashes and other path characters first. To let the user choose where to save instead, launch
 `ACTION_CREATE_DOCUMENT` and write to the URI it returns.
 
-There's no print call, and the standard `document:print` command does nothing. Hand the saved bytes
-to Android's print system instead. Call this from an activity:
+There's no print call, and the standard `document:print` command never runs. Hand the saved bytes to
+Android's print system instead. Call this from an activity:
 
 <!-- sample: OpeningAndSaving.kt#print -->
 ```kotlin
@@ -368,6 +408,7 @@ class PdfPrintAdapter(private val pdf: ByteArray, private val name: String) : Pr
         result: LayoutResultCallback,
         extras: Bundle?,
     ) {
+        if (cancel.isCanceled) return result.onLayoutCancelled()
         val info = PrintDocumentInfo.Builder(name).setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT).build()
         result.onLayoutFinished(info, false) // the pages don't depend on the paper
     }
@@ -378,11 +419,21 @@ class PdfPrintAdapter(private val pdf: ByteArray, private val name: String) : Pr
         cancel: CancellationSignal,
         result: WriteResultCallback,
     ) {
-        try {
-            FileOutputStream(destination.fileDescriptor).use { it.write(pdf) }
-            result.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
-        } catch (e: IOException) {
-            result.onWriteFailed(e.message)
+        // Android calls this on the main thread, and a large file would block it.
+        thread(name = "print") {
+            try {
+                ParcelFileDescriptor.AutoCloseOutputStream(destination).use { output ->
+                    var written = 0
+                    while (written < pdf.size && !cancel.isCanceled) {
+                        val count = minOf(64 * 1024, pdf.size - written)
+                        output.write(pdf, written, count)
+                        written += count
+                    }
+                }
+                if (cancel.isCanceled) result.onWriteCancelled() else result.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
+            } catch (e: IOException) {
+                if (cancel.isCanceled) result.onWriteCancelled() else result.onWriteFailed(e.message)
+            }
         }
     }
 }

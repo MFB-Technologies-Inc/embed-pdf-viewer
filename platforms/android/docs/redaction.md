@@ -72,21 +72,24 @@ if (redaction.canUnmark(mark.annotationRef)) {
 }
 ```
 
-To keep the list current, read it again on each event. `RedactionEventPendingChanged` can also
-arrive when some other annotation on the page was deleted.
+To keep the list current, read it once and again on each event. `RedactionEventPendingChanged` can
+also arrive when some other annotation on the page was deleted.
 
 <!-- sample: Redaction.kt#events -->
 ```kotlin
-// UNDISPATCHED subscribes before launch returns, so the first read misses nothing.
-launch(start = CoroutineStart.UNDISPATCHED) {
-    val redaction = viewer.redaction(document)
+val redaction = viewer.redaction(document)
+// UNDISPATCHED subscribes before launch returns, so the read below it misses nothing.
+val job = launch(start = CoroutineStart.UNDISPATCHED) {
     redaction.observeEvents().collect { event ->
         when (event) {
-            is RedactionEventPendingChanged -> show(redaction.pending())
-            is RedactionEventApplied -> println("applied on ${event.result.results.size} pages")
+            is RedactionEventPendingChanged -> {}
+            // An apply sends no PendingChanged for the marks it used up.
+            is RedactionEventApplied -> viewer.annotations(document).refresh()
         }
+        show(redaction.pending())
     }
 }
+show(redaction.pending())
 ```
 
 ## Choose what shows in its place
@@ -127,12 +130,17 @@ another app that brings its own drawing for the box uses that drawing.
 <!-- sample: Redaction.kt#apply -->
 ```kotlin
 val redaction = viewer.redaction(document)
+// Ask first: the apply calls don't check the user's permissions.
 if (!redaction.canApply()) return null
+// apply() skips a mark that's no longer pending, so stop if one went away since the review.
+if (!redaction.pending().map { it.annotationRef }.containsAll(confirmed)) return null
 // The highlights, notes, form fields and other annotations that would go too.
 val alsoRemoved = redaction.estimateCollateral(confirmed).count.toInt()
 if (!confirm(confirmed.size, alsoRemoved)) return null
 
 try {
+    // Find out now if this save is refused, as it is for a signed document or without doc.download.
+    viewer.save(document, SaveMode.REWRITE)
     // There's no undo after this. applyPages(pages) and applyAll() take more than these marks.
     val result = redaction.apply(confirmed)
     val changed = result.results.count { it.status == RedactionPageStatus.APPLIED }
@@ -148,7 +156,7 @@ return viewer.save(document, SaveMode.REWRITE)
 
 | Call | What it applies |
 | --- | --- |
-| `apply(refs)` | These marks. Throws `not-found` when none of them is pending. |
+| `apply(refs)` | These marks. Skips any that aren't pending, and throws `not-found` when none is. |
 | `applyPages(pages)` | Every mark on these pages. Throws `invalid-input` for an empty list. |
 | `applyAll()` | Every mark in the document |
 
@@ -158,6 +166,9 @@ return viewer.save(document, SaveMode.REWRITE)
 An apply is all or nothing. If one page fails, every page stays as it was, and the call throws. One
 cause is an image under a mark that can't be decoded: it can't be redacted in part, so the whole
 apply is refused.
+
+The sample saves twice on purpose. A save that turns out to be refused after the apply would leave you with
+a document you can't take back and can't share.
 
 The result has one entry per page, `APPLIED` or `UNCHANGED` for a page without marks, and a
 `removedAnnotationCount` for each page and for the whole apply. The count covers the annotations
@@ -194,6 +205,8 @@ so check these yourself:
 - Bookmark titles and attached files. See [Document structure](document-structure.md).
 - The document's title, author and other properties.
 - A form field's value, when the field also has a box outside the mark.
+- The form's XFA data, when `formKind` is [`XFA`](forms-and-signatures.md). It can repeat field
+  values inside the file, and applying doesn't change it.
 
 ## Save without the original
 
@@ -204,7 +217,8 @@ changes and has to be opened over the original file, so it's no way to share a r
 either. [Save a PDF or just its edits](opening-and-saving.md#save-a-pdf-or-just-its-edits) compares
 the three.
 
-A signed document refuses a rewrite, because it would break the signatures. Redact before you sign.
+A signed document refuses a rewrite, because it would break the signatures. It doesn't refuse the apply,
+which breaks them all the same and can't be undone. Redact before you sign.
 
 The file you opened isn't touched. The original on the device, in the document provider or on your
 server still has everything, and so does any copy you made of it. Replacing or deleting those is up
@@ -219,6 +233,11 @@ to your app.
 | `canUpdateLabel(ref)` | It's a pending mark, and the user may change it |
 | `canApply()` | The user has all of `doc.redact`, `doc.pages.modify` and `doc.annotate.modify` |
 
-A call without its permission throws `permission-denied`. Marking doesn't need `doc.redact`, so one
-person can prepare the marks and another apply them. Saving the result needs `doc.download`. See
+> Important: `apply`, `applyPages` and `applyAll` don't check these permissions. Without them the content is
+> still removed, along with other people's annotations and form fields, even in a certified document. Call
+> `canApply()` before every apply.
+
+Marking and changing a label throw `permission-denied` without the permission, and `unmark` lists
+the mark in `failed`. Marking doesn't need `doc.redact`, so one person can prepare the marks and
+another apply them. Saving the result needs `doc.download`. See
 [Permissions](concepts.md#permissions) for where these come from.

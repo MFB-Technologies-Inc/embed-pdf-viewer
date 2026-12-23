@@ -312,6 +312,13 @@ JavaScriptSandboxEngineFactory(context).use { scripts ->
 > is true. The viewer runs without scripts when the sandbox isn't available and reports the
 > reason through `observeReportedErrors()`.
 
+> Important: In this version, a change that runs more than one field script fails with
+> `operation-failed` and the message `ScriptBudget.maxExecutionMs must be a positive safe integer`,
+> and the value isn't set. A field with both a `validate` and a `format` script is affected, and so is
+> a form with two or more calculated fields. `setValues` and `importValues` don't throw for it: they
+> list the field in `failed`. A larger budget doesn't help. Leave JavaScript off for forms like
+> these. Totals then aren't calculated, but dates are still checked.
+
 > Important: A script that runs past its time budget, 50 ms by default, is abandoned. On a WebView
 > whose sandbox can't stop a running script, that script runs on, and the viewer reports
 > `unsupported` once through `observeReportedErrors()`. Memory and stack budgets aren't enforced.

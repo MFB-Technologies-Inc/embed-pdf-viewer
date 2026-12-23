@@ -45,7 +45,8 @@ fun AnnotationMenu(session: PdfReaderModel.Session, modifier: Modifier = Modifie
     Row(modifier.background(Color.White)) {
         // JSON, because the selection can hold several kinds and each has a color.
         Item("Red") { it.update("""{"color": "#d0021b"}""") }
-        Item("Duplicate") { it.duplicate() }
+        // duplicate copies a locked annotation too, so ask first.
+        Item("Duplicate") { if (it.canDuplicate()) it.duplicate() }
         Item("Delete") { it.delete() }
     }
 }

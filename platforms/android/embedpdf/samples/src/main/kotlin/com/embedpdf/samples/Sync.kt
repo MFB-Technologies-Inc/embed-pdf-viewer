@@ -49,7 +49,15 @@ suspend fun exchangeAnnotations(
     coroutineScope {
         // Subscribed before anyone edits: a change made earlier is in snapshot() only.
         launch(start = CoroutineStart.UNDISPATCHED) {
-            sync.observeChanges().collect { change -> send(stringifySyncChange(change)) }
+            sync.observeChanges().collect { change ->
+                try {
+                    send(stringifySyncChange(change))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    println("not sent: $e") // send a snapshot() once you're connected
+                }
+            }
         }
         // Trusts what it's given: `incoming` holds changes your own server already checked.
         incoming.collect { text -> sync.apply(parseSyncChange(text)) }

@@ -191,7 +191,10 @@ suspend fun tapHit(search: SearchCapability, page: PageRef, point: Point): Boole
             point.x in rect.x..rect.x + rect.width && point.y in rect.y..rect.y + rect.height
         }
     } ?: return false
-    search.goToHit(search.hits().indexOf(tapped))
+    // -1 when the search ran again in between and this match is gone.
+    val index = search.hits().indexOf(tapped)
+    if (index < 0) return false
+    search.goToHit(index)
     // endregion
     return true
 }

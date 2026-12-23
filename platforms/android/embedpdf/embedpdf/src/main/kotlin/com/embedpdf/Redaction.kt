@@ -279,12 +279,13 @@ public class RedactionCapability internal constructor(
         viewer.callCancellable { token -> handle.updateLabel(ref, patch, token) }
 
     /**
-     * Applies these pending marks. Irreversible.
+     * Applies these pending marks. Irreversible. A ref that isn't a pending mark is skipped.
+     *
+     * Doesn't check the user's permissions: call [canApply] first.
      *
      * @throws PdfException with [PdfException.Code.NOT_FOUND] when none of [refs] is a pending mark,
-     *   [PdfException.Code.UNSUPPORTED] when the engine has no redaction service,
-     *   [PdfException.Code.PERMISSION_DENIED] when the engine refuses the permissions [canApply]
-     *   checks, or [PdfException.Code.INSTANCE_CLOSED] after the document closes.
+     *   [PdfException.Code.UNSUPPORTED] when the engine has no redaction service, or
+     *   [PdfException.Code.INSTANCE_CLOSED] after the document closes.
      */
     public suspend fun apply(refs: List<AnnotationRef>): RedactionApplyResult =
         viewer.callCancellable { token -> handle.apply(refs, token) }
@@ -294,11 +295,12 @@ public class RedactionCapability internal constructor(
      * `apply(pages:)`; a second `apply` taking a `List` would clash with
      * [apply] on the JVM.
      *
+     * Doesn't check the user's permissions: call [canApply] first.
+     *
      * @throws PdfException with [PdfException.Code.INVALID_INPUT] for an empty [pages],
      *   [PdfException.Code.NOT_FOUND] for a page that isn't in the document,
-     *   [PdfException.Code.UNSUPPORTED] when the engine has no redaction service,
-     *   [PdfException.Code.PERMISSION_DENIED] when the engine refuses the permissions [canApply]
-     *   checks, or [PdfException.Code.INSTANCE_CLOSED] after the document closes.
+     *   [PdfException.Code.UNSUPPORTED] when the engine has no redaction service, or
+     *   [PdfException.Code.INSTANCE_CLOSED] after the document closes.
      */
     public suspend fun applyPages(pages: List<PageRef>): RedactionApplyResult =
         viewer.callCancellable { token -> handle.applyPages(pages, token) }
@@ -306,10 +308,11 @@ public class RedactionCapability internal constructor(
     /**
      * Applies every redaction in the document. Irreversible.
      *
+     * Doesn't check the user's permissions: call [canApply] first.
+     *
      * @throws PdfException with [PdfException.Code.NOT_READY] when the document has no pages,
-     *   [PdfException.Code.UNSUPPORTED] when the engine has no redaction service,
-     *   [PdfException.Code.PERMISSION_DENIED] when the engine refuses the permissions [canApply]
-     *   checks, or [PdfException.Code.INSTANCE_CLOSED] after the document closes.
+     *   [PdfException.Code.UNSUPPORTED] when the engine has no redaction service, or
+     *   [PdfException.Code.INSTANCE_CLOSED] after the document closes.
      */
     public suspend fun applyAll(): RedactionApplyResult = viewer.callCancellable { token -> handle.applyAll(token) }
 
@@ -324,6 +327,7 @@ public class RedactionCapability internal constructor(
     /**
      * Whether an apply can run: the engine has a redaction service, and the session holds
      * `doc.redact`, `doc.pages.modify` and `doc.annotate.modify`.
+     * Ask before every apply: [apply], [applyPages] and [applyAll] don't check these permissions.
      *
      * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
      *   the viewer is destroyed.

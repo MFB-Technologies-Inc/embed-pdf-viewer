@@ -10,6 +10,7 @@ import com.embedpdf.AnnotationEventUpdated
 import com.embedpdf.AnnotationNoteIcon
 import com.embedpdf.AnnotationRef
 import com.embedpdf.AnnotationRichText
+import com.embedpdf.AnnotationSubtype
 import com.embedpdf.AnnotationThreadStatus
 import com.embedpdf.DocumentInfo
 import com.embedpdf.NoteAnnotationDraft
@@ -78,9 +79,16 @@ suspend fun loadComments(viewer: PdfViewer, document: DocumentInfo): List<Annota
     val annotations = viewer.annotations(document)
     // Without this, a list read right after opening can be incomplete.
     annotations.whenSynced()
+    // The contents of a text box is its text on the page, and a measurement's is its value.
+    val notComments = annotations.list().filter { info ->
+        val intent = (info.line?.intent ?: info.polyline?.intent ?: info.polygon?.intent)?.value
+        info.subtype == AnnotationSubtype.FREE_TEXT || intent?.endsWith("-dimension") == true
+    }.map { it.annotationRef }.toSet()
     // Every shape and highlight is a thread, with or without a comment. Show the ones that say something.
     val threads = annotations.threads.threads().filter { thread ->
-        !thread.root.contents.isNullOrBlank() || thread.replies.isNotEmpty() || thread.status != null
+        val root = thread.root
+        val comments = !root.contents.isNullOrBlank() && root.annotationRef !in notComments
+        comments || thread.replies.isNotEmpty() || thread.status != null
     }
     // endregion
     return threads

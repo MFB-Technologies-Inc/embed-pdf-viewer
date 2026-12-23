@@ -95,12 +95,17 @@ suspend fun applyAndExport(
 ): ByteArray? {
     // region apply
     val redaction = viewer.redaction(document)
+    // Ask first: the apply calls don't check the user's permissions.
     if (!redaction.canApply()) return null
+    // apply() skips a mark that's no longer pending, so stop if one went away since the review.
+    if (!redaction.pending().map { it.annotationRef }.containsAll(confirmed)) return null
     // The highlights, notes, form fields and other annotations that would go too.
     val alsoRemoved = redaction.estimateCollateral(confirmed).count.toInt()
     if (!confirm(confirmed.size, alsoRemoved)) return null
 
     try {
+        // Find out now if this save is refused, as it is for a signed document or without doc.download.
+        viewer.save(document, SaveMode.REWRITE)
         // There's no undo after this. applyPages(pages) and applyAll() take more than these marks.
         val result = redaction.apply(confirmed)
         val changed = result.results.count { it.status == RedactionPageStatus.APPLIED }
@@ -116,20 +121,25 @@ suspend fun applyAndExport(
 }
 
 /** Keeps a review list current while marks come and go. */
-fun CoroutineScope.followRedaction(
+suspend fun CoroutineScope.followRedaction(
     viewer: PdfViewer,
     document: DocumentInfo,
     show: (List<RedactionMark>) -> Unit,
-): Job =
+): Job {
     // region events
-    // UNDISPATCHED subscribes before launch returns, so the first read misses nothing.
-    launch(start = CoroutineStart.UNDISPATCHED) {
-        val redaction = viewer.redaction(document)
+    val redaction = viewer.redaction(document)
+    // UNDISPATCHED subscribes before launch returns, so the read below it misses nothing.
+    val job = launch(start = CoroutineStart.UNDISPATCHED) {
         redaction.observeEvents().collect { event ->
             when (event) {
-                is RedactionEventPendingChanged -> show(redaction.pending())
-                is RedactionEventApplied -> println("applied on ${event.result.results.size} pages")
+                is RedactionEventPendingChanged -> {}
+                // An apply sends no PendingChanged for the marks it used up.
+                is RedactionEventApplied -> viewer.annotations(document).refresh()
             }
+            show(redaction.pending())
         }
     }
+    show(redaction.pending())
     // endregion
+    return job
+}

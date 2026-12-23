@@ -110,7 +110,8 @@ gives the engine's own record back for a field the typed layer doesn't have.
 
 A create, update or delete shows on the page at once, and the call returns when the engine confirms
 it. If the engine refuses, the change is taken back and the call throws. `isPending(ref)` is `true`
-in between, and `whenSynced()` waits until nothing is.
+in between. `whenSynced()` waits for annotations being loaded or read again, not for your changes. To
+know that a change is confirmed, wait for the call that made it.
 
 Each call is its own undo step. You can't combine several creates or updates into one.
 `history = false` leaves a call out of undo.
@@ -127,12 +128,13 @@ Each call is its own undo step. You can't combine several creates or updates int
 | `AnnotationEventResynced` | The list was read again, for all pages or some. Read yours again too. |
 | `AnnotationEventWriteFailed` | A change was refused and taken back. It carries the refs and the error. |
 | `AnnotationEventSelectionChanged` | Other annotations are selected |
-| `AnnotationEventDraftChanged` | A polygon or path the user is drawing got a point, was finished or was dropped |
+| `AnnotationEventDraftChanged` | A polygon or polyline the user is drawing got a point, was finished or was dropped |
 | `AnnotationEventEditingChanged` | A text box opened for typing, or closed |
 | `AnnotationEventHoverChanged` | A mouse or stylus moved onto an annotation, or off it |
-| `AnnotationEventThreadChanged` | A reply, a review state or a mark changed in the thread of `rootRef` |
+| `AnnotationEventThreadChanged` | This viewer changed the thread of `rootRef`: a reply, a comment's text, a review state, a mark or a deletion |
 
-Other people's edits arrive as the same events when you use [sync](sync.md). An event doesn't say
+Other people's edits arrive as the same created, updated and deleted events when you use
+[sync](sync.md), but never as `AnnotationEventThreadChanged`. An event doesn't say
 whether a change is the user's own or came from somebody else, so if you need to know, compare the
 annotation's author.
 
@@ -268,9 +270,10 @@ threads.clearLink(ref)
 A destination is in page space, measured from the top left of the page's visible box, y down.
 `linkTarget` throws `operation-failed` for a target `AnnotationLinkTarget` can't hold, such as
 another file or a script. Read those as JSON with `threads.link(ref)`. On a link annotation,
-`setLink` and `clearLink` do nothing: change its own target with a `LinkAnnotationPatch`.
-`setLink` writes `Goto` and `Uri` only. It doesn't write a `Named` target and reports no error, so
-put a page verb on a link annotation, with `LinkAnnotationDraft` or `LinkAnnotationPatch`. To follow a target or name
+`setLink` and `clearLink` do nothing: change its own target with a `LinkAnnotationPatch`. `setLink`
+writes `Goto` and `Uri` only. With a `Named` target it reports no error, but an annotation without a
+link gets one that goes nowhere, and one with a link keeps its old target. Put a page verb on a link
+annotation instead, with `LinkAnnotationDraft` or `LinkAnnotationPatch`. To follow a target or name
 it in your UI, pass the same type to `activate` or `label` on `viewer.link(document)`, which needs
 the `link` plugin.
 
@@ -588,7 +591,8 @@ selection.clear()
 A group is selected, moved and deleted as one. It needs at least two annotations on one page.
 `ungroup()` splits it. `rotate` turns the selection about its middle, except kinds that don't turn,
 such as marks on text. `resetRotation()` puts everything upright again. Without an `offset`, copies
-land 10 points to the right and down. `create(..., select = true)` selects what you create.
+land 10 points to the right and down, or to the left or up where that keeps them on the page.
+`create(..., select = true)` selects what you create.
 
 ### Add a menu
 
@@ -620,7 +624,8 @@ fun AnnotationMenu(session: PdfReaderModel.Session, modifier: Modifier = Modifie
     Row(modifier.background(Color.White)) {
         // JSON, because the selection can hold several kinds and each has a color.
         Item("Red") { it.update("""{"color": "#d0021b"}""") }
-        Item("Duplicate") { it.duplicate() }
+        // duplicate copies a locked annotation too, so ask first.
+        Item("Duplicate") { if (it.canDuplicate()) it.duplicate() }
         Item("Delete") { it.delete() }
     }
 }
@@ -631,8 +636,8 @@ Put it in the page overlay from
 the outline: `AnnotationMenu(session, Modifier.absoluteOffset(rect.left.dp, rect.top.dp - 48.dp))`.
 The buttons take their own taps, so using one doesn't clear the selection.
 
-For a hardware keyboard, the `annotation:delete` command answers to Delete and Backspace, and
-`annotation:disarm-stamp` to Escape. See
+For a hardware keyboard, the `annotation:delete` command answers to Delete and Backspace. No command
+puts an armed stamp away, so call `drafts.disarmStamp()` from your own handling of Escape. See
 [Run commands from a hardware keyboard](commands-and-tools.md#run-commands-from-a-hardware-keyboard).
 
 ## What people may change
@@ -642,13 +647,16 @@ For a hardware keyboard, the `annotation:delete` command answers to Delete and B
 | `canCreate()` | Drawing tools |
 | `canUpdate(ref)` | Style controls |
 | `canDelete(ref)` | A delete button |
-| `isMovable(ref)` | Handles. It's `false` for marks on text. |
+| `isMovable(ref)` and `canUpdate(ref)` | Handles. The first is `false` for marks on text. |
 | `selection.canGroup()`, `canUngroup()`, `canDuplicate()` | Those buttons |
 
 The answers combine the user's [permissions](permissions.md) with the annotation's
-[flags](annotation-types.md#fields-every-kind-has). Flags bind people and not code: `update`,
-`delete` and `duplicate` work on a locked annotation. Gestures and the calls on `selection` respect
-the lock. To unlock one, patch it with `AnnotationCommonFields(locked = false)`.
+[flags](annotation-types.md#fields-every-kind-has), except `isMovable`: it's `true` for a locked
+annotation of a kind that moves. Flags bind people and not code: `update`, `delete` and `duplicate`
+work on a locked annotation. Gestures respect the lock, and so do `update`, `delete`, `rotate` and
+`updateLink` on `selection`. Its `duplicate`, `group` and `ungroup` don't, so ask `canDuplicate()`,
+`canGroup()` or `canUngroup()` first. To unlock one, patch it with
+`AnnotationCommonFields(locked = false)`.
 
 The `editable` setting limits by kind what people can change by hand, and `canUpdate` doesn't know
 about it.
@@ -682,7 +690,8 @@ the viewer was built with.
 | `chrome` | | Handles, outline and guides |
 | `tools` | `[]` | Tools to add or change, as for `register` |
 
-A drag snaps to the edges and middles of the page and of other annotations.
+An annotation the user moves snaps to the edges and middles of the page and of the other annotations
+on it. Resizing doesn't snap, and neither do icons that keep their size, such as notes.
 
 The library doesn't draw handles or an outline, so most of `chrome` only describes them for a
 drawing of your own. These parts change what a touch hits, drawn or not: `handles.size` (8),
@@ -791,16 +800,21 @@ val redaction = viewer.redaction(document)
 // Marking needs the search plugin. The marks stay pending, for review, until applied.
 val marks = redaction.markMatches(SearchQuery(text = "ACCOUNT-1234"))
 println("${marks.size} marks")
+// Ask first: the apply calls don't check the user's permissions.
+if (!redaction.canApply()) return null
+// Throws now, before anything is redacted, if this save is refused, as it is for a signed document.
+viewer.save(document, SaveMode.REWRITE)
 // Applies every redaction mark in the document, these and any it had before. It can't be undone.
 redaction.applyAll()
 // An incremental save keeps the original bytes before the edits, redacted text included.
-// REWRITE writes a file without them. A signed document refuses it.
+// REWRITE writes a file without them.
 val redacted = viewer.save(document, SaveMode.REWRITE)
 ```
 
 > Important: `applyAll` commits every pending redaction in this document and can't be undone.
 > Export with `SaveMode.REWRITE`. An incremental save keeps the original revisions, including
-> the original text. A signed document refuses a rewrite.
+> the original text. A signed document refuses a rewrite but not the apply, and `applyAll` doesn't
+> check the user's permissions, so make both checks before you apply, as here.
 
 [Redact a document](redaction.md) covers marking by hand, the label over a redaction, and what gets
 removed.

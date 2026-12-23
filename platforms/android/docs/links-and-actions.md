@@ -20,7 +20,8 @@ fun openLink(context: Context, uri: String): Boolean {
     val link = Uri.parse(uri.trim()).normalizeScheme()
     if (link.scheme !in setOf("http", "https", "mailto", "tel")) return false
     return try {
-        context.startActivity(Intent(Intent.ACTION_VIEW, link))
+        // The flag lets you pass any Context. Without it, only an Activity can start another.
+        context.startActivity(Intent(Intent.ACTION_VIEW, link).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         true
     } catch (_: ActivityNotFoundException) {
         false // No app on this device handles it.
@@ -80,8 +81,9 @@ when (val outcome = viewer.link(document).activate(link)) {
 | `LinkActivationReported` | nothing | tell the user, or ignore it |
 | `LinkActivationDispatched` | the link's action went to the actions plugin | nothing here: see [below](#decide-what-a-pdf-may-do) |
 
-`resolve` gives the same answer without moving anything. To hear every activation, whoever started
-it, collect `observeEvents()` for `LinkEventActivated`.
+`resolve(target)` says where a target leads without going there. It doesn't look at the link's
+action or at whether a stage can show the place, so it never answers dispatched or revealed. To hear
+every activation, whoever started it, collect `observeEvents()` for `LinkEventActivated`.
 
 What the link points at decides the outcome. `targetJson` is a `PageLinkTarget`:
 
@@ -207,6 +209,11 @@ viewer.actions(document).updatePolicy(
 ```
 
 There's no `ASK`. Leave the row on `ADAPTER` and ask in your handler, which can do nothing.
+
+The rows don't cover the scripts of form fields, which check, format and calculate values. With
+JavaScript on, those run even when `javascript` is `BLOCK`, and a `print()` in one of them reaches your
+handler even when `print` is `BLOCK`. A form it sends does follow the `submitForm` row. To stop field
+scripts, leave JavaScript off.
 
 ### Handle web links, alerts and print
 
@@ -336,16 +343,19 @@ Web addresses, printing, submissions and hiding never reach one: they go to the 
 
 ### Know when actions run by themselves
 
-`triggers` in `ActionsConfig` turns off a family of them. A click always runs its action.
+`triggers` in `ActionsConfig` turns off a family of them, and `openSequence` the opening actions. A click
+always runs its action.
 
 | Trigger | Runs when | Turn it off with |
 |---|---|---|
-| document | it opens, closes, saves or prints | `TriggerGates(document = false, …)` |
+| opening | the document opens | `openSequence = OpenSequence.OFF` |
+| document | it closes, saves or prints | `TriggerGates(document = false, …)` |
 | page | a page opens, closes, appears or disappears | `TriggerGates(page = false, …)` |
 | annotation | a pointer enters, leaves or presses it, or focus moves | `TriggerGates(annotation = false, …)` |
 
-`openSequence` sets when a document's opening actions run. `AUTO`, the default, waits for the first UI
-handler or the first thing the user does. `HEADLESS` runs them at once, and `OFF` never does. Page
+`openSequence` sets when a document's opening actions run. `AUTO`, the default, waits for the first
+UI handler or the first thing the user does. If they're still waiting when the document is saved,
+printed or closed, they run before that. `HEADLESS` runs them at once, and `OFF` never does. Page
 actions wait for the opening ones.
 
 The viewer doesn't run closing actions by itself. Ask before you close:
@@ -367,7 +377,9 @@ Leave scripts off unless your documents need them. They're off by default, and a
 in the main package. With them [on](plugins.md#enable-pdf-javascript), a script can change fields and
 annotations, scroll to a page, and ask your handler to print or show an alert. It can't read files or make a request: `app.launchURL`,
 `doc.getURL` and `doc.mailDoc` are blocked and reported. A script has 50 ms by default, but the
-memory and stack budgets aren't enforced on Android, only the sandbox's own limits.
+memory and stack budgets aren't enforced on Android, only the sandbox's own limits. `OpenSequence.OFF`
+stops the document's opening actions but not its document-level scripts: those run before the first
+script of any kind does.
 
 A script can also read who the user is. It gets the name, id, organization and email you gave the
 viewer's `identity`, or empty text in a local document without one. Replace them if a document
@@ -385,11 +397,12 @@ viewer.actions(document).updateSettings(
 )
 ```
 
-`allows(DocumentPermission(...))` and the policy are separate checks, and an action needs both.
-Printing needs the document's print permission, and an action that changes a field needs the right to
-fill it. `canExecute` and `canDispatch` answer for the policy and the triggers, not for what the
-action would go on to change. The `doc.forms.script` permission is about writing scripts into a form,
-not running them, and `doc.forms.submit` doesn't guard your submit handler: use the `submitForm` row.
+`allows(DocumentPermission(...))` and the policy are separate checks, and an action needs both. A
+form field's scripts are held to the permissions only. Printing needs the document's print
+permission, and an action that changes a field needs the right to fill it. `canExecute` and
+`canDispatch` answer for the policy and the triggers, not for what the action would go on to change.
+The `doc.forms.script` permission is about writing scripts into a form, not running them, and
+`doc.forms.submit` doesn't guard your submit handler: use the `submitForm` row.
 
 ## Watch what actions do
 
@@ -423,7 +436,7 @@ app adds [`INTERNET`](getting-started.md#package-your-app) if it needs any of th
 
 | Request | When | Goes to |
 |---|---|---|
-| Download a document (`GET`) | you call `open(url)`, or retry it | the URL you pass. Replace the client with [a fetcher of your own](opening-and-saving.md#fetch-documents-yourself) |
+| Download a document (`GET`) | you call `open(url)`, or retry it | the URL you pass, and wherever it redirects. Replace the client with [a fetcher of your own](opening-and-saving.md#fetch-documents-yourself) |
 | Timestamp (`POST`) | a signing or a document timestamp, with `timestampAuthority` set | the address in your `SignatureConfig` |
 | Revocation answers to store in the file (`POST`) | after a signing and in `addValidationInfo`, with `revocation` set | your route |
 | Revocation answers for a check (`POST`) | signatures are checked, also when a signed document opens, with `validationRevocation` set | your route |

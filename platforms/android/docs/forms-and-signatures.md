@@ -49,10 +49,15 @@ for (skip in result.skipped) println("${skip.name} skipped: ${skip.reason}")
 `form.setValue(value, ref)` writes one field and returns it as it reads after the write. A value the
 form's own validation refuses doesn't throw: the result's `status` is `FormSetValueStatus.REJECTED`
 and the field keeps its old value, so check it. `setValues` doesn't run each field's keystroke and
-validation scripts. Call `validateValues()` afterwards to check them.
+validation scripts. Call `validateValues()` afterwards to check them. `setValue` and
+`validateValues()` throw `operation-failed` when the form's scripts can't be run to the end.
 
 Use the started `viewer` and open `document` in a suspend function to check required fields,
 formatting, and validation scripts before exporting values as JSON by fully qualified name.
+
+With `PdfReader`, text in an open editor isn't in the form yet, and a tap on a button of yours doesn't
+put it there. Call `session.form?.commitDrafts()` before you check, export or prefill. Text the form
+refuses is in `session.form?.drafts` afterwards, so stop while that isn't empty.
 
 <!-- sample: FormsAndSignatures.kt#values -->
 ```kotlin
@@ -60,8 +65,10 @@ val form = viewer.form(document)
 form.refresh()
 // Required fields, dates and times, and the form's own scripts when PDF JavaScript is on.
 val check = form.validateValues()
-if (!check.valid) {
-    for (field in check.missing) println("${field.name} is required")
+// A required field can be read-only, such as a total: nobody can fill that one in.
+val missing = check.missing.filter { !it.readOnly }
+if (missing.isNotEmpty() || check.invalid.isNotEmpty()) {
+    for (field in missing) println("${field.name} is required")
     for (invalid in check.invalid) println("${invalid.field.name}: ${invalid.message.orEmpty()}")
     return null
 }
@@ -92,7 +99,8 @@ not read them. `form.field(ref)` returns one field, and `form.snapshot()` the wh
 | `widgets` | Its boxes on the pages |
 
 Who created a field has no typed member. It's in the record JSON, `fieldsJson`, as `createdBy`,
-`createdAt` and `importedBy`. Nothing records who filled a field in.
+`createdAt` and `importedBy`. A viewer whose identity has no `userId` records neither the first nor
+the second. Nothing records who filled a field in.
 
 One field can have several boxes: a radio group has one per button, and a name can show on every page.
 `form.widgets(ref)` lists them with their page and `bounds`, in page space.
@@ -153,6 +161,10 @@ returns the ones that changed. `form.reset(listOf(ref))` resets only those, and 
 `exportValues` returns every field's value by full name, `null` for an empty choice. Buttons,
 pictures and signatures aren't in it. `importValues` takes the same JSON.
 
+> Note: What people type in password fields is in it as plain text, and so are fields with `noExport`.
+> Take out what you don't want to store or send. A password field's `detail` is a
+> `FormFieldDetailText` with `password` set.
+
 <!-- sample: FillForms.kt#stored-values -->
 ```kotlin
 // {"applicant.name":"Dana Reyes","applicant.subscribe":true,"topics":["news"]}
@@ -162,7 +174,14 @@ for (failure in result.failed) println("${failure.name}: ${failure.error.message
 ```
 
 A name the form doesn't have, a field the user may not fill in and a value of the wrong type are
-skipped. An option that isn't in the list is in `failed`. The rest is applied in one undo step. To move
+skipped. An option that isn't in the list is in `failed`. The rest is applied in one undo step.
+
+A checkbox is `true` or `false` in the JSON, and `true` checks its first box. When a checkbox has
+several boxes, that loses which one was checked. Find the widget in `field.widgets` whose `toggle` is
+`checked`, and put its `exportValue` in the JSON in place of `true`: `importValues` takes that text too.
+A radio group doesn't need this.
+
+To move
 the fields themselves to another file, [export the design](build-forms.md#copy-a-design-to-another-document).
 
 ### Save answers as they change
@@ -174,10 +193,22 @@ form.observeEvents()
     // A picture going in or out of an image field is an update, not a value.
     .filter { it is FormEventValueChanged || it is FormEventFieldUpdated }
     .debounce(1_000)
-    .collect { store(form.exportValues()) }
+    .collect {
+        val values = try {
+            form.exportValues()
+        } catch (e: PdfException) {
+            // The document closed within the second, and the last change comes through after it.
+            if (e.code == PdfException.Code.INSTANCE_CLOSED) return@collect
+            throw e
+        }
+        store(values)
+    }
 ```
 
-The values don't hold the pictures themselves, so save the document to keep those.
+A change made less than a second before the document closes isn't stored this way. Before you close
+it, commit the open editors as in [Fill and validate fields](#fill-and-validate-fields), then store
+`exportValues()` once more. The values don't hold the pictures themselves, so save the document to
+keep those.
 
 | Event | When |
 | --- | --- |
@@ -193,9 +224,11 @@ The values don't hold the pictures themselves, so save the document to keep thos
 Many forms calculate totals or check answers with JavaScript inside the PDF. Those scripts run only
 with [PDF JavaScript](plugins.md#enable-pdf-javascript) on. Without it, totals stay as they are and
 every value is accepted, except in date and time fields, which the viewer checks and formats itself.
+With it on, a change that needs more than one script
+[fails in this version](plugins.md#enable-pdf-javascript), so test your form before you turn it on.
 
-The reader keeps a refused text in its box for the user to correct. It doesn't show why, so show the
-form's message yourself:
+The reader keeps a refused text in its box for the user to correct, until its page scrolls out of
+view. It doesn't show why, so show the form's message yourself:
 
 <!-- sample: FillForms.kt#refusals -->
 ```kotlin
@@ -225,7 +258,8 @@ form and bring the first missing field into view:
 <!-- sample: FillForms.kt#first-missing -->
 ```kotlin
 val form = viewer.form(document)
-val missing = form.validateValues().missing.firstOrNull() ?: return false
+// A required field can be read-only, such as a total: nobody can fill that one in.
+val missing = form.validateValues().missing.firstOrNull { !it.readOnly } ?: return false
 if (!form.focus(missing.fieldRef)) {
     // Not a text field, so nothing took the cursor. Bring its first box into view instead.
     val box = form.widgets(missing.fieldRef).firstOrNull() ?: return true
@@ -234,15 +268,21 @@ if (!form.focus(missing.fieldRef)) {
 return true
 ```
 
-`missing` is in reading order and leaves out fields the user may not fill in. `focusedField()` and
+`missing` is in reading order and leaves out fields the user has no permission for and fields a
+signature locks. It includes read-only ones: a required total stays empty without PDF JavaScript, so
+`valid` stays `false`. It also ignores the `fillable` setting. `focusedField()` and
 `FormEventFocusChanged` say where the cursor is.
 
 ## Fill in dates
 
 A date field's `format` is a `FormFieldFormatDate` with a `pattern` such as `dd/mm/yyyy`. The field
-takes text in that pattern, and refuses a date that doesn't exist. There's no call that formats or
-parses a date for you, so convert the pattern yourself. `form.value(ref)` returns the date as text in
-that pattern.
+refuses a date that doesn't exist. There's no call that formats or parses a date for you, so convert
+the pattern yourself when you write one.
+
+The page shows the date in the pattern, but `form.value(ref)` and `exportValues` return the text as it
+was typed. The field takes more than its pattern: `3-1-26` is fine for `dd/mm/yyyy`, and so is a month's
+English name. A year left out is this year, and a day left out is the first. Don't parse the value with
+the pattern alone.
 
 <!-- sample: FillForms.kt#date-text -->
 ```kotlin
@@ -261,7 +301,8 @@ fun dateText(date: Calendar, pattern: String): String {
 }
 ```
 
-`PdfReader` has no calendar. This composable adds a button to each date field. Call it from
+`PdfReader` has no calendar. This composable adds a button to each text field that takes a date. A
+dropdown can have a date format too, and shows its own list. Call it from
 [`pageOverlay`](compose-reader.md#draw-over-a-page-and-take-its-touches) with the visible page and the
 session.
 
@@ -370,7 +411,7 @@ with. These colors are drawn over the page and never saved in the PDF.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `validation` | `SCRIPTS` | `NONE` accepts every value and runs no scripts |
+| `validation` | `SCRIPTS` | With `NONE`, writing a value runs no scripts and checks no dates. A field still refuses a value it can't hold, and `validateValues()` still checks everything. |
 | `fillable` | `FormFillableAll` | What the user may fill in by hand: `FormFillableNone`, or `FormFillableKinds(families)`. Your code can still write. |
 | `fields.tint` | `0.16` | How strong a field's tint is, from 0 to 1 |
 | `fields.tintColor` | None | The tint of fields in no group. Without one they have no tint. |
@@ -439,27 +480,50 @@ as a focus target, tell the form when it gets and loses the cursor, and write it
 
 <!-- sample: FillForms.kt#own-control -->
 ```kotlin
-/** Lends an `EditText` over a text field to the form, so Tab order, focus and values work through it. */
+/**
+ * Lends an `EditText` over a text field to the form, so Tab order, focus and values work through it.
+ * [scope] and every call run on the main thread.
+ */
 class FieldEditor(private val viewer: PdfViewer, private val document: DocumentInfo, private val scope: CoroutineScope) {
-    suspend fun bind(item: FormFillItem, editor: EditText): Registration? {
+    suspend fun bind(item: FormFillItem, editor: EditText): AutoCloseable? {
         val control = item.control as? FormFillControlText ?: return null
         val widget = item.annotationRef ?: return null
         val form = viewer.form(document)
-        editor.setText(control.value)
+        // The field's value as the editor last showed or wrote it. Other text in the editor is the user's.
+        var known = control.value
+        editor.setText(known)
         editor.hint = item.placeholder
         editor.contentDescription = item.label
         editor.isEnabled = !item.disabled
+
+        suspend fun reread() {
+            val value = (form.value(item.fieldRef) as? FormValueInputValue)?.value.orEmpty()
+            if (value != known && editor.text.toString() == known) editor.setText(value)
+            known = value
+        }
+
         editor.onFocusChangeListener = View.OnFocusChangeListener { _, focused ->
             val text = editor.text.toString()
             // Undispatched, so a blur is told before the next editor's focus.
             scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                form.notifyWidgetEvent(item.fieldRef, widget, if (focused) FormWidgetEvent.FOCUS else FormWidgetEvent.BLUR)
-                if (!focused && form.setValue(FormValueInputValue(text), item.fieldRef).status == FormSetValueStatus.REJECTED) {
-                    editor.error = "The form refuses this value"
+                try {
+                    form.notifyWidgetEvent(item.fieldRef, widget, if (focused) FormWidgetEvent.FOCUS else FormWidgetEvent.BLUR)
+                    // Writing text the user didn't change would undo a newer value.
+                    if (focused || text == known) return@launch
+                    if (form.setValue(FormValueInputValue(text), item.fieldRef).status == FormSetValueStatus.REJECTED) {
+                        editor.error = "The form refuses this value"
+                    } else {
+                        known = text
+                        // The form may have cut or changed it.
+                        reread()
+                    }
+                } catch (e: PdfException) {
+                    // The view can lose the focus because the document closed.
+                    if (e.code != PdfException.Code.INSTANCE_CLOSED) editor.error = "The value wasn't saved"
                 }
             }
         }
-        return form.attachFocusTarget(
+        val target = form.attachFocusTarget(
             widget,
             object : FormFocusTarget {
                 override fun takesCursor(): Boolean = true
@@ -471,11 +535,25 @@ class FieldEditor(private val viewer: PdfViewer, private val document: DocumentI
                 }
             },
         )
+        // An undo, a reset, a calculation or another person can change the value too.
+        val changes = scope.launch {
+            try {
+                form.observeEvents().collect { event ->
+                    if (event is FormEventResynced || (event is FormEventValueChanged && event.field.fieldRef == item.fieldRef)) reread()
+                }
+            } catch (e: PdfException) {
+                if (e.code != PdfException.Code.INSTANCE_CLOSED) throw e
+            }
+        }
+        return AutoCloseable {
+            changes.cancel()
+            target.unregister()
+        }
     }
 }
 ```
 
-Unregister the returned `Registration` when the view goes away. A field that's off screen has no target
+Close what `bind` returns when the view goes away. A field that's off screen has no target
 yet. With the stage plugin, `focus` scrolls to it and waits up to two seconds for you to lend one.
 Without the plugin it returns `false`.
 
@@ -488,59 +566,85 @@ hear that a field is required, or its `hint`. Put that in the description when y
 
 ## Run a form kiosk
 
-A kiosk shows one form to one person after another. Give the viewer a scope that only fills in, so
-nobody can change the form or save a copy.
-
-<!-- sample: FillForms.kt#kiosk-config -->
-```kotlin
-val config = ViewerConfigBuilder()
-    .scope(listOf(DocumentPermission.OPEN, DocumentPermission.RENDER, DocumentPermission.FORMS_FILL).map { it.value })
-    .render(RenderConfig())
-    .stage(StageConfig())
-    .interaction()
-    .form(FormConfig())
-    // No history plugin: undo would bring back the last person's answers.
-    .build()
-```
-
-Show the document with `PdfReader` and its `FORMS` feature. This class counts the required fields that
-are left, sends the answers and starts over. For a Next button, use the
-[first missing field](#move-between-fields) above.
+A kiosk shows one form to one person after another. This class makes the model for `PdfReader`, counts
+the required fields that are left, sends the answers and starts over. Its scope only fills in, so nobody
+can change the form or save a copy.
 
 <!-- sample: FillForms.kt#kiosk -->
 ```kotlin
 /** One form, filled in by one person after another. */
-class FormKiosk(private val viewer: PdfViewer, private val blankForm: ByteArray, private val send: suspend (String) -> Unit) {
-    private lateinit var document: DocumentInfo
+class FormKiosk(private val blankForm: ByteArray, private val send: suspend (String) -> Unit) {
+    /** Give this to `PdfReader`. */
+    val model = PdfReaderModel(
+        features = setOf(PdfReaderModel.Feature.FORMS),
+        configure = { builder ->
+            builder.scope(listOf(DocumentPermission.OPEN, DocumentPermission.RENDER, DocumentPermission.FORMS_FILL).map { it.value })
+        },
+    )
 
-    suspend fun start() {
-        document = viewer.open(blankForm, name = "visitor.pdf")
-        viewer.form(document).refresh()
+    private val _submitting = MutableStateFlow(false)
+
+    /** While `true`, turn the Submit button off and cover the form. */
+    val submitting: StateFlow<Boolean> = _submitting.asStateFlow()
+
+    /** Shows an empty form. The document before it is closed, with everything typed in it. */
+    suspend fun start() = model.open(blankForm, name = "visitor.pdf")
+
+    /** Calls [show] with how many required fields are left, for each new form and after each change. */
+    suspend fun countRemaining(show: (Int) -> Unit) {
+        model.phase.collectLatest { phase ->
+            val session = (phase as? PdfReaderModel.Phase.Ready)?.session ?: return@collectLatest
+            try {
+                val form = session.viewer.form(session.document)
+                form.refresh()
+                show(form.validate().missing.count { !it.readOnly })
+                form.observeEvents().collect { show(form.validate().missing.count { !it.readOnly }) }
+            } catch (e: PdfException) {
+                // The document can close between a change and its count.
+                if (e.code != PdfException.Code.INSTANCE_CLOSED) throw e
+            }
+        }
     }
 
-    /** Calls [show] with how many required fields are left, now and after each change. */
-    fun countRemaining(scope: CoroutineScope, show: (Int) -> Unit): Job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
-        val form = viewer.form(document)
-        show(form.validate().missing.size)
-        form.observeEvents().collect { show(form.validate().missing.size) }
-    }
-
-    /** Sends the answers, then gets ready for the next person. `false` while an answer is missing or refused. */
+    /** Sends the answers, then shows an empty form. `false` when nothing was sent: an answer is missing or refused. */
     suspend fun submit(): Boolean {
-        val form = viewer.form(document)
-        if (!form.validateValues().valid) return false
-        send(form.exportValues())
-        // A fresh copy: a reset would leave pictures and signatures in place.
-        viewer.close(document)
-        start()
-        return true
+        val session = (model.phase.value as? PdfReaderModel.Phase.Ready)?.session ?: return false
+        val fields = session.form ?: return false
+        // A second tap while the first one sends does nothing.
+        if (!_submitting.compareAndSet(expect = false, update = true)) return false
+        try {
+            // Text in an open editor isn't in the form yet. Text the form refuses comes back as a draft.
+            fields.commitDrafts()
+            if (fields.drafts.value.isNotEmpty()) return false
+            val form = session.viewer.form(session.document)
+            val check = form.validateValues()
+            if (check.invalid.isNotEmpty() || check.missing.any { !it.readOnly }) return false
+            send(form.exportValues())
+            // The answers are sent: clear them even if the caller is cancelled now.
+            withContext(NonCancellable) { start() }
+            return true
+        } finally {
+            _submitting.value = false
+        }
     }
 }
 ```
 
-Closing the document ends the count, so call `countRemaining` again after each `submit`, and give the
-reader the new document. `validate()` only counts empty required fields, which makes it cheap enough
-to run on every change. If `send` throws, the answers are still there to send again.
+Keep it in a `ViewModel`, call `start()` once, and pass `model` to `PdfReader`. Run `countRemaining` and
+`submit` in the `ViewModel`'s scope, and call `model.close()` when the kiosk goes away. For a Next
+button, use the [first missing field](#move-between-fields) with the session's `viewer` and `document`.
+
+While `submitting` is `true`, cover the form and clear the focus, or what somebody types during the send
+is lost. If `send` throws, `submit` throws the same error and the answers stay on screen to send again.
+Give `send` a way to recognize a repeat, because an answer can arrive before the connection fails.
+
+`start()` opens a new copy in place of the old one: a reset would leave pictures and signatures. Call it
+too when somebody walks away, for example after a minute without a touch, unless `submitting` is `true`.
+When the form can't be opened, `model.phase` is `Failed`; `start()` tries again.
+
+`validate()` only looks for empty required fields, which makes it cheap enough to run on every change.
+The answers hold no pictures or signatures, and this scope can't sign, so a required signature field
+isn't counted. A required image field is: [put its picture in](#put-a-picture-in-an-image-field) from your code.
 
 ## Design fields
 

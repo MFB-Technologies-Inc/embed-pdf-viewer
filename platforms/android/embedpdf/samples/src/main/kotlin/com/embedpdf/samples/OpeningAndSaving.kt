@@ -44,8 +44,10 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.net.URL
+import kotlin.concurrent.thread
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -80,7 +82,12 @@ suspend fun openFromUrl(token: String): PdfViewer {
     // The fetcher carries every URL open; `configure` runs on each connection before it connects.
     val viewer = PdfViewer(
         ViewerConfigBuilder().render(RenderConfig()),
-        HttpDocumentFetcher { connection -> connection.setRequestProperty("Authorization", "Bearer $token") },
+        HttpDocumentFetcher { connection ->
+            // Only to your own server and only over HTTPS, or whoever runs the other host gets the token.
+            if (connection.url.protocol == "https" && connection.url.host == "example.com") {
+                connection.setRequestProperty("Authorization", "Bearer $token")
+            }
+        },
     )
     try {
         viewer.start()
@@ -95,12 +102,19 @@ suspend fun openFromUrl(token: String): PdfViewer {
     // endregion
 }
 
-/** Retries every tab whose source failed to load. */
+/** Retries every tab whose source failed to load, and returns the ones that opened. */
 suspend fun retryFailedOpens(viewer: PdfViewer): List<DocumentInfo> {
     // region retry
-    val failed = viewer.documents().filter { it.status == DocumentStatus.FAILED }
-    // Keep what retry returns: the engine may give the reopened tab a new id.
-    return failed.map { viewer.retry(it) }
+    val reopened = mutableListOf<DocumentInfo>()
+    for (tab in viewer.documents().filter { it.status == DocumentStatus.FAILED }) {
+        try {
+            // Keep what retry returns: the engine may give the reopened tab a new id.
+            reopened += viewer.retry(tab)
+        } catch (e: PdfException) {
+            println("${tab.name} failed again: ${e.detail}")
+        }
+    }
+    return reopened
     // endregion
 }
 
@@ -133,25 +147,43 @@ suspend fun openProtected(
     bytes: ByteArray,
     askForPassword: suspend (wrongBefore: Boolean) -> String?,
 ): DocumentInfo? {
-    var document = viewer.open(bytes, name = "protected.pdf")
-    var wrongBefore = false
-    while (document.status == DocumentStatus.LOCKED) {
-        val password = askForPassword(wrongBefore)
-        if (password == null) {
-            viewer.close(document)
-            return null
+    var tab: DocumentInfo? = null
+    var unlocked = false
+    try {
+        // Not cancellable, so a tab that opened is always known and can be closed.
+        withContext(NonCancellable) { tab = viewer.open(bytes, name = "protected.pdf") }
+        var document = tab ?: return null
+        var wrongBefore = false
+        while (document.status == DocumentStatus.LOCKED) {
+            val password = askForPassword(wrongBefore) ?: return null
+            try {
+                viewer.unlock(document, password)
+                // A DocumentInfo is a snapshot: read the tab again to see it unlocked.
+                document = viewer.document(document.id) ?: return null
+            } catch (e: PdfException) {
+                // A wrong password is `permission-denied`, and the tab stays locked.
+                if (e.code != PdfException.Code.PERMISSION_DENIED) throw e
+                wrongBefore = true
+            }
         }
-        try {
-            viewer.unlock(document, password)
-            // A DocumentInfo is a snapshot: read the tab again to see it unlocked.
-            document = viewer.document(document.id) ?: return null
-        } catch (e: PdfException) {
-            // A wrong password is `permission-denied`, and the tab stays locked.
-            if (e.code != PdfException.Code.PERMISSION_DENIED) throw e
-            wrongBefore = true
-        }
+        unlocked = true
+        return document
+    } finally {
+        // The user gave up, the coroutine was cancelled, or a call failed.
+        if (!unlocked) tab?.let { closeTab(viewer, it) }
     }
-    return document
+}
+// endregion
+
+/** Closes a tab from a `finally` block. */
+// region close-tab
+suspend fun closeTab(viewer: PdfViewer, document: DocumentInfo) = withContext(NonCancellable) {
+    try {
+        viewer.close(document)
+    } catch (e: PdfException) {
+        // `instance-closed` means the viewer closed first, and the tab with it.
+        if (e.code != PdfException.Code.INSTANCE_CLOSED) throw e
+    }
 }
 // endregion
 
@@ -312,20 +344,20 @@ fun viewerFor(accountId: String, displayName: String): PdfViewer {
 }
 
 /** Hands a copy of the PDF to another app through the share sheet. */
-suspend fun sharePdf(context: Context, viewer: PdfViewer, document: DocumentInfo) {
+suspend fun sharePdf(activity: Activity, viewer: PdfViewer, document: DocumentInfo) {
     // region share
     if (!viewer.canDownload(document)) return
     val bytes = viewer.save(document)
     // The name the other app shows. Yours, not the PDF's.
-    val file = File(context.cacheDir, "shared/report.pdf")
+    val file = File(activity.cacheDir, "shared/report.pdf")
     withContext(Dispatchers.IO) { file.parentFile?.mkdirs() }
     writeWhole(file, bytes)
-    val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+    val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.files", file)
     val send = Intent(Intent.ACTION_SEND)
         .setType("application/pdf")
         .putExtra(Intent.EXTRA_STREAM, uri)
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    context.startActivity(Intent.createChooser(send, null))
+    activity.startActivity(Intent.createChooser(send, null))
     // endregion
 }
 
@@ -350,6 +382,7 @@ class PdfPrintAdapter(private val pdf: ByteArray, private val name: String) : Pr
         result: LayoutResultCallback,
         extras: Bundle?,
     ) {
+        if (cancel.isCanceled) return result.onLayoutCancelled()
         val info = PrintDocumentInfo.Builder(name).setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT).build()
         result.onLayoutFinished(info, false) // the pages don't depend on the paper
     }
@@ -360,11 +393,21 @@ class PdfPrintAdapter(private val pdf: ByteArray, private val name: String) : Pr
         cancel: CancellationSignal,
         result: WriteResultCallback,
     ) {
-        try {
-            FileOutputStream(destination.fileDescriptor).use { it.write(pdf) }
-            result.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
-        } catch (e: IOException) {
-            result.onWriteFailed(e.message)
+        // Android calls this on the main thread, and a large file would block it.
+        thread(name = "print") {
+            try {
+                ParcelFileDescriptor.AutoCloseOutputStream(destination).use { output ->
+                    var written = 0
+                    while (written < pdf.size && !cancel.isCanceled) {
+                        val count = minOf(64 * 1024, pdf.size - written)
+                        output.write(pdf, written, count)
+                        written += count
+                    }
+                }
+                if (cancel.isCanceled) result.onWriteCancelled() else result.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
+            } catch (e: IOException) {
+                if (cancel.isCanceled) result.onWriteCancelled() else result.onWriteFailed(e.message)
+            }
         }
     }
 }

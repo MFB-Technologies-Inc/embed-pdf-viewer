@@ -1,8 +1,10 @@
 # Permissions
 
-A viewer's scope is the list of things its user may do. The engine checks every call against it, and
-refuses the rest with `permission-denied`. This page has the full list, the scopes for some common
-roles, and what to do about buttons that would be refused.
+A viewer's scope is the list of things its user may do. A call outside it is refused with
+`permission-denied`, with one exception: nothing checks the calls that [apply
+redactions](redaction.md#check-permissions), so ask `redaction.canApply()` yourself before you make
+one. This page has the full list, the scopes for some common roles, and what to do about buttons
+that would be refused.
 
 You set the scope once, on the config, and it holds for every document that viewer opens:
 
@@ -48,7 +50,7 @@ question, ask `viewer.allows(permission, document)`.
 
 | Permission | Lets the user | Ask with |
 | --- | --- | --- |
-| `doc.open` | Open the document and list its pages | `allows` |
+| `doc.open` | Open the document and list its pages. Leaving it out doesn't stop an open | `allows` |
 | `doc.render` | See pages. Includes `doc.render.thumbnail` | `render.canRender()` |
 | `doc.render.thumbnail` | See thumbnails only | `render.canRenderThumbnail()` |
 | `doc.text.select` | Select text, and get where the text is | `selection.canSelect()` |
@@ -61,7 +63,7 @@ question, ask `viewer.allows(permission, document)`.
 | `doc.print.high` | Print at full quality | `allows` |
 | `doc.pages.modify` | Change what's drawn on a page | `redaction.canApply()` |
 | `doc.pages.assemble` | Rotate, move, delete and insert pages | `pageEdit.canEdit()` |
-| `doc.redact` | Apply redactions, with `doc.pages.modify` and `doc.annotate.modify` | `redaction.canApply()` |
+| `doc.redact` | Apply redactions, with `doc.pages.modify` and `doc.annotate.modify`. Your app has to check it | `redaction.canApply()` |
 | `doc.annotate.read` | See annotations | `annotations.canRead()` |
 | `doc.annotate.modify` | Create, change and delete anyone's annotations | `annotations.canCreate()`, `canUpdate(ref)`, `canDelete(ref)` |
 | `doc.annotate.import` | Import annotations under their original authors | `allows` |
@@ -86,11 +88,16 @@ A few permissions bring others along. `doc.annotate.modify` and any `annotations
 doesn't include `doc.download.flattened`.
 
 The Android library has no call that prints or flattens. Those permissions still answer `allows`,
-for the printing your app does itself, and the `document:print` command and a document's own print
-script check `doc.print`.
+for the printing your app does itself, and a document's own print action or script reaches your handler
+only with `doc.print`. The standard `document:print` command is refused even with `doc.print`, because the
+library has no printer to send it to.
+[Replace it](commands-and-tools.md#replace-a-built-in-command) with a command that prints the saved bytes.
 
 `doc.forms.script` guards writing a script, not running one. A form's scripts run without it, but one
 you write into a field runs for everyone who opens the file later.
+
+Links are read apart from the other annotations when the viewer has no annotation plugin. They can then
+be listed and followed without `doc.annotate.read`.
 
 `doc.annotate.import` lets the user record annotations under somebody else's name. An import that
 records them under the user's own needs only the right to create. Taking in
@@ -166,6 +173,7 @@ val config = ViewerConfigBuilder()
         listOf(
             DocumentPermission.OPEN.value,
             DocumentPermission.RENDER.value,
+            DocumentPermission.ANNOTATE_READ.value, // to show the notes, stamps and text boxes
             DocumentPermission.DOWNLOAD.value,
             "fields:fill:group=buyer",
             "fields:sign:group=buyer",
@@ -177,6 +185,9 @@ The scope names the group whose fields the user may fill in. It isn't checked ag
 so `fields:fill:group=buyer` fills the buyer's fields whoever the user is. Decide the group on your
 server, and build the scope from that. A field in no group matches only `fields:fill:all`, and a
 field marked as anyone's can be filled in by whoever may fill in some field.
+
+Keep `doc.annotate.read` in. Without it the pages leave out the notes, stamps and text boxes already in
+the PDF, and people sign without having seen them.
 
 Leave `pdf.permissions` out of a signer's scope. The `fields:fill:` and `fields:sign:` entries still
 decide who fills in and signs what, but if you name only one of the two, the PDF's flags can grant
@@ -235,7 +246,8 @@ Entries only add. A permission you name is granted whatever the PDF says, so
 entry that takes something away: to leave annotating out, list what you do want.
 
 A signature can take rights away again, `*` included. A certified document, or one with locked
-fields, refuses changes that would break it, and every signed one refuses `doc.download.flattened`.
+fields, refuses changes that would break it, apart from an applied redaction, and every signed one refuses
+`doc.download.flattened`.
 `allows` and the `can` calls already count that. See
 [What signatures still allow](signatures.md#what-signatures-still-allow).
 
@@ -277,20 +289,20 @@ The answers can change while a document is open, when it's unlocked or signed. A
 
 ## Hide or disable commands
 
-In a toolbar you build from commands, the download, print and snapshot commands are hidden when the
-scope refuses them. You can show them disabled instead, with the reason. Other commands don't say
-what they need: a tool the user may not use is just disabled. You can also turn commands off for
-reasons of your own:
+In a toolbar you build from commands, the download and snapshot commands are hidden when the scope
+refuses them, and the print command always is. You can show them disabled instead, with the reason.
+Other commands don't say what they need: a tool the user may not use is just disabled. You can also
+turn commands off for reasons of your own:
 
 <!-- sample: Permissions.kt#turn-off-commands -->
 ```kotlin
 val commands = viewer.commands()
-commands.setDisabledCommands(listOf("document:print"))
+commands.setDisabledCommands(listOf("document:download"))
 commands.setDisabledCategories(listOf("snapshot"))
 // A command the session isn't allowed to run is hidden by default. Show it disabled instead.
 commands.updateSettings(CommandsSettingsPatch(notAllowed = NotAllowedMode.DISABLE))
 
-commands.refusal("document:print", document)?.let { refusal ->
+commands.refusal("document:download", document)?.let { refusal ->
     println("${refusal.reason}: ${refusal.message}") // TURNED_OFF, and a sentence for the user
 }
 ```
@@ -299,6 +311,6 @@ commands.refusal("document:print", document)?.let { refusal ->
 now. [Say why a command can't run](commands-and-tools.md#say-why-a-command-cant-run) has the reasons,
 and [Turn features off](commands-and-tools.md#turn-features-off) the categories.
 
-This changes the interface and nothing else. With `document:print` turned off, the user still has
-`doc.print`, and your own code can still make the call. To forbid something, leave it out of the
+This changes the interface and nothing else. With `document:download` turned off, the user still
+has `doc.download`, and your own code can still make the call. To forbid something, leave it out of the
 scope.

@@ -60,6 +60,10 @@ options:
 | `"by-position"` | the first page to the first, the second to the second |
 | a list of `from` and `to` | the page you name |
 
+With any of them, the whole import throws `invalid-input` when an annotation is on a page that has
+no match in the document, or links to one. If the other document has fewer pages, export only the
+ones it has.
+
 This copies one page's annotations to a page of another document:
 
 <!-- sample: ImportExport.kt#pages -->

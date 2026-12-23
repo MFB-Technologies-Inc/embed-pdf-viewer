@@ -124,13 +124,15 @@ val selection = (phase as? PdfReaderModel.Phase.Ready)?.session?.selection
 // The selected rects by page, and whether the finger is still dragging.
 val selected = selection?.rects?.collectAsState()?.value.orEmpty()
 val dragging = selection?.isSelecting?.collectAsState()?.value ?: false
+// A selection can cover several pages. One menu is enough, on the last of them.
+val menuPage = selected.entries.lastOrNull { it.value.isNotEmpty() }?.key
 val scope = rememberCoroutineScope()
 PdfReader(
     model,
     Modifier.fillMaxSize(),
     pageOverlay = { visiblePage, shown ->
         val info = shown.pageInfo(visiblePage)
-        val last = selected[visiblePage.page]?.lastOrNull()
+        val last = if (visiblePage.page == menuPage) selected[menuPage]?.lastOrNull() else null
         if (selection != null && info != null && last != null && !dragging) {
             // The rect in this page's frame, in dp, zoom and rotation included.
             val rect = visiblePage.localRect(last, info)
@@ -178,7 +180,7 @@ object BelowOrAbove : PopupPositionProvider {
 }
 ```
 
-For an annotation, use the `bounds` of the selected one, read as in
+For an annotation, use the `rect` of the selected one, read as in
 [the outline below](#select-move-and-resize-annotations). For a form field, call
 `viewer.form(document).widgetAnchor(widget)`, which gives the page and bounds, or `null` when it isn't
 on a page. `localRect` takes either. Compose moves the popup when the page scrolls or zooms, since its

@@ -270,7 +270,7 @@ public typealias AnnotationPageQuads = uniffi.epdf_plugin_annotation.AnnotationP
 public typealias AnnotationComment = uniffi.epdf_plugin_annotation.AnnotationComment
 /**
  * A comment thread: its `root`, the `replies` (oldest first, undated ones last), the latest review
- * `status` anyone set (`"Accepted"`, `"Rejected"`, ...), and the users who marked it (`markedBy`).
+ * `status` anyone set (`"accepted"`, `"rejected"`, ...), and the users who marked it (`markedBy`).
  */
 public typealias AnnotationCommentThread = uniffi.epdf_plugin_annotation.AnnotationCommentThread
 /**

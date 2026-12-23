@@ -151,7 +151,7 @@ public class PdfException(
             /** `missing-checkpoint`: `requireExisting` and the storage slot is absent. */
             public val MISSING_CHECKPOINT: Code = Code("missing-checkpoint")
 
-            /** `invalid-checkpoint`: the stored checkpoint doesn't read, or isn't this file's or user's. */
+            /** `invalid-checkpoint`: the stored checkpoint doesn't read. One of another file is [OTHER_VERSION]. */
             public val INVALID_CHECKPOINT: Code = Code("invalid-checkpoint")
 
             /** `stale-checkpoint`: the open's claim of its storage slot came back `STALE`: another generation, owner or version holds it. */

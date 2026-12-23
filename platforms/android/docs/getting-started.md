@@ -88,6 +88,7 @@ V=0.0.0-android.15
 base=https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/releases/download/$V
 curl -fLO "$base/embedpdf-android-maven-$V.zip" -fLO "$base/embedpdf-android-maven-$V.zip.sha256"
 sha256sum -c "embedpdf-android-maven-$V.zip.sha256"   # shasum -a 256 -c on macOS
+mkdir -p third_party
 unzip -q "embedpdf-android-maven-$V.zip" -d third_party/embedpdf-maven
 ```
 
@@ -191,15 +192,46 @@ local consumer check.
 ## Show a PDF in Compose
 
 Hold `PdfReaderModel` in an Android `ViewModel` so your screen keeps its document after rotation.
-Add `androidx.lifecycle:lifecycle-viewmodel-compose:2.9.4` to your app for `viewModel()`. The
-[compiled sample] has the full composables, view model, and imports. The demo's
+The [compiled sample] has the full composables, view model, and imports. The demo's
 [`DocumentViewModel.kt`] adds a document picker, a metadata sheet, and a note button.
 
 [compiled sample]: https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/research/multi-platform-rust-core-impl-plugins/platforms/android/embedpdf/samples/src/main/kotlin/com/embedpdf/samples/GettingStarted.kt
 [`DocumentViewModel.kt`]: https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/research/multi-platform-rust-core-impl-plugins/platforms/android/EmbedPDFDemo/app/src/main/kotlin/com/embedpdf/demo/DocumentViewModel.kt
 
-Give `ReaderViewModel.open` your PDF `bytes`. Keep `reader.close()` in a scope that outlives
-`viewModelScope`, which is already cancelled when `onCleared()` runs.
+The SDK keeps Material 3 and the activity library out of its API, so your app adds its own. These
+are the versions the demo builds with. In the project's `build.gradle.kts`:
+
+```gradle
+plugins {
+    id("com.android.application") version "9.5.3" apply false
+    // AGP 9 compiles Kotlin itself, with 2.2.10. This raises it to a version that reads the SDK.
+    id("org.jetbrains.kotlin.android") version "2.4.21" apply false
+    id("org.jetbrains.kotlin.plugin.compose") version "2.4.21" apply false
+}
+```
+
+In the app module's `build.gradle.kts`, beside the `embedpdf-compose` line you added above:
+
+```gradle
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+android {
+    compileSdk = 36
+    buildFeatures { compose = true }
+}
+dependencies {
+    implementation(platform("androidx.compose:compose-bom:2026.06.01"))
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.4")
+}
+```
+
+The view model opens a PDF from its `bytes`, or from the `content:` URI a file picker returns. Keep
+`reader.close()` in a scope that outlives `viewModelScope`, which is already cancelled when
+`onCleared()` runs.
 
 <!-- sample: GettingStarted.kt#reader-view-model -->
 ```kotlin
@@ -208,6 +240,21 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
     val reader = PdfReaderModel(actionScope = viewModelScope)
 
     fun open(bytes: ByteArray) = viewModelScope.launch { reader.open(bytes, name = "report.pdf") }
+
+    /** Opens the `content:` Uri a file picker returned. */
+    fun open(uri: Uri) = viewModelScope.launch {
+        val resolver = getApplication<Application>().contentResolver
+        val bytes = try {
+            withContext(Dispatchers.IO) { resolver.openInputStream(uri)?.use { it.readBytes() } }
+        } catch (e: IOException) {
+            Log.w("Reader", "couldn't read the file", e) // tell the user here
+            null
+        } catch (e: SecurityException) {
+            Log.w("Reader", "no access to the file", e)
+            null
+        }
+        if (bytes != null) reader.open(bytes, name = "report.pdf")
+    }
 
     // close() destroys the viewer. viewModelScope is already cancelled here, so a
     // scope that outlives the ViewModel has to run it, or the viewer never closes.
@@ -219,20 +266,51 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
 ```
 
 In your `ReaderScreen` composable, take `model: ReaderViewModel = viewModel()` and pass
-`model.reader` to `PdfReader`. Call `model.open(bytes)` when you have the PDF to display.
+`model.reader` to `PdfReader`:
 
 <!-- sample: GettingStarted.kt#reader-screen -->
 ```kotlin
 PdfReader(model.reader, Modifier.fillMaxSize(), onError = { error -> Log.w("Reader", error.detail) })
 ```
 
+The activity shows that screen under a button that picks a file. Declare it in your manifest as the
+launcher activity:
+
+<!-- sample: GettingStarted.kt#reader-activity -->
+```kotlin
+class MainActivity : ComponentActivity() {
+    private val model: ReaderViewModel by viewModels()
+
+    // Gets the file the user picked, or null if they went back.
+    private val picker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) model.open(uri)
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            MaterialTheme {
+                // The padding keeps the button and the reader clear of the system bars.
+                Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+                    TextButton(onClick = { picker.launch(arrayOf("application/pdf")) }) { Text("Open a PDF") }
+                    ReaderScreen(model)
+                }
+            }
+        }
+    }
+}
+```
+
+> Important: Open from the picker's callback, or from another action of the user's. A call in
+> `LaunchedEffect(Unit)` runs again after a rotation, and opening closes the document that was
+> there, unsaved edits included.
+
 That's a whole reader: pages, a search bar, a thumbnails panel, text selection and links.
-`PdfReaderModel.open` reports PDF errors as `Phase.Failed`. The reader shows that failure and
-passes the exception to `onError`. A locked document shows a password prompt. Use
-`reader.open(URL(url))` to open a URL. For an Android `content:` URI, read it with your
-`ContentResolver` on `Dispatchers.IO`, close the stream with `use`, and pass the bytes to
-`reader.open`. A raw `PdfViewer` can open that URI directly with a
-[content resolver fetcher](opening-and-saving.md#open-a-url-or-a-content-uri).
+`PdfReaderModel.open` reports PDF errors as `Phase.Failed`. The reader shows that failure and passes
+the exception to `onError`. A locked document shows a password prompt. Use `reader.open(URL(url))`
+to open a URL. `PdfReaderModel` doesn't take a `content:` URI, which is why the view model reads the
+bytes. A raw `PdfViewer` can open that URI directly with a [content resolver
+fetcher](opening-and-saving.md#open-a-url-or-a-content-uri).
 
 ## Add a tool picker
 
@@ -373,7 +451,7 @@ a save to return before you close the document.
 One viewer holds many documents, and one is enough for most apps. The permission scope and the
 [identity](opening-and-saving.md#say-who-is-editing) are fixed when you make it, so a second user,
 or documents with other permissions, need a viewer of their own. Two viewers share no documents,
-settings or history and can be on screen together. Each one costs an engine thread and the memory
+settings or history and can be on screen together. Each one costs threads of its own and the memory
 of what it has open.
 
 ### Change settings later

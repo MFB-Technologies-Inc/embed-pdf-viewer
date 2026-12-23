@@ -964,9 +964,10 @@ public class FormCapability internal constructor(
     public suspend fun pageBox(page: PageRef): Rect? = viewer.call { handle.pageBox(page) }
 
     /**
-     * A text value ([FormValueInputValue]), a checkbox or radio
-     * ([FormValueInputChecked], or [FormValueInputValue] with a radio's export
-     * value) or a choice ([FormValueInputSelectedValues]).
+     * Writes one field. A text field, a radio group (by a button's export
+     * value) and a dropdown take a [FormValueInputValue], a checkbox a
+     * [FormValueInputChecked] or a [FormValueInputValue] with a box's export
+     * value, and a list box a [FormValueInputSelectedValues].
      */
     public suspend fun setValue(value: FormValueInput, ref: FormFieldRef): FormSetValueResult =
         viewer.callCancellable { token -> handle.setValue(ref, value, token) }

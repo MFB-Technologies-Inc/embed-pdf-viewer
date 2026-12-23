@@ -14,7 +14,7 @@ Three tools draw measurements:
 
 | Tool | How the user draws it | What it measures |
 | --- | --- | --- |
-| `ToolId.DISTANCE` | Drags from one point to the other | The straight line between them |
+| `ToolId.DISTANCE` | Drags from one point to the other, then taps where the dimension line should stand | The straight line between them |
 | `ToolId.PERIMETER` | Taps each corner | The length along the path. It isn't closed: the way back to the start doesn't count. |
 | `ToolId.AREA` | Taps each corner | The area inside |
 
@@ -25,13 +25,18 @@ if (viewer.measurement(document).canMeasure(page)) {
 }
 ```
 
+A distance is saved by that second tap. Until then it's only a drawing, and nothing is in the document.
 A perimeter or an area goes on until it's finished, so give the user a Done button:
 
 <!-- sample: Measurements.kt#finish -->
 ```kotlin
-// null when there was nothing to finish.
+// null when nothing was saved.
 val ref = viewer.annotations(document).drafts.finishCreationDraft()
 ```
+
+`finishCreationDraft` doesn't finish a distance. A perimeter with fewer than two corners, or an area
+with fewer than three, is dropped. An area that crosses itself isn't saved and stays on the screen;
+`drafts.cancel()` drops it.
 
 [Tool defaults](annotations.md#set-tool-defaults-and-build-a-style-panel) set the color and line
 width of new measurements, as for any other tool.
@@ -51,7 +56,12 @@ for (report in measurement.setPreset(MeasurementPageTargetAll, "metric-100")) {
     when (report) {
         is ScaleChangeReportRecalibrated -> {
             val change = report.report
-            println("${change.updatedJson.size} measurements follow the new scale")
+            val problem = change.error
+            if (problem != null) {
+                println("nothing was recalculated: ${problem.detail}")
+            } else {
+                println("${change.updatedJson.size} measurements follow the new scale")
+            }
             // Locked, somebody else's, or measured at a scale this can't compute.
             change.skipped.forEach { println("kept its old value: ${it.reason}") }
         }
@@ -90,7 +100,9 @@ Changing a scale also recalculates every measurement already on those pages, in 
 the scale itself. Pass `MeasurementScaleChangeOptions(recalculate = false)` to leave them with the
 values they have. To measure those again later, set the page's scale once more.
 
-You get one report per page. A `skipped` measurement keeps its old value:
+You get one report per page. If its `error` is set, the page has the new scale but nothing on it was
+recalculated, because the annotations hadn't loaded yet. Set the scale again once they have. A
+`skipped` measurement keeps its old value:
 
 | Reason | Why it was skipped |
 | --- | --- |
@@ -102,8 +114,10 @@ You get one report per page. A `skipped` measurement keeps its old value:
 With a single page, a scale that can't be written throws. With several, that page's report is a
 `ScaleChangeReportScaleFailed` and the others go ahead.
 
-`clearScale(pages)` takes the scale off again, so the page goes back to the default. It removes only
-a scale set here, not one another app wrote.
+`clearScale(pages)` takes the scale off again. It removes only a scale set here, not one another app
+wrote, so the page goes back to that one if it covers the middle of the page, and otherwise to the
+default. The measurements already on the page are recalculated at the default either way. To leave them
+as they are, pass `recalculate = false`.
 
 ## Calibrate from a known length
 
@@ -119,16 +133,20 @@ launch(start = CoroutineStart.UNDISPATCHED) {
         measurement.observeEvents().collect { event ->
             if (event !is MeasurementEventCalibrationRequested) return@collect
             val request = event.request
-            val metres = askForMetres(request)
-            if (metres == null) {
-                measurement.dismissCalibration()
-                return@collect
+            try {
+                val metres = askForMetres(request)
+                if (metres == null) {
+                    measurement.dismissCalibration()
+                    return@collect
+                }
+                measurement.calibrate(
+                    MeasurementCalibrateInput(request.page, request.from, request.to, metres, "m"),
+                    // Leave this out to change only the page the line is on.
+                    MeasurementCalibrateOptions(applyTo = MeasurementPageTargetAll),
+                )
+            } catch (e: PdfException) {
+                onError(e.detail) // a length of 0, say, or the document closed
             }
-            measurement.calibrate(
-                MeasurementCalibrateInput(request.page, request.from, request.to, metres, "m"),
-                // Leave this out to change only the page the line is on.
-                MeasurementCalibrateOptions(applyTo = MeasurementPageTargetAll),
-            )
         }
     }
     if (measurement.canCalibrate()) measurement.startCalibration()
@@ -138,14 +156,14 @@ launch(start = CoroutineStart.UNDISPATCHED) {
 The drawn line only marks the two points; it doesn't become an annotation. After it's drawn, the
 tool goes back to the pointer. `calibrationRequest()` returns the request that's waiting, for a
 dialog you rebuild after a rotation. Points that coincide and a length of 0 or less throw
-`invalid-input`.
+`invalid-input`. The request is still waiting after that, so you can ask for the length again.
 
 Pages in one file can be drawn at different scales. Apply a calibration to all of them only when you
 know they match.
 
 ## Change units and precision
 
-These keep the scale and change how values read:
+These keep the page's scale and change how values read:
 
 <!-- sample: Measurements.kt#units -->
 ```kotlin
@@ -160,6 +178,11 @@ measurement.setPrecision(here, 10.0) // 10 is one decimal, 100 is two
 | --- | --- |
 | Length, from `units()` | `pt`, `mm`, `cm`, `m`, `km`, `in`, `ft`, `yd`, `mi` |
 | Area, from `areaUnits()` | The square of each, such as `m2`, plus `ha` and `acre` |
+
+They also recalculate every measurement on the page at that one scale. A measurement that was at
+another scale, in a region of its own or left behind by `recalculate = false`, gets a new value and not
+only a new unit. Pass `MeasurementScaleChangeOptions(recalculate = false)` to change only what's
+measured from now on.
 
 `setPrecision` takes a power of ten. A label shows every digit it asks for, so 3 meters at two
 decimals reads `3.00 m`. Setting a scale or calibrating starts over at two decimals, so set the
@@ -283,11 +306,13 @@ file can also arrive with one. `pageScale(page)` returns the scale and its `sour
 
 - `OWNED`: set by this library.
 - `FOREIGN`: written by another app.
-- `DEFAULT`: the page has none, so the default from your config applies.
+- `DEFAULT`: nothing was set here and no other scale covers the middle of the page, so the default from
+  your config applies.
 
 A page can hold several scales, each for a region, such as a plan with an enlarged detail. Setting
 the page's scale recalculates the measurements in all of them.
-A measurement the user draws takes the scale of the region its first point is in. `pageScale`
+Until you set one, a measurement the user draws takes the scale of the region its first point is in.
+After that the page's own scale applies everywhere on it, enlarged details included. `pageScale`
 returns one of them: the one set here, or else another app's that covers the middle of the page.
 There's no call that lists the regions.
 

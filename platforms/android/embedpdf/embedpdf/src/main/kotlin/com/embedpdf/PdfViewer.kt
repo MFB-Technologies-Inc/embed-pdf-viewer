@@ -494,8 +494,9 @@ public class PdfViewer(
      *
      * The answer is the document's security as the engine enforces it: the
      * viewer's `scope`, and the PDF's own permission flags where the scope
-     * grants through `pdf.permissions`. Use it to enable or hide controls;
-     * the engine checks the same permission again when you make the call.
+     * grants through `pdf.permissions`. Use it to enable or hide controls.
+     * A call the user may not make is refused as well, except the ones that
+     * apply redactions: ask [RedactionCapability.canApply] before those.
      *
      * @param document the document to ask about, or `null` for the active one.
      * @return `false` when the document isn't open, is locked, or failed.

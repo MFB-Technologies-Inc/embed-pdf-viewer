@@ -147,20 +147,24 @@ suspend fun addMissingValidationData(viewer: PdfViewer, document: DocumentInfo):
     // region validation-info
     val signatures = viewer.signatures(document)
     signatures.refresh()
-    var added = false
+    val wantsTimestamp = signatures.settings().documentTimestamp
+    var tried = false
     for (verdict in signatures.validate()) {
-        if (verdict.signature.kind != SignatureKind.SIGNATURE || verdict.longTerm.enabled) continue
-        for (gap in verdict.longTerm.missing) println("${gap.certificate}: ${gap.reason}")
+        if (verdict.signature.kind != SignatureKind.SIGNATURE) continue
+        val longTerm = verdict.longTerm
+        if (longTerm.enabled && (longTerm.documentTimestampedAt != null || !wantsTimestamp)) continue
+        for (gap in longTerm.missing) println("${gap.certificate}: ${gap.reason}")
         if (!signatures.canAddValidationInfo()) continue
+        tried = true
         try {
             signatures.addValidationInfo(verdict.signature.field)
-            added = true
         } catch (e: PdfException) {
-            // One answer is missing, so none was stored. The signature itself is as it was.
+            // An answer is missing and none was stored, or only the document timestamp failed.
             println("${verdict.signature.fieldName}: ${e.detail}")
         }
     }
-    return if (added) viewer.save(document, SaveMode.INCREMENTAL) else null
+    // Save after a failure too: the answers can be in the document without the timestamp.
+    return if (tried) viewer.save(document, SaveMode.INCREMENTAL) else null
     // endregion
 }
 
@@ -174,9 +178,12 @@ suspend fun signWithService(
 ): SignatureCompletion {
     // region two-step
     val signatures = viewer.signatures(document)
-    val prepared = signatures.prepareSignature(
-        SignaturePrepareInput(field = field, mark = SignatureMarkSource(mark), contentsSizeBytes = 32_768u),
-    )
+    // Not cancellable, so a signing that was prepared always comes back with its id.
+    val prepared = withContext(NonCancellable) {
+        signatures.prepareSignature(
+            SignaturePrepareInput(field = field, mark = SignatureMarkSource(mark), contentsSizeBytes = 32_768u),
+        )
+    }
     try {
         // Send `digest`, `algorithm` and `subFilter`. The answer is a detached CMS signature (DER).
         val cms = requestSignature(prepared)
@@ -188,8 +195,15 @@ suspend fun signWithService(
             signatures.completeSignature(prepared.signingId, cms)
         }
     } catch (e: Exception) {
-        // The document takes no change while a signing is pending, so give it up.
-        withContext(NonCancellable) { signatures.cancelPending() }
+        // The document takes no change while a signing is pending, so give this one up.
+        withContext(NonCancellable) {
+            try {
+                if (signatures.pending()?.signingId == prepared.signingId) signatures.cancelPending()
+            } catch (failed: PdfException) {
+                // For instance because the document was closed. `e` is still what went wrong.
+                e.addSuppressed(failed)
+            }
+        }
         throw e
     }
     // endregion
