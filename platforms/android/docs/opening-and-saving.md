@@ -146,7 +146,8 @@ For the manifest and cleartext settings for URL opens, see [Package your app](ge
 
 Pass your started `viewer`, PDF `bytes`, and an `askForPassword` callback that returns the
 password or `null` if the user cancels. The callback can use `wrongBefore` to display an error on
-the next prompt. The tab closes if the user gives up, the coroutine is cancelled or a call fails.
+the next prompt. The tab closes if the user gives up, the coroutine is cancelled or a later
+call fails. If the open itself fails, its `FAILED` tab stays, as with any open.
 
 <!-- sample: OpeningAndSaving.kt#password -->
 ```kotlin
@@ -177,7 +178,7 @@ suspend fun openProtected(
         unlocked = true
         return document
     } finally {
-        // The user gave up, the coroutine was cancelled, or a call failed.
+        // The user gave up, the coroutine was cancelled, or a call after the open failed.
         if (!unlocked) tab?.let { closeTab(viewer, it) }
     }
 }
@@ -470,8 +471,8 @@ isn't in the file either, and no call commits it.
 
 There's no unsaved-changes flag. `viewer.observeStateRevisions()` isn't one, because a scroll is a
 revision too. Neither is `canUndo()` on the history capability, which stays true after a save.
-Keep a flag of your own from the events of the plugins you install. This one needs `annotation`
-and `form`:
+Keep a flag of your own from the events of the plugins you install. This one needs `annotation`,
+`form` and `history`:
 
 <!-- sample: OpeningAndSaving.kt#unsaved-changes -->
 ```kotlin
@@ -492,7 +493,9 @@ class UnsavedChanges {
         val pages = viewer.observeDocumentEvents().filter { event ->
             event is DocumentEventPagesChanged && event.documentId == document.id
         }
-        merge(annotations, form, pages).collect { _hasChanges.value = true }
+        // Bringing back something deleted has no event of its own. Undone covers redo too.
+        val undone = viewer.history(document).observeEvents().filter { it is HistoryEventUndone }
+        merge(annotations, form, pages, undone).collect { _hasChanges.value = true }
     }
 
     private val saving = Mutex()
@@ -514,8 +517,9 @@ class UnsavedChanges {
 
 Launch `observe` before the user can edit, since it sees only the changes made while it collects.
 Merge in a flow for each other plugin that edits: outline, attachments, metadata, redaction and
-signatures each have an `observeEvents()` of their own. The flag errs on the side of asking. A
-drawing that the save itself finishes can report a change after the flag was cleared, and an undo
+signatures each have an `observeEvents()` of their own. Two form calls report
+nothing: set the flag yourself after `updateWidget` and `reorderCalculations`. Otherwise the flag errs on
+the side of asking. A drawing that the save itself finishes can report a change after the flag was cleared, and an undo
 back to the saved state still counts as one.
 
 ## Close a tab and release the viewer

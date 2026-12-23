@@ -74,7 +74,8 @@ edit.movePages(copies.inserted, PageEditPlacementEnd)
 
 Each of these edits is one step in the [history](#undo-a-change), however many pages it names, and
 undoing a delete brings the pages back. `extract` changes nothing, so it has no step. When an edit
-throws, the document is as it was before the call.
+throws a `PdfException`, the document is as it was before the call. A cancelled edit may still have
+landed, so read the pages again before you repeat it. See [Cancellation](concepts.md#cancellation).
 
 ### Merge PDFs
 
@@ -351,7 +352,10 @@ if (metadata.canUpdate()) {
 A `DocumentMetadata` has `title`, `author`, `subject`, `keywords`, `creator` (the app the document
 was written in), `producer` (the software that made the PDF), `createdAt`, `modifiedAt` and
 `trapped`. A field the PDF doesn't have is `null`, except `trapped`, which is then unknown. Changing any of them needs
-`doc.metadata.modify`, which `canUpdate()` asks about, and is one step to undo.
+`doc.metadata.modify`, which `canUpdate()` asks about.
+
+A metadata change, custom keys included, isn't in the undo history: `undo()` takes back the edit before
+it. Keep the old values if you want to offer an undo.
 
 If the PDF also keeps this data in an XMP packet, an update changes both, so they don't disagree. A
 PDF without a packet doesn't get one.
@@ -476,7 +480,7 @@ viewer.
 
 ### What one step holds
 
-Each call is a step of its own, and a call that takes a list is one step for the whole list. You
+Each call is a step of its own, except a metadata change, which is none, and a call that takes a list is one step for the whole list. You
 can't group several calls into one step, or make a set of them succeed or fail together.
 
 If a part of a step has changed since, by another user's synced edit for example, the undo leaves

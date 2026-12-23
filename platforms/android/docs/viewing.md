@@ -95,7 +95,7 @@ stage.updateSettings(
 | `flow` | `CONTINUOUS` scrolls through all pages, `PAGED` shows one page or spread at a time | `CONTINUOUS` |
 | `layout` | `VERTICAL`, `HORIZONTAL`, `GRID` | `VERTICAL` |
 | `spread` | `NONE`, `ODD` pairs 1-2 and 3-4, `EVEN` shows the cover alone, then 2-3 | `NONE` |
-| `sizing` | `INTRINSIC` keeps each page's size, `UNIFORM` makes them equally wide | `INTRINSIC` |
+| `sizing` | `INTRINSIC` keeps each page's size, `UNIFORM` makes pages, or whole spreads, equally wide, and equally tall in a `HORIZONTAL` layout | `INTRINSIC` |
 | `columns` | For `GRID`: about square, as many as fit, or a count | About square |
 | `direction` | `LTR`, or `RTL` for books read from the right | `LTR` |
 | `zoom`, `minZoom`, `maxZoom` | A mode or a level, and the limits | Automatic, 0.05, 64 |
@@ -519,7 +519,8 @@ annotations leaves out the form fields too, unless you ask for those.
 An edit makes the images you made out of date. [`RenderRevisions`] counts the changes to each page:
 start it with `run()`, follow `revisions`, and render a page again when its number goes up. The
 reader does this for its own pages. If your app changes something the library can't see, call
-`render.invalidate(pages)` and every view of those pages renders again.
+`render.invalidate(pages)`: the reader and `ThumbnailStrip` render those pages again. Pass a new
+`revision` to a `PageImageView` or `TiledPageImage` of your own.
 
 [`RenderRevisions`]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/models/com.embedpdf.models/-render-revisions/index.html
 

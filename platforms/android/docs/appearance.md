@@ -46,7 +46,8 @@ Marks over the page have settings of their own, which the theme doesn't touch:
 | Search hit | `SearchHighlightPatch.color` | `#ffd500` |
 | Active search hit | `SearchHighlightPatch.activeColor` | `#ff9632` |
 | How hits mix with the page | `SearchHighlightPatch.blendMode` | multiply |
-| Form field's tint | `FormFieldSettingsPatch.anyoneTintColor`, or `tintColor` | `#0891b2` |
+| Tint of a form field anyone may fill in | `FormFieldSettingsPatch.anyoneTintColor` | `#0891b2` |
+| Tint of the other fields in no group | `FormFieldSettingsPatch.tintColor` | none |
 | Strength of that tint | `FormFieldSettingsPatch.tint` | `0.16`, and `0` for none |
 | Edge of a required field | `FormFieldSettingsPatch.required` | none |
 | Text while you type in a field | `FormFieldSettingsPatch.color` | `#1f2a44` |

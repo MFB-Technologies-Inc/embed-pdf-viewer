@@ -330,13 +330,12 @@ suspend fun arrangeTheSelection(viewer: PdfViewer, document: DocumentInfo, page:
 }
 
 /** Finishes the polygon the user is tapping out: call it from a Done button. */
-suspend fun finishTheShape(viewer: PdfViewer, document: DocumentInfo): AnnotationRef? {
+suspend fun finishTheShape(viewer: PdfViewer, document: DocumentInfo) {
     // region finish-shape
     val drafts = viewer.annotations(document).drafts
-    if (drafts.creationDraft() == null) return null // no corner tapped yet
-    val shape = drafts.finishCreationDraft() // drafts.cancel() drops it instead
+    if (drafts.creationDraft() == null) return // no corner tapped yet
+    drafts.finishCreationDraft() // drafts.cancel() drops it instead
     // endregion
-    return shape
 }
 
 /** Adds a red pen beside the built-in ink tool and makes it active. */

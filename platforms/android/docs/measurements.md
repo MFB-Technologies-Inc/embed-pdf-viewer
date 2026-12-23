@@ -30,11 +30,11 @@ A perimeter or an area goes on until it's finished, so give the user a Done butt
 
 <!-- sample: Measurements.kt#finish -->
 ```kotlin
-// null when nothing was saved.
-val ref = viewer.annotations(document).drafts.finishCreationDraft()
+viewer.annotations(document).drafts.finishCreationDraft()
 ```
 
-`finishCreationDraft` doesn't finish a distance. A perimeter with fewer than two corners, or an area
+`finishCreationDraft` returns `null` even when it saved the shape: take the new measurement from
+`AnnotationEventCreated`. It doesn't finish a distance. A perimeter with fewer than two corners, or an area
 with fewer than three, is dropped. An area that crosses itself isn't saved and stays on the screen;
 `drafts.cancel()` drops it.
 
@@ -111,8 +111,9 @@ recalculated, because the annotations hadn't loaded yet. Set the scale again onc
 | `FOREIGN_MEASURE` | It has a scale from another app that can't be recalculated |
 | `UNAVAILABLE` | Its value can't be worked out |
 
-With a single page, a scale that can't be written throws. With several, that page's report is a
-`ScaleChangeReportScaleFailed` and the others go ahead.
+For one page, a scale that can't be written throws. For several, or `MeasurementPageTargetAll` even
+in a file of one page, a page whose scale isn't valid gets a `ScaleChangeReportScaleFailed` and the
+others go ahead. When the engine refuses the write itself, every page in it gets one.
 
 `clearScale(pages)` takes the scale off again. It removes only a scale set here, not one another app
 wrote, so the page goes back to that one if it covers the middle of the page, and otherwise to the
@@ -126,31 +127,39 @@ length they know, such as a door, and type that length:
 
 <!-- sample: Measurements.kt#calibrate -->
 ```kotlin
-// UNDISPATCHED subscribes before the tool starts, so the request can't come too early.
-launch(start = CoroutineStart.UNDISPATCHED) {
+launch {
     val measurement = viewer.measurement(document)
-    launch(start = CoroutineStart.UNDISPATCHED) {
-        measurement.observeEvents().collect { event ->
-            if (event !is MeasurementEventCalibrationRequested) return@collect
-            val request = event.request
-            try {
-                val metres = askForMetres(request)
-                if (metres == null) {
-                    measurement.dismissCalibration()
-                    return@collect
-                }
-                measurement.calibrate(
-                    MeasurementCalibrateInput(request.page, request.from, request.to, metres, "m"),
-                    // Leave this out to change only the page the line is on.
-                    MeasurementCalibrateOptions(applyTo = MeasurementPageTargetAll),
-                )
-            } catch (e: PdfException) {
-                onError(e.detail) // a length of 0, say, or the document closed
+    measurement.observeEvents().collect { event ->
+        if (event !is MeasurementEventCalibrationRequested) return@collect
+        val request = event.request
+        try {
+            val metres = askForMetres(request)
+            if (metres == null) {
+                measurement.dismissCalibration()
+                return@collect
             }
+            val reports = measurement.calibrate(
+                MeasurementCalibrateInput(request.page, request.from, request.to, metres, "m"),
+                // Leave this out to change only the page the line is on.
+                MeasurementCalibrateOptions(applyTo = MeasurementPageTargetAll),
+            )
+            // With MeasurementPageTargetAll, a page that fails is reported and not thrown.
+            reports.filterIsInstance<ScaleChangeReportScaleFailed>().firstOrNull()
+                ?.let { onError(it.error.detail) }
+        } catch (e: PdfException) {
+            onError(e.detail) // a length of 0, say, or the document closed
         }
     }
-    if (measurement.canCalibrate()) measurement.startCalibration()
 }
+```
+
+Launch that once for each document: a second collector would ask for the length twice. The Calibrate
+button only starts the tool:
+
+<!-- sample: Measurements.kt#start-calibration -->
+```kotlin
+val measurement = viewer.measurement(document)
+if (measurement.canCalibrate()) measurement.startCalibration()
 ```
 
 The drawn line only marks the two points; it doesn't become an annotation. After it's drawn, the
@@ -214,7 +223,8 @@ measurement.setScale(
 )
 ```
 
-A value that comes out even stops early: `2 ft`, not `2 ft 0 in`. `setUnit` replaces this format and
+A whole number of feet usually reads `2 ft 0 in`, and a length just short of one can read
+`1 ft 12 in`. `setUnit` replaces this format and
 `setPrecision` turns its inches into decimals, so set it last.
 
 ## Read a value

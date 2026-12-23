@@ -26,13 +26,18 @@ fun TabbedReader(viewer: PdfViewer) {
         }
     }
     LaunchedEffect(viewer) {
-        try {
+        suspend fun reread() {
             tabs = viewer.documents()
             activeId = viewer.activeDocumentId()
-            // Opens, closes, renames, moves and switches are all state revisions. So is a scroll.
-            viewer.observeStateRevisions().conflate().collect {
-                tabs = viewer.documents()
-                activeId = viewer.activeDocumentId()
+        }
+        try {
+            coroutineScope {
+                // Opens, closes, renames, moves and switches are all state revisions. So is a scroll.
+                // Subscribe first, so a change made during the first read still arrives.
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    viewer.observeStateRevisions().conflate().collect { reread() }
+                }
+                reread()
             }
         } catch (e: PdfException) {
             Log.w("Tabs", e.detail) // the viewer was destroyed

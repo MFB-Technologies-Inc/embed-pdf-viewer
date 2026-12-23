@@ -69,6 +69,8 @@ import com.embedpdf.TriggerGates
 import com.embedpdf.ViewerConfig
 import com.embedpdf.ViewerConfigBuilder
 import com.embedpdf.actions
+import com.embedpdf.ResourceStatus
+import com.embedpdf.annotations
 import com.embedpdf.link
 import com.embedpdf.models.PdfReaderModel
 import com.embedpdf.models.localRect
@@ -111,6 +113,11 @@ fun LinkButtons(visiblePage: StageVisiblePage, session: PdfReaderModel.Session, 
     val scope = rememberCoroutineScope()
     val links by produceState(emptyList<Pair<LinkItem, String>>(), session, visiblePage.page) {
         value = try {
+            // With the reader's TOOLS on, the annotations hold the links, and ensureLoaded doesn't wait for them.
+            if (session.overlay != null) {
+                val annotations = session.viewer.annotations(session.document)
+                if (annotations.status() != ResourceStatus.READY) annotations.refresh()
+            }
             val links = session.viewer.link(session.document)
             links.ensureLoaded(visiblePage.page)
             links.links(visiblePage.page).map { it to links.label(it) }

@@ -57,7 +57,7 @@ question, ask `viewer.allows(permission, document)`.
 | `doc.text.copy` | Read and copy the text | `selection.canCopy()` |
 | `doc.text.search` | Search. Snippets around a match also need `doc.text.copy` | `search.canSearch()`, `canSearch(snippets = true)` |
 | `doc.content.copy` | Take part of a page as a picture, with `doc.render` | `render.canSnapshot()` |
-| `doc.download` | Save the file, attached files, a signed revision, a stamp's drawing or a page extract | `viewer.canDownload(document)`, `attachments.canDownload()`, `pageEdit.canExtract()` |
+| `doc.download` | Save the file, attached files, a signed revision, a stamp's drawing or a page extract. Export annotations or form fields, and send edits through sync | `viewer.canDownload(document)`, `attachments.canDownload()`, `pageEdit.canExtract()` |
 | `doc.download.flattened` | Get flattened copies of pages | `allows` |
 | `doc.print` | Print | `allows` |
 | `doc.print.high` | Print at full quality | `allows` |

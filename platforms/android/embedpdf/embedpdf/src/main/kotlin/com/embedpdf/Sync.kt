@@ -132,10 +132,10 @@ public sealed class DocumentSync(
     public suspend fun snapshot(): SyncSnapshot =
         viewer.callCancellable { token -> viewer.host.syncSnapshot(documentId, token) }
 
-    /** The key of the annotation [ref] names, or `null` for none or a widget. */
+    /** The key of the annotation [ref] names, or `null` for none or a widget. Throws [PdfException.Code.SYNC_DISABLED] without sync. */
     public suspend fun keyOf(ref: AnnotationRef): SyncKey? = viewer.call { viewer.host.syncKeyOf(documentId, ref) }
 
-    /** The annotation this copy shows under [key], or `null` when it shows none. */
+    /** The annotation this copy shows under [key], or `null` when it shows none. Throws [PdfException.Code.SYNC_DISABLED] without sync. */
     public suspend fun refOf(key: SyncKey): AnnotationRef? = viewer.call { viewer.host.syncRefOf(documentId, key) }
 
     internal suspend fun applyChange(change: SyncChange, author: SyncAuthor?, origin: SyncApplyOrigin) =
@@ -149,8 +149,7 @@ public sealed class DocumentSync(
         }
 
     /**
-     * A document opened without sync. Every call throws [PdfException.Code.SYNC_DISABLED]
-     * except [keyOf] and [refOf].
+     * A document opened without sync. Every call throws [PdfException.Code.SYNC_DISABLED].
      */
     public class Disabled internal constructor(documentId: String, viewer: PdfViewer) : DocumentSync(documentId, viewer) {
         override val order: SyncOrder? get() = null

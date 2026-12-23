@@ -163,7 +163,8 @@ the file. The thread shows only the latest from anyone; you can't read who said 
 
 ## Delete comments
 
-`threads.delete(ref)` deletes one reply. On the first comment, it deletes the annotation and its whole
+`threads.delete(ref)` deletes a reply and any replies to it, which another app may have added. On the
+first comment, it deletes the annotation and its whole
 thread, as does deleting the note itself.
 
 A user who may only delete their own comments can't delete a thread with somebody else's reply in it.
@@ -184,7 +185,7 @@ result.failed.forEach { println("${it.annotationRef} blocks the delete: ${it.err
 | --- | --- |
 | `canReply`, `canSetStatus` | Create annotations (`annotations:create`). They can reply to other people's comments even when they can't edit them. |
 | `canEditText` | Change this comment. Never for a measurement, whose text is its value. |
-| `canDelete` | Delete this comment |
+| `canDelete` | Delete this comment and every reply to it |
 | `canDeleteThread` | Delete every comment in the thread |
 
 ## Run a review

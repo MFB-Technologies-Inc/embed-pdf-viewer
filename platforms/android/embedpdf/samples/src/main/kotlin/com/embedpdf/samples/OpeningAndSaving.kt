@@ -30,6 +30,7 @@ import com.embedpdf.FormEventFieldCreated
 import com.embedpdf.FormEventFieldDeleted
 import com.embedpdf.FormEventFieldUpdated
 import com.embedpdf.FormEventValueChanged
+import com.embedpdf.HistoryEventUndone
 import com.embedpdf.HostFailure
 import com.embedpdf.HttpDocumentFetcher
 import com.embedpdf.PdfException
@@ -40,6 +41,7 @@ import com.embedpdf.SyncIdentity
 import com.embedpdf.ViewerConfigBuilder
 import com.embedpdf.annotations
 import com.embedpdf.form
+import com.embedpdf.history
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -169,7 +171,7 @@ suspend fun openProtected(
         unlocked = true
         return document
     } finally {
-        // The user gave up, the coroutine was cancelled, or a call failed.
+        // The user gave up, the coroutine was cancelled, or a call after the open failed.
         if (!unlocked) tab?.let { closeTab(viewer, it) }
     }
 }
@@ -270,7 +272,9 @@ class UnsavedChanges {
         val pages = viewer.observeDocumentEvents().filter { event ->
             event is DocumentEventPagesChanged && event.documentId == document.id
         }
-        merge(annotations, form, pages).collect { _hasChanges.value = true }
+        // Bringing back something deleted has no event of its own. Undone covers redo too.
+        val undone = viewer.history(document).observeEvents().filter { it is HistoryEventUndone }
+        merge(annotations, form, pages, undone).collect { _hasChanges.value = true }
     }
 
     private val saving = Mutex()

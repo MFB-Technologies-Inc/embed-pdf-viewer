@@ -192,7 +192,8 @@ Under a mark:
 - The pixels of images. The image's data is changed, not just covered. Under slanted text, the
   smallest upright box around the text is cleared.
 - Lines, shapes and shading, cut off at the mark's edge.
-- Other annotations and form fields that touch the mark, even partly, with their popups. A form field
+- Other annotations and form fields that touch the mark, even partly, with their popups but not their
+  replies. A form field
   that has no box left elsewhere is removed from the form.
 
 The page also loses its stored thumbnail, its metadata and other apps' private data, which could
@@ -202,6 +203,9 @@ Applying looks only at the pages and areas you marked. It doesn't look for the s
 so check these yourself:
 
 - Other pages, headers and footers. `markMatches` finds the text, but not words inside a picture.
+- Comments. A note beside the mark stays, and so can the replies to a comment that was removed, because
+  each reply has a small box of its own. Read `annotations.list()` after you apply, and delete what
+  repeats the content.
 - Bookmark titles and attached files. See [Document structure](document-structure.md).
 - The document's title, author and other properties.
 - A form field's value, when the field also has a box outside the mark.

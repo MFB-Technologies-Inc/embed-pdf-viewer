@@ -106,7 +106,8 @@ public typealias StageDirection = uniffi.epdf_ffi.StageDirection
 public typealias StageSpreadMode = uniffi.epdf_ffi.StageSpreadMode
 /**
  * How pages are sized against each other: `INTRINSIC` (each at its true
- * size) or `UNIFORM` (every page equally wide).
+ * size) or `UNIFORM` (pages, or whole spreads, equally wide, and equally
+ * tall in a `HORIZONTAL` layout).
  */
 public typealias StageSizingMode = uniffi.epdf_ffi.StageSizingMode
 /**
@@ -350,8 +351,8 @@ public typealias StageEventSettingsChanged = uniffi.epdf_plugin_stage.StageEvent
 /** The viewport changed size. Its `event` is a [StageViewportChangedEvent]. */
 public typealias StageEventViewportChanged = uniffi.epdf_plugin_stage.StageEvent.ViewportChanged
 /**
- * Another page became the current one: the page that fills most of the
- * view, and the first of a spread. `page` is `null` when the document has
+ * Another page became the current one: the page nearest the middle of the
+ * view, or the one last navigated to. In a spread it can be either page. `page` is `null` when the document has
  * no pages; `pageIndex` and `previousPageIndex` are the new and old
  * indexes.
  */

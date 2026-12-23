@@ -366,7 +366,7 @@ paragraph can have `properties` of its own.
 | `letterSpacing`, `horizontalScale` | spacing and width of the letters | body, run |
 | `align`, `dir` | alignment and reading direction | body, paragraph |
 
-What a change does to the styles depends on what you send:
+What a change through `annotations.update` does to the styles depends on what you send:
 
 | You send | The text | The styles |
 |---|---|---|
@@ -374,6 +374,9 @@ What a change does to the styles depends on what you send:
 | `richText` without `body` | is replaced | the box's style stays, the runs are the new ones |
 | `richText` with `body` | is replaced | all new. A key you leave out of `body` goes back to its default. |
 | `fontFamily`, `fontSize`, `fontColor`, `textAlign` | stays | changes the box. A run with a style of its own keeps it. |
+
+`selection.update` with a font, size or color for the whole box also removes the one that single words
+had.
 
 ### Turned text boxes
 

@@ -267,11 +267,13 @@ public typealias SignatureMarkSource = uniffi.epdf_plugin_signature.SignatureMar
  */
 public typealias SignatureSignerInput = uniffi.epdf_plugin_signature.SignatureSignerInput
 /**
- * What [SignatureCapability.sign] takes: the field, the mark drawn into it (`null` signs with no
- * appearance), what the signature dictionary says about the signer, and the options below.
+ * What [SignatureCapability.sign] takes: the field, the mark drawn into it (`null` leaves
+ * the field looking as it does), what the signature dictionary says about the signer, and the options below.
  *
- * `certify` is a DocMDP permission, 1 to 3: it needs `allowCertify`, `doc.sign.certify` and no
- * earlier signature in the document. `lock` is a field lock for this signature, also written as the
+ * `certify` is a DocMDP permission, 1 to 3: it needs `doc.sign.certify` and no earlier signature
+ * in the document. The `allowCertify` setting doesn't stop it: that decides what
+ * [SignatureCapability.canCertify] answers, and whether [SignatureCapability.place] asks your app
+ * before it makes the first signature. `lock` is a field lock for this signature, also written as the
  * field's `/Lock`. `timestampAuthority` overrides the setting for this call; `null` uses it.
  *
  * `contentsSizeBytes` is the room the file reserves for the signature, 256 bytes to 4 MiB; `null`
@@ -290,7 +292,8 @@ public typealias SignaturePrepareInput = uniffi.epdf_plugin_signature.SignatureP
 /**
  * The first step of a two-step signing: the digest to sign elsewhere and its algorithm (`sha256`,
  * `sha384` or `sha512`), the `signingId` to complete it with, the byte range and room reserved for
- * the CMS, the version the second step must find, and when it expires.
+ * the CMS, and the version the second step must find. `expiresAt` is always `null`: a prepared
+ * signing lasts until it's completed or cancelled, or the document closes.
  */
 public typealias SignaturePrepared = uniffi.epdf_plugin_signature.SignaturePrepared
 /**
@@ -950,8 +953,9 @@ public class SignatureCapability internal constructor(
      * setting's route whether its certificates were good at its timestamp,
      * and stores the answers in the file; `null` for every signature. With
      * `documentTimestamp` set, a document timestamp follows. All or nothing
-     * for the answers. Needs `doc.sign`, the `revocation` setting and trust
-     * anchors; without them it throws `invalid-input`.
+     * for the answers. Throws `permission-denied` without `doc.sign`, and
+     * `invalid-input` without the `revocation` setting or trust anchors, or
+     * when `documentTimestamp` is set without a `timestampAuthority`.
      */
     public suspend fun addValidationInfo(field: FormFieldRef? = null): SignatureValidationInfoAdded =
         viewer.callCancellable { token -> handle.addValidationInfo(field, token) }

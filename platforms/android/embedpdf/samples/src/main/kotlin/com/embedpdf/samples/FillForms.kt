@@ -300,12 +300,14 @@ class FieldEditor(private val viewer: PdfViewer, private val document: DocumentI
 
         editor.onFocusChangeListener = View.OnFocusChangeListener { _, focused ->
             val text = editor.text.toString()
+            // Compared now: a newer value can arrive while the form hears of the blur.
+            val changed = text != known
             // Undispatched, so a blur is told before the next editor's focus.
             scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 try {
                     form.notifyWidgetEvent(item.fieldRef, widget, if (focused) FormWidgetEvent.FOCUS else FormWidgetEvent.BLUR)
                     // Writing text the user didn't change would undo a newer value.
-                    if (focused || text == known) return@launch
+                    if (focused || !changed) return@launch
                     if (form.setValue(FormValueInputValue(text), item.fieldRef).status == FormSetValueStatus.REJECTED) {
                         editor.error = "The form refuses this value"
                     } else {
@@ -356,7 +358,7 @@ class FormKiosk(private val blankForm: ByteArray, private val send: suspend (Str
     val model = PdfReaderModel(
         features = setOf(PdfReaderModel.Feature.FORMS),
         configure = { builder ->
-            builder.scope(listOf(DocumentPermission.OPEN, DocumentPermission.RENDER, DocumentPermission.FORMS_FILL).map { it.value })
+            builder.scope(listOf(DocumentPermission.OPEN, DocumentPermission.RENDER, DocumentPermission.FORMS_FILL, DocumentPermission.ANNOTATE_READ).map { it.value })
         },
     )
 

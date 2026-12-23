@@ -80,7 +80,7 @@ suspend fun addReadAloudCommand(viewer: PdfViewer, toggle: suspend (documentId: 
     viewer.commands().register(
         CommandDefinition(
             id = "app:read-aloud",
-            labelKey = "Read aloud", // shown as is until a language has a string under this key
+            labelKey = "Read aloud", // shown as is without the i18n plugin; with it, add a string under this key
             icon = "speaker",
             shortcuts = listOf("Mod+Shift+R"),
             categories = listOf("app"),

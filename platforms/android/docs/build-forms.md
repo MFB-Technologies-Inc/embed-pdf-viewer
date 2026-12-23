@@ -133,7 +133,8 @@ Documents that are already open keep the tools they have.
 
 > Note: `updateSettings` only checks that `toolsJson` is a JSON list. An entry with a mistake, such as
 > an unknown tool in `extends` or an id that's already taken, makes every document you open after it
-> fail. Set a corrected list, or call `resetSettings()`, and documents open again.
+> fail. Set a corrected list, or call `resetSettings()`, and documents open again. Both need a document
+> that's still open. With none open, start a new viewer; with `PdfReader`, call `model.close()` and open again.
 
 ## Create fields from code
 
@@ -176,7 +177,8 @@ don't say which box of a checkbox is checked. Leave out the bounds
 and the new box goes next in line after the last one, with the same size and look. A radio button
 without an `exportValue` gets the next free `Choice1`, `Choice2`.
 
-Members that don't belong to a kind throw `invalid-input`. The ones marked JSON have no typed member:
+`update` throws `invalid-input` for a member that doesn't belong to the kind. `create` with JSON doesn't
+check the on and off settings, so a wrong one is ignored without an error. The ones marked JSON have no typed member:
 pass them to [`create` or `update` as JSON](#change-a-field).
 
 | `family` | Its own settings | JSON only |
@@ -453,6 +455,9 @@ can't repeat. `canRepeat(ref)` tells you beforehand.
 | `deleteWidget(widget)` | One box, from the page and from its field |
 | `removeWidget(widget, ref)` | One box leaves its field but stays on the page, in no field |
 
+In a PDF from another app, a field and its only box can be one object. Both widget calls then throw
+`invalid-input`: use `delete(ref)`.
+
 ## Copy a design to another document
 
 `export` writes fields as JSON text: their settings, boxes, values, button pictures, scripts and
@@ -512,7 +517,8 @@ Running a repair again changes nothing. You can't undo a repair.
 
 Each call is one undo step, an import or a repeat over many pages included. `observeEvents()` reports
 `FormEventFieldCreated`, `FormEventFieldUpdated` and `FormEventFieldDeleted` for your own changes, for
-undo, and for other people's. `FormEventDesignGroupChanged` and `FormEventGroupsChanged` tell a signer
+undo, and for other people's. Three changes have no event: undoing a delete, `updateWidget` and
+`reorderCalculations`. For the first, collect `HistoryEventUndone` from the history plugin. `FormEventDesignGroupChanged` and `FormEventGroupsChanged` tell a signer
 picker to update.
 
 | To | You need | Check |

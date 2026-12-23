@@ -35,7 +35,6 @@ import com.embedpdf.annotations
 import com.embedpdf.measurement
 import com.embedpdf.toolSwitcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -72,12 +71,10 @@ suspend fun drawAPerimeter(viewer: PdfViewer, document: DocumentInfo, page: Page
 }
 
 /** Ends the measurement being drawn at its last corner. */
-suspend fun finishThePerimeter(viewer: PdfViewer, document: DocumentInfo): AnnotationRef? {
+suspend fun finishThePerimeter(viewer: PdfViewer, document: DocumentInfo) {
     // region finish
-    // null when nothing was saved.
-    val ref = viewer.annotations(document).drafts.finishCreationDraft()
+    viewer.annotations(document).drafts.finishCreationDraft()
     // endregion
-    return ref
 }
 
 /** Puts one scale on every page and says what didn't follow. */
@@ -103,7 +100,7 @@ suspend fun setOneScale(viewer: PdfViewer, document: DocumentInfo) {
     // endregion
 }
 
-/** Asks for a line of known length and sets the scale from it. */
+/** Answers each line the user draws with a scale. Launch it once for each document. */
 fun CoroutineScope.calibrateFromALine(
     viewer: PdfViewer,
     document: DocumentInfo,
@@ -111,32 +108,39 @@ fun CoroutineScope.calibrateFromALine(
     onError: (String) -> Unit,
 ): Job =
     // region calibrate
-    // UNDISPATCHED subscribes before the tool starts, so the request can't come too early.
-    launch(start = CoroutineStart.UNDISPATCHED) {
+    launch {
         val measurement = viewer.measurement(document)
-        launch(start = CoroutineStart.UNDISPATCHED) {
-            measurement.observeEvents().collect { event ->
-                if (event !is MeasurementEventCalibrationRequested) return@collect
-                val request = event.request
-                try {
-                    val metres = askForMetres(request)
-                    if (metres == null) {
-                        measurement.dismissCalibration()
-                        return@collect
-                    }
-                    measurement.calibrate(
-                        MeasurementCalibrateInput(request.page, request.from, request.to, metres, "m"),
-                        // Leave this out to change only the page the line is on.
-                        MeasurementCalibrateOptions(applyTo = MeasurementPageTargetAll),
-                    )
-                } catch (e: PdfException) {
-                    onError(e.detail) // a length of 0, say, or the document closed
+        measurement.observeEvents().collect { event ->
+            if (event !is MeasurementEventCalibrationRequested) return@collect
+            val request = event.request
+            try {
+                val metres = askForMetres(request)
+                if (metres == null) {
+                    measurement.dismissCalibration()
+                    return@collect
                 }
+                val reports = measurement.calibrate(
+                    MeasurementCalibrateInput(request.page, request.from, request.to, metres, "m"),
+                    // Leave this out to change only the page the line is on.
+                    MeasurementCalibrateOptions(applyTo = MeasurementPageTargetAll),
+                )
+                // With MeasurementPageTargetAll, a page that fails is reported and not thrown.
+                reports.filterIsInstance<ScaleChangeReportScaleFailed>().firstOrNull()
+                    ?.let { onError(it.error.detail) }
+            } catch (e: PdfException) {
+                onError(e.detail) // a length of 0, say, or the document closed
             }
         }
-        if (measurement.canCalibrate()) measurement.startCalibration()
     }
     // endregion
+
+/** Lets the user draw the line: call it from a Calibrate button. */
+suspend fun startCalibrating(viewer: PdfViewer, document: DocumentInfo) {
+    // region start-calibration
+    val measurement = viewer.measurement(document)
+    if (measurement.canCalibrate()) measurement.startCalibration()
+    // endregion
+}
 
 /** Shows centimetres, with areas in square metres, to one decimal. */
 suspend fun changeTheUnits(viewer: PdfViewer, document: DocumentInfo, page: PageRef) {

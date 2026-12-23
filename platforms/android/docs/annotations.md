@@ -518,9 +518,13 @@ A polygon needs a way to finish that everybody finds, so show Done and Cancel wh
 <!-- sample: Annotations.kt#finish-shape -->
 ```kotlin
 val drafts = viewer.annotations(document).drafts
-if (drafts.creationDraft() == null) return null // no corner tapped yet
-val shape = drafts.finishCreationDraft() // drafts.cancel() drops it instead
+if (drafts.creationDraft() == null) return // no corner tapped yet
+drafts.finishCreationDraft() // drafts.cancel() drops it instead
 ```
+
+`finishCreationDraft` returns `null` even when it saved the shape. Take the new annotation from
+`AnnotationEventCreated`. A polygon with fewer than three corners, or a polyline with fewer than two, is
+dropped.
 
 ### Let the user pick a file
 
@@ -682,7 +686,7 @@ viewer.annotations(document).updateSettings(
 )
 ```
 
-They apply to every open document. `settings()` reads them, and `resetSettings()` goes back to what
+They apply to every open document, except `tools`. `settings()` reads them, and `resetSettings()` goes back to what
 the viewer was built with.
 
 | Key | Default | What it does |
@@ -691,7 +695,7 @@ the viewer was built with.
 | `afterCreate` | `{"select": true, "tool": "stay", "editText": true}` | What happens after drawing. `"tool": "default"` goes back to the pointer. |
 | `snap` | alignment on within 6 pixels, rotation to quarter turns within 4 degrees | Snapping while people drag. `{"alignment": false, "rotation": false}` turns it off. |
 | `chrome` | | Handles, outline and guides |
-| `tools` | `[]` | Tools to add or change, as for `register` |
+| `tools` | `[]` | Tools to add or change, as for `register`. Read when a document opens: for one that's already open, use `tools.register`. |
 
 An annotation the user moves snaps to the edges and middles of the page and of the other annotations
 on it. Resizing doesn't snap, and neither do icons that keep their size, such as notes.

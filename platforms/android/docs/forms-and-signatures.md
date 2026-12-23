@@ -506,12 +506,14 @@ class FieldEditor(private val viewer: PdfViewer, private val document: DocumentI
 
         editor.onFocusChangeListener = View.OnFocusChangeListener { _, focused ->
             val text = editor.text.toString()
+            // Compared now: a newer value can arrive while the form hears of the blur.
+            val changed = text != known
             // Undispatched, so a blur is told before the next editor's focus.
             scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 try {
                     form.notifyWidgetEvent(item.fieldRef, widget, if (focused) FormWidgetEvent.FOCUS else FormWidgetEvent.BLUR)
                     // Writing text the user didn't change would undo a newer value.
-                    if (focused || text == known) return@launch
+                    if (focused || !changed) return@launch
                     if (form.setValue(FormValueInputValue(text), item.fieldRef).status == FormSetValueStatus.REJECTED) {
                         editor.error = "The form refuses this value"
                     } else {
@@ -571,7 +573,7 @@ hear that a field is required, or its `hint`. Put that in the description when y
 
 A kiosk shows one form to one person after another. This class makes the model for `PdfReader`, counts
 the required fields that are left, sends the answers and starts over. Its scope only fills in, so nobody
-can change the form or save a copy.
+can change the form or save a copy. `ANNOTATE_READ` keeps the notes and text boxes on the page visible.
 
 <!-- sample: FillForms.kt#kiosk -->
 ```kotlin
@@ -581,7 +583,7 @@ class FormKiosk(private val blankForm: ByteArray, private val send: suspend (Str
     val model = PdfReaderModel(
         features = setOf(PdfReaderModel.Feature.FORMS),
         configure = { builder ->
-            builder.scope(listOf(DocumentPermission.OPEN, DocumentPermission.RENDER, DocumentPermission.FORMS_FILL).map { it.value })
+            builder.scope(listOf(DocumentPermission.OPEN, DocumentPermission.RENDER, DocumentPermission.FORMS_FILL, DocumentPermission.ANNOTATE_READ).map { it.value })
         },
     )
 

@@ -18,7 +18,7 @@ suspend fun addReadAloudCommand(viewer: PdfViewer, toggle: suspend (documentId: 
     viewer.commands().register(
         CommandDefinition(
             id = "app:read-aloud",
-            labelKey = "Read aloud", // shown as is until a language has a string under this key
+            labelKey = "Read aloud", // shown as is without the i18n plugin; with it, add a string under this key
             icon = "speaker",
             shortcuts = listOf("Mod+Shift+R"),
             categories = listOf("app"),
@@ -53,8 +53,9 @@ put that state in `setAppState`, as `setReading` does. Every hook reads it as `a
 the change makes every command answer again. It holds one JSON value for all commands, so keep it
 small.
 
-The label is the `labelKey` itself until the [i18n plugin](appearance.md#choose-the-languages) has a
-string for the command's id or for that key. For a label with a value in it, such as "Close 3 files",
+Without the i18n plugin, the label is the `labelKey` itself. With it,
+[add a string](appearance.md#choose-the-languages) for the command's id or for that key in your fallback
+language, or the label is the command's id. For a label with a value in it, such as "Close 3 files",
 register the command again with the new `labelKey` and `replace = true`.
 
 An icon is only a name. The packages have no artwork for commands, so map the names to drawables of

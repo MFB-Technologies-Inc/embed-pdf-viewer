@@ -55,6 +55,10 @@ action, "Go to destination", or "Link". It's English whatever the viewer's langu
 `link(point, page)` finds the link under a point, the smallest one where several overlap, and
 `allLinks()` loads every page's links first, which takes a while in a long document.
 
+With the annotation plugin installed, as the reader's `TOOLS` feature does, `ensureLoaded` and
+`allLinks()` don't wait: the annotations hold the links, and they load after the open. Call
+`viewer.annotations(document).refresh()` first.
+
 ## Follow a link from code
 
 `activate` does what a tap does and returns the outcome. Handle each one:
@@ -122,6 +126,11 @@ fun LinkButtons(visiblePage: StageVisiblePage, session: PdfReaderModel.Session, 
     val scope = rememberCoroutineScope()
     val links by produceState(emptyList<Pair<LinkItem, String>>(), session, visiblePage.page) {
         value = try {
+            // With the reader's TOOLS on, the annotations hold the links, and ensureLoaded doesn't wait for them.
+            if (session.overlay != null) {
+                val annotations = session.viewer.annotations(session.document)
+                if (annotations.status() != ResourceStatus.READY) annotations.refresh()
+            }
             val links = session.viewer.link(session.document)
             links.ensureLoaded(visiblePage.page)
             links.links(visiblePage.page).map { it to links.label(it) }
@@ -268,8 +277,12 @@ print service inside `runDocumentVerb(DocumentVerb.PRINT) { … }`. The document
 after-print actions run around the block. What the before-print action changes isn't in the bytes you
 saved. Saving needs no such call: `viewer.save` runs its own actions itself.
 
-> Important: Don't call `save`, `prepareClose`, `dispatch` or `execute` inside the block. They wait for
-> the block to end and the block waits for them, so neither finishes, and later saves and actions wait too.
+For a print action, the document's print actions already run around your handler's `print`. Don't use
+`runDocumentVerb` there, or they run twice.
+
+> Important: Inside the block, don't save (`save`, `saveLayer`), run an action (`dispatch`, `execute`,
+> `executeNamed`), or call `prepareClose` or `runDocumentVerb` again. They wait for the block to end and
+> the block waits for them, so neither finishes, and later saves and actions wait too.
 
 ### Take a form submission
 
