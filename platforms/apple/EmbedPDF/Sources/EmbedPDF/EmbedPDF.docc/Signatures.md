@@ -214,8 +214,8 @@ document.
 | `operation-failed`, the CMS is refused | The same CMS is refused again. Get another, or cancel. |
 | `not-found` | The signing was completed or cancelled. |
 
-The default format, `ETSI.CAdES.detached`, refuses a CMS that carries the signing-time attribute.
-For a service that always adds it, pass `subFilter: "adbe.pkcs7.detached"`.
+The default format, `ETSI.CAdES.detached`, refuses a CMS that carries the signing-time attribute
+or lacks `signing-certificate-v2`. For a service that always sends one like that, pass `subFilter: "adbe.pkcs7.detached"`.
 
 This is also how to run a last check before the key signs. `sign` has no hook for one, so prepare,
 read what you need from the document, then complete or cancel.

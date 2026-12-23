@@ -106,10 +106,10 @@ empty list for it, `allows` answers `false`, and every per-document accessor, su
 ``PDFViewer/annotations(for:)``, throws ``PDFError/Code/notReady``. Look at the ``DocumentInfo``'s
 `status`, or wait for `.opened` on ``PDFViewer/documentEvents``.
 
-One ready document at a time is the active one: the last one opened, unless you passed
-`activate: false` or called ``PDFViewer/setActive(_:)``. It matters only where you pass no document. A
-command run without one acts on it, and so does `allows`. With more than one document open, name the
-document.
+One document at a time is the active one: the last one opened, unless you passed `activate: false` or
+called ``PDFViewer/setActive(_:)``. It can be one that's loading, locked or failed. It matters only where you
+pass no document. A command run without one acts on it, and so does `allows`. With more than one document
+open, name the document.
 
 ## Events
 

@@ -26,7 +26,7 @@ struct FormReaderWithExtras: View {
               .allowsHitTesting(false)
           }
           if case let .date(pattern)? = item.format, let widget = item.annotationRef,
-            widget == openBox
+            widget == openBox, form.mode == .fill, !item.disabled
           {
             DayPicker(pattern: pattern, value: form.draft(for: item) ?? fieldText(item)) { day in
               openBox = nil
@@ -54,10 +54,14 @@ struct FormReaderWithExtras: View {
 struct DayPicker: View {
   /// Gets `nil` when the user closes the calendar without a date.
   let picked: (Date?) -> Void
+  private let pattern: String
+  private let value: String
   @State private var day: Date
 
   init(pattern: String, value: String, picked: @escaping (Date?) -> Void) {
     self.picked = picked
+    self.pattern = pattern
+    self.value = value
     // Starts on the date in the field, or today.
     _day = State(initialValue: formFieldFormatter(pattern: pattern).date(from: value) ?? .now)
   }
@@ -74,6 +78,10 @@ struct DayPicker: View {
     .padding(4)
     .background(.regularMaterial, in: .rect(cornerRadius: 8))
     .fixedSize()
+    // Follows a date typed in the field while the calendar is open.
+    .onChange(of: value) {
+      if let typed = formFieldFormatter(pattern: pattern).date(from: value) { day = typed }
+    }
   }
 }
 // snippet.end

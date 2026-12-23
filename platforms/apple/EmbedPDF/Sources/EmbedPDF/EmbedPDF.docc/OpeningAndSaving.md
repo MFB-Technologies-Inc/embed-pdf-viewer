@@ -163,16 +163,18 @@ save. Keep a flag of your own from the change events of the plugins you install:
 @Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/TrackUnsavedChanges")
 
 Add a stream for each other plugin that edits: outline, attachments, metadata, redaction and
-signatures each have their own `events`. As written it needs both the annotation and the form
-plugin: leave out the stream of one you don't install, or `observe` throws `unsupported`.
+signatures each have their own `events`. The annotation and form plugins count when they're installed.
 
 What's still being typed or drawn hasn't sent an event, so ask `needsSaving(_:)` before you close, not
-the flag alone. It finishes that input and compares, at the cost of a save. Text in an editor of your own is
-yours to send first. When `save(_:to:)` answers `false`, something couldn't be finished and isn't in the
-file. Say so before you close, because closing drops it.
+the flag alone. It finishes that input and compares, at the cost of a save, so it needs the
+``DocumentPermission/download`` permission: where ``PDFViewer/canDownload(_:)`` is `false`, go by the flag.
+Text in an editor of your own is yours to send first. When `save(_:to:)` answers `false`, something couldn't be finished and isn't in the
+file. Say so before you close, because closing drops it. Only the last refused form value is remembered, so
+an earlier one from a page that has scrolled away can be missed.
 
-For what has been reported, the flag errs on the side of asking. A drawing or text the save
-itself finishes can send its event after the flag was cleared, and an undo back to the saved state still counts as a change.
+For what has been reported, the flag errs on the side of asking. A drawing or text the save itself
+finishes can send its event after the flag was cleared, and an undo back to the saved state still counts as
+a change.
 
 ### Send the bytes back
 
