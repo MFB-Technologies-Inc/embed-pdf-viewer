@@ -94,7 +94,8 @@ await form.AddWidgetAsync(plan.FieldRef, new FormWidgetPlacement
 
 An option has a label people see and a value the field holds. Each radio button's `ExportValue` is
 the value the group takes when that button is chosen. It can't be `Off`, which means no choice.
-`AddWidgetAsync` on any other field adds a second place that shows the same value.
+`AddWidgetAsync` on any other field adds a second place that shows the same value, except a box with
+an `ExportValue` of its own on a check box: ticking it unticks the others.
 
 ### Buttons and image fields
 
@@ -269,6 +270,13 @@ every field, and `next` on any action holds a list of actions to run after it:
 { "type": "submit-form", "url": "https://example.com/forms", "fields": null }
 { "type": "javascript", "script": "app.alert('Hello')" }
 ```
+
+> \[!IMPORTANT]
+> `next` doesn't run in the order you write it. Scripts, hiding and resetting go first, and
+> submitting, web addresses, printing and moving to a page wait for the end. So a submission with a
+> reset in its `next` sends an empty form. Reset from your
+> [submit handler](/docs/native/dotnet/articles/actions#receive-form-submissions) instead, once the answers arrived. If a
+> script, a hide or a reset fails, the actions that waited are `Skipped`.
 
 The page's `objectNumber` is its `PageRef.PageObjectNumber`.
 
@@ -486,21 +494,23 @@ A bundle holds whole fields: settings, widgets, looks, scripts and values. Here 
 string bundle = await template.ExportAsync();
 
 FormImportResult result = await target.ImportAsync(
-    bundle, """{ "attribution": "stamp", "values": false }""");
+    bundle, """{ "pages": "by-position", "attribution": "stamp", "values": false }""");
 Console.WriteLine($"{result.Fields.Count} fields copied, left out: {result.DroppedJson}");
 ```
 
 The bundle is JSON text, so you can store it and use it later. Pass fields to `ExportAsync` to take
 only those. Signatures don't travel. The import is one undo step, and its options are JSON:
 
-| Option        | Value                                                                                                                            |
-| ------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `pages`       | Where the fields go: `"same"`, the default, `"by-position"`, or a list that pairs a page of the bundle with one of this document |
-| `attribution` | `"restore"`, the default, keeps who made each field and when, and needs `doc.forms.import`; `"stamp"` records the current person |
-| `values`      | `false` leaves the answers out                                                                                                   |
+| Option        | Value                                                                                                                                                                                                                                                          |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pages`       | Where the fields go: `"same"`, the default, is the page with the same number inside the file, for a copy of the same PDF only. `"by-position"` is first page to first page, for any other. Or a list that pairs a page of the bundle with one of this document |
+| `attribution` | `"restore"`, the default, keeps who made each field and when, and needs `doc.forms.import`; `"stamp"` records the current person                                                                                                                               |
+| `values`      | `false` leaves the answers out                                                                                                                                                                                                                                 |
 
-Each pair names both pages by [PageObjectNumber](/docs/native/dotnet/reference/embedpdf-viewer#api-427811a5d01699e1e53f93dc), here 12 in the bundle and 7
-in this document:
+A page of the bundle that has no match throws `invalid-input`, so a list has to cover every page its
+fields are on. [Choose the pages](/docs/native/dotnet/articles/import-export#choose-the-pages) has more on the three. Each
+pair names both pages by [PageObjectNumber](/docs/native/dotnet/reference/embedpdf-viewer#api-427811a5d01699e1e53f93dc), here 12 in the bundle and 7 in
+this document:
 
 ```json
 { "pages": [{ "from": { "kind": "objectNumber", "objectNumber": 12 },

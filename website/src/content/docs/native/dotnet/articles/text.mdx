@@ -196,7 +196,8 @@ Read the selected text with `ReadTextAsync`.
 > Before you mark a selection made from code, load every page it covers, before or after you select.
 > That goes for `SelectAllAsync` too, with every page of the document. Go by the pages you selected:
 > `GetSelectedPagesAsync` leaves out the ones that aren't loaded. Otherwise
-> `CreateFromSelectionAsync` and the redaction capability's `MarkSelectionAsync` make no mark. Reading the text needs no loading.
+> `CreateFromSelectionAsync` and the redaction capability's `MarkSelectionAsync` make no mark. Reading the
+> text needs no loading.
 
 `SelectLineAtAsync` takes a whole line, which is what a triple click usually does. The colors are
 yours to draw: `GetSettingsAsync` has a `Color`, and `null` there means your own accent color.

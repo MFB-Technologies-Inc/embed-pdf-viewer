@@ -10219,8 +10219,8 @@ Public Function CreateFromSelectionAsync(toolId As ToolId, clear As Boolean = Tr
 
 Marks the current text selection (needs [Selection](/docs/native/dotnet/reference/embedpdf-viewer#api-d82500b5808818f424a7bdf2))
 with a markup tool, one annotation per page; empty when nothing is
-selected, or when code selected it before
-[EnsureLoadedAsync(PageRef, CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-04fa5f51c20d7305f075180a) loaded its pages. <code class="paramref">clear</code> drops the text selection afterwards.
+selected. A page that code selected gets none until
+[EnsureLoadedAsync(PageRef, CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-04fa5f51c20d7305f075180a) has loaded it. <code class="paramref">clear</code> drops the text selection afterwards.
 
 <a id="api-50718dddd9ecb2bc89d6f7a2" />
 
@@ -72950,7 +72950,7 @@ public Task<RedactionCollateral> EstimateCollateralAsync(IEnumerable<AnnotationR
 Public Function EstimateCollateralAsync(refs As IEnumerable(Of AnnotationRef) = Nothing, cancellationToken As CancellationToken = Nothing) As Task(Of RedactionCollateral)
 ```
 
-What applying <code class="paramref">refs</code> (every pending mark when <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>) would also remove. Form fields and popups aren't counted.
+What applying <code class="paramref">refs</code> (every pending mark when <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>) would also remove. Form fields, and popups outside the mark, aren't counted.
 
 <a id="api-8ffbbbbad46ba72e4e194106" />
 
@@ -73100,7 +73100,7 @@ public Task<RedactionMark> MarkPageAsync(PageRef page, CancellationToken cancell
 Public Function MarkPageAsync(page As PageRef, cancellationToken As CancellationToken = Nothing) As Task(Of RedactionMark)
 ```
 
-Marks the whole of <code class="paramref">page</code>.
+Marks all that <code class="paramref">page</code> shows. Content outside its crop box isn't marked.
 
 <a id="api-834f93fd167ab8db6cd03c3e" />
 
@@ -73116,7 +73116,7 @@ public Task<IReadOnlyList<RedactionMark>> MarkSelectionAsync(CancellationToken c
 Public Function MarkSelectionAsync(cancellationToken As CancellationToken = Nothing) As Task(Of IReadOnlyList(Of RedactionMark))
 ```
 
-Marks the text selection, one mark per page; empty when nothing is selected, or when code selected it before [EnsureLoadedAsync(PageRef, CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-04fa5f51c20d7305f075180a) loaded its pages.
+Marks the text selection, one mark per page; empty when nothing is selected. A page that code selected gets none until [EnsureLoadedAsync(PageRef, CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-04fa5f51c20d7305f075180a) has loaded it.
 
 <a id="api-ee956148865fe4dba4c03c3e" />
 
@@ -107437,7 +107437,7 @@ Each at its own size.
 Uniform = 1
 ```
 
-All to one width.
+All to one width, or to one height in a horizontal layout.
 
 <a id="api-d31188513d97b2f992a2d5ba" />
 

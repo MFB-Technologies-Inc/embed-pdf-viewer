@@ -190,11 +190,12 @@ await foreach (var change in viewer.ObserveDocumentEvents(stop))
 }
 ```
 
-Every capability has its own `ObserveEvents` stream with the same rules. Here `search` is a
-[SearchCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-a0e7cc230402e7f23d65d16d) you took for the document:
+Most capabilities have an `ObserveEvents` stream of their own with the same rules. Page edits come
+as `DocumentEvent.PagesChanged` instead. Here `search` is a [SearchCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-a0e7cc230402e7f23d65d16d) you
+took for the document:
 
 ```csharp
-// Every capability has its own ObserveEvents stream with the same rules.
+// Most capabilities have an ObserveEvents stream of their own with the same rules.
 await foreach (var change in search.ObserveEvents(stop))
 {
     if (change is SearchEvent.ProgressChanged progress)
@@ -223,6 +224,7 @@ await foreach (var change in search.ObserveEvents(stop))
 | [ActionsEvent](/docs/native/dotnet/reference/embedpdf-viewer#api-50d3d4e6cbdfcb8e583c7936)                                                                                                                                                                                             | Document actions and scripts that ran, or failed                                  |
 | [CommandsEvent](/docs/native/dotnet/reference/embedpdf-viewer#api-9c619a45058710ca60e7203b)                                                                                                                                                                                            | Commands that ran, or failed                                                      |
 | [ViewManagerEvent](/docs/native/dotnet/reference/embedpdf-viewer#api-59c89036d013ffc8d8780239), [ShellEvent](/docs/native/dotnet/reference/embedpdf-viewer#api-5db49bc2bc172f5ee5d74cf1)                                                                                               | Panes, open surfaces and menus                                                    |
+| [I18nEvent](/docs/native/dotnet/reference/embedpdf-viewer#api-ed06517e6a7f0a2a9014919e)                                                                                                                                                                                                | The language changed, or one failed to load                                       |
 
 An event that says content changed means the engine applied the change. A read can show it slightly
 earlier, while [IsPendingAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-d54ab2965ec0a04198677605) is still `true` for an
