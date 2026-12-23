@@ -1,0 +1,285 @@
+# Sync annotations between copies
+
+Exchange annotation edits between people who have the same PDF open. The SDK turns each edit into
+a change you can send as text, and applies the changes that arrive. Moving the text is your app's
+job: there's no transport in the SDK, and no storage ships with it.
+
+Enable `interaction` and `annotation` in the [viewer config](plugins.md). Sync is off until you
+choose an order, and a document's order is fixed when it opens.
+
+| | Client order | Server order |
+|---|---|---|
+| Open with | `sync = OpenSync.CLIENT` | `sync = OpenSync.SERVER` |
+| Who decides | Each device orders its own edits | Your server accepts or refuses each edit |
+| You send | Each [`SyncChange`] once | Each [`SyncSubmission`] until it's answered |
+| Survives a restart | What you save in the PDF or layer | Unanswered edits too, with a [`SyncStorage`] |
+
+`viewer.sync(document)` asks the document for its order and returns a [`DocumentSync`]:
+`Disabled`, `Client` or `Server`. When you already know the order, `clientSync(document)` and
+`serverSync(document)` return the type without asking. A call that belongs to the other order
+throws `wrong-sync-order`.
+
+[`SyncChange`]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-sync-change/index.html
+[`SyncSubmission`]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-sync-submission/index.html
+[`SyncStorage`]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-sync-storage/index.html
+[`DocumentSync`]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-document-sync/index.html
+
+## Exchange changes in client order
+
+In a suspend function, pass a started `viewer`, the PDF `bytes`, a `send` function for your
+transport, and the `incoming` text from the other copies. The function runs until you cancel its
+coroutine. After the document closes, the next change that comes in throws.
+
+<!-- sample: Sync.kt#client-exchange -->
+```kotlin
+val document = viewer.open(bytes, name = "report.pdf", sync = OpenSync.CLIENT)
+val sync = viewer.clientSync(document)
+coroutineScope {
+    // Subscribed before anyone edits: a change made earlier is in snapshot() only.
+    launch(start = CoroutineStart.UNDISPATCHED) {
+        sync.observeChanges().collect { change -> send(stringifySyncChange(change)) }
+    }
+    // Trusts what it's given: `incoming` holds changes your own server already checked.
+    incoming.collect { text -> sync.apply(parseSyncChange(text)) }
+}
+```
+
+`observeChanges()` needs the `doc.annotate.read` and `doc.download` permissions, and throws
+`permission-denied` without them. The flow doesn't wait for your `send`. If closing the document
+has to wait, collect `sends()` instead, as in [Connect every document](#connect-every-document).
+
+Every copy has to start from the same bytes. A change made on another file throws
+`other-version`. A completed signature makes another file too: sync starts over on the signed
+one, and changes from before it are refused the same way.
+
+### Bring a late copy up to date
+
+A copy that joins later applies a snapshot first. The first two parameters are a copy that's up to
+date, the last two are the one that joins.
+
+<!-- sample: Sync.kt#snapshot -->
+```kotlin
+// On a copy that's up to date: everything that differs from the file as opened.
+val text = stringifySyncSnapshot(viewer.clientSync(document).snapshot())
+
+// On the copy that joins, opened from the same bytes:
+joining.clientSync(copy).apply(parseSyncSnapshot(text))
+```
+
+Subscribe the joining copy to incoming changes before you ask for the snapshot, and hold them until
+it's applied. A change the snapshot already contains does nothing the second time: `apply` lists it
+under `superseded`. For a transport with a size limit, `splitSyncSnapshot` cuts a snapshot into parts
+that each apply on their own, in order.
+
+### Check whose change it is
+
+> Important: `apply(change)` trusts what it's given and checks nobody's rights. Use it only for
+> changes your own server already checked. For a change that is one person's, pass their
+> [`SyncAuthor`]. Build it from your app's authenticated session for the sender, never from the
+> records, which can claim to be from anyone.
+
+With an author, `apply` checks each record against that person's `scope` and leaves out what it
+doesn't allow. The result lists those under `dropped`, each with its reason.
+
+<!-- sample: Sync.kt#author -->
+```kotlin
+// userId, displayName and scope come from your authenticated session for the sender.
+val author = SyncAuthor(
+    identity = SyncIdentity(userId = userId, displayName = displayName),
+    scope = scope,
+    // The annotationNamePrefix this person opened the document with.
+    namePrefix = "$userId:",
+)
+val result = viewer.clientSync(document).apply(parseSyncChange(text), author)
+for (drop in result.dropped) println("left out ${drop.record.key}: ${drop.reason}")
+```
+
+The author parameter takes no `null`, so a lookup that found nobody can't fall through to the
+trusted call.
+
+If an edit can reach a copy before the annotation it edits, give each person a name prefix. Pass it
+as `annotationNamePrefix` when they open the document, such as `alice:`, and pass the same value as
+their author's `namePrefix` where you apply their changes. No prefix may start with another's. When
+the two values differ, a new annotation waits for an owner that may never arrive.
+
+[`SyncAuthor`]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-sync-author/index.html
+
+## Let a server order the edits
+
+Open the document with `sync = OpenSync.SERVER`, and each local edit shows at once but waits as a
+submission until your server answers it. Pass the started `viewer`, that `document`, and a `submit`
+function that sends one change and returns the server's answer as text.
+
+<!-- sample: Sync.kt#server-order -->
+```kotlin
+val sync = viewer.serverSync(document)
+// Hints once at the start when an edit already waits, then after each local edit.
+sync.pendingFlow.collect {
+    for (submission in sync.pending()) {
+        val answer = submit(submission.submissionId, stringifySyncChange(submission.change))
+        val outcome = sync.answer(parseSyncAnswer(answer))
+        // IGNORED: nothing waited under that id, as when an answer arrives twice.
+        if (outcome == SyncAnswerOutcome.IGNORED) println("already answered: ${submission.submissionId}")
+    }
+}
+```
+
+If `submit` throws, the collection ends and the submission keeps waiting. Run the function again
+when the connection is back: a retry sends the same id and the same change, even after later edits.
+
+Your server answers with a [`SyncAnswer`] for that `submissionId`. It decides every key in the
+submission exactly once: the row it now holds goes in `records`, and a key it has no row for goes in
+`none`. To accept an edit, answer with the records you were sent. To refuse it, answer with the row
+you already had, and the annotation goes back to that. Rows from other people's edits arrive through
+`apply`, which has no author here because the server's rows are the record.
+
+`pending()` needs `doc.annotate.read` and `doc.download`. `answer` needs `doc.annotate.modify` and
+`doc.annotate.import`.
+
+> Note: While submissions wait, a page edit or a signing throws `pending-submissions`. Closing the
+> document doesn't wait for them either. Without storage, they're gone when it closes.
+
+[`SyncAnswer`]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-sync-answer/index.html
+
+### Keep unanswered edits across restarts
+
+Pass a [`SyncStorage`] of your own to `open`. The open restores what's stored before it returns, and
+from then on each edit finishes only once it's stored. This function takes the PDF `bytes`, the
+signed-in `userId` and your `storage`. The caller owns the viewer it returns.
+
+<!-- sample: Sync.kt#storage -->
+```kotlin
+val viewer = PdfViewer(
+    ViewerConfigBuilder()
+        .interaction()
+        .annotation()
+        // The storage slot belongs to this user, so a blank or missing userId fails the open.
+        .identity(SyncIdentity(userId = userId)),
+)
+try {
+    viewer.start()
+    // Restores the stored edits before it returns.
+    viewer.open(bytes, name = "report.pdf", sync = OpenSync.SERVER, syncStorage = storage)
+} catch (e: Throwable) {
+    viewer.close() // nobody else holds it yet
+    throw e
+}
+return viewer
+```
+
+You implement two interfaces. `SyncStorage.acquire(scope)` reserves the slot for one file and one
+user, and returns `null` when another writer holds it, which fails the open with `storage-busy`. The
+[`SyncStorageSession`] it returns has three methods:
+
+- `load()` returns the stored checkpoint, or `null` for an empty slot.
+- `commit(batch)` compares the slot's version and generation with `batch.version` and
+  `batch.expected`, then applies all of `batch.changes` or none of it. Return `STORED`, `STALE` when
+  another generation or owner holds the slot, or `ABORTED` when you know nothing was written.
+- `release()` gives the slot back. It isn't a suspend function and runs on the viewer's thread, so
+  don't block in it.
+
+`acquire`, `load` and `commit` run on `Dispatchers.Default`, so switch to `Dispatchers.IO` for file
+work. The viewer cancels a call it has given up on. By default that's after 30 seconds, and
+`syncStorageOptions` changes it. Keep every list in the order you got it, and store `json` and
+`changeJson` unchanged. The SDK's own tests include [a storage that keeps each slot in a file],
+which is a starting point and not a supported class.
+
+[`SyncStorageSession`]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-sync-storage-session/index.html
+[a storage that keeps each slot in a file]: https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/0.0.0-android.15/platforms/android/embedpdf/embedpdf/src/test/kotlin/com/embedpdf/SyncStorageSupport.kt
+
+### Recover from a storage failure
+
+A failed store is retried once on its own. If that fails too, the edit is refused, and the document
+refuses further edits with `recovery-required`. To give the user a chance first, collect
+`failureFlow` before they edit. The failed edit then waits up to 5 minutes for your `retry()`.
+
+`freeSomeSpace` and `keepCopy` stand for your own UI and file code.
+
+<!-- sample: Sync.kt#recovery -->
+```kotlin
+// null for a document opened without storage.
+val recovery = viewer.serverSync(document).recovery() ?: return
+// Collect before editing: the failed edit then waits for retry() instead of being refused.
+recovery.failureFlow.collect {
+    freeSomeSpace()
+    try {
+        recovery.retry()
+    } catch (e: PdfException) {
+        // The edit was refused, and the document has to be opened again.
+        val status = recovery.status()
+        if (status.state == SyncRecoveryState.REOPEN && status.canDownloadCopy) keepCopy(recovery.downloadCopy())
+    }
+}
+```
+
+A waiting edit gets one `retry()`. If it fails, `status().state` is `REOPEN`: close the document and
+open it again. `downloadCopy()` returns the file with the edits that weren't stored, as a separate
+PDF, and needs `doc.download`.
+
+## Connect every document
+
+Instead of wiring each document after it opens, give the viewer a [`SyncConnect`]. It runs for each
+document before the document's plugins exist, so no edit can come before it. `joinRoom` stands for
+your transport.
+
+<!-- sample: Sync.kt#connect -->
+```kotlin
+val config = ViewerConfigBuilder().interaction().annotation().sync(SyncOrder.CLIENT) { connection ->
+    val sync = connection.sync as DocumentSync.Client
+    // The document id is this viewer's own. The file's hash is the same on every copy.
+    val room = joinRoom(sync.snapshot().base.sha256)
+    // Not this coroutine's scope: the open waits for everything started in it.
+    val work = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    work.launch(start = CoroutineStart.UNDISPATCHED) {
+        sync.sends().collect { send ->
+            try {
+                room.send(stringifySyncChange(send.change))
+                send.sent()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                send.failed(e) // arrives on observeReportedErrors()
+            }
+        }
+    }
+    work.launch {
+        room.incoming.collect { text ->
+            try {
+                sync.apply(parseSyncChange(text))
+            } catch (e: PdfException) {
+                println("a change wasn't applied: ${e.code}")
+            }
+        }
+    }
+    SyncCleanup {
+        work.cancel()
+        room.leave()
+    }
+}
+val viewer = PdfViewer(config)
+```
+
+The connector is a suspend function on `Dispatchers.Default`, never the viewer's thread. The
+document stays loading until it returns, so wait only for the setup. A connector that waits for the
+open to finish never does. A throw fails the open with `operation-failed`, and closing the loading
+tab cancels the connector.
+
+On a client-order document, the close waits for each `SyncSend` you haven't answered with `sent()`
+or `failed(error)`. The whole close has 10 seconds, the `SyncCleanup` included. A server-order close
+doesn't wait for what you're sending, so keep the transport open until the cleanup runs.
+
+To leave one document out, open it with `sync = OpenSync.OFF`.
+
+[`SyncConnect`]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-sync-connect/index.html
+
+## What pauses the exchange
+
+Adding, deleting, restoring, reordering or rotating pages pauses the exchange, and so do flattening
+and applying redactions. Undo doesn't lift the pause. The user can go on editing, but `apply` and
+`snapshot()` throw `needs-new-base` until you save the document, share the new file, and open it
+again. Filling in a form doesn't pause anything.
+
+> Important: `observeChanges()` doesn't end or throw when the exchange pauses. It stays open and
+> emits nothing more. Watch for `DocumentEventPagesChanged` on `viewer.observeDocumentEvents()` and
+> `RedactionEventApplied` on `viewer.redaction(document).observeEvents()`, then call `snapshot()` to
+> see whether it throws `needs-new-base`.
