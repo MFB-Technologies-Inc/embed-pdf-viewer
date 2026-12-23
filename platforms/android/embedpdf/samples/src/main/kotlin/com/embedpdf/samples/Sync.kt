@@ -190,12 +190,18 @@ fun connectedViewer(joinRoom: suspend (fileSha256: String) -> SyncRoom): PdfView
             }
         }
         work.launch {
-            room.incoming.collect { text ->
-                try {
-                    sync.apply(parseSyncChange(text))
-                } catch (e: PdfException) {
-                    println("a change wasn't applied: ${e.code}")
+            try {
+                room.incoming.collect { text ->
+                    try {
+                        sync.apply(parseSyncChange(text))
+                    } catch (e: PdfException) {
+                        println("a change wasn't applied: ${e.code}")
+                    }
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                println("the room stopped: $e") // reconnect here
             }
         }
         SyncCleanup {

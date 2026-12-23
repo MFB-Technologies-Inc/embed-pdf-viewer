@@ -157,10 +157,11 @@ belongs to one document, so when you reopen one, make new capabilities and new m
 of models can observe one viewer without taking each other's updates.
 
 Most models have a `run()`. `FormLayerModel` and `AnnotationOverlayModel` have a `start()` instead.
-Run or start each once. `PdfReader` does it for every model of its session. `StageReader`,
+Run or start each once. `PdfReader` does it for every model of its session, except
+`session.tools` when you pass it no `tools`. `StageReader`,
 `SearchBar`, `ThumbnailStrip`, `ToolPicker`, `HistoryControls`, `OutlinePanel` and `AttachmentPanel`
 run the model you give them, so don't run it too. `TextSelectionOverlay`, `SearchHighlightOverlay`,
-`FormLayer` and `AnnotationOverlay` only draw. If nothing else runs or starts their model, do it
+`FormLayer` and `AnnotationOverlay` don't run theirs. If nothing else runs or starts it, do it
 yourself.
 
 `PdfReaderModel` needs neither. It starts the viewer, opens one document at a time and puts the
@@ -191,8 +192,12 @@ see each one.
 Feed `StageReaderModel` your viewport with `sizeChanged`, and your gestures with its drag, magnify
 and tap calls. Under the default tool, use the drag calls, which pan. While `forwardsDrags` is
 true, send the touch to `pointerDown`, `pointerMoved` and `pointerUp` instead, so the active tool
-draws. Choose the route when the touch lands and keep it until the lift. Follow
-`linkActivations` for the links a tap opened, and open a `LinkActivationUri` yourself.
+draws. Choose the route when the touch lands and keep it until the lift. A pinch still zooms under
+a tool: `magnifyChanged` cancels the drag its first finger opened, so that drag draws nothing.
+
+Follow `linkActivations` for the links a tap opened, and open a `LinkActivationUri` yourself. Made
+with a `LinkCapability`, the model loads a page's links when the page first comes into view, with
+one engine call per page. A tap before that load finishes finds no link.
 
 To redraw only the pages that changed, key each page image on `renderRevision(page)`. It's 0 until
 the engine first invalidates the page, and rises by one each time. To show a stroke while it's

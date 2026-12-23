@@ -37,8 +37,9 @@ val extract = edit.extract(listOf(pages.first()) + added.inserted)
 Every edit needs `doc.pages.assemble`, which `canEdit()` asks about, and the engine refuses to
 delete every page. An empty list throws `invalid-input`. So does one that repeats a page, except in
 `duplicate`, which copies the page once for each time you name it.
-`movePages` moves the pages as one block. An index in its placement counts the pages left once the
-moved ones are lifted out.
+`movePages` moves the pages as one block. Its placement is the start, the end,
+or before or after another page. That page can't be one you're moving, or the call throws
+`invalid-input`.
 
 `extract` needs `doc.download`, which `canExtract()` asks about. Inserting pages from another open
 document needs it on that document. `duplicate` doesn't, because its copies stay in the document.
@@ -98,7 +99,8 @@ val added = outline.create(OutlineItemInput(title = "Read this", color = "#d0021
 outline.update(added.itemRef, OutlineItemPatch(bold = true, clear = listOf(OutlinePatchKey.COLOR)))
 ```
 
-To make a bookmark with no destination, set `clearTarget`. `move` and `delete` take several items
+An update leaves action data the engine doesn't understand on the item. To make a bookmark with no
+destination, set `clearTarget`. `move` and `delete` take several items
 at once.
 
 ## Read and add attachments

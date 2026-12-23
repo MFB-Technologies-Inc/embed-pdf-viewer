@@ -11,9 +11,10 @@ configuration changes.
 Where to start:
 
 - A whole reader: `PdfReaderModel`, `PdfViewerViewModel`
+- Open documents: `ViewerModel`
 - Pages: `StageReaderModel`, `TiledPageModel`, `ThumbnailModel`, `RenderRevisions`
 - Text: `SearchModel`, `TextSelectionModel`
-- Tools, annotations and forms: `ToolModel`, `AnnotationOverlayModel`, `FormLayerModel`
+- Tools, annotations and forms: `ToolModel`, `AnnotationModel`, `AnnotationOverlayModel`, `FormLayerModel`
 - Panels: `OutlineModel`, `AttachmentModel`, `HistoryModel`
 
 See the [Android guides](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/) for installation and examples.

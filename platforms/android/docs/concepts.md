@@ -255,4 +255,6 @@ an `HttpResponseCache`. If it does, and a document shouldn't reach disk, set
 The package marks its longer calls as async trace sections, which a system trace in Android Studio
 or Perfetto shows: `EmbedPDF.open`, `EmbedPDF.pages`, `EmbedPDF.save`, `EmbedPDF.search`,
 `EmbedPDF.hits` and `EmbedPDF.renderPage`. Trace a release build on a device. An emulator's
-timings say little about a phone.
+timings say little about a phone. Before Android 12, a release build records these sections only if
+your manifest has `<profileable android:shell="true" />` (Android 10 and 11) or your app calls
+`androidx.tracing.Trace.forceEnableAppTracing()`.

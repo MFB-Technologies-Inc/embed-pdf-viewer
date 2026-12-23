@@ -102,9 +102,13 @@ if (selection.canCopy()) {
 }
 ```
 
+`select` also takes a `SelectionInputRange`, which can cross pages, or a `SelectionInputSpan` of
+characters on one page. `selectWord` and `selectLine` select at a page point, and return `false` off
+the text or before `ensureLoaded`. `selectPage` and `selectAll` take a page or the whole document.
+
 `readText()` joins the pages of a selection with a newline.
 
-`select` needs `doc.text.select` and throws `permission-denied` without it. Check `canSelect()`
+Selecting needs `doc.text.select`, and these calls throw `permission-denied` without it. Check `canSelect()`
 first if a document might not allow selecting.
 
 Text indices, as in a hit or a range, count the page's own characters. They aren't offsets into a

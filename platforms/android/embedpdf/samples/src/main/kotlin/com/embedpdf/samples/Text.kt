@@ -12,7 +12,6 @@ import com.embedpdf.SearchEventCompleted
 import com.embedpdf.SearchEventProgressChanged
 import com.embedpdf.SearchQuery
 import com.embedpdf.SearchResultStatus
-import com.embedpdf.SelectionEventCommitted
 import com.embedpdf.search
 import com.embedpdf.selection
 import kotlinx.coroutines.CoroutineScope

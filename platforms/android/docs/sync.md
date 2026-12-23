@@ -45,9 +45,10 @@ coroutineScope {
 }
 ```
 
-A change whose `send` failed isn't sent again. Once you're connected, send the other copies a
-`snapshot()` of the document, which is still open, and collect again without opening the file a
-second time.
+A change whose `send` failed isn't sent again. Once you're connected, start collecting
+`observeChanges()` again, and then send the other copies a `snapshot()` of the document, which is
+still open. In the other order, an edit made between the two reaches nobody. A change that's in both
+does nothing the second time.
 
 `observeChanges()` and `snapshot()` need the `doc.annotate.read` and `doc.download` permissions.
 `apply` needs `doc.annotate.modify` and `doc.annotate.import`, so a viewer that may only read can't
@@ -75,8 +76,9 @@ joining.clientSync(copy).apply(parseSyncSnapshot(text))
 
 Subscribe the joining copy to incoming changes before you ask for the snapshot, and hold them until
 it's applied. A change the snapshot already contains does nothing the second time: `apply` lists it
-under `superseded`. For a transport with a size limit, `splitSyncSnapshot` cuts a snapshot into parts
-that each apply on their own, in order.
+under `superseded`. `stringifySyncSnapshot` throws for a snapshot past the SDK's own limits, such
+as 50 MiB in all or 10,000 records. `splitSyncSnapshot` cuts one into parts within them that each apply on their own, in order. It doesn't know your transport's
+limit, so split the text yourself for a smaller one.
 
 ### Check whose change it is
 
@@ -259,12 +261,18 @@ val config = ViewerConfigBuilder().interaction().annotation().sync(SyncOrder.CLI
         }
     }
     work.launch {
-        room.incoming.collect { text ->
-            try {
-                sync.apply(parseSyncChange(text))
-            } catch (e: PdfException) {
-                println("a change wasn't applied: ${e.code}")
+        try {
+            room.incoming.collect { text ->
+                try {
+                    sync.apply(parseSyncChange(text))
+                } catch (e: PdfException) {
+                    println("a change wasn't applied: ${e.code}")
+                }
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            println("the room stopped: $e") // reconnect here
         }
     }
     SyncCleanup {

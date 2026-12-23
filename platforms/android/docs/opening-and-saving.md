@@ -134,6 +134,10 @@ val document = viewer.open(bytes, name = "protected.pdf", password = password)
 val unlocked = document.status == DocumentStatus.READY
 ```
 
+If you follow `observeDocumentEvents()` instead, a protected document arrives as
+`DocumentEventLocked`. Its `passwordProvided` is `true` when a password was given and didn't unlock
+it, and `false` when none was given.
+
 A protected PDF stays protected when you save it, in both save modes and with the same password.
 No call adds, changes or removes a password.
 
@@ -190,7 +194,26 @@ if (!viewer.canDownload(document)) return
 // INCREMENTAL, the default, appends the edits after the original bytes and keeps signatures valid.
 // REWRITE writes a smaller file without the history, and a signed document refuses it.
 val bytes = viewer.save(document, SaveMode.INCREMENTAL)
-withContext(Dispatchers.IO) { output.writeBytes(bytes) }
+writeWhole(output, bytes)
+```
+
+`writeWhole` replaces the file only once the new one is complete, so a full disk doesn't cost the
+reader their last save:
+
+<!-- sample: OpeningAndSaving.kt#write-whole -->
+```kotlin
+suspend fun writeWhole(output: File, bytes: ByteArray) = withContext(Dispatchers.IO) {
+    // The old file stays until the new one is complete.
+    val file = AtomicFile(output)
+    val stream = file.startWrite()
+    try {
+        stream.write(bytes)
+        file.finishWrite(stream)
+    } catch (e: Throwable) {
+        file.failWrite(stream)
+        throw e
+    }
+}
 ```
 
 > Important: If you use the Compose form layer, flush [pending form drafts](forms-and-signatures.md#save-or-sign-with-open-editors)
@@ -278,7 +301,7 @@ class UnsavedChanges {
         _hasChanges.value = false
         try {
             val bytes = viewer.save(document)
-            withContext(Dispatchers.IO) { output.writeBytes(bytes) }
+            writeWhole(output, bytes)
         } catch (e: Throwable) {
             if (hadChanges) _hasChanges.value = true
             throw e

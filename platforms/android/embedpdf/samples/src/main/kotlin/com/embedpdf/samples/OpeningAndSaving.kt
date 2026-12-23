@@ -2,6 +2,7 @@ package com.embedpdf.samples
 
 import android.content.Context
 import android.net.Uri
+import android.util.AtomicFile
 import com.embedpdf.AnnotationEventCreated
 import com.embedpdf.AnnotationEventDeleted
 import com.embedpdf.AnnotationEventReordered
@@ -154,9 +155,25 @@ suspend fun saveToFile(viewer: PdfViewer, document: DocumentInfo, output: File) 
     // INCREMENTAL, the default, appends the edits after the original bytes and keeps signatures valid.
     // REWRITE writes a smaller file without the history, and a signed document refuses it.
     val bytes = viewer.save(document, SaveMode.INCREMENTAL)
-    withContext(Dispatchers.IO) { output.writeBytes(bytes) }
+    writeWhole(output, bytes)
     // endregion
 }
+
+/** Writes a file so that a failure partway leaves the old one. */
+// region write-whole
+suspend fun writeWhole(output: File, bytes: ByteArray) = withContext(Dispatchers.IO) {
+    // The old file stays until the new one is complete.
+    val file = AtomicFile(output)
+    val stream = file.startWrite()
+    try {
+        stream.write(bytes)
+        file.finishWrite(stream)
+    } catch (e: Throwable) {
+        file.failWrite(stream)
+        throw e
+    }
+}
+// endregion
 
 /** Saves only the edits, then restores them over the original later. */
 suspend fun saveAndRestoreLayer(viewer: PdfViewer, original: ByteArray, document: DocumentInfo): DocumentInfo {
@@ -209,7 +226,7 @@ class UnsavedChanges {
         _hasChanges.value = false
         try {
             val bytes = viewer.save(document)
-            withContext(Dispatchers.IO) { output.writeBytes(bytes) }
+            writeWhole(output, bytes)
         } catch (e: Throwable) {
             if (hadChanges) _hasChanges.value = true
             throw e

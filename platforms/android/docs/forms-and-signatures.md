@@ -110,6 +110,10 @@ that key.
 viewer.setSigner(AndroidKeyStoreSigner(alias))
 ```
 
+> Note: The signer shows no prompt of its own. If the key needs user authentication, authenticate
+> the user before signing, or it fails with `permission-denied`. For a key that needs a prompt for
+> every use, pass a `SignatureProvider` that shows a `BiometricPrompt` over the `Signature`.
+
 Use the started `viewer` and open `document` from a suspend function after setting the signer.
 The `artwork` bytes are the mark's appearance and can be PDF, PNG, or JPEG.
 
@@ -266,8 +270,10 @@ instead, as [described below](#save-or-sign-with-open-editors).
 Set `viewer.setSignatureTransport(HttpSignatureTransport())` alongside your signer and trust
 anchors when your signing or validation configuration uses a timestamp or revocation route. Set those routes
 on `SignatureConfig`: `timestampAuthority` for timestamps, `revocation` for the answers stored in
-the file after each signing, and `validationRevocation` for the lookups `validate()` makes. Both
-revocation routes need trust anchors. `SignatureSignInput` takes a timestamp authority for one
+the file after each signing, and `validationRevocation` for the lookups made whenever signatures are
+checked. That includes the check when a signed document opens, not only `validate()`. Both
+revocation routes need trust anchors. Without a transport every request fails with no reply, so
+signing with a `timestampAuthority` fails. `SignatureSignInput` takes a timestamp authority for one
 signing.
 Use `viewer.setTrust(TrustAnchors.fromAssets(context.assets, listOf("trust/our-ca.pem")))`
 with your asset path. The transport uses `HttpURLConnection` and sends one POST per request.

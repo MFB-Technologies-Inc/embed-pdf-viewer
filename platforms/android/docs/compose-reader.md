@@ -34,8 +34,8 @@ A model you build yourself also needs `pageRendered(page)` each time
 `StageReaderModel.presentedRevisions` moves; the session's model gets it already.
 
 Each annotation change reads every page the overlay shows again, a commit on another page
-included. Selection handles and a live move, resize or rotate aren't drawn by the overlay: they
-show once the page re-renders. A form-field tool's preview draws without the field's tint or
+included. The overlay never draws selection handles, and a live move, resize or rotate shows only
+once the page re-renders. A form-field tool's preview draws without the field's tint or
 placeholder.
 
 Leave out a feature you don't want instead of turning its plugin off in `configure`: that makes
@@ -276,6 +276,11 @@ redo show. It caps each page image at `StageReaderModel.MAX_PAGE_PIXELS`, the pi
 `TiledPageImage` composes a page from a base image and detail tiles over a `TiledPageModel`, for a
 surface of your own that zooms deep. Make one `RenderViewDemand` for the surface with
 `render.viewDemand(viewId)`, share it between the page models, and dispose of it with the surface.
+Neither follows edits by itself. Pass a new `revision` when the page is invalidated. A
+`RenderRevisions` counts invalidations for each page while its `run()` is running.
+
+`OutlinePanel` moves the stage to a bookmark's page itself. Pass `onActivation` to open a bookmark
+that holds a web address, which otherwise does nothing.
 
 `ThumbnailStrip` doesn't scroll to `current` and shows no error. The page list is a snapshot, so
 after a page edit make a new `ThumbnailModel` from the new list.
@@ -285,13 +290,15 @@ makes that call for you with `TOOLS`. Make it yourself for a `StageReaderModel` 
 
 `ToolPicker` shows one toggle per tool you name over a `ToolModel`, which `session.tools` holds.
 For a picker of your own, `isSelected`, `isDisabled` and `buttonTapped` on that model follow the
-same rules.
+same rules. Run the model once with `run()` if no `ToolPicker` shows it, or every tool stays
+disabled. Collect `activeToolId`, `usable` and `submitting` so your picker redraws. Without `TOOLS`,
+make one with `ToolModel(viewer.interaction(document))`, which needs `interaction()` in the config.
 
 `TextSelectionOverlay` takes every touch in its frame by default, with
 `TextSelectionActivation.DRAG`, so the reader under it stops panning. That fits a selection mode
 your app switches on. With `LONG_PRESS`, which `PdfReader` uses, a plain drag stays with the
 reader. Set the reader model's `panBeginsOnMovement` to true under such an overlay, so a drag
-moves nothing until it is 10 dp past the touch slop. When a drag ends on text, the overlay offers Copy
+moves nothing until it is 10 dp past the touch slop. When a drag that began on text ends, the overlay offers Copy
 in the text toolbar, and TalkBack gets the same action.
 
 `SearchBar` calls its `onActiveHit` for each hit that becomes active. Call the model's
@@ -305,7 +312,8 @@ each hit on the page, using `highlight.color`, `highlight.activeColor`, and the
 `highlight.blendMode` from `SearchModel.highlight`. By default a hit is yellow (`#ffd500`) and the
 active one orange (`#ff9632`), both multiplied with the page. The overlay maps page coordinates to the
 frame, so it follows zoom and rotation. `PdfReader` places it below the text selection.
-The overlay takes no touches and adds no semantics.
+The overlay takes no touches and adds no semantics. Pass it `color`, `activeColor` or `blendMode` to
+override the settings.
 
 > Note: Colors accept CSS hex, `rgb()`, `rgba()`, or a basic color name. An unrecognized
 > value uses the plugin's default for that slot. Below API 29, blend modes outside Porter-Duff
@@ -425,4 +433,9 @@ overlay of your own, read a page's info with `viewer.page(page, document)` inste
 
 To get those layers on an added page, save the document and pass the bytes to the model's `open`,
 with the password if it has one. The cost is a full reload that loses the undo history and the
-reader's position. Moved, rotated and deleted pages need none of this.
+reader's position. Moved, rotated and deleted pages keep those layers.
+
+`PdfReader`'s thumbnails panel doesn't follow any page edit. It keeps the list, order and rotation
+from when the document opened, and can outline the wrong page. Open the saved bytes to refresh it,
+or lay out a `ThumbnailStrip` of your own with a new `ThumbnailModel` made from
+`viewer.pages(document)`.

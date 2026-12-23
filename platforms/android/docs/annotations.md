@@ -169,7 +169,9 @@ threads.clearLink(ref)
 A destination is in page space, measured from the top left of the page's visible box, y down.
 `linkTarget` throws `operation-failed` for a target `AnnotationLinkTarget` can't hold, such as
 another file or a script. Read those as JSON with `threads.link(ref)`. On a link annotation,
-`setLink` and `clearLink` do nothing: change its own target with a `LinkAnnotationPatch`. To follow a target or name
+`setLink` and `clearLink` do nothing: change its own target with a `LinkAnnotationPatch`.
+`setLink` writes `Goto` and `Uri` only. It doesn't write a `Named` target and reports no error, so
+put a page verb on a link annotation, with `LinkAnnotationDraft` or `LinkAnnotationPatch`. To follow a target or name
 it in your UI, pass the same type to `activate` or `label` on `viewer.link(document)`, which needs
 the `link` plugin.
 
@@ -278,7 +280,14 @@ ends it, and so does a tap that reaches the page. That's why the editor takes it
 
 To style part of the text, report the editor's selection with
 `drafts.setTextSelection(range, ref)`, in UTF-16 units as Kotlin strings count them. Then
-`selection.toggle(AnnotationTextFormat.BOLD)` applies to that range instead of the whole box.
+`selection.toggle(AnnotationTextFormat.BOLD)` applies to that range instead of the whole box. The
+`BasicTextField` above takes a `String`, which reports no selection. Use the one that takes a
+`TextFieldValue`, and pass `value.selection.min until value.selection.max`.
+
+> Important: `draftContents` replaces the text as plain text. The next change you send drops the
+> styling of single words, including styling the box had before the edit. A format on the whole box
+> stays. Style a range once the typing is done, or write styled text with
+> `annotations.update(ref, FreeTextAnnotationPatch(richText = ...))`.
 
 > Note: The page image still draws the annotation while it's edited, so give the editor an opaque
 > background. This one uses Compose's default font and size, not the annotation's.
