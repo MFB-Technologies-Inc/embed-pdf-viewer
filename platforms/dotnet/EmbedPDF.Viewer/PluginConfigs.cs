@@ -107,7 +107,7 @@ public sealed record SignatureConfig
     /// <summary>What placing a mark on a field does; left out, it is <see cref="SignatureMode.Sign"/>, with or without a signer.</summary>
     public SignatureMode? Mode { get; init; }
 
-    /// <summary>Whether certifying signatures are allowed.</summary>
+    /// <summary>Whether <see cref="SignatureCapability.CanCertifyAsync"/> can answer <see langword="true"/>; off by default. It doesn't stop a <see cref="SignatureSignInput.Certify"/> passed from code.</summary>
     public bool? AllowCertify { get; init; }
 
     /// <summary>The timestamp authority signings ask, over <see cref="PdfViewer.SetSignatureTransport"/>.</summary>

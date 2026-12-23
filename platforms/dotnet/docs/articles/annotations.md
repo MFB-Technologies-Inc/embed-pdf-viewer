@@ -58,8 +58,8 @@ the mark is and how it looks:
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#mark-selection)]
 
 A selection your user dragged is ready to mark. One [made from code](text.md#select-from-code) is
-only when you loaded each of its pages before you selected. Otherwise the call makes no mark, clears
-the selection and reports nothing.
+only once each page it covers [is loaded](text.md#select-text). Otherwise the call makes no mark,
+clears the selection and reports nothing.
 
 Activating a text-marking [tool](drawing-tools.md#activate-a-tool) marks the current selection too.
 

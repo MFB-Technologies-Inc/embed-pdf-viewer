@@ -46,8 +46,10 @@ bytes, see [Let the tool ask for a file](stamps.md#let-the-tool-ask-for-a-file).
 
 A tool sees only what your view sends it. <xref:EmbedPDF.Models.StageReaderModel> forwards presses,
 moves and releases when you [report them to it](viewing.md#with-stagereadermodel), but never a
-double-click. For those, and in a view of your own, send every press, move and release to the hub.
-`onPage` is the point in page space and `pixelsPerPoint` how large the page is drawn:
+double-click. For those, and in a view of your own, send every press, move and release to the hub,
+moves with no button down included. The text markup tools also need each page's [text
+loaded](viewing.md#with-stagereadermodel) before the press. `onPage` is the point in page space and
+`pixelsPerPoint` how large the page is drawn:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DrawingTools.cs#forward-pointer)]
 

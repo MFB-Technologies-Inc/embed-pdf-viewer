@@ -223,11 +223,18 @@ A pinch is the same bracket around `ZoomAround`, with the change in scale since 
 What to report depends on what your user points with:
 
 - **A mouse.** Set `IsPanEnabled` to `false` and send `PointerDown`, `PointerMoved` and `PointerUp`
-  for every drag and click, whichever tool is active. The default tool then selects text and
-  annotations. Send the wheel to `Stage.WheelByAsync`, because the model has no member for it.
+  for every drag and click, whichever tool is active, and `PointerMoved` also while no button is
+  down. The default tool then selects text and annotations. Send the wheel to
+  `Stage.WheelByAsync`, because the model has no member for it.
 - **A finger.** Send drags to `DragChangedAsync` and `DragEndedAsync`, which scroll, and taps to
   `Tapped`. While `ForwardsDrags` is `true` the active tool wants the drags, so send the pointer
   calls instead.
+
+> [!IMPORTANT]
+> A press selects or marks text only on a page whose text is loaded, and otherwise does nothing, with
+> no error. The hub starts loading a page when the mouse moves over it, which a finger never does and
+> a quick press can come before. So call <xref:EmbedPDF.SelectionCapability.EnsureLoadedAsync*> for
+> each page as it comes into `VisiblePages`.
 
 `PanBeginsOnMovement` waits for a drag to move before it stops a glide. When the system takes a
 gesture away, call `PointerCancelled` so the tool doesn't stay pressed.

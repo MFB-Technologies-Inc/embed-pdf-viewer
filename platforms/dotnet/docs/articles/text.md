@@ -110,9 +110,10 @@ Read the selected text with `ReadTextAsync`.
 > point on it or where its boxes are. Until then `SelectWordAtAsync`, `SelectLineAtAsync` and
 > `BeginGestureAtAsync` return `false` and the rectangles are empty, with no error.
 >
-> Before you mark a selection made from code, load every page it covers, then select. That goes for
-> `SelectAllAsync` too, with every page of the document. Otherwise `CreateFromSelectionAsync` and the
-> redaction capability's `MarkSelectionAsync` make no mark. Reading the text needs no loading.
+> Before you mark a selection made from code, load every page it covers, before or after you select.
+> That goes for `SelectAllAsync` too, with every page of the document. Go by the pages you selected:
+> `GetSelectedPagesAsync` leaves out the ones that aren't loaded. Otherwise
+> `CreateFromSelectionAsync` and the redaction capability's `MarkSelectionAsync` make no mark. Reading the text needs no loading.
 
 `SelectLineAtAsync` takes a whole line, which is what a triple click usually does. The colors are
 yours to draw: `GetSettingsAsync` has a `Color`, and `null` there means your own accent color.
@@ -139,10 +140,11 @@ text leaves it as it was.
 
 You seldom write this yourself. <xref:EmbedPDF.Models.TextSelectionModel> wraps it for a view, with
 `DragBegan`, `DragChanged` and `DragEndedAsync`, and it loads each page's text and keeps the
-rectangles to draw. In a reader that passes its pointer events to
-[the pointer hub](plugins.md#the-pointer-hub), the default tool already selects text, with a
-double click for a word and a triple click for a line. `StageReaderModel` passes on the drags but
-[not the double and triple clicks](viewing.md#with-stagereadermodel).
+rectangles to draw. In a reader that passes its pointer events to [the pointer
+hub](plugins.md#the-pointer-hub), the default tool already selects text, with a double click for a
+word and a triple click for a line, on a page whose [text is
+loaded](viewing.md#with-stagereadermodel). `StageReaderModel` passes on the drags but [not the
+double and triple clicks](viewing.md#with-stagereadermodel).
 
 ### Select from code
 

@@ -14,7 +14,7 @@ public enum SignatureTrustProblem
     SourceOutOfDate,
     /// <summary>The certificate doesn't lead to an anchor.</summary>
     NoPath,
-    /// <summary>A certificate on the path wasn't valid at the time judged, or the anchor didn't count then.</summary>
+    /// <summary>A certificate on the path wasn't valid at the time judged.</summary>
     OutsideDates,
     /// <summary>The path breaks a limit of its anchor: signers, policies or periods.</summary>
     OutsideLimits,

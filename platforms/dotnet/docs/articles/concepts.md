@@ -83,9 +83,9 @@ document, and nothing about one that another program rewrote.
 
 To find one annotation in several copies of a document, use its name. The viewer gives each
 annotation it makes a unique `Nm`, which you can set yourself through
-<xref:EmbedPDF.AnnotationCommonFields>, and
-<xref:EmbedPDF.OpenDocumentOptions.AnnotationNamePrefix> puts your own text in front of the generated
-ones. You can't pick or reserve an object number.
+<xref:EmbedPDF.AnnotationCommonFields>, and <xref:EmbedPDF.OpenDocumentOptions.AnnotationNamePrefix>
+puts your own text in front of the generated ones. To read it back, take `nm` from the JSON in
+<xref:EmbedPDF.AnnotationInfo.FieldsJson>. You can't pick or reserve an object number.
 
 ## Permissions
 

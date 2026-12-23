@@ -99,7 +99,7 @@ that's still locked allows nothing, `doc.open` included, so ask again after
 | `doc.outline.modify` | Editing the outline | `OutlineCapability.CanEditAsync` |
 | `doc.redact` | Applying redactions, with `doc.pages.modify` and `doc.annotate.modify` | `RedactionCapability.CanApplyAsync` |
 | `doc.sign` | Signing, and drawing into a signature field. Add `doc.forms.read`, or there are no fields to choose from | `SignatureCapability.CanSignAsync` |
-| `doc.sign.certify` | Certifying the document | `SignatureCapability.CanCertifyAsync` |
+| `doc.sign.certify` | Certifying the document, with `doc.sign` | `SignatureCapability.CanCertifyAsync`, which stays `false` until the `AllowCertify` setting is on |
 
 Marking a redaction, placing a stamp and drawing a measurement each make an annotation, so they need
 the right to create one. <xref:EmbedPDF.DocumentPermission> has a constant for each name in the table.

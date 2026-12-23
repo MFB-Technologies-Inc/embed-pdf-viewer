@@ -351,7 +351,7 @@ is set, and they stay `true` for a field that is already signed, so look at
 | `conflict` | A two-step signing is open. For `FinishAsync` and `FillAsync` also a field that is already signed. |
 | `not-found` | No such field, or no prepared signing with that id. |
 | `operation-cancelled` | Your signer threw `OperationCanceledException`. |
-| `operation-failed` | The engine refused the signature or the timestamp, a `Certify`, `Permission` or `ContentsSizeBytes` is out of range, `SignAsync` got a field that is already signed, the authority didn't answer, or the signer threw something else. |
+| `operation-failed` | The engine refused the signature or the timestamp, a `Certify`, `Permission` or `ContentsSizeBytes` is out of range, `SignAsync` got a field that is already signed, the authority didn't answer, or the signer threw something else. A `Certify` of 0 isn't refused: it signs without certifying. |
 
 An authority that is down and one that refuses both arrive as `operation-failed`. `Detail` tells
 them apart for a log, but it's text and may change, so don't parse it: offer to try again in both

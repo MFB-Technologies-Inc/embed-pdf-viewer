@@ -166,11 +166,12 @@ they scroll in. In a grid or with `Paged` it holds only what's shown. A page off
 | A pinch's total magnification around a point, then its end | `MagnifyChanged(scale, x, y)`, `MagnifyEndedAsync()` |
 | A double tap | `DoubleTappedAsync(x, y)` |
 | A tap | `Tapped(PointerInput)` |
-| A mouse's drags and clicks, and a finger's drag while `ForwardsDrags` is true | `PointerDown`, `PointerMoved`, `PointerUp(PointerInput)`, `PointerCancelled()` |
+| A mouse's drags, clicks and moves with no button down, and a finger's drag while `ForwardsDrags` is true | `PointerDown`, `PointerMoved`, `PointerUp(PointerInput)`, `PointerCancelled()` |
 | The wheel | `Stage.WheelByAsync(...)` |
 
-For a mouse, set `IsPanEnabled` to `false`. [With StageReaderModel](viewing.md#with-stagereadermodel)
-has the reasons, and what the model can't pass on, such as a double-click.
+For a mouse, set `IsPanEnabled` to `false`. [With
+StageReaderModel](viewing.md#with-stagereadermodel) has the reasons, what the model can't pass on,
+such as a double-click, and why each page's text has to be loaded before a press can select it.
 
 A point on a page overlay maps to page space with
 <xref:EmbedPDF.Models.StageVisiblePageExtensions.PagePoint*>. Given an
