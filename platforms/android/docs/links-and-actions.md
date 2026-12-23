@@ -352,12 +352,19 @@ val registration = viewer.actions(document).registerExecutor(
     object : ActionExecutor {
         override fun execute(node: PdfActionNode, context: ActionContext, completion: ActionExecutorCompletion) {
             // The viewer's thread again. Answer through `completion`, now or later.
-            show(node.json())
-            completion.executed()
+            try {
+                show(node.json())
+                completion.executed()
+            } catch (e: Exception) {
+                completion.failed(e.message ?: e.toString()) // an exception that gets out stops the viewer
+            }
         }
     },
 )
 ```
+
+Catch everything in `execute`: an exception that leaves it
+[stops the viewer](concepts.md#errors).
 
 The policy is asked first. The latest executor for a kind wins, with a `DUPLICATE_EXECUTOR` event.
 Web addresses, printing and submissions never reach one: they go to the handlers above. Nor does

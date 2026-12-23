@@ -300,6 +300,11 @@ such as listener or callback exceptions. When a fetcher throws, the viewer repor
 exception through the flow, which keeps the newest 16 for a slow collector. The pending open also fails with a `PdfException` that carries its
 message.
 
+> Important: Some callbacks have no way to report an error, and in those an exception stops the viewer's
+> thread, with every document in the viewer. Catch everything in an `ActionExecutor`, an `InteractionHandler`,
+> a `ToolPermission`, a `FormFocusTarget`, a `PlatformFeedback`, a `LocaleLoader`, a `SignatureTransport` and
+> a `StandardCommandsPlatform` of your own.
+
 <!-- sample: Concepts.kt#reported-errors -->
 ```kotlin
 // Reports listener failures and exceptions thrown by a fetcher. A throwing fetcher also fails the open.

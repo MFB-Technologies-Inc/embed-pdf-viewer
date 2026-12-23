@@ -612,9 +612,11 @@ away. A tap on an image field puts it in as the picture. A tap on a field that's
 user's does nothing. Anywhere else it becomes a stamp. Arming needs the right to create annotations,
 which a signer with only their own fields doesn't have; `place` into a field doesn't need it.
 
-Tapping a signed field does nothing in the reader. To show its details, use your own list of
-signatures, or call `requestInspection(field)` from your own tap handling and listen for
-`SignatureEventInspectionRequested`.
+Tapping a signed field doesn't show its details in the reader. If the user may sign the field and
+nothing locks it, the tap makes it the target, as for an empty one, so check
+`signature(field)?.signed` before you ask for a mark. To show the details, do it there, or use your own
+list of signatures. `requestInspection(field)` sends `SignatureEventInspectionRequested` to whichever
+part of your app shows them.
 
 ## Reference
 

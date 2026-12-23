@@ -614,7 +614,8 @@ suspend fun addPinTool(viewer: PdfViewer, document: DocumentInfo, onPin: (PageRe
 nothing in the way. While the tool is active one finger scrolls only from the space between pages, and a drag
 that starts on a page drops the pin where it lifts. Unregistering a tool that's still active leaves its id
 active with nothing behind it, so taps and drags on a page do nothing until you activate another tool. The Android readers ignore a tool's `touch`. A higher `priority` is asked first. The handler
-runs on the viewer's thread, so return quickly and don't wait for a viewer call in it. Pass a
+runs on the viewer's thread, so return quickly, don't wait for a viewer call in it, and
+[let no exception out](concepts.md#errors). Pass a
 `ToolPermission` to `registerTool` when only some users may have it.
 
 The tool belongs to one document: add it after each open. With the `INTERACTION` list of

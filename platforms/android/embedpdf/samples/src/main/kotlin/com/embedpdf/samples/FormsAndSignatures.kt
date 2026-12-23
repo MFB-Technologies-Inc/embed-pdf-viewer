@@ -191,6 +191,11 @@ suspend fun drawVisualSignatures(
     signatures.observeEvents().collect { event ->
         // Placing a mark clears the target, which arrives as a null field.
         val field = (event as? SignatureEventTargetChanged)?.field ?: return@collect
+        if (signatures.signature(field)?.signed == true) {
+            // A tap targets a signed field too. Show its details here if you like.
+            signatures.setTarget(null)
+            return@collect
+        }
         val mark = askForMark(field)
         if (mark == null) {
             // Without this, a second tap on the same box reports nothing.

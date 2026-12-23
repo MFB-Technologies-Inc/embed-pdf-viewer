@@ -423,6 +423,7 @@ public typealias ScriptFailed = uniffi.epdf_plugin_actions.ScriptFailed
 /**
  * Runs one node type. `execute` is called on the viewer's kernel thread:
  * answer through the completion, from any thread, without blocking on the
+ * viewer. Catch everything in it: an exception that leaves `execute` stops the
  * viewer.
  */
 public typealias ActionExecutor = uniffi.epdf_plugin_actions.ActionExecutor

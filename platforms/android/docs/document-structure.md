@@ -485,8 +485,8 @@ viewer.
 Most calls are one step, also when they take a list. These make one step for each annotation instead:
 placing a stamp on several pages, `markMatches`, `unmark` and `clearPending`, and `createFromSelection`
 or `markSelection` over several pages.
-Three kinds of call add no step, so `undo()` takes back the edit before them: a metadata change, `setButtonImage`, and
-an annotation call with `history = false`. You
+These add no step, so `undo()` takes back the edit before them: a metadata change, `setButtonImage`,
+`addValidationInfo`, and an annotation call, an annotation import or a form import with `history` off. You
 can't group several calls into one step, or make a set of them succeed or fail together.
 
 If a part of a step has changed since, by another user's synced edit for example, the undo leaves

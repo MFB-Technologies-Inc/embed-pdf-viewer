@@ -29,7 +29,8 @@ add it. A drag with `ZOOM` does nothing in the reader:
 `session.overlay` is an `AnnotationOverlayModel`. `PdfReader` runs its `start()` and puts an
 `AnnotationOverlay` on each page, above the form layer and below your `pageOverlay`. It draws
 a stroke or shape while you make it. After a commit it keeps drawing it until the page image
-shows the new render, so the mark never blinks out. In a `StageReader` of your own, place
+shows the new render, for up to two seconds. If the render takes longer, the mark is gone until it
+lands. In a `StageReader` of your own, place
 `AnnotationOverlay` over each page with `session.overlay` and run its `start()` once yourself.
 A model you build yourself takes `reader::presentedRevision` as its `revision`, not `renderRevision`,
 and needs `pageRendered(page)` each time `StageReaderModel.presentedRevisions` moves. The session's

@@ -17,6 +17,9 @@ import java.io.FileNotFoundException
  * [I18nCapability.setLocale] throw `operation-failed`. The `LocaleLoadFailed`
  * event says which: `operation-failed` for a missing file, `invalid-input` for
  * one that isn't a locale pack.
+ *
+ * The file's `code` has to be the code asked for. With another one, `setLocale` waits until a newer
+ * call replaces it, and no event reports it.
  */
 public class AssetLocaleLoader(
     private val assets: AssetManager,

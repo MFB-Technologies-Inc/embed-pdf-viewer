@@ -213,6 +213,9 @@ loader. `AssetLocaleLoader` reads `assets/embedpdf/locales/<code>.json`:
 }
 ```
 
+The file's `code` has to be the one in `lazyLocales`. With another one, such as `ar-EG` in `ar.json`,
+`setLocale("ar")` waits until another `setLocale` replaces it, and no event reports it.
+
 In code the keys are flat, with dots. In the file they can be nested. `t` looks in the current
 language, then in the fallback one, with your words before the package's in each. When neither has the
 key, it returns your `fallback`, or the key itself. Braces take a
@@ -296,7 +299,9 @@ launch {
 Labels you've already read don't change by themselves. Read the commands again, as
 [`rememberCommands`](commands-and-tools.md#build-a-toolbar) does.
 
-To change the fallback or the packs later, use `updateSettings(I18nSettingsPatch(...))`.
+To add one language later, call `register(pack)`. To change the fallback, use
+`updateSettings(I18nSettingsPatch(...))`. Its `locales` replaces the whole list and removes the packs you
+leave out, so pass every one you want to keep.
 
 ### Right-to-left languages
 

@@ -42,6 +42,9 @@ redaction.markSelection()
 redaction.markMatches(SearchQuery(text = """[\w.+-]+@[\w-]+\.[\w.]+""", regex = true))
 ```
 
+Let nobody search while `markMatches` runs. A search from the search bar takes its place, and the marks
+are then incomplete or on the wrong text, with no error.
+
 `markPage` covers the visible page. Text and pictures in margins the PDF crops off aren't removed, and stay
 in the file.
 

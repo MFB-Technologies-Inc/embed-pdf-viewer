@@ -265,8 +265,12 @@ suspend fun showGotoTargets(viewer: PdfViewer, document: DocumentInfo, show: (St
         object : ActionExecutor {
             override fun execute(node: PdfActionNode, context: ActionContext, completion: ActionExecutorCompletion) {
                 // The viewer's thread again. Answer through `completion`, now or later.
-                show(node.json())
-                completion.executed()
+                try {
+                    show(node.json())
+                    completion.executed()
+                } catch (e: Exception) {
+                    completion.failed(e.message ?: e.toString()) // an exception that gets out stops the viewer
+                }
             }
         },
     )

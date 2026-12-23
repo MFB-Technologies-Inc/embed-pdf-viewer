@@ -166,9 +166,10 @@ size moves the drawing and another size stretches it. A turned drawing can only 
 unless it's a box at a quarter turn: resize its `box` instead. A `rect` together with new points or
 a new `box`, or one without a width or height, throws `invalid-input`.
 
-The four marks on text turn into each other, and so do a rectangle and an ellipse. A strikeout made by
-`REPLACE_TEXT` needs `"intent": null` in the same JSON. Any other change
-of kind throws `invalid-input`.
+The four marks on text turn into each other, and so do a rectangle and an ellipse. Any other change
+of kind throws `invalid-input`. So does changing a strikeout made by `REPLACE_TEXT` while it has its
+intent: clear that first, in a call of its own, with
+`annotations.update(ref, StrikeoutAnnotationPatch(intent = Nullable.Clear))`. That makes two undo steps.
 
 `delete` takes everything that hangs on an annotation: replies and their replies, and the popup. A
 group made here hangs on its backmost member, so deleting that one takes the whole group, and deleting another

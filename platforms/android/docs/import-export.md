@@ -24,7 +24,9 @@ name, and the comment a named reply answers. You can't leave the replies out. Fo
 included: see
 [Store values and fill them in later](forms-and-signatures.md#store-values-and-fill-them-in-later).
 
-The call waits for changes still on their way to the engine, so the text is up to date.
+The call waits for changes still on their way to the engine, so the text is up to date. An ink
+stroke that still [waits for the next one](annotations.md#join-and-straighten-ink-strokes), 800 ms by
+default, isn't in it.
 
 ## Import
 

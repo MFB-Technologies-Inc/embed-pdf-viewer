@@ -99,7 +99,9 @@ internal object AnnotationReplySerializer : KSerializer<AnnotationReply> {
  * @property reply `/IRT` and `/RT`: the annotation this one answers.
  *   [Nullable.Clear] answers none.
  * @property groupId the group the annotation belongs to, at least one
- *   character. [Nullable.Clear] is none.
+ *   character. On a draft, [Nullable.Clear] is none. A patch can change the
+ *   group but not remove it: [Nullable.Clear] throws `invalid-input` for an
+ *   annotation that has one.
  * @property invisible `/F` bit 1: not shown when the viewer has no handler for
  *   the subtype.
  * @property hidden `/F` bit 2: neither shown nor printed.

@@ -105,8 +105,9 @@ One field can have several boxes: a radio group has one per button, and a name c
 `form.widgets(ref)` lists them with their page and `bounds`, in page space.
 
 A field that a file stores without an object of its own can only be addressed by name, with
-`FormFieldRefFqn`. You can read it but not fill it in. Leave it out of `setValues` and `importValues`: one
-such field makes the whole call fail. An XFA form's own layout and scripts never run. When the file has regular fields
+`FormFieldRefFqn`. You can read it but not fill it in. Leave it out of `setValues`, `importValues` and
+`reset`: one such field makes the whole call fail. `form.reset()` with no list includes it, so in a file
+with such a field, pass the fields that have a `FormFieldRefObjectNumber` and that `canFill` allows. An XFA form's own layout and scripts never run. When the file has regular fields
 too, those work like any others.
 
 ## Set each kind of value
@@ -821,6 +822,11 @@ check(signatures.mode() == SignatureMode.VISUAL)
 signatures.observeEvents().collect { event ->
     // Placing a mark clears the target, which arrives as a null field.
     val field = (event as? SignatureEventTargetChanged)?.field ?: return@collect
+    if (signatures.signature(field)?.signed == true) {
+        // A tap targets a signed field too. Show its details here if you like.
+        signatures.setTarget(null)
+        return@collect
+    }
     val mark = askForMark(field)
     if (mark == null) {
         // Without this, a second tap on the same box reports nothing.

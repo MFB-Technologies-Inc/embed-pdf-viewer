@@ -15,7 +15,8 @@ public typealias I18nSettings = uniffi.epdf_plugin_i18n.I18nSettings
 /**
  * A change to [I18nSettings] for [I18nCapability.updateSettings]. A `null`
  * field stays as it is; `clearLocale` unsets the startup locale and wins over
- * `locale`.
+ * `locale`. `locales` replaces the whole list: a pack left out of it is removed.
+ * To add one, use [I18nCapability.register].
  */
 public typealias I18nSettingsPatch = uniffi.epdf_plugin_i18n.I18nSettingsPatch
 /**
