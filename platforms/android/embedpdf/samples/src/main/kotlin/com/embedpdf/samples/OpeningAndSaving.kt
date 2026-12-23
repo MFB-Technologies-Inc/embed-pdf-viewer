@@ -2,19 +2,41 @@ package com.embedpdf.samples
 
 import android.content.Context
 import android.net.Uri
+import com.embedpdf.AnnotationEventCreated
+import com.embedpdf.AnnotationEventDeleted
+import com.embedpdf.AnnotationEventReordered
+import com.embedpdf.AnnotationEventUpdated
 import com.embedpdf.ContentResolverDocumentFetcher
+import com.embedpdf.DocumentEventPagesChanged
+import com.embedpdf.DocumentFetchCancellation
+import com.embedpdf.DocumentFetchCompletion
+import com.embedpdf.DocumentFetcher
 import com.embedpdf.DocumentInfo
 import com.embedpdf.DocumentStatus
+import com.embedpdf.FormEventFieldCreated
+import com.embedpdf.FormEventFieldDeleted
+import com.embedpdf.FormEventFieldUpdated
+import com.embedpdf.FormEventValueChanged
+import com.embedpdf.HostFailure
 import com.embedpdf.HttpDocumentFetcher
 import com.embedpdf.PdfException
 import com.embedpdf.PdfViewer
 import com.embedpdf.RenderConfig
 import com.embedpdf.SaveMode
 import com.embedpdf.ViewerConfigBuilder
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import com.embedpdf.annotations
+import com.embedpdf.form
 import java.io.File
 import java.net.URL
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 // Opening and saving: bytes, URLs, content Uris, passwords, saving and the
 // editing layer.
@@ -159,3 +181,63 @@ suspend fun closeAndShutDown(viewer: PdfViewer, document: DocumentInfo) {
     viewer.close()
     // endregion
 }
+
+// region unsaved-changes
+class UnsavedChanges {
+    private val _hasChanges = MutableStateFlow(false)
+    val hasChanges: StateFlow<Boolean> = _hasChanges.asStateFlow()
+
+    /** Run it in one coroutine for as long as the document is open, and cancel that to stop. */
+    suspend fun observe(viewer: PdfViewer, document: DocumentInfo) {
+        val annotations = viewer.annotations(document).observeEvents().filter { event ->
+            event is AnnotationEventCreated || event is AnnotationEventUpdated ||
+                event is AnnotationEventDeleted || event is AnnotationEventReordered
+        }
+        val form = viewer.form(document).observeEvents().filter { event ->
+            event is FormEventValueChanged || event is FormEventFieldCreated ||
+                event is FormEventFieldUpdated || event is FormEventFieldDeleted
+        }
+        val pages = viewer.observeDocumentEvents().filter { event ->
+            event is DocumentEventPagesChanged && event.documentId == document.id
+        }
+        merge(annotations, form, pages).collect { _hasChanges.value = true }
+    }
+
+    suspend fun save(viewer: PdfViewer, document: DocumentInfo, output: File) {
+        val hadChanges = _hasChanges.value
+        // Cleared first, so a change made while the save runs sets it again.
+        _hasChanges.value = false
+        try {
+            val bytes = viewer.save(document)
+            withContext(Dispatchers.IO) { output.writeBytes(bytes) }
+        } catch (e: Throwable) {
+            if (hadChanges) _hasChanges.value = true
+            throw e
+        }
+    }
+}
+// endregion
+
+/** A fetcher over an app's own client: a cache, an authenticated session, another HTTP library. */
+// region custom-fetcher
+class AppDocumentFetcher(
+    private val scope: CoroutineScope,
+    private val download: suspend (url: String) -> Pair<Int, ByteArray>,
+) : DocumentFetcher {
+    override fun fetch(url: String, completion: DocumentFetchCompletion): DocumentFetchCancellation {
+        val request = scope.launch {
+            try {
+                val (status, body) = download(url)
+                // Any status, a 404 included: the viewer decides what it means.
+                completion.finish(status.toUShort(), body)
+            } catch (e: Throwable) {
+                completion.failWith(HostFailure(e))
+            }
+        }
+        return object : DocumentFetchCancellation {
+            // Called when the loading tab closes.
+            override fun cancel() = request.cancel()
+        }
+    }
+}
+// endregion
