@@ -23,7 +23,8 @@ class ReaderActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // A ComposeView hosts the ready-made reader in a View hierarchy.
         setContentView(ComposeView(this).apply { setContent { PdfReader(model.reader, Modifier.fillMaxSize()) } })
-        if (savedInstanceState == null) {
+        // Idle after a fresh start and after the system ended the process, but not after a rotation.
+        if (model.reader.phase.value is PdfReaderModel.Phase.Idle) {
             lifecycleScope.launch {
                 model.open(withContext(Dispatchers.IO) { assets.open("report.pdf").use { it.readBytes() } })
             }
@@ -152,15 +153,26 @@ belongs to one document, so when you reopen one, make new capabilities and new m
 of models can observe one viewer without taking each other's updates.
 
 Most models have a `run()`. `FormLayerModel` and `AnnotationOverlayModel` have a `start()` instead.
-Run each once: the Compose views run theirs, so don't run a model you gave to one.
+Run or start each once. `PdfReader` does it for every model of its session, except
+`session.tools` when you pass it no `tools`. `StageReader`,
+`SearchBar`, `ThumbnailStrip`, `ToolPicker`, `HistoryControls`, `OutlinePanel` and `AttachmentPanel`
+run the model you give them, so don't run it too. `TextSelectionOverlay`, `SearchHighlightOverlay`,
+`FormLayer` and `AnnotationOverlay` don't run theirs. If nothing else runs or starts it, do it
+yourself.
 
 `PdfReaderModel` needs neither. It starts the viewer, opens one document at a time and puts the
-document's models in its `Ready` phase. You can draw that phase with your own views too.
+document's models in its `Ready` phase. You can draw that phase with your own views too. `open`,
+`unlock` and `close` report through `phase`. A protected document ends in `Locked`, and a failed
+open in `Failed`. A wrong password leaves it `Locked`, with the reason in `unlockError`. A newer
+call supersedes an open that's still loading.
 
 ### Read errors as state
 
-Model actions don't throw a `PdfException`. A model's `error` holds its latest failure, from your
-call or from a read the model made itself.
+Most model actions don't throw a `PdfException`. A model's `error` holds its latest failure, from
+your call or from a read the model made itself. Two kinds of call do throw one.
+`FormLayerModel.sign` and `finish` throw what stopped them. A queued call you wait for, such as
+`dragEnded()`, throws `operation-cancelled` when the coroutine running `run()` is cancelled under
+it.
 
 * `StageReaderModel` clears it on the next good call of the kind that failed.
 * `ToolModel` clears an action's error on the next good action, and a read's error on the next good
@@ -173,24 +185,48 @@ see each one.
 
 ### Drive the reader from your own gestures
 
-Feed `StageReaderModel` your viewport with `sizeChanged`, and your gestures with its drag, magnify
-and tap calls. Under the default tool, use the drag calls, which pan. While `forwardsDrags` is
-true, send the touch to `pointerDown`, `pointerMoved` and `pointerUp` instead, so the active tool
-draws. Choose the route when the touch lands and keep it until the lift. Follow
-`linkActivations` for the links a tap opened, and open a `LinkActivationUri` yourself.
+Pass the document's `InteractionCapability` when you make the `StageReaderModel`. Without it
+`tapped` and the pointer calls do nothing, so no tool draws and no link opens. Panning, pinching and
+`doubleTapped` still work.
 
-To redraw only the pages that changed, key each page image on `renderRevision(page)`. It's 0 until
-the engine first invalidates the page, and rises by one each time. To show a stroke while it's
-drawn, draw the items of an `AnnotationOverlayModel` over the page.
+Feed the model your viewport with `sizeChanged`, and your gestures with its drag, magnify and tap
+calls. Sizes, positions and velocities are in dp: divide a View's pixels by
+`resources.displayMetrics.density`, and pass that density to `sizeChanged` as `displayScale`.
+
+Under the default tool, use the drag calls, which pan. While `forwardsDrags` is true, send the touch
+to `pointerDown`, `pointerMoved` and `pointerUp` instead, so the active tool draws, and call
+`pointerCancelled` if the system takes the touch away. Don't also call `tapped` or `doubleTapped`
+for that touch: the tool already has its down and up, and a note tool would place two notes. Choose
+the route when the touch lands and keep it until the lift. A pinch still zooms under a tool:
+`magnifyChanged` cancels the drag its first finger opened, so that drag draws nothing.
+
+Follow `linkActivations` for the links a tap opened, and open a `LinkActivationUri` yourself. Made
+with a `LinkCapability` too, the model loads a page's links when the page first comes into view,
+with one engine call per page. A tap before that load finishes finds no link.
+
+To redraw only the pages that changed, key each page image on `renderRevision(page)`, and collect
+`revisions.revisions` on the model to hear when it moves. It's 0 until the engine first invalidates
+the page, and rises by one each time.
+
+To show a stroke while it's drawn, call `load(page, view)` on an `AnnotationOverlayModel` for each
+page you show, and again when its zoom or rotation changes. Draw its `items(page)`, and call
+`unload(page)` when the page goes. When a new page image is up, call the reader's
+`pagePresented(page, revision)`, so a committed stroke gives way to it. Make a model
+of your own with `AnnotationOverlayModel(annotations.drafts, scope, reader::presentedRevision)`. Don't
+pass `renderRevision`, which moves before the new image is up, so the stroke would blink out. Call
+the overlay's `pageRendered(page)` after `pagePresented`.
 
 To select text, call `dragBegan`, `dragChanged` and `dragEnded` on `TextSelectionModel` with page
 points, and draw its `rects`. Pass `TextSelectionModel.Start.WORD` to `dragBegan` to begin from the
-word under the finger.
+word under the finger. While the drag is down, `isSelecting` says whether it found text.
+`dragEnded()` suspends and returns whether the drag began on text.
 
 ### Know the costs
 
 `ToolModel` asks once per registered tool after each state revision whether the session may use it,
-and a scroll is a revision. `ThumbnailModel` renders a page when it is asked for and keeps the 128 used last.
+and a scroll is a revision. `ThumbnailModel`
+renders a page when it is asked for, 512 pixels on its long side whatever the cell's size, turns it
+to the page as shown, and keeps the 128 used last.
 `PdfReaderModel` reads every page's `PageInfo` at each open, which grows with the page count.
 
 ### Queued actions
@@ -213,6 +249,12 @@ summaries. For history you can supply `undo`, `redo`, `change`, `undoTitle(label
 `rememberHistoryStrings()` and
 `rememberSearchStrings()` use the current configuration's resources through
 `ResourceHistoryStrings` and `ResourceSearchStrings`.
+
+Undo and redo titles can name the change, as in "Undo Rotate pages". That takes the i18n plugin and
+a translation for the change's key, such as `pages.rotate`, in your `LocalePack` or added with
+`addTranslations`. Without one the title reads "Undo change". `PdfReader` passes the translator
+itself. In your own UI, pass `viewer.i18n()` as the `translator` of `HistoryModel`. Without a
+translator the titles are only `undo` and `redo`.
 
 Use `HistoryModel.noticeText` for the provider's wording. If you supply your own UI wording,
 read `notice` and handle `HistoryNotice.SkippedUndo(count)` and `SkippedRedo(count)`.

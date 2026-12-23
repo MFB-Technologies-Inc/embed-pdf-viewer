@@ -35,9 +35,11 @@ val extract = edit.extract(listOf(pages.first()) + added.inserted)
 ```
 
 Every edit needs `doc.pages.assemble`, which `canEdit()` asks about, and the engine refuses to
-delete every page. An empty list, or one that repeats a page, throws `invalid-input`.
-`movePages` moves the pages as one block. An index in its placement counts the pages left once the
-moved ones are lifted out.
+delete every page. An empty list throws `invalid-input`. So does one that repeats a page, except in
+`duplicate`, which copies the page once for each time you name it.
+`movePages` moves the pages as one block. Its placement is the start, the end,
+or before or after another page. That page can't be one you're moving, or the call throws
+`invalid-input`.
 
 `extract` needs `doc.download`, which `canExtract()` asks about. Inserting pages from another open
 document needs it on that document. `duplicate` doesn't, because its copies stay in the document.
@@ -78,8 +80,9 @@ suspend fun printItems(outline: OutlineCapability, parent: OutlineItemRef?, dept
 }
 ```
 
-For a list view, `outline.rows()` gives the tree flattened in order, with each row's `depth` and
-whether it's expanded.
+For a list view, `outline.rows()` gives the rows that show, in order, with each row's `depth` and
+whether it's expanded. Items under a collapsed one are left out until you call `expand` or
+`expandAll`.
 
 Editing needs `doc.outline.modify`. In a suspend function, use a started `viewer` with the stage
 and outline plugins and an open `document`.
@@ -94,7 +97,8 @@ val added = outline.create(OutlineItemInput(title = "Read this", color = "#d0021
 outline.update(added.itemRef, OutlineItemPatch(bold = true, clear = listOf(OutlinePatchKey.COLOR)))
 ```
 
-To make a bookmark with no destination, set `clearTarget`. `move` and `delete` take several items
+An update leaves action data the engine doesn't understand on the item. To make a bookmark with no
+destination, set `clearTarget`. `move` and `delete` take several items
 at once.
 
 ## Read and add attachments
@@ -121,7 +125,8 @@ if (attachments.canAdd()) {
 
 An added file whose name is taken gets a number, such as `notes (2).txt`, so nothing is replaced.
 With the annotation plugin installed, `files()` also lists the file attachment annotations. The
-package never opens a downloaded file.
+package never opens a downloaded file. `content.name` has control characters removed but can still
+hold path separators, so choose your own filename when you write the bytes to disk.
 
 ## Update metadata
 
@@ -167,18 +172,24 @@ coroutineScope {
     // undo returns once it's submitted, and an event says how it ended.
     // UNDISPATCHED subscribes before async returns, so the event can't come too early.
     val outcome = async(start = CoroutineStart.UNDISPATCHED) {
-        history.observeEvents().firstOrNull { it is HistoryEventUndone || it is HistoryEventUndoFailed }
+        // No event comes for a change the engine had already refused, so don't wait forever.
+        withTimeoutOrNull(10.seconds) {
+            history.observeEvents().firstOrNull { it is HistoryEventUndone || it is HistoryEventUndoFailed }
+        }
     }
     history.undo()
     when (val event: HistoryEvent? = outcome.await()) {
         is HistoryEventUndone -> println("undid ${event.label.key}")
         is HistoryEventUndoFailed -> println("couldn't undo: ${event.error.message}")
-        // The flow completes without either when the document or viewer closes first.
-        null -> println("closed before the undo finished")
+        // The time ran out, or the document or viewer closed first and completed the flow.
+        null -> println("no answer to the undo")
         else -> Unit
     }
 }
 ```
+
+`redo()` works the same way, after `canRedo()`. Its result arrives as `HistoryEventUndone` too, with
+`redo` set to `true`.
 
 With nothing to undo, `undo()` does nothing and no event arrives. The limit on how many steps the
 history keeps is 100 by default, set with `updateSettings` and shared by every document in the

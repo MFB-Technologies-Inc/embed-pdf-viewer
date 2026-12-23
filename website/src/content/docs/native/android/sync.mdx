@@ -29,7 +29,8 @@ throws `wrong-sync-order`.
 
 In a suspend function, pass a started `viewer`, the PDF `bytes`, a `send` function for your
 transport, and the `incoming` text from the other copies. The function runs until you cancel its
-coroutine. After the document closes, the next change that comes in throws.
+coroutine, or until `send` fails or a change can't be applied. After the document closes, the next
+change that comes in throws.
 
 ```kotlin
 val document = viewer.open(bytes, name = "report.pdf", sync = OpenSync.CLIENT)
@@ -44,13 +45,20 @@ coroutineScope {
 }
 ```
 
-`observeChanges()` needs the `doc.annotate.read` and `doc.download` permissions, and throws
-`permission-denied` without them. The flow doesn't wait for your `send`. If closing the document
+A change whose `send` failed isn't sent again. Once you're connected, start collecting
+`observeChanges()` again, and then send the other copies a `snapshot()` of the document, which is
+still open. In the other order, an edit made between the two reaches nobody. A change that's in both
+does nothing the second time.
+
+`observeChanges()` and `snapshot()` need the `doc.annotate.read` and `doc.download` permissions.
+`apply` needs `doc.annotate.modify` and `doc.annotate.import`, so a viewer that may only read can't
+take in changes. Without them the calls throw `permission-denied`. The flow doesn't wait for your `send`. If closing the document
 has to wait, collect `sends()` instead, as in [Connect every document](/docs/native/android/sync#connect-every-document).
 
 Every copy has to start from the same bytes. A change made on another file throws
-`other-version`. A completed signature makes another file too: sync starts over on the signed
-one, and changes from before it are refused the same way.
+`other-version`. A completed signature makes another file too. Sync starts over on the signed one,
+and changes from before it are refused the same way. With a `SyncStorage` it pauses instead, as
+[What pauses the exchange](/docs/native/android/sync#what-pauses-the-exchange) says.
 
 ### Bring a late copy up to date
 
@@ -68,8 +76,9 @@ joining.clientSync(copy).apply(parseSyncSnapshot(text))
 
 Subscribe the joining copy to incoming changes before you ask for the snapshot, and hold them until
 it's applied. A change the snapshot already contains does nothing the second time: `apply` lists it
-under `superseded`. For a transport with a size limit, `splitSyncSnapshot` cuts a snapshot into parts
-that each apply on their own, in order.
+under `superseded`. `stringifySyncSnapshot` throws for a snapshot past the SDK's own limits, such
+as 50 MiB in all or 10,000 records. `splitSyncSnapshot` cuts one into parts within them that each apply on their own, in order. It doesn't know your transport's
+limit, so split the text yourself for a smaller one.
 
 ### Check whose change it is
 
@@ -151,7 +160,7 @@ val viewer = PdfViewer(
 )
 try {
     viewer.start()
-    // Restores the stored edits before it returns.
+    // Restores the stored edits before it returns, or at unlock for a locked PDF.
     viewer.open(bytes, name = "report.pdf", sync = OpenSync.SERVER, syncStorage = storage)
 } catch (e: Throwable) {
     viewer.close() // nobody else holds it yet
@@ -166,10 +175,18 @@ user, and returns `null` when another writer holds it, which fails the open with
 
 * `load()` returns the stored checkpoint, or `null` for an empty slot.
 * `commit(batch)` compares the slot's version and generation with `batch.version` and
-  `batch.expected`, then applies all of `batch.changes` or none of it. Return `STORED`, `STALE` when
-  another generation or owner holds the slot, or `ABORTED` when you know nothing was written.
+  `batch.expected`, which is `null` for an empty slot. A batch without `changes` claims the slot:
+  store its `owner` and `generation`, whoever owned it before. For a batch with `changes`, the
+  slot's owner must match too. Then apply all of them with the new generation, or none, and return
+  `STORED`. A slot that already holds `batch.generation` from the same owner means a retry of a
+  commit that worked, so return `STORED` for that too. Return `STALE` for any other mismatch, or
+  `ABORTED` when you know nothing was written.
 * `release()` gives the slot back. It isn't a suspend function and runs on the viewer's thread, so
   don't block in it.
+
+A PDF that opens locked is the exception. `viewer.unlock` acquires its slot and restores its edits,
+so a storage failure such as `storage-busy` comes from that call. Close the document after one,
+because it refuses every other call.
 
 `acquire`, `load` and `commit` run on `Dispatchers.Default`, so switch to `Dispatchers.IO` for file
 work. The viewer cancels a call it has given up on. By default that's after 30 seconds, and
@@ -179,8 +196,9 @@ which is a starting point and not a supported class.
 
 ### Recover from a storage failure
 
-A failed store is retried once on its own. If that fails too, the edit is refused, and the document
-refuses further edits with `recovery-required`. To give the user a chance first, collect
+A failed store is retried once on its own. If that fails too, the edit is refused, and from then on
+the document's engine calls throw `recovery-required`, reads and `viewer.save` included. Only
+`recovery()` and closing the document still work. To give the user a chance first, collect
 `failureFlow` before they edit. The failed edit then waits up to 5 minutes for your `retry()`.
 
 `freeSomeSpace` and `keepCopy` stand for your own UI and file code.
@@ -213,7 +231,8 @@ PDF, and needs `doc.download`.
 ## Connect every document
 
 Instead of wiring each document after it opens, give the viewer a [`SyncConnect`](/docs/native/android/reference/embedpdf#api-500266ae04f38a49e5bf1afa). It runs for each
-document before the document's plugins exist, so no edit can come before it. `joinRoom` stands for
+document opened in the viewer's order, before the document's plugins exist, so no edit can come
+before it. `joinRoom` stands for
 your transport.
 
 ```kotlin
@@ -236,12 +255,18 @@ val config = ViewerConfigBuilder().interaction().annotation().sync(SyncOrder.CLI
         }
     }
     work.launch {
-        room.incoming.collect { text ->
-            try {
-                sync.apply(parseSyncChange(text))
-            } catch (e: PdfException) {
-                println("a change wasn't applied: ${e.code}")
+        try {
+            room.incoming.collect { text ->
+                try {
+                    sync.apply(parseSyncChange(text))
+                } catch (e: PdfException) {
+                    println("a change wasn't applied: ${e.code}")
+                }
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            println("the room stopped: $e") // reconnect here
         }
     }
     SyncCleanup {
@@ -252,6 +277,9 @@ val config = ViewerConfigBuilder().interaction().annotation().sync(SyncOrder.CLI
 val viewer = PdfViewer(config)
 ```
 
+A change you answer with `failed` isn't sent again. Send the other copies a `snapshot()` when the
+connection is back.
+
 The connector is a suspend function on `Dispatchers.Default`, never the viewer's thread. The
 document stays loading until it returns, so wait only for the setup. A connector that waits for the
 open to finish never does. A throw fails the open with `operation-failed`, and closing the loading
@@ -261,7 +289,8 @@ On a client-order document, the close waits for each `SyncSend` you haven't answ
 or `failed(error)`. The whole close has 10 seconds, the `SyncCleanup` included. A server-order close
 doesn't wait for what you're sending, so keep the transport open until the cleanup runs.
 
-To leave one document out, open it with `sync = OpenSync.OFF`.
+To leave one document out, open it with `sync = OpenSync.OFF`. A document you open in
+the other order isn't connected either, so wire that one yourself.
 
 ## What pauses the exchange
 
@@ -269,6 +298,10 @@ Adding, deleting, restoring, reordering or rotating pages pauses the exchange, a
 and applying redactions. Undo doesn't lift the pause. The user can go on editing, but `apply` and
 `snapshot()` throw `needs-new-base` until you save the document, share the new file, and open it
 again. Filling in a form doesn't pause anything.
+
+With a `SyncStorage`, a completed signature pauses the exchange too. Whatever caused the pause, the
+storage slot is given back: the status of `recovery()` reads `REOPEN`, and what the user changes
+after that isn't stored until you save the document and open the new file.
 
 > Important: `observeChanges()` doesn't end or throw when the exchange pauses. It stays open and
 > emits nothing more. Watch for `DocumentEventPagesChanged` on `viewer.observeDocumentEvents()` and

@@ -33,6 +33,10 @@ return Rect(shown.x * scale, shown.y * scale, shown.width * scale, shown.height 
 A render is unrotated unless you pass a rotation in its options, and a thumbnail render always is.
 `geometry.toDisplay(bitmap)` turns the image, at the cost of a second bitmap.
 
+`geometry.toPage` goes the other way, from a point or rect on the page as shown to the engine's page
+space, such as for a tap. Divide pixels by your scale first. Both directions take `PointF` and
+`RectF` as well as the SDK's `Point` and `Rect`.
+
 > Important: `PageInfo.geometry` knows only the page's own rotation. A stage can also turn the
 > whole view, so over a page that a `StageReader` shows, use `visiblePage.geometry(info)`, which
 > includes both.
@@ -56,7 +60,9 @@ println(viewer.index(third, document)) // 0: the same page, now first
 ## Permissions
 
 The viewer scope sets which actions your app asks the viewer to allow. Set it before you start the
-viewer. The PDF's permissions can narrow what one tab allows. A `null` scope is the engine's local
+viewer. The PDF's own permission flags apply only where the scope grants through `pdf.permissions`.
+A permission you name yourself, such as `doc.text.copy`, is granted whatever the PDF's flags say. A
+signature's restrictions still apply. A `null` scope is the engine's local
 default: what the PDF's permission flags allow (`pdf.permissions`), plus what no flag governs,
 such as downloading, importing annotations and form data, and certifying. An unprotected PDF
 allows everything; a protected one keeps its restrictions. `["*"]` is everything.
@@ -87,6 +93,9 @@ val canCopy = viewer.allows(DocumentPermission.TEXT_COPY, document)
 ```
 
 `allows` is false for a document that is locked, failed or no longer open.
+
+`DocumentPermission` is a value class, not an enum. A plugin's own permission is
+`DocumentPermission("protected-display.view")`, and a newer engine can add more.
 
 ## Watch events and handle errors
 
@@ -120,16 +129,24 @@ need instead of suspending it.
 
 To keep a view current, collect `observeStateRevisions()`. It emits a number whenever the viewer's
 state changes, a scroll included. Revisions carry no data and coalesce to the newest, and there's
-none for the state as you found it. Treat one as "what I read is stale" and read again. In a
+none for the state as you found it. Treat one as "what I read is stale" and read again. Revisions
+belong to the viewer, so they go on after the document closes. A read through a capability you hold
+then throws `instance-closed`, and `viewer.pages(document)` throws `not-found`. In a
 suspend function on your `CoroutineScope`, use a started `viewer` with the outline plugin and an
 open `document`.
 
 ```kotlin
 val outline = viewer.outline(document)
+outline.ensureLoaded() // nothing reads the bookmarks until you ask
 suspend fun show() = println("${outline.rows().size} bookmarks showing")
 // Subscribe first, so a change made during the first read still arrives.
 val updates = launch(start = CoroutineStart.UNDISPATCHED) {
-    viewer.observeStateRevisions().collect { show() }
+    try {
+        viewer.observeStateRevisions().collect { show() }
+    } catch (e: PdfException) {
+        // The document closed, which ends the updates.
+        if (e.code != PdfException.Code.INSTANCE_CLOSED) throw e
+    }
 }
 show()
 ```
@@ -158,7 +175,7 @@ return try {
     when (e.code) {
         // The viewer was built without the search plugin.
         PdfException.Code.UNSUPPORTED -> emptyList()
-        // The document is still loading, or locked.
+        // The document is still loading, is locked, or failed to open.
         PdfException.Code.NOT_READY -> emptyList()
         // The scope or the document's permissions refuse searching.
         PdfException.Code.PERMISSION_DENIED -> emptyList()
@@ -169,26 +186,29 @@ return try {
 
 The codes you're most likely to handle:
 
-| `PdfException.Code`   | What happened                                                                       |
-| --------------------- | ----------------------------------------------------------------------------------- |
-| `PERMISSION_DENIED`   | The scope or the PDF's permissions refuse it, or the password is wrong.             |
-| `UNSUPPORTED`         | The plugin isn't installed, or the platform can't do it.                            |
-| `NOT_FOUND`           | What you named isn't there: a page, an annotation, a URL.                           |
-| `NOT_READY`           | The document is still loading, or locked.                                           |
-| `INVALID_INPUT`       | The engine refused a value you passed.                                              |
-| `CONFLICT`            | The document changed under the call.                                                |
-| `INSTANCE_CLOSED`     | The document closed, or the viewer was destroyed.                                   |
-| `OPERATION_CANCELLED` | The work was cancelled.                                                             |
-| `OPERATION_FAILED`    | The work failed. `detail` says why.                                                 |
-| `INVALID_STATE`       | A value didn't survive the trip from the engine. In a model, `run()` isn't running. |
+| `PdfException.Code`   | What happened                                                                                          |
+| --------------------- | ------------------------------------------------------------------------------------------------------ |
+| `PERMISSION_DENIED`   | The scope or the PDF's permissions refuse it, the password is wrong, or a URL answered 401 or 403.     |
+| `UNSUPPORTED`         | The plugin isn't installed, or the platform can't do it.                                               |
+| `NOT_FOUND`           | What you named isn't there: a page, an annotation, a URL, or a closed document you ask the viewer for. |
+| `NOT_READY`           | The document is still loading, is locked, or failed to open, or you saved one that's closed.           |
+| `INVALID_INPUT`       | The engine refused a value you passed, or a URL answered with something that isn't a PDF.              |
+| `CONFLICT`            | The document changed under the call.                                                                   |
+| `INSTANCE_CLOSED`     | The document of a capability you hold closed, or the viewer was destroyed.                             |
+| `OPERATION_CANCELLED` | The work was cancelled.                                                                                |
+| `OPERATION_FAILED`    | The work failed. `detail` says why.                                                                    |
+| `INVALID_STATE`       | A value didn't survive the trip from the engine. In a model, `run()` isn't running.                    |
 
 `Code` is a value class, not an enum, so a newer engine can add one. Always keep an `else` branch.
 The sync codes, such as `NEEDS_NEW_BASE`, are in the [sync guide](/docs/native/android/sync).
 
 ## Cancellation
 
-While an engine operation with a `CancelToken` is pending, cancelling the calling coroutine
-cancels that token on the cancelling thread before the caller's dispatcher runs it again.
+Cancelling the calling coroutine cancels a URL or layer open, a save, and the long reads and writes
+of the plugins, such as a search or an annotation change. Other calls, such as an open from bytes,
+`retry` and `commands.execute`, run to their end.
+
+The cancellation reaches the engine at once, on the cancelling thread.
 The facade waits for the engine's answer and usually throws the caller's
 `CancellationException` even if the work already produced a value. Use the started `viewer`
 and open `document` in a suspend function to give a search two seconds and check the progress
@@ -242,4 +262,7 @@ an `HttpResponseCache`. If it does, and a document shouldn't reach disk, set
 The package marks its longer calls as async trace sections, which a system trace in Android Studio
 or Perfetto shows: `EmbedPDF.open`, `EmbedPDF.pages`, `EmbedPDF.save`, `EmbedPDF.search`,
 `EmbedPDF.hits` and `EmbedPDF.renderPage`. Trace a release build on a device. An emulator's
-timings say little about a phone.
+timings say little about a phone. Before Android 12, a release build records these sections only if
+your manifest has `<profileable android:shell="true" />` (Android 10 and 11) or your app calls
+`androidx.tracing.Trace.forceEnableAppTracing()`, which needs `androidx.tracing:tracing` in your
+app's dependencies.

@@ -37,6 +37,9 @@ annotations.create(
 )
 ```
 
+To find the annotation at a point, such as a tap's, `annotations.hitTest(point, page)` returns the
+topmost one, or `null`. The point is in page space.
+
 Enable `selection` to mark text from a selection. In a suspend function, use the started
 `viewer`, open `document`, and its `page` ref to highlight a page's selection with the
 highlight tool's defaults.
@@ -118,6 +121,9 @@ Stamps and file attachments have a patch but no draft, because creating one need
 bytes. Popups and widgets have neither. For those, `annotations.update` also takes the engine's
 own JSON.
 
+Links and stamps have no `blendMode`. The engine writes a blend mode while it draws an
+appearance, and it draws none for a link and keeps a stamp's image as placed.
+
 ## Set the author
 
 New annotations take their author from the viewer. Give it a `SyncIdentity` with a `displayName`
@@ -135,13 +141,15 @@ val viewer = PdfViewer(
 
 The identity is fixed once the viewer exists, so another user needs a new viewer. You can't set
 the author per annotation: the drafts and patches have no member for it, and an `author` in the
-JSON or in a tool's defaults is dropped without an error. Editing somebody else's annotation
-leaves their name on it, and importing annotations keeps the names in the import.
+JSON, or in what you pass to `tools.updateDefaults`, is dropped without an error. Registering a tool
+with an `author` in its `defaults` is refused. Editing somebody else's annotation
+leaves their name on it. `import` keeps the names in the bundle, unless its options have
+`"attribution": "stamp"`, which puts the viewer's author on every copy.
 
 ## Attach a link
 
-Any annotation can act as a link. In a suspend function, pass its `ref` and the `page` it should
-go to. The `threads` part of the capability reads and writes the target.
+Any annotation except a link can act as one. In a suspend function, pass its `ref` and the `page`
+it should go to. The `threads` part of the capability reads and writes the target.
 
 ```kotlin
 val threads = viewer.annotations(document).threads
@@ -157,7 +165,10 @@ threads.clearLink(ref)
 
 A destination is in page space, measured from the top left of the page's visible box, y down.
 `linkTarget` throws `operation-failed` for a target `AnnotationLinkTarget` can't hold, such as
-another file or a script. Read those as JSON with `threads.link(ref)`. To follow a target or name
+another file or a script. Read those as JSON with `threads.link(ref)`. On a link annotation,
+`setLink` and `clearLink` do nothing: change its own target with a `LinkAnnotationPatch`.
+`setLink` writes `Goto` and `Uri` only. It doesn't write a `Named` target and reports no error, so
+put a page verb on a link annotation, with `LinkAnnotationDraft` or `LinkAnnotationPatch`. To follow a target or name
 it in your UI, pass the same type to `activate` or `label` on `viewer.link(document)`, which needs
 the `link` plugin.
 
@@ -184,13 +195,19 @@ fun FreeTextReader(model: PdfReaderModel) {
             value = capability
             // The FREE_TEXT tool, beginTextEdit and a tap outside the box all report here.
             coroutineScope {
+                var reported = false
                 launch(start = CoroutineStart.UNDISPATCHED) {
                     capability.observeEvents().collect { event ->
-                        if (event is AnnotationEventEditingChanged) edited = event.annotationRef?.let { capability.get(it) }
+                        if (event is AnnotationEventEditingChanged) {
+                            reported = true
+                            edited = event.annotationRef?.let { capability.get(it) }
+                        }
                     }
                 }
-                // An edit that was open before this composition, as after a rotation.
-                edited = capability.drafts.editingRef()?.let { capability.get(it) }
+                // An edit that was open before this composition, as after a rotation. An event since
+                // then is newer.
+                val open = capability.drafts.editingRef()?.let { capability.get(it) }
+                if (!reported) edited = open
             }
         } catch (e: PdfException) {
             Log.w("Reader", e.detail) // the document closed, say
@@ -206,14 +223,17 @@ fun FreeTextReader(model: PdfReaderModel) {
             val capability = annotations
             if (box != null && box.page == visiblePage.page && info != null && capability != null) {
                 val rect = visiblePage.localRect(box.rect, info)
-                key(box.annotationRef) {
-                    FreeTextEditor(
-                        capability,
-                        box,
-                        text,
-                        onTextChange = { text = it },
-                        Modifier.absoluteOffset(rect.left.dp, rect.top.dp).size(rect.width().dp, rect.height().dp),
-                    )
+                // Offsets count from the page's left edge, in a right-to-left layout too.
+                Box(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
+                    key(box.annotationRef) {
+                        FreeTextEditor(
+                            capability,
+                            box,
+                            text,
+                            onTextChange = { text = it },
+                            Modifier.absoluteOffset(rect.left.dp, rect.top.dp).size(rect.width().dp, rect.height().dp),
+                        )
+                    }
                 }
             }
         },
@@ -265,7 +285,14 @@ ends it, and so does a tap that reaches the page. That's why the editor takes it
 
 To style part of the text, report the editor's selection with
 `drafts.setTextSelection(range, ref)`, in UTF-16 units as Kotlin strings count them. Then
-`selection.toggle(AnnotationTextFormat.BOLD)` applies to that range instead of the whole box.
+`selection.toggle(AnnotationTextFormat.BOLD)` applies to that range instead of the whole box. The
+`BasicTextField` above takes a `String`, which reports no selection. Use the one that takes a
+`TextFieldValue`, and pass `value.selection.min until value.selection.max`.
+
+> Important: `draftContents` replaces the text as plain text. The next change you send drops the
+> styling of single words, including styling the box had before the edit. A format on the whole box
+> stays. Style a range once the typing is done, or write styled text with
+> `annotations.update(ref, FreeTextAnnotationPatch(richText = ...))`.
 
 > Note: The page image still draws the annotation while it's edited, so give the editor an opaque
 > background. This one uses Compose's default font and size, not the annotation's.
@@ -338,8 +365,9 @@ val behavior = tools.setInkBehavior(InkToolBehavior(joinWindow = 2.seconds, stra
 ```
 
 `Duration.ZERO` commits each stroke on its own. A longer window means the annotation, and its undo
-step, appears that much later. With `straightens`, a stroke that strays less than 15% from a
-straight line becomes one, and snaps to horizontal or vertical within 15 degrees. The ink
+step, appears that much later. With `straightens`, a stroke within 15 degrees of
+horizontal or vertical becomes an exactly horizontal or vertical line, if it strays from straight
+by less than 15% of its length. Any other stroke stays as drawn. The ink
 highlighter straightens by default. Each tool is set on its own, so changing `INK` leaves
 `INK_HIGHLIGHT` alone.
 
@@ -385,7 +413,8 @@ val saving = stamps.persist(store)
 
 Enable `measurement`, `interaction`, and `annotation`. Use the started `viewer`, open
 `document`, and its `page` ref from a suspend function. Pass the endpoints in page space and
-read the measured value using the scale configured for that page.
+read the measured value using the scale configured for that page. To set that scale from a length
+the user knows, pass two points and the real distance to `measurement.calibrate`.
 
 ```kotlin
 val measurement = viewer.measurement(document)
@@ -433,8 +462,9 @@ val redacted = viewer.save(document, SaveMode.REWRITE)
 
 `AnnotationCapability` covers the document's annotations as a whole and hands out four parts:
 
-* `selection` selects and edits the selected annotations. Its calls that change annotations return
-  an `AnnotationBatchResult` instead of throwing for one that failed.
+* `selection` selects and edits the selected annotations. Its `update`, `delete` and
+  `updateLink` return an `AnnotationBatchResult` instead of throwing for one that failed. The other
+  calls that change annotations, such as `rotate` and `group`, throw.
 * `tools` reads and writes each tool's defaults. Tools that share a preset share their defaults.
 * `drafts` drives the plugin's own drawing and typing from your controls.
 * `threads` holds replies, review statuses, marks and links. `threads.reply(ref, text)` answers

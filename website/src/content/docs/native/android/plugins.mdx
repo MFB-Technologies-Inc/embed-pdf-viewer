@@ -49,13 +49,18 @@ from the config, its accessor throws `PdfException.Code.UNSUPPORTED`, including 
 that's still loading or already closed.
 
 ```kotlin
-// A capability belongs to one document. A plugin missing from the config throws `unsupported`.
+// Most capabilities belong to one document. A plugin missing from the config throws `unsupported`.
 return try {
     viewer.search(document)
 } catch (e: PdfException) {
     if (e.code == PdfException.Code.UNSUPPORTED) null else throw e
 }
 ```
+
+An accessor has its plugin's name in camel case, such as `viewer.pageEdit(document)`. Four are
+plural: `annotations`, `attachments`, `signatures` and `stamps`. The capabilities of `stamps()`,
+`commands()`, `i18n()`, `viewManager()` and `feedback()` belong to the whole viewer, so those
+accessors take no document.
 
 A task entry point wraps a capability for the operation you want. In a suspend function, use
 the started `viewer` with `interaction` and annotation tools installed, and pass the open
@@ -80,34 +85,34 @@ call it the hub.
 
 ## Plugin settings
 
-| Plugin         | `PdfReaderModel` feature               | Kotlin                                                                                   | `ViewerConfig`                                                                                                                                       |
-| -------------- | -------------------------------------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `metadata`     | none                                   | `MetadataCapability`                                                                     | `metadata = true`                                                                                                                                    |
-| `search`       | `SEARCH`                               | `SearchCapability`, `SearchModel`, `SearchBar`                                           | `search = SearchConfig()`                                                                                                                            |
-| `render`       | every reader                           | `RenderCapability`, `PageImageView`, `TiledPageImage`                                    | `render = RenderConfig()`                                                                                                                            |
-| `interaction`  | `SELECTION`, `TOOLS`, `LINKS`, `FORMS` | `InteractionCapability`, `ToolModel`, `ToolPicker`                                       | `interaction = true`                                                                                                                                 |
-| `feedback`     | none                                   | `FeedbackCapability`, `HapticFeedback`                                                   | `feedback = FeedbackConfig(HapticFeedback(view))`                                                                                                    |
-| `stage`        | every reader                           | `StageCapability`, `StageReaderModel`, `StageReader`                                     | `stage = StageConfig()`                                                                                                                              |
-| `selection`    | `SELECTION`                            | `SelectionCapability`, `TextSelectionModel`, `TextSelectionOverlay`                      | `interaction = true, selection = true`                                                                                                               |
-| `link`         | `LINKS`                                | `LinkCapability`                                                                         | `interaction = true, link = true`                                                                                                                    |
-| `annotation`   | `TOOLS`                                | `AnnotationCapability`, `AnnotationModel`                                                | `interaction = true, annotation = ""`                                                                                                                |
-| `history`      | none                                   | `HistoryCapability`, `HistoryModel`, `HistoryControls`                                   | `history = true`                                                                                                                                     |
-| `outline`      | none                                   | `OutlineCapability`, `OutlineModel`, `OutlinePanel`                                      | `outline = true`                                                                                                                                     |
-| `attachment`   | none                                   | `AttachmentCapability`, `AttachmentModel`, `AttachmentPanel`                             | `attachment = true`                                                                                                                                  |
-| `form`         | `FORMS`                                | `FormCapability`                                                                         | `interaction = true, form = FormConfig()`                                                                                                            |
-| `redaction`    | none                                   | `RedactionCapability`                                                                    | `interaction = true, annotation = "", redaction = RedactionConfig()`                                                                                 |
-| `measurement`  | none                                   | `MeasurementCapability`                                                                  | `interaction = true, annotation = "", measurement = MeasurementConfig()`                                                                             |
-| `stamp`        | none                                   | `StampCapability`, `FileStampLibraryStore`                                               | `stamp = StampConfig()` (with `interaction = true, annotation = ""` to place)                                                                        |
-| `page-edit`    | none                                   | `PageEditCapability`                                                                     | `pageEdit = true`                                                                                                                                    |
-| `view-manager` | none                                   | `ViewManagerCapability`                                                                  | `viewManager = true`                                                                                                                                 |
-| `shell`        | none                                   | `ShellCapability`                                                                        | `shell = true`                                                                                                                                       |
-| `i18n`         | none                                   | `I18nCapability`, `AssetLocaleLoader`                                                    | `i18n = I18nConfig(...)` with `AssetLocaleLoader(context.assets)` as its loader                                                                      |
-| `commands`     | none                                   | `CommandsCapability`, `CommandHandler`                                                   | `commands = true`                                                                                                                                    |
-| `actions`      | none                                   | `ActionsCapability`, `JavaScriptSandboxEngineFactory` (`embedpdf-javascript`)            | `actions = ActionsConfig.forCurrentTimeZone(javascript = ActionsJavaScriptConfig(enabled = true, engine = JavaScriptSandboxEngineFactory(context)))` |
-| `signature`    | `FORMS`                                | `SignatureCapability`, `AndroidKeyStoreSigner`, `TrustAnchors`, `HttpSignatureTransport` | `interaction = true, form = FormConfig(), signature = SignatureConfig()`                                                                             |
+| Plugin         | `PdfReaderModel` feature               | Kotlin                                                                                                      | `ViewerConfig`                                                                                                                                       |
+| -------------- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `metadata`     | none                                   | `MetadataCapability`                                                                                        | `metadata = true`                                                                                                                                    |
+| `search`       | `SEARCH`                               | `SearchCapability`, `SearchModel`, `SearchBar`, `SearchHighlightOverlay`                                    | `search = SearchConfig()`                                                                                                                            |
+| `render`       | every reader                           | `RenderCapability`, `PageImageView`, `TiledPageModel`, `TiledPageImage`, `ThumbnailModel`, `ThumbnailStrip` | `render = RenderConfig()`                                                                                                                            |
+| `interaction`  | `SELECTION`, `TOOLS`, `LINKS`, `FORMS` | `InteractionCapability`, `ToolModel`, `ToolPicker`                                                          | `interaction = true`                                                                                                                                 |
+| `feedback`     | none                                   | `FeedbackCapability`, `HapticFeedback`                                                                      | `feedback = FeedbackConfig(HapticFeedback(view))`                                                                                                    |
+| `stage`        | every reader                           | `StageCapability`, `StageReaderModel`, `StageReader`                                                        | `stage = StageConfig()`                                                                                                                              |
+| `selection`    | `SELECTION`                            | `SelectionCapability`, `TextSelectionModel`, `TextSelectionOverlay`                                         | `interaction = true, selection = true`                                                                                                               |
+| `link`         | `LINKS`                                | `LinkCapability`                                                                                            | `interaction = true, link = true`                                                                                                                    |
+| `annotation`   | `TOOLS`                                | `AnnotationCapability`, `AnnotationModel`, `AnnotationOverlayModel`, `AnnotationOverlay`                    | `interaction = true, annotation = ""`                                                                                                                |
+| `history`      | none                                   | `HistoryCapability`, `HistoryModel`, `HistoryControls`                                                      | `history = true`                                                                                                                                     |
+| `outline`      | none                                   | `OutlineCapability`, `OutlineModel`, `OutlinePanel`                                                         | `outline = true`                                                                                                                                     |
+| `attachment`   | none                                   | `AttachmentCapability`, `AttachmentModel`, `AttachmentPanel`                                                | `attachment = true`                                                                                                                                  |
+| `form`         | `FORMS`                                | `FormCapability`, `FormLayerModel`, `FormLayer`                                                             | `interaction = true, form = FormConfig()`                                                                                                            |
+| `redaction`    | none                                   | `RedactionCapability`                                                                                       | `interaction = true, annotation = "", redaction = RedactionConfig()`                                                                                 |
+| `measurement`  | none                                   | `MeasurementCapability`                                                                                     | `interaction = true, annotation = "", measurement = MeasurementConfig()`                                                                             |
+| `stamp`        | none                                   | `StampCapability`, `FileStampLibraryStore`                                                                  | `stamp = StampConfig()` (with `interaction = true, annotation = ""` to place)                                                                        |
+| `page-edit`    | none                                   | `PageEditCapability`                                                                                        | `pageEdit = true`                                                                                                                                    |
+| `view-manager` | none                                   | `ViewManagerCapability`                                                                                     | `viewManager = true`                                                                                                                                 |
+| `shell`        | none                                   | `ShellCapability`                                                                                           | `shell = true`                                                                                                                                       |
+| `i18n`         | none                                   | `I18nCapability`, `AssetLocaleLoader`                                                                       | `i18n = I18nConfig(...)` with `AssetLocaleLoader(context.assets)` as its loader                                                                      |
+| `commands`     | none                                   | `CommandsCapability`, `CommandHandler`                                                                      | `commands = true`                                                                                                                                    |
+| `actions`      | none                                   | `ActionsCapability`, `JavaScriptSandboxEngineFactory` (`embedpdf-javascript`)                               | `actions = ActionsConfig.forCurrentTimeZone(javascript = ActionsJavaScriptConfig(enabled = true, engine = JavaScriptSandboxEngineFactory(context)))` |
+| `signature`    | `FORMS`                                | `SignatureCapability`, `AndroidKeyStoreSigner`, `TrustAnchors`, `HttpSignatureTransport`                    | `interaction = true, form = FormConfig(), signature = SignatureConfig()`                                                                             |
 
 A feature installs its plugins and makes their models in the ready session: `search`,
-`selection`, `tools` and `form`. For a plugin no feature installs, add it in the model's
+`selection`, `tools`, `overlay` (with `TOOLS`) and `form`. For a plugin no feature installs, add it in the model's
 `configure`. `PdfReader` then shows the outline, attachment and history views itself. For any
 other plugin, make its model from `session.viewer`, as the
 [Compose reader guide](/docs/native/android/compose-reader#compose-the-pieces) does for thumbnails.
@@ -220,8 +225,10 @@ viewer.setCommandsPlatform(platform)
 | `DOCUMENT`    | `document:download`, `document:print`                                                                                                                                      |
 
 A list doesn't install its plugin. Without the plugin its commands are there, but disabled or
-hidden. `document:print` never runs, because printing isn't implemented. It's hidden by default, and
-shows disabled when the `notAllowed` command setting is `DISABLE`.
+hidden. `document:print` never prints, because printing isn't implemented. For an open document
+it's hidden by default, and shows disabled when the `notAllowed` command setting is `DISABLE`. With
+no document, or one that's still loading, locked or failed, it can still show, and running it on
+such a document throws `not-ready`. Leave it out of your menus by its id.
 
 In a suspend function, use the started `viewer` and open `document` to list the commands and run
 one. A run that fails throws its error.
@@ -238,28 +245,40 @@ when (val result = commands.execute("zoom:fit-width", document)) {
 ```
 
 The package binds no keys. For a hardware keyboard, pass each key press to
-`commands.matchStroke(stroke, isMac = false)` to find its command.
+`commands.matchStroke(stroke, isMac = false, inTextField = editing)` to find its command, where
+`editing` is whether a text field has focus. It's `false` when you leave it out, and then Backspace
+in an editor matches `annotation:delete`.
 
 > Important: Without `setCommandsPlatform`, a copy throws `invalid-input`, but `document:download`
-> reports that it ran and saves nothing.
+> and `snapshot:save` report that they ran and save nothing.
 
 ## Use JSON where the typed API stops
 
-A few calls take the engine's own JSON, for a field the typed layer doesn't cover yet:
+Some calls take the engine's own JSON, for a field the typed layer doesn't cover yet, such as
 `annotation(settingsJson)` on the builder, `AnnotationCapability.update(ref, patchJson)`, and the
-`create`, `update` and `addWidget` overloads of `FormCapability`. Prefer the typed calls. The JSON
-follows the engine and can change with it.
+`create`, `update` and `addWidget` overloads of `FormCapability`. Prefer the typed calls where
+there is one: `FormCapability.updateWidget` takes only JSON. The JSON follows the engine and can
+change with it.
 
 ## Enable PDF JavaScript
 
 Add the `embedpdf-javascript` artifact to your app and give the actions plugin your
 `JavaScriptSandboxEngineFactory`. This suspend function takes your Android `context` and the
 PDF `bytes` to open. Use `ActionsConfig.forCurrentTimeZone` if the scripts should use the
-current device time zone.
+current device time zone. The offset stays fixed for the viewer's lifetime.
+
+Install the form and annotation plugins too, because they apply what a script changes in a field
+or an annotation. Without them the script still runs, but its changes are dropped. The events of
+`viewer.actions(document)` then report an `ActionsEventDiagnosticReported` whose code is
+`NO_COMMIT_SINK`.
 
 ```kotlin
 JavaScriptSandboxEngineFactory(context).use { scripts ->
     val config = ViewerConfigBuilder()
+        // These apply what a script changes. Annotation and form need interaction.
+        .interaction()
+        .annotation()
+        .form(FormConfig())
         .actions(ActionsConfig(javascript = ActionsJavaScriptConfig(enabled = true, engine = scripts)))
     PdfViewer(config).use { viewer ->
         viewer.start()
@@ -282,3 +301,8 @@ JavaScriptSandboxEngineFactory(context).use { scripts ->
 > Note: PDF JavaScript needs API 26 and a WebView for which `JavaScriptSandbox.isSupported()`
 > is true. The viewer runs without scripts when the sandbox isn't available and reports the
 > reason through `observeReportedErrors()`.
+
+> Important: A script that runs past its time budget, 50 ms by default, is abandoned. On a WebView
+> whose sandbox can't stop a running script, that script runs on, and the viewer reports
+> `unsupported` once through `observeReportedErrors()`. Memory and stack budgets aren't enforced.
+> The sandbox's own limits apply.

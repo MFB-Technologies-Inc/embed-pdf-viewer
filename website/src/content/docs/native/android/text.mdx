@@ -36,6 +36,10 @@ search.clear()
 The scan starts at the stage's current page when the stage plugin is installed. `goToHit(index)`
 jumps to one hit, and a search for an empty text clears the session.
 
+`search` also returns when a newer search replaces it or `cancel()` stops it, and the result's
+`status` says which. Stopping a search, also by cancelling the calling coroutine, keeps the hits
+found so far. `clear()` drops them.
+
 ## Scan without a session
 
 In a suspend function, use the started `viewer` and open `document` with search enabled.
@@ -101,24 +105,35 @@ if (selection.canCopy()) {
 }
 ```
 
+`select` also takes a `SelectionInputRange`, which can cross pages, or a `SelectionInputSpan` of
+characters on one page. `selectWord` and `selectLine` select at a page point, and return `false` off
+the text or before `ensureLoaded`. `selectPage` and `selectAll` take a page or the whole document.
+
+`readText()` joins the pages of a selection with a newline.
+
+Selecting needs `doc.text.select`, and these calls throw `permission-denied` without it. Check `canSelect()`
+first if a document might not allow selecting.
+
 Text indices, as in a hit or a range, count the page's own characters. They aren't offsets into a
 Kotlin `String`.
 
 ## Select by dragging
 
 To select from a drag of your own, pass its `start` and its later `moves`, in page space, to this
-suspend function. `StageReader`'s `visiblePage.pagePoint` converts from the page's frame.
+suspend function. `StageReader`'s `visiblePage.pagePoint(point, info)` converts from the page's
+frame, in dp. Divide a Compose pointer position, which is in pixels, by the density first.
 
 ```kotlin
 val selection = viewer.selection(document)
 selection.ensureLoaded(page)
-// false when there's no text at the point.
-if (!selection.beginGesture(start, page)) return
+var began = false
 try {
-    moves.collect { point -> selection.extend(point, page) }
+    // Not cancellable, so a gesture that opened is always known and ended.
+    withContext(NonCancellable) { began = selection.beginGesture(start, page) }
+    // false when there's no text at the point.
+    if (began) moves.collect { point -> selection.extend(point, page) }
 } finally {
-    // Ends the gesture when the drag is cancelled too.
-    withContext(NonCancellable) { selection.endGesture() }
+    if (began) withContext(NonCancellable) { selection.endGesture() }
 }
 ```
 

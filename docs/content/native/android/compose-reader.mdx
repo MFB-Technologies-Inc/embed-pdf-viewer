@@ -31,12 +31,13 @@ add it.
 a stroke or shape while you make it. After a commit it keeps drawing it until the page image
 shows the new render, so the mark never blinks out. In a `StageReader` of your own, place
 `AnnotationOverlay` over each page with `session.overlay` and run its `start()` once yourself.
-A model you build yourself also needs `pageRendered(page)` each time
-`StageReaderModel.presentedRevisions` moves; the session's model gets it already.
+A model you build yourself takes `reader::presentedRevision` as its `revision`, not `renderRevision`,
+and needs `pageRendered(page)` each time `StageReaderModel.presentedRevisions` moves. The session's
+model has both already.
 
 Each annotation change reads every page the overlay shows again, a commit on another page
-included. Selection handles and a live move, resize or rotate aren't drawn by the overlay: they
-show once the page re-renders. A form-field tool's preview draws without the field's tint or
+included. The overlay never draws selection handles, and a live move, resize or rotate shows only
+once the page re-renders. A form-field tool's preview draws without the field's tint or
 placeholder.
 
 Leave out a feature you don't want instead of turning its plugin off in `configure`: that makes
@@ -45,6 +46,8 @@ every open end in `Failed` with `unsupported`.
 Three panels need a plugin no feature installs. Add it in `configure`, and `PdfReader` shows
 its view: `outline()` adds a Bookmarks toggle, `attachment()` an Attachments toggle, and
 `history()` undo and redo under the pages. The thumbnails panel is always there.
+The model calls `configure` on the main thread for each viewer it starts, so again for an open after
+`close()`.
 
 ## Use the ready-made reader
 
@@ -97,8 +100,9 @@ On a ready document, a drag pans, a pinch zooms and a double tap zooms. The feat
   active.
 
 > Note: With `SELECTION`, a pan begins only once the finger has moved 10 dp past the system's touch
-> slop, so a long press can start a selection. The pan starts from where the drag crossed, so the page doesn't
-> jump, but a still touch no longer stops a fling.
+> slop, so a tap that moves a little doesn't cancel a double tap's zoom or the scroll to a link. The
+> pan starts from where the drag crossed, so the page doesn't jump, but a still touch no longer stops
+> a fling.
 
 ## Select, move and resize annotations
 
@@ -126,7 +130,9 @@ val selected by produceState(emptyList<AnnotationInfo>(), session) {
         coroutineScope {
             launch(start = CoroutineStart.UNDISPATCHED) {
                 annotations.observeEvents().collect { event ->
-                    if (event is AnnotationEventSelectionChanged || event is AnnotationEventUpdated) {
+                    if (event is AnnotationEventSelectionChanged || event is AnnotationEventUpdated ||
+                        event is AnnotationEventResynced
+                    ) {
                         value = annotations.selected()
                     }
                 }
@@ -145,15 +151,18 @@ PdfReader(
     pageOverlay = { visiblePage, shown ->
         val info = shown.pageInfo(visiblePage)
         if (info != null) {
-            for (annotation in selected.filter { it.page == visiblePage.page }) {
-                val rect = visiblePage.localRect(annotation.rect, info)
-                // Handles no touches, so a drag still reaches the tool under it.
-                Box(
-                    Modifier
-                        .absoluteOffset(rect.left.dp, rect.top.dp)
-                        .size(rect.width().dp, rect.height().dp)
-                        .border(1.dp, Color.Blue),
-                )
+            // Offsets count from the page's left edge, in a right-to-left layout too.
+            Box(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
+                for (annotation in selected.filter { it.page == visiblePage.page }) {
+                    val rect = visiblePage.localRect(annotation.rect, info)
+                    // Handles no touches, so a drag still reaches the tool under it.
+                    Box(
+                        Modifier
+                            .absoluteOffset(rect.left.dp, rect.top.dp)
+                            .size(rect.width().dp, rect.height().dp)
+                            .border(1.dp, Color.Blue),
+                    )
+                }
             }
         }
     },
@@ -267,36 +276,63 @@ Column(Modifier.fillMaxSize()) {
 ```
 
 `StageReader` renders each page and redraws it when the engine invalidates it, so edits, undo and
-redo show. `PageImageView` renders one page straight from a `RenderCapability`, with no model.
+redo show. It caps each page image at `StageReaderModel.MAX_PAGE_PIXELS`, the pixels of a 4096 by
+4096 image, and draws no detail tiles, so a page goes soft at deep zoom. The same goes for
+`PdfReader`. `PageImageView` renders one page straight from a `RenderCapability`, with no model.
 `TiledPageImage` composes a page from a base image and detail tiles over a `TiledPageModel`, for a
 surface of your own that zooms deep. Make one `RenderViewDemand` for the surface with
 `render.viewDemand(viewId)`, share it between the page models, and dispose of it with the surface.
+Neither follows edits by itself. Pass a new `revision` when the page is invalidated. A
+`RenderRevisions` counts invalidations for each page while its `run()` is running.
+
+`OutlinePanel` moves the stage to a bookmark's page itself. Pass `onActivation` to open a bookmark
+that holds a web address, which otherwise does nothing.
+
+`AttachmentPanel` imports files with the system's document picker, saves one only after
+"Save copy…", and asks before it removes one. When you give a panel a new model, an open form,
+dialog, import or download of the old one is dropped. In a layout of your own, your app still asks
+for passwords, closes documents and destroys the viewer.
+
+`HistoryControls` enables its buttons again once an undo or redo is submitted, before the engine
+confirms it. [Undo a change](/docs/native/android/document-structure#undo-a-change) shows how to hear the outcome.
 
 `ThumbnailStrip` doesn't scroll to `current` and shows no error. The page list is a snapshot, so
-after a page edit make a new `ThumbnailModel` from the new list.
+after a page edit make a new `ThumbnailModel` from the new list. The strip's cell isn't public. For a
+layout of your own, such as a grid, run the `ThumbnailModel` with `run()`, call `load(page)` when a
+cell appears and again when its entry in `pageRevisions` changes, and draw the bitmaps in `images`.
 
-`PAN` scrolls only while the stage's `registerScrollHandler()` registration is held. `PdfReaderModel`
-makes that call for you with `TOOLS`. Make it yourself for a `StageReaderModel` you build.
+`PAN` scrolls only after the stage's `registerScrollHandler()` is called, and until you call
+`unregister()` on what it returns. You don't need to keep that object. `PdfReaderModel` makes the
+call for you with `TOOLS`. Make it yourself for a `StageReaderModel` you build.
 
 `ToolPicker` shows one toggle per tool you name over a `ToolModel`, which `session.tools` holds.
-For a picker of your own, `isSelected`, `isDisabled` and `buttonTapped` on that model follow the
-same rules.
+A tap on a tool activates it, and a tap on the active tool returns to the default one. A tool the
+session can't use is disabled unless it's active. For a picker of your own, `isSelected`,
+`isDisabled` and `buttonTapped` on that model follow the same rules. Run the model once with `run()` if no `ToolPicker` shows it, or every tool stays
+disabled. Collect `activeToolId`, `usable` and `submitting` so your picker redraws. Without `TOOLS`,
+make one with `ToolModel(viewer.interaction(document))`, which needs `interaction()` in the config.
 
 `TextSelectionOverlay` takes every touch in its frame by default, with
 `TextSelectionActivation.DRAG`, so the reader under it stops panning. That fits a selection mode
 your app switches on. With `LONG_PRESS`, which `PdfReader` uses, a plain drag stays with the
 reader. Set the reader model's `panBeginsOnMovement` to true under such an overlay, so a drag
-moves nothing until it is 10 dp past the touch slop. When a drag ends on text, the overlay offers Copy
+moves nothing until it is 10 dp past the touch slop. When a drag that began on text ends, the overlay offers Copy
 in the text toolbar, and TalkBack gets the same action.
 
 `SearchBar` calls its `onActiveHit` for each hit that becomes active. Call the model's
-`revealActiveHit()` there to scroll to it, as `PdfReader` does.
+`revealActiveHit()` there to scroll to it, as `PdfReader` does. A query submitted again can report
+the same hit again, so make the callback safe to repeat. A hit the model already
+holds when the bar appears isn't reported. A new model over a search that's already running reports
+its active hit once. For a bar of your own, `SearchModel.canClear` says when to enable the clear
+button.
 
 The engine leaves search highlights to the UI. `SearchHighlightOverlay` draws each line of
 each hit on the page, using `highlight.color`, `highlight.activeColor`, and the
-`highlight.blendMode` from `SearchModel.highlight`. The overlay maps page coordinates to the
+`highlight.blendMode` from `SearchModel.highlight`. By default a hit is yellow (`#ffd500`) and the
+active one orange (`#ff9632`), both multiplied with the page. The overlay maps page coordinates to the
 frame, so it follows zoom and rotation. `PdfReader` places it below the text selection.
-The overlay takes no touches and adds no semantics.
+The overlay takes no touches and adds no semantics. Pass it `color`, `activeColor` or `blendMode` to
+override the settings.
 
 > Note: Colors accept CSS hex, `rgb()`, `rgba()`, or a basic color name. An unrecognized
 > value uses the plugin's default for that slot. Below API 29, blend modes outside Porter-Duff
@@ -305,23 +341,36 @@ The overlay takes no touches and adds no semantics.
 
 ## Draw over a page and take its touches
 
-`pageOverlay` draws in the page's frame, with its origin at the page's top left. In a `StageReader`
+`pageOverlay` draws in the page's frame, with its origin at the page's top left. In a right-to-left
+layout `PdfReader` starts a child smaller than the page at the right edge, so place children in a
+`Box(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft)`. In a `StageReader`
 of your own, `visiblePage.localRect(rect, info)` turns a page-space rect into one in that frame, in
 dp, and `visiblePage.pagePoint` turns a point back. Both include the page's own rotation and the
 stage's.
 
 A drag your overlay consumes never pans the page. A tap is different: one your overlay handles
 still reaches the reader, where it follows a link or selects an annotation, unless your overlay
-also consumes the lift. `Modifier.pointerInput(Unit) { detectTapGestures { } }` does that. When an
+also consumes the lift. `Modifier.pointerInput(Unit) { detectTapGestures { } }` does that. It
+consumes the down too, so a drag that starts there neither pans nor draws. Put it only on the parts
+of the overlay that handle taps. Where your overlay has a `pointerInput` or `clickable`, text
+selection and form fields under it get no touches, not even ones you don't consume. When an
 overlay needs every touch, such as a drawing surface, set `session.reader.isPanEnabled` to false
 while it works. That stops only the pan: a pinch still zooms.
 
 ## Add haptics
 
-The viewer asks for haptic feedback through the `feedback` plugin. Install it with
-`configure = { it.feedback(FeedbackConfig(HapticFeedback(view))) }`. For a viewer you make inside a
-composition, `rememberHapticFeedback()` returns one for the current view. It holds the view weakly,
-so a viewer that outlives the screen drops its feedback instead of keeping the screen alive.
+The `feedback` plugin plays haptics through a provider such as `HapticFeedback(view)`. `PdfReader`
+and `StageReader` never ask for one, so installing the plugin doesn't change how they feel. Ask from
+your own code, with `selection()`, `impact(weight)` or `notify(kind)` on `viewer.feedback()`. The
+engine asks by itself only when you dispatch a `PointerSample` of your own whose `gesture` is
+`PointerGesture.LONG_PRESS` and `clickCount` is 2, and it selects a word.
+
+`rememberHapticFeedback()` returns a provider for the current view. Make the provider first and then
+name it in the model's block, as in `configure = { it.feedback(FeedbackConfig(haptics)) }`. The model
+keeps the block, so a view used inside it would stay in memory with its screen. The provider holds
+its view weakly and does nothing once that view is gone. A viewer keeps the provider it started with,
+so for a model that outlives the screen, write a `PlatformFeedback` that forwards to the current
+screen's.
 
 ## Enable form input
 
@@ -413,4 +462,10 @@ overlay of your own, read a page's info with `viewer.page(page, document)` inste
 
 To get those layers on an added page, save the document and pass the bytes to the model's `open`,
 with the password if it has one. The cost is a full reload that loses the undo history and the
-reader's position. Moved, rotated and deleted pages need none of this.
+reader's position. Pages you move or rotate keep those layers, and so do the pages left
+after a delete.
+
+`PdfReader`'s thumbnails panel doesn't follow any page edit. It keeps the list, order and rotation
+from when the document opened, and can outline the wrong page. Open the saved bytes to refresh it,
+or lay out a `ThumbnailStrip` of your own with a new `ThumbnailModel` made from
+`viewer.pages(document)`.

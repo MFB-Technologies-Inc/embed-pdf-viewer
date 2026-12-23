@@ -35,6 +35,10 @@ A realm that runs past its budget is closed: the call returns `timedOut` and the
 ```kotlin
 JavaScriptSandboxEngineFactory(context).use { scripts ->
     val config = ViewerConfigBuilder()
+        // These apply what a script changes. Annotation and form need interaction.
+        .interaction()
+        .annotation()
+        .form(FormConfig())
         .actions(ActionsConfig(javascript = ActionsJavaScriptConfig(enabled = true, engine = scripts)))
     PdfViewer(config).use { viewer ->
         viewer.start()

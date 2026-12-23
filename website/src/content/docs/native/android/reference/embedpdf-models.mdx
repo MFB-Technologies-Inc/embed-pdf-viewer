@@ -14,13 +14,15 @@ Observable models over a `PdfViewer`, one per feature. Start with `PdfReaderMode
 
 Where to start:
 
-* A whole reader: `PdfReaderModel`, `PdfViewerViewModel`
+* A whole reader: `PdfReaderModel`
+
+* A viewer and its open documents: `PdfViewerViewModel`, `ViewerModel`
 
 * Pages: `StageReaderModel`, `TiledPageModel`, `ThumbnailModel`, `RenderRevisions`
 
 * Text: `SearchModel`, `TextSelectionModel`
 
-* Tools, annotations and forms: `ToolModel`, `AnnotationOverlayModel`, `FormLayerModel`
+* Tools, annotations and forms: `ToolModel`, `AnnotationModel`, `AnnotationOverlayModel`, `FormLayerModel`
 
 * Panels: `OutlineModel`, `AttachmentModel`, `HistoryModel`
 
@@ -3305,7 +3307,7 @@ Records that [page](/docs/native/android/reference/embedpdf-models#api-90c123ae8
 var panBeginsOnMovement: Boolean
 ```
 
-Whether a pan begins only once the finger has moved more than [PAN\_MOVEMENT\_THRESHOLD](/docs/native/android/reference/embedpdf-models#api-d1b38ad557e0b0ea04f17d0e) from where it landed. Until then a drag's changes open no stage gesture, and a drag that ends before then flings nothing. False by default, so a touch opens the gesture where it lands and stops a fling under it. Turn it on when something above the reader delays its drag until the touch moves or lifts, as a long-press gesture does. The pan begins from the point where the drag crosses the threshold, so the page does not jump. The cost: the first stretch of a drag does not scroll, and a still touch or a tap does not stop a fling.
+Whether a pan begins only once the drag's translation is more than [PAN\_MOVEMENT\_THRESHOLD](/docs/native/android/reference/embedpdf-models#api-d1b38ad557e0b0ea04f17d0e). `StageReader` counts a translation from where the finger passed the system's touch slop, so the finger moves the slop and the threshold before the page does. Until then a drag's changes open no stage gesture, and a drag that ends before then flings nothing. False by default, so a touch opens the gesture where it lands and stops a fling under it. Turn it on when something above the reader delays its drag until the touch moves or lifts, as a long-press gesture does. The pan begins from the point where the drag crosses the threshold, so the page does not jump. The cost: the first stretch of a drag does not scroll, and a still touch or a tap does not stop a fling.
 
 <a id="api-55b177658050d034045fe828" />
 

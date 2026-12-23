@@ -45,6 +45,11 @@ for (failure in result.failed) println("${failure.name}: ${failure.error.message
 for (skip in result.skipped) println("${skip.name} skipped: ${skip.reason}")
 ```
 
+`form.setValue(value, ref)` writes one field and returns it as it reads after the write. A value the
+form's own validation refuses doesn't throw: the result's `status` is `FormSetValueStatus.REJECTED`
+and the field keeps its old value, so check it. `setValues` doesn't run each field's keystroke and
+validation scripts. Call `validateValues()` afterwards to check them.
+
 Use the started `viewer` and open `document` in a suspend function to check required fields,
 formatting, and validation scripts before exporting values as JSON by fully qualified name.
 
@@ -106,6 +111,10 @@ that key.
 viewer.setSigner(AndroidKeyStoreSigner(alias))
 ```
 
+> Note: The signer shows no prompt of its own. If the key needs user authentication, authenticate
+> the user before signing, or it fails with `permission-denied`. For a key that needs a prompt for
+> every use, pass a `SignatureProvider` that shows a `BiometricPrompt` over the `Signature`.
+
 Use the started `viewer` and open `document` from a suspend function after setting the signer.
 The `artwork` bytes are the mark's appearance and can be PDF, PNG, or JPEG.
 
@@ -135,16 +144,17 @@ for (verdict in signatures.validate()) {
 }
 ```
 
-`signatures.hasValidationFailed()` is true when the last check failed instead of reaching a
-verdict. Call `validate()` to try again.
+`signatures.hasValidationFailed()` is true when a check failed and there are no verdicts for the
+current document and trust. Call `validate()` to try again. If that call fails while there are
+current verdicts, it throws and the flag stays false.
 
 ## Trust from your own server
 
 The native viewer doesn't download or parse the EU trusted lists or the Adobe Approved Trust
 List (AATL). Read them on your server instead, for example with upstream's
 `readEuTrustedLists` or `trustListRoute`, and send the app the certificates to trust. Pass
-them to `trustedCertificates`, which takes each certificate with the uses it may vouch for
-and the name a verdict shows, and set the port with `viewer.setTrust`. Several sources combine
+them to `trustedCertificates`, which takes each certificate with the uses it may vouch for,
+the signers allowed under it (`signers`, any when left out) and the name a verdict shows, and set the port with `viewer.setTrust`. Several sources combine
 with `combineTrust`, and a source the app asks itself goes through `foreignTrust`.
 
 ```kotlin
@@ -163,6 +173,9 @@ signatures.validate()
 val verdict = signatures.documentVerdict()
 println("${verdict?.shownSummary}, trusted through ${verdict?.decidedBy?.trustedThrough}")
 ```
+
+`trustedThrough` is then a `SignatureTrustSourceApp` with the `name` you gave, not a
+`SignatureTrustSourceEuTrustedList`, because the certificates came from your app.
 
 A trust change marks the held verdicts out of date at once: `hasPendingVerdicts()` reads
 true until the check that follows publishes a `Validated` event. `documentVerdict()` gives
@@ -210,12 +223,15 @@ signatures.observeEvents().collect { event ->
 
 `SignatureMode` decides what `place` does with a mark in a field:
 
-| Mode                | A mark placed in a field                                                                                                                                               |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SIGN`, the default | Signs with the viewer's signer. Without one it throws `invalid-input`. With the `allowCertify` setting on, the first mark sends `SignatureEventSignRequested` instead. |
-| `VISUAL`            | Is drawn in, and nothing is sealed.                                                                                                                                    |
-| `FINISH`            | Is drawn in. `finish` seals it later.                                                                                                                                  |
-| `ASK`               | Isn't drawn. `SignatureEventSignRequested` arrives, and your app decides.                                                                                              |
+| Mode                | A mark placed in a field                                                                                                                                                                                         |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SIGN`, the default | Signs with the viewer's signer. Without one it throws `invalid-input`. With the `allowCertify` setting on, a mark sends `SignatureEventSignRequested` instead for as long as no field in the document is signed. |
+| `VISUAL`            | Is drawn in, and nothing is sealed.                                                                                                                                                                              |
+| `FINISH`            | Is drawn in. `finish` seals it later.                                                                                                                                                                            |
+| `ASK`               | Isn't drawn. `SignatureEventSignRequested` arrives, and your app decides.                                                                                                                                        |
+
+A tap on an image field makes it the target too, and `place` puts the mark in as its picture
+whatever the mode. If your form has image fields, check which kind `askForMark` was given.
 
 `signatures.fill(field, mark)` draws a mark in whatever the mode, and `signatures.clearField(field)`
 takes it out again.
@@ -253,8 +269,12 @@ instead, as [described below](/docs/native/android/forms-and-signatures#save-or-
 
 Set `viewer.setSignatureTransport(HttpSignatureTransport())` alongside your signer and trust
 anchors when your signing or validation configuration uses a timestamp or revocation route. Set those routes
-on `SignatureConfig`, as `timestampAuthority` and `revocation`, or a timestamp authority for one
-signing on `SignatureSignInput`.
+on `SignatureConfig`: `timestampAuthority` for timestamps, `revocation` for the answers stored in
+the file after each signing, and `validationRevocation` for the lookups made whenever signatures are
+checked. That includes the check when a signed document opens, not only `validate()`. Both
+revocation routes need trust anchors. Without a transport every request fails with no reply, so
+signing with a `timestampAuthority` fails. `SignatureSignInput` takes a timestamp authority for one
+signing.
 Use `viewer.setTrust(TrustAnchors.fromAssets(context.assets, listOf("trust/our-ca.pem")))`
 with your asset path. The transport uses `HttpURLConnection` and sends one POST per request.
 The engine handles retries, delays, status interpretation, and error text.
