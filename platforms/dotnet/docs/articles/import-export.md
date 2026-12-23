@@ -147,8 +147,9 @@ database:
 
 The cost is that a bundle only adds. An annotation that came with the PDF is in it too, and imports
 as a `name-conflict` when it has a name and as a duplicate when it doesn't. A user's change to it,
-or its deletion, isn't restored. For a PDF that already has annotations, save the PDF or [a
-layer](opening-and-saving.md#save), or use sync.
+or its deletion, isn't restored. And if the PDF came with one the engine can't make, such as a text
+box that names no font, the whole import throws and nothing you stored loads. For a PDF that already
+has annotations, save the PDF or [a layer](opening-and-saving.md#save), or use sync.
 
 Store each annotation as it changes when your database needs rows to query. Listen to
 [the annotation events](annotations.md#follow-changes) and write each one:

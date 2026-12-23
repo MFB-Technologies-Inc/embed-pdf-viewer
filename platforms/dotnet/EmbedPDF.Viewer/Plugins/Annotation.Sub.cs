@@ -473,7 +473,7 @@ public sealed class AnnotationThreadsCapability : IDisposable
         return viewer.RunCancellable(token => handle.SetMarked(Ffi.ToFfi(annotationRef), marked, token), cancellationToken);
     }
 
-    /// <summary>Deletes one comment.</summary>
+    /// <summary>Deletes a reply. The thread's first comment deletes the annotation itself and every reply.</summary>
     public Task DeleteAsync(AnnotationRef annotationRef, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(annotationRef);

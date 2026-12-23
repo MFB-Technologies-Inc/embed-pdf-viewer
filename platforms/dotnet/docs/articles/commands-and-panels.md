@@ -232,9 +232,12 @@ Register both for each document, with `handler` a `PinHandler`:
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/CommandsAndPanels.cs#register-tool)]
 
 Go back to the default tool before you unregister yours. The hub doesn't, and the document is left
-with an active tool nobody handles. Pass `permission` to `RegisterToolAsync` when only some users
-may use the tool, and `CanUseToolAsync` and its `tool:pin` command follow it. Your page view has to
-[send pointer events](viewing.md#pointer-touch-and-wheel) for any of this to run.
+with an active tool nobody handles. Your page view has to [send pointer
+events](viewing.md#pointer-touch-and-wheel) for any of this to run.
+
+When only some users may use the tool, pass `permission` to `RegisterToolAsync`. `CanUseToolAsync`
+and the `tool:pin` command follow it, but it doesn't stop the tool: `ActivateToolAsync` still turns
+it on and your handler still gets the gestures. Check again in the handler.
 
 `ObserveEvents` on the hub follows it all:
 

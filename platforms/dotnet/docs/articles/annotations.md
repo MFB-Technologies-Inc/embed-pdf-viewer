@@ -78,10 +78,11 @@ reply. `replacement` is the text your user suggests:
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#shapes)]
 
 Every shape shares `Color` for the line, `InteriorColor` for the fill, `Opacity`, `StrokeWidth`,
-`BorderStyle` and `DashArray`. A color has no transparency of its own; use `Opacity`. Set `Color`
-to `JsonNullable<AnnotationColor>.Null` for a shape with no line. `CloudyIntensity` goes from 0 to
-2, on rectangles, ellipses and polygons. Of the line endings, the arrows drawn as triangles, the
-square, the circle and the diamond are filled with `InteriorColor`.
+`BorderStyle` and `DashArray`. A color has no transparency of its own; use `Opacity`. Set `Color` to
+`JsonNullable<AnnotationColor>.Null` for a shape with no line. `CloudyIntensity` takes a number
+above 0, usually 1 or 2, on rectangles, ellipses and polygons, and `JsonNullable<double>.Null` for
+no clouds. Of the line endings, the arrows drawn as triangles, the square, the circle and the
+diamond are filled with `InteriorColor`.
 
 `Rotation` is in degrees, clockwise as the user sees it. `Box` is the shape before the turn, and
 `Rect` on the created annotation is the upright rectangle that holds the result.
@@ -158,6 +159,11 @@ carry. `CanDuplicateAsync` answers `false` for a locked annotation or one that w
 `DeleteAsync` also removes the annotation's popup and every reply to it. It deletes all of them or
 none: when one is somebody else's and the user may not delete it, the call throws. `CanDeleteAsync`
 takes the replies into account.
+
+A [group](#tools-selection-and-comments) hangs off its first member. Deleting that one deletes the
+whole group, and with a suggested replacement, deleting the caret takes the strikeout along.
+Deleting another member removes only that one. To keep the rest, call `UngroupAsync` on the
+selection first.
 
 ### Flags
 
@@ -251,7 +257,9 @@ personal check: `MarkedBy` lists who set theirs. Hide the buttons that
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#delete-thread)]
 
-`DeleteAsync` on the threads removes one comment. A measurement's comment is its label, so
+`DeleteAsync` on the threads removes the reply you pass. Pass the thread's first comment and it
+deletes the annotation itself with every reply. To clear only that comment's text, call
+`SetTextAsync` with an empty string. A measurement's comment is its label, so
 `SetTextAsync` throws `invalid-input` for one.
 
 ### Notes and formatted comments

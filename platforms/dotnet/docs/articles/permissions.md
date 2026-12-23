@@ -190,9 +190,11 @@ missing permission in a sentence for your logs, and there's no property to read 
 arrive in an event, such as <xref:EmbedPDF.AnnotationEvent.WriteFailed>, carry a
 <xref:EmbedPDF.PluginErrorInfo>, whose `Permission` holds the name when there is one.
 
-Two things don't throw. A list the person may not read comes back empty: without `doc.annotate.read`,
-`ListAsync` returns no annotations. And a tool they may not use still activates, but draws nothing.
-Disable its button when <xref:EmbedPDF.InteractionCapability.CanUseToolAsync*> is `false`.
+Two things don't throw. A list the person may not read comes back empty: without
+`doc.annotate.read`, `ListAsync` returns no annotations. And an annotation tool they may not use
+still activates, but draws nothing. A [tool of your
+own](commands-and-panels.md#make-a-tool-of-your-own) has to check for itself. Disable its button
+when <xref:EmbedPDF.InteractionCapability.CanUseToolAsync*> is `false`.
 
 [Commands](commands-and-panels.md) do these checks for you. They hide what the person may never do,
 or show it disabled with <xref:EmbedPDF.NotAllowedMode>. Turning a command or a tool off only changes

@@ -14,8 +14,9 @@ The examples take `viewer`, a started <xref:EmbedPDF.PdfViewer>, and `document`,
 | Attachments | `doc.attachments.modify` to add and remove, `doc.download` to download |
 | Metadata | `doc.metadata.modify` |
 
-Reading any of them needs only `doc.open`. Each capability has `Can...Async` methods that ask, and a
-call without the permission throws `permission-denied`. [Permissions](permissions.md) has the rest.
+Reading any of them needs only `doc.open`, except a file pinned to a page, which also needs
+`doc.annotate.read`. Each capability has `Can...Async` methods that ask, and a call without the
+permission throws `permission-denied`. [Permissions](permissions.md) has the rest.
 
 ## Pages
 
@@ -183,8 +184,9 @@ An <xref:EmbedPDF.AttachedFile> also has a `MimeType`, `Description`, `SizeBytes
 `CreatedAt` and `ModifiedAt`, each `null` when the file doesn't say. They're the document's claims,
 not measurements. Its `Home` says where the file lives. `AttachmentHome.Document` is the document's
 own list. `AttachmentHome.Page` is a file pinned to a page as an annotation, listed only when the
-`Annotation` plugin is installed. `RevealAsync` selects that annotation and, with the stage plugin,
-scrolls to it. To make one, see [Attach a file to a page](stamps.md#attach-a-file-to-a-page).
+`Annotation` plugin is installed and the scope has `doc.annotate.read`. Nothing tells you one was
+left out. `RevealAsync` selects that annotation and, with the stage plugin, scrolls to it. To make
+one, see [Attach a file to a page](stamps.md#attach-a-file-to-a-page).
 
 `DownloadAsync` throws `invalid-input` for a file that unpacks to more than 256 MB, and for an entry
 that names a file but holds no content.
@@ -219,11 +221,12 @@ name it in the patch's `Clear`. A patch that sets and clears the same field thro
 | `Title`, `Author`, `Subject`, `Keywords` | Text. `Keywords` is one string, often separated by commas. |
 | `Creator` | The app the document was made in. |
 | `Producer` | The app that turned it into a PDF. |
-| `CreatedAt`, `ModifiedAt` | ISO 8601 text with its offset, such as `2009-04-01T16:39:25-07:00`. |
+| `CreatedAt`, `ModifiedAt` | ISO 8601 text, such as `2009-04-01T16:39:25-07:00`. The offset is missing when the file gives none. |
 | `Trapped` | A print-shop setting. `Unknown` when the file doesn't say. |
 
 A field the file doesn't set is `null`. The dates are strings, so parse one with
-`DateTimeOffset.Parse` to compute with it. Writing one drops its fractions of a second, and text
+`DateTimeOffset.Parse` to compute with it. Pass `DateTimeStyles.AssumeUniversal`, or a date with no
+offset is read in the machine's own time zone. Writing one drops its fractions of a second, and text
 that isn't an ISO date and time throws.
 
 Nothing updates `ModifiedAt` for you, neither an edit nor a save, so set it before you save if it
@@ -247,9 +250,10 @@ throws `invalid-input` here: set it with `UpdateAsync`.
 ## Follow changes
 
 Your own edits, an undo and other sessions' edits all arrive as events. Page changes come on the
-viewer's document events, and every other part has an `ObserveEvents` of its own. Here
-`reloadPages` and `reloadOutline` read the lists again, and `stop` is a token you cancel when the
-view goes away:
+viewer's document events, and every other part has an `ObserveEvents` of its own. Here `reloadPages`
+and `reloadOutline` read the lists again, and `stop` is a token you cancel when the view goes away.
+The outline reports nothing until it's loaded, your own edits included, so call its
+`EnsureLoadedAsync` once you follow it:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DocumentStructure.cs#events)]
 

@@ -146,7 +146,7 @@ Send those with `NotifyWidgetEventAsync` as `MouseDown` and `MouseUp`.
 
 | <xref:EmbedPDF.FormSettings> | Default | What it does |
 |---|---|---|
-| `Validation` | `Scripts` | `None` checks nothing, not even dates |
+| `Validation` | `Scripts` | `None` accepts any value as it's set, dates included. `ValidateValuesAsync` and `FinishAsync` still check |
 | `Fillable` | `All` | The kinds people may fill in; `None` makes the form read-only to them |
 | `Fields.Tint` | 0.16 | How strongly a field that's yours is tinted; 0 turns it off |
 | `Fields.TintColor` | none | The tint of a field in no group |

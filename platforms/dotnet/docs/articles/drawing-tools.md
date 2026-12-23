@@ -228,6 +228,9 @@ text box's ref:
 | `letterSpacing`, `horizontalScale` | Extra points between letters; 1 is normal width |
 | `align`, `dir` | On `Body` and a paragraph's `Properties` only |
 
+`family` takes the fonts `FontFamily` does. Another name isn't refused here: it's stored, and the
+text draws as Helvetica.
+
 > [!NOTE]
 > The keys aren't CSS. `font-weight` and other names the engine doesn't know are dropped without an
 > error.
