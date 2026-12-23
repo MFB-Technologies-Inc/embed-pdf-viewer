@@ -80,10 +80,10 @@ public static class Rendering
         #endregion
     }
 
-    public static async Task SavePng(RenderCapability render, PageRef page, string path)
+    public static async Task SavePng(RenderCapability render, PageInfo info, string path)
     {
         #region save-png
-        var rendered = await render.RenderPageAsync(page, new RenderPageOptions { Scale = 2 });
+        var rendered = await render.RenderPageAsync(info.Page, new RenderPageOptions { Scale = 2, Rotation = info.Geometry.Turn });
         await using var file = File.Create(path);
         PngWriter.Write(file, rendered.Image);
         #endregion

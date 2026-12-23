@@ -19,10 +19,11 @@ the <xref:EmbedPDF.PageRef> of a page:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/ImportExport.cs#export)]
 
-With no filter, `ExportAsync` takes every annotation. With `refs` or `pages` it takes what either
-one names, and an empty list names nothing. A selection brings what it needs: a comment brings its
-replies, a reply brings the comments above it, and an annotation and its popup come together. A page
-or annotation the document doesn't have throws.
+With no filter, `ExportAsync` takes every annotation. Form fields aren't annotations here: it leaves
+them out without a word, and a field's ref throws `not-found`. With `refs` or `pages` it takes what
+either one names, and an empty list names nothing. A selection brings what it needs: a comment
+brings its replies, a reply brings the comments above it, and an annotation and its popup come
+together. A page or annotation the document doesn't have throws.
 
 The bundle is JSON text, and you can store it as it is. Treat it as opaque: it's the engine's
 format, with a version in it, and an import checks all of it.
@@ -114,10 +115,10 @@ annotation came in without that field.
 | `parent-missing` | A reply or popup whose parent isn't in the bundle on the same page. |
 | `parent-dropped` | A reply or popup whose parent was left out. |
 | `popup-taken` | A second popup for the same annotation. |
-| `widget` | A form field's widget. Forms have [an export of their own](forms-and-signatures.md). |
+| `widget` | A form field's widget, in a bundle made elsewhere. Forms have [an export of their own](forms-and-signatures.md). |
 | `unsupported-kind` | An annotation of a kind the engine doesn't model. |
 | `unsupported-value` | A value the engine can't write: that field, or the whole annotation when it can't do without it. |
-| `unsupported-action` | The `target` or `actions` of a link the engine can't write. |
+| `unsupported-action` | A link's `target` that the engine can't write, or the `actions` of any annotation. |
 | `geospatial`, `unknown-measure` | The `measure` field, when it holds a map's scale or a kind the engine doesn't know. |
 
 `name-conflict` is why restoring the same bundle twice doesn't duplicate annotations the viewer

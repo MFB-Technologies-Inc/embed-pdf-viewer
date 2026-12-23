@@ -180,14 +180,19 @@ Pick the <xref:EmbedPDF.SaveMode> by what the document carries and who gets the 
 | `SaveMode` | What you get | When |
 |---|---|---|
 | `Incremental` | The original bytes, untouched, with your changes added at the end. | The default. Every existing signature stays valid. |
-| `Rewrite` | A new file with only the document as it is now. | After you remove something that mustn't be read again, or for a smaller file. A signed document refuses it with `permission-denied`. |
+| `Rewrite` | A new file with only the document as it is now. | After you remove something that mustn't be read again, with the exceptions below, or for a smaller file. A signed document refuses it with `permission-denied`. |
 
 > [!WARNING]
 > An incremental save still holds everything you removed. Redacted text, a deleted attachment, a
 > deleted page and the old title or author are all in the original bytes at the front of the file,
 > and anyone can get them back by cutting the end off. Save with `SaveMode.Rewrite` before you
-> share a file you removed something from. See [Save the redacted
-> file](redaction.md#save-the-redacted-file).
+> share a file you removed something from.
+>
+> For deleted pages, form fields and links a rewrite isn't enough in this version. The whole page can
+> stay in the file, unseen, when a bookmark, a link, a form field or anything else in it still refers
+> to the page, and no error tells you. Share an
+> [extract](document-structure.md#extract-pages) of the pages you keep instead. For redactions, see [When a
+> rewrite isn't enough](redaction.md#when-a-rewrite-isnt-enough).
 
 > [!IMPORTANT]
 > Saving needs the `doc.download` permission in the document's scope. A scope without it throws

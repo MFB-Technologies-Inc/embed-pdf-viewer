@@ -25,9 +25,9 @@ of device pixels in one unit:
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#viewport)]
 
 Nothing is laid out until the stage has a size. A page you go to before then is remembered, and the
-document opens there. The list also holds up to two pages, or two spreads, on each side of the
-viewport, for you to prepare: their `VisibleRect` is empty. `ScreenX` and `ScreenY` are the page's
-top left in the viewport.
+document opens there. With the `Continuous` flow, the list also holds up to two pages, or two
+spreads, on each side of the viewport, for you to prepare: their `VisibleRect` is empty. The `Paged`
+flow lists only what it shows. `ScreenX` and `ScreenY` are the page's top left in the viewport.
 
 `ObserveEvents` tells you when to draw again: `CameraChanged` on every frame of a scroll or a zoom,
 and `MotionEnded` when an animation or a glide comes to rest. A wheel or a plain drag ends without
@@ -44,7 +44,7 @@ is. The view stays on the page it was showing.
 | `Flow` | `Continuous` scrolls through every page. `Paged` shows one at a time | `Continuous` |
 | `Layout` | `Vertical`, `Horizontal` or `Grid`. `Paged` ignores it | `Vertical` |
 | `Spread` | `None`, `Odd` for pairs from page 1, `Even` for a cover and then pairs | `None` |
-| `Sizing` | `Intrinsic` keeps pages in proportion. `Uniform` draws them all at one size | `Intrinsic` |
+| `Sizing` | `Intrinsic` keeps pages in proportion. `Uniform` draws them all at one width, or at one height when `Layout` is `Horizontal` | `Intrinsic` |
 
 The combinations people usually ask for:
 
@@ -115,8 +115,9 @@ steps through the automatic zoom, the page's full width where that is larger, an
 automatic zoom, and then starts over.
 
 `MinZoom` and `MaxZoom` limit the level. They default to `0.05` and `64`, which are also the
-furthest they go. A high maximum costs memory only if you render whole pages at that zoom; see
-[Zoom in far](rendering.md#zoom-in-far).
+furthest they go. [A zoom box](#zoom-to-a-box) ignores both and stops only at those two. A high
+maximum costs memory only if you render whole pages at that zoom; see [Zoom in
+far](rendering.md#zoom-in-far).
 
 What 100% looks like depends on `ViewUnitsPerPoint`, the number of your viewport units in one PDF
 point at a zoom of 1. The default is `96.0 / 72`, which shows a page at its printed size in a
@@ -164,8 +165,10 @@ A PDF describes a place as a destination, which is what outline entries and link
 
 After a scroll, the current page is the one nearest the middle of the viewport, not the topmost.
 After you go to a page, it's that page. In a spread it can be either of the pair, and
-`GetCurrentItemPagesAsync` has both. `ZoomChanged` is the event for a zoom
-box. A model bound to your UI has the same page as `StageReaderModel.PageIndex`.
+`GetCurrentItemPagesAsync` has both. If your app adds or removes pages, read the count again on
+<xref:EmbedPDF.DocumentEvent.PagesChanged> too: the stage raises no event for that. `ZoomChanged` is
+the event for a zoom box. A model bound to your UI has the same page as
+`StageReaderModel.PageIndex`.
 
 Some files name their pages "iv" or "A-1". The viewer packages don't have those labels, only the
 position. [The engine reader](engine-reader.md) reads them, as `PageInfo.Label`.

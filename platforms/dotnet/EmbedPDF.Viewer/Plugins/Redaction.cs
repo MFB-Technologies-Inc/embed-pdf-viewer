@@ -63,7 +63,7 @@ public sealed class RedactionCapability : IDisposable
     public Task<int> GetPendingCountAsync(PageRef? page = null, CancellationToken cancellationToken = default) =>
         viewer.Run(async () => WireInteger.ToInt(await handle.PendingCount(page is { } p ? Ffi.ToFfi(p) : null).ConfigureAwait(false), "pending count"), cancellationToken);
 
-    /// <summary>What applying <paramref name="refs"/> (every pending mark when <see langword="null"/>) would also remove.</summary>
+    /// <summary>What applying <paramref name="refs"/> (every pending mark when <see langword="null"/>) would also remove. Form fields and popups aren't counted.</summary>
     public Task<RedactionCollateral> EstimateCollateralAsync(IEnumerable<AnnotationRef>? refs = null, CancellationToken cancellationToken = default)
     {
         var list = refs is null ? null : Arguments.NoNullElements(refs, nameof(refs));

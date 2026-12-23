@@ -8,7 +8,8 @@ that no longer has it.
 > Only a save with <xref:EmbedPDF.SaveMode.Rewrite> leaves the removed content out of the file. An
 > incremental save appends the redaction after the original bytes, so the file still holds
 > everything you removed, and anyone can cut it back to the earlier version. The two files look the
-> same in a reader.
+> same in a reader. When a mark covered a form field, a link or a comment, a rewrite isn't enough
+> either: [extract the pages](#when-a-rewrite-isnt-enough).
 
 Install `Interaction`, `Annotation` and `Redaction` together, and `Search` or `Selection` for the
 calls that need them. Here `path` is the PDF and `redactedPath` where the redacted one goes:
@@ -59,7 +60,9 @@ including those another app left in the file. Here `keep` is your reviewer's dec
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Redaction.cs#review)]
 
 A mark's `PageIndex` counts from 0. `UnmarkAsync` skips a ref that isn't a mark and lists it under
-`Skipped`. <xref:EmbedPDF.RedactionCapability.ClearPendingAsync*> removes every mark.
+`Skipped`. <xref:EmbedPDF.RedactionCapability.ClearPendingAsync*> removes every mark. Each mark made
+or removed is an undo step of its own, and the history keeps 100, so a search with many matches
+pushes earlier edits out of the undo. Take such marks back with `ClearPendingAsync`, not with undo.
 
 ## Choose what's left in its place
 
@@ -87,7 +90,8 @@ over, and `ClearOverlayText` removes it.
 
 Other annotations and form fields that overlap a mark, even in part, are removed too, because they
 could show what was there. <xref:EmbedPDF.RedactionCapability.EstimateCollateralAsync*> says how
-many before you apply. Here `confirm` asks the user:
+many annotations before you apply. It doesn't count form fields or popups. Here `confirm` asks the
+user:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Redaction.cs#apply)]
 
@@ -97,8 +101,8 @@ left there. <xref:EmbedPDF.RedactionCapability.ApplyPagesAsync*> applies the one
 
 An apply is all or nothing. When a page fails, no page changes and the call throws. The
 <xref:EmbedPDF.RedactionApplyResult> has a <xref:EmbedPDF.RedactionPageStatus> for each page,
-`Applied` or `Unchanged` for a page without marks, and how many other annotations went. The estimate
-is made from rectangles, so the result is the number to trust.
+`Applied` or `Unchanged` for a page without marks, and how many other annotations went. The result
+is the number to trust, since the estimate leaves out form fields and popups.
 
 > [!NOTE]
 > A cancelled apply may still have happened. Cancelling stops your wait at once, while the engine
@@ -112,7 +116,7 @@ is made from rectangles, so the result is the number to trust.
 | Text | The characters are deleted, so nobody can search, select or copy them. Text beside the mark stays. |
 | Images | The pixels inside the mark are erased. |
 | Lines, shapes and fills | The parts inside the mark are cut away. |
-| Annotations and form fields | Removed whole when they overlap the mark, with their popups. |
+| Annotations and form fields | Removed from the document whole when they overlap the mark, with their popups. The saved file [can still hold them](#when-a-rewrite-isnt-enough). |
 
 Redaction works on what a page shows. The same name can also be in the document's title and other
 metadata, in the outline, in an attached file or in a form field elsewhere, and a mark doesn't reach
@@ -133,7 +137,29 @@ own device, the user already had the content.
 
 To check a redacted file, open the saved bytes in a new document and search it for what you removed.
 Open the bytes you're about to hand out, not the document you still have open: that one looks right
-after either kind of save.
+after either kind of save. The search covers the text of the pages only, not the values of form
+fields or what comments and links say.
+
+### When a rewrite isn't enough
+
+> [!WARNING]
+> In this version a rewrite can still hold an annotation or form field that you redacted, with its
+> text, its value or its link. It's gone from the pages and from every list, but stays in the file
+> when something else there refers to it: the calculation order for a field with a `calculate`
+> script, the structure of a tagged PDF for a field or a link, and a reply for the comment it
+> answers. No error tells you.
+
+So when a mark covers a form field, a link or a comment, don't hand out the rewrite:
+
+1. Before you apply, [delete the comment threads](annotations.md#comments) on the annotations under
+   your marks. A reply outside the mark would otherwise keep the comment it answers in either file.
+2. Apply the marks.
+3. Extract every page into a new PDF with the `PageEdit` plugin, and hand out that file:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Redaction.cs#extract)]
+
+The cost is that it's another document. It keeps the title and the form fields on its pages, but not
+the outline or attached files. Text, images and drawings on the page don't have this problem.
 
 ## Signed documents
 
@@ -142,7 +168,7 @@ A signature covers the exact bytes of the file, so a signed document refuses `Sa
 
 | Document | Marking and applying | Clean file |
 |---|---|---|
-| Not signed | Allowed | `SaveMode.Rewrite` |
+| Not signed | Allowed | `SaveMode.Rewrite`, or [an extract](#when-a-rewrite-isnt-enough) when a mark covered a field, a link or a comment |
 | Signed with an approval signature, also one that locks fields only | Allowed | None from a save. The rewrite is refused, and the incremental save still holds the removed content. |
 | Certified, or a [lock with a `Permission`](signature-workflows.md#lock-fields) on the first signature | `CanApplyAsync` is `false`, but the apply still goes through: [ask first](#permissions). Marking is refused at levels 1 and 2, and allowed at level 3 | None |
 
@@ -159,14 +185,10 @@ document:
 The best fix is order: redact, rewrite, and sign the result. When the document is already signed,
 redact the unsigned original if you have it, and have the new file signed again.
 
-Without that original, apply the redaction and then extract every page into a new PDF with the
-`PageEdit` plugin. The new file holds the pages as they are now and no earlier version:
-
-[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Redaction.cs#extract)]
-
-The cost is that it's another document. It keeps the title and the form fields on its pages, but not
-the outline or attached files, and any signature that comes along no longer validates. Search the
-new file for what you removed before you hand it out.
+Without that original, apply the redaction and [extract every page into a new
+PDF](#when-a-rewrite-isnt-enough). The new file holds the pages as they are now and no earlier
+version. Any signature that comes along no longer validates. Search the new file for what you removed
+before you hand it out.
 
 ## Follow redactions
 

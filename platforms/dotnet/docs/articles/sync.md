@@ -18,7 +18,7 @@ or the annotations people exchange have [no author](annotations.md#author).
 | Open with | `Sync = OpenSync.Client` | `Sync = OpenSync.Server` |
 | Who decides | Each device orders its own edits | Your server accepts or refuses each edit |
 | You send | Each <xref:EmbedPDF.SyncChange> once | Each <xref:EmbedPDF.SyncSubmission> until it's answered |
-| Survives a restart | What you save in the PDF, a layer or a snapshot | Unanswered edits too, with an <xref:EmbedPDF.ISyncStorage> |
+| Survives a restart | What you save. Only a snapshot, applied to the original PDF, [keeps the copy in the exchange](#exchange-changes-in-client-order) | Unanswered edits too, with an <xref:EmbedPDF.ISyncStorage> |
 
 <xref:EmbedPDF.PdfViewer.GetSyncAsync*> asks the document for its order and returns a
 <xref:EmbedPDF.DocumentSync>: a `Disabled`, a `Client` or a `Server`. When you already know the
@@ -43,9 +43,12 @@ A change whose `send` failed isn't sent again. Once you're connected, call
 [snapshot](#bring-a-late-copy-up-to-date) of the document, which is still open. In the other order,
 an edit made between the two reaches nobody. A change that's in both does nothing the second time.
 
-Every copy has to start from the same bytes. A change made on another file throws `other-version`.
-A completed signature makes another file too: sync starts over on the signed one, and changes from
-before it are refused the same way.
+Every copy has to start from the same bytes, and from the same [layer](opening-and-saving.md#save)
+or none. A change made on another file throws `other-version`. That includes your own work saved as
+a PDF or a layer: a copy opened from it can't exchange with the others. To go on after a restart,
+save a snapshot, open the original and [apply it](#bring-a-late-copy-up-to-date). A completed
+signature makes another file too: sync starts over on the signed one, and changes from before it are
+refused the same way.
 
 > [!NOTE]
 > The stream doesn't wait for your `send`, so a document can close with a change still on its way.
@@ -147,8 +150,8 @@ it returns, and from then on each edit finishes only once it's stored. Here `byt
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Sync.cs#storage)]
 
-Keep the PDF itself on the device too: the slot belongs to one exact file, and only the same bytes
-open it again. Only annotations are stored, so save the PDF for any other change.
+Keep the PDF itself on the device too: the slot belongs to one exact file and its layer, and only
+the same two open it again. Only annotations are stored, so save the PDF for any other change.
 
 You implement two interfaces. `ISyncStorage.AcquireAsync` reserves the slot for one file and one
 user, and returns `null` when another writer holds it, which fails the open with `storage-busy`. The
@@ -302,4 +305,5 @@ wait for an annotation they need.
 A <xref:EmbedPDF.SyncKey> names an annotation the same way on every copy, while an
 <xref:EmbedPDF.AnnotationRef> is this copy's own. <xref:EmbedPDF.DocumentSync.KeyOfAsync*> and
 <xref:EmbedPDF.DocumentSync.RefOfAsync*> convert between them, for showing who is looking at what,
-for example. Both return `null` for an annotation the other side doesn't have.
+for example. `KeyOfAsync` returns `null` for a ref this document doesn't have and for a form field,
+and `RefOfAsync` for a key this copy doesn't show.

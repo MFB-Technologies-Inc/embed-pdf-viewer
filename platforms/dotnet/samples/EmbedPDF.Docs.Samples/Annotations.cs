@@ -63,7 +63,7 @@ public static class Annotations
         #region suggest-replacement
         using var drafts = annotations.GetDrafts();
 
-        // Strikes the selected text out and puts a caret after it, as one group.
+        // Strikes the selected text out and puts a caret after it: one group per page it covers.
         var parts = await drafts.CreateFromSelectionAsync(ToolId.ReplaceText);
         foreach (var part in parts)
         {
@@ -71,6 +71,7 @@ public static class Annotations
             if (await annotations.GetAsync(part) is { Caret: not null })
             {
                 await annotations.UpdateAsync(part, new CaretAnnotationPatch { Contents = replacement });
+                break; // Once is enough when the selection runs over two pages.
             }
         }
         #endregion

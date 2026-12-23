@@ -7,11 +7,14 @@ mention a limit where you'd meet it; this page has the ones that decide what you
 
 - Applying redactions skips the permission check. Someone who may only comment can apply a mark, on a
   certified document too. [Ask `CanApplyAsync` first](permissions.md#applying-redactions-isnt-checked).
+- A rewrite can keep what you removed. `SaveMode.Rewrite` still holds a deleted page, or a redacted
+  form field, link or comment, when something else in the file refers to it.
+  [Extract the pages](redaction.md#when-a-rewrite-isnt-enough) into a new PDF instead.
 - One bad bookmark hides the outline. When the engine can't follow a bookmark, such as one that runs
   a script or whose page was deleted, every read that includes it throws `invalid-state`.
   [Outline](document-structure.md#outline) lists the cases.
-- Several field scripts in one change. With JavaScript on, a change that runs more than one, such as
-  setting a field with a date format, fails with `operation-failed` and sets nothing.
+- Field scripts that run more than once in a change. With JavaScript on, setting a field with a date
+  format, for example, fails with `operation-failed` and sets nothing.
   [Run document JavaScript](actions.md#run-document-javascript) says which forms are affected.
 
 ## Fonts
@@ -69,7 +72,8 @@ search, select or redact by search.
 ## Editing
 
 - Several edits as one undo step. A call that takes a list, such as deleting or copying many
-  annotations, is one step. Separate calls are separate steps, and you can't group them.
+  annotations, is one step, except that each redaction mark is its own. Separate calls are separate
+  steps, and you can't group them.
 - Undo for everything. Metadata edits aren't recorded, and applying redactions or signing
   [clears the history](document-structure.md#what-an-undo-covers).
 - Sync past annotations. [Sync](sync.md) doesn't carry form values, metadata or the outline, and

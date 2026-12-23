@@ -160,10 +160,10 @@ carry. `CanDuplicateAsync` answers `false` for a locked annotation or one that w
 none: when one is somebody else's and the user may not delete it, the call throws. `CanDeleteAsync`
 takes the replies into account.
 
-A [group](#tools-selection-and-comments) hangs off its first member. Deleting that one deletes the
-whole group, and with a suggested replacement, deleting the caret takes the strikeout along.
-Deleting another member removes only that one. To keep the rest, call `UngroupAsync` on the
-selection first.
+A [group](#tools-selection-and-comments) hangs off the member furthest back in the drawing order.
+Deleting that one deletes the whole group, and with a suggested replacement, deleting the caret
+takes the strikeout along. Deleting another member removes only that one. To keep the rest, call
+`UngroupAsync` on the selection first.
 
 ### Flags
 
@@ -241,10 +241,12 @@ reads what one shows:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#threads)]
 
-Every annotation but a link or a popup starts a thread, whether it has a comment or not, which is why
-the loop skips the silent ones. Read the threads again on `ThreadChanged`, `Created` and `Deleted`.
-Replies other people make reach you through [sync](sync.md). To jump to a comment, scroll to its
-annotation's `Rect` with [the stage](viewing.md#move-through-the-pages) and select it.
+Every annotation but a link or a popup starts a thread, whether it has a comment or not, which is
+why the loop skips the silent ones. A group has one thread, on the member the others hang off, so
+read the other members' `Contents` from the annotations themselves. Read the threads again on
+`ThreadChanged`, `Created` and `Deleted`. Replies other people make reach you through
+[sync](sync.md). To jump to a comment, scroll to its annotation's `Rect` with [the
+stage](viewing.md#move-through-the-pages) and select it.
 
 `comment` is the ref of any annotation in the thread:
 
@@ -342,8 +344,9 @@ From code:
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#selection)]
 
 A change to the selection is one undo step however many annotations it covers. `DuplicateAsync` puts
-the copies 10 points right and down unless you pass an offset. A group isn't a thread: its members
-are parts of one drawing, and selecting one selects them all.
+the copies 10 points right and down, or left or up where they'd leave the page, unless you pass an
+offset. A group isn't a thread: its members are parts of one drawing, and selecting one selects them
+all.
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#hit-test)]
 

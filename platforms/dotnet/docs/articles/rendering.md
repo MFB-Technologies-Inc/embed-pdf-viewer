@@ -63,8 +63,9 @@ pixels, so a small change of size doesn't start a new render.
 
 One page that fails doesn't stop the others: it's in `Failed` with its error. `concurrency` is how
 many pages are in progress at once, 4 by default. A batch holds all its pictures until it returns,
-which is why the example takes 8 pages at a time. Cancelling throws, and you get none of that
-batch.
+which is why the example takes 8 pages at a time. One set of options serves every page, so the
+pictures come back unturned: turn each with its page's `Geometry.ToDisplay`. Cancelling throws, and
+you get none of that batch.
 
 ## Thumbnails
 
@@ -79,7 +80,8 @@ turns each to match its page; see [Show thumbnails](binding-models.md#show-thumb
 
 The packages have no image encoder. In a desktop app, copy the pixels into your framework's bitmap,
 as [Draw the page](getting-started.md#3-draw-the-page) does, and use its PNG or JPEG encoder. On a
-server or in a console app, .NET's own `ZLibStream` is enough for a PNG:
+server or in a console app, .NET's own `ZLibStream` is enough for a PNG. `info` is a page from
+`GetPagesAsync`:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Rendering.cs#save-png)]
 

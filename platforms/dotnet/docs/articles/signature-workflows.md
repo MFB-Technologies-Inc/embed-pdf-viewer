@@ -139,7 +139,8 @@ the signature is an ordinary approval.
 > [!IMPORTANT]
 > `Permission` counts only on the document's first signature. On a later one the signing succeeds
 > and the limit is dropped, with no error. The locked fields still lock. After signing, check that
-> `Enforced` from [`GetProtectionAsync`](#what-a-signed-document-refuses) has the level you set.
+> `Enforced` from [`GetProtectionAsync`](#what-a-signed-document-refuses) has the level you
+> set, `Lta` for 1.
 
 ## Finish a signer's part
 
@@ -298,8 +299,9 @@ before then to renew it.
 <xref:EmbedPDF.SignatureCapability.GetProtectionAsync*> answers two different questions. `Enforced`
 is the level the engine holds the document to, from a certification or from a [lock with a
 `Permission`](#lock-fields) on the first signature, and `null` without either. `Judged` is what
-keeps the signatures valid. `FieldLocks` lists the locks. Here `form` is the document's
-<xref:EmbedPDF.FormCapability>:
+keeps the signatures valid. Both are names for the numbers you sign with: 1 is `Lta`, 2 is `Fill`
+and 3 is `Annotate`. At `Lta` this viewer refuses every change, a timestamp included. `FieldLocks`
+lists the locks. Here `form` is the document's <xref:EmbedPDF.FormCapability>:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/SignatureWorkflows.cs#protection)]
 

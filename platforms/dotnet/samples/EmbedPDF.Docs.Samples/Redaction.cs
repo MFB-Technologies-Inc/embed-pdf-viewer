@@ -102,7 +102,7 @@ public static class Redaction
 
         var marks = await redaction.GetPendingCountAsync();
         var others = (await redaction.EstimateCollateralAsync()).Count;
-        if (!await confirm($"Remove what's under {marks} marks for good? {others} annotations under them go too.")) return;
+        if (!await confirm($"Remove what's under {marks} marks for good? At least {others} other annotations go too, and any form fields under the marks.")) return;
 
         var result = await redaction.ApplyAllAsync();
         var pages = result.Results.Count(page => page.Status == RedactionPageStatus.Applied);

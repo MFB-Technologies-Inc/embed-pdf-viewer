@@ -188,10 +188,11 @@ doesn't have, or a field that doesn't take the value, is skipped or failed, and 
 lists are in the <xref:EmbedPDF.FormBatchResult>. Signatures and push buttons are left out of the
 export. So is a drop-down or a list with nothing chosen, so a choice the person cleared comes back
 as the template's when you import into a fresh copy: clear the ones missing from the JSON yourself.
-Fields marked `NoExport` are in it: that mark only keeps a field out of the PDF's own submit
-actions. What people type in a password field is in it as plain text, so keep the JSON as safe as
-the PDF. FDF and XFDF aren't supported. To move the fields themselves to another document, see [Move
-a design between documents](designing-forms.md#move-a-design-between-documents).
+The same goes for a text field that holds no value, because it was never filled in or was reset with
+no default. Fields marked `NoExport` are in it: that mark only keeps a field out of the PDF's own
+submit actions. What people type in a password field is in it as plain text, so keep the JSON as
+safe as the PDF. FDF and XFDF aren't supported. To move the fields themselves to another document,
+see [Move a design between documents](designing-forms.md#move-a-design-between-documents).
 
 ## Save answers as they change
 
@@ -393,9 +394,9 @@ certificate `Policies` it requires.
 
 | `TrustProblem` | `Trust` | What happened |
 |---|---|---|
-| `NoneConfigured` | `Unknown` | No trust is set, or a <xref:EmbedPDF.TrustAnchors> holds no certificates. |
+| `NoneConfigured` | `Unknown` | No trust is set, or your <xref:EmbedPDF.ISignatureTrust>, such as an empty <xref:EmbedPDF.TrustAnchors>, gives no certificates. |
 | `SourceUnavailable`, `SourceOutOfDate` | `Unknown` | Nobody vouches, and a source that might have couldn't answer. |
-| `NoPath` | `Untrusted` | The certificate doesn't lead to one you trust, or your own trust port or server answered with no certificates. |
+| `NoPath` | `Untrusted` | The certificate doesn't lead to one you trust, or an <xref:EmbedPDF.ISignatureTrustProvider> or a `TrustedCertificates` list has none. |
 | `OutsideDates` | `Untrusted` | A certificate wasn't valid at the time judged. |
 | `OutsideLimits` | `Untrusted` | The anchor's uses, signers, policies or periods rule it out. |
 | `NotForSigning`, `NotForTimestamping` | `Untrusted` | The certificate was issued for something else, such as a web server. |

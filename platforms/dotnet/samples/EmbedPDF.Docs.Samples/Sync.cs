@@ -145,7 +145,7 @@ public static class Sync
     }
 
     #region connector
-    /// <summary>Your transport: one room per file.</summary>
+    /// <summary>Your transport: one room per file and layer.</summary>
     public interface IRoom : IAsyncDisposable
     {
         Task SendAsync(string text);
@@ -160,9 +160,10 @@ public static class Sync
         public async Task<IAsyncDisposable?> ConnectAsync(string documentId, CancellationToken connectionEnded)
         {
             var sync = Viewer!.GetClientSync(documentId);
-            // The document id is this viewer's own. The file's hash is the same on every copy.
+            // The document id is this viewer's own. These hashes are the same on every copy that can sync:
+            // one opened with a layer can't exchange changes with one opened without it.
             var file = (await sync.SnapshotAsync(connectionEnded)).Base;
-            var room = await joinRoom(file.Sha256, connectionEnded);
+            var room = await joinRoom($"{file.Sha256} {file.LayerSha256}", connectionEnded);
             try
             {
                 var sends = await sync.OnChangeAsync(

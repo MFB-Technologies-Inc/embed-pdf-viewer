@@ -140,8 +140,9 @@ the user, not your own calls.
 
 ### Join and straighten ink
 
-Strokes drawn within 800 ms of each other become one annotation. Change the wait, or straighten
-strokes that are nearly straight:
+Strokes drawn within 800 ms of each other become one annotation. The highlighter also straightens
+strokes that are nearly straight, and the pen doesn't. Change the wait or the straightening for
+either:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DrawingTools.cs#ink-behavior)]
 
