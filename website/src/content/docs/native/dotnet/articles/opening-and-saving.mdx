@@ -26,8 +26,8 @@ var fromBytes = await viewer.OpenAsync(bytes, new OpenDocumentOptions { Activate
 ```
 
 Each open makes a tab in the viewer and returns its [DocumentInfo](/docs/native/dotnet/reference/embedpdf-viewer#api-29ef643090f687f696142882). A new tab
-becomes the active document unless you set `Activate = false`. Set `Name` in the options to name the tab.
-When you omit it, `OpenFileAsync` uses the file name.
+becomes the active document unless you set `Activate = false` and another one is already active. Set
+`Name` in the options to name the tab. When you omit it, `OpenFileAsync` uses the file name.
 
 The stream stays open after the call: the viewer reads it to its end and leaves disposal to you.
 When the file or stream can't be read, you get the reader's own exception, such as a

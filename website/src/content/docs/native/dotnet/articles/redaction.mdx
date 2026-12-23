@@ -202,8 +202,8 @@ is the number to trust, since the estimate leaves out form fields and some popup
 
 > \[!IMPORTANT]
 > `MarkPageAsync` marks the part of the page people see. A cropped page can have text and pictures
-> outside it, which stay in the file, and a search still finds such text. To take those too, mark an
-> area larger than any page, such as `new PdfRect(-1000, -1000, 3000, 3000)`, with `MarkAreaAsync`.
+> outside it, which stay in the file, and a search still finds such text. To take those too, use
+> `MarkAreaAsync` with an area larger than any page: `new PdfRect(-20000, -20000, 40000, 40000)`.
 
 Redaction works on what a page shows. The same name can also be in the document's title and other
 metadata, in the outline, in an attached file or in a form field elsewhere, and a mark doesn't reach

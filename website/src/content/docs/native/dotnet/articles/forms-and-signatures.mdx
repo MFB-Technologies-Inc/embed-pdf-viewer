@@ -303,10 +303,11 @@ await form.ResetAsync();
 
 `ExportValuesAsync` writes every exportable value as JSON, and `ImportValuesAsync` takes the same
 JSON back, so you can keep a user's answers apart from the PDF and fill a fresh copy later.
-`ResetAsync` returns every field this person may fill in to its default, or only the fields you
-name. Another signer's fields and locked ones keep their values, and naming one throws
-`permission-denied`. You set the default of a text field or a drop-down with `DefaultValue` in a
-[FormFieldPatch](/docs/native/dotnet/reference/embedpdf-viewer#api-1986d68ae545198e81a8eaa5), and of a list with the JSON `{"defaultValue":["b"]}` in
+`ResetAsync` returns every field in this person's scope to its default, or only the fields you name.
+It clears `ReadOnly` fields and the ones `Fillable` leaves out too, so name the fields when your app
+filled some in itself. Another signer's fields and locked ones keep their values, and naming one
+throws `permission-denied`. You set the default of a text field or a drop-down with `DefaultValue`
+in a [FormFieldPatch](/docs/native/dotnet/reference/embedpdf-viewer#api-1986d68ae545198e81a8eaa5), and of a list with the JSON `{"defaultValue":["b"]}` in
 `UpdateAsync`. A check box or a radio group can't be given one. The reset skips image fields and
 signature fields, even when you name them, so a photo or a drawn signature stays. Clear a picture
 with `SetFieldImageAsync(field, null)`, and a drawn mark with

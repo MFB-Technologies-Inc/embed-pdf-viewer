@@ -501,7 +501,11 @@ single record with its bytes doesn't fit. The same four numbers limit the record
 wait for an annotation they need.
 
 Applying gets slow long before those limits: in one test, a snapshot of 1,600 records took 4.5
-seconds and one of 3,200 took 22.
+seconds and one of 3,200 took 22. Engine calls on other documents wait until it ends. Smaller
+snapshots avoid that: the 1,600 applied 50 at a time took 3.8 seconds, and no other call waited
+noticeably. `SplitSnapshot` splits only at the limits, so make them yourself: a
+[SyncSnapshot](/docs/native/dotnet/reference/embedpdf-viewer#api-458b6f33f43c5e11719990b7) each, with the same `Base`, some of the `Records` and the `Resources`
+those records name.
 
 ## Match annotations to records
 

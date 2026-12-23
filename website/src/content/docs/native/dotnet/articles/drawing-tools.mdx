@@ -91,11 +91,20 @@ name such as `crosshair`. Map it to your framework's cursors, and ask again on
 > selection's handles. Your user sees a new annotation once the page is rendered again. To show
 > feedback during a drag, draw it from the pointer events you forward.
 
-The handles are there even though nothing draws them. Pressing near a corner of a selected
-annotation resizes it, also while a drawing tool is active, so draw yours around the `Rect` of each
-selected annotation. When the shorter side is at most six handles on screen, 48 units by default,
-they stand half a handle outside the corners, and a press on the corner itself moves the annotation.
-The handle sizes are in the [settings](/docs/native/dotnet/articles/drawing-tools#what-happens-after-drawing).
+The handles are there even though nothing draws them, also while a drawing tool is active. Draw yours
+where a press finds them. A press anywhere else on the selection moves it, if it can move:
+
+| Selected                              | Where its handles are                                                                                                                                                           |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Square, circle, text box, stamp       | At the corners and the middle of the sides of the `Box` in its details, turned clockwise by `Rotation` about the middle. A callout's line has them too, on its tip and its knee |
+| Line, polyline, polygon               | On each point, where it's drawn                                                                                                                                                 |
+| Ink, note, attached file              | None: they move but don't resize                                                                                                                                                |
+| Highlight and other text marks, caret | None: they stay on their text                                                                                                                                                   |
+| Several annotations                   | Around the one rectangle that holds them all, when every one of them can be resized in a group: notes, attached files, text marks, carets, callouts and links can't             |
+
+When the shorter side of a box is at most six handles on screen, 48 units by default, its handles
+stand half a handle outside it, and a press on the corner itself moves the annotation. The handle
+sizes are in the [settings](/docs/native/dotnet/articles/drawing-tools#what-happens-after-drawing).
 
 A polygon or polyline lasts over many clicks, so give it Done and Cancel buttons. Here
 `showDoneAndCancel` takes whether to show them and whether to enable Done, and `stop` ends the loop:

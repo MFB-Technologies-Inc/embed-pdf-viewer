@@ -4755,7 +4755,7 @@ public Task<Registration> RegisterExecutorAsync(string actionType, IActionExecut
 Public Function RegisterExecutorAsync(actionType As String, executor As IActionExecutor, cancellationToken As CancellationToken = Nothing) As Task(Of Registration)
 ```
 
-Runs nodes of <code class="paramref">actionType</code> with <code class="paramref">executor</code>. The last registration per type wins. The viewer keeps it until the registration is unregistered or the document closes, and with it anything it captures: one that captures the viewer or this capability keeps the viewer alive until then.
+Runs nodes of <code class="paramref">actionType</code> with <code class="paramref">executor</code>: <code>goto</code>, <code>named</code> except Print, <code>reset-form</code> or <code>javascript</code>. One for any other type is never asked. The last registration per type wins. The viewer keeps it until the registration is unregistered or the document closes, and with it anything it captures: one that captures the viewer or this capability keeps the viewer alive until then.
 
 <a id="api-0f15d445bf86ad0c55d18eed" />
 
@@ -31662,7 +31662,7 @@ public Task<string> RepairAsync(bool bakeAppearances = false, CancellationToken 
 Public Function RepairAsync(bakeAppearances As Boolean = False, cancellationToken As CancellationToken = Nothing) As Task(Of String)
 ```
 
-Repairs the form's structure, and with <code class="paramref">bakeAppearances</code> draws every appearance; answers a report as JSON.
+Repairs the form's structure, and with <code class="paramref">bakeAppearances</code> draws every appearance; answers a report as JSON. Can't be undone, and clears the undo history.
 
 <a id="api-df8089e251d32679ac14dad7" />
 
@@ -46302,11 +46302,13 @@ The UI a document's actions reach: links, prints, script alerts and page changes
 The kernel calls every member on its own thread, synchronously, inside the
 dispatch: return at once and do the work elsewhere. Never block waiting
 for the viewer here: a viewer call queues behind this callback, so waiting
-for it deadlocks. [Dispose()](/docs/native/dotnet/reference/embedpdf-viewer#api-b8f17b20e07035c6ef6b29de) throws here. An exception fails the whole
+for it deadlocks. [Dispose()](/docs/native/dotnet/reference/embedpdf-viewer#api-b8f17b20e07035c6ef6b29de) throws here. An exception from
+[OpenUri(string, ActionUriOptions)](/docs/native/dotnet/reference/embedpdf-viewer#api-5a488f42613a4e55ff724785), or from a [Print(ActionUiContext?)](/docs/native/dotnet/reference/embedpdf-viewer#api-4620256a1068c9544be3b991) that an action asked for, fails the whole
 dispatch, not one node: the [ExecuteAsync(PdfActionTree, ActionContext, CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-f360e723fb16d25b508e2c66) or
 [DispatchAsync(ActionTrigger, CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-681072c2bd506ee320ef8925) that reached the handler
 throws [PdfException](/docs/native/dotnet/reference/embedpdf-viewer#api-a734a2a0c87d4ab0fa42c148) named <code>HostError</code> with the
-exception's message.
+exception's message. One from [Alert(string, ActionAlertOptions)](/docs/native/dotnet/reference/embedpdf-viewer#api-556d89fb7f4b7381617d424d), [GotoPage(double, ActionUiContext)](/docs/native/dotnet/reference/embedpdf-viewer#api-1cdc626595563f48d94e8b1e) or a script's
+own <code>print()</code> fails only that script.
 
 <a id="api-f2df23d8e77878694f32197d" />
 
@@ -57298,7 +57300,7 @@ public bool Activate { get; init; }
 Public Property Activate As Boolean
 ```
 
-Whether the new tab becomes the active document. Defaults to <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a>.
+Whether the new tab becomes the active document. Defaults to <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a>. With no other document active, it does either way.
 
 <a id="api-4b50bbc8796b99fcd56b816a" />
 
@@ -119021,7 +119023,7 @@ public abstract record ZoomSpec : IEquatable<ZoomSpec>
 Public MustInherit Class ZoomSpec Implements IEquatable(Of ZoomSpec)
 ```
 
-A zoom: a level, a fraction of the page width or height on screen, or a named fit.
+A zoom: a level, a page width or height in viewport units, or a named fit.
 
 ### Inheritance
 

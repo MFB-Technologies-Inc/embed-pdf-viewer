@@ -122,12 +122,14 @@ await signatures.FillAsync(field, new SignatureMark.Asset(asset));
 ```
 
 [StampMark](/docs/native/dotnet/reference/embedpdf-viewer#api-6282818fc4fe8a02a5cad967) also takes [typed text or a picture](/docs/native/dotnet/articles/stamps#make-stamps).
-`StampCapability.ArmAsync` arms a stored mark instead: with
-[pointer input](/docs/native/dotnet/articles/viewing#pointer-touch-and-wheel) reaching the viewer, the next click on a
-signature field does what the mode says. On an image field the mark goes in as its picture, on a
-signed or disabled field nothing happens and the mark stays armed, and anywhere else it's placed as
-a stamp. Fields take only a mark from a library of the `signatures` kind. A library lives in memory
-until you save it with `StampCapability.PersistAsync`.
+`StampCapability.ArmAsync` arms a stored mark instead: with [pointer
+input](/docs/native/dotnet/articles/viewing#pointer-touch-and-wheel) reaching the viewer, the next click on a signature field
+does what the mode says. On an image field the mark goes in as its picture, on a signed or disabled
+field nothing happens and the mark stays armed, and anywhere else it's placed as a stamp. Arming
+needs the `Annotation` plugin too, and without it throws `permission-denied`. Set a signer or
+[another mode](/docs/native/dotnet/articles/signature-workflows#choose-how-to-sign) before you arm: a click whose signing fails tells your app
+nothing, and the mark is no longer armed. Fields take only a mark from a library of the `signatures`
+kind. A library lives in memory until you save it with `StampCapability.PersistAsync`.
 
 ## Choose how to sign
 
@@ -447,9 +449,10 @@ when your trust holds more than your own certificates.
 
 [SignatureTimestampAuthority](/docs/native/dotnet/reference/embedpdf-viewer#api-5b5d1b55ca0d5a1a3dfab7bd) also takes a `Policy`, the `Hash` to stamp with, a
 `TimeoutMs` of 10000 by default, and `Retries`, 1 by default. A retry follows only when no answer
-came or the service was busy (429 or 5xx). [HttpClientSignatureTransport](/docs/native/dotnet/reference/embedpdf-viewer#api-3084e73ee5113ada6096a576) takes an
-`HttpClient` of yours for a proxy or client certificates, and [ISignatureTransport](/docs/native/dotnet/reference/embedpdf-viewer#api-206d7018e2ab7b7603ee16b6) is
-the interface to implement for anything else.
+came or the service was busy (429 or 5xx). A token larger than `MaxCmsBytes`, 10240 by default,
+fails the signing. [HttpClientSignatureTransport](/docs/native/dotnet/reference/embedpdf-viewer#api-3084e73ee5113ada6096a576) takes an `HttpClient` of yours for a
+proxy or client certificates, and [ISignatureTransport](/docs/native/dotnet/reference/embedpdf-viewer#api-206d7018e2ab7b7603ee16b6) is the interface to implement
+for anything else.
 
 ## Keep a signature checkable for years
 
