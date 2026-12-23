@@ -65,6 +65,40 @@ using var commands = await viewer.GetCommandsAsync();
 The capability is `IDisposable`. Disposing it releases its native handle and nothing else, so
 take one when you need it and dispose it when you're done.
 
+## What each plugin gives you
+
+| Plugin        | What it gives you                                                                 | Guide                                                                                                                         |
+| ------------- | --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `Render`      | Pictures of pages, thumbnails, and an event when one is out of date               | [Rendering](/docs/native/dotnet/articles/rendering)                                                                           |
+| `Stage`       | Layout, zoom, scrolling and rotation for a view of many pages                     | [Viewing](/docs/native/dotnet/articles/viewing)                                                                               |
+| `ViewManager` | Panes that show several documents                                                 | [Side by side](/docs/native/dotnet/articles/commands-and-panels#show-documents-side-by-side)                                  |
+| `Search`      | Text and pattern search, with progress and a current hit                          | [Search](/docs/native/dotnet/articles/text#search)                                                                            |
+| `Selection`   | Selected text, its boxes and its copy                                             | [Select text](/docs/native/dotnet/articles/text#select-text)                                                                  |
+| `Interaction` | The active tool and the pointer events behind it                                  | [Drawing tools](/docs/native/dotnet/articles/drawing-tools#activate-a-tool)                                                   |
+| `Link`        | The links on a page and a safe way to follow them                                 | [Links](/docs/native/dotnet/articles/actions#read-and-follow-links)                                                           |
+| `Annotation`  | Highlights, shapes, ink, text boxes, notes and comments                           | [Annotations](/docs/native/dotnet/articles/annotations)                                                                       |
+| `Stamp`       | Stamps from pictures and PDFs, and libraries that keep them                       | [Stamps](/docs/native/dotnet/articles/stamps)                                                                                 |
+| `Measurement` | Distances, areas and the scale they use                                           | [Measure](/docs/native/dotnet/articles/drawing-tools#measure)                                                                 |
+| `Redaction`   | Marks for content to remove, and its removal                                      | [Redaction](/docs/native/dotnet/articles/redaction)                                                                           |
+| `Form`        | Fields to fill in, check, design and assign                                       | [Filling in](/docs/native/dotnet/articles/forms-and-signatures), [designing](/docs/native/dotnet/articles/designing-forms)    |
+| `Signature`   | Signing, certifying and validating                                                | [Sign](/docs/native/dotnet/articles/forms-and-signatures#sign), [workflows](/docs/native/dotnet/articles/signature-workflows) |
+| `PageEdit`    | Inserting, moving, turning, deleting and extracting pages                         | [Edit pages](/docs/native/dotnet/articles/document-structure#edit-pages)                                                      |
+| `Outline`     | The document's bookmarks, to read and edit                                        | [Outline](/docs/native/dotnet/articles/document-structure#outline)                                                            |
+| `Attachment`  | Files attached to the document                                                    | [Attachments](/docs/native/dotnet/articles/document-structure#attachments)                                                    |
+| `Metadata`    | The title, the author and other fields                                            | [Metadata](/docs/native/dotnet/articles/document-structure#metadata)                                                          |
+| `History`     | Undo and redo                                                                     | [History](/docs/native/dotnet/articles/document-structure#history)                                                            |
+| `Actions`     | What a document's buttons, opening actions and scripts may do                     | [Links and actions](/docs/native/dotnet/articles/actions)                                                                     |
+| `Commands`    | Named actions with labels, shortcuts and an enabled state, for toolbars and menus | [Commands](/docs/native/dotnet/articles/commands-and-panels)                                                                  |
+| `Shell`       | Which panels, dialogs and menus are open                                          | [Open panels](/docs/native/dotnet/articles/commands-and-panels#track-open-panels)                                             |
+| `I18n`        | Translated labels                                                                 | [Translate](/docs/native/dotnet/articles/commands-and-panels#translate-your-interface)                                        |
+| `Feedback`    | Haptic feedback, played by your app                                               | [Haptics](/docs/native/dotnet/articles/commands-and-panels#give-haptic-feedback)                                              |
+
+Opening, saving and [sync](/docs/native/dotnet/articles/sync) belong to the viewer itself. There's no plugin for fonts, and
+none for printing: see [Known gaps](/docs/native/dotnet/articles/known-gaps).
+
+You can't write a plugin of your own. What you can add goes through the ones here: commands, pointer
+tools, action executors, [a script engine](/docs/native/dotnet/articles/actions#run-document-javascript) and languages.
+
 ## The pointer hub
 
 The interaction plugin is each document's pointer hub. It owns the active tool and sends every
@@ -106,7 +140,10 @@ members.
 
 A reader feature installs its plugins, and [PdfReaderModel](/docs/native/dotnet/reference/embedpdf-models#api-d8e603c00f4f68174e21c549) builds their
 models into the session for you. For any other model, take its capability from the accessor and
-pass it to the model's constructor.
+pass it to the model's constructor. Four more models have no row: `ViewerModel` follows the open
+documents, `AnnotationModel` says whether to offer annotation tools, `TiledPageModel` draws a page at
+a high zoom, and `RenderRevisions` says which pages to draw again.
+[The models](/docs/native/dotnet/articles/binding-models#the-models) lists them all.
 
 `Redaction` needs `Annotation`, and `Signature` needs `Form`, which each need `Interaction` in
 turn. [Concepts](/docs/native/dotnet/articles/concepts#threading) says which thread calls each one.
@@ -114,4 +151,5 @@ turn. [Concepts](/docs/native/dotnet/articles/concepts#threading) says which thr
 > \[!NOTE]
 > A few calls need a second plugin and refuse on the call, not at the accessor:
 > `RedactionCapability` needs `Selection` to mark a selection and `Search` to mark search
-> matches, and `StageCapability.RegisterScrollHandlerAsync` needs `Interaction`.
+> matches, `Annotation` has no highlight, underline or redact tool without `Selection`, and
+> `StageCapability.RegisterScrollHandlerAsync` needs `Interaction`.

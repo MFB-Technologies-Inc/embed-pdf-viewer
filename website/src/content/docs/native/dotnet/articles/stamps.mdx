@@ -1,0 +1,261 @@
+---
+title: "Stamps and attached files"
+---
+
+{/* Generated from docs/content — edit there, then `pnpm docs:sync`. */}
+
+# Stamps and attached files
+
+A stamp is a picture on a page. An attached file is an icon on a page that holds a document. Both are
+annotations, so [listing, changing and deleting](/docs/native/dotnet/articles/annotations) work as for the rest.
+
+The examples take `viewer`, a started [PdfViewer](/docs/native/dotnet/reference/embedpdf-viewer#api-544758d91311132bdea30465), `document`, an open
+[DocumentInfo](/docs/native/dotnet/reference/embedpdf-viewer#api-29ef643090f687f696142882), `annotations`, its [AnnotationCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-3dc1116cb6f0e04a868d52bb), and `page`, the
+[PageRef](/docs/native/dotnet/reference/embedpdf-viewer#api-5e795f1fc1cfc7500cb7ac5c) of one of its pages.
+
+## Place a picture
+
+`image` is a stream over the picture:
+
+```csharp
+using var drafts = annotations.GetDrafts();
+
+// PNG, JPEG or a one-page PDF. The engine tells which from the bytes.
+var source = await AnnotationStampSource.FromStreamAsync(image);
+var stamp = await drafts.PlaceStampAsync(
+    source with { Name = "Approved" },
+    new AnnotationStampPlacement(page, new PdfPoint(200, 300)),
+    targetWidth: 150);
+```
+
+A stamp takes a PNG, a JPEG or a PDF of one page, and the bytes decide, not the name. A PDF stays
+sharp at any zoom. Anything else throws `invalid-input`, a PDF with two pages too. The point is the
+stamp's middle, and the height follows the width.
+
+```csharp
+await annotations.UpdateAsync(stamp, new StampAnnotationPatch
+{
+    Box = new PdfRect(72, 100, 300, 90),
+    Fit = AnnotationStampFit.Cover,
+    Opacity = 0.6,
+    Rotation = 15.0,
+});
+```
+
+`Fit` says how the picture fills a box of another shape: `Contain` shows all of it, `Cover` fills the
+box and cuts the rest, `Fill` stretches it. The picture itself can't be replaced. Delete the stamp and
+place another.
+
+## Offer a library
+
+The `Stamp` plugin keeps stamps to choose from. Install it with `Stamp = new StampConfig()`. A library
+is a PDF: each page is a stamp and the document's title is the library's name, so stamp files made by
+other PDF apps import too. `libraryPdf` is the bytes of one:
+
+```csharp
+// Libraries belong to the viewer, so every open document sees them.
+using var stamps = await viewer.GetStampsAsync();
+
+// Name is only for a PDF with no title of its own.
+var library = await stamps.ImportLibraryAsync(libraryPdf, new StampImportOptions { Name = "Review stamps" });
+var assets = await stamps.GetAssetsAsync(new StampAssetFilter { LibraryId = library });
+foreach (var asset in assets)
+{
+    Console.WriteLine($"{asset.Label}, {asset.Size.Width} by {asset.Size.Height} points");
+}
+```
+
+> \[!NOTE]
+> No stamps ship with the packages. Bring a PDF of your own or make the stamps from code.
+
+Importing the same file again adds a second library. If you [keep libraries between
+sessions](/docs/native/dotnet/articles/stamps#keep-libraries-between-sessions), import only when the restore brought none back.
+
+Your picker shows a button for each asset. Here `stamps` is the capability and `asset` one of its
+[StampAsset](/docs/native/dotnet/reference/embedpdf-viewer#api-7a7ffc490be739df5bf69eaa) values:
+
+```csharp
+// The picture for the button, 128 pixels wide. Data is PNG bytes, or null when there are none.
+var preview = await stamps.RenderAssetPreviewAsync(asset.Id, 128);
+
+// When the user presses the button: the next click on a page places the stamp.
+if (await stamps.CanPlaceAsync(document))
+{
+    await stamps.ArmAsync(asset.Id, document);
+}
+
+// When the user is done.
+await stamps.DisarmAsync(document);
+```
+
+The stamp stays armed after a click, so your user can place it again. The packages [draw no
+ghost](/docs/native/dotnet/articles/drawing-tools#what-the-packages-dont-draw) of it under the pointer. To place it from code:
+
+```csharp
+var placed = await stamps.PlaceAsync(
+    asset.Id, document, page, center: new PdfPoint(200, 300), new StampPlacementOptions { TargetWidth = 160 });
+
+// The same spot on every page. Pass a list of pages for some of them.
+var result = await stamps.PlaceOnPagesAsync(asset.Id, document, pages: null, center: new PdfPoint(300, 400));
+Console.WriteLine($"{result.Applied.Count} placed, {result.Skipped.Count} skipped, {result.Failed.Count} failed");
+```
+
+Refresh the picker from the events, which cover changes your own code makes too:
+
+```csharp
+await foreach (var change in stamps.ObserveEvents(stop))
+{
+    switch (change)
+    {
+        case StampEvent.LibraryChanged changed:
+            Console.WriteLine($"reload {changed.LibraryId}: {changed.Reason}");
+            break;
+        case StampEvent.ArmChanged armed:
+            Console.WriteLine($"armed: {armed.Asset?.Label ?? "nothing"}");
+            break;
+    }
+}
+```
+
+### Make stamps
+
+A mark becomes a stamp: typed text, strokes, an image, or a page of a PDF.
+
+```csharp
+var library = await stamps.CreateLibraryAsync("My marks");
+
+await stamps.CreateAssetAsync(new StampAddAssetInput
+{
+    LibraryId = library,
+    Label = "Initials",
+    Mark = new StampMark.Text("AL", "times-italic", Color: "#1d4ed8", FontSize: 24),
+});
+await stamps.CreateAssetAsync(new StampAddAssetInput
+{
+    LibraryId = library,
+    Label = "Tick",
+    Mark = new StampMark.Ink([[new(0, 12), new(8, 20), new(24, 0)]], Color: "#006400", StrokeWidth: 2.5),
+});
+await stamps.CreateAssetAsync(new StampAddAssetInput { LibraryId = library, Label = "Logo", Source = logoPng });
+
+var pdf = await stamps.ExportLibraryAsync(library);
+```
+
+`StampMark.Text` takes the [14 standard fonts](/docs/native/dotnet/articles/drawing-tools#fonts) and no others, so there's no
+handwriting font for typed initials. `Kind` on a library keeps signatures apart from stamps;
+[Keep a person's signature](/docs/native/dotnet/articles/signature-workflows#keep-a-persons-signature) uses that.
+
+### Make a stamp from annotations
+
+`refs` are annotations on one page, for example what your user selected:
+
+```csharp
+ReadOnlyMemory<byte>? drawing = null;
+if (refs.Count > 0 && await stamps.CanCreateFromAnnotationsAsync(document))
+{
+    // One stamp, as the annotations look on the page. All of them must be on that page.
+    var asset = await stamps.CreateAssetFromAnnotationsAsync(
+        refs, document, page, new StampAddAssetInput { Label = "Custom stamp" });
+    drawing = await stamps.GetAssetBytesAsync(asset); // a one-page PDF
+}
+```
+
+`drawing` is a one-page PDF of what they look like, which is also the way to export an annotation's
+picture. This needs `doc.download`, because it copies content out of the document.
+
+### Keep libraries between sessions
+
+Libraries live in memory. `directory` is a folder your app owns:
+
+```csharp
+var store = new FileStampLibraryStore(directory);
+
+// At start: read back what the last run stored, then write each library that changes.
+await stamps.RestoreAsync(store);
+var saving = await stamps.PersistAsync(store);
+```
+
+Only changes made after `PersistAsync` are written, so import and create libraries after it: one
+that was there before isn't stored until it changes. Keep `saving` and call `Unregister` on it to
+stop. The files hold your users' signatures as they are, unencrypted, when a library has any. For
+another place to store them, implement [IStampLibraryStore](/docs/native/dotnet/reference/embedpdf-viewer#api-1a480434a85a0bb35c6e602a).
+
+### Stamps that fill themselves in
+
+A stamp from another PDF app can carry form fields and a script that writes the user's name and the
+date. With [document JavaScript](/docs/native/dotnet/articles/actions#run-document-javascript) on, the script runs when the
+stamp is placed, and the result becomes part of the picture. Without it, the fields stay as the
+library has them. `Dynamic = false` in [StampConfig](/docs/native/dotnet/reference/embedpdf-viewer#api-2496c15fc9ab8839745e0e54) turns this off.
+
+## Let the tool ask for a file
+
+When the `Stamp` tool is active with nothing armed, or the `Attachment` tool, a click asks your app
+for the file. `choosePath` opens your file dialog with the accepted types and returns a path, or
+`null` when your user cancels:
+
+```csharp
+sealed class DialogPicker(Func<string?, Task<string?>> choosePath) : IAnnotationFilePicker
+{
+    // Runs on the thread pool: choosePath shows your dialog on the UI thread.
+    public async Task<AnnotationPickedFile?> PickAsync(AnnotationFilePromptRequest request) =>
+        await choosePath(request.Accept) is { } path
+            ? new AnnotationPickedFile(await File.ReadAllBytesAsync(path), Path.GetFileName(path), MimeType: null)
+            : null; // the user cancelled: nothing is placed
+}
+
+public static Task UsePicker(AnnotationCapability annotations, Func<string?, Task<string?>> choosePath) =>
+    annotations.SetFilePickerAsync(new DialogPicker(choosePath));
+```
+
+`request.Accept` lists MIME types for a stamp and is `null` for an attachment, which takes any file.
+An exception you throw cancels the placement, like `null`.
+
+## Attach a file to a page
+
+`csv` is the file's bytes:
+
+```csharp
+using var drafts = annotations.GetDrafts();
+var attachment = await drafts.CreateAttachmentAsync(
+    new AnnotationAttachmentFile(csv, "figures.csv") { MimeType = "text/csv", Description = "Figures behind table 2" },
+    page,
+    new PdfPoint(40, 732));
+
+await annotations.UpdateAsync(attachment, new FileAttachmentAnnotationPatch
+{
+    Icon = AnnotationFileAttachmentIcon.PushPin,
+    Color = new AnnotationColor(29, 78, 216),
+});
+```
+
+The name is required, and the point is the icon's top left. The icons are `Graph`, `PushPin`,
+`Paperclip` and `Tag`. A file over 50 MiB attaches, but `DuplicateAsync` refuses to copy it. To read
+it back:
+
+```csharp
+if (await annotations.GetAsync(attachment) is { FileAttachment.File: { } file })
+{
+    using var drafts = annotations.GetDrafts();
+    var bytes = await drafts.ReadAttachmentAsync(attachment);
+
+    // The document chose the name. Keep only the last part of it, and let the user pick the folder.
+    Console.WriteLine($"{Path.GetFileName(file.Name)}, {bytes.Length} bytes, {file.MimeType ?? "unknown type"}");
+}
+```
+
+`File` also has the size, the MD5 sum and the dates, any of which another app may have left out. The
+bytes can't be replaced: delete the annotation and attach the new file.
+
+> \[!IMPORTANT]
+> The name and the type come from the document. Don't build a path from the name as it is, and don't
+> open the file without asking.
+
+A PDF can also hold files that sit on no page. [Attachments](/docs/native/dotnet/articles/document-structure#attachments) lists
+both kinds together. A file on a page follows the annotation permissions, though, not the ones for
+attachments.
+
+## Permissions
+
+`CanPlaceAsync` answers whether the user may add a stamp, which takes the right to create annotations.
+`CanCreateFromAnnotationsAsync` needs `doc.download`. Libraries belong to your app, so changing one
+needs no permission from any document.

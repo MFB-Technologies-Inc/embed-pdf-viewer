@@ -1,0 +1,538 @@
+---
+title: "Drawing tools"
+---
+
+{/* Generated from docs/content — edit there, then `pnpm docs:sync`. */}
+
+# Drawing tools
+
+The `Annotation` plugin brings the tools your users draw, type and measure with. The packages ship no
+views, so your app draws the toolbar and forwards the pointer, and the plugin does the rest.
+Install `Interaction` beside `Annotation`.
+
+The examples take `viewer`, a started [PdfViewer](/docs/native/dotnet/reference/embedpdf-viewer#api-544758d91311132bdea30465), `document`, an open
+[DocumentInfo](/docs/native/dotnet/reference/embedpdf-viewer#api-29ef643090f687f696142882), `annotations`, its [AnnotationCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-3dc1116cb6f0e04a868d52bb), and `page`, the
+[PageRef](/docs/native/dotnet/reference/embedpdf-viewer#api-5e795f1fc1cfc7500cb7ac5c) of one of its pages.
+
+## Activate a tool
+
+```csharp
+using var interaction = await viewer.GetInteractionAsync(document);
+
+// False when the document or your scope doesn't let the user create annotations.
+if (await interaction.CanUseToolAsync(ToolId.Square))
+{
+    await interaction.ActivateToolAsync(ToolId.Square);
+}
+
+// Back to selecting.
+await interaction.ActivateDefaultToolAsync();
+```
+
+[ToolModel](/docs/native/dotnet/reference/embedpdf-models#api-8374590c797fdfedc48de4bc) does the same for a toolbar you bind to, with the active tool and
+the usable ones as properties.
+
+| Tool                                              | A drag makes                                                       | A click makes                                           |
+| ------------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------- |
+| `Square`, `Circle`                                | A shape of that size                                               | One of 80 by 60 points                                  |
+| `Line`                                            | A line                                                             | One 80 points long                                      |
+| `Polygon`, `Polyline`                             |                                                                    | One corner; a double-click finishes                     |
+| `Ink`, `InkHighlight`                             | A stroke                                                           |                                                         |
+| `InkEraser`                                       | [Erases ink](/docs/native/dotnet/articles/annotations#erasing-ink) |                                                         |
+| `FreeText`                                        | A text box, open for typing                                        | One of 180 by 40 points, open for typing                |
+| `FreeTextCallout`                                 |                                                                    | Three clicks: what it points at, the bend, the text box |
+| `Highlight`, `Underline`, `Strikeout`, `Squiggly` | A mark on the text it passes                                       | A double-click marks a word                             |
+| `InsertText`, `ReplaceText`                       | A caret after the text, with a strikeout for a replacement         |                                                         |
+| `Note`, `Stamp`, `Attachment`                     |                                                                    | An icon, a picture or a file                            |
+| `Link`                                            | A link area                                                        |                                                         |
+| `Redact`                                          | A mark, see [Redaction](/docs/native/dotnet/articles/redaction)    |                                                         |
+| `Distance`, `Perimeter`, `Area`, `Calibrate`      | See [Measure](/docs/native/dotnet/articles/drawing-tools#measure)  |                                                         |
+
+The text markup tools need the `Selection` plugin. `Stamp` and `Attachment` ask your app for the
+bytes, see [Let the tool ask for a file](/docs/native/dotnet/articles/stamps#let-the-tool-ask-for-a-file).
+
+### Forward the pointer
+
+A tool sees only what your view sends it. [StageReaderModel](/docs/native/dotnet/reference/embedpdf-models#api-65804adcd4c8ff80011b1a7c) forwards for you
+when you report [pointer events](/docs/native/dotnet/articles/viewing#pointer-touch-and-wheel) to it. In a view of your own,
+send every press, move and release to the hub. `onPage` is the point in page space and
+`pixelsPerPoint` how large the page is drawn:
+
+```csharp
+interaction.DispatchPointer(new PointerSample(phase, inViewport, modifiers)
+{
+    Page = new PointerPageHit(page, onPage) { Scale = pixelsPerPoint, Zoom = zoom, Rotation = rotation },
+    ClickCount = clicks, // 2 on a double-click, which ends a polygon and opens a text box
+    PointerType = PointerKind.Mouse,
+});
+```
+
+Give `Scale`, `Zoom` and `Rotation`. The tools use them to size what can be grabbed, and to place
+text and stamps upright on a page that's shown turned.
+
+`GetCursorAsync` on [InteractionCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-fd73ee158445c921866f1555) names the pointer shape to show, by its CSS
+name such as `crosshair`. Map it to your framework's cursors, and ask again on
+[InteractionEvent.CursorChanged](/docs/native/dotnet/reference/embedpdf-viewer#api-1f9612746c3fa819402cbfac).
+
+### What the packages don't draw
+
+> \[!IMPORTANT]
+> .NET can't read the shape that a tool is drawing, the ghost of a stamp before the click or the
+> selection's handles. Your user sees a new annotation once the page is rendered again. To show
+> feedback during a drag, draw it from the pointer events you forward.
+
+The handles are there even though nothing draws them. Pressing near a corner of a selected
+annotation resizes it, also while a drawing tool is active, so draw yours around the `Rect` of each
+selected annotation. The handle sizes are in the [settings](/docs/native/dotnet/articles/drawing-tools#what-happens-after-drawing).
+
+A polygon or polyline lasts over many clicks, so give it Done and Cancel buttons. Here
+`showDoneAndCancel` takes whether to show them and whether to enable Done, and `stop` ends the loop:
+
+```csharp
+await foreach (var change in annotations.ObserveEvents(stop))
+{
+    if (change is AnnotationEvent.DraftChanged { Draft: var draft })
+    {
+        // Done stays disabled until there are enough corners for the shape.
+        var canFinish = draft is not null && (bool)JsonNode.Parse(draft.DraftJson)!["canFinish"]!;
+        showDoneAndCancel(draft is not null, canFinish);
+    }
+}
+```
+
+And when your user presses one:
+
+```csharp
+using var drafts = annotations.GetDrafts();
+if (done)
+{
+    var shape = await drafts.FinishCreationDraftAsync(); // null when there was nothing to finish
+}
+else
+{
+    await drafts.CancelAsync();
+}
+```
+
+> \[!IMPORTANT]
+> A polygon can finish from three corners and a polyline from two. Finishing earlier returns `null`
+> and drops the corners. Switching to another tool drops an unfinished shape too, and a save leaves
+> it out.
+
+## Change what a tool draws
+
+A tool has defaults, the style of the next annotation it makes:
+
+```csharp
+using var tools = annotations.GetTools();
+
+// Merged over what the tool has. The next annotation it draws starts from them.
+await tools.UpdateDefaultsAsync(
+    new InkAnnotationPatch { Color = new AnnotationColor(31, 111, 235), StrokeWidth = 3 },
+    ToolId.Ink);
+
+var defaults = await tools.GetDefaultsAsync<InkAnnotationPatch>(ToolId.Ink);
+Console.WriteLine($"{defaults.Color?.Value}, {defaults.StrokeWidth}");
+```
+
+Every document has its own, and they're gone when it closes. To remember them, store the JSON. Here
+`tools` is `annotations.GetTools()`:
+
+```csharp
+// At start, saved is what the last run stored, or null.
+if (saved is not null)
+{
+    await tools.UpdateDefaultsAsync(saved, ToolId.Ink);
+}
+
+// After your color picker or slider changes them, store this string.
+var changed = await tools.GetDefaultsAsync(ToolId.Ink);
+```
+
+No event reports a change of defaults, so save them where you change them. Set style only: a box or
+an id in the JSON is accepted without an error and has no use there.
+
+`CreateAsync` ignores the tools unless you name one:
+
+```csharp
+// The tool's current defaults fill in what the draft leaves out, and the result is selected.
+await annotations.CreateAsync(
+    new SquareAnnotationDraft(new PdfRect(72, 72, 144, 72)),
+    page,
+    new AnnotationCreateOptions { Tool = ToolId.Square, Select = true });
+```
+
+### Make a tool
+
+A tool of your own extends a built-in one. This is a red arrow:
+
+```csharp
+var registration = await tools.RegisterAsync("""
+    {
+        "id": "red-arrow",
+        "extends": "line",
+        "defaults": {
+            "color": "#dc143c",
+            "strokeWidth": 2,
+            "lineEndings": { "start": "none", "end": "closed-arrow" }
+        },
+        "clickCreate": { "length": 80, "anchor": "end" },
+        "afterCreate": { "select": false, "tool": "default" }
+    }
+    """);
+
+// Activate it like any other: ToolId redArrow = "red-arrow";
+// registration.Unregister() takes it away again.
+```
+
+To have it in every document from the start, put the same object in the `tools` list of the settings
+JSON you pass as `Annotation` in [PdfViewerOptions](/docs/native/dotnet/reference/embedpdf-viewer#api-e2e5d64a34d9e63876fe8484). `clickCreate` is what a click
+makes: a `length` for a line, a `width` and `height` for a box, or `false` for nothing.
+
+A tool that isn't a drawing at all, with a handler you write, is [a tool of your
+own](/docs/native/dotnet/articles/commands-and-panels#make-a-tool-of-your-own).
+
+### What happens after drawing
+
+By default the new annotation is selected, a new text box opens for typing, and the tool stays
+active. `afterCreate` changes that for one tool, as above, or for all of them:
+
+```csharp
+// Members you leave out keep their values. ResetSettingsAsync goes back to the options'.
+await annotations.UpdateSettingsAsync("""
+    {
+        "afterCreate": { "tool": "default" },
+        "snap": { "alignment": false },
+        "editable": ["highlight", "ink"]
+    }
+    """);
+```
+
+| Setting                  | Default         | What it does                                                             |
+| ------------------------ | --------------- | ------------------------------------------------------------------------ |
+| `afterCreate.select`     | `true`          | Selects what was drawn                                                   |
+| `afterCreate.tool`       | `"stay"`        | `"default"` goes back to the default tool                                |
+| `afterCreate.editText`   | `true`          | Opens a new text box for typing                                          |
+| `snap.alignment`         | `true`          | A dragged annotation lines up with others                                |
+| `snap.rotation`          | `true`          | A turn stops at `snap.rotationAngles`, the quarters                      |
+| `editable`               | `true`          | Which kinds the user may change: a list of subtypes, or `false` for none |
+| `chrome.handles.hitSize` | `24`            | How large the area around a handle is that grabs it                      |
+| `chrome.rotationHandle`  | on, `offset` 32 | The handle that turns the selection                                      |
+
+The rest of `chrome` is colors and sizes for an app that draws its own handles. `editable` holds back
+the user, not your own calls.
+
+### Join and straighten ink
+
+Strokes drawn within 800 ms of each other become one annotation. Change the wait, or straighten
+strokes that are nearly straight:
+
+```csharp
+var behavior = await tools.SetInkBehaviorAsync(
+    new InkToolBehavior(JoinWindow: TimeSpan.FromSeconds(2), Straightens: true),
+    ToolId.Ink);
+```
+
+A longer wait keeps a signature or a word in one piece. The cost is that the stroke isn't an
+annotation until the wait is over; `FinishInkDraftAsync` on the drafts ends it early.
+
+## Build a style panel
+
+The selection tells you which controls fit it and what they show:
+
+```csharp
+using var selection = annotations.GetSelection();
+var panel = await selection.GetPropsAsync();
+using var values = JsonDocument.Parse(panel.ValuesJson);
+
+foreach (var property in panel.Properties)
+{
+    var value = panel.Mixed.Contains(property.Key) ? "mixed"
+        : values.RootElement.TryGetProperty(property.Key, out var current) ? current.GetRawText()
+        : "not set";
+    Console.WriteLine($"{property.Label} ({property.Control}): {value}");
+}
+
+// What a control does when the user picks a value.
+var result = await selection.UpdateAsync(new JsonObject { ["opacity"] = 0.5 }.ToJsonString());
+foreach (var failure in result.Failed)
+{
+    Console.WriteLine($"{failure.AnnotationRef}: {failure.Error.Message}");
+}
+```
+
+`Mixed` names the properties on which the selected annotations differ. `Label` is English; look
+`LabelKey` up in your own translations.
+
+| `Control`    | In `PropertyJson`                                 | Value                                                         |
+| ------------ | ------------------------------------------------- | ------------------------------------------------------------- |
+| `color`      | `allowsNone`: the color can be removed            | A string such as `"#e5484d"`, or `null` for none              |
+| `number`     | `min`, `max`, `step`                              | A number                                                      |
+| `choice`     | `options`, each a `value`, `label` and `labelKey` | An option's `value`. `lineEndings` has a `start` and an `end` |
+| `flag`       |                                                   | `true` or `false`                                             |
+| `text`       |                                                   | A string                                                      |
+| `textFormat` | `format`: `bold`, `italic` or `underline`         | `true` or `false`                                             |
+| `link`       |                                                   | The link target, or `null`                                    |
+
+`{"$undefined":true}` is the value of a property nobody has set. Skip a control you don't know: a
+release can add one. With nothing selected, `GetPropertiesAsync` on the tools gives the same for a
+tool's defaults, and `UpdateDefaultsAsync` takes the change.
+
+## Text boxes
+
+A text box is a free text annotation. It has three colors, which are easy to mix up:
+
+```csharp
+var box = await annotations.CreateAsync(
+    new FreeTextAnnotationDraft(new PdfRect(72, 212, 200, 60))
+    {
+        Contents = "Approved",
+        FontFamily = "helvetica",
+        FontSize = 18,
+        TextAlign = AnnotationTextAlignment.Center,
+        VerticalAlign = AnnotationVerticalAlignment.Middle,
+        FontColor = new AnnotationColor(0, 0, 0), // the text
+        Color = new AnnotationColor(0, 100, 0), // the border
+        InteriorColor = new AnnotationColor(230, 255, 230), // the background
+    },
+    page);
+```
+
+The text starts twice the border's width inside the box. Text that doesn't fit is cut off; the box
+doesn't grow. `Justify` works for text with [styled words](/docs/native/dotnet/articles/drawing-tools#style-words) only. A text box can have a
+`Rotation`, but some PDF readers show quarter turns only.
+
+### Fonts
+
+`FontFamily` takes one of the 14 fonts every PDF reader has: `helvetica`, `times-roman` and
+`courier`, each with bold and italic variants such as `helvetica-bold-oblique` and
+`times-bold-italic`, plus `symbol` and `zapf-dingbats`. Any other name throws `invalid-input`, and
+the viewer has no way to register a font.
+
+> \[!IMPORTANT]
+> These fonts cover Western European text. Letters outside it, such as Polish `ł`, Czech `ř`, Greek,
+> Cyrillic, Hebrew, Arabic and Chinese, are stored in the annotation but don't draw as letters on
+> the page. No error tells you. [Known gaps](/docs/native/dotnet/articles/known-gaps#fonts) says what you can do instead.
+
+### Callouts
+
+A callout is a text box with a line to what it's about:
+
+```csharp
+await annotations.CreateAsync(
+    new FreeTextAnnotationDraft(new PdfRect(300, 132, 180, 60))
+    {
+        Contents = "This total is wrong",
+        Intent = AnnotationFreeTextIntent.FreeTextCallout,
+        // From what it points at, by way of a bend, to the edge of the box.
+        CalloutLine = new AnnotationCalloutLine.Kneed(new(200, 272), new(250, 162), new(300, 162)),
+        LineEnding = AnnotationLineEnding.OpenArrow,
+    },
+    page);
+```
+
+A straight line has no bend: [AnnotationCalloutLine.Straight](/docs/native/dotnet/reference/embedpdf-viewer#api-b40bfcddfb7cc7d0bc6e1568). To turn a callout into a
+plain box, patch `CalloutLine` to `JsonNullable<AnnotationCalloutLine>.Null` and `Intent` to
+`FreeText` together.
+
+### Style words
+
+`RichText` holds paragraphs, and each paragraph runs of text that share a style. Here `box` is the
+text box's ref:
+
+```csharp
+await annotations.UpdateAsync(box, new FreeTextAnnotationPatch
+{
+    RichText = new AnnotationRichText(
+    [
+        new([
+            new("Total is "),
+            new("wrong") { Style = new() { ["weight"] = 700, ["color"] = "#cc0000" } },
+            new(", see page 4."),
+        ]),
+    ]),
+});
+```
+
+| Key                                | Value                                           |
+| ---------------------------------- | ----------------------------------------------- |
+| `weight`                           | 100 to 900; 400 is regular and 700 bold         |
+| `italic`                           | `true` or `false`                               |
+| `family`, `size`, `color`          | A font name, points, `"#rrggbb"`                |
+| `decoration`                       | A list of `"underline"` and `"line-through"`    |
+| `letterSpacing`, `horizontalScale` | Extra points between letters; 1 is normal width |
+| `align`, `dir`                     | On `Body` and a paragraph's `Properties` only   |
+
+> \[!NOTE]
+> The keys aren't CSS. `font-weight` and other names the engine doesn't know are dropped without an
+> error.
+
+`Body` is the style of the whole box, and a run holds what differs from it. Setting `FontFamily`,
+`FontSize` or `FontColor` changes the body, so a word with its own color keeps it. Setting `Contents`
+replaces the text and drops the style of every word.
+
+### Edit text on the page
+
+Your app shows the editor, and the plugin says when. With the default tool, a double-click on a text
+box starts editing, and so does drawing a new one. `showEditor` puts your framework's text box over
+the annotation and `hideEditor` takes it away:
+
+```csharp
+// Subscribe before you ask, so no change falls between the two.
+var events = annotations.ObserveEvents(stop);
+using var drafts = annotations.GetDrafts();
+if (await drafts.GetEditingRefAsync(stop) is { } open && await annotations.GetAsync(open, stop) is { } current)
+{
+    showEditor(current);
+}
+
+await foreach (var change in events)
+{
+    if (change is not AnnotationEvent.EditingChanged editing) continue;
+    var info = editing.AnnotationRef is { } edited ? await annotations.GetAsync(edited, stop) : null;
+    if (info is null) hideEditor();
+    else showEditor(info); // over info.Rect, holding info.Contents
+}
+```
+
+`drafts` is `annotations.GetDrafts()`. While your user types:
+
+```csharp
+// From a double-click of your own or an Edit button. The pointer tool starts one by itself.
+await drafts.BeginTextEditAsync(box);
+
+// On each change in your editor, with all of its text.
+await drafts.DraftContentsAsync(box, wholeText);
+
+// When the editor closes.
+await drafts.EndTextEditAsync();
+```
+
+The plugin writes the text after a quarter of a second without typing, when editing ends, and before a
+save. Pressing elsewhere on the page ends editing.
+
+For a formatting toolbar, report what's selected in your editor. `selection` is
+`annotations.GetSelection()`:
+
+```csharp
+// On each selection change in your editor. Offsets count .NET chars.
+await drafts.SetTextSelectionAsync(box, start, end);
+
+// When the user presses Bold.
+await selection.ToggleAsync(AnnotationTextFormat.Bold);
+```
+
+With a range, `ToggleAsync` styles those words, and with no text selection the whole box.
+
+> \[!IMPORTANT]
+> `DraftContentsAsync` sends plain text and drops the style of every word, so the next key your user
+> presses undoes the formatting. A style toggled at a bare caret is lost the same way. Let your
+> users format once they've finished typing, or keep the runs in your own editor and write them
+> with `RichText`.
+
+## Measure
+
+Install the `Measurement` plugin with `Measurement = new MeasurementConfig()`. It adds the `Distance`,
+`Perimeter`, `Area` and `Calibrate` tools. `Distance` takes a drag along the length and then a click
+where its line should sit; the drag alone makes nothing. `Perimeter` and `Area` take a click for each
+corner and a double-click to finish.
+
+### Set the scale
+
+A page has a scale: how long a length on paper is in reality. Without one the measurements use
+`DefaultScale` from the options, 1:1 unless you set it.
+
+```csharp
+using var measurement = await viewer.GetMeasurementAsync(document);
+if (!await measurement.CanCalibrateAsync()) return;
+
+// From the list: 1:100 on every page.
+await measurement.SetPresetAsync(new MeasurementPageTarget.All(), "metric-100");
+
+// From a length you know: these two points are 90 centimeters apart in reality.
+var reports = await measurement.CalibrateAsync(
+    new MeasurementCalibrateInput(page, new PdfPoint(72, 100), new PdfPoint(216, 100), 90, "cm"));
+foreach (var failed in reports.OfType<ScaleChangeReport.ScaleFailed>())
+{
+    Console.WriteLine($"no scale written: {failed.Error.Detail}");
+}
+
+// Another unit or number of decimals at the same scale.
+var here = new MeasurementPageTarget.Page(page);
+await measurement.SetUnitAsync(here, "m");
+await measurement.SetAreaUnitAsync(here, "m2");
+await measurement.SetPrecisionAsync(here, 100);
+```
+
+`GetPresetsAsync` lists the presets: `metric-1` to `metric-200`, `imperial-quarter` and
+`imperial-eighth`, or your own from [MeasurementConfig](/docs/native/dotnet/reference/embedpdf-viewer#api-756bb57cb5550738a8f1e2a7). `GetUnitsAsync` and
+`GetAreaUnitsAsync` list the units. `ClearScaleAsync` takes a scale away.
+
+The scale is saved in the PDF, where other readers find it. A new scale recalculates the page's
+measurements in the same undo step, and the report lists those it skipped.
+
+To let your user draw the known length, start the calibration tool. `askLength` shows your dialog and
+returns `null` when they cancel:
+
+```csharp
+var events = measurement.ObserveEvents(stop);
+await measurement.StartCalibrationAsync(stop); // the next line the user draws is the known length
+
+await foreach (var change in events)
+{
+    if (change is not MeasurementEvent.CalibrationRequested { Request: var drawn }) continue;
+    if (await askLength() is { Value: > 0 } length)
+    {
+        await measurement.CalibrateAsync(
+            new MeasurementCalibrateInput(drawn.Page, drawn.From, drawn.To, length.Value, length.Unit),
+            cancellationToken: stop);
+    }
+    else
+    {
+        await measurement.DismissCalibrationAsync(stop);
+    }
+    break;
+}
+```
+
+### Read and make measurements
+
+`measurement` is the capability from above:
+
+```csharp
+if (!await measurement.CanMeasureAsync(page)) return;
+
+// Draws an annotation, as the tool would, and labels it.
+var room = await measurement.CreateMeasurementAsync(new CreateMeasurementInput(
+    MeasurementKind.Area, page, [new(100, 100), new(300, 100), new(300, 250), new(100, 250)]));
+Print(await measurement.ReadoutAsync(room));
+
+// Draws nothing: for a label that follows the pointer.
+Print(await measurement.MeasureDistanceAsync(page, new PdfPoint(72, 100), new PdfPoint(216, 100)));
+
+static void Print(MeasurementReading reading) => Console.WriteLine(reading switch
+{
+    MeasurementReading.Value value => value.Readout.Label,
+    MeasurementReading.Unavailable none => $"no value: {none.Reason}",
+    _ => "",
+});
+```
+
+`ReadoutAsync` also takes the [AnnotationRef](/docs/native/dotnet/reference/embedpdf-viewer#api-94c4ae5e50051d04f90c9e16) or [AnnotationInfo](/docs/native/dotnet/reference/embedpdf-viewer#api-737ccbf7ea8c9b6debb9cc82) of a
+measurement that's already there. A perimeter is the length of the open path; close it yourself by
+repeating the first point. When there's no value, `Reason` says why:
+
+| `Reason`                                            | Meaning                                                                    |
+| --------------------------------------------------- | -------------------------------------------------------------------------- |
+| `NotDimension`                                      | The annotation isn't a measurement                                         |
+| `NoMeasure`, `NoScale`                              | It has no scale                                                            |
+| `ForeignMeasure`                                    | Its scale is of a kind the engine keeps but can't compute, such as a map's |
+| `NoDistanceFormat`, `NoAreaFormat`, `InvalidFormat` | Its scale lacks a usable unit                                              |
+| `InvalidGeometry`                                   | The shape has no area, such as one whose edges cross                       |
+
+The label is the annotation's `Contents`. The engine writes it, and rewrites it when the shape or the
+scale changes, so text you set there doesn't stay. `CaptionEnabled` draws it on the page,
+`CaptionOffset` and `CaptionCenter` move it, and `Leader` adds leader lines to a distance.
+
+`CanMeasureAsync` answers whether the user may draw a measurement on a page. `CanCalibrateAsync` needs
+`doc.annotate.modify`, since a scale changes the page and not one annotation.

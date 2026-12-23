@@ -1,0 +1,301 @@
+---
+title: "Redaction"
+---
+
+# Redaction
+
+Redaction removes content from a PDF for good: the text, images and drawings under a mark are taken
+out, not covered. It takes three steps. You mark what should go, apply the marks, and save a file
+that no longer has it.
+
+> \[!IMPORTANT]
+> Only a save with [Rewrite](/docs/native/dotnet/reference/embedpdf-viewer#api-43367b71b665cb98c1d92774) leaves the removed content out of the file. An
+> incremental save appends the redaction after the original bytes, so the file still holds
+> everything you removed, and anyone can cut it back to the earlier version. The two files look the
+> same in a reader.
+
+Install `Interaction`, `Annotation` and `Redaction` together, and `Search` or `Selection` for the
+calls that need them. Here `path` is the PDF and `redactedPath` where the redacted one goes:
+
+```csharp
+await using var viewer = await PdfViewer.CreateAsync(new PdfViewerOptions
+{
+    Interaction = true, Annotation = "", Search = new SearchConfig(), Redaction = new RedactionConfig(),
+});
+var document = await viewer.OpenFileAsync(path);
+
+// Marks are annotations, so wait until the plugin has read the ones the file has.
+using var annotations = await viewer.GetAnnotationAsync(document);
+await annotations.WhenSyncedAsync();
+
+using var redaction = await viewer.GetRedactionAsync(document);
+var marks = await redaction.MarkMatchesAsync(new SearchQuery("ACCOUNT-1234"));
+if (marks.Count == 0)
+{
+    // Without this, the file goes out as redacted with everything still in it.
+    throw new InvalidOperationException("Nothing matched, so nothing would be redacted.");
+}
+
+// ApplyAllAsync doesn't check this itself.
+if (!await redaction.CanApplyAsync())
+{
+    throw new InvalidOperationException("This document or this viewer's scope doesn't allow redaction.");
+}
+
+// Applies every mark in the document, the ones it came with too. It can't be undone.
+await redaction.ApplyAllAsync();
+
+// Rewrite, never Incremental: an incremental save still holds the removed text.
+await File.WriteAllBytesAsync(redactedPath, await viewer.SaveAsync(document, SaveMode.Rewrite));
+```
+
+The example throws when nothing matched. A search that finds nothing isn't an error to the viewer,
+and applying no marks isn't either, so without that check the file would be saved with everything
+still in it.
+
+A [signed document refuses the rewrite](/docs/native/dotnet/articles/redaction#signed-documents), so check for signatures before you
+start.
+
+## Mark what to remove
+
+A mark is an annotation. It removes nothing yet: the text under it can still be read and copied,
+the user can move, resize, delete or undo it, and it's saved with the PDF and shows in other apps.
+A file saved with marks nobody applied still has all its content, whatever the save mode.
+
+The examples from here on take `redaction`, the document's [RedactionCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-1e1e88d205ede8387ece1a25), and
+`page`, the [PageRef](/docs/native/dotnet/reference/embedpdf-viewer#api-5e795f1fc1cfc7500cb7ac5c) of a page:
+
+```csharp
+// A rectangle in page space: points from the top left, y down.
+var area = await redaction.MarkAreaAsync(new PdfRect(72, 100, 200, 40), page);
+
+// A whole page.
+await redaction.MarkPageAsync(page);
+
+// The selected text, one mark per page. Empty when nothing is selected.
+var selected = await redaction.MarkSelectionAsync();
+
+// Every match of a pattern, here on one page.
+var matches = await redaction.MarkMatchesAsync(new SearchQuery(@"\d{3}-\d{2}-\d{4}") { Regex = true }, [page]);
+```
+
+`MarkSelectionAsync` needs the `Selection` plugin and `MarkMatchesAsync` the `Search` plugin, or
+they throw `unsupported`. `MarkMatchesAsync` runs the query as the document's search, so it replaces
+the one the user had. Cancelling it keeps the marks made so far.
+
+> \[!IMPORTANT]
+> A search finds only text the PDF has as text. A scanned page without a text layer has none, a word
+> can be drawn as a picture, and an account number can be written with different spacing. Look at the
+> pages before you rely on a search to find everything.
+
+To let the user mark by hand, activate the redact tool. With the `Selection` plugin installed it
+marks text the user drags over, and it marks an area anywhere else, once your view sends it
+[pointer input](/docs/native/dotnet/articles/viewing#pointer-touch-and-wheel):
+
+```csharp
+using var interaction = await viewer.GetInteractionAsync(document);
+await interaction.ActivateToolAsync(ToolId.Redact);
+```
+
+## Review the marks
+
+[GetPendingAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-5c555c741f8f53aa30147fa8) lists the marks, on every page or on one,
+including those another app left in the file. Here `keep` is your reviewer's decision about a mark:
+
+```csharp
+var unwanted = new List<AnnotationRef>();
+foreach (var mark in await redaction.GetPendingAsync())
+{
+    Console.WriteLine($"page {mark.PageIndex + 1}: {mark.Kind} at {mark.Bounds}");
+    if (!keep(mark)) unwanted.Add(mark.AnnotationRef);
+}
+
+var result = await redaction.UnmarkAsync(unwanted);
+foreach (var failure in result.Failed) Console.WriteLine($"still marked: {failure.Message}");
+```
+
+A mark's `PageIndex` counts from 0. `UnmarkAsync` skips a ref that isn't a mark and lists it under
+`Skipped`. [ClearPendingAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-b2eccd405b0bd4289e6f4188) removes every mark.
+
+## Choose what's left in its place
+
+A redacted area is filled with black. The fill and the label's look are settings, and the label's
+text belongs to each mark. Here `mark` is a mark's [AnnotationRef](/docs/native/dotnet/reference/embedpdf-viewer#api-94c4ae5e50051d04f90c9e16):
+
+```csharp
+// Marks made from now on: dark blue, with a yellow label sized to fit.
+await redaction.UpdateSettingsAsync(new RedactionConfig
+{
+    Fill = "#102040",
+    OverlayText = new RedactionOverlayText { Color = "#ffff00", FontSize = 0 },
+});
+
+// The label is set on each mark.
+await redaction.UpdateLabelAsync(mark, new RedactionLabelPatch { OverlayText = "REDACTED" });
+```
+
+| Setting                  | What it is                                | Default     |
+| ------------------------ | ----------------------------------------- | ----------- |
+| `Fill`                   | The color of the area                     | `#000000`   |
+| `OverlayText.Color`      | The label's color                         | `#ffffff`   |
+| `OverlayText.FontFamily` | The label's font                          | `helvetica` |
+| `OverlayText.FontSize`   | Its size in points; 0 fits it to the area | 0           |
+
+The settings are for every document in the viewer, and a change reaches only the marks made after
+it. Pass the same [RedactionConfig](/docs/native/dotnet/reference/embedpdf-viewer#api-eb447e58c42b31a085f7e636) as `PdfViewerOptions.Redaction` to start with
+them. In a [RedactionLabelPatch](/docs/native/dotnet/reference/embedpdf-viewer#api-7993268a1e42a833a9d850f2), `Repeat` fills the area with the label over and
+over, and `ClearOverlayText` removes it.
+
+## Apply the marks
+
+> \[!IMPORTANT]
+> Applying can't be undone. It also ends undo for every change made before it.
+
+Other annotations and form fields that overlap a mark, even in part, are removed too, because they
+could show what was there. [EstimateCollateralAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-0224b2e7100883f954fb5ac4) says how
+many before you apply. Here `confirm` asks the user:
+
+```csharp
+if (!await redaction.CanApplyAsync()) return;
+
+var marks = await redaction.GetPendingCountAsync();
+var others = (await redaction.EstimateCollateralAsync()).Count;
+if (!await confirm($"Remove what's under {marks} marks for good? {others} annotations under them go too.")) return;
+
+var result = await redaction.ApplyAllAsync();
+var pages = result.Results.Count(page => page.Status == RedactionPageStatus.Applied);
+Console.WriteLine($"{pages} pages redacted, {result.RemovedAnnotationCount} other annotations removed");
+```
+
+`ApplyAllAsync` applies every mark in the document, including marks another app or another person
+left there. [ApplyPagesAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-5ed8488a7fcb081b990fc407) applies the ones on some pages, and
+[ApplyAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-4f84d9579411ed685dc2a2cc) the ones you name.
+
+An apply is all or nothing. When a page fails, no page changes and the call throws. The
+[RedactionApplyResult](/docs/native/dotnet/reference/embedpdf-viewer#api-5b1f6fa09dbce01a6d539ac0) has a [RedactionPageStatus](/docs/native/dotnet/reference/embedpdf-viewer#api-05d13c75649663881a3b9bee) for each page,
+`Applied` or `Unchanged` for a page without marks, and how many other annotations went. The estimate
+is made from rectangles, so the result is the number to trust.
+
+> \[!NOTE]
+> A cancelled apply may still have happened. Cancelling stops your wait at once, while the engine
+> may be past the point where it can stop. Look at `GetPendingAsync` or the `Applied` event before
+> you tell the user that nothing changed.
+
+### What is removed and what isn't
+
+| Under a mark                | What happens                                                                                       |
+| --------------------------- | -------------------------------------------------------------------------------------------------- |
+| Text                        | The characters are deleted, so nobody can search, select or copy them. Text beside the mark stays. |
+| Images                      | The pixels inside the mark are erased.                                                             |
+| Lines, shapes and fills     | The parts inside the mark are cut away.                                                            |
+| Annotations and form fields | Removed whole when they overlap the mark, with their popups.                                       |
+
+Redaction works on what a page shows. The same name can also be in the document's title and other
+metadata, in the outline, in an attached file or in a form field elsewhere, and a mark doesn't reach
+any of those. Check them with the [metadata, outline and attachment](/docs/native/dotnet/articles/document-structure) plugins.
+
+## Save the redacted file
+
+Save with `SaveMode.Rewrite` and give people that file. A rewrite holds the document as it is now
+and none of its earlier versions. These don't:
+
+* `SaveMode.Incremental` keeps the original bytes at the start of the file, removed content included.
+* [SaveLayerAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-796d2f771a8744ab06ef0027) returns only the edits, and restoring them needs the
+  original PDF.
+
+Nothing changes the file, stream or URL you opened, or any copy of it. The source still has
+everything until you replace or delete it, and so do your backups. If the viewer runs on the user's
+own device, the user already had the content.
+
+To check a redacted file, open the saved bytes in a new document and search it for what you removed.
+Open the bytes you're about to hand out, not the document you still have open: that one looks right
+after either kind of save.
+
+## Signed documents
+
+A signature covers the exact bytes of the file, so a signed document refuses `SaveMode.Rewrite` with
+`permission-denied`. What that means for redaction depends on the signature:
+
+| Document                                             | Marking and applying                                                                                                                                             | Clean file                                                                                          |
+| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Not signed                                           | Allowed                                                                                                                                                          | `SaveMode.Rewrite`                                                                                  |
+| Signed with an approval signature                    | Allowed                                                                                                                                                          | None from a save. The rewrite is refused, and the incremental save still holds the removed content. |
+| Certified, or signed with a lock that limits changes | Marking is refused and `CanApplyAsync` is `false`, but a mark already in the file still applies: [ask first](/docs/native/dotnet/articles/redaction#permissions) | None                                                                                                |
+
+> \[!IMPORTANT]
+> The middle row is the dangerous one. The redaction works, the document on screen looks right, and
+> the only save that succeeds leaks what you removed. It breaks the signature too: a validator
+> reports a change it doesn't allow.
+
+So check before you mark. This needs the `Signature` and `Form` plugins, and `document` is the open
+document:
+
+```csharp
+using var signatures = await viewer.GetSignaturesAsync(document);
+await signatures.RefreshAsync();
+// Judged is null only for a document nobody has signed. No protection at all means it couldn't be read.
+var protection = await signatures.GetProtectionAsync();
+var signed = protection is null || protection.Judged is not null;
+```
+
+The best fix is order: redact, rewrite, and sign the result. When the document is already signed,
+redact the unsigned original if you have it, and have the new file signed again.
+
+Without that original, apply the redaction and then extract every page into a new PDF with the
+`PageEdit` plugin. The new file holds the pages as they are now and no earlier version:
+
+```csharp
+using var pageEdit = await viewer.GetPageEditAsync(document);
+var pages = await viewer.GetPagesAsync(document);
+byte[] copy = await pageEdit.ExtractAsync(pages.Select(page => page.Page));
+```
+
+The cost is that it's another document. It keeps the title and the form fields on its pages, but not
+the outline or attached files, and any signature that comes along no longer validates. Search the
+new file for what you removed before you hand it out.
+
+## Follow redactions
+
+Here `stop` is a token you cancel when you no longer want events:
+
+```csharp
+await foreach (var change in redaction.ObserveEvents(stop))
+{
+    switch (change)
+    {
+        case RedactionEvent.PendingChanged pending:
+            Console.WriteLine($"marks changed on {pending.Pages.Count} pages");
+            break;
+        case RedactionEvent.Applied applied:
+            Console.WriteLine($"applied: {applied.Result.Results.Count} pages checked");
+            break;
+    }
+}
+```
+
+`Applied` comes after every confirmed apply, and `PendingChanged` when marks are made, changed or
+removed. [IsApplyingAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-686b34e04b70766b63f33ee4) says whether an apply is running, and
+[GetLastResultAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-8ffbbbbad46ba72e4e194106) returns the last result. A save waits for a
+running apply. The count of pending marks can lag an apply for a moment, so refresh a badge from the
+events rather than right after the call.
+
+An apply [pauses annotation sync](/docs/native/dotnet/articles/sync#what-pauses-the-exchange), so the redacted file has to be
+saved, shared and opened as a new one. While server-ordered edits wait for an answer, it throws
+`pending-submissions`.
+
+## Permissions
+
+| Action         | Permission                                                 | Check                 |
+| -------------- | ---------------------------------------------------------- | --------------------- |
+| Mark           | `annotations:create`                                       | `CanMarkAsync`        |
+| Remove a mark  | `annotations:delete`, for that mark                        | `CanUnmarkAsync`      |
+| Change a label | `annotations:update`, for that mark                        | `CanUpdateLabelAsync` |
+| Apply          | `doc.redact`, `doc.pages.modify` and `doc.annotate.modify` | `CanApplyAsync`       |
+
+A reviewer without `doc.redact` can prepare marks for somebody else to apply.
+[Permissions](/docs/native/dotnet/articles/permissions) explains scopes.
+
+> \[!IMPORTANT]
+> The apply calls don't check these permissions themselves yet. `ApplyAsync`, `ApplyPagesAsync` and
+> `ApplyAllAsync` remove content even when `CanApplyAsync` is `false`, so
+> [ask it before every apply](/docs/native/dotnet/articles/permissions#applying-redactions-isnt-checked).

@@ -1,0 +1,332 @@
+---
+title: "Rendering"
+---
+
+{/* Generated from docs/content — edit there, then `pnpm docs:sync`. */}
+
+# Rendering
+
+The `Render` plugin turns a page into pixels. What you get is a
+[RenderedPage](/docs/native/dotnet/reference/embedpdf-viewer#api-0401332af1da658ab7c8d111), whose `Image` is a [PixelBuffer](/docs/native/dotnet/reference/embedpdf-viewer#api-8444cf4344d76c07fee16ffd): bytes you own, which
+outlive the viewer.
+
+The examples take `viewer`, a started [PdfViewer](/docs/native/dotnet/reference/embedpdf-viewer#api-544758d91311132bdea30465) with `Render` installed,
+`document`, an open [DocumentInfo](/docs/native/dotnet/reference/embedpdf-viewer#api-29ef643090f687f696142882), `page`, a [PageRef](/docs/native/dotnet/reference/embedpdf-viewer#api-5e795f1fc1cfc7500cb7ac5c), and `render`,
+the document's [RenderCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-71b15594209ec57a38377663).
+
+## Render a page
+
+`widthOnScreen` is how wide you'll draw the page, in your framework's units, and `pixelRatio` the
+display's device pixels in one unit:
+
+```csharp
+using var render = await viewer.GetRenderAsync(document);
+
+// Ask for device pixels: the width on screen times the display's pixels per unit.
+var rendered = await render.RenderPageAsync(page, new RenderPageOptions { Width = widthOnScreen * pixelRatio });
+Console.WriteLine($"{rendered.Width} by {rendered.Height} pixels, {rendered.Scale} per point");
+```
+
+Leave `pixelRatio` out and the page looks soft on a high-density display. `Width` is in pixels, and
+the height follows. `Scale` is the other way to say it, in pixels per PDF point: 1 is 72 pixels an
+inch, and 2 is 144. `Width` wins when you set both, and with neither the scale is 1.
+
+A page is drawn on opaque white. There's no option for another color or for a transparent
+background.
+
+`Rotation` turns the picture on top of the page's own rotation, and `Width` is then the turned
+picture's width. `Rect` picks a part of the page, in page space:
+
+```csharp
+// A 2 by 1 inch piece from the page's top left, at 300 pixels an inch.
+var piece = await render.RenderPageAsync(page, new RenderPageOptions
+{
+    Rect = new PdfRect(0, 0, 144, 72),
+    Scale = 300 / 72.0,
+});
+```
+
+A rectangle that hangs over the page's edge is cut to the page. One that misses the page throws
+`invalid-input`.
+
+### Annotations and form fields
+
+By default the picture has both, when the document lets you read them. `ContentInclusion` changes
+that:
+
+```csharp
+// The page as it was printed: no annotations, and so no form fields.
+var clean = await render.RenderPageAsync(page, new RenderPageOptions
+{
+    Scale = 2,
+    IncludeAnnotations = ContentInclusion.Never,
+});
+
+// Form fields without the annotations.
+var fields = await render.RenderPageAsync(page, new RenderPageOptions
+{
+    Scale = 2,
+    IncludeAnnotations = ContentInclusion.Never,
+    IncludeFormFields = ContentInclusion.Always,
+});
+```
+
+| Value           | Draws the layer                                                          |
+| --------------- | ------------------------------------------------------------------------ |
+| `WhenPermitted` | When the permission allows it, and otherwise leaves it out with no error |
+| `Always`        | Yes, and throws `permission-denied` when it isn't allowed                |
+| `Never`         | No                                                                       |
+
+### What it costs
+
+A pixel is 4 bytes. A Letter page at a scale of 2 is 1224 by 1584 pixels, which is 7.8 MB, and at
+300 pixels an inch it's 34 MB. Doubling the scale takes four times the memory. Render what the
+screen shows and drop the picture when its page scrolls away.
+
+An open document also keeps up to 128 MiB of its recent whole-page pictures, so asking again for the
+same page at the same width is cheap. A part of a page or a turned picture is drawn every time. If
+your view does its own scaling, [PageRenderResolution](/docs/native/dotnet/reference/embedpdf-viewer#api-1cafb5b922ba8a4926b6b035) picks widths in steps of 128
+pixels, so a small change of size doesn't start a new render.
+
+## Render several pages
+
+```csharp
+var pages = await viewer.GetPagesAsync(document);
+foreach (var group in pages.Select(page => page.Page).Chunk(8))
+{
+    var batch = await render.RenderPagesAsync(group, new RenderPageOptions { Scale = 2 });
+    foreach (var (page, rendered) in batch.Applied) Console.WriteLine($"{page}: {rendered.Width} by {rendered.Height}");
+    foreach (var (page, error) in batch.Failed) Console.WriteLine($"{page}: {error.Message}");
+}
+```
+
+One page that fails doesn't stop the others: it's in `Failed` with its error. `concurrency` is how
+many pages are in progress at once, 4 by default. A batch holds all its pictures until it returns,
+which is why the example takes 8 pages at a time. Cancelling throws, and you get none of that
+batch.
+
+## Thumbnails
+
+```csharp
+if (await render.CanRenderThumbnailAsync())
+{
+    var thumbnail = await render.RenderThumbnailAsync(page);
+    Console.WriteLine($"{thumbnail.Width} by {thumbnail.Height}");
+}
+```
+
+A thumbnail is the whole page, 512 pixels on its long side and not turned. You can't choose
+another size. It needs only the `doc.render.thumbnail` permission, so it can work where a full
+render is refused. For a list of them, [ThumbnailModel](/docs/native/dotnet/reference/embedpdf-models#api-51d012826fa4c8eae0e6e9b6) keeps the last 128 and
+turns each to match its page; see [Show thumbnails](/docs/native/dotnet/articles/binding-models#show-thumbnails).
+
+## Save a picture
+
+The packages have no image encoder. In a desktop app, copy the pixels into your framework's bitmap,
+as [Draw the page](/docs/native/dotnet/articles/getting-started#3-draw-the-page) does, and use its PNG or JPEG encoder. On a
+server or in a console app, .NET's own `ZLibStream` is enough for a PNG:
+
+```csharp
+var rendered = await render.RenderPageAsync(page, new RenderPageOptions { Scale = 2 });
+await using var file = File.Create(path);
+PngWriter.Write(file, rendered.Image);
+```
+
+This is all of `PngWriter`:
+
+```csharp
+/// <summary>Writes a picture as an 8-bit RGBA PNG.</summary>
+public static class PngWriter
+{
+    public static void Write(Stream output, PixelBuffer image)
+    {
+        // PNG stores straight alpha in RGBA order, which is what the engine renders.
+        if (image.IsPremultiplied) throw new ArgumentException("PNG needs straight alpha.", nameof(image));
+        var rgba = image.ToFormat(PixelFormat.Rgba8);
+        output.Write([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+
+        var header = new byte[13];
+        BinaryPrimitives.WriteInt32BigEndian(header, rgba.Width);
+        BinaryPrimitives.WriteInt32BigEndian(header.AsSpan(4), rgba.Height);
+        header[8] = 8; // bits a channel
+        header[9] = 6; // RGBA
+        WriteChunk(output, "IHDR", header);
+
+        using var data = new MemoryStream();
+        using (var zlib = new ZLibStream(data, CompressionLevel.Optimal, leaveOpen: true))
+        {
+            for (var y = 0; y < rgba.Height; y++)
+            {
+                zlib.WriteByte(0); // this row uses no filter
+                zlib.Write(rgba.GetRow(y)[..(rgba.Width * 4)]);
+            }
+        }
+        WriteChunk(output, "IDAT", data.GetBuffer().AsSpan(0, (int)data.Length));
+        WriteChunk(output, "IEND", []);
+    }
+
+    static void WriteChunk(Stream output, string type, ReadOnlySpan<byte> body)
+    {
+        // A chunk is its length, its type, its bytes, and a CRC-32 of the last two.
+        var kind = Encoding.ASCII.GetBytes(type);
+        Span<byte> number = stackalloc byte[4];
+        BinaryPrimitives.WriteInt32BigEndian(number, body.Length);
+        output.Write(number);
+        output.Write(kind);
+        output.Write(body);
+        BinaryPrimitives.WriteUInt32BigEndian(number, ~Crc(Crc(0xFFFFFFFF, kind), body));
+        output.Write(number);
+    }
+
+    static uint Crc(uint crc, ReadOnlySpan<byte> bytes)
+    {
+        foreach (var value in bytes)
+        {
+            crc ^= value;
+            for (var bit = 0; bit < 8; bit++) crc = (crc & 1) != 0 ? 0xEDB88320 ^ (crc >> 1) : crc >> 1;
+        }
+        return crc;
+    }
+}
+```
+
+It writes every row unfiltered, so its files are larger than an image library's. Use a library
+when size matters, or for JPEG and WebP. The `Format` and `Quality` render settings don't change
+this: what you get is always raw pixels.
+
+There's no printing API either. [Save the document](/docs/native/dotnet/articles/opening-and-saving#save) and give the file
+to the system's print path, or render the pages at the printer's resolution and print the pictures.
+
+## Keep pictures up to date
+
+An edit makes a picture stale. `shown` is the set of pages on screen, and `redraw` renders one and
+draws it:
+
+```csharp
+await foreach (var change in render.ObserveEvents(cancellationToken))
+{
+    if (change is RenderEvent.Invalidated invalidated)
+    {
+        foreach (var page in invalidated.Pages.Where(shown.Contains)) await redraw(page);
+    }
+}
+```
+
+[RenderRevisions](/docs/native/dotnet/reference/embedpdf-models#api-fa80239e1e648df5f385de85) keeps the same thing as a number for each page, for a view
+that binds to one. When something changed that the engine can't know about, call
+[InvalidateAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-c0e760a5ec400bf2eb14d812): with no arguments it makes every page's picture
+stale.
+
+There's no state for "loading" or "failed". Draw a blank page at the right size from
+[PageInfo](/docs/native/dotnet/reference/embedpdf-viewer#api-2903bceff52b157e0a2520b7) until your render returns, and keep the old picture while a new one is on
+its way. `RenderPageAsync` throws a [PdfException](/docs/native/dotnet/reference/embedpdf-viewer#api-a734a2a0c87d4ab0fa42c148) when a render fails.
+
+## Zoom in far
+
+At a high zoom, a whole page has more pixels than you want to hold. A tiled page has a small
+picture of all of it, with sharp tiles over the part that shows.
+[TiledPageModel](/docs/native/dotnet/reference/embedpdf-models#api-8ad51fd74783d676a8fd46a4) keeps both for one page.
+
+`page` is a [PageInfo](/docs/native/dotnet/reference/embedpdf-viewer#api-2903bceff52b157e0a2520b7) here. `deviceScale` is device pixels per PDF point at the
+current zoom, `visible` the part of the page on screen, in page space, and `draw` your drawing
+call:
+
+```csharp
+// One surface for the whole view, and one model for each page on it.
+await using var surface = await render.CreateViewDemandAsync("main");
+var raster = new TiledPageModel(render, surface, page.Page);
+raster.PropertyChanged += (_, _) => draw(raster);
+
+// On each zoom or scroll: device pixels per point, the page's width, and what shows of it.
+await raster.UpdateAsync(deviceScale, page.Width, visible);
+
+// After a tile is on screen, so the coarser one under it can go.
+foreach (var tile in raster.Tiles) await raster.TileDisplayedAsync(tile.Id);
+
+// When the page scrolls away.
+await raster.ReleaseAsync();
+```
+
+Draw `Base` stretched over the page, then each tile's `Image` at its `Rect`, in order. Both are for
+the page before its rotation, so turn the finished drawing as one.
+
+`UpdateAsync` returns when the tiles have settled, or after five seconds. Don't hold up your UI for
+it: the properties change as pictures arrive. The model doesn't watch for edits, so call it again
+after an `Invalidated` event. A render that fails doesn't throw here, and its picture is just
+missing.
+
+> \[!IMPORTANT]
+> Pass `includeAnnotations: false` when the document doesn't allow `doc.annotate.read`. The model
+> asks for annotations outright, so without that the page stays empty.
+
+`StageReaderModel` doesn't use tiles. Its `RenderScale` caps a whole page at 4096 by 4096 pixels,
+64 MiB, and the page gets softer past that zoom.
+
+If you need more control, [RenderViewDemand](/docs/native/dotnet/reference/embedpdf-viewer#api-3e362209727f4b7be650b4bd) is what the model is built on:
+`SetDemandAsync` says what shows, `GetPlanAsync` which tiles to paint, `GetTileImageAsync` gives
+one tile's pixels, and `MarkPaintedAsync` lets the coarser tile under it go.
+
+## Settings
+
+```csharp
+// A smaller whole-page picture, and tiles that wait less after a zoom.
+await render.UpdateSettingsAsync(new RenderSettingsPatch
+{
+    FullPage = new RenderFullPageOptions { MaxWidth = 480 },
+    Tiles = new RenderTilesPatch.On(new RenderTilesOptions { SettleMs = 80 }),
+});
+```
+
+These steer what a view paints. `RenderPageAsync` always gives you the size you ask for. They
+apply to every document in the viewer, and `RenderConfig` takes only `FullPage` and `Debug`.
+
+| Setting             | What it does                                                                                                                  | Default |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `FullPage.MaxWidth` | The widest whole-page picture under the tiles. More is sharper before tiles arrive, and costs memory for every page on screen | `640`   |
+| `Tiles`             | `RenderTilesPatch.Off` paints whole pages only                                                                                | On      |
+| `Tiles.Size`        | A tile's side in pixels                                                                                                       | `512`   |
+| `Tiles.MaxScale`    | The most pixels per point a tile has                                                                                          | `128`   |
+| `Tiles.Prefetch`    | How far around the visible part tiles load, as a share of it                                                                  | `0.5`   |
+| `Tiles.SettleMs`    | The wait after a zoom before new tiles load                                                                                   | `150`   |
+| `Snapshot.Scale`    | Pixels per point in a snapshot                                                                                                | `2`     |
+
+## Take a snapshot
+
+The snapshot tool copies a part of a page as a picture. It needs `Interaction` installed beside
+`Render`. `interaction` is the document's [InteractionCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-fd73ee158445c921866f1555), and `copy` puts the
+picture on your framework's clipboard:
+
+```csharp
+if (!await render.CanSnapshotAsync(cancellationToken)) return;
+
+// Subscribe, then turn the tool on. The next drag on a page takes a snapshot.
+var snapshots = render.ObserveSnapshotChanges(cancellationToken);
+await interaction.ActivateToolAsync(ToolId.Snapshot, cancellationToken);
+
+await foreach (var snapshot in snapshots)
+{
+    // Null means the last snapshot was cleared.
+    if (snapshot is null) continue;
+    using (snapshot) await copy(await snapshot.GetImageAsync(cancellationToken));
+}
+```
+
+A drag takes the box and a click takes the whole page. The picture is turned the way the page is
+shown. It stops at 16 million pixels: a larger box comes out at a lower scale. The tool stays on,
+so call `ActivateDefaultToolAsync` after one snapshot if that suits your app.
+
+Your view sends the pointer to the tool, through `StageReaderModel` or
+[the pointer hub](/docs/native/dotnet/articles/plugins#the-pointer-hub), and draws the box: `GetSnapshotBoxAsync` is its
+rectangle in page space while the drag runs. `ClearSnapshotAsync` drops the last snapshot.
+
+## Permissions
+
+| To                 | A document has to allow                             | Ask                       |
+| ------------------ | --------------------------------------------------- | ------------------------- |
+| Render a page      | `doc.render`                                        | `CanRenderAsync`          |
+| Render a thumbnail | `doc.render.thumbnail`, which `doc.render` includes | `CanRenderThumbnailAsync` |
+| Draw annotations   | `doc.annotate.read`                                 |                           |
+| Draw form fields   | `doc.forms.read`                                    |                           |
+| Take a snapshot    | `doc.render` and `doc.content.copy`                 | `CanSnapshotAsync`        |
+
+See [Permissions](/docs/native/dotnet/articles/concepts#permissions) for where these come from.

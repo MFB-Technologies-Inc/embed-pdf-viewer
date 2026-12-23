@@ -1,0 +1,501 @@
+---
+title: "Designing forms"
+---
+
+{/* Generated from docs/content — edit there, then `pnpm docs:sync`. */}
+
+# Designing forms
+
+The `Form` plugin also makes forms: it adds fields to a page, changes and copies them, says who
+fills each one in, and moves whole designs between documents. The packages ship no form builder
+UI, so the panels and pickers are yours to draw. For filling in a form, see
+[Forms and signatures](/docs/native/dotnet/articles/forms-and-signatures).
+
+The examples take `form`, a [FormCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-05c88d8fb8ab700efbc5894d) whose fields have loaded, and `page`, a
+[PageRef](/docs/native/dotnet/reference/embedpdf-viewer#api-5e795f1fc1cfc7500cb7ac5c). Positions are in page points from the top left, as in
+[Coordinates](/docs/native/dotnet/articles/concepts#coordinates). Every change here is one undo step unless its section says
+otherwise.
+
+## Add a field
+
+```csharp
+var name = await form.CreateAsync(new FormCreateFieldInput(
+    FormFieldFamily.Text, "applicant.name", page, new PdfRect(72, 120, 200, 24))
+{
+    Purpose = "name",
+    Placeholder = "Full name",
+});
+
+// The settings the input has no member for go in a patch.
+await form.UpdateAsync(name.FieldRef, new FormFieldPatch
+{
+    Required = true,
+    MaxLength = 80,
+    AlternateName = "Your full name",
+});
+```
+
+A name is a dotted path, unique in the document. `CreateAsync` returns the new field with its
+[FormFieldRef](/docs/native/dotnet/reference/embedpdf-viewer#api-b58ca0acc2c84a52867868db).
+
+| `FormFieldFamily` | What it is                           | Settings of its own                                                           |
+| ----------------- | ------------------------------------ | ----------------------------------------------------------------------------- |
+| `Text`            | A text box                           | `MaxLength`, `Placeholder`, `Format`; `multiline`, `password`, `comb` in JSON |
+| `Checkbox`        | A check box                          | `ExportValue`                                                                 |
+| `Radio`           | One choice of several, a widget each | `ExportValue` per widget; `noToggleToOff`, `radiosInUnison` in JSON           |
+| `Combobox`        | A drop-down                          | `Options`, `Placeholder`, `Format`; `edit` in JSON                            |
+| `Listbox`         | A list                               | `Options`; `multiSelect` in JSON                                              |
+| `Pushbutton`      | A button, or an image field          | `TakesImage`, `Layout`                                                        |
+| `Signature`       | A place to sign                      | `Placeholder`                                                                 |
+
+The typed input covers the common settings. For the rest, pass the engine's draft as JSON:
+
+```csharp
+// Bounds are { x, y, width, height } in page points from the top left.
+string draft = JsonSerializer.Serialize(new
+{
+    kind = "text",
+    name = "applicant.notes",
+    multiline = true,
+    widgets = new[]
+    {
+        new
+        {
+            page = new { kind = "objectNumber", objectNumber = page.PageObjectNumber },
+            rect = new { x = 72, y = 160, width = 300, height = 80 },
+        },
+    },
+});
+FormField notes = await form.CreateAsync(draft);
+```
+
+### Drop-downs and radio groups
+
+```csharp
+var country = await form.CreateAsync(new FormCreateFieldInput(
+    FormFieldFamily.Combobox, "country", page, new PdfRect(72, 260, 140, 24))
+{
+    Options = [new("New Zealand", "NZ"), new("Netherlands", "NL")],
+});
+
+// A radio group is one field with a widget per choice.
+var plan = await form.CreateAsync(new FormCreateFieldInput(
+    FormFieldFamily.Radio, "plan", page, new PdfRect(72, 300, 18, 18))
+{
+    ExportValue = "monthly",
+});
+await form.AddWidgetAsync(plan.FieldRef, new FormWidgetPlacement
+{
+    Page = page,
+    Bounds = new PdfRect(172, 300, 18, 18),
+    ExportValue = "yearly",
+});
+```
+
+An option has a label people see and a value the field holds. Each radio button's `ExportValue` is
+the value the group takes when that button is chosen. It can't be `Off`, which means no choice.
+`AddWidgetAsync` on any other field adds a second place that shows the same value.
+
+### Buttons and image fields
+
+```csharp
+// A button with a picture on it.
+var button = await form.CreateAsync(new FormCreateFieldInput(
+    FormFieldFamily.Pushbutton, "logo", page, new PdfRect(400, 40, 100, 40))
+{
+    Layout = FormWidgetLayout.Image,
+});
+await form.SetButtonImageAsync(button.FieldRef, logo);
+
+// An image field: the person filling in the form chooses the picture.
+var photo = await form.CreateAsync(new FormCreateFieldInput(
+    FormFieldFamily.Pushbutton, "photo", page, new PdfRect(400, 100, 120, 90))
+{
+    TakesImage = true,
+    Placeholder = "Add a photo",
+});
+```
+
+`SetButtonImageAsync` puts a picture on any push button, and undo doesn't cover it. The right to
+fill in the form is enough to call it. `SetFieldImageAsync` fills in an image field, is one undo
+step, and refuses other fields. Pass `null` to either to take the picture out.
+
+[FormWidgetLayout](/docs/native/dotnet/reference/embedpdf-viewer#api-7b7fd84cba200a13a85e7d9c) places the picture and the caption: only one of them, or the
+caption above, below, left, right or over. It applies to push buttons only.
+
+## Style, move and turn a widget
+
+A field's settings and its look are apart. The look belongs to a widget, one box on a page, and
+`UpdateWidgetAsync` changes it with JSON. There's no typed patch:
+
+```csharp
+if (field.Widgets is [{ AnnotationRef: { } widget }, ..])
+{
+    await form.UpdateWidgetAsync(widget, """
+        {
+          "color": "#1f2a44", "interiorColor": "#f5f7ff", "strokeWidth": 1,
+          "fontSize": 11, "textAlign": "center",
+          "rect": { "x": 72, "y": 120, "width": 240, "height": 24 }
+        }
+        """);
+}
+```
+
+| Key                                                | Value                                                                                                          |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `color`, `interiorColor`                           | The border and the background, as `#rrggbb`, or `null` for none                                                |
+| `strokeWidth`, `borderStyle`, `dashArray`          | The border's width and style                                                                                   |
+| `fontFamily`, `fontSize`, `fontColor`, `textAlign` | The text                                                                                                       |
+| `checkStyle`                                       | The mark of a check box or a radio button                                                                      |
+| `caption`, `layout`                                | A push button's text, and where it sits                                                                        |
+| `rect`                                             | Where the widget stands: `x`, `y`, `width`, `height`                                                           |
+| `rotation`                                         | A quarter turn clockwise: 0, 90, 180 or 270                                                                    |
+| `actions`                                          | What it does when it's used: see [Widget actions](/docs/native/dotnet/articles/designing-forms#widget-actions) |
+
+A field turns by quarter turns only, since that's all a PDF field can hold. If a page is stored
+sideways, turn the page with the page editor before you place fields.
+
+There's no call that restacks widgets, so a widget keeps its place in the page's order.
+
+## Change a field
+
+```csharp
+FormField changed = await form.UpdateAsync(country, new FormFieldPatch
+{
+    // Replaces every option.
+    Options = [new("New Zealand", "NZ"), new("Netherlands", "NL"), new("Norway", "NO")],
+    Clear = [FormFieldPatchKey.AlternateName, FormFieldPatchKey.Placeholder],
+});
+```
+
+A property you leave out of a [FormFieldPatch](/docs/native/dotnet/reference/embedpdf-viewer#api-1986d68ae545198e81a8eaa5) stays as it is. To take a setting
+away, name it in `Clear`. `Name` renames the last part of the dotted path; the parts before it stay.
+
+### What a field is for
+
+`Purpose` says what the value means. The viewer knows seven: `name`, `email`, `organization`,
+`organization-title`, `date-signed`, `signature` and `initials`. An empty field shows the purpose's
+label, and [`PrefillAsync`](/docs/native/dotnet/articles/forms-and-signatures#fill-in-what-you-know) can fill some of them
+in. `GetPurposesAsync` lists them with labels in the viewer's language. Any other word is kept for
+your app to read, up to 256 characters.
+
+`Placeholder` is your own text for an empty field and wins over the purpose's label. It takes 1 to
+256 characters with no space at either end, and anything else is refused with `invalid-input`.
+Text boxes, drop-downs, signature fields and image fields have room for one. Both are saved in the
+PDF, and other PDF apps ignore them.
+
+### Dates and times
+
+```csharp
+var date = await form.CreateAsync(new FormCreateFieldInput(
+    FormFieldFamily.Text, "signed_on", page, new PdfRect(72, 340, 100, 24))
+{
+    Purpose = "date-signed",
+    Format = new FormFieldFormat.Date("yyyy-mm-dd"),
+});
+```
+
+A text field or a drop-down takes a [FormFieldFormat](/docs/native/dotnet/reference/embedpdf-viewer#api-8ca09c10b2abce59798a520b). `Date` and `Time` take a
+pattern of these letters:
+
+| Letters                  | Part                                             |
+| ------------------------ | ------------------------------------------------ |
+| `yyyy`, `yy`             | Year                                             |
+| `mmmm`, `mmm`, `mm`, `m` | Month: full name, short name, two digits, digits |
+| `dd`, `d`                | Day                                              |
+| `HH`, `H`, `hh`, `h`     | Hour, of 24 or of 12                             |
+| `MM`, `ss`               | Minutes, seconds                                 |
+| `tt`                     | am or pm                                         |
+
+Lowercase `mm` is the month and uppercase `MM` the minutes. Separate the parts with a space, `/`,
+`-`, `.` or `,`, and the parts of a time with `:`. A pattern has up to 64 characters and each part
+once. `Date` needs a date and may add a time; `Time` holds a time only. `Other` is what you read
+for a format the viewer doesn't recognize, and you can't write it. The packages have no call that
+formats or parses a date with a pattern.
+
+### Scripts and calculations
+
+A field's scripts are JavaScript in its `actions`: `keystroke` and `validate` check a value,
+`format` changes how it shows, and `calculate` computes it from other fields. Here `subtotal` and
+`total` are two fields:
+
+```csharp
+if (await form.CanWriteScriptsAsync())
+{
+    await form.UpdateAsync(total, """
+        {
+          "actions": {
+            "calculate": {
+              "type": "javascript",
+              "script": "event.value = Number(this.getField('subtotal').value) + 25;"
+            }
+          }
+        }
+        """);
+    // The subtotal has a calculation of its own: it runs before the total.
+    await form.ReorderCalculationsAsync([subtotal], new FormCalculationPosition.Before(total));
+}
+```
+
+A field with a new `calculate` script goes last in the calculation order.
+`ReorderCalculationsAsync` moves fields that have one, and throws `not-found` for a field that
+doesn't. `FormSnapshot.CalculationOrder` reads the order. Writing a script needs
+`doc.forms.script`. To see it run, turn on
+[document JavaScript](/docs/native/dotnet/articles/actions#run-document-javascript), and read the note there first: this
+version can't run two calculations in one change.
+
+### Widget actions
+
+A widget can also act when it's used, which is what a button is for. Give `actions` in the
+`UpdateWidgetAsync` patch, an object that maps an event to an action. Here a click resets every
+field:
+
+```json
+{ "actions": { "activate": { "type": "reset-form", "fields": null, "exclude": false } } }
+```
+
+An event set to `null` loses its action, and one you leave out keeps it.
+
+The events are `activate`, `cursorEnter`, `cursorExit`, `mouseDown`, `mouseUp`, `focus`, `blur`,
+`pageOpen`, `pageClose`, `pageVisible` and `pageInvisible`. The types are `javascript`, `goto`,
+`uri`, `named`, `hide`, `reset-form` and `submit-form`. A script, a submission or a web address
+needs `doc.forms.script`. The [action policy](/docs/native/dotnet/articles/actions#what-a-pdf-may-do-by-default) decides what
+runs.
+
+## Let people place fields
+
+With the `Annotation` plugin installed, tools place fields by tap or drag. `interaction` is the
+document's [InteractionCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-fd73ee158445c921866f1555):
+
+```csharp
+await interaction.ActivateToolAsync(ToolId.FormEdit);
+bool designing = await form.IsDesigningAsync();
+
+// Place a text field with the next tap or drag. Tools without a constant take their id.
+await interaction.ActivateToolAsync(ToolId.FormText);
+await interaction.ActivateToolAsync("signer-initials");
+
+// Back to filling in.
+await interaction.ActivateToolAsync(ToolId.Pointer);
+```
+
+`form-edit` is design mode. Fields stop taking input there, and select, move, resize, turn and
+delete like annotations. `GetLayerModeAsync` tells your own controls whether to fill in, step
+aside for design, or only show values.
+
+There are two families of field tools. The `form-` tools make a form, with a border and a
+background that every PDF app draws. The `signer-` tools prepare a document that has its own lines
+and boxes: the field has no look of its own, is required, and has a purpose.
+
+| Tool                                                                              | Places                         | A tap makes, in points |
+| --------------------------------------------------------------------------------- | ------------------------------ | ---------------------- |
+| `form-text`                                                                       | A text box                     | 160 × 24               |
+| `form-checkbox`, `form-radio`                                                     | A check box, a radio button    | 18 × 18                |
+| `form-combobox`                                                                   | A drop-down                    | 140 × 24               |
+| `form-listbox`                                                                    | A list                         | 140 × 72               |
+| `form-button`                                                                     | A push button                  | 100 × 28               |
+| `form-signature`, `signer-signature`                                              | A signature field              | 160 × 48               |
+| `form-image`                                                                      | An image field                 | 120 × 90               |
+| `signer-initials`                                                                 | An image field for initials    | 72 × 36                |
+| `signer-date-signed`                                                              | A read-only date, not required | 100 × 24               |
+| `signer-name`, `signer-email`, `signer-organization`, `signer-organization-title` | A text box                     | 160 × 24               |
+
+[ToolId](/docs/native/dotnet/reference/embedpdf-viewer#api-c3568c0a511c781519013338) has constants for the `form-` tools except `form-image`. Activate the
+others by their id.
+
+### Make your own field tool
+
+A tool of your own starts from another one. The list goes in the settings as JSON:
+
+```csharp
+// The settings hold for documents opened after this one.
+using (var form = await viewer.GetFormAsync(await viewer.OpenAsync(bytes)))
+{
+    await form.UpdateSettingsAsync(new FormSettingsPatch
+    {
+        ToolsJson = """
+            [{
+              "id": "employee-number", "extends": "form-text",
+              "field": { "maxLength": 6, "required": true },
+              "clickCreate": { "width": 90, "height": 24 }
+            }]
+            """,
+    });
+}
+
+var document = await viewer.OpenAsync(bytes);
+using var interaction = await viewer.GetInteractionAsync(document);
+await interaction.ActivateToolAsync("employee-number");
+```
+
+`field` takes the settings each placed field starts with, `defaults` its look with the keys above,
+and `clickCreate` the size a tap makes. An entry with a built-in tool's `id` and no `extends`
+changes that tool. The list is read when a document opens, and [FormConfig](/docs/native/dotnet/reference/embedpdf-viewer#api-981588299e57c821fdc29dc8) has no
+member for it, so a viewer needs one open document before you can set it.
+
+### Build a settings panel
+
+`GetFieldSettingsAsync` describes the settings a field takes: a label, the kind of control, and its
+limits. Draw one control for each and write the change with `UpdateAsync`:
+
+```csharp
+if (await form.GetFieldSettingsAsync(field) is { } panel)
+{
+    using var values = JsonDocument.Parse(panel.ValuesJson);
+    foreach (var property in panel.Properties)
+    {
+        bool set = values.RootElement.TryGetProperty(property.Key, out var value);
+        Console.WriteLine($"{property.Label} ({property.Control}): {(set ? value.ToString() : "not set")}");
+    }
+}
+```
+
+`GetSelectedFieldsAsync` returns the fields selected in design mode.
+
+## Say who fills in what
+
+Each field is assigned to a group, to anyone, or to nobody in particular. A group stands for one
+signer:
+
+```csharp
+await form.SetGroupsAsync(
+[
+    new FormGroupInput("buyer") { Label = "Dana Smith", Color = "#0055aa" },
+    new FormGroupInput("seller") { Label = "Ari Cole" },
+]);
+
+// Fields placed with a tool from now on are the seller's.
+if (await form.CanSetGroupAsync("seller")) await form.SetDesignGroupAsync("seller");
+
+// Give fields that exist to a signer, or to whoever signs first.
+await form.AssignAsync(buyerFields, new FormFieldAssignment.Group("buyer"));
+var anyone = new FormFieldAssignment.Anyone();
+if (await form.CanAssignAsync(anyone))
+{
+    await form.AssignAsync([new FormFieldRef.Fqn("reference")], anyone);
+}
+```
+
+| [FormFieldAssignment](/docs/native/dotnet/reference/embedpdf-viewer#api-13bebc1eeb102f9483d2071a) | Who fills it in                            |
+| ------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| `Group`                                                                                           | People who may fill in that group's fields |
+| `Anyone`                                                                                          | Everyone who may fill in some field        |
+| `Unassigned`                                                                                      | People who may fill in every field         |
+
+`SetGroupsAsync` names and colors the groups for this session. The names and colors aren't saved;
+the group ids on the fields are. Putting a field in another group needs `fields:set-group` for that
+group, and giving it to anyone needs `fields:set-group:all`. A signature field can't be anyone's.
+
+When you open the document for a signer, give the viewer a scope with that group's permissions,
+such as `fields:fill:group=buyer` and `fields:sign:group=buyer`, in place of `doc.forms.fill`:
+[Permissions](/docs/native/dotnet/articles/permissions#let-each-signer-fill-in-their-own-fields) has a sample.
+Groups decide who changes a field, not who sees it: everyone who may read the form sees every
+value.
+
+## Copy and repeat
+
+```csharp
+// A new field, email_2, on another page.
+FormDuplicateResult copy = await form.DuplicateAsync([email], new FormDuplicateOptions { Page = next });
+
+// The same initials on every page.
+if (await form.CanRepeatAsync(initials))
+{
+    await form.RepeatAsync(initials, new FormRepeatOptions(new FormRepeatPages.All()));
+}
+```
+
+`DuplicateAsync` makes new fields with the same settings and scripts, named `email_2` and so on.
+They start empty unless you set `Values`. `DuplicateWidgetsAsync` copies single widgets: a radio
+button joins its group as another choice, and any other widget becomes a new field.
+
+`RepeatAsync` puts a field at the same place on other pages. A text box, a check box or a
+drop-down gets another widget per page, so filling in one fills in all. An image field becomes a
+new field per page, so people initial each one. Set `As` to choose yourself. A signature field
+can't be repeated, which `CanRepeatAsync` tells you first. One call reaches up to 2,000 pages.
+
+## Delete
+
+```csharp
+// The field and every widget.
+await form.DeleteAsync(old);
+
+// One widget. The answer is null when it was the last and the field went too.
+if (field.Widgets is [{ AnnotationRef: { } widget }, ..])
+{
+    FormField? left = await form.DeleteWidgetAsync(widget);
+}
+```
+
+`RemoveWidgetAsync` is different: it takes the widget out of its field and leaves it on the page,
+where it belongs to no field and takes no input. It's for untangling a broken form.
+
+## Repair a broken form
+
+Some files have widgets on their pages that the form's own list doesn't name. The viewer shows
+those fields with `Recovered` set and fills them in, but other apps may not see them. Repair writes
+the missing links into the file:
+
+```csharp
+var snapshot = await form.GetSnapshotAsync();
+if (snapshot is not null && (snapshot.NeedsAppearances || snapshot.Fields.Any(f => f.Recovered)))
+{
+    string report = await form.RepairAsync(bakeAppearances: true);
+}
+```
+
+With `bakeAppearances`, it also draws the values into the file when the form asks each viewer to
+draw them itself (`NeedsAppearances`). The report is JSON with counts such as `fieldsLinked`,
+`widgetsLinked` and `fieldsUnrepairable`.
+
+> \[!IMPORTANT]
+> Repair can't be undone, and the undo steps before it are gone.
+
+## Move a design between documents
+
+A bundle holds whole fields: settings, widgets, looks, scripts and values. Here `template` and
+`target` are the form capabilities of two documents:
+
+```csharp
+string bundle = await template.ExportAsync();
+
+FormImportResult result = await target.ImportAsync(
+    bundle, """{ "attribution": "stamp", "values": false }""");
+Console.WriteLine($"{result.Fields.Count} fields copied, left out: {result.DroppedJson}");
+```
+
+The bundle is JSON text, so you can store it and use it later. Pass fields to `ExportAsync` to take
+only those. Signatures don't travel. The import is one undo step, and its options are JSON:
+
+| Option        | Value                                                                                                                            |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `pages`       | `"same"`, `"by-position"`, or a list of pages: where the fields go                                                               |
+| `attribution` | `"restore"`, the default, keeps who made each field and when, and needs `doc.forms.import`; `"stamp"` records the current person |
+| `values`      | `false` leaves the answers out                                                                                                   |
+
+`DroppedJson` lists what was left out and why: `name-conflict`, `no-field`, `unsupported-kind`,
+`script-not-allowed` or `unsupported-action`. A field whose name the document already has isn't
+copied.
+
+To move answers and not fields, use
+[`ExportValuesAsync`](/docs/native/dotnet/articles/forms-and-signatures#export-and-import-values). Bundles are the viewer's
+own format. FDF and XFDF aren't supported for forms.
+
+## Events and permissions
+
+`form.ObserveEvents()` yields `FieldCreated`, `FieldUpdated` and `FieldDeleted` for design changes,
+`GroupsChanged` and `DesignGroupChanged` for groups, and `Resynced` after a repair or a refresh.
+
+| To                                                        | You need                            | Ask with                             |
+| --------------------------------------------------------- | ----------------------------------- | ------------------------------------ |
+| Add, change, copy or delete fields                        | `doc.forms.modify`                  | `CanDesignAsync`                     |
+| Style, move or turn a widget, or give it an action        | `doc.annotate.modify` too           | `PdfViewer.AllowsAsync`              |
+| Write scripts, and actions that submit or open an address | `doc.forms.script`                  | `CanWriteScriptsAsync`               |
+| Export a bundle                                           | `doc.forms.read` and `doc.download` | `CanReadAsync`                       |
+| Import and keep who made each field                       | `doc.forms.import` too              | `CanRestoreAttributionAsync`         |
+| Assign fields to a group, or to anyone                    | `fields:set-group`                  | `CanSetGroupAsync`, `CanAssignAsync` |
+
+> \[!IMPORTANT]
+> Finish the form before the first person signs. A certified document that forbids the change
+> refuses it with `permission-denied`, but a document with ordinary signatures accepts it, and
+> validation then reports those signatures as `Invalid`.

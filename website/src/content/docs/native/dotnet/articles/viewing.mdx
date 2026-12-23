@@ -1,0 +1,451 @@
+---
+title: "Viewing"
+---
+
+{/* Generated from docs/content — edit there, then `pnpm docs:sync`. */}
+
+# Viewing
+
+The `Stage` plugin lays out a document's pages and decides which ones show and where: scrolling,
+zoom, page turns and layout. It has no view of its own. Your app reports the viewport's size and
+what the pointer does, and draws the pages where the stage puts them.
+
+`Stage` needs nothing else to lay pages out. Install `Render` to draw them, and `Interaction` for
+the tools. `StageConfig` holds the settings every document in the viewer starts with:
+
+```csharp
+await using var viewer = await PdfViewer.CreateAsync(new PdfViewerOptions
+{
+    Interaction = true,
+    Render = new RenderConfig(),
+    Stage = new StageConfig
+    {
+        Settings = new StageSettingsPatch
+        {
+            Zoom = new ZoomSpec.Mode(ZoomMode.FitWidth),
+            MaxZoom = 8,
+        },
+    },
+});
+```
+
+In the examples below, `viewer` is a started [PdfViewer](/docs/native/dotnet/reference/embedpdf-viewer#api-544758d91311132bdea30465), `document` an open
+[DocumentInfo](/docs/native/dotnet/reference/embedpdf-viewer#api-29ef643090f687f696142882), and `stage` the document's [StageCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-699dfe694d5921e35b7a3c1d). If you
+bind to [StageReaderModel](/docs/native/dotnet/reference/embedpdf-models#api-65804adcd4c8ff80011b1a7c), it already does what "Report the viewport" and
+"Pointer, touch and wheel" describe, and its `Stage` property gives you the capability for the
+rest. See [Show the pages](/docs/native/dotnet/articles/binding-models#show-the-pages).
+
+## Report the viewport
+
+`width` and `height` are your view's size in your framework's units, and `pixelRatio` is the number
+of device pixels in one unit:
+
+```csharp
+using var stage = await viewer.GetStageAsync(document);
+
+// The first size that isn't empty places the document. Report every later one too.
+await stage.SetDevicePixelRatioAsync(pixelRatio);
+await stage.SetViewportSizeAsync(new PdfSize(width, height));
+
+foreach (var page in await stage.GetVisiblePagesAsync())
+{
+    Console.WriteLine($"page {page.PageIndex + 1} at {page.ScreenX}, {page.ScreenY}, {page.Transform.ViewWidth} wide");
+}
+```
+
+Nothing is laid out until the stage has a size. A page you go to before then is remembered, and the
+document opens there. `ScreenX` and `ScreenY` are the page's top left in the viewport.
+
+`ObserveEvents` tells you when to draw again: `CameraChanged` on every frame of a scroll or a zoom,
+and `MotionEnded` when an animation or a glide comes to rest. A wheel or a plain drag ends without
+one, so start expensive work, such as a sharp render, after a short pause in `CameraChanged`.
+
+## Layout
+
+Four settings decide the layout. Change them with
+[UpdateSettingsAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-d6ec588bfc0bd54275ba99f8), where a member you leave unset stays as it
+is. The view stays on the page it was showing.
+
+| Setting  | Values                                                                      | Default      |
+| -------- | --------------------------------------------------------------------------- | ------------ |
+| `Flow`   | `Continuous` scrolls through every page. `Paged` shows one at a time        | `Continuous` |
+| `Layout` | `Vertical`, `Horizontal` or `Grid`. `Paged` ignores it                      | `Vertical`   |
+| `Spread` | `None`, `Odd` for pairs from page 1, `Even` for a cover and then pairs      | `None`       |
+| `Sizing` | `Intrinsic` keeps pages in proportion. `Uniform` draws them all at one size | `Intrinsic`  |
+
+The combinations people usually ask for:
+
+| To show                           | Set                                                              |
+| --------------------------------- | ---------------------------------------------------------------- |
+| One page at a time                | `Flow` to `Paged`, `Zoom` to `FitPage`                           |
+| Two pages side by side, scrolling | `Spread` to `Odd`                                                |
+| A book with a cover               | `Flow` to `Paged`, `Spread` to `Even`                            |
+| An overview grid                  | `Layout` to `Grid`, `Columns` to `Auto`, `Zoom` to a `PageWidth` |
+
+```csharp
+// A book: two pages side by side, the first alone as a cover, turned one spread at a time.
+await stage.UpdateSettingsAsync(new StageSettingsPatch
+{
+    Flow = StageFlow.Paged,
+    Spread = StageSpreadMode.Even,
+    Zoom = new ZoomSpec.Mode(ZoomMode.FitPage),
+});
+
+// A grid of pages 160 units wide, with as many columns as fit.
+await stage.UpdateSettingsAsync(new StageSettingsPatch
+{
+    Flow = StageFlow.Continuous,
+    Layout = StageLayout.Grid,
+    Columns = new StageGridColumns.Auto(),
+    Spread = StageSpreadMode.None,
+    Zoom = new ZoomSpec.PageWidth(160),
+});
+
+// Back to the settings the viewer was created with.
+await stage.ResetSettingsAsync();
+```
+
+`Columns` applies to a grid: `Square`, the default, makes it about as wide as it is tall, `Count`
+fixes the number, and `Auto` fits as many as the viewport holds. For a file that reads right to
+left, set `Direction` to `Rtl`: spreads, horizontal layouts and grids run from the right.
+
+In a paged view, a drag that pushes 60 units past the page's edge turns the page, and so does a
+fast flick. One gesture turns one page. Set `TurnGestures` to `false` to leave turning to your
+buttons.
+
+### Spacing
+
+| Setting     | What it is                                                            | Default     |
+| ----------- | --------------------------------------------------------------------- | ----------- |
+| `Padding`   | Space around the pages, in viewport units, the same on all four sides | `24`        |
+| `Gap`       | Space between pages. `World` grows with the zoom, `Px` doesn't        | `World(16)` |
+| `PageFrame` | Room beside each page for something you draw, such as a page number   | None        |
+| `Bounded`   | Whether scrolling stops at the edges of the content                   | `true`      |
+
+### Alignment
+
+| Setting        | Decides                                                          | Default   |
+| -------------- | ---------------------------------------------------------------- | --------- |
+| `FitAlign`     | Where pages smaller than the viewport sit                        | Center    |
+| `ArrivalAlign` | Which part of a page shows when you go to it                     | Its start |
+| `ZoomAlign`    | The point that stays put when a button changes the zoom          | Center    |
+| `AnchorAlign`  | The point that stays put when the viewport or the layout changes | Start     |
+
+### Narrow and wide windows
+
+A responsive rule applies settings while the viewport's size matches it. The stage comes with one,
+`compact`, which takes the padding down to 4 at 600 units wide or less. Your own list replaces it,
+so repeat it if you want to keep it:
+
+```csharp
+await stage.SetResponsiveRulesAsync(
+[
+    new StageResponsiveRule(new StageBoxQuery { MaxWidth = 600 })
+    {
+        Name = "compact",
+        Settings = new StageSettingsPatch { Padding = 4 },
+    },
+    new StageResponsiveRule(new StageBoxQuery { MinWidth = 1000, Orientation = StageOrientation.Landscape })
+    {
+        Name = "wide",
+        Settings = new StageSettingsPatch { Spread = StageSpreadMode.Even },
+    },
+]);
+```
+
+When two rules that match set the same thing, the later one wins. A matching rule also wins over
+`UpdateSettingsAsync` on the settings it names. `GetSettingsAsync` returns what's in force. To
+have rules from the start, put them in `StageConfig.Responsive`; an empty list is no rules.
+
+There's no way to lock a setting against your own code or a user's command. If a layout is fixed
+in your app, don't show the controls that change it.
+
+## Zoom
+
+`pointer` is a point in the viewport:
+
+```csharp
+// Buttons step through round levels.
+if (await stage.CanZoomInAsync()) await stage.ZoomInAsync();
+
+// A fit stays in force: the page is fitted again when the viewport changes size.
+await stage.FitWidthAsync();
+
+// An exact level, and a factor that holds the point under the pointer still.
+await stage.ZoomToAsync(new StageZoomTarget.Level(1.5));
+await stage.ZoomByAsync(1.25, around: pointer);
+
+// The label and the fit button's state.
+var percent = Math.Round(await stage.GetZoomLevelAsync() * 100);
+var fitsWidth = await stage.GetZoomModeAsync() is StageZoomMode.Mode { Value: ZoomMode.FitWidth };
+```
+
+`FitWidthAsync`, `FitPageAsync`, `FitAllAsync` and `FitAutomaticAsync` are modes, not one-time
+moves: they hold until something sets a level. Automatic, the default, fits the width but doesn't
+enlarge a page past its real size. `DoubleTapZoomAsync` is the double tap a phone reader has. It
+goes between the automatic zoom and a closer one.
+
+`MinZoom` and `MaxZoom` limit the level. They default to `0.05` and `64`, which are also the
+furthest they go. A high maximum costs memory only if you render whole pages at that zoom; see
+[Zoom in far](/docs/native/dotnet/articles/rendering#zoom-in-far).
+
+What 100% looks like depends on `ViewUnitsPerPoint`, the number of your viewport units in one PDF
+point at a zoom of 1. The default is `96.0 / 72`, which shows a page at its printed size in a
+framework with 96 units to the inch. For any other, set your framework's units per inch divided by
+72\.
+
+`ZoomSpec.PageWidth` and `PageHeight` are a page's size on screen in viewport units, so
+`PageWidth(160)` draws pages 160 units wide.
+
+### Zoom to a box
+
+The zoom tool, `ToolId.Zoom`, draws a box and zooms into it. `StageReaderModel` drives it when it's
+the active tool. In your own view, report the drag to the stage, in viewport units. `drawBox` is
+your own drawing call:
+
+```csharp
+await stage.BeginZoomDragAsync(press);
+
+// Each move. The box is null until the drag is big enough to be one.
+await stage.MoveZoomDragAsync(current);
+if (await stage.GetZoomBoxAsync() is { } box) drawBox(box);
+
+// Release zooms into the box. A click with no box zooms one step.
+await stage.EndZoomDragAsync();
+```
+
+`EndZoomDragAsync(zoomOut: true)` zooms out instead, for a held modifier key. The `ZoomBox` setting
+suggests the box's colors, where `null` means your accent color.
+
+## Move through the pages
+
+```csharp
+if (await stage.CanGoNextAsync()) await stage.NextPageAsync();
+await stage.PreviousPageAsync();
+await stage.GoToFirstPageAsync();
+
+// By position, counting from 0, or by page.
+await stage.GoToPageIndexAsync(4);
+await stage.GoToPageAsync(page, new StageGoToOptions { Behavior = StageScrollBehavior.Instant });
+```
+
+An index past the end goes to the last page, and a negative one throws `invalid-input`. With a
+spread, next and previous move a whole spread. Moves are animated unless you pass
+`StageScrollBehavior.Instant` or set `ScrollBehavior`; honor the system's reduced-motion setting
+there.
+
+To show one place on a page, such as a comment, reveal it. `area` is a rectangle in page space:
+
+```csharp
+// Scroll only as far as it takes to show the area.
+await stage.RevealAsync(page, new StageRevealOptions { Rect = area });
+
+// Zoom until the area fills the view.
+await stage.RevealAsync(page, new StageRevealOptions { Rect = area, Zoom = new StageRevealZoom.Fit() });
+
+// Keep the zoom, and put the middle of the area a third of the way down the view.
+await stage.RevealAsync(page, new StageRevealOptions
+{
+    Rect = area,
+    Zoom = new StageRevealZoom.Keep(),
+    Anchor = new StageRevealAnchor { Y = new StageRevealAnchorValue.Fraction(1.0 / 3) },
+});
+```
+
+A PDF describes a place as a destination, which is what outline entries and links hold.
+[GoToDestinationAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-dba034d7e05355dcf8056e27) takes any kind of them:
+
+```csharp
+// The page's top left corner at 200%. A null part of a destination keeps what the view has.
+await stage.GoToDestinationAsync(new PageDestination.Xyz(page, 0, 0, 2));
+
+// The place the view shows now, to bookmark.
+var here = await stage.GetCurrentDestinationAsync();
+```
+
+### Show the current page
+
+`setLabel` puts text in your page box:
+
+```csharp
+// Subscribe before the first read, so a change between the two isn't missed.
+var events = stage.ObserveEvents(cancellationToken);
+var count = await stage.GetPageCountAsync(cancellationToken);
+setLabel($"Page {await stage.GetCurrentPageIndexAsync(cancellationToken) + 1} of {count}");
+
+await foreach (var change in events)
+{
+    if (change is StageEvent.PageChanged moved)
+    {
+        count = await stage.GetPageCountAsync(cancellationToken);
+        setLabel($"Page {moved.PageIndex + 1} of {count}");
+    }
+}
+```
+
+The current page is the one that fills most of the viewport, not the topmost. In a spread it's the
+first of the pair, and `GetCurrentItemPagesAsync` has both. `ZoomChanged` is the event for a zoom
+box. A model bound to your UI has the same page as `StageReaderModel.PageIndex`.
+
+Some files name their pages "iv" or "A-1". The viewer packages don't have those labels, only the
+position. [The engine reader](/docs/native/dotnet/articles/engine-reader) reads them, as `PageInfo.Label`.
+
+### Keyboard
+
+The stage has standard commands with shortcuts, such as the arrow keys, Home, End, and Ctrl or Cmd
+with plus and minus. Install them with `StandardCommandList.Stage` and pass key presses to them; see
+[Handle the keyboard](/docs/native/dotnet/articles/commands-and-panels#handle-the-keyboard).
+
+## Rotate the view
+
+```csharp
+// A quarter turn clockwise, and one back.
+await stage.RotateViewByAsync(90);
+await stage.RotateViewByAsync(-90);
+
+// Or an absolute turn.
+await stage.SetViewRotationAsync(180);
+```
+
+This turns every page on screen and never touches the file. `RotateViewByAsync` turns one quarter
+at a time: `90` is clockwise and `-90` counterclockwise. To turn a page in the file, see
+[Edit pages](/docs/native/dotnet/articles/document-structure#edit-pages).
+
+## Pointer, touch and wheel
+
+`pointer` is a point in the viewport:
+
+```csharp
+// The page under the pointer, and the point on it in page space. Null over a gap.
+if (await stage.GetPageAtAsync(pointer) is { } hit)
+{
+    Console.WriteLine($"{hit.Point} on {hit.Page}");
+
+    // The other way: where a point on the page is in the viewport now.
+    var onScreen = await stage.PageToViewportAsync(hit.Page, hit.Point);
+}
+```
+
+To place something over a page, such as a comment's marker, `PageRectToViewportAsync` maps a
+rectangle. The answers hold until the next camera change.
+
+For a wheel or a trackpad, `deltaX` and `deltaY` are viewport units and `zooms` is whether your
+user holds the zoom key:
+
+```csharp
+if (zooms)
+{
+    stage.ZoomAround(pointer, Math.Exp(deltaY / 400));
+    return true;
+}
+
+// A negative delta moves toward the end of the document. False means the stage is at an
+// end and leaves this wheel to whatever scrolls around the viewer.
+return await stage.WheelByAsync(deltaX, deltaY, Environment.TickCount64);
+```
+
+The sign is the same as for `PanBy`, how far the pages move, so scrolling down is negative. Many
+frameworks report the opposite sign. When the call answers `false`, let the event go on to the
+scroll view around yours. Set `ScrollChaining` to `false` to keep every wheel event.
+
+A finger drags the pages between a begin and an end. `deltas` are its moves and `velocity` its
+speed when it lifts:
+
+```csharp
+// Press. Elastic lets the pages stretch past an edge and spring back.
+await stage.BeginGestureAsync(elastic: true);
+
+// Each move, in viewport units since the last one.
+foreach (var delta in deltas) stage.PanBy(delta.X, delta.Y);
+
+// Release, then glide at the finger's speed in units a second.
+await stage.EndGestureAsync();
+await stage.FlingAsync(velocity.X, velocity.Y);
+```
+
+A pinch is the same bracket around `ZoomAround`, with the change in scale since the last event.
+`PanBy` and `ZoomAround` return at once and report a failure through
+[ObserveReportedErrors](/docs/native/dotnet/reference/embedpdf-viewer#api-0269f970f4abc9cad0f75151).
+
+In `StageReaderModel`, `IsPanEnabled` turns dragging off for a mouse, where a drag selects text
+and the wheel scrolls. `PanBeginsOnMovement` waits for a drag to move before it stops a glide.
+`ForwardsDrags` is `true` while the active tool wants the drags, and then your view sends pointer
+events instead, as [Forward the pointer](/docs/native/dotnet/articles/drawing-tools#forward-the-pointer) shows. When the system
+takes a gesture away, call `PointerCancelled` so the tool doesn't
+stay pressed.
+
+The `Interaction`, `PanFallback` and `ZoomGestures` settings are for your view to read. The stage
+stores them and changes nothing itself, so a view that wants no pinch checks `ZoomGestures` and
+doesn't report the pinch.
+
+### Scrollbars
+
+No scrollbar comes with the packages. Build one from the scroll metrics. `trackHeight` is the
+length of your track and `top` where the user dragged the thumb:
+
+```csharp
+var scroll = await stage.GetScrollMetricsAsync();
+var thumbHeight = trackHeight * Math.Min(1, scroll.ClientHeight / scroll.ScrollHeight);
+var thumbTop = trackHeight * scroll.ScrollTop / scroll.ScrollHeight;
+
+// Dragging the thumb to `top` on the track scrolls there with no animation.
+await stage.ScrollToAsync(new StageScrollToOptions
+{
+    Top = top / trackHeight * scroll.ScrollHeight,
+    Behavior = StageScrollBehavior.Instant,
+});
+```
+
+Hide it when `ScrollableY` is `false`.
+
+## Restore a reading position
+
+A [StageViewpoint](/docs/native/dotnet/reference/embedpdf-viewer#api-b80cc5006f8b09ad2dd9135d) is the place on the page and the zoom. Its types have no JSON
+form, so keep what you need in a type of your own:
+
+```csharp
+/// <summary>Where a reader was, in a shape you can serialize.</summary>
+public sealed record ReadingPlace(int PageIndex, double X, double Y, double? Zoom);
+```
+
+```csharp
+var view = await stage.GetViewpointAsync();
+var place = new ReadingPlace(
+    view.Anchor.PageIndex, view.Anchor.Fx, view.Anchor.Fy,
+    // Null keeps a fit a fit, so it suits the next window's size too.
+    view.Zoom is ZoomSpec.Level level ? level.Value : null);
+```
+
+Save it when the reader closes, or after a pause in `CameraChanged`. To restore, `place` is the
+record you saved for this file:
+
+```csharp
+// The file can have fewer pages than it had last time.
+if (place.PageIndex >= 0 && place.PageIndex < await stage.GetPageCountAsync())
+{
+    ZoomSpec zoom = place.Zoom is { } level
+        ? new ZoomSpec.Level(level)
+        : (await stage.GetSettingsAsync()).Zoom;
+    await stage.GoToPageIndexAsync(place.PageIndex, new StageGoToOptions
+    {
+        Behavior = StageScrollBehavior.Instant,
+        Viewpoint = new StageViewpoint(new ViewAnchor(place.PageIndex, place.X, place.Y), zoom),
+    });
+}
+```
+
+Call it before you report the first viewport size and the document opens there, with no jump from
+page 1. The position is a fraction of the page, so it suits a window of any size.
+
+`GetViewStateAsync` and `ApplyViewStateAsync` carry every setting as well, to move a view within
+one run of your app. For a rule that applies to every file, such as opening at the last page,
+[ProvideInitialViewAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-d5f81efbf923b54de1ade6e2) asks your provider when the document is
+first placed. The provider runs on the viewer's own thread, so it must answer from what it already
+has and never wait for the viewer.
+
+## Two views of one document
+
+A document has one stage in a viewer. For a strip of thumbnails beside the pages, use
+[ThumbnailModel](/docs/native/dotnet/reference/embedpdf-models#api-51d012826fa4c8eae0e6e9b6), which has no stage of its own. For two views that scroll
+apart, open the file twice. That costs the file's memory twice, and an edit in one isn't in the
+other.

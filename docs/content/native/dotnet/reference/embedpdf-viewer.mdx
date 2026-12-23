@@ -5589,7 +5589,7 @@ Document JavaScript settings for [JavaScript](/docs/native/dotnet/reference/embe
 
 #### Enabled
 
-Whether document JavaScript runs. Enabled with no engine, every script fails with <code>NO\_DEFAULT\_SANDBOX</code>.
+Whether document JavaScript runs. Enabled with no engine, every script fails.
 
 <a id="api-5c0e3e48b4aa8838d7db67b5" />
 
@@ -5621,7 +5621,7 @@ public bool Enabled { get; init; }
 Public Property Enabled As Boolean
 ```
 
-Whether document JavaScript runs. Enabled with no engine, every script fails with <code>NO\_DEFAULT\_SANDBOX</code>.
+Whether document JavaScript runs. Enabled with no engine, every script fails.
 
 <a id="api-556baf20260402481d97c629" />
 
@@ -10299,7 +10299,7 @@ public Task DraftContentsAsync(AnnotationRef annotationRef, string text, Cancell
 Public Function DraftContentsAsync(annotationRef As AnnotationRef, text As String, cancellationToken As CancellationToken = Nothing) As Task
 ```
 
-Keystroke-level text, sent once typing pauses or at [EndTextEditAsync(CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-0a28b548613784e9931b570d).
+Keystroke-level plain text, sent once typing pauses or at [EndTextEditAsync(CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-0a28b548613784e9931b570d). It replaces the runs, so every word's own style is lost.
 
 <a id="api-ef2f32d5be8e5bc16c98e4dd" />
 
@@ -10331,7 +10331,7 @@ public Task<AnnotationRef?> FinishCreationDraftAsync(CancellationToken cancellat
 Public Function FinishCreationDraftAsync(cancellationToken As CancellationToken = Nothing) As Task(Of AnnotationRef)
 ```
 
-Commits the polygon or polyline being drawn; <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> when there was nothing to finish.
+Commits the polygon or polyline being drawn; <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> when there was nothing to finish, or when the shape had too few corners and was dropped.
 
 <a id="api-e1ef74bf3c4df2a109dfb305" />
 
@@ -17494,8 +17494,7 @@ Public NotInheritable Class AnnotationRichText Implements IEquatable(Of Annotati
 ```
 
 An annotation's comment as styled text (<code>/RC</code>): paragraphs of runs.
-The style maps are open JSON objects, written as given (CSS-like keys such
-as <code>font-weight</code>). Writing one sets <code>contents</code> to its plain text.
+The style maps are open JSON objects with the engine's keys, such as <code>weight</code>; it ignores a key it doesn't know, CSS names included. Writing one sets <code>contents</code> to its plain text.
 
 ### Inheritance
 
@@ -17534,8 +17533,7 @@ Public Sub New(Paragraphs As IReadOnlyList(Of AnnotationRichTextParagraph))
 ```
 
 An annotation's comment as styled text (<code>/RC</code>): paragraphs of runs.
-The style maps are open JSON objects, written as given (CSS-like keys such
-as <code>font-weight</code>). Writing one sets <code>contents</code> to its plain text.
+The style maps are open JSON objects with the engine's keys, such as <code>weight</code>; it ignores a key it doesn't know, CSS names included. Writing one sets <code>contents</code> to its plain text.
 
 #### Paragraphs
 
@@ -21894,7 +21892,7 @@ public string? Name { get; init; }
 Public Property Name As String
 ```
 
-Its file name; the engine picks one when left out and makes a taken name unique.
+Its file name. Adding a file without one throws [InvalidInput](/docs/native/dotnet/reference/embedpdf-viewer#api-d83a6460c4b4b65ae92d6bf7); the engine makes a taken name unique.
 
 <a id="api-17c7cba4443696c3d0fcb86b" />
 
@@ -23635,8 +23633,9 @@ and <code>locked</code> run on the viewer's kernel thread, synchronously, on
 every resolve: answer from state you already have, and never block
 waiting for the viewer there: a viewer call queues behind the hook, so
 waiting for it deadlocks. Disposing the viewer there throws
-[InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception). What they throw reaches the
-kernel as a host error, which leaves the command out of that resolve.</p>
+[InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception). A hook that throws
+counts as a no for that resolve: a throwing <code>enabled</code> disables the
+command, and a throwing <code>visible</code> hides it.</p>
 
 ### Inheritance
 
@@ -25125,10 +25124,10 @@ Public Function RegisterAsync(definition As CommandDefinition, replace As Boolea
 ```
 
 Registers a command. Throws [Conflict](/docs/native/dotnet/reference/embedpdf-viewer#api-c2a22a9b5191671ca773f6bc) for a
-duplicate id unless <code class="paramref">replace</code>. Disposing or dropping
-the registration keeps the command only if you never call
-[Unregister()](/docs/native/dotnet/reference/embedpdf-viewer#api-0b4723126b4886a2aaf468f4); the viewer holds the definition's
-handler until then.
+duplicate id unless <code class="paramref">replace</code>. Disposing the
+registration or calling [Unregister()](/docs/native/dotnet/reference/embedpdf-viewer#api-0b4723126b4886a2aaf468f4) removes
+the command. Dropping the registration without either keeps it, and the
+viewer holds the definition's handler.
 
 <a id="api-c6411321ac092535b7a015e2" />
 
@@ -25190,7 +25189,7 @@ public Task<IReadOnlyList<ResolvedCommand>> SearchAsync(string query, DocumentIn
 Public Function SearchAsync(query As String, document As DocumentInfo = Nothing, cancellationToken As CancellationToken = Nothing) As Task(Of IReadOnlyList(Of ResolvedCommand))
 ```
 
-Commands whose label matches <code class="paramref">query</code>.
+Visible commands whose label or id matches <code class="paramref">query</code>.
 
 <a id="api-0bf06cb943807819e92e568a" />
 
@@ -45300,7 +45299,7 @@ public Task<bool> HasKeyAsync(string key, CancellationToken cancellationToken = 
 Public Function HasKeyAsync(key As String, cancellationToken As CancellationToken = Nothing) As Task(Of Boolean)
 ```
 
-Whether any loaded locale has <code class="paramref">key</code>.
+Whether the current locale or the fallback locale has <code class="paramref">key</code>.
 
 <a id="api-6ce7cbd7da3eb86ca96d52a9" />
 
@@ -45334,7 +45333,7 @@ public Task<Registration> RegisterLocaleAsync(LocalePack pack, CancellationToken
 Public Function RegisterLocaleAsync(pack As LocalePack, cancellationToken As CancellationToken = Nothing) As Task(Of Registration)
 ```
 
-Registers a pack. Disposing the registration without unregistering keeps the pack; [Unregister()](/docs/native/dotnet/reference/embedpdf-viewer#api-0b4723126b4886a2aaf468f4) removes it.
+Registers a pack. Disposing the registration or calling [Unregister()](/docs/native/dotnet/reference/embedpdf-viewer#api-0b4723126b4886a2aaf468f4) removes the pack; dropping it without either keeps the pack.
 
 <a id="api-da25f8dca4303dd1d4d041e5" />
 
@@ -51409,7 +51408,7 @@ public Task<IReadOnlyList<LinkItem>> GetAllLinksAsync(CancellationToken cancella
 Public Function GetAllLinksAsync(cancellationToken As CancellationToken = Nothing) As Task(Of IReadOnlyList(Of LinkItem))
 ```
 
-The links of every loaded page.
+The links of every page, loading the pages that aren't loaded yet.
 
 <a id="api-9bf30cb3a6f574951a82c28a" />
 
@@ -51549,7 +51548,7 @@ public Task<bool> IsNavigationEngagedAsync(CancellationToken cancellationToken =
 Public Function IsNavigationEngagedAsync(cancellationToken As CancellationToken = Nothing) As Task(Of Boolean)
 ```
 
-Whether a tap on a link is in flight.
+Whether the active tool lets taps follow links.
 
 <a id="api-d15d6848f629b0276fa51ca1" />
 
@@ -52680,7 +52679,7 @@ public static LocalePack FromJson(string json)
 Public Shared Function FromJson(json As String) As LocalePack
 ```
 
-A locale file in the web's shape (<code>\{code, name, dir?, translations}</code>,
+A locale file in the web's shape (<code>\{code, name, direction?, translations}</code>,
 translations nested or flat). Throws [PdfException](/docs/native/dotnet/reference/embedpdf-viewer#api-a734a2a0c87d4ab0fa42c148) with
 [InvalidInput](/docs/native/dotnet/reference/embedpdf-viewer#api-d83a6460c4b4b65ae92d6bf7) for a malformed file.
 
@@ -64542,7 +64541,7 @@ public static PdfErrorCode InvalidCheckpoint { get; }
 Public Shared ReadOnly Property InvalidCheckpoint As PdfErrorCode
 ```
 
-<code>invalid-checkpoint</code>: the stored checkpoint can't be read, or belongs to another file or user.
+<code>invalid-checkpoint</code>: the stored checkpoint can't be read.
 
 <a id="api-6023be34ddf15b661e8d4dd4" />
 
@@ -64558,7 +64557,7 @@ public static PdfErrorCode InvalidInput { get; }
 Public Shared ReadOnly Property InvalidInput As PdfErrorCode
 ```
 
-<code>invalid-input</code>: an argument, or bytes that aren't a PDF.
+<code>invalid-input</code>: an argument the call can't take. Bytes that aren't a PDF are [OperationFailed](/docs/native/dotnet/reference/embedpdf-viewer#api-0cb212c01788a09393ff846c).
 
 <a id="api-62e43bb0bc3076107d2350b8" />
 
@@ -64856,7 +64855,7 @@ public static PdfErrorCode StaleCheckpoint { get; }
 Public Shared ReadOnly Property StaleCheckpoint As PdfErrorCode
 ```
 
-<code>stale-checkpoint</code>: the stored checkpoint was written by a newer version.
+<code>stale-checkpoint</code>: the storage answered that another writer got there first.
 
 <a id="api-2ee75c2c6bf5439319058970" />
 
@@ -72795,7 +72794,7 @@ public Task<RedactionApplyResult> ApplyAllAsync(CancellationToken cancellationTo
 Public Function ApplyAllAsync(cancellationToken As CancellationToken = Nothing) As Task(Of RedactionApplyResult)
 ```
 
-Applies every redaction in the document. Irreversible.
+Applies every redaction in the document. Irreversible. Doesn't check permission itself: ask [CanApplyAsync(CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-be4392bd46e9558e39ba3e7d) first.
 
 <a id="api-4f84d9579411ed685dc2a2cc" />
 
@@ -72811,7 +72810,7 @@ public Task<RedactionApplyResult> ApplyAsync(IEnumerable<AnnotationRef> refs, Ca
 Public Function ApplyAsync(refs As IEnumerable(Of AnnotationRef), cancellationToken As CancellationToken = Nothing) As Task(Of RedactionApplyResult)
 ```
 
-Applies these pending marks. Irreversible.
+Applies these pending marks. Irreversible. Doesn't check permission itself: ask [CanApplyAsync(CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-be4392bd46e9558e39ba3e7d) first.
 
 <a id="api-5ed8488a7fcb081b990fc407" />
 
@@ -72827,7 +72826,7 @@ public Task<RedactionApplyResult> ApplyPagesAsync(IEnumerable<PageRef> pages, Ca
 Public Function ApplyPagesAsync(pages As IEnumerable(Of PageRef), cancellationToken As CancellationToken = Nothing) As Task(Of RedactionApplyResult)
 ```
 
-Applies every mark on these pages. Irreversible.
+Applies every mark on these pages. Irreversible. Doesn't check permission itself: ask [CanApplyAsync(CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-be4392bd46e9558e39ba3e7d) first.
 
 <a id="api-26e8218bfca7a53a745ddc1b" />
 
@@ -85486,7 +85485,7 @@ Its bounds.
 
 #### Advance
 
-Characters it covers.
+The reading direction along the quad: 1, or -1 for right-to-left text.
 
 <a id="api-19ca2a510ac44e80bc1df8e8" />
 
@@ -85502,7 +85501,7 @@ public int Advance { get; init; }
 Public Property Advance As Integer
 ```
 
-Characters it covers.
+The reading direction along the quad: 1, or -1 for right-to-left text.
 
 <a id="api-cb3542051520445b24f8b35d" />
 
@@ -87941,8 +87940,9 @@ in it.
 #### Remarks
 
 Throws before anything is written for no field to sign, a field you
-may not sign, another finish running, a pending two-step signing, or
-no key ([InvalidInput](/docs/native/dotnet/reference/embedpdf-viewer#api-d83a6460c4b4b65ae92d6bf7)). Cancelling <code class="paramref">cancellationToken</code> throws
+may not sign, another finish running, or a pending two-step signing.
+With no key it throws [InvalidInput](/docs/native/dotnet/reference/embedpdf-viewer#api-d83a6460c4b4b65ae92d6bf7) only once
+the form is complete, after the day of signing is written. Cancelling <code class="paramref">cancellationToken</code> throws
 [OperationCanceledException](https://learn.microsoft.com/dotnet/api/system.operationcanceledexception) and seals nothing, even when
 the signer answers after the cancel.
 
@@ -87978,7 +87978,7 @@ public Task<SignatureMode> GetModeAsync(CancellationToken cancellationToken = de
 Public Function GetModeAsync(cancellationToken As CancellationToken = Nothing) As Task(Of SignatureMode)
 ```
 
-What placing a mark on a field does: [Sign](/docs/native/dotnet/reference/embedpdf-viewer#api-f12745fe026a5e62659e44f7) while a signer is set, else [Visual](/docs/native/dotnet/reference/embedpdf-viewer#api-5257d70e13b4d82ebcaebe63), unless the settings name a mode.
+What placing a mark on a field does: the mode the settings name, else [Sign](/docs/native/dotnet/reference/embedpdf-viewer#api-f12745fe026a5e62659e44f7), with or without a signer.
 
 <a id="api-bb35c573e3f1fcc72ecf8753" />
 
@@ -89174,7 +89174,7 @@ public SignatureMode? Mode { get; init; }
 Public Property Mode As SignatureMode?
 ```
 
-What placing a mark on a field does; left out, it is [Sign](/docs/native/dotnet/reference/embedpdf-viewer#api-f12745fe026a5e62659e44f7) while a signer is set and [Visual](/docs/native/dotnet/reference/embedpdf-viewer#api-5257d70e13b4d82ebcaebe63) otherwise.
+What placing a mark on a field does; left out, it is [Sign](/docs/native/dotnet/reference/embedpdf-viewer#api-f12745fe026a5e62659e44f7), with or without a signer.
 
 <a id="api-e03dfb12fc6dd1f2ec98f951" />
 
@@ -95749,7 +95749,7 @@ public int? Certify { get; init; }
 Public Property Certify As Integer?
 ```
 
-The DocMDP permission (1, 2 or 3) to certify with. Needs allow\_certify and doc.sign.certify, and no earlier signature.
+The DocMDP permission (1, 2 or 3) to certify with. Needs <code>doc.sign.certify</code> and no earlier signature. [AllowCertify](/docs/native/dotnet/reference/embedpdf-viewer#api-6edf4399ccf5b10f766c25dc) isn't checked here; it decides what [CanCertifyAsync(CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-902987a97e937483666eba6b) answers.
 
 <a id="api-6e8661219111d1eedf00e33a" />
 
@@ -100144,7 +100144,7 @@ A save would invalidate this signature: <code class="paramref">Summary</code> is
 
 #### ShownSummary
 
-The answer to show: the worse of <code class="paramref">Summary</code> and <code class="paramref">PersistedSummary</code>, so it never reads better than the loaded file.
+The answer to show: the worse of <code class="paramref">Summary</code> and <code class="paramref">PersistedSummary</code>, so it never reads better than the loaded file. When <code class="paramref">InvalidationPredicted</code> is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> it stays at <code class="paramref">PersistedSummary</code>, so show the prediction too.
 
 #### Revocation
 
@@ -100360,7 +100360,7 @@ public SignatureSummary ShownSummary { get; init; }
 Public Property ShownSummary As SignatureSummary
 ```
 
-The answer to show: the worse of <code class="paramref">Summary</code> and <code class="paramref">PersistedSummary</code>, so it never reads better than the loaded file.
+The answer to show: the worse of <code class="paramref">Summary</code> and <code class="paramref">PersistedSummary</code>, so it never reads better than the loaded file. When <code class="paramref">InvalidationPredicted</code> is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> it stays at <code class="paramref">PersistedSummary</code>, so show the prediction too.
 
 <a id="api-5cc7dbce84aaf47575f581d4" />
 
@@ -103305,7 +103305,7 @@ public Task RotateViewByAsync(double delta, CancellationToken cancellationToken 
 Public Function RotateViewByAsync(delta As Double, cancellationToken As CancellationToken = Nothing) As Task
 ```
 
-Turns the view by <code class="paramref">delta</code> degrees.
+Turns the view a quarter: clockwise for a <code class="paramref">delta</code> of 90, counterclockwise for any other value. For another angle, use [SetViewRotationAsync(double, CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-88e678bf576e5dba7504f3c2).
 
 <a id="api-bc4911c90f6b9ca2665253fc" />
 
@@ -119199,7 +119199,7 @@ public sealed record ZoomSpec.PageHeight : ZoomSpec, IEquatable<ZoomSpec>, IEqua
 Public NotInheritable Class ZoomSpec.PageHeight Inherits ZoomSpec Implements IEquatable(Of ZoomSpec), IEquatable(Of ZoomSpec.PageHeight)
 ```
 
-The page height as this fraction of the viewport height.
+The zoom at which the page is this high, in viewport units.
 
 ### Inheritance
 
@@ -119241,7 +119241,7 @@ public PageHeight(double Value)
 Public Sub New(Value As Double)
 ```
 
-The page height as this fraction of the viewport height.
+The zoom at which the page is this high, in viewport units.
 
 <a id="api-fa6051db29e694e3360f8830" />
 
@@ -119269,7 +119269,7 @@ public sealed record ZoomSpec.PageWidth : ZoomSpec, IEquatable<ZoomSpec>, IEquat
 Public NotInheritable Class ZoomSpec.PageWidth Inherits ZoomSpec Implements IEquatable(Of ZoomSpec), IEquatable(Of ZoomSpec.PageWidth)
 ```
 
-The page width as this fraction of the viewport width.
+The zoom at which the page is this wide, in viewport units.
 
 ### Inheritance
 
@@ -119311,7 +119311,7 @@ public PageWidth(double Value)
 Public Sub New(Value As Double)
 ```
 
-The page width as this fraction of the viewport width.
+The zoom at which the page is this wide, in viewport units.
 
 <a id="api-f3966e1b5f02a5d2573b0282" />
 

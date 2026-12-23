@@ -1,0 +1,731 @@
+---
+title: "Commands and panels"
+---
+
+{/* Generated from docs/content — edit there, then `pnpm docs:sync`. */}
+
+# Commands and panels
+
+There's no toolbar, menu or side panel in the .NET packages: you draw those. Five plugins hold the
+state behind them, so your views stay thin and a button, a menu item and a shortcut agree.
+
+| Plugin        | Capability                                                                                          | What it holds                                                        |
+| ------------- | --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `Commands`    | [CommandsCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-7d65a1a480fc8fb4ec1e51c5)    | Named actions with a label, a shortcut, and whether each can run now |
+| `Shell`       | [ShellCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-39e02994a9a7fa0b7b53e94e)       | Which panels and menus are open, per document                        |
+| `ViewManager` | [ViewManagerCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-e9375982d799abde43c3939e) | Panes side by side, each with its own tabs                           |
+| `I18n`        | [I18nCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-ea0fe93ef2e2bbf0c279ec0d)        | Languages, and the text for each key                                 |
+| `Feedback`    | [FeedbackCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-a9ec062cd99197828fc5e76b)    | Haptics, for a device that has them                                  |
+
+Install only what you use. An app with one toolbar and one side panel may not need any of them:
+[the models](/docs/native/dotnet/articles/binding-models) already drive undo, search and tools. They pay off when several
+places offer the same action.
+
+The examples take `viewer`, a started [PdfViewer](/docs/native/dotnet/reference/embedpdf-viewer#api-544758d91311132bdea30465) with the plugin installed,
+`document`, an open [DocumentInfo](/docs/native/dotnet/reference/embedpdf-viewer#api-29ef643090f687f696142882), and `commands`, the viewer's
+[CommandsCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-7d65a1a480fc8fb4ec1e51c5).
+
+## Install the standard commands
+
+The commands plugin starts empty. `StandardCommands` fills it with ready-made commands for the other
+plugins' actions. A few of them need a clipboard or somewhere to put a file, which your app gives
+through an [IStandardCommandsPlatform](/docs/native/dotnet/reference/embedpdf-viewer#api-618986ecf2152cfdae467719):
+
+```csharp
+/// <summary>The clipboard and the save dialog, from your UI framework.</summary>
+public sealed class AppCommandsPlatform(
+    SynchronizationContext ui,
+    Func<string, Task> setClipboardText,
+    Func<byte[], Task> setClipboardPng,
+    Action<byte[], string, string> offerFile) : IStandardCommandsPlatform
+{
+    // Runs on the viewer's own thread: hand the bytes over and return.
+    public void SaveFile(byte[] bytes, string fileName, string contentType) =>
+        ui.Post(_ => offerFile(bytes, fileName, contentType), null);
+
+    // These two run on the thread pool. A task that faults fails the copy command.
+    public Task CopyTextAsync(string text) => setClipboardText(text);
+
+    public Task CopyImageAsync(byte[] png) => setClipboardPng(png);
+}
+```
+
+Name the lists you want, and pass your `platform` to the viewer:
+
+```csharp
+var options = new PdfViewerOptionsBuilder()
+    .Stage(new StageConfig())
+    .Interaction()
+    .Selection()
+    .Annotation()
+    .History()
+    .Commands()
+    // Name the lists whose plugins you install.
+    .StandardCommands(
+    [
+        StandardCommandList.Stage, StandardCommandList.Interaction, StandardCommandList.Selection,
+        StandardCommandList.Annotation, StandardCommandList.History, StandardCommandList.Document,
+    ])
+    .Build();
+
+await using var viewer = await PdfViewer.CreateAsync(options);
+viewer.SetCommandsPlatform(platform);
+using var commands = await viewer.GetCommandsAsync();
+```
+
+> \[!IMPORTANT]
+> Without `SetCommandsPlatform`, a copy throws `invalid-input`, but `document:download` and
+> `snapshot:save` report that they ran and save nothing. What your `SaveFile` throws is logged and
+> dropped, so report a failed save yourself.
+
+`Mod` in a shortcut is Command on a Mac and Ctrl elsewhere. The platform column says which member
+of your platform the command calls.
+
+| List          | Command                        | Label                   | Shortcuts                     | Platform         |
+| ------------- | ------------------------------ | ----------------------- | ----------------------------- | ---------------- |
+| `Stage`       | `zoom:in`                      | Zoom in                 | `Mod+=`, `Mod+NumpadAdd`      |                  |
+|               | `zoom:out`                     | Zoom out                | `Mod+-`, `Mod+NumpadSubtract` |                  |
+|               | `zoom:fit-width`               | Fit width               |                               |                  |
+|               | `zoom:fit-page`                | Fit page                |                               |                  |
+|               | `page:next`                    | Next page               | `ArrowRight`                  |                  |
+|               | `page:previous`                | Previous page           | `ArrowLeft`                   |                  |
+|               | `page:first`                   | First page              | `Home`                        |                  |
+|               | `page:last`                    | Last page               | `End`                         |                  |
+|               | `view:rotate-clockwise`        | Rotate clockwise        |                               |                  |
+|               | `view:rotate-counterclockwise` | Rotate counterclockwise |                               |                  |
+| `Interaction` | `tool:pointer`                 | Select                  | `V`                           |                  |
+|               | `tool:pan`                     | Pan                     | `H`                           |                  |
+|               | `tool:zoom`                    | Marquee zoom            | `Z`                           |                  |
+|               | `tool:<id>`                    | the tool's name         |                               |                  |
+| `Selection`   | `selection:copy`               | Copy                    | `Mod+C`                       | `CopyTextAsync`  |
+| `Annotation`  | `annotation:delete`            | Delete                  | `Delete`, `Backspace`         |                  |
+| `History`     | `history:undo`                 | Undo                    | `Mod+Z`                       |                  |
+|               | `history:redo`                 | Redo                    | `Mod+Shift+Z`, `Mod+Y`        |                  |
+| `Render`      | `tool:snapshot`                | Snapshot                |                               |                  |
+|               | `snapshot:copy`                | Copy                    | `Mod+C`                       | `CopyImageAsync` |
+|               | `snapshot:save`                | Save image              |                               | `SaveFile`       |
+|               | `snapshot:clear`               | Clear snapshot          | `Escape`                      |                  |
+| `Document`    | `document:download`            | Download                | `Mod+S`                       | `SaveFile`       |
+|               | `document:print`               | Print                   | `Mod+P`                       |                  |
+
+`tool:<id>` stands for every other tool the document has, such as `tool:highlight` or a tool of your
+own. Tool labels come from the [`I18n` plugin](/docs/native/dotnet/articles/commands-and-panels#translate-your-interface). Without it a tool's label
+is its id, `pointer`, while the other commands keep their English labels. The two rotate commands
+turn [the view](/docs/native/dotnet/articles/viewing#rotate-the-view), not the pages in the file.
+
+A list doesn't install its plugin. Without the plugin its commands are there, but disabled or
+hidden.
+
+> \[!NOTE]
+> `document:print` never prints, because there's no printing in the .NET packages. It's hidden for
+> an open document, and shows disabled when [`NotAllowed`](/docs/native/dotnet/articles/commands-and-panels#turn-commands-off) is `Disable`. Leave
+> it out of your menus by its id. To print, save the document and hand the bytes to your platform's
+> own printing.
+
+## Draw a toolbar
+
+A [ResolvedCommand](/docs/native/dotnet/reference/embedpdf-viewer#api-34f4d68d8efc53df9e42e07c) is a command as it stands now for one document, with everything a
+button shows:
+
+| Member           | On the button                                                                |
+| ---------------- | ---------------------------------------------------------------------------- |
+| `Label`          | Its text or tooltip, in the current language                                 |
+| `Icon`           | An icon name, such as `zoom-in`. No artwork ships, so map it to your own     |
+| `IconAccent`     | CSS colors for the icon, on a command of yours that sets them                |
+| `Enabled`        | Whether a click would run it                                                 |
+| `Active`         | Whether it shows as on: the active tool, the zoom mode in use, an open panel |
+| `Pressable`      | Whether it's a toggle, so assistive technology should announce `Active`      |
+| `Visible`        | Whether to draw it at all                                                    |
+| `Shortcuts`      | Keys to show beside it, as written in the table above                        |
+| `DisabledReason` | A sentence for a tooltip, when the document or a lock rules it out           |
+
+Any change in the viewer can change a button, so resolve again after each state revision. `show` is
+your method that rebuilds the buttons, and `stop` a token you cancel when the toolbar goes away:
+
+```csharp
+static async Task FollowToolbarAsync(
+    PdfViewer viewer, CommandsCapability commands, DocumentInfo document,
+    Action<IReadOnlyList<ResolvedCommand>> show, CancellationToken stop)
+{
+    // Subscribe first, so a change made during the first read isn't missed.
+    var revisions = viewer.ObserveStateRevisions(stop);
+    try
+    {
+        await ShowAsync();
+        await foreach (var _ in revisions) await ShowAsync();
+    }
+    catch (OperationCanceledException)
+    {
+        // The toolbar went away.
+    }
+
+    async Task ShowAsync()
+    {
+        var all = await commands.GetCommandsAsync(document, stop);
+        show([.. all.Where(command => command.Visible && command.Id != "document:print")]);
+    }
+}
+```
+
+Started on the UI thread, this calls `show` there. The cost is one read of every command per
+revision, scrolling included, though the stream skips revisions a slow reader missed. Compare
+before you rebuild, or call `ResolveAsync` for the few ids a small toolbar has.
+
+## Run a command
+
+```csharp
+try
+{
+    switch (await commands.ExecuteAsync("zoom:fit-width", document))
+    {
+        case CommandExecuteResult.Executed:
+            break;
+        case CommandExecuteResult.Rejected rejected:
+            Console.WriteLine($"Didn't run: {rejected.Reason}"); // NotFound, Disabled or Hidden
+            break;
+    }
+}
+catch (PdfException error)
+{
+    Console.WriteLine($"Ran and failed: {error.Message}");
+}
+```
+
+A command that can't run is an answer, not an exception. A run that fails throws its own error.
+`argsJson` passes a JSON value to a command of yours. Leave `document` out to mean the viewer's
+active document. Cancelling the token doesn't stop a command that has started.
+
+`ObserveEvents` on the capability reports `Executed` and `ExecutionFailed` for every command,
+wherever it was run from, which suits a usage log. A rejected one reports nothing.
+
+### Find a command by name
+
+`SearchAsync` takes what your user typed in a command palette, here `query`, and returns the visible
+commands whose label or id contains it. An empty query returns them all:
+
+```csharp
+foreach (var command in await commands.SearchAsync(query, document))
+{
+    Console.WriteLine($"{command.Label}  {string.Join(", ", command.Shortcuts)}");
+}
+```
+
+## Handle the keyboard
+
+The packages listen to no keys. Build a [CommandKeyStroke](/docs/native/dotnet/reference/embedpdf-viewer#api-8830d55d60dfdcd8703ca9f9) from your framework's key
+event and ask which command it means. `editing` is whether a text field has focus:
+
+```csharp
+// For Ctrl+Z, stroke is new CommandKeyStroke("z", Ctrl: true).
+var match = await commands.MatchStrokeAsync(stroke, isMac: OperatingSystem.IsMacOS(), inTextField: editing);
+if (match is { Refusal: null })
+{
+    await commands.ExecuteAsync(match.CommandId);
+}
+else if (match is { Refusal: { } refusal })
+{
+    Console.WriteLine(refusal.Message); // "Download isn't allowed", say
+}
+```
+
+`Key` is a web key name: the character for a letter or a sign, else a name such as `ArrowLeft`,
+`Home`, `Delete`, `Escape` or `Backspace`. `Code` is the physical key and matters only for the
+keypad: `NumpadAdd`. Translate your framework's names once, in one table.
+
+When commands share keys, one that can run now wins, so `Mod+C` copies a snapshot when there's no
+text selection. A match with a `Refusal` is one this document or your settings rule out for good. A
+match without one can still be only disabled for now, and `ExecuteAsync` then answers `Rejected`.
+
+With `inTextField: true` nothing matches, so `Backspace` in an editor doesn't delete the selected
+annotation.
+
+> \[!NOTE]
+> The answer arrives after your key handler has returned, so it can't decide whether to mark the
+> event handled. Decide from the list `GetShortcutsAsync` gave you earlier: handle the event when
+> its keys are in it. The same list fills a shortcuts help window.
+
+## Add your own command
+
+A command of yours sits beside the standard ones, in the same toolbar, palette and shortcuts. Here
+`approve` is your own method:
+
+```csharp
+static Task<Registration> RegisterApproveAsync(CommandsCapability commands, Func<string?, Task> approve) =>
+    commands.RegisterAsync(new CommandDefinition("review:approve", "Approve")
+    {
+        Icon = "check",
+        Shortcuts = ["Mod+Shift+A"],
+        Categories = ["review"],
+        Handler = new CommandHandler(
+            run: context => approve(context.DocumentId),
+            enabled: context => StatusIs(context, "review"),
+            active: context => StatusIs(context, "approved")),
+    });
+
+static bool StatusIs(CommandContext context, string status)
+{
+    using var state = JsonDocument.Parse(context.AppStateJson);
+    return state.RootElement.ValueKind == JsonValueKind.Object
+        && state.RootElement.TryGetProperty("status", out var value)
+        && value.ValueKind == JsonValueKind.String
+        && value.GetString() == status;
+}
+```
+
+The hooks read the app state, one JSON value you hand the plugin whenever yours changes:
+
+```csharp
+var registration = await RegisterApproveAsync(commands, approve);
+await commands.SetAppStateAsync("""{"status":"review"}""");
+
+// When the feature goes away. The command goes with it.
+registration.Dispose();
+```
+
+`run` is called on the thread pool and may take its time, call the viewer and throw. The others,
+`enabled`, `active`, `visible`, `iconAccent` and `locked`, run on the viewer's own thread: answer at
+once from what you hold, and never wait for a viewer call there. One that throws counts as no: not
+enabled, not active, not visible, no accent, no lock.
+
+> \[!IMPORTANT]
+> Hooks are asked again only after something in the viewer changes. One that reads a field of your
+> own keeps its old answer in the toolbar until then. Put what it depends on in the app state:
+> `SetAppStateAsync` is itself a change, so every toolbar that follows revisions updates.
+
+`LabelKey` is the label as it stands while the `I18n` plugin isn't installed. With it, the label is
+the text for the command's id or for `LabelKey`, and the bare id when no language has either, so
+[add the text](/docs/native/dotnet/articles/commands-and-panels#add-and-change-text).
+
+A `locked` hook returns a [CommandSettingLock](/docs/native/dotnet/reference/embedpdf-viewer#api-42866d36fdde8271cf2904a1) while the choice is made elsewhere, by
+your administrator say. The command then stays visible and shows its state, but can't run.
+
+The viewer keeps the handler, and what its delegates capture, until you dispose the registration or
+the viewer.
+
+### Replace a standard command
+
+Registering an id that's taken throws `conflict` unless you pass `replace: true`. Your definition
+then stands in whole, its shortcuts and categories included, until you dispose the registration:
+
+```csharp
+var ours = await commands.RegisterAsync(
+    new CommandDefinition("document:download", "Save to server")
+    {
+        Icon = "download",
+        Shortcuts = ["Mod+S"],
+        Categories = ["document"],
+        Handler = new CommandHandler(run: context => saveToServer(context.DocumentId)),
+    },
+    replace: true);
+
+// Later: the standard command comes back.
+ours.Dispose();
+```
+
+## Turn commands off
+
+Each command has categories, and turning one off removes its commands from every toolbar, palette and
+shortcut at once. A standard command's category is the part of its id before the colon, so
+`tool:snapshot` is in `tool` and not in `snapshot`. A category covers those under it: `review`
+covers a `review.approve` of yours.
+
+```csharp
+await commands.DisableCategoryAsync("annotation");
+await commands.DisableCommandAsync("view:rotate-clockwise");
+
+// Show what this document doesn't allow, greyed, instead of hiding it.
+await commands.UpdateSettingsAsync(new CommandsSettingsPatch { NotAllowed = NotAllowedMode.Disable });
+
+if (await commands.GetRefusalAsync("document:download", document) is { } refusal)
+{
+    Console.WriteLine($"{refusal.Reason}: {refusal.Message}");
+}
+```
+
+`GetRefusalAsync` says why a command won't run whatever the moment: `TurnedOff`, `NotAllowed` for a
+right the document or your scope doesn't give, or `Locked`. It's `null` for one that's only disabled
+right now, such as undo with nothing to undo. What isn't allowed is hidden by default, and
+`NotAllowedMode.Disable` greys it out instead, with the sentence in `DisabledReason`.
+
+> \[!IMPORTANT]
+> This changes your interface, not what the viewer permits. Code can still call
+> `history.UndoAsync()` with the command off. To forbid an action, narrow the
+> [scope](/docs/native/dotnet/articles/concepts#permissions).
+
+## Switch tools
+
+The pointer hub, [InteractionCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-fd73ee158445c921866f1555), holds one active tool per document. Its own
+tools are `Pointer`, the default, `Pan` and `Zoom`. The render plugin adds `Snapshot`, and
+[the drawing tools](/docs/native/dotnet/articles/drawing-tools) come from the annotation plugin. A picker can use the `tool:`
+commands or bind [`ToolModel`](/docs/native/dotnet/articles/binding-models#bind-a-tool-picker).
+
+Push a tool to hold it for a moment, such as panning while Space is down. Here `interaction` is the
+document's hub:
+
+```csharp
+// Space goes down. Ignore the key's repeats: each push needs its own pop.
+await interaction.PushToolAsync(ToolId.Pan);
+
+// Space comes up: the tool from before is back.
+await interaction.PopToolAsync();
+```
+
+To open documents with another tool, set `DefaultTool` through `UpdateSettingsAsync`. It applies to
+documents opened afterwards and to `ActivateDefaultToolAsync`, not to the tool in use.
+
+### Make a tool of your own
+
+A tool is an id, a cursor and tags, and a handler takes the gestures of the tools whose tag it
+knows. This one drops a pin:
+
+```csharp
+/// <summary>Drops a pin where the pointer comes up, while the pin tool is active.</summary>
+public sealed class PinHandler(SynchronizationContext ui, Action<PageRef, PdfPoint> drop) : IInteractionHandler
+{
+    public bool EnabledFor(InteractionTool tool) => tool.Enables.Contains("app-pin");
+
+    // True captures the gesture, so the matching up comes here too.
+    public bool OnDown(PointerSample sample) => sample.Page is not null;
+
+    // Runs on the viewer's own thread: hand the point over and return.
+    public void OnUp(PointerSample sample)
+    {
+        if (sample.Page is { } hit) ui.Post(_ => drop(hit.Page, hit.Point), null);
+    }
+
+    // Left out, a cancelled gesture would call OnUp and drop a pin.
+    public void OnCancel(PointerSample sample) { }
+}
+```
+
+Register both for each document, with `handler` a `PinHandler`:
+
+```csharp
+ToolId pin = "pin";
+var tool = await interaction.RegisterToolAsync(new InteractionTool(pin, "crosshair", ["app-pin"]));
+var pointer = await interaction.RegisterHandlerAsync(handler, id: "app-pin", priority: 0);
+
+await interaction.ActivateToolAsync(pin);
+
+// When the feature goes away.
+await interaction.ActivateDefaultToolAsync();
+pointer.Dispose();
+tool.Dispose();
+```
+
+Go back to the default tool before you unregister yours. The hub doesn't, and the document is left
+with an active tool nobody handles. Pass `permission` to `RegisterToolAsync` when only some users
+may use the tool, and `CanUseToolAsync` and its `tool:pin` command follow it. Your page view has to
+[send pointer events](/docs/native/dotnet/articles/viewing#pointer-touch-and-wheel) for any of this to run.
+
+`ObserveEvents` on the hub follows it all:
+
+| Event                                                | When                                                                                |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `ToolChanged`                                        | Another tool became active                                                          |
+| `GestureStarted`, `GestureEnded`, `GestureCancelled` | A handler took a gesture, and how it finished                                       |
+| `CursorChanged`                                      | The pointer should look different: map the CSS name in `Cursor` to your framework's |
+
+A tool's cursor shows while the pointer is over a page. `SetToolCursorAsync` swaps one cursor name
+for another, for a cursor picture of your own.
+
+## Track open panels
+
+The shell plugin remembers which panels are open. Use it when a command, a shortcut or another
+panel opens one, or when you want the layout back later. For a single panel one button toggles, a
+`bool` of your own is enough.
+
+A panel is any id you choose. Panels that share an `exclusive` name close each other. Props are a
+small JSON object for the panel to read. Here they're a record with its source-generated context,
+and `threadId` is the comment thread to show:
+
+```csharp
+public sealed record CommentsProps(string? ThreadId);
+
+[JsonSerializable(typeof(CommentsProps))]
+[JsonSerializable(typeof(ShellSnapshot))]
+public sealed partial class PanelJson : JsonSerializerContext;
+```
+
+```csharp
+using var shell = await viewer.GetShellAsync(document);
+
+// One panel on the left at a time: opening one closes the other.
+await shell.OpenAsync("thumbnails", exclusive: "left");
+await shell.OpenAsync("comments", new CommentsProps(threadId), PanelJson.Default.CommentsProps, exclusive: "left");
+
+// What your comments panel reads.
+if (await shell.GetSurfaceAsync("comments") is { Open: true } panel)
+{
+    var thread = panel.GetProps(PanelJson.Default.CommentsProps)?.ThreadId;
+    Console.WriteLine($"show {thread}");
+}
+```
+
+The state belongs to the document and goes when it closes. Opening an open panel again replaces its
+props and `exclusive` name, so leaving them out clears them. `UpdatePropsAsync` changes the props
+alone.
+
+`ObserveEvents` reports each change of what's open:
+
+| Event                           | When                                              |
+| ------------------------------- | ------------------------------------------------- |
+| `SurfaceOpened`, with the props | A closed panel opened                             |
+| `SurfaceClosed`                 | A panel closed, by itself or for an exclusive one |
+| `MenuOpened`, `MenuClosed`      | The same for menus                                |
+
+> \[!NOTE]
+> New props for an open panel, and a request to focus it, raise no event. Read the surface again
+> on [ObserveStateRevisions](/docs/native/dotnet/reference/embedpdf-viewer#api-231366d9564dce4cacc8e78a) to follow those.
+
+### Open a panel from a command
+
+```csharp
+// No handler: running it opens the panel, or closes it when it's open.
+await commands.RegisterAsync(new CommandDefinition("panel:search", "Search")
+{
+    Icon = "search",
+    Shortcuts = ["Mod+F"],
+    Panel = new CommandPanel("search") { Exclusive = "left", Focus = true },
+});
+```
+
+The command shows as `Active` while the panel is open. Set `Menu` to toggle a menu, or `Modal` for a
+surface in the `modal` exclusive group. Without the `Shell` plugin, such a command runs and does
+nothing.
+
+`Focus` raises the surface's `FocusRequest` each time it opens. When the number rises, move the
+keyboard focus into the panel, to its search field say. `OpenAsync` has no focus argument, so only a
+command can ask for it.
+
+Menus are a stack beside the panels, for menus you draw yourself: `OpenMenuAsync`, `CloseMenuAsync`,
+and `CloseAllMenusAsync` for a click outside. Your framework's own menus need none of it.
+
+### Remember the layout
+
+A snapshot is plain data. Here `shell` is one document's capability, and `other` the one to restore
+into:
+
+```csharp
+var layout = await shell.GetSnapshotAsync();
+var json = JsonSerializer.Serialize(layout, PanelJson.Default.ShellSnapshot);
+
+// Later, for this document or another one:
+if (JsonSerializer.Deserialize(json, PanelJson.Default.ShellSnapshot) is { } saved)
+{
+    await other.ApplySnapshotAsync(saved with { OpenMenus = [] });
+}
+```
+
+## Show documents side by side
+
+The view manager sorts the viewer's open documents into panes, each a strip of tabs with one
+showing. The first document you open creates a pane, and each later one joins the focused pane. Here
+`left` and `right` are two open documents:
+
+```csharp
+using var panes = await viewer.GetViewManagerAsync();
+
+// Both documents opened into one pane, as tabs. Give the second a pane of its own.
+var rightPane = await panes.SplitPaneAsync(right);
+
+foreach (var pane in await panes.ListPanesAsync())
+{
+    Console.WriteLine($"{pane.Id}: {pane.DocumentIds.Count} tabs, showing {pane.ActiveDocumentId}");
+}
+
+// Dragging a tab from one strip to the other.
+if (await panes.GetPaneOfDocumentAsync(left) is { } leftPane)
+{
+    await panes.MoveDocumentAsync(left, leftPane, rightPane, index: 0);
+}
+```
+
+You draw each pane as a tab strip over a page view. `SetActiveDocumentAsync` shows another tab,
+`SetFocusedPaneAsync` records which pane your user is in, and `MovePaneAsync` and `RemovePaneAsync`
+rearrange them. A document that closes leaves its pane by itself. The pane stays, empty, until you
+remove it. `ObserveEvents` reports `PaneCreated`, `PaneRemoved`, `FocusChanged` and `DocumentMoved`,
+and none for a changed active tab, so read the panes again on a state revision.
+
+> \[!IMPORTANT]
+> A pane's active document and the viewer's own are separate. When your user moves to another pane or
+> tab, also call [SetActiveAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-8c0bb7aba7120474d59529dd), or a shortcut acts on the document they
+> just left.
+
+An id the view manager doesn't know is ignored, not refused.
+
+## Translate your interface
+
+The `I18n` plugin turns a key into text in the current language. It's one per viewer and works
+before a document opens, so it can translate your password prompt too. Here `assembly` holds your
+language files:
+
+```csharp
+var options = new PdfViewerOptionsBuilder()
+    .Commands()
+    .StandardCommands([StandardCommandList.Stage])
+    .I18n(new I18nConfig
+    {
+        // Dutch and Arabic load from embedded files the first time you switch to them.
+        Locales = [new LocalePack("en", "English", new Dictionary<string, string> { ["review.approve"] = "Approve" })],
+        LazyLocales = ["nl", "ar"],
+        Loader = new EmbeddedResourceLocaleLoader(assembly, "MyApp.Locales."),
+    })
+    .Build();
+```
+
+A language is a [LocalePack](/docs/native/dotnet/reference/embedpdf-viewer#api-e35aea9d999a1225f07cce80). In a file it's JSON, with the keys nested or dotted:
+
+```json
+{
+  "code": "ar",
+  "name": "العربية",
+  "direction": "rtl",
+  "translations": {
+    "review": { "approve": "موافقة" }
+  }
+}
+```
+
+Embed `Locales/ar.json` in a project whose root namespace is `MyApp`, and its resource name starts
+with the `MyApp.Locales.` above. Implement [ILocaleLoader](/docs/native/dotnet/reference/embedpdf-viewer#api-f91d9e3e67e5566f99bdc200) to fetch files from
+somewhere else.
+
+> \[!NOTE]
+> The member is `direction`. A file that says `dir` loads without complaint and reads left to right.
+
+### What comes translated
+
+EmbedPDF has its own text for the standard commands, the tools, and a form field's purpose, in
+English, Dutch, German, French, Spanish, Simplified Chinese, Swedish and Japanese. Register a pack
+with one of those codes, even with no translations in it, and the labels follow. A dialect counts,
+so `nl-BE` reads Dutch, while `zh-TW` doesn't read Simplified Chinese.
+
+The ink eraser and the form button tool have no name in any of them. Neither do the sentences that
+say why a command is refused, which stay English around a translated label. Add these keys to your
+packs: `commands.tool.ink-eraser`, `commands.tool.form-button`, `commands.turnedOff`,
+`commands.notAllowed.default` and `commands.locked.default`. The last three take the command's name
+as `{label}`. An error's `Detail` is English too, and meant for your logs.
+
+### Switch the language
+
+.NET has the user's language in `CurrentUICulture`. Match it to what you have, from the exact culture
+to its parents:
+
+```csharp
+static async Task FollowSystemLanguageAsync(I18nCapability i18n)
+{
+    var locales = await i18n.GetLocalesAsync();
+    // nl-BE, then nl.
+    for (var culture = CultureInfo.CurrentUICulture; culture.Name.Length > 0; culture = culture.Parent)
+    {
+        var match = locales.FirstOrDefault(locale => string.Equals(locale.Code, culture.Name, StringComparison.OrdinalIgnoreCase));
+        if (match is null) continue;
+        try
+        {
+            await i18n.SetLocaleAsync(match.Code);
+        }
+        catch (PdfException error)
+        {
+            // The pack didn't load. The language in use stays.
+            Console.WriteLine(error.Message);
+        }
+        return;
+    }
+}
+```
+
+`SetLocaleAsync` completes when the language is ready to use, after loading its file the first time.
+Until then, and when the file doesn't load, the current language stays. A code you haven't
+registered or listed throws `not-found`, a pack that doesn't load `operation-failed`, and a switch
+that a newer one overtakes `operation-cancelled`.
+
+A language picker lists `GetLocalesAsync`. A lazy language shows its code as its `Name` until it has
+loaded, so keep the names of those yourself. `GetLoadingLocaleAsync` gives the one on its way, for a
+spinner.
+
+`ObserveEvents` reports `LocaleChanged` and `LocaleLoadFailed`. A switch is also a state revision, so
+a toolbar that follows those relabels itself. Text you fetched with `TranslateAsync` is a plain
+string, so fetch it again on `LocaleChanged`.
+
+### Add and change text
+
+`count` is the number of comments:
+
+```csharp
+await i18n.AddTranslationsAsync("en", new Dictionary<string, string>
+{
+    ["comments.count.one"] = "{count} comment",
+    ["comments.count.other"] = "{count} comments",
+    ["commands.zoom.in"] = "Closer", // replaces the built-in label
+});
+
+var title = await i18n.TranslateAsync("comments.count", new Dictionary<string, I18nParam> { ["count"] = count });
+```
+
+A number named `count` picks the plural form by the language's own rules, from `one`, `other` and the
+forms other languages have, such as `few`. `{name}` slots take the other parameters, and one without
+a value stays as written, so you notice it.
+
+Your text wins over EmbedPDF's for the same key. A key is looked up in the current language, then in
+the fallback language, then `fallback` is used, and the key itself comes last. A key with neither
+text nor fallback is reported once on standard error. The fallback language is `en` until you set
+`FallbackLocale`.
+
+`AddTranslationsAsync` needs the language registered or listed as lazy, `en` included, and throws
+`not-found` otherwise. To add a whole language later, use `RegisterLocaleAsync`. Disposing the
+registration it returns removes the language again.
+
+### Right to left
+
+`GetDirectionAsync` is the current language's direction: use it to mirror your toolbar and panels.
+Don't mirror the pages, whose coordinates and layout don't depend on it. A right-to-left document
+[says so itself](/docs/native/dotnet/articles/viewing#layout), whatever language your interface is in.
+
+## Theme your views
+
+The engine paints pages, and your views paint what's around and over them: the page's shadow, the
+search highlights, the selection. The color settings are a shared place to keep those choices. They
+hold CSS strings and paint nothing. Here `search` is a [SearchCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-a0e7cc230402e7f23d65d16d):
+
+```csharp
+await viewer.UpdateSettingsAsync(new ViewerSettingsPatch { Accent = "#0a7d5a", PageShadow = "none" });
+await search.UpdateSettingsAsync(new SearchSettingsPatch
+{
+    Highlight = new SearchHighlightPatch { Color = "#b9e6d3", ActiveColor = "#0a7d5a" },
+});
+
+// Your view reads them back and paints with them.
+var accent = (await viewer.GetSettingsAsync()).Accent;
+var hits = (await search.GetSettingsAsync()).Highlight;
+```
+
+| Setting                                                                                                            | For                                                    | Default                        |
+| ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------ | ------------------------------ |
+| `Accent` on [ViewerSettings](/docs/native/dotnet/reference/embedpdf-viewer#api-dd1178a643dc20acd9de36db)           | Handles, outlines, anything without a color of its own | `#3858e9`                      |
+| `PageBackground`                                                                                                   | A page before its picture arrives                      | `#ffffff`                      |
+| `PageShadow`                                                                                                       | Around each page                                       | `0 6px 18px rgb(0 0 0 / 0.18)` |
+| `Highlight.Color` on [SearchSettings](/docs/native/dotnet/reference/embedpdf-viewer#api-5307d7f5f1aaab5799b9b6f7)  | Search hits                                            | `#ffd500`                      |
+| `Highlight.ActiveColor`                                                                                            | The active hit                                         | `#ff9632`                      |
+| `Highlight.BlendMode`                                                                                              | How hits mix with the page                             | `Multiply`                     |
+| `Color` on [SelectionSettings](/docs/native/dotnet/reference/embedpdf-viewer#api-f856172583da163c010c7a04)         | Selected text                                          | none: your theme's             |
+| `Handles.Color`                                                                                                    | The selection's touch handles                          | none: the accent               |
+| `Snapshot.BoxLook` on [RenderSettings](/docs/native/dotnet/reference/embedpdf-viewer#api-1fd92e8c5a09ff4b5a61c07a) | The snapshot tool's box                                | none: the accent               |
+
+Form fields have [settings of their own](/docs/native/dotnet/articles/forms-and-signatures). The values aren't checked, so a
+typo surfaces only where you parse it. If you don't share colors between views, skip all this and
+use your framework's own theming.
+
+None of it reaches the file. An annotation's color is saved in the PDF and looks the same in every
+reader. A dark theme darkens your interface and not the pages, which the engine draws as the
+document says, with no dark or inverted rendering.
+
+## Give haptic feedback
+
+On a device with haptics, implement [IPlatformFeedback](/docs/native/dotnet/reference/embedpdf-viewer#api-863f43744d0fdb51c18047ac) over your platform's API and
+pass it as `Provider` in the [FeedbackConfig](/docs/native/dotnet/reference/embedpdf-viewer#api-11f786cce7ee162f542cbcdf). The viewer calls it by itself in one
+case: a long press that selects a word calls `Selection()`. The rest is for your own use, through
+`SelectionAsync`, `ImpactAsync` and `NotifyAsync` on the capability.
+
+Its members run on the viewer's own thread, so hand the call to your UI thread and return. Without a
+provider every call does nothing, which is right for a desktop.

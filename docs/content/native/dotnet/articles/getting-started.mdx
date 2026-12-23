@@ -9,6 +9,16 @@ There's no UI package for .NET, so there are two ways in. A server or a batch jo
 binds its views to [PdfReaderModel](/docs/native/dotnet/reference/embedpdf-models#api-d8e603c00f4f68174e21c549), which starts the viewer and builds the
 models a reader needs: steps 4 to 6 build that up one feature at a time.
 
+| You want                                              | Use                                                                                 |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| A reader in your app, with your own views             | `EmbedPDF.Models` on top of `EmbedPDF`                                              |
+| To open, change, fill in, sign or save PDFs from code | `EmbedPDF`                                                                          |
+| Only to read many PDFs on a server                    | [`EmbedPDF.Engine`](/docs/native/dotnet/articles/engine-reader), a separate package |
+
+The engine is a native library in your app's process. A PDF is never uploaded, and everything here
+works offline. The network is used only for what you ask for, such as opening a URL:
+[What the viewer contacts](/docs/native/dotnet/articles/actions#what-the-viewer-contacts) has the whole list.
+
 ## 1. Install
 
 The packages come from a GitHub Packages NuGet feed, which needs a token even to read. Add the
@@ -78,6 +88,8 @@ image.CopyPixelsTo(bitmap, destinationStride: image.Width * 4);
 > yourself. [Binding the models to your UI](/docs/native/dotnet/articles/binding-models) explains why, and what the models
 > in `EmbedPDF.Models` do for you.
 
+To write a page to a PNG file instead, see [Save a picture](/docs/native/dotnet/articles/rendering#save-a-picture).
+
 ## 4. Back a reader view
 
 Add `EmbedPDF.Models` at the same version as `EmbedPDF`. [PdfReaderModel](/docs/native/dotnet/reference/embedpdf-models#api-d8e603c00f4f68174e21c549)
@@ -108,13 +120,18 @@ contract.
 
 `ReaderFeatures.Tools` fills `Session.Tools`, a [ToolModel](/docs/native/dotnet/reference/embedpdf-models#api-8374590c797fdfedc48de4bc), so you never
 make one yourself. It registers `Pointer`, `Pan` and `Zoom`, and the annotation tools such as
-`Ink`, `Highlight`, `Square`, `FreeText` and `Note`:
+`Ink`, `Square`, `FreeText` and `Note`. `Highlight` and the others that mark text need
+`ReaderFeatures.Selection` as well. The model is empty until it has read them:
 
 ```csharp
 // Tools installs the interaction and annotation plugins and fills Session.Tools.
-await using var reader = new PdfReaderModel(ReaderFeatures.Search | ReaderFeatures.Tools);
+// The tools that mark text, such as Highlight, need Selection too.
+await using var reader = new PdfReaderModel(ReaderFeatures.Selection | ReaderFeatures.Tools);
 await reader.OpenAsync(pdf);
 if (reader.Phase is not ReaderPhase.Ready { Session.Tools: { } tools }) return;
+
+// Reads the tools once. A toolbar on screen calls RunAsync instead, which keeps them current.
+await tools.RefreshAsync();
 
 // A toolbar shows a button per tool it offers, enabled while the tool is in Usable.
 foreach (var id in new[] { ToolId.Pointer, ToolId.Pan, ToolId.Ink, ToolId.Highlight })
@@ -127,6 +144,9 @@ await tools.ActivateAsync(ToolId.Ink);
 ```
 
 `ToolId.BuiltIn` lists every tool id the SDK names, which is more than any one reader registers.
+
+Zoom buttons and a page number come from the stage, which every reader has:
+[Viewing](/docs/native/dotnet/articles/viewing#zoom) shows both.
 
 ## 6. Add an outline
 
@@ -182,7 +202,8 @@ await using var viewer = await PdfViewer.CreateAsync(options);
 ## 8. Talk to the viewer
 
 The viewer tells you what changed through event streams. Each one is an `IAsyncEnumerable<T>`
-that you read with `await foreach` and end by cancelling its token. Here `viewer` is the viewer
+that you read with `await foreach` and end by cancelling its token, which throws
+`OperationCanceledException` out of the loop. Here `viewer` is the viewer
 from step 2, and `stop` is a token you cancel when you no longer want events:
 
 ```csharp
@@ -203,6 +224,12 @@ await foreach (var change in viewer.ObserveDocumentEvents(stop))
         case DocumentEvent.Closed closed:
             Console.WriteLine($"closed {closed.DocumentId}");
             break;
+        case DocumentEvent.ActiveChanged active:
+            Console.WriteLine($"active: {active.DocumentId ?? "none"}");
+            break;
+        case DocumentEvent.PagesChanged pages:
+            Console.WriteLine($"pages changed in {pages.DocumentId}");
+            break;
     }
 }
 ```
@@ -211,6 +238,9 @@ await foreach (var change in viewer.ObserveDocumentEvents(stop))
 
 * [Opening and saving](/docs/native/dotnet/articles/opening-and-saving): streams, URLs, passwords and save modes.
 * [Concepts](/docs/native/dotnet/articles/concepts): coordinates, identity, permissions, events, errors and threading.
+* [Permissions](/docs/native/dotnet/articles/permissions): what a person may do, and how to limit it.
+* [Commands and panels](/docs/native/dotnet/articles/commands-and-panels): a toolbar, shortcuts and buttons of your own.
 * [Binding the models to your UI](/docs/native/dotnet/articles/binding-models): the observable models a view binds to.
 * [Dependency injection](/docs/native/dotnet/articles/dependency-injection): `services.AddEmbedPdf(...)`.
 * [The engine reader](/docs/native/dotnet/articles/engine-reader): a narrower package for servers that only read PDFs.
+* [Known gaps](/docs/native/dotnet/articles/known-gaps): what the packages can't do yet.
