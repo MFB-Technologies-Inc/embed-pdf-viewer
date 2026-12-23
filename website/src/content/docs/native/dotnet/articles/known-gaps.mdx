@@ -13,8 +13,8 @@ mention a limit where you'd meet it; this page has the ones that decide what you
 
 * Applying redactions skips the permission check. Someone who may only comment can apply a mark, on a
   certified document too. [Ask `CanApplyAsync` first](/docs/native/dotnet/articles/permissions#applying-redactions-isnt-checked).
-* A rewrite can keep what you removed. `SaveMode.Rewrite` still holds a deleted page, or a redacted
-  form field, link or comment, when something else in the file refers to it.
+* A rewrite can keep what you removed. `SaveMode.Rewrite` still holds a deleted page or attachment, or a
+  deleted or redacted annotation or form field, when something else in the file refers to it.
   [Extract the pages](/docs/native/dotnet/articles/redaction#when-a-rewrite-isnt-enough) into a new PDF instead.
 * One bad bookmark hides the outline. When the engine can't follow a bookmark, such as one that runs
   a script or whose page was deleted, every read that includes it throws `invalid-state`.

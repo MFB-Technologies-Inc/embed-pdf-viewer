@@ -498,5 +498,6 @@ wait for an annotation they need.
 A [SyncKey](/docs/native/dotnet/reference/embedpdf-viewer#api-f261861cd563be0d22c7f786) names an annotation the same way on every copy, while an
 [AnnotationRef](/docs/native/dotnet/reference/embedpdf-viewer#api-94c4ae5e50051d04f90c9e16) is this copy's own. [KeyOfAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-6e368b89759095210b26fdab) and
 [RefOfAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-aa1d56ed448c60162b0aff78) convert between them, for showing who is looking at what,
-for example. `KeyOfAsync` returns `null` for a ref this document doesn't have and for a form field,
-and `RefOfAsync` for a key this copy doesn't show.
+for example. `KeyOfAsync` returns `null` for a ref this document never had and for a form field. A
+deleted annotation keeps its key, so the refs in a `Deleted` event still convert. `RefOfAsync`
+returns `null` for a key this copy doesn't show, a deleted annotation's included.

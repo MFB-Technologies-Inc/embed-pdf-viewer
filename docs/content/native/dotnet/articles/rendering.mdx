@@ -202,8 +202,10 @@ It writes every row unfiltered, so its files are larger than an image library's.
 when size matters, or for JPEG and WebP. The `Format` and `Quality` render settings don't change
 this: what you get is always raw pixels.
 
-There's no printing API either. [Save the document](/docs/native/dotnet/articles/opening-and-saving#save) and give the file
-to the system's print path, or render the pages at the printer's resolution and print the pictures.
+There's no printing API either. [Save the document](/docs/native/dotnet/articles/opening-and-saving#save) and give the file to
+the system's print path, or render the pages at the printer's resolution and print the pictures. A
+picture shows what the screen does: an annotation with its `Print` flag off is in it, and a
+print-only one with `NoView` isn't. Print the file when those flags matter.
 
 ## Keep pictures up to date
 

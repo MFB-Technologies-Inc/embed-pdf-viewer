@@ -356,13 +356,18 @@ limits. Draw one control for each and write the change with `UpdateAsync`:
 if (await form.GetFieldSettingsAsync(field) is { } panel)
 {
     using var values = JsonDocument.Parse(panel.ValuesJson);
-    foreach (var property in panel.Properties)
+    // "assignment" is also in the list, and says the same as "groupId" and more.
+    foreach (var property in panel.Properties.Where(p => p.Key != "groupId"))
     {
         bool set = values.RootElement.TryGetProperty(property.Key, out var value);
         Console.WriteLine($"{property.Label} ({property.Control}): {(set ? value.ToString() : "not set")}");
     }
 }
 ```
+
+In a document with [groups](/docs/native/dotnet/articles/designing-forms#say-who-fills-in-what), both `assignment` and `groupId` are listed, with
+the same label. Draw `assignment` and skip `groupId`, as the example does: it can also say anyone,
+and a patch that names both throws `invalid-input`.
 
 `GetSelectedFieldsAsync` returns the fields selected in design mode.
 

@@ -252,7 +252,8 @@ var following = model.RunAsync(shown.Token);
 
 model.Text = "revenue";
 await model.SubmitSearchAsync();
-await model.NextHitAsync();
+// The first hit is active now. This scrolls to it; the next button calls NextHitAsync.
+await model.RevealActiveHitAsync();
 
 // When the find bar closes. RunAsync returns without throwing.
 shown.Cancel();
@@ -262,6 +263,10 @@ await following;
 [SearchModel](/docs/native/dotnet/reference/embedpdf-models#api-aaceae1eb2f697230d52735e)'s properties are snapshots, refreshed after every change while
 `RunAsync` runs. Read right after an action, a property can still hold the value from before it;
 bind to it and the next notification brings the new value.
+
+`SubmitSearchAsync` searches for the plain text. For match case, whole words or a pattern, call
+[SearchAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-5b2d5fc69f79da585d1cd253) yourself with the [query](/docs/native/dotnet/articles/text#search-options) you want. The model
+shows that search's hits all the same.
 
 ## Show thumbnails
 
