@@ -59,9 +59,9 @@ tag starts `dotnet-engine-0.0.0-local-`, with one package per runtime identifier
 | `osx-arm64`   | `EmbedPDF.Engine.0.0.0-local.osx-arm64.nupkg`   |
 | `win-x64`     | `EmbedPDF.Engine.0.0.0-local.win-x64.nupkg`     |
 
-`osx-x64` isn't built. Each package carries the managed `net10.0` library and the native
-libraries for its RID, and needs no other package. Every package has a `.sha256` file beside it;
-check it before you use the package.
+`osx-x64` isn't built. The Linux ones need glibc 2.35 or later, so they don't load on Alpine. Each
+package carries the managed `net10.0` library and the native libraries for its RID, and needs no
+other package. Every package has a `.sha256` file beside it; check it before you use the package.
 
 All four have the same id and version, `EmbedPDF.Engine 0.0.0-local`, and only the file name
 names the RID. NuGet can't tell them apart, so put only the package for the RID you build for in
@@ -234,6 +234,10 @@ var pages = await document.GetPagesAsync();
 
 Change the limits with [PdfEngineOptions](/docs/native/dotnet/reference/embedpdf-engine#api-ea77b802e6a084c52ccad8e6). The native engine's own budgets,
 such as the largest PDF it opens and the most pixels one render may have, are in its `Limits`.
+
+A call that's larger than the limit by itself, such as opening a PDF of 256 MiB or more, is `Busy`
+on an idle engine too, and waiting never helps. Raise `MaxQueuedBytes`, and `MaxPayloadBytes` and
+`MaxQueuedInputBytes` in `Limits`, for files that large.
 
 ## Errors and cancellation
 

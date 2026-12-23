@@ -354,7 +354,7 @@ installed. A document that's already closed gives `not-found` from the accessor 
 A few failures aren't a [PdfException](/docs/native/dotnet/reference/embedpdf-viewer#api-a734a2a0c87d4ab0fa42c148):
 
 * A null argument throws `ArgumentNullException`. A present but invalid one, such as a negative
-  page index, is a [PdfException](/docs/native/dotnet/reference/embedpdf-viewer#api-a734a2a0c87d4ab0fa42c148) with `invalid-input`.
+  index for `GoToPageIndexAsync`, is a [PdfException](/docs/native/dotnet/reference/embedpdf-viewer#api-a734a2a0c87d4ab0fa42c148) with `invalid-input`.
 * An open that reads your file or stream lets that read's own exception through, unwrapped.
 * A cancelled call throws `OperationCanceledException`, as the next section explains.
 

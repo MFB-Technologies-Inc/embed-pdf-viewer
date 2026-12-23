@@ -562,7 +562,9 @@ While a document opens it's in its pane under a temporary id, such as `pending:2
 > just left. An open is the other way around: it makes the new document the viewer's active one, so
 > until you show its tab a shortcut acts on a document your user can't see.
 
-An id the view manager doesn't know is ignored, not refused.
+No call throws for an id the view manager doesn't know, and most ignore it. `SetFocusedPaneAsync`,
+`CreatePaneAsync`, `SplitPaneAsync` and `AddDocumentAsync` don't check: an unknown pane becomes the
+focused one, and a closed document comes back as a tab. Check that the document is still open first.
 
 ## Translate your interface
 

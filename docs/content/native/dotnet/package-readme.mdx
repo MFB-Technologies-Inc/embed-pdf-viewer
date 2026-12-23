@@ -59,13 +59,25 @@ The full documentation, with the API reference, is at
 * [Opening and saving](/docs/native/dotnet/articles/opening-and-saving)
 * [Concepts](/docs/native/dotnet/articles/concepts): coordinates, identity, permissions, events, errors,
   cancellation and threading
+* [Permissions](/docs/native/dotnet/articles/permissions)
 * [Plugins](/docs/native/dotnet/articles/plugins)
+* [Viewing](/docs/native/dotnet/articles/viewing)
+* [Rendering](/docs/native/dotnet/articles/rendering)
 * [Text](/docs/native/dotnet/articles/text): search and selection
 * [Annotations](/docs/native/dotnet/articles/annotations)
+* [Drawing tools](/docs/native/dotnet/articles/drawing-tools)
+* [Stamps](/docs/native/dotnet/articles/stamps)
+* [Export and import](/docs/native/dotnet/articles/import-export)
+* [Syncing annotations](/docs/native/dotnet/articles/sync)
 * [Forms and signatures](/docs/native/dotnet/articles/forms-and-signatures)
+* [Designing forms](/docs/native/dotnet/articles/designing-forms)
+* [Signature workflows](/docs/native/dotnet/articles/signature-workflows)
+* [Actions and scripts](/docs/native/dotnet/articles/actions)
 * [Document structure](/docs/native/dotnet/articles/document-structure): pages, outline, attachments,
   metadata and history
+* [Redaction](/docs/native/dotnet/articles/redaction)
 * [Binding the models to your UI](/docs/native/dotnet/articles/binding-models)
+* [Commands and panels](/docs/native/dotnet/articles/commands-and-panels)
 * [Dependency injection](/docs/native/dotnet/articles/dependency-injection)
 * [The engine reader](/docs/native/dotnet/articles/engine-reader): the narrow `EmbedPDF.Engine` package
 * [Known gaps](/docs/native/dotnet/articles/known-gaps)
@@ -263,9 +275,6 @@ tag and the release instead (`viewer-release-preview`). `docs/releases/README.md
 
 ### Contributor gaps
 
-* Swift has no counterpart yet for the duplicate, movability and remeasure members C# added in
-  `AnnotationCapability`, `AnnotationSelectionCapability` and `FormCapability`; the handoff is
-  `docs/superpowers/plans/2026-11-26-swift-ffi-duplicate-and-cancel.md`.
 * The three signature route tests (`SignatureTransportTests`) are skipped unless
   `EMBEDPDF_SIGNATURE_ROUTES` is set, as Swift's are, because their helper needs
   `packages/core/signature/dist` built.

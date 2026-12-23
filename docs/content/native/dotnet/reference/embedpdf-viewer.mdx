@@ -10334,7 +10334,7 @@ public Task<AnnotationRef?> FinishCreationDraftAsync(CancellationToken cancellat
 Public Function FinishCreationDraftAsync(cancellationToken As CancellationToken = Nothing) As Task(Of AnnotationRef)
 ```
 
-Commits the polygon or polyline being drawn; <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> when there was nothing to finish, or when the shape had too few corners and was dropped.
+Commits the polygon or polyline being drawn, or drops it when it has too few corners. In this version the answer is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> even when a shape was made: watch for [AnnotationEvent.Created](/docs/native/dotnet/reference/embedpdf-viewer#api-2b0d6292d441baf23e4ad580).
 
 <a id="api-e1ef74bf3c4df2a109dfb305" />
 
@@ -117615,7 +117615,8 @@ No member throws for an id it doesn't know. An unknown pane is ignored.
 [SetFocusedPaneAsync(string?, CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-6c5571b9c652442f85f65a3c), [CreatePaneAsync(IEnumerable\<DocumentInfo>?, CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-440d71ec49cffbeaaacd9415),
 [SplitPaneAsync(DocumentInfo, string?, CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-3a3d2d9edcd3143e5c4f6bac) and [AddDocumentAsync(DocumentInfo, string, int?, CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-85ff9d811e730be133210337) don't check
 documents or panes against what is open: a closed document lands as a tab
-(or an unknown pane as the focus) until the open documents next change.
+until the open documents next change, and an unknown pane is the focus
+until a call sets another.
 
 ### Inheritance
 

@@ -105,6 +105,8 @@ A selection your user dragged is ready to mark. One [made from code](/docs/nativ
 only when you loaded each of its pages before you selected. Otherwise the call makes no mark, clears
 the selection and reports nothing.
 
+Activating a text-marking [tool](/docs/native/dotnet/articles/drawing-tools#activate-a-tool) marks the current selection too.
+
 The mark doesn't hold the words it covers. To keep them, read them first with
 [ReadTextAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-11a4dbd2da78b64dbbc9c8f3), which needs `doc.text.copy`, and write them to
 the mark's `Contents`. To change what a mark covers, set `QuadPoints` in a patch.
