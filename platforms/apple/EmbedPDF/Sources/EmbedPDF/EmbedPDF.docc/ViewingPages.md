@@ -1,4 +1,4 @@
-# Viewing Pages
+# Viewing pages
 
 Arrange pages on the stage, move and zoom through them, and pin your own views to what they show.
 
