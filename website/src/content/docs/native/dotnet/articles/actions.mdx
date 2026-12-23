@@ -458,6 +458,12 @@ await foreach (var e in actions.ObserveEvents(cancellationToken))
 {
     switch (e)
     {
+        case ActionsEvent.Executed executed:
+            foreach (var node in executed.Result.Nodes)
+            {
+                if (node.Status != ActionNodeStatus.Executed) Console.WriteLine($"{node.NodeType}: {node.Status} {node.Detail}");
+            }
+            break;
         case ActionsEvent.DiagnosticReported diagnostic:
             Console.WriteLine($"{diagnostic.Action}: {diagnostic.Code}");
             break;
@@ -468,13 +474,13 @@ await foreach (var e in actions.ObserveEvents(cancellationToken))
 }
 ```
 
-| [ActionsEvent](/docs/native/dotnet/reference/embedpdf-viewer#api-50d3d4e6cbdfcb8e583c7936) | When                                             |
-| ------------------------------------------------------------------------------------------ | ------------------------------------------------ |
-| `Executed`                                                                                 | An action ran, with the result per node          |
-| `DiagnosticReported`                                                                       | An action was refused or had no handler          |
-| `ScriptDiagnosticReported`                                                                 | A script called something blocked or unsupported |
-| `ScriptFailed`                                                                             | A script threw or passed a limit                 |
-| `OpenSequenceCompleted`                                                                    | The opening actions finished                     |
+| [ActionsEvent](/docs/native/dotnet/reference/embedpdf-viewer#api-50d3d4e6cbdfcb8e583c7936) | When                                                                                                                            |
+| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `Executed`                                                                                 | An action was handled, with a status per node. For one the policy sets to `Block`, this is the only sign: its node is `Blocked` |
+| `DiagnosticReported`                                                                       | An action was refused or had no handler                                                                                         |
+| `ScriptDiagnosticReported`                                                                 | A script called something blocked or unsupported                                                                                |
+| `ScriptFailed`                                                                             | A script threw or passed a limit                                                                                                |
+| `OpenSequenceCompleted`                                                                    | The opening actions finished                                                                                                    |
 
 Actions have no permission of their own. What they do keeps its usual one: printing needs
 `doc.print`, and setting or resetting fields needs `doc.forms.fill`. Writing scripts into a form

@@ -307,16 +307,16 @@ await annotations.UpdateAsync(square, new SquareAnnotationPatch
 });
 ```
 
-| Flag                     | Effect                                                                |
-| ------------------------ | --------------------------------------------------------------------- |
-| `Print`                  | Shows on paper. On for a new annotation, and the only one that is     |
-| `Hidden`                 | Not shown anywhere                                                    |
-| `NoView`, `ToggleNoView` | Not shown on screen; the second shows it while it's engaged           |
-| `ReadOnly`               | Shown, but the user can't select or change it                         |
-| `Locked`                 | The user can't move, restyle or delete it                             |
-| `LockedContents`         | The user can't change its text                                        |
-| `NoZoom`, `NoRotate`     | Keeps its size when the view zooms, or stays upright on a turned page |
-| `Invisible`              | Hides an annotation of a kind no viewer knows                         |
+| Flag                     | Effect                                                                                                                                               |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Print`                  | Shows on paper. On for a new annotation, and the only one that is, except that the `Note` and `Attachment` tools turn on `NoZoom` and `NoRotate` too |
+| `Hidden`                 | Not shown anywhere                                                                                                                                   |
+| `NoView`, `ToggleNoView` | Not shown on screen; the second shows it while it's engaged                                                                                          |
+| `ReadOnly`               | Shown, but the user can't select or change it                                                                                                        |
+| `Locked`                 | The user can't move, restyle or delete it                                                                                                            |
+| `LockedContents`         | The user can't change its text                                                                                                                       |
+| `NoZoom`, `NoRotate`     | Keeps its size when the view zooms, or stays upright on a turned page                                                                                |
+| `Invisible`              | Hides an annotation of a kind no viewer knows                                                                                                        |
 
 `Common` also takes a `Subject`, a `GroupId` and `Nm`, a name of your own that has to be unique on its
 page.
@@ -356,7 +356,9 @@ other forms, and [Permissions](/docs/native/dotnet/articles/concepts#permissions
 
 ## Follow changes
 
-The plugin reports every annotation created, changed or deleted, by anyone, on its event stream.
+The plugin reports annotations created, changed or deleted, by anyone, on its event stream. One case
+is missing: deleting a page removes its annotations with no event here, only a
+[DocumentEvent.PagesChanged](/docs/native/dotnet/reference/embedpdf-viewer#api-fc2f7571ee6cd0aefba59070) on [ObserveDocumentEvents](/docs/native/dotnet/reference/embedpdf-viewer#api-15239cb24886bf92fb798d46).
 Here `stop` is a token you cancel when you no longer want events:
 
 ```csharp
@@ -538,6 +540,8 @@ await annotations.UpdateAsync(link, new LinkAnnotationPatch
 | `FitH`, `FitBH`       | The page's or the content's width, with a `Y` at the top                              |
 | `FitV`, `FitBV`       | The page's or the content's height, with an `X` at the left                           |
 | `FitR`                | A rectangle                                                                           |
+
+This viewer uses the whole page for `FitB`, `FitBH` and `FitBV`. Other readers may fit the content.
 
 `AnnotationLinkTarget.Named` takes `NextPage`, `PrevPage`, `FirstPage` or `LastPage`. You can't
 create a link that opens another file, starts a program or runs a script.

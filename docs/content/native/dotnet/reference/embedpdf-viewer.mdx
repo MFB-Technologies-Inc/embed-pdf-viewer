@@ -29971,7 +29971,7 @@ public sealed record FormActivationResult.Committed : FormActivationResult, IEqu
 Public NotInheritable Class FormActivationResult.Committed Inherits FormActivationResult Implements IEquatable(Of FormActivationResult), IEquatable(Of FormActivationResult.Committed)
 ```
 
-The widget's value changed (a checkbox or radio button).
+A check box or radio button: its click script ran, if it has one. The click itself doesn't change the value; set that with [SetValueAsync(FormFieldRef, FormValueInput, CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-74c1ca2a4adf6d3bf85e2c9a).
 
 ### Inheritance
 
@@ -30013,11 +30013,11 @@ public Committed(FormCommitResult Result)
 Public Sub New(Result As FormCommitResult)
 ```
 
-The widget's value changed (a checkbox or radio button).
+A check box or radio button: its click script ran, if it has one. The click itself doesn't change the value; set that with [SetValueAsync(FormFieldRef, FormValueInput, CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-74c1ca2a4adf6d3bf85e2c9a).
 
 #### Result
 
-The commit.
+What the script changed; [Unchanged](/docs/native/dotnet/reference/embedpdf-viewer#api-fee8228c9856b3f24db457ca) without one.
 
 <a id="api-c982228aaaebf97c8ae0329a" />
 
@@ -30033,7 +30033,7 @@ public FormCommitResult Result { get; init; }
 Public Property Result As FormCommitResult
 ```
 
-The commit.
+What the script changed; [Unchanged](/docs/native/dotnet/reference/embedpdf-viewer#api-fee8228c9856b3f24db457ca) without one.
 
 <a id="api-f4a0202ac5065ebb1cbca593" />
 
@@ -30689,7 +30689,7 @@ public Task<FormActivationResult> ActivateAsync(AnnotationRef widget, Cancellati
 Public Function ActivateAsync(widget As AnnotationRef, cancellationToken As CancellationToken = Nothing) As Task(Of FormActivationResult)
 ```
 
-What a click on a widget does.
+Runs a widget's click action. It never sets a value by itself: for a check box or a radio button, call [SetValueAsync(FormFieldRef, FormValueInput, CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-74c1ca2a4adf6d3bf85e2c9a) first.
 
 <a id="api-ab3295f3535db4effc6fdf76" />
 

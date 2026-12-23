@@ -327,24 +327,25 @@ catch (PdfException error) when (error.Code == PdfErrorCode.PermissionDenied)
 needs no new constant and breaks no `switch` of yours. `Detail` is the engine's message, for your
 logs. `Name` says what raised the error and is for logging too, not for matching.
 
-| Code                  | What it means                                                                                           | What to do                                                  |
-| --------------------- | ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| `invalid-input`       | An argument is wrong, the input is past a size limit, or a URL answered with something other than a PDF | Fix the call, or check what the server sends                |
-| `not-ready`           | The document is loading, locked by a password, or failed to open                                        | Wait for `DocumentEvent.Opened`, or unlock it               |
-| `permission-denied`   | The scope, the file's flags, a signature or a wrong password refused it                                 | Ask with a `Can...Async` method first, and hide the control |
-| `not-found`           | No such document, page, annotation or field                                                             | Read the list again: it was deleted or closed               |
-| `conflict`            | The document changed under the call, or a signing is under way                                          | Read again and retry                                        |
-| `unsupported`         | The plugin isn't installed, or the engine can't do this                                                 | Install the plugin                                          |
-| `instance-closed`     | The document or the viewer closed                                                                       | Stop using the capability                                   |
-| `operation-cancelled` | The engine stopped at your cancellation                                                                 | Nothing. You normally see `OperationCanceledException`      |
-| `operation-failed`    | Anything else, including opening bytes of your own that aren't a PDF                                    | Log `Detail`, and tell the person if it was their file      |
-| `invalid-state`       | A value didn't survive the trip to or from the engine                                                   | Report it as a bug                                          |
+| Code                  | What it means                                                                                           | What to do                                                                                        |
+| --------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `invalid-input`       | An argument is wrong, the input is past a size limit, or a URL answered with something other than a PDF | Fix the call, or check what the server sends                                                      |
+| `not-ready`           | The document is loading, locked by a password, or failed to open                                        | Wait for `DocumentEvent.Opened`, or unlock it. From a save, check that the document is still open |
+| `permission-denied`   | The scope, the file's flags, a signature or a wrong password refused it                                 | Ask with a `Can...Async` method first, and hide the control                                       |
+| `not-found`           | No such document, page, annotation or field                                                             | Read the list again: it was deleted or closed                                                     |
+| `conflict`            | The document changed under the call, or a signing is under way                                          | Read again and retry                                                                              |
+| `unsupported`         | The plugin isn't installed, or the engine can't do this                                                 | Install the plugin                                                                                |
+| `instance-closed`     | The document or the viewer closed                                                                       | Stop using the capability                                                                         |
+| `operation-cancelled` | The engine stopped at your cancellation                                                                 | Nothing. You normally see `OperationCanceledException`                                            |
+| `operation-failed`    | Anything else, including opening bytes of your own that aren't a PDF                                    | Log `Detail`, and tell the person if it was their file                                            |
+| `invalid-state`       | A value didn't survive the trip to or from the engine                                                   | Report it as a bug                                                                                |
 
 [Sync annotations between copies](/docs/native/dotnet/articles/sync) has the codes only a synced document raises.
 
 Taking a capability for a document that's still locked throws `not-ready`, even though the plugin is
 installed. A document that's already closed gives `not-found` from the accessor and
-`instance-closed` from a capability you still hold.
+`instance-closed` from a capability you still hold. `SaveAsync` on a closed document throws
+`not-ready`.
 
 A few failures aren't a [PdfException](/docs/native/dotnet/reference/embedpdf-viewer#api-a734a2a0c87d4ab0fa42c148):
 

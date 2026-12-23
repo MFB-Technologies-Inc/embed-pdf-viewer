@@ -28,7 +28,8 @@ or the annotations people exchange have [no author](/docs/native/dotnet/articles
 [DocumentSync](/docs/native/dotnet/reference/embedpdf-viewer#api-8562e031dc0502c6bbd4da7d): a `Disabled`, a `Client` or a `Server`. When you already know the
 order, [GetClientSync](/docs/native/dotnet/reference/embedpdf-viewer#api-f469cbc8302279987c2cbb91) and [GetServerSync](/docs/native/dotnet/reference/embedpdf-viewer#api-0fb61f24000a3367190fbbfc) return
 the type without asking. A call that belongs to the other order throws `wrong-sync-order`, and any
-call on a document without sync throws `sync-disabled`.
+call on a document without sync throws `sync-disabled`. `GetRecoveryAsync` is the exception: it
+returns `null` in both cases.
 
 ## Exchange changes in client order
 
@@ -410,7 +411,7 @@ public sealed class RoomConnector(Func<string, CancellationToken, Task<IRoom>> j
 ```
 
 The connector gets a document id and not a viewer, so hand it the viewer once that exists. Here
-`joinRoom` opens your transport's room for a file:
+`joinRoom` opens your transport's room for a file, and `userId` is the signed-in user:
 
 ```csharp
 var connector = new RoomConnector(joinRoom);
@@ -418,6 +419,7 @@ var viewer = await PdfViewer.CreateAsync(new PdfViewerOptions
 {
     Interaction = true,
     Annotation = "",
+    Identity = new SyncIdentity(userId),
     Sync = new ViewerSyncOptions(SyncOrder.Client) { Connector = connector },
 });
 connector.Viewer = viewer;
@@ -462,10 +464,10 @@ that isn't stored until you save the document and open the new file.
 
 ## Permissions
 
-| Calls                                                                   | Permissions                                     |
-| ----------------------------------------------------------------------- | ----------------------------------------------- |
-| `ObserveChangesAsync`, `OnChangeAsync`, `SnapshotAsync`, `PendingAsync` | `doc.annotate.read` and `doc.download`          |
-| `ApplyAsync`, `ApplySnapshotAsync`, `AnswerAsync`                       | `doc.annotate.modify` and `doc.annotate.import` |
+| Calls                                                                                          | Permissions                                     |
+| ---------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| `ObserveChangesAsync`, `OnChangeAsync`, `SnapshotAsync`, `PendingAsync`, `ObservePendingAsync` | `doc.annotate.read` and `doc.download`          |
+| `ApplyAsync`, `ApplySnapshotAsync`, `AnswerAsync`                                              | `doc.annotate.modify` and `doc.annotate.import` |
 
 `doc.annotate.modify` includes `doc.annotate.read`. Without them the calls throw
 `permission-denied`, so a viewer that may only read can't take in changes. These are the permissions

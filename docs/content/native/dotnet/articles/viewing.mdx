@@ -111,8 +111,9 @@ fixes the number, and `Auto` fits as many as the viewport holds. For a file that
 left, set `Direction` to `Rtl`: spreads, horizontal layouts and grids run from the right.
 
 In a paged view, a drag that pushes 60 units past the page's edge turns the page, and so does a
-fast flick. One gesture turns one page. Set `TurnGestures` to `false` to leave turning to your
-buttons.
+fast flick. Only a gesture that starts at that edge turns: zoomed in, the first drag stops at the
+edge and the next one turns the page. One gesture turns one page. Set `TurnGestures` to `false` to
+leave turning to your buttons.
 
 ### Spacing
 

@@ -230,12 +230,16 @@ attached.Unregister();
 
 `NotifyWidgetEventAsync` tells the form where the cursor is, which `GetFocusedFieldAsync` and
 `FocusNextAsync` start from. `FocusNextAsync` answers `false` when there's no field to go to or,
-without `Stage`, when no field it could go to has a control attached.
+without `Stage`, when the next field has no control attached. It doesn't skip that field, so attach
+a control to each one.
 `MoveInGroupAsync` moves between the buttons of a radio group, for the arrow keys.
 
-For a click on a button or a check box, call `ActivateAsync`: it runs the widget's click action or
-changes its value. A button can also have actions for the press and the release, which
-`ActivateAsync` doesn't run. Send those with `NotifyWidgetEventAsync` as `MouseDown` and `MouseUp`.
+For a click on a check box or a radio button, set the value yourself with `SetValueAsync`: a
+`Checked` for a check box, and a `Value` with the button's export value for a radio button. Then, as
+for any button, call `ActivateAsync`, which runs the widget's click action and never changes the
+value by itself. Actions need the [`Actions` plugin](/docs/native/dotnet/articles/actions); without it the call does nothing. A widget
+can also have actions for the press and the release, which `ActivateAsync` doesn't run. Send those
+with `NotifyWidgetEventAsync` as `MouseDown` and `MouseUp`.
 
 ### Settings
 

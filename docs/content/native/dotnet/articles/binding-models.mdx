@@ -34,21 +34,21 @@ model.PropertyChanged += (sender, e) => Console.WriteLine($"{sender?.GetType().N
 
 ## The models
 
-| Model                                                                                            | A view uses it for                                                                                       | Follows changes        | Dispose        |
-| ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- | ---------------------- | -------------- |
-| [PdfReaderModel](/docs/native/dotnet/reference/embedpdf-models#api-d8e603c00f4f68174e21c549)     | [A whole reader](/docs/native/dotnet/articles/binding-models#open-a-document)                            | by itself              | `await using`  |
-| [StageReaderModel](/docs/native/dotnet/reference/embedpdf-models#api-65804adcd4c8ff80011b1a7c)   | [The pages](/docs/native/dotnet/articles/binding-models#show-the-pages)                                  | `RunAsync`             | yes            |
-| [TiledPageModel](/docs/native/dotnet/reference/embedpdf-models#api-8ad51fd74783d676a8fd46a4)     | [A sharp page at a high zoom](/docs/native/dotnet/articles/rendering#zoom-in-far)                        | no: call `UpdateAsync` | `ReleaseAsync` |
-| [RenderRevisions](/docs/native/dotnet/reference/embedpdf-models#api-fa80239e1e648df5f385de85)    | [Which pages to draw again](/docs/native/dotnet/articles/binding-models#draw-a-page-again-after-an-edit) | by itself              | yes            |
-| [ThumbnailModel](/docs/native/dotnet/reference/embedpdf-models#api-51d012826fa4c8eae0e6e9b6)     | [Thumbnails](/docs/native/dotnet/articles/binding-models#show-thumbnails)                                | by itself              | yes            |
-| [SearchModel](/docs/native/dotnet/reference/embedpdf-models#api-aaceae1eb2f697230d52735e)        | [A find bar](/docs/native/dotnet/articles/binding-models#bind-a-find-bar)                                | `RunAsync`             | no             |
-| [TextSelectionModel](/docs/native/dotnet/reference/embedpdf-models#api-5f414037957298a80de1541d) | [Selected text](/docs/native/dotnet/articles/binding-models#bind-a-text-selection)                       | by itself              | yes            |
-| [ToolModel](/docs/native/dotnet/reference/embedpdf-models#api-8374590c797fdfedc48de4bc)          | [A tool picker](/docs/native/dotnet/articles/binding-models#bind-a-tool-picker)                          | `RunAsync`             | no             |
-| [AnnotationModel](/docs/native/dotnet/reference/embedpdf-models#api-e053b0c08f89c8e8d397046a)    | [Whether to offer annotation tools](/docs/native/dotnet/articles/binding-models#bind-a-tool-picker)      | `RunAsync`             | no             |
-| [HistoryModel](/docs/native/dotnet/reference/embedpdf-models#api-53d22f59ff96da82059ed383)       | [Undo and redo](/docs/native/dotnet/articles/binding-models#bind-undo-and-redo)                          | `RunAsync`             | no             |
-| [OutlineModel](/docs/native/dotnet/reference/embedpdf-models#api-bc7ddc896e6326dabe857599)       | [An outline panel](/docs/native/dotnet/articles/binding-models#bind-an-outline-or-attachments-panel)     | `RunAsync`             | no             |
-| [AttachmentModel](/docs/native/dotnet/reference/embedpdf-models#api-1d16e4e12325c09bfe3e9590)    | [An attachments panel](/docs/native/dotnet/articles/binding-models#bind-an-outline-or-attachments-panel) | `RunAsync`             | no             |
-| [ViewerModel](/docs/native/dotnet/reference/embedpdf-models#api-c42c874daf12ab92d1841bfa)        | [The active document](/docs/native/dotnet/articles/binding-models#bind-the-open-document)                | `RunAsync`             | no             |
+| Model                                                                                            | A view uses it for                                                                                       | Follows changes                        | Dispose        |
+| ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- | -------------------------------------- | -------------- |
+| [PdfReaderModel](/docs/native/dotnet/reference/embedpdf-models#api-d8e603c00f4f68174e21c549)     | [A whole reader](/docs/native/dotnet/articles/binding-models#open-a-document)                            | by itself                              | `await using`  |
+| [StageReaderModel](/docs/native/dotnet/reference/embedpdf-models#api-65804adcd4c8ff80011b1a7c)   | [The pages](/docs/native/dotnet/articles/binding-models#show-the-pages)                                  | `RunAsync`                             | yes            |
+| [TiledPageModel](/docs/native/dotnet/reference/embedpdf-models#api-8ad51fd74783d676a8fd46a4)     | [A sharp page at a high zoom](/docs/native/dotnet/articles/rendering#zoom-in-far)                        | no: call `UpdateAsync`                 | `ReleaseAsync` |
+| [RenderRevisions](/docs/native/dotnet/reference/embedpdf-models#api-fa80239e1e648df5f385de85)    | [Which pages to draw again](/docs/native/dotnet/articles/binding-models#draw-a-page-again-after-an-edit) | by itself                              | yes            |
+| [ThumbnailModel](/docs/native/dotnet/reference/embedpdf-models#api-51d012826fa4c8eae0e6e9b6)     | [Thumbnails](/docs/native/dotnet/articles/binding-models#show-thumbnails)                                | counts edits by itself; you load again | yes            |
+| [SearchModel](/docs/native/dotnet/reference/embedpdf-models#api-aaceae1eb2f697230d52735e)        | [A find bar](/docs/native/dotnet/articles/binding-models#bind-a-find-bar)                                | `RunAsync`                             | no             |
+| [TextSelectionModel](/docs/native/dotnet/reference/embedpdf-models#api-5f414037957298a80de1541d) | [Selected text](/docs/native/dotnet/articles/binding-models#bind-a-text-selection)                       | by itself                              | yes            |
+| [ToolModel](/docs/native/dotnet/reference/embedpdf-models#api-8374590c797fdfedc48de4bc)          | [A tool picker](/docs/native/dotnet/articles/binding-models#bind-a-tool-picker)                          | `RunAsync`                             | no             |
+| [AnnotationModel](/docs/native/dotnet/reference/embedpdf-models#api-e053b0c08f89c8e8d397046a)    | [Whether to offer annotation tools](/docs/native/dotnet/articles/binding-models#bind-a-tool-picker)      | `RunAsync`                             | no             |
+| [HistoryModel](/docs/native/dotnet/reference/embedpdf-models#api-53d22f59ff96da82059ed383)       | [Undo and redo](/docs/native/dotnet/articles/binding-models#bind-undo-and-redo)                          | `RunAsync`                             | no             |
+| [OutlineModel](/docs/native/dotnet/reference/embedpdf-models#api-bc7ddc896e6326dabe857599)       | [An outline panel](/docs/native/dotnet/articles/binding-models#bind-an-outline-or-attachments-panel)     | `RunAsync`                             | no             |
+| [AttachmentModel](/docs/native/dotnet/reference/embedpdf-models#api-1d16e4e12325c09bfe3e9590)    | [An attachments panel](/docs/native/dotnet/articles/binding-models#bind-an-outline-or-attachments-panel) | `RunAsync`                             | no             |
+| [ViewerModel](/docs/native/dotnet/reference/embedpdf-models#api-c42c874daf12ab92d1841bfa)        | [The active document](/docs/native/dotnet/articles/binding-models#bind-the-open-document)                | `RunAsync`                             | no             |
 
 There's no model for commands, panels or languages. [Commands and panels](/docs/native/dotnet/articles/commands-and-panels)
 shows how to follow those from their capabilities.
@@ -132,11 +132,17 @@ their starting values: [HistoryModel](/docs/native/dotnet/reference/embedpdf-mod
 ### When something fails
 
 A model's actions and reads don't throw for a failure in the viewer. They set the model's `Error`,
-a [PdfException](/docs/native/dotnet/reference/embedpdf-viewer#api-a734a2a0c87d4ab0fa42c148), and your view shows it. In most
-models a later success clears it. In `SearchModel` only a successful `SubmitSearchAsync` or
-`ClearAsync` does, and in `ThumbnailModel` only the failed page loading after all. `PdfReaderModel`
-reports through `Phase` and `UnlockError` instead, and `RenderRevisions` and `TiledPageModel` report
-nothing. An action whose token you cancel ends as an `operation-cancelled` error there too.
+a [PdfException](/docs/native/dotnet/reference/embedpdf-viewer#api-a734a2a0c87d4ab0fa42c148), and your view shows it. In most models a later success clears it.
+Three keep it longer:
+
+* `SearchModel`, until a successful `SubmitSearchAsync` or `ClearAsync`.
+* `TextSelectionModel`, until the next `DragBegan` or `ClearAsync`.
+* `ThumbnailModel`, until the page that failed loads.
+
+`PdfReaderModel` reports through `Phase` and `UnlockError` instead, and `RenderRevisions` and
+`TiledPageModel` report nothing. An action whose token you cancel ends as an `operation-cancelled`
+error there too, except `ThumbnailModel.LoadAsync`, which a scrolling list cancels all the time and
+which leaves `Error` alone.
 
 The tool, history, outline and attachment models run one action at a time and ignore a second one
 asked for meanwhile. Disable their buttons while `Submitting`, or `Performing` on the last two, is
@@ -263,7 +269,7 @@ using var render = await viewer.GetRenderAsync(document);
 var pages = await viewer.GetPagesAsync(document);
 using var thumbnails = new ThumbnailModel(render, pages);
 
-// Load the thumbnails a list shows; Images updates as each one lands.
+// Load the thumbnails a list shows; Images updates as each one lands. After an edit, load a page again.
 foreach (var page in pages.Take(8))
 {
     await thumbnails.LoadAsync(page.Page);
@@ -278,6 +284,10 @@ if (thumbnails.GetImage(pages[0].Page) is { } image)
 [ThumbnailModel](/docs/native/dotnet/reference/embedpdf-models#api-51d012826fa4c8eae0e6e9b6) renders each page 512 pixels on its long side and turns it
 to the page as shown. Its page list is a snapshot, so make a new model after a page edit that
 rotates, inserts or removes pages.
+
+An edit doesn't replace a thumbnail by itself. `GetRevision` rises for the page, and you call
+`LoadAsync` again. Do the same when `GetImage` answers `null` for a page you loaded earlier: the
+model keeps a limited number of pictures and drops the oldest.
 
 ## Bind undo and redo
 
@@ -310,10 +320,11 @@ await following;
 
 [HistoryModel](/docs/native/dotnet/reference/embedpdf-models#api-53d22f59ff96da82059ed383)'s `UndoTitle` and `RedoTitle` are English. Without a
 translator they're only "Undo" and "Redo". To name the change, pass the viewer's
-[I18nCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-ea0fe93ef2e2bbf0c279ec0d) as `translator` and add a text for each change's key:
+[I18nCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-ea0fe93ef2e2bbf0c279ec0d) as `translator` and add a text for each change's key. The language
+you add to has to be [registered](/docs/native/dotnet/articles/commands-and-panels#translate-your-interface) first:
 
 ```csharp
-// The viewer needs I18n. Add the text for each change you want named.
+// The viewer needs I18n, with an "en" LocalePack in its Locales. Add the text for each change you want named.
 using var i18n = await viewer.GetI18nAsync();
 await i18n.AddTranslationsAsync("en", new Dictionary<string, string>
 {

@@ -423,6 +423,9 @@ public sealed class UnsavedChanges(PdfViewer viewer, DocumentInfo document)
 
     public bool HasChanges => Volatile.Read(ref changes) != Volatile.Read(ref saved);
 
+    /// <summary>Counts an edit that raises no event.</summary>
+    public void MarkChanged() => Interlocked.Increment(ref changes);
+
     /// <summary>Counts the edits on these streams until each one ends.</summary>
     public Task FollowAsync(params IAsyncEnumerable<object>[] streams) => Task.WhenAll(streams.Select(CountAsync));
 
@@ -430,13 +433,14 @@ public sealed class UnsavedChanges(PdfViewer viewer, DocumentInfo document)
     {
         await foreach (var change in stream)
         {
-            if (IsEdit(change)) Interlocked.Increment(ref changes);
+            if (IsEdit(change)) MarkChanged();
         }
     }
 
     bool IsEdit(object change) => change switch
     {
         DocumentEvent.PagesChanged pages => pages.DocumentId == document.Id,
+        HistoryEvent.Undone => true, // A redo too.
         AnnotationEvent.Created or AnnotationEvent.Updated or AnnotationEvent.Deleted or AnnotationEvent.Reordered => true,
         FormEvent.ValueChanged or FormEvent.FieldCreated or FormEvent.FieldUpdated or FormEvent.FieldDeleted => true,
         OutlineEvent.Changed or AttachmentEvent.Changed or MetadataEvent.Updated or MetadataEvent.CustomUpdated => true,
@@ -465,14 +469,15 @@ public sealed class UnsavedChanges(PdfViewer viewer, DocumentInfo document)
 ```
 
 Start following right after the open, since it sees only changes made from then on. Here
-`annotations` and `form` are the document's capabilities, and `askToSave` your own prompt:
+`annotations`, `form` and `history` are the document's capabilities, and `askToSave` your own prompt:
 
 ```csharp
 // Right after the open: only changes made from here on are counted.
 var unsaved = new UnsavedChanges(viewer, document);
 using var stop = new CancellationTokenSource();
 var following = unsaved.FollowAsync(
-    viewer.ObserveDocumentEvents(stop.Token), annotations.ObserveEvents(stop.Token), form.ObserveEvents(stop.Token));
+    viewer.ObserveDocumentEvents(stop.Token), annotations.ObserveEvents(stop.Token),
+    form.ObserveEvents(stop.Token), history.ObserveEvents(stop.Token));
 
 // ... the user edits, then closes the window ...
 
@@ -502,8 +507,11 @@ catch (OperationCanceledException)
 ```
 
 Pass the `ObserveEvents` stream of every other plugin that edits as well: outline, attachments,
-metadata, measurement, redaction and signatures. Undoing back to the saved state still counts as a
-change, so the prompt can come up with nothing new to save.
+metadata, measurement, redaction and signatures. Always pass the history's: undoing a deleted
+annotation or form field raises no other event that says so. Undoing back to the saved state counts
+as a change too, so the prompt can come up with nothing new to save.
+
+`UpdateWidgetAsync` on the form capability raises no event at all. Call `MarkChanged` after it.
 
 A drawing or text that's still in progress raises no event until it's committed, which is why the
 example finishes it before it reads `HasChanges`. Text in an editor of your own isn't known to the
