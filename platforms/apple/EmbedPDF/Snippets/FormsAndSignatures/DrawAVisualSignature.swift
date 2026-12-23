@@ -27,9 +27,22 @@ struct VisualSignatureScreen: View {
         guard let signatures else { return }
         // A tap on a signature box makes it the target. Placing the mark clears it.
         for await event in signatures.events {
-          if case let .targetChanged(field) = event { target = field }
+          guard case let .targetChanged(field) = event else { continue }
+          if let field, await !isSignature(field, in: session) {
+            // An image field: `place` would put the signature in as its picture.
+            try? await signatures.setTarget(nil)
+          } else {
+            target = field
+          }
         }
       }
+  }
+
+  private func isSignature(
+    _ field: FormFieldRef, in session: PDFReaderModel.Session
+  ) async -> Bool {
+    let form = try? await session.viewer.form(for: session.document)
+    return (try? await form?.field(field))?.family == .signature
   }
 
   private func place(in field: FormFieldRef) async {

@@ -92,13 +92,20 @@ annotation goes back to that row. While submissions wait, a page edit or a signi
 Pass a ``SyncStorage`` of your own as `syncStorage` and the document keeps what the server hasn't
 confirmed, so an edit survives a restart. The open restores the stored checkpoint first, and each
 edit finishes only once it is stored. That needs the viewer's ``ViewerConfigBuilder/identity(_:)``:
-the storage slot belongs to its `userId`. A storage failure leaves the document refusing edits with
-``PDFError/Code/recoveryRequired``; ``ServerDocumentSync/recovery()`` gives the ``SyncRecovery``
-that retries the store or downloads a copy of the file. The storage protocol is async, and the
-viewer cancels a call's task when it gives up on it.
+the storage slot belongs to its `userId`. The storage protocol is async, and the viewer cancels a
+call's task when it gives up on it.
 
-``ViewerConfigBuilder/sync(_:connect:)`` gives every document the viewer opens an order, and runs a
-``SyncConnect`` for each one before its plugins exist, to join your transport. On a client-order
+> Important: A failed store is retried once on its own. If that fails too, the edit is refused and
+> every later engine call on the document throws ``PDFError/Code/recoveryRequired``, reads and
+> ``PDFViewer/save(_:mode:)`` included. Only closing the document and
+> ``ServerDocumentSync/recovery()`` still work. The ``SyncRecovery`` it gives retries the store or
+> downloads a copy of the file.
+
+``ViewerConfigBuilder/sync(_:connect:)`` gives every document the viewer opens an order, unless its
+open passes a `sync` of its own. It runs a ``SyncConnect`` for each document opened in the viewer's
+order, before the document's plugins exist, to join your transport. A document opened in the other
+order isn't connected, and nothing reports it: call ``PDFViewer/sync(for:)`` and wire that one
+yourself. On a client-order
 document, send from ``ClientDocumentSync/observeSends()`` and call ``SyncSend/sent()``: the close
 waits for each send you haven't answered, up to 10 seconds, before the connection aborts and its
 ``SyncCleanup`` runs.

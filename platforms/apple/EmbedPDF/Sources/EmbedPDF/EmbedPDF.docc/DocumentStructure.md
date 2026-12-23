@@ -16,8 +16,9 @@ alive, and after the document closes every call throws ``PDFError/Code/instanceC
 by ``PageRef``. Editing pages needs `doc.pages.assemble`, which
 ``PageEditCapability/canEdit()`` asks about.
 
-``PageEditCapability/movePages(_:to:)`` moves the pages as one contiguous block. An index in its
-placement counts the pages left once the moved ones are lifted out, so an index past them throws
+``PageEditCapability/movePages(_:to:)`` moves the pages as one contiguous block. Its
+``PageEditPlacement`` is `.start`, `.end`, `.before(page:)` or `.after(page:)`, never an index. The
+page you place next to can't be one you're moving, or the call throws
 ``PDFError/Code/invalidInput``. The engine refuses to delete every page.
 
 Copying pages out needs `doc.download`: ``PageEditCapability/extract(_:)`` on this document,
@@ -41,8 +42,9 @@ of this.
 ## Outline
 
 ``OutlineCapability`` reads the document's bookmarks as a tree and edits them.
-``OutlineCapability/rows()`` gives the tree flattened in order, with each row's depth, which is
-what a list view draws.
+``OutlineCapability/rows()`` gives the rows that show, in order, with each row's depth, which is
+what a list view draws. Items under a collapsed one are left out until you call
+``OutlineCapability/expand(_:)`` or ``OutlineCapability/expandAll()``.
 
 ``OutlineCapability/activate(_:)`` follows an item as a click does. With the stage plugin
 installed, an item's page target moves the view. The result says what happened, or what's left

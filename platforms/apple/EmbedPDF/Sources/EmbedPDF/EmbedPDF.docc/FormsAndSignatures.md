@@ -54,8 +54,9 @@ What the document lets you do still follows the scope you gave the viewer.
 ``SignatureCapability/documentVerdict()`` reads the whole document's verdict from every signature's,
 and each `.validated` event carries it too. A trust change marks every verdict pending:
 ``SignatureCapability/hasPendingVerdicts()`` is `true` until the check under the new trust ends with
-a `.validated` event. ``SignatureCapability/hasValidationFailed()`` says the last check failed rather
-than judged; `validate` tries again.
+a `.validated` event. ``SignatureCapability/hasValidationFailed()`` is `true` when a check failed and
+there are no current verdicts; `validate` tries again. If a repeat check fails while the verdicts you
+have are still current, they stay and the flag stays `false`.
 
 ## Trust from your own server
 
@@ -116,6 +117,10 @@ signature box makes that field the target, and ``SignatureCapability/events`` de
 with `nil`. When the user cancels instead, call ``SignatureCapability/setTarget(_:)`` with `nil`
 yourself: a tap on the box that's already the target reports nothing.
 
+> Important: A tap on an image field makes it the target too, and `place` puts the mark in as its
+> picture whatever the mode. That's why the snippet reads the field's `family` before it asks, and
+> passes over anything but a signature field. To fill image fields as well, ask for a picture there.
+
 ``SignatureMode`` decides what `place` does with a mark in a field:
 
 | Mode | A mark placed in a field |
@@ -138,9 +143,19 @@ Timestamps and revocation answers come over the network, through one transport p
 you set with ``PDFViewer/setSignatureTransport(_:)``. The package ships
 ``URLSessionSignatureTransport``. Without a transport every request fails with no reply.
 
-The authority and the route are data, on `SignatureConfig` (`timestampAuthority`, `revocation`)
-or on one call (`SignatureSignInput.timestampAuthority`). The RFC 3161 query, retries and what a
-status means stay in the engine. The transport only posts:
+The authority and the routes are data. Set them on ``SignatureConfig``, or the authority on one call
+(`SignatureSignInput.timestampAuthority`):
+
+| Member | What it's for |
+|---|---|
+| `timestampAuthority` | Timestamps each signature you make. |
+| `revocation` | Fetches the revocation answers stored in the file right after each signing. |
+| `validationRevocation` | Looks up revocation answers and missing issuer certificates whenever signatures are checked, including when a signed document opens. The answers serve that check only. |
+
+Both revocation routes need trust anchors. Setting `revocation` alone looks nothing up when
+signatures are checked.
+
+The RFC 3161 query, retries and what a status means stay in the engine. The transport only posts:
 
 - It makes one attempt per call.
 - It holds the exchange to the request's `timeoutMs`, from connecting to the last byte.

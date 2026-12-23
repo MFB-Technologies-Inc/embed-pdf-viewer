@@ -137,8 +137,12 @@ clipboard and the files:
 | `.document` | `document:download`, `document:print` |
 
 A list doesn't install its plugin. Without the plugin its commands are there but disabled or
-hidden, so name only the lists whose plugins you install. `document:print` is always hidden, because printing isn't
-implemented.
+hidden, so name only the lists whose plugins you install.
+
+`document:print` never prints, because printing isn't implemented. For an open document it's hidden by
+default, and shows disabled when the `notAllowed` setting in ``CommandsSettings`` is `.disable`. With
+no document, or one that's still loading, locked or failed, it can still show. Leave it out of your
+menus by its id.
 
 ``CommandsCapability/commands(document:)`` gives each command's label, shortcuts and whether it's
 enabled, and ``CommandsCapability/execute(_:document:args:)`` runs one. The package binds no keys. Pass

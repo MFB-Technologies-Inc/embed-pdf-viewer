@@ -68,7 +68,8 @@ ViewerConfigBuilder()
 when you create the viewer, so a different user needs a new one.
 
 The author can't be set per annotation: the drafts and patches have no member for it, and an `author`
-in the JSON field bag, or in a tool's defaults, is dropped without an error. Editing somebody else's
+in the JSON field bag, or in what you pass to `updateDefaults`, is dropped without an error.
+Registering a tool with an `author` in its `defaults` is refused. Editing somebody else's
 annotation leaves their name on it. An import keeps names too:
 ``AnnotationCapability/import(_:optionsJSON:)`` writes each annotation's `author` as the bundle has
 it.
@@ -122,6 +123,12 @@ To style part of the text, report the editor's selection with
 A `UITextView` or `NSTextView` gives you the range directly. SwiftUI's `TextEditor` reports its
 selection only from iOS 18 and macOS 15.
 
+> Important: `draftContents` replaces the text as plain text. The next keystroke you send drops the
+> styling of single words, including styling the box had before the edit. A format on the whole box
+> stays. Style a range once the typing is done, or write styled text with
+> ``AnnotationCapability/update(_:_:history:)-(AnnotationRef,AnnotationPatch,Bool)`` and the `richText`
+> of a ``FreeTextAnnotationPatch``.
+
 > Note: The page image still draws the annotation while it's edited, so give the editor an opaque
 > background. The editor in the snippet uses the system font at its own size, not the annotation's.
 
@@ -165,8 +172,9 @@ beside `borderStyle`.
 ``AnnotationCapability`` covers the document's annotations as a whole, and hands out four parts:
 
 - ``AnnotationCapability/selection``, an ``AnnotationSelectionCapability``, selects and edits the
-  selected annotations. The select calls return at once; the calls that change annotations
-  answer an ``AnnotationBatchResult`` rather than throw for one that failed.
+  selected annotations. The select calls return at once. `update`, `delete` and `updateLink`
+  answer an ``AnnotationBatchResult`` rather than throw for one that failed. The other calls that
+  change annotations, such as `rotate` and `group`, throw.
 - ``AnnotationCapability/tools``, an ``AnnotationToolsCapability``, reads and writes each tool's
   defaults. Tools that share a preset share their defaults.
 - ``AnnotationCapability/drafts``, an ``AnnotationDraftsCapability``, drives the plugin's own
