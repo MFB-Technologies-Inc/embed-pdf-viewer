@@ -287,4 +287,10 @@ test('expands a named slice of a Swift snippet, and leaves slice markers out of 
     () => convertGuide(page, directive(', slice: "gone"'), inputs),
     /Expected one Swift snippet slice gone, found 0/,
   );
+  const first = '// Fill.\n\n// snippet.fill\n// Kept.\nfill()\n// snippet.end';
+  const early = { snippet: (selector, from) => sampleFor(selector, from, () => first) };
+  assert.equal(
+    convertGuide(page, directive(', slice: "fill"'), early).trim(),
+    '```swift\n// Kept.\nfill()\n```',
+  );
 });

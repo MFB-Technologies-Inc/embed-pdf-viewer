@@ -52,7 +52,7 @@ function swiftSnippet(source, slice) {
   while (
     start < lines.length &&
     /^\s*(?:\/\/|$)/.test(lines[start]) &&
-    !/^\s*\/\/\s*snippet\.(?:hide|show)\b/.test(lines[start])
+    !/^\s*\/\/\s*snippet\.[\w-]+\s*$/.test(lines[start])
   ) {
     start += 1;
   }
