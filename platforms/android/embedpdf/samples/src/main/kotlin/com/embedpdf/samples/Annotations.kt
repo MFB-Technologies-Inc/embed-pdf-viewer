@@ -6,16 +6,21 @@ import com.embedpdf.AnnotationEventCreated
 import com.embedpdf.AnnotationEventDeleted
 import com.embedpdf.AnnotationEventUpdated
 import com.embedpdf.AnnotationFilter
+import com.embedpdf.AnnotationLinkTarget
 import com.embedpdf.AnnotationRef
 import com.embedpdf.CreateMeasurementInput
 import com.embedpdf.DocumentInfo
 import com.embedpdf.FileStampLibraryStore
+import com.embedpdf.FreeTextAnnotationPatch
 import com.embedpdf.HighlightAnnotationDraft
 import com.embedpdf.HighlightAnnotationPatch
+import com.embedpdf.InkAnnotationPatch
+import com.embedpdf.InkToolBehavior
 import com.embedpdf.MeasurementKind
 import com.embedpdf.MeasurementReadingUnavailable
 import com.embedpdf.MeasurementReadingValue
 import com.embedpdf.Nullable
+import com.embedpdf.PageDestinationFit
 import com.embedpdf.PageRef
 import com.embedpdf.PdfViewer
 import com.embedpdf.Point
@@ -25,7 +30,9 @@ import com.embedpdf.SaveMode
 import com.embedpdf.SearchQuery
 import com.embedpdf.SquareAnnotationDraft
 import com.embedpdf.StampAssetFilter
+import com.embedpdf.SyncIdentity
 import com.embedpdf.ToolId
+import com.embedpdf.ViewerConfigBuilder
 import com.embedpdf.annotationInfo
 import com.embedpdf.annotations
 import com.embedpdf.measurement
@@ -33,13 +40,14 @@ import com.embedpdf.redaction
 import com.embedpdf.search
 import com.embedpdf.selection
 import com.embedpdf.stamps
+import java.io.File
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 
 // Annotations: typed drafts and patches, events, stamps, measurements and
 // redaction.
@@ -189,4 +197,74 @@ suspend fun redactAName(viewer: PdfViewer, document: DocumentInfo): ByteArray {
     val redacted = viewer.save(document, SaveMode.REWRITE)
     // endregion
     return redacted
+}
+
+/** A viewer whose new annotations carry the user's name. */
+fun viewerWithAnAuthor(userId: String, displayName: String): PdfViewer {
+    // region author
+    val viewer = PdfViewer(
+        ViewerConfigBuilder()
+            .interaction()
+            .annotation()
+            // displayName is the author. userId alone sets none.
+            .identity(SyncIdentity(userId = userId, displayName = displayName)),
+    )
+    // endregion
+    return viewer
+}
+
+/** Makes an annotation act as a link to a page, reads the link back, and removes it. */
+suspend fun linkAnAnnotation(viewer: PdfViewer, document: DocumentInfo, ref: AnnotationRef, page: PageRef) {
+    // region link
+    val threads = viewer.annotations(document).threads
+    threads.setLink(AnnotationLinkTarget.Goto(PageDestinationFit(page)), ref)
+    when (val target = threads.linkTarget(ref)) {
+        is AnnotationLinkTarget.Goto -> println("goes to ${target.destination}")
+        is AnnotationLinkTarget.Uri -> println("opens ${target.uri}")
+        is AnnotationLinkTarget.Named -> println("runs ${target.verb}")
+        null -> println("no link")
+    }
+    threads.clearLink(ref)
+    // endregion
+}
+
+/** Gives the ink tool a colour and width, and restyles what's selected. */
+suspend fun styleTheInkTool(viewer: PdfViewer, document: DocumentInfo) {
+    // region tool-defaults
+    val annotations = viewer.annotations(document)
+    // Merged over the tool's defaults. What the tool draws next starts from them.
+    annotations.tools.updateDefaults(
+        InkAnnotationPatch(color = Nullable.Value(AnnotationColor("#1f6feb")), strokeWidth = 3.0),
+        ToolId.INK,
+    )
+    val defaults = annotations.tools.defaults(ToolId.INK, InkAnnotationPatch)
+    println("${defaults.color}, ${defaults.strokeWidth}")
+
+    // The same kind of patch restyles what's selected now.
+    val result = annotations.selection.update(FreeTextAnnotationPatch(fontSize = 14.0))
+    for (failure in result.failed) println("${failure.annotationRef}: ${failure.error.message}")
+    // endregion
+}
+
+/** Reads the controls and values a style panel for the selection shows. */
+suspend fun readTheStylePanel(viewer: PdfViewer, document: DocumentInfo) {
+    // region style-panel
+    val props = viewer.annotations(document).selection.props()
+    for (property in props.properties) {
+        // A key in `mixed` has different values across the selected annotations.
+        val mixed = if (property.key in props.mixed) " (mixed)" else ""
+        println("${property.label}: ${property.control}$mixed")
+    }
+    println(props.valuesJson) // one object, keyed by property.key
+    // endregion
+}
+
+/** Makes strokes drawn within two seconds one annotation, and straightens them. */
+suspend fun joinInkStrokes(viewer: PdfViewer, document: DocumentInfo): Registration {
+    // region ink-behavior
+    val tools = viewer.annotations(document).tools
+    // Unregister the result to put the tool back as it was.
+    val behavior = tools.setInkBehavior(InkToolBehavior(joinWindow = 2.seconds, straightens = true), ToolId.INK)
+    // endregion
+    return behavior
 }
