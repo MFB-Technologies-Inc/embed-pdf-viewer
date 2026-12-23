@@ -141,7 +141,17 @@ public static class Rendering
         {
             // Null means the last snapshot was cleared.
             if (snapshot is null) continue;
-            using (snapshot) await copy(await snapshot.GetImageAsync(cancellationToken));
+            using (snapshot)
+            {
+                try
+                {
+                    await copy(await snapshot.GetImageAsync(cancellationToken));
+                }
+                catch (PdfException error) when (error.Code == PdfErrorCode.OperationCancelled)
+                {
+                    // A newer drag replaced this one before its picture was ready.
+                }
+            }
         }
         #endregion
     }

@@ -129,6 +129,11 @@ and lock the fields when the signature has to stay checkable.
 you name a lock, only that lock applies. A field that carries a lock of its own from whoever made
 the PDF keeps that one, and naming a different one is refused.
 
+A lock can also limit the whole document. Set `Permission` on the
+<xref:EmbedPDF.SignatureFieldLock> to 1, 2 or 3, with the same meaning as the levels in
+[Certify a document](#certify-a-document). The engine then refuses what that level forbids, although
+the signature is an ordinary approval.
+
 ## Finish a signer's part
 
 When people fill in a form and then sign it, the signature has to come last. Install the plugin with
@@ -143,9 +148,9 @@ asks the key, checks the form once more, and seals. An empty signature field is 
 `Missing`: the user places the mark first.
 
 The seal locks the signer's part. For a field in a [group](#several-signers-in-order) that is the
-group's other fields. For a field in no group it is every field in no group that holds a value, so
-what is still empty stays open for the next person. `SignatureFinishOptions.Lock` chooses something
-else.
+group's other fields, and every field anyone may fill that holds a value. For a field in no group it
+is every field in no group that holds a value, so what is still empty stays open for the next
+person. `SignatureFinishOptions.Lock` chooses something else.
 
 `FinishAsync` throws before it writes anything when it can't start: `not-found` with no field left
 to sign, `permission-denied` for a field that isn't the user's, and `conflict` for a signed field or
@@ -284,7 +289,8 @@ before then to renew it.
 ## What a signed document refuses
 
 <xref:EmbedPDF.SignatureCapability.GetProtectionAsync*> answers two different questions. `Enforced`
-is the level a certification holds the document to, and `null` without one. `Judged` is what keeps
+is the level the engine holds the document to, from a certification or from a
+[lock with a `Permission`](#lock-fields), and `null` without either. `Judged` is what keeps
 the signatures valid. `FieldLocks` lists the locks. Here `form` is the document's
 <xref:EmbedPDF.FormCapability>:
 
@@ -292,8 +298,8 @@ the signatures valid. `FieldLocks` lists the locks. Here `form` is the document'
 
 | After | The engine refuses | What breaks a signature without being refused |
 |---|---|---|
-| An approval signature | `SaveMode.Rewrite` | Everything beyond filling in, signing and annotating, such as a new field or a turned page. |
-| A certification | The same, and what its [level](#certify-a-document) forbids | Nothing it allows. |
+| An approval signature, with no `Permission` in its lock | `SaveMode.Rewrite` | Everything beyond filling in, signing and annotating, such as a new field or a turned page. |
+| A certification, or a lock with a `Permission` | The same, and what its [level](#certify-a-document) forbids | Nothing it allows. |
 | A field lock | The same, and writing the locked fields | As for an approval signature. |
 
 A refusal throws `permission-denied`. After an approval signature the engine lets a breaking change

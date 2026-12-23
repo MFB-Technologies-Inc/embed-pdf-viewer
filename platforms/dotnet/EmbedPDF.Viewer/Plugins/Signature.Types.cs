@@ -60,7 +60,7 @@ public sealed record SignatureFailure(string Name, string? Code, string Detail);
 /// <param name="Fields">Fully qualified names; a name covers its descendants. Empty for All.</param>
 public sealed record SignatureFieldLock(SignatureFieldLockAction Action, IReadOnlyList<string> Fields)
 {
-    /// <summary>The permission.</summary>
+    /// <summary>The most the whole document may change afterwards, 1, 2 or 3 as in <see cref="SignatureSignInput.Certify"/>; the engine enforces it.</summary>
     public int? Permission { get; init; }
 }
 

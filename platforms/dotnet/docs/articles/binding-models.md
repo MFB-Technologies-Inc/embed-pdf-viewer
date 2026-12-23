@@ -89,8 +89,9 @@ property of the ready session. Every reader also installs the render and stage p
 | `Links` | interaction, link | none: a tap activates a link, and the outcome arrives on `Session.Reader.ObserveLinkActivations` |
 
 With `Tools`, the interaction plugin registers `Pointer`, `Pan` and `Zoom`, and the annotation
-plugin registers its drawing tools, such as `Ink`, `Square`, `FreeText` and `Note`. The tools that mark text, such as `Highlight`, are registered only when `Selection` is on
-too. The default is `ReaderFeatures.All`, every flag above.
+plugin registers its drawing tools, such as `Ink`, `Square`, `FreeText` and `Note`. The tools that
+mark text, such as `Highlight`, are registered only when `Selection` is on too. The default is
+`ReaderFeatures.All`, every flag above.
 
 For a plugin no feature installs, pass `configure`, which adds to the reader's options. Then make
 its model from `Session.Viewer` and `Session.Document`, as
@@ -146,10 +147,15 @@ left and y growing downward.
 | When your view sees | It calls |
 |---|---|
 | Its size, and device pixels per unit | `SizeChangedAsync(width, height, displayScale)` |
-| A drag's total translation, then its end velocity per second | `DragChangedAsync(x, y)`, `DragEndedAsync(vx, vy)`, `DragCancelledAsync()` |
+| A finger's drag: its total translation, then its end velocity per second | `DragChangedAsync(x, y)`, `DragEndedAsync(vx, vy)`, `DragCancelledAsync()` |
 | A pinch's total magnification around a point, then its end | `MagnifyChanged(scale, x, y)`, `MagnifyEndedAsync()` |
 | A double tap | `DoubleTappedAsync(x, y)` |
-| Pointer events while `ForwardsDrags` is true, and taps | `PointerDown`, `PointerMoved`, `PointerUp(PointerInput)`, `PointerCancelled()`, `Tapped(PointerInput)` |
+| A tap | `Tapped(PointerInput)` |
+| A mouse's drags and clicks, and a finger's drag while `ForwardsDrags` is true | `PointerDown`, `PointerMoved`, `PointerUp(PointerInput)`, `PointerCancelled()` |
+| The wheel | `Stage.WheelByAsync(...)` |
+
+For a mouse, set `IsPanEnabled` to `false`. [With StageReaderModel](viewing.md#with-stagereadermodel)
+has the reasons, and what the model can't pass on, such as a double-click.
 
 A point on a page overlay maps to page space with
 <xref:EmbedPDF.Models.StageVisiblePageExtensions.PagePoint*>. Given an

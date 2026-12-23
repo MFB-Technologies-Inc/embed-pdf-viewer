@@ -124,10 +124,10 @@ Until it's unlocked, the document has no pages, <xref:EmbedPDF.PdfViewer.AllowsA
 password and it was wrong.
 
 A PDF can have two passwords. The user password opens it with [the restrictions its author
-set](permissions.md#the-pdfs-own-restrictions), and the owner password opens it without them. Either one unlocks the document, and nothing in the API
-says which it was. To go from the user password to the owner password, close the document and open
-it again: <xref:EmbedPDF.PdfViewer.UnlockAsync*> throws `invalid-input` for a document that's
-already open.
+set](permissions.md#the-pdfs-own-restrictions), and the owner password opens it without them. Either
+one unlocks the document, and nothing in the API says which it was. To go from the user password to
+the owner password, close the document and open it again: <xref:EmbedPDF.PdfViewer.UnlockAsync*>
+throws `invalid-input` for a document that's already open.
 
 A protected PDF stays protected, with the same passwords, when you save it in either mode. No call
 adds, changes or removes a password.
@@ -247,8 +247,12 @@ Start following right after the open, since it sees only changes made from then 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#follow-changes)]
 
 Pass the `ObserveEvents` stream of every other plugin that edits as well: outline, attachments,
-metadata, measurement, redaction and signatures. The count errs on the side of asking: undoing back
-to the saved state still counts as a change.
+metadata, measurement, redaction and signatures. Undoing back to the saved state still counts as a
+change, so the prompt can come up with nothing new to save.
+
+A drawing or text that's still in progress raises no event until it's committed, which is why the
+example finishes it before it reads `HasChanges`. Text in an editor of your own isn't known to the
+viewer at all: send it first.
 
 ## Print
 

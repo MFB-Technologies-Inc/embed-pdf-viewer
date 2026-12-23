@@ -287,6 +287,16 @@ public static class OpeningAndSaving
             viewer.ObserveDocumentEvents(stop.Token), annotations.ObserveEvents(stop.Token), form.ObserveEvents(stop.Token));
 
         // ... the user edits, then closes the window ...
+
+        // A fresh ink stroke, typed text or an open polygon isn't an edit yet. Commit it, and let its event arrive.
+        using (var drafts = annotations.GetDrafts())
+        {
+            await drafts.FinishInkDraftAsync();
+            await drafts.EndTextEditAsync();
+            await drafts.FinishCreationDraftAsync();
+        }
+        await Task.Delay(TimeSpan.FromMilliseconds(250));
+
         if (unsaved.HasChanges && await askToSave())
         {
             await unsaved.SaveAsync(path);

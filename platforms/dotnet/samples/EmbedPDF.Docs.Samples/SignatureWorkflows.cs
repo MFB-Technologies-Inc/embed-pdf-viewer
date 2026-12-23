@@ -282,7 +282,7 @@ public static class SignatureWorkflows
             }
             catch (PdfException error)
             {
-                // All or nothing: no answers were stored. Offer to try again.
+                // Offer to try again. With DocumentTimestamp on, the answers may be stored and only the timestamp missing.
                 Console.WriteLine(error.Detail);
             }
         }
@@ -294,7 +294,8 @@ public static class SignatureWorkflows
         #region protection
         if (await signatures.GetProtectionAsync() is { Enforced: { } level } protection)
         {
-            Console.WriteLine($"Certified at level {protection.Certification?.Permission}: changes allowed up to {level}");
+            var source = protection.Certification is { } certification ? $"Certified at level {certification.Permission}" : "Limited by a signature's lock";
+            Console.WriteLine($"{source}: changes allowed up to {level}");
         }
 
         foreach (var field in await form.GetFieldsAsync())

@@ -213,7 +213,7 @@ logs. `Name` says what raised the error and is for logging too, not for matching
 
 | Code | What it means | What to do |
 |---|---|---|
-| `invalid-input` | An argument is wrong, or the input is past a size limit | Fix the call |
+| `invalid-input` | An argument is wrong, the input is past a size limit, or a URL answered with something other than a PDF | Fix the call, or check what the server sends |
 | `not-ready` | The document is loading, locked by a password, or failed to open | Wait for `DocumentEvent.Opened`, or unlock it |
 | `permission-denied` | The scope, the file's flags, a signature or a wrong password refused it | Ask with a `Can...Async` method first, and hide the control |
 | `not-found` | No such document, page, annotation or field | Read the list again: it was deleted or closed |
@@ -221,7 +221,7 @@ logs. `Name` says what raised the error and is for logging too, not for matching
 | `unsupported` | The plugin isn't installed, or the engine can't do this | Install the plugin |
 | `instance-closed` | The document or the viewer closed | Stop using the capability |
 | `operation-cancelled` | The engine stopped at your cancellation | Nothing. You normally see `OperationCanceledException` |
-| `operation-failed` | Anything else, including opening bytes that aren't a PDF | Log `Detail`, and tell the person if it was their file |
+| `operation-failed` | Anything else, including opening bytes of your own that aren't a PDF | Log `Detail`, and tell the person if it was their file |
 | `invalid-state` | A value didn't survive the trip to or from the engine | Report it as a bug |
 
 [Sync annotations between copies](sync.md) has the codes only a synced document raises.
@@ -270,13 +270,16 @@ Your callbacks run on one of two threads, and each interface's remarks say which
 - On the kernel thread, synchronously: <xref:EmbedPDF.IInteractionHandler>,
   <xref:EmbedPDF.IPlatformFeedback>, <xref:EmbedPDF.IStageInitialViewProvider>,
   <xref:EmbedPDF.IStampLibraryStore>, <xref:EmbedPDF.IFormFocusTarget>, script engines, the
-  action UI and submit handlers, a command's state hooks, and the signing members that answer at
-  once, such as <xref:EmbedPDF.ISignatureTrust>. Return quickly, and never wait for the viewer
+  action UI and submit handlers, a command's state hooks,
+  `IStandardCommandsPlatform.SaveFile`, and the signing members that answer at once, such as
+  <xref:EmbedPDF.ISignatureTrust>. Return quickly, and never wait for the viewer
   there: the viewer's next call needs the thread you're holding.
 - On the thread pool: <xref:EmbedPDF.IDocumentFetcher>, <xref:EmbedPDF.ILocaleLoader>,
-  <xref:EmbedPDF.IActionExecutor>, <xref:EmbedPDF.IAnnotationFilePicker>, a command's run, and
-  the signing members that do slow work, `ISignatureSigner.SignAsync` and
-  `ISignatureTransport.PostAsync`. These may take their time.
+  <xref:EmbedPDF.IActionExecutor>, <xref:EmbedPDF.IAnnotationFilePicker>,
+  <xref:EmbedPDF.ISyncStorage>, a command's run, the copy members of
+  <xref:EmbedPDF.IStandardCommandsPlatform>, and the signing members that do slow work:
+  `ISignatureSigner.SignAsync`, `ISignatureTransport.PostAsync` and
+  `ISignatureTrustProvider.TrustAnchorsAsync`. These may take their time.
 
 A callback that throws never crashes the engine. A member that can return an error answers the
 kernel with your exception's message, a `bool` member answers `false`, and the rest are logged

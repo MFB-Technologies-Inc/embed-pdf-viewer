@@ -136,7 +136,8 @@ You seldom write this yourself. <xref:EmbedPDF.Models.TextSelectionModel> wraps 
 `DragBegan`, `DragChanged` and `DragEndedAsync`, and it loads each page's text and keeps the
 rectangles to draw. In a reader that passes its pointer events to
 [the pointer hub](plugins.md#the-pointer-hub), the default tool already selects text, with a
-double click for a word and a triple click for a line.
+double click for a word and a triple click for a line. `StageReaderModel` passes on the drags but
+[not the double and triple clicks](viewing.md#with-stagereadermodel).
 
 ### Select from code
 

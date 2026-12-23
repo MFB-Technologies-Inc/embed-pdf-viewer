@@ -11,9 +11,11 @@ the tools. `StageConfig` holds the settings every document in the viewer starts 
 
 In the examples below, `viewer` is a started <xref:EmbedPDF.PdfViewer>, `document` an open
 <xref:EmbedPDF.DocumentInfo>, and `stage` the document's <xref:EmbedPDF.StageCapability>. If you
-bind to <xref:EmbedPDF.Models.StageReaderModel>, it already does what "Report the viewport" and
-"Pointer, touch and wheel" describe, and its `Stage` property gives you the capability for the
-rest. See [Show the pages](binding-models.md#show-the-pages).
+bind to <xref:EmbedPDF.Models.StageReaderModel>, it already does what "Report the viewport"
+describes and takes your drags, pinches and pointer events. Its `Stage` property gives you the
+capability for the rest, the wheel included. See
+[Show the pages](binding-models.md#show-the-pages) and
+[what the model leaves to you](#with-stagereadermodel).
 
 ## Report the viewport
 
@@ -119,9 +121,9 @@ framework with 96 units to the inch. For any other, set your framework's units p
 
 ### Zoom to a box
 
-The zoom tool, `ToolId.Zoom`, draws a box and zooms into it. `StageReaderModel` drives it when it's
-the active tool. In your own view, report the drag to the stage, in viewport units. `drawBox` is
-your own drawing call:
+The zoom tool, `ToolId.Zoom`, is for drawing a box and zooming into it. Making it the active tool
+isn't enough, with `StageReaderModel` either: while it's active, report the drag to the stage
+yourself, in viewport units. `drawBox` is your own drawing call:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#zoom-box)]
 
@@ -133,7 +135,8 @@ suggests the box's colors, where `null` means your accent color.
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#navigate)]
 
 An index past the end goes to the last page, and a negative one throws `invalid-input`. With a
-spread, next and previous move a whole spread. Moves are animated unless you pass
+spread, next and previous move a whole spread while it fits in the viewport, and one page when
+you're zoomed in further. Moves are animated unless you pass
 `StageScrollBehavior.Instant` or set `ScrollBehavior`; honor the system's reduced-motion setting
 there.
 
@@ -152,8 +155,9 @@ A PDF describes a place as a destination, which is what outline entries and link
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#page-label)]
 
-The current page is the one that fills most of the viewport, not the topmost. In a spread it's the
-first of the pair, and `GetCurrentItemPagesAsync` has both. `ZoomChanged` is the event for a zoom
+After a scroll, the current page is the one nearest the middle of the viewport, not the topmost.
+After you go to a page, it's that page. In a spread it can be either of the pair, and
+`GetCurrentItemPagesAsync` has both. `ZoomChanged` is the event for a zoom
 box. A model bound to your UI has the same page as `StageReaderModel.PageIndex`.
 
 Some files name their pages "iv" or "A-1". The viewer packages don't have those labels, only the
@@ -200,12 +204,32 @@ A pinch is the same bracket around `ZoomAround`, with the change in scale since 
 `PanBy` and `ZoomAround` return at once and report a failure through
 <xref:EmbedPDF.PdfViewer.ObserveReportedErrors*>.
 
-In `StageReaderModel`, `IsPanEnabled` turns dragging off for a mouse, where a drag selects text
-and the wheel scrolls. `PanBeginsOnMovement` waits for a drag to move before it stops a glide.
-`ForwardsDrags` is `true` while the active tool wants the drags, and then your view sends pointer
-events instead, as [Forward the pointer](drawing-tools.md#forward-the-pointer) shows. When the system
-takes a gesture away, call `PointerCancelled` so the tool doesn't
-stay pressed.
+### With StageReaderModel
+
+What to report depends on what your user points with:
+
+- **A mouse.** Set `IsPanEnabled` to `false` and send `PointerDown`, `PointerMoved` and `PointerUp`
+  for every drag and click, whichever tool is active. The default tool then selects text and
+  annotations. Send the wheel to `Stage.WheelByAsync`, because the model has no member for it.
+- **A finger.** Send drags to `DragChangedAsync` and `DragEndedAsync`, which scroll, and taps to
+  `Tapped`. While `ForwardsDrags` is `true` the active tool wants the drags, so send the pointer
+  calls instead.
+
+`PanBeginsOnMovement` waits for a drag to move before it stops a glide. When the system takes a
+gesture away, call `PointerCancelled` so the tool doesn't stay pressed.
+
+> [!IMPORTANT]
+> The model can't send a double-click, because `PointerInput` has no click count. Through it, a
+> double-click doesn't select a word, finish a polygon or open a text box. Send your pointer events
+> [to the hub yourself](drawing-tools.md#forward-the-pointer) with `ClickCount` set to 2, or give
+> your user a button that calls `FinishCreationDraftAsync` or `BeginTextEditAsync`.
+
+The hand tool, `ToolId.Pan`, scrolls with a drag only after
+<xref:EmbedPDF.StageCapability.RegisterScrollHandlerAsync*>. `PdfReaderModel` makes that call for you.
+If you create the `StageReaderModel`, or have a view of your own, make it once per document and keep
+the registration for as long as the tool should work.
+
+### Settings your view reads
 
 The `Interaction`, `PanFallback` and `ZoomGestures` settings are for your view to read. The stage
 stores them and changes nothing itself, so a view that wants no pinch checks `ZoomGestures` and

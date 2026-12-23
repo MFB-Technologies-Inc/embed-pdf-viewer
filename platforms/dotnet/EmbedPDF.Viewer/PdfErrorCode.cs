@@ -27,7 +27,7 @@ public readonly record struct PdfErrorCode(string Value)
     /// <summary><c>not-ready</c>: the document is still loading, is locked, or failed.</summary>
     public static PdfErrorCode NotReady { get; } = new("not-ready");
 
-    /// <summary><c>invalid-input</c>: an argument the call can't take. Bytes that aren't a PDF are <see cref="OperationFailed"/>.</summary>
+    /// <summary><c>invalid-input</c>: an argument the call can't take, or a URL that answers with something other than a PDF. Bytes you pass that aren't a PDF are <see cref="OperationFailed"/>.</summary>
     public static PdfErrorCode InvalidInput { get; } = new("invalid-input");
 
     /// <summary><c>conflict</c>: the document changed under the call.</summary>

@@ -309,7 +309,8 @@ active tool through <xref:EmbedPDF.InteractionCapability>.
 
 With the default tool active, a click selects an annotation, a click with Shift adds or removes one,
 and a drag that starts on empty page selects what it touches. A click on empty page clears the
-selection. That works once your view [forwards pointer events](drawing-tools.md#forward-the-pointer).
+selection. That works once your view [forwards pointer events](drawing-tools.md#forward-the-pointer), or
+[reports a mouse's drags](viewing.md#with-stagereadermodel) to `StageReaderModel` as pointer events.
 From code:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#selection)]

@@ -25,10 +25,10 @@ the usable ones as properties.
 | `FreeText` | A text box, open for typing | One of 180 by 40 points, open for typing |
 | `FreeTextCallout` | | Three clicks: what it points at, the bend, the text box |
 | `Highlight`, `Underline`, `Strikeout`, `Squiggly` | A mark on the text it passes | A double-click marks a word |
-| `InsertText`, `ReplaceText` | A caret after the text, with a strikeout for a replacement | |
+| `InsertText`, `ReplaceText` | A caret after the text, with a strikeout for a replacement | A double-click does the same for a word |
 | `Note`, `Stamp`, `Attachment` | | An icon, a picture or a file |
 | `Link` | A link area | |
-| `Redact` | A mark, see [Redaction](redaction.md) | |
+| `Redact` | A mark, see [Redaction](redaction.md) | A double-click marks a word |
 | `Distance`, `Perimeter`, `Area`, `Calibrate` | See [Measure](#measure) | |
 
 The text markup tools need the `Selection` plugin. `Stamp` and `Attachment` ask your app for the
@@ -36,10 +36,10 @@ bytes, see [Let the tool ask for a file](stamps.md#let-the-tool-ask-for-a-file).
 
 ### Forward the pointer
 
-A tool sees only what your view sends it. <xref:EmbedPDF.Models.StageReaderModel> forwards for you
-when you report [pointer events](viewing.md#pointer-touch-and-wheel) to it. In a view of your own,
-send every press, move and release to the hub. `onPage` is the point in page space and
-`pixelsPerPoint` how large the page is drawn:
+A tool sees only what your view sends it. <xref:EmbedPDF.Models.StageReaderModel> forwards presses,
+moves and releases when you [report them to it](viewing.md#with-stagereadermodel), but never a
+double-click. For those, and in a view of your own, send every press, move and release to the hub.
+`onPage` is the point in page space and `pixelsPerPoint` how large the page is drawn:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DrawingTools.cs#forward-pointer)]
 
@@ -220,7 +220,9 @@ replaces the text and drops the style of every word.
 
 Your app shows the editor, and the plugin says when. With the default tool, a double-click on a text
 box starts editing, and so does drawing a new one. `showEditor` puts your framework's text box over
-the annotation and `hideEditor` takes it away:
+the annotation and `hideEditor` takes it away. If your view goes through `StageReaderModel`, which
+[can't send a double-click](viewing.md#with-stagereadermodel), call `BeginTextEditAtAsync` with the
+point instead:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DrawingTools.cs#text-editing)]
 

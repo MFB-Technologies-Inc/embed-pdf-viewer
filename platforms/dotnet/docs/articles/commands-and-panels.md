@@ -335,7 +335,8 @@ A language is a <xref:EmbedPDF.LocalePack>. In a file it's JSON, with the keys n
   "name": "العربية",
   "direction": "rtl",
   "translations": {
-    "review": { "approve": "موافقة" }
+    "review:approve": "موافقة",
+    "review": { "title": "مراجعة" }
   }
 }
 ```

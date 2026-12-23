@@ -763,7 +763,7 @@ public sealed record FormFieldPatch
     public bool? ReadOnly { get; init; }
     /// <summary>Required.</summary>
     public bool? Required { get; init; }
-    /// <summary>Left out of exports.</summary>
+    /// <summary>Left out of the PDF's submit actions. <see cref="FormCapability.ExportValuesAsync"/> still includes it.</summary>
     public bool? NoExport { get; init; }
     /// <summary>The alternate name (tooltip).</summary>
     public string? AlternateName { get; init; }

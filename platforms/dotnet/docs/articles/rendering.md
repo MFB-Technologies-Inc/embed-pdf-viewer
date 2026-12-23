@@ -169,7 +169,9 @@ so call `ActivateDefaultToolAsync` after one snapshot if that suits your app.
 
 Your view sends the pointer to the tool, through `StageReaderModel` or
 [the pointer hub](plugins.md#the-pointer-hub), and draws the box: `GetSnapshotBoxAsync` is its
-rectangle in page space while the drag runs. `ClearSnapshotAsync` drops the last snapshot.
+rectangle in page space. The box stays after the release, until the next press, a change of tool or
+`ClearSnapshotAsync`, which drops the last snapshot. A new drag or a change of tool also drops a
+picture that isn't ready yet, so switch tools only once you have it.
 
 ## Permissions
 
