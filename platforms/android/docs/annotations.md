@@ -36,6 +36,9 @@ annotations.create(
 )
 ```
 
+To find the annotation at a point, such as a tap's, `annotations.hitTest(point, page)` returns the
+topmost one, or `null`. The point is in page space.
+
 Enable `selection` to mark text from a selection. In a suspend function, use the started
 `viewer`, open `document`, and its `page` ref to highlight a page's selection with the
 highlight tool's defaults.
@@ -417,7 +420,8 @@ val saving = stamps.persist(store)
 
 Enable `measurement`, `interaction`, and `annotation`. Use the started `viewer`, open
 `document`, and its `page` ref from a suspend function. Pass the endpoints in page space and
-read the measured value using the scale configured for that page.
+read the measured value using the scale configured for that page. To set that scale from a length
+the user knows, pass two points and the real distance to `measurement.calibrate`.
 
 <!-- sample: Annotations.kt#measurement -->
 ```kotlin

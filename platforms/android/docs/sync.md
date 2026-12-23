@@ -203,8 +203,9 @@ which is a starting point and not a supported class.
 
 ### Recover from a storage failure
 
-A failed store is retried once on its own. If that fails too, the edit is refused, and the document
-refuses further edits with `recovery-required`. To give the user a chance first, collect
+A failed store is retried once on its own. If that fails too, the edit is refused, and from then on
+the document's engine calls throw `recovery-required`, reads and `viewer.save` included. Only
+`recovery()` and closing the document still work. To give the user a chance first, collect
 `failureFlow` before they edit. The failed edit then waits up to 5 minutes for your `retry()`.
 
 `freeSomeSpace` and `keepCopy` stand for your own UI and file code.

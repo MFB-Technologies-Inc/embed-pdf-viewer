@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.embedpdf.AnnotationEventResynced
 import com.embedpdf.AnnotationEventSelectionChanged
 import com.embedpdf.AnnotationEventUpdated
 import com.embedpdf.AnnotationInfo
@@ -157,7 +158,9 @@ fun OutliningReader(model: PdfReaderModel) {
             coroutineScope {
                 launch(start = CoroutineStart.UNDISPATCHED) {
                     annotations.observeEvents().collect { event ->
-                        if (event is AnnotationEventSelectionChanged || event is AnnotationEventUpdated) {
+                        if (event is AnnotationEventSelectionChanged || event is AnnotationEventUpdated ||
+                            event is AnnotationEventResynced
+                        ) {
                             value = annotations.selected()
                         }
                     }

@@ -46,6 +46,11 @@ for (failure in result.failed) println("${failure.name}: ${failure.error.message
 for (skip in result.skipped) println("${skip.name} skipped: ${skip.reason}")
 ```
 
+`form.setValue(value, ref)` writes one field and returns it as it reads after the write. A value the
+form's own validation refuses doesn't throw: the result's `status` is `FormSetValueStatus.REJECTED`
+and the field keeps its old value, so check it. `setValues` doesn't run each field's keystroke and
+validation scripts. Call `validateValues()` afterwards to check them.
+
 Use the started `viewer` and open `document` in a suspend function to check required fields,
 formatting, and validation scripts before exporting values as JSON by fully qualified name.
 
@@ -175,6 +180,9 @@ signatures.validate()
 val verdict = signatures.documentVerdict()
 println("${verdict?.shownSummary}, trusted through ${verdict?.decidedBy?.trustedThrough}")
 ```
+
+`trustedThrough` is then a `SignatureTrustSourceApp` with the `name` you gave, not a
+`SignatureTrustSourceEuTrustedList`, because the certificates came from your app.
 
 A trust change marks the held verdicts out of date at once: `hasPendingVerdicts()` reads
 true until the check that follows publishes a `Validated` event. `documentVerdict()` gives

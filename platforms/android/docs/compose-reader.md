@@ -44,6 +44,8 @@ every open end in `Failed` with `unsupported`.
 Three panels need a plugin no feature installs. Add it in `configure`, and `PdfReader` shows
 its view: `outline()` adds a Bookmarks toggle, `attachment()` an Attachments toggle, and
 `history()` undo and redo under the pages. The thumbnails panel is always there.
+The model calls `configure` on the main thread for each viewer it starts, so again for an open after
+`close()`.
 
 ## Use the ready-made reader
 
@@ -128,7 +130,9 @@ val selected by produceState(emptyList<AnnotationInfo>(), session) {
         coroutineScope {
             launch(start = CoroutineStart.UNDISPATCHED) {
                 annotations.observeEvents().collect { event ->
-                    if (event is AnnotationEventSelectionChanged || event is AnnotationEventUpdated) {
+                    if (event is AnnotationEventSelectionChanged || event is AnnotationEventUpdated ||
+                        event is AnnotationEventResynced
+                    ) {
                         value = annotations.selected()
                     }
                 }
@@ -291,13 +295,17 @@ that holds a web address, which otherwise does nothing.
 dialog, import or download of the old one is dropped. In a layout of your own, your app still asks
 for passwords, closes documents and destroys the viewer.
 
+`HistoryControls` enables its buttons again once an undo or redo is submitted, before the engine
+confirms it. [Undo a change](document-structure.md#undo-a-change) shows how to hear the outcome.
+
 `ThumbnailStrip` doesn't scroll to `current` and shows no error. The page list is a snapshot, so
 after a page edit make a new `ThumbnailModel` from the new list. The strip's cell isn't public. For a
 layout of your own, such as a grid, run the `ThumbnailModel` with `run()`, call `load(page)` when a
 cell appears and again when its entry in `pageRevisions` changes, and draw the bitmaps in `images`.
 
-`PAN` scrolls only while the stage's `registerScrollHandler()` registration is held. `PdfReaderModel`
-makes that call for you with `TOOLS`. Make it yourself for a `StageReaderModel` you build.
+`PAN` scrolls only after the stage's `registerScrollHandler()` is called, and until you call
+`unregister()` on what it returns. You don't need to keep that object. `PdfReaderModel` makes the
+call for you with `TOOLS`. Make it yourself for a `StageReaderModel` you build.
 
 `ToolPicker` shows one toggle per tool you name over a `ToolModel`, which `session.tools` holds.
 A tap on a tool activates it, and a tap on the active tool returns to the default one. A tool the

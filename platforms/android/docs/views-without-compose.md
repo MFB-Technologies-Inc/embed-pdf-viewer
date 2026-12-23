@@ -190,8 +190,9 @@ see each one.
 
 ### Drive the reader from your own gestures
 
-Pass the document's `InteractionCapability` when you make the `StageReaderModel`. Without it the
-pointer and tap calls do nothing, so no tool draws and no link opens.
+Pass the document's `InteractionCapability` when you make the `StageReaderModel`. Without it
+`tapped` and the pointer calls do nothing, so no tool draws and no link opens. Panning, pinching and
+`doubleTapped` still work.
 
 Feed the model your viewport with `sizeChanged`, and your gestures with its drag, magnify and tap
 calls. Sizes, positions and velocities are in dp: divide a View's pixels by
@@ -226,7 +227,9 @@ word under the finger. While the drag is down, `isSelecting` says whether it fou
 ### Know the costs
 
 `ToolModel` asks once per registered tool after each state revision whether the session may use it,
-and a scroll is a revision. `ThumbnailModel` renders a page when it is asked for and keeps the 128 used last.
+and a scroll is a revision. `ThumbnailModel`
+renders a page when it is asked for, 512 pixels on its long side whatever the cell's size, turns it
+to the page as shown, and keeps the 128 used last.
 `PdfReaderModel` reads every page's `PageInfo` at each open, which grows with the page count.
 
 ### Queued actions

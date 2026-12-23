@@ -39,6 +39,8 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 // Opening and saving: bytes, URLs, content Uris, passwords, saving and the
@@ -225,7 +227,10 @@ class UnsavedChanges {
         merge(annotations, form, pages).collect { _hasChanges.value = true }
     }
 
-    suspend fun save(viewer: PdfViewer, document: DocumentInfo, output: File) {
+    private val saving = Mutex()
+
+    // One at a time, or an older save could finish last and replace a newer one.
+    suspend fun save(viewer: PdfViewer, document: DocumentInfo, output: File) = saving.withLock {
         // Cleared first, so a change made while the save runs sets it again.
         val hadChanges = _hasChanges.getAndUpdate { false }
         try {

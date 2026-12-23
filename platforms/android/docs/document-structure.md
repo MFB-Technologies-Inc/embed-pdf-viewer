@@ -82,8 +82,9 @@ suspend fun printItems(outline: OutlineCapability, parent: OutlineItemRef?, dept
 }
 ```
 
-For a list view, `outline.rows()` gives the tree flattened in order, with each row's `depth` and
-whether it's expanded.
+For a list view, `outline.rows()` gives the rows that show, in order, with each row's `depth` and
+whether it's expanded. Items under a collapsed one are left out until you call `expand` or
+`expandAll`.
 
 Editing needs `doc.outline.modify`. In a suspend function, use a started `viewer` with the stage
 and outline plugins and an open `document`.

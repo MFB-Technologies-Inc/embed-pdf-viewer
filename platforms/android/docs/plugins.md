@@ -247,10 +247,12 @@ when (val result = commands.execute("zoom:fit-width", document)) {
 ```
 
 The package binds no keys. For a hardware keyboard, pass each key press to
-`commands.matchStroke(stroke, isMac = false)` to find its command.
+`commands.matchStroke(stroke, isMac = false, inTextField = editing)` to find its command, where
+`editing` is whether a text field has focus. It's `false` when you leave it out, and then Backspace
+in an editor matches `annotation:delete`.
 
 > Important: Without `setCommandsPlatform`, a copy throws `invalid-input`, but `document:download`
-> reports that it ran and saves nothing.
+> and `snapshot:save` report that they ran and save nothing.
 
 ## Use JSON where the typed API stops
 

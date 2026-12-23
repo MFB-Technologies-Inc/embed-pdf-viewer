@@ -28,6 +28,10 @@ return Rect(shown.x * scale, shown.y * scale, shown.width * scale, shown.height 
 A render is unrotated unless you pass a rotation in its options, and a thumbnail render always is.
 `geometry.toDisplay(bitmap)` turns the image, at the cost of a second bitmap.
 
+`geometry.toPage` goes the other way, from a point or rect on the page as shown to the engine's page
+space, such as for a tap. Divide pixels by your scale first. Both directions take `PointF` and
+`RectF` as well as the SDK's `Point` and `Rect`.
+
 > Important: `PageInfo.geometry` knows only the page's own rotation. A stage can also turn the
 > whole view, so over a page that a `StageReader` shows, use `visiblePage.geometry(info)`, which
 > includes both.

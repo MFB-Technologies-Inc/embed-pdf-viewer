@@ -222,6 +222,8 @@ suspend fun writeWhole(output: File, bytes: ByteArray) = withContext(Dispatchers
 }
 ```
 
+The save that finishes last wins, so run saves to one file one after another.
+
 > Important: If you use the Compose form layer, flush [pending form drafts](forms-and-signatures.md#save-or-sign-with-open-editors)
 > before saving. For redaction, [apply the marks and rewrite](annotations.md#redact-content)
 > so the original revisions don't carry the redacted content into the output.
@@ -301,7 +303,10 @@ class UnsavedChanges {
         merge(annotations, form, pages).collect { _hasChanges.value = true }
     }
 
-    suspend fun save(viewer: PdfViewer, document: DocumentInfo, output: File) {
+    private val saving = Mutex()
+
+    // One at a time, or an older save could finish last and replace a newer one.
+    suspend fun save(viewer: PdfViewer, document: DocumentInfo, output: File) = saving.withLock {
         // Cleared first, so a change made while the save runs sets it again.
         val hadChanges = _hasChanges.getAndUpdate { false }
         try {
@@ -339,3 +344,6 @@ viewer.close()
 Edits you haven't saved are gone when a tab closes. `closeAll()` closes every tab in order. Calling
 `viewer.close()` without `destroy()` stops the engine but skips the orderly close, so no closed
 events arrive.
+
+A capability keeps its viewer alive for as long as you hold it, so dropping your reference to the
+viewer doesn't shut it down. Call `destroy()` and `close()`.
