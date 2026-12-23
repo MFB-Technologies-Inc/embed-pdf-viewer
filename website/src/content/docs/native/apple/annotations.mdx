@@ -96,7 +96,8 @@ ViewerConfigBuilder()
 when you create the viewer, so a different user needs a new one.
 
 The author can't be set per annotation: the drafts and patches have no member for it, and an `author`
-in the JSON field bag, or in a tool's defaults, is dropped without an error. Editing somebody else's
+in the JSON field bag, or in what you pass to `updateDefaults`, is dropped without an error.
+Registering a tool with an `author` in its `defaults` is refused. Editing somebody else's
 annotation leaves their name on it. An import keeps names too:
 [`AnnotationCapability/import(_:optionsJSON:)`](/docs/native/apple/reference/embedpdf#api-ac508a2b024306e7326f03d2) writes each annotation's `author` as the bundle has
 it.
@@ -247,6 +248,12 @@ To style part of the text, report the editor's selection with
 A `UITextView` or `NSTextView` gives you the range directly. SwiftUI's `TextEditor` reports its
 selection only from iOS 18 and macOS 15.
 
+> Important: `draftContents` replaces the text as plain text. The next keystroke you send drops the
+> styling of single words, including styling the box had before the edit. A format on the whole box
+> stays. Style a range once the typing is done, or write styled text with
+> [`AnnotationCapability/update(_:_:history:)-(AnnotationRef,AnnotationPatch,Bool)`](/docs/native/apple/reference/embedpdf#api-c8c1d305877d76e69bc4c129) and the `richText`
+> of a [`FreeTextAnnotationPatch`](/docs/native/apple/reference/embedpdf#api-32c9559022ae35c62dbb9a30).
+
 > Note: The page image still draws the annotation while it's edited, so give the editor an opaque
 > background. The editor in the snippet uses the system font at its own size, not the annotation's.
 
@@ -298,8 +305,9 @@ beside `borderStyle`.
 [`AnnotationCapability`](/docs/native/apple/reference/embedpdf#api-74501b457f021bf55d8ff1c5) covers the document's annotations as a whole, and hands out four parts:
 
 * [`AnnotationCapability/selection`](/docs/native/apple/reference/embedpdf#api-af3b279536befd9248424313), an [`AnnotationSelectionCapability`](/docs/native/apple/reference/embedpdf#api-01f2c9e7c6f3fc14d1136c58), selects and edits the
-  selected annotations. The select calls return at once; the calls that change annotations
-  answer an [`AnnotationBatchResult`](/docs/native/apple/reference/embedpdf#api-b41efc9ec4096cbd100cf072) rather than throw for one that failed.
+  selected annotations. The select calls return at once. `update`, `delete` and `updateLink`
+  answer an [`AnnotationBatchResult`](/docs/native/apple/reference/embedpdf#api-b41efc9ec4096cbd100cf072) rather than throw for one that failed. The other calls that
+  change annotations, such as `rotate` and `group`, throw.
 * [`AnnotationCapability/tools`](/docs/native/apple/reference/embedpdf#api-fc86de7cdc2930a66b2e74e6), an [`AnnotationToolsCapability`](/docs/native/apple/reference/embedpdf#api-a1b3d036a1746e2d8adf6b9e), reads and writes each tool's
   defaults. Tools that share a preset share their defaults.
 * [`AnnotationCapability/drafts`](/docs/native/apple/reference/embedpdf#api-d88fc9cf760c2885993b903d), an [`AnnotationDraftsCapability`](/docs/native/apple/reference/embedpdf#api-5f5dd9bb006c8b40feefaaab), drives the plugin's own

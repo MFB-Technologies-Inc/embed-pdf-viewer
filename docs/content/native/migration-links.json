@@ -1217,6 +1217,14 @@
       "label": "PdfMeasurement",
       "url": "/docs/native/apple/reference/embedpdf#api-169b20c2caefd63125e4d7d3"
     },
+    "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/Annotations.md#EmbedPDF/FreeTextAnnotationPatch": {
+      "label": "FreeTextAnnotationPatch",
+      "url": "/docs/native/apple/reference/embedpdf#api-32c9559022ae35c62dbb9a30"
+    },
+    "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/Annotations.md#FreeTextAnnotationPatch": {
+      "label": "FreeTextAnnotationPatch",
+      "url": "/docs/native/apple/reference/embedpdf#api-32c9559022ae35c62dbb9a30"
+    },
     "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/Concepts.md#EmbedPDF/StageCapability/setViewRotation(_:)": {
       "label": "setViewRotation(_:)",
       "url": "/docs/native/apple/reference/embedpdf#api-23b2fad31aeb24e797b339f4"
@@ -3073,6 +3081,62 @@
     "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/DocumentStructure.md#updateSettings(_:)-(HistorySettingsPatch)": {
       "label": "updateSettings(_:)",
       "url": "/docs/native/apple/reference/embedpdf#api-b36f27e3a2aa3734cc65e1b7"
+    },
+    "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/DocumentStructure.md#EmbedPDF/OutlineCapability/expandAll()": {
+      "label": "expandAll()",
+      "url": "/docs/native/apple/reference/embedpdf#api-55742a13de2434d8bc222d6c"
+    },
+    "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/DocumentStructure.md#EmbedPDF/OutlineCapability/expandAll()-()": {
+      "label": "expandAll()",
+      "url": "/docs/native/apple/reference/embedpdf#api-55742a13de2434d8bc222d6c"
+    },
+    "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/DocumentStructure.md#OutlineCapability/expandAll()": {
+      "label": "expandAll()",
+      "url": "/docs/native/apple/reference/embedpdf#api-55742a13de2434d8bc222d6c"
+    },
+    "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/DocumentStructure.md#OutlineCapability/expandAll()-()": {
+      "label": "expandAll()",
+      "url": "/docs/native/apple/reference/embedpdf#api-55742a13de2434d8bc222d6c"
+    },
+    "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/DocumentStructure.md#expandAll()": {
+      "label": "expandAll()",
+      "url": "/docs/native/apple/reference/embedpdf#api-55742a13de2434d8bc222d6c"
+    },
+    "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/DocumentStructure.md#expandAll()-()": {
+      "label": "expandAll()",
+      "url": "/docs/native/apple/reference/embedpdf#api-55742a13de2434d8bc222d6c"
+    },
+    "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/DocumentStructure.md#EmbedPDF/PageEditPlacement": {
+      "label": "PageEditPlacement",
+      "url": "/docs/native/apple/reference/embedpdf#api-20ea3ba8acdfeef1be550182"
+    },
+    "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/DocumentStructure.md#PageEditPlacement": {
+      "label": "PageEditPlacement",
+      "url": "/docs/native/apple/reference/embedpdf#api-20ea3ba8acdfeef1be550182"
+    },
+    "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/DocumentStructure.md#EmbedPDF/OutlineCapability/expand(_:)": {
+      "label": "expand(_:)",
+      "url": "/docs/native/apple/reference/embedpdf#api-f4b0b5c788ac02821e7dedac"
+    },
+    "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/DocumentStructure.md#EmbedPDF/OutlineCapability/expand(_:)-(OutlineItemRef)": {
+      "label": "expand(_:)",
+      "url": "/docs/native/apple/reference/embedpdf#api-f4b0b5c788ac02821e7dedac"
+    },
+    "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/DocumentStructure.md#OutlineCapability/expand(_:)": {
+      "label": "expand(_:)",
+      "url": "/docs/native/apple/reference/embedpdf#api-f4b0b5c788ac02821e7dedac"
+    },
+    "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/DocumentStructure.md#OutlineCapability/expand(_:)-(OutlineItemRef)": {
+      "label": "expand(_:)",
+      "url": "/docs/native/apple/reference/embedpdf#api-f4b0b5c788ac02821e7dedac"
+    },
+    "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/DocumentStructure.md#expand(_:)": {
+      "label": "expand(_:)",
+      "url": "/docs/native/apple/reference/embedpdf#api-f4b0b5c788ac02821e7dedac"
+    },
+    "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/DocumentStructure.md#expand(_:)-(OutlineItemRef)": {
+      "label": "expand(_:)",
+      "url": "/docs/native/apple/reference/embedpdf#api-f4b0b5c788ac02821e7dedac"
     },
     "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/EmbedPDF.md#EmbedPDF/SelectionCapability/events": {
       "label": "events",
@@ -11825,6 +11889,14 @@
       "label": "finish(_:with:)",
       "url": "/docs/native/apple/reference/embedpdf#api-83bb8057197323ab2075066c"
     },
+    "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/FormsAndSignatures.md#EmbedPDF/SignatureConfig": {
+      "label": "SignatureConfig",
+      "url": "/docs/native/apple/reference/embedpdf#api-39e1e6b386ba29330042cc2e"
+    },
+    "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/FormsAndSignatures.md#SignatureConfig": {
+      "label": "SignatureConfig",
+      "url": "/docs/native/apple/reference/embedpdf#api-39e1e6b386ba29330042cc2e"
+    },
     "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/GettingStarted.md#EmbedPDF/Annotations": {
       "label": "Annotations",
       "url": "/docs/native/apple/annotations"
@@ -15718,6 +15790,14 @@
     "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/Plugins.md#AnnotationFilePicker": {
       "label": "AnnotationFilePicker",
       "url": "/docs/native/apple/reference/embedpdf#api-e0d700f0af0417cb08a4c5e8"
+    },
+    "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/Plugins.md#EmbedPDF/CommandsSettings": {
+      "label": "CommandsSettings",
+      "url": "/docs/native/apple/reference/embedpdf#api-6456844fb2aa28ed41867989"
+    },
+    "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/Plugins.md#CommandsSettings": {
+      "label": "CommandsSettings",
+      "url": "/docs/native/apple/reference/embedpdf#api-6456844fb2aa28ed41867989"
     },
     "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/Text.md#EmbedPDF/ContentInclusion/whenPermitted": {
       "label": "ContentInclusion.whenPermitted",

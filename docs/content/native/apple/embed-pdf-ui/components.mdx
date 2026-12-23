@@ -167,3 +167,9 @@ passwords.
 [`HapticFeedback`](/docs/native/apple/reference/embedpdfui#api-81cb65c760746a54e296ca06) adapts the viewer's feedback requests to the platform's haptics. Install it
 with `ViewerConfigBuilder().feedback(FeedbackConfig(provider: HapticFeedback()))`. On macOS it
 needs a haptic trackpad, and it doesn't distinguish impact weights or outcomes.
+
+Installing it doesn't make the reader play any: no view here and no model in `EmbedPDFModels` asks
+for one. Ask from your own code, with `selection()`, `impact(_:)` or `notify(_:)` on the capability
+that `PDFViewer.feedback()` returns. The engine asks by itself only when you dispatch a
+`PointerSample` of your own whose `gesture` is `.longPress` and `clickCount` is 2, and it selects a
+word.

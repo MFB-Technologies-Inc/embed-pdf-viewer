@@ -149,13 +149,20 @@ annotation goes back to that row. While submissions wait, a page edit or a signi
 Pass a [`SyncStorage`](/docs/native/apple/reference/embedpdf#api-53c8052dc2de77805169d5d1) of your own as `syncStorage` and the document keeps what the server hasn't
 confirmed, so an edit survives a restart. The open restores the stored checkpoint first, and each
 edit finishes only once it is stored. That needs the viewer's [`ViewerConfigBuilder/identity(_:)`](/docs/native/apple/reference/embedpdf#api-8266273001b9d8aef88e50ae):
-the storage slot belongs to its `userId`. A storage failure leaves the document refusing edits with
-[`PDFError/Code/recoveryRequired`](/docs/native/apple/reference/embedpdf#api-8296fe45403f44a6791e50f5); [`ServerDocumentSync/recovery()`](/docs/native/apple/reference/embedpdf#api-80114e160b7799fb2e3abc9a) gives the [`SyncRecovery`](/docs/native/apple/reference/embedpdf#api-82d81b605eb7fa43b110cc18)
-that retries the store or downloads a copy of the file. The storage protocol is async, and the
-viewer cancels a call's task when it gives up on it.
+the storage slot belongs to its `userId`. The storage protocol is async, and the viewer cancels a
+call's task when it gives up on it.
 
-[`ViewerConfigBuilder/sync(_:connect:)`](/docs/native/apple/reference/embedpdf#api-eeeb394e257d309c08feeae0) gives every document the viewer opens an order, and runs a
-[`SyncConnect`](/docs/native/apple/reference/embedpdf#api-715fb2b14c49b6fbf86410e5) for each one before its plugins exist, to join your transport. On a client-order
+> Important: A failed store is retried once on its own. If that fails too, the edit is refused and
+> every later engine call on the document throws [`PDFError/Code/recoveryRequired`](/docs/native/apple/reference/embedpdf#api-8296fe45403f44a6791e50f5), reads and
+> [`PDFViewer/save(_:mode:)`](/docs/native/apple/reference/embedpdf#api-eb9730979cc0ddfa094930f6) included. Only closing the document and
+> [`ServerDocumentSync/recovery()`](/docs/native/apple/reference/embedpdf#api-80114e160b7799fb2e3abc9a) still work. The [`SyncRecovery`](/docs/native/apple/reference/embedpdf#api-82d81b605eb7fa43b110cc18) it gives retries the store or
+> downloads a copy of the file.
+
+[`ViewerConfigBuilder/sync(_:connect:)`](/docs/native/apple/reference/embedpdf#api-eeeb394e257d309c08feeae0) gives every document the viewer opens an order, unless its
+open passes a `sync` of its own. It runs a [`SyncConnect`](/docs/native/apple/reference/embedpdf#api-715fb2b14c49b6fbf86410e5) for each document opened in the viewer's
+order, before the document's plugins exist, to join your transport. A document opened in the other
+order isn't connected, and nothing reports it: call [`PDFViewer/sync(for:)`](/docs/native/apple/reference/embedpdf#api-aaf66368b048a16c0fc1b828) and wire that one
+yourself. On a client-order
 document, send from [`ClientDocumentSync/observeSends()`](/docs/native/apple/reference/embedpdf#api-81f9e6b9847846da1e23117d) and call [`SyncSend/sent()`](/docs/native/apple/reference/embedpdf#api-ae99d38a8285d81514d94b50): the close
 waits for each send you haven't answered, up to 10 seconds, before the connection aborts and its
 [`SyncCleanup`](/docs/native/apple/reference/embedpdf#api-51e590c7fd6766bc30547047) runs.

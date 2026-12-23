@@ -100,8 +100,9 @@ What the document lets you do still follows the scope you gave the viewer.
 [`SignatureCapability/documentVerdict()`](/docs/native/apple/reference/embedpdf#api-768d4443c2cbee3300772103) reads the whole document's verdict from every signature's,
 and each `.validated` event carries it too. A trust change marks every verdict pending:
 [`SignatureCapability/hasPendingVerdicts()`](/docs/native/apple/reference/embedpdf#api-4d6d6cbd3e2b3662d5529c12) is `true` until the check under the new trust ends with
-a `.validated` event. [`SignatureCapability/hasValidationFailed()`](/docs/native/apple/reference/embedpdf#api-f0bc003e6ed6efffa7938ef8) says the last check failed rather
-than judged; `validate` tries again.
+a `.validated` event. [`SignatureCapability/hasValidationFailed()`](/docs/native/apple/reference/embedpdf#api-f0bc003e6ed6efffa7938ef8) is `true` when a check failed and
+there are no current verdicts; `validate` tries again. If a repeat check fails while the verdicts you
+have are still current, they stay and the flag stays `false`.
 
 ## Trust from your own server
 
@@ -181,9 +182,22 @@ struct VisualSignatureScreen: View {
         guard let signatures else { return }
         // A tap on a signature box makes it the target. Placing the mark clears it.
         for await event in signatures.events {
-          if case let .targetChanged(field) = event { target = field }
+          guard case let .targetChanged(field) = event else { continue }
+          if let field, await !isSignature(field, in: session) {
+            // An image field: `place` would put the signature in as its picture.
+            try? await signatures.setTarget(nil)
+          } else {
+            target = field
+          }
         }
       }
+  }
+
+  private func isSignature(
+    _ field: FormFieldRef, in session: PDFReaderModel.Session
+  ) async -> Bool {
+    let form = try? await session.viewer.form(for: session.document)
+    return (try? await form?.field(field))?.family == .signature
   }
 
   private func place(in field: FormFieldRef) async {
@@ -220,6 +234,10 @@ signature box makes that field the target, and [`SignatureCapability/events`](/d
 with `nil`. When the user cancels instead, call [`SignatureCapability/setTarget(_:)`](/docs/native/apple/reference/embedpdf#api-151abe174c318c7be50dc5d3) with `nil`
 yourself: a tap on the box that's already the target reports nothing.
 
+> Important: A tap on an image field makes it the target too, and `place` puts the mark in as its
+> picture whatever the mode. That's why the snippet reads the field's `family` before it asks, and
+> passes over anything but a signature field. To fill image fields as well, ask for a picture there.
+
 [`SignatureMode`](/docs/native/apple/reference/embedpdf#api-7f1278fe5d68c56a4d46d70d) decides what `place` does with a mark in a field:
 
 | Mode                 | A mark placed in a field                                                                                                                                                                             |
@@ -242,9 +260,19 @@ Timestamps and revocation answers come over the network, through one transport p
 you set with [`PDFViewer/setSignatureTransport(_:)`](/docs/native/apple/reference/embedpdf#api-4d0d826a5bbfd7386c534fba). The package ships
 [`URLSessionSignatureTransport`](/docs/native/apple/reference/embedpdf#api-7689beeeb0025bb582d226b7). Without a transport every request fails with no reply.
 
-The authority and the route are data, on `SignatureConfig` (`timestampAuthority`, `revocation`)
-or on one call (`SignatureSignInput.timestampAuthority`). The RFC 3161 query, retries and what a
-status means stay in the engine. The transport only posts:
+The authority and the routes are data. Set them on [`SignatureConfig`](/docs/native/apple/reference/embedpdf#api-39e1e6b386ba29330042cc2e), or the authority on one call
+(`SignatureSignInput.timestampAuthority`):
+
+| Member                 | What it's for                                                                                                                                                           |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `timestampAuthority`   | Timestamps each signature you make.                                                                                                                                     |
+| `revocation`           | Fetches the revocation answers stored in the file right after each signing.                                                                                             |
+| `validationRevocation` | Looks up revocation answers and missing issuer certificates whenever signatures are checked, including when a signed document opens. The answers serve that check only. |
+
+Both revocation routes need trust anchors. Setting `revocation` alone looks nothing up when
+signatures are checked.
+
+The RFC 3161 query, retries and what a status means stay in the engine. The transport only posts:
 
 * It makes one attempt per call.
 * It holds the exchange to the request's `timeoutMs`, from connecting to the last byte.

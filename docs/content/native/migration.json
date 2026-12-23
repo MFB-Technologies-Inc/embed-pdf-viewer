@@ -1,5 +1,5 @@
 {
-  "source": "49b1c7071a4fd65a9400c9228b8f2a1ac4e02012",
+  "source": "69b799bf333ad4ad22e1cdb90cc979f1adb3db31",
   "pages": [
     {
       "platform": "android",
@@ -156,7 +156,7 @@
     {
       "platform": "apple",
       "source": "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/Annotations.md",
-      "blob": "16b6787ac290db9b052d2b33f524bb570386f6a6",
+      "blob": "cfc7f74d12d881c75159dd7d92c12865aea8c7a0",
       "destination": "apple/annotations.mdx",
       "legacyRoutes": [
         "/swift/documentation/embedpdf/annotations"
@@ -174,7 +174,7 @@
     {
       "platform": "apple",
       "source": "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/DocumentStructure.md",
-      "blob": "8ecd8369fa9715958480e32804bc0b75046ed539",
+      "blob": "b7982824759096fcf36cda43b00abca3ce93e5b2",
       "destination": "apple/document-structure.mdx",
       "legacyRoutes": [
         "/swift/documentation/embedpdf/documentstructure"
@@ -194,7 +194,7 @@
     {
       "platform": "apple",
       "source": "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/FormsAndSignatures.md",
-      "blob": "b8a67c74042ffef6865ee663fcbf4bbde4fce858",
+      "blob": "7d267b84145c2463421f3b5aa46a7320d746e060",
       "destination": "apple/forms-and-signatures.mdx",
       "legacyRoutes": [
         "/swift/documentation/embedpdf/formsandsignatures"
@@ -212,7 +212,7 @@
     {
       "platform": "apple",
       "source": "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/OpeningAndSaving.md",
-      "blob": "acc5425bbfee5660db18945acdf1dd3869f52230",
+      "blob": "261ff85807c5218a907e17dd271348b1ac5450ca",
       "destination": "apple/opening-and-saving.mdx",
       "legacyRoutes": [
         "/swift/documentation/embedpdf/openingandsaving"
@@ -221,7 +221,7 @@
     {
       "platform": "apple",
       "source": "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/Plugins.md",
-      "blob": "2ac6b3ca49864ea720a0bb02ac576198603a6b35",
+      "blob": "8c02ee945f25c30cfda3b24261f5c7799fcbdf9e",
       "destination": "apple/plugins.mdx",
       "legacyRoutes": [
         "/swift/documentation/embedpdf/plugins"
@@ -257,7 +257,7 @@
     {
       "platform": "apple",
       "source": "platforms/apple/EmbedPDF/Sources/EmbedPDFUI/EmbedPDFUI.docc/Components.md",
-      "blob": "20370c41ef178d8ad945cc933e9711ebb0c6549e",
+      "blob": "1a683340373684093edb62615e8c62f3bcb534c3",
       "destination": "apple/embed-pdf-ui/components.mdx",
       "legacyRoutes": [
         "/swift/documentation/embedpdfui/components"
