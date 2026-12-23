@@ -126,7 +126,9 @@ framework with 96 units to the inch. For any other, set your framework's units p
 72.
 
 `ZoomSpec.PageWidth` and `PageHeight` are a page's size on screen in viewport units, so
-`PageWidth(160)` draws pages 160 units wide.
+`PageWidth(160)` draws pages 160 units wide. With pages of different sizes in one scroll or grid,
+that's the widest one, and the others are smaller in proportion. Set `Sizing` to `Uniform` to make
+them all that wide, without a `Spread`.
 
 ### Zoom to a box
 

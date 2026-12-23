@@ -316,13 +316,13 @@ lists the locks. Here `form` is the document's <xref:EmbedPDF.FormCapability>:
 
 | After | The engine refuses | What breaks a signature without being refused |
 |---|---|---|
-| An approval signature, with no `Permission` in its lock | `SaveMode.Rewrite` | Everything beyond filling in, signing and annotating, such as a new field or a turned page. So does a later signature whose [lock covers another signature field](#lock-fields), and that one isn't announced. |
-| A certification, or a lock with a `Permission` on the first signature | The same, and what its [level](#certify-a-document) forbids | Nothing it allows, except a later signature whose [lock covers another signature field](#lock-fields). |
+| An approval signature, with no `Permission` in its lock | `SaveMode.Rewrite` | Most changes beyond filling in, signing and annotating, such as a new field, a bookmark, an attachment or a turned page, and a redaction mark even before it's applied. So does a later signature whose [lock covers another signature field](#lock-fields), and that one isn't announced. |
+| A certification, or a lock with a `Permission` on the first signature | The same, and what its [level](#certify-a-document) forbids | A later signature whose [lock covers another signature field](#lock-fields), at level 2 an [action](actions.md) that hides or shows a field, and at level 3 a redaction mark, applied or not. |
 | A field lock | The same, and writing the locked fields | As for an approval signature. |
 
-A refusal throws `permission-denied`. After an approval signature the engine lets a breaking change
-through and raises `SignatureEvent.InvalidationPredicted`, once for each signature it would break.
-Warn there, and keep the warning up while the verdict's
+A refusal throws `permission-denied`. The engine lets the other breaking changes through and raises
+`SignatureEvent.InvalidationPredicted`, once for each signature it would break, but not for a lock
+on another signature field. Warn there, and keep the warning up while the verdict's
 `InvalidationPredicted` is `true`. This protection can't be turned off on .NET.
 
 Redact before anyone signs. A signed document refuses the save that drops old content, so what you

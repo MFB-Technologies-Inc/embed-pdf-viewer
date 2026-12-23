@@ -190,7 +190,9 @@ public static class OpeningAndSaving
     static async Task WriteWholeAsync(string path, byte[] bytes, CancellationToken cancellationToken = default)
     {
         // The old file stays in place until the new one is complete.
+        // For a symbolic link, that's the file it points to.
         path = Path.GetFullPath(path);
+        if (File.Exists(path)) path = File.ResolveLinkTarget(path, returnFinalTarget: true)?.FullName ?? path;
         var partial = $"{path}.{Guid.NewGuid():N}.new";
         try
         {

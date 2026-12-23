@@ -83,8 +83,10 @@ copies. The form plugin's own list follows a moment after the call returns, so r
 fields again on <xref:EmbedPDF.FormEvent.Resynced>.
 
 > [!NOTE]
-> The bytes of a password-protected PDF can't be inserted: the call throws `permission-denied`.
-> Open that PDF, unlock it, and insert its pages from the open document.
+> The bytes of a PDF that needs a password to open can't be inserted: the call throws
+> `permission-denied`. Open that PDF, unlock it, and insert its pages from the open document. One that
+> opens without a password is inserted even when its own permissions forbid copying, so check that
+> yourself if it matters to you.
 
 ### Extract pages
 
@@ -120,8 +122,8 @@ goes past 50,000 items or 128 levels.
 > [!IMPORTANT]
 > Reading an item whose target the engine can't follow throws `invalid-state`, and so does any list
 > that contains one. Files nobody edited can have such a bookmark: one that runs JavaScript, submits
-> or resets a form, hides a field or switches a layer, or one whose destination has no page or a
-> name the file doesn't define. Deleting a page makes one of each of its bookmarks, so point them
+> or resets a form, hides a field or switches a layer, one whose destination has no page, or one with
+> a go-to action whose name the file doesn't define. Deleting a page makes one of each of its bookmarks, so point them
 > elsewhere or remove them first. It's a defect in the .NET package. Catch it and show the outline
 > as unavailable.
 

@@ -9,7 +9,8 @@ mention a limit where you'd meet it; this page has the ones that decide what you
   certified document too. [Ask `CanApplyAsync` first](permissions.md#applying-redactions-isnt-checked).
 - A saved file can keep what you removed. `SaveMode.Rewrite` still holds a deleted page or
   attachment, or a deleted or redacted annotation or form field, when something else in the file
-  refers to it, and `ExtractAsync` does when something on its pages does.
+  refers to it, and `ExtractAsync` does when something on its pages does. A rewrite also keeps tag
+  titles and other text that no page shows.
   [When a rewrite isn't enough](redaction.md#when-a-rewrite-isnt-enough) says what to share instead.
 - One bad bookmark hides the outline. When the engine can't follow a bookmark, such as one that runs
   a script or whose page was deleted, every read that includes it throws `invalid-state`.

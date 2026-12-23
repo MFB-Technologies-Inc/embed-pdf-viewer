@@ -257,7 +257,9 @@ value.
 
 `DuplicateAsync` makes new fields with the same settings and scripts, named `email_2` and so on.
 They start empty unless you set `Values`. `DuplicateWidgetsAsync` copies single widgets: a radio
-button joins its group as another choice, and any other widget becomes a new field.
+button joins its group as another choice, and any other widget becomes a new field. A copied or
+imported field keeps the group it's assigned to, or stays open to anyone, and needs the permission to
+assign that.
 
 `RepeatAsync` puts a field at the same place on other pages. A text box, a check box or a
 drop-down gets another widget per page, so filling in one fills in all. An image field becomes a
@@ -336,7 +338,7 @@ own format. FDF and XFDF aren't supported for forms.
 | Write scripts, and actions that submit or open an address | `doc.forms.script` | `CanWriteScriptsAsync` |
 | Export a bundle | `doc.forms.read` and `doc.download` | `CanReadAsync` and `PdfViewer.AllowsAsync` |
 | Import and keep who made each field | `doc.forms.import` too | `CanRestoreAttributionAsync` |
-| Assign fields to a group, or to anyone | `fields:set-group:group=<id>`, or `fields:set-group:all` | `CanSetGroupAsync`, `CanAssignAsync` |
+| Assign fields to a group, or to anyone, also by copying or importing them | `fields:set-group:group=<id>`, or `fields:set-group:all` | `CanSetGroupAsync`, `CanAssignAsync` |
 
 > [!IMPORTANT]
 > Finish the form before the first person signs. A certified document that forbids the change

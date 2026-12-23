@@ -95,9 +95,10 @@ you trust, because this call checks nobody's rights.
 
 Subscribe the joining copy to incoming changes before you ask for the snapshot, and hold them until
 it's applied. A snapshot has every annotation that differs from the file as opened, deleted ones
-included, so a late change can't bring one back. The same text is a way to save a user's work: store
-it, and apply it after the same file opens again. For a transport with a smaller limit than
-[the viewer's own](#size-limits), cut the text up yourself.
+included, so a late change from before the deletion can't bring one back. An edit by someone who
+hadn't seen the deletion [still can](#exchange-changes-in-client-order). The same text is a way to
+save a user's work: store it, and apply it after the same file opens again. For a transport with a
+smaller limit than [the viewer's own](#size-limits), cut the text up yourself.
 
 ### Check whose change it is
 
@@ -295,6 +296,7 @@ that isn't stored until you save the document and open the new file.
 |---|---|
 | `ObserveChangesAsync`, `OnChangeAsync`, `SnapshotAsync`, `PendingAsync`, `ObservePendingAsync` | `doc.annotate.read` and `doc.download` |
 | `ApplyAsync`, `ApplySnapshotAsync`, `AnswerAsync` | `doc.annotate.modify` and `doc.annotate.import` |
+| `KeyOfAsync`, `RefOfAsync` | `doc.annotate.read` |
 
 `doc.annotate.modify` includes `doc.annotate.read`. Without them the calls throw
 `permission-denied`, so a viewer that may only read can't take in changes. These are the permissions
