@@ -222,8 +222,8 @@ A synced document has codes of its own:
 
 <doc:SyncingAnnotations> has the storage codes that stop an open.
 
-A thrown error doesn't say which permission was missing. An error inside an event does, in its
-`permission`.
+A thrown error has no field for the permission that was missing. Its `detail` mentions it, in words that
+can change. An error inside an event has it in `permission`.
 
 ## Cancelling
 

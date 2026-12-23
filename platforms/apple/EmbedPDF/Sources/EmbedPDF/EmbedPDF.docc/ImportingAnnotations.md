@@ -106,7 +106,9 @@ snapshot, and store a new one when something changes. Nothing is sent anywhere:
 
 A snapshot holds every difference from the file as you opened it: what people added, and what they
 changed or deleted of the file's own annotations. It applies only to the same bytes, needs the
-permissions <doc:SyncingAnnotations> lists, and stops once pages are edited or redactions applied. Each
+permissions <doc:SyncingAnnotations> lists, and stops fitting once pages are edited or redactions applied.
+Then the sample's `close()` stores the whole file in place of the old one. After a redaction, store the
+copy <doc:Redaction> makes instead, since a plain save keeps what was removed. Each
 store writes the whole snapshot, so with many annotations wait for a pause in the edits. Always store
 once more before you close, as the sample's `close()` does: an edit whose store hasn't finished is
 gone otherwise. The last writer

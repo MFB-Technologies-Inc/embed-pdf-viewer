@@ -107,10 +107,10 @@ your app keeps files. ``SaveMode`` picks how:
 
 > Warning: An `.incremental` file still holds the document as you opened it. Redacted text, a deleted
 > page, a removed attachment and an old author name are all in there, and PDF tools can get them back.
-> After you take out something sensitive, save with `.rewrite`, and don't hand out the original or a
-> ``PDFViewer/saveLayer(_:)`` pair, which includes it. A rewrite drops only what nothing in the file
-> points to any more, so a deleted page can survive it. <doc:Pages> has the way around that, and
-> <doc:AttachmentsAndMetadata> the exception for attached files.
+> Don't hand out the original or a ``PDFViewer/saveLayer(_:)`` pair either, which includes it. A
+> `.rewrite` drops only what nothing in the file points to any more, so a deleted page, a redacted comment
+> or an attached file can survive it. <doc:Redaction>, <doc:Pages> and <doc:AttachmentsAndMetadata> show
+> how to get each out.
 
 A document you haven't changed saves incrementally as the exact bytes you opened.
 
@@ -192,7 +192,8 @@ it can be `nil`, and nothing adds `.pdf` to it.
 
 ### Print it
 
-The package doesn't print, so hand the saved bytes to the system:
+The package doesn't print, so hand the bytes to the system. The sample extracts every page instead of
+saving, because a saved copy of a protected PDF asks for its password again and the system refuses it:
 
 @Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/PrintASavedCopy")
 

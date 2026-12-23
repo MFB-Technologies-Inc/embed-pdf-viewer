@@ -166,7 +166,7 @@ No view in the package applies it, so on the Mac the pointer stays as it is unti
 
 | ``InteractionEvent`` | When |
 |---|---|
-| `.toolChanged` | another tool became active |
+| `.toolChanged` | a tool was made active, also when it already was |
 | `.gestureStarted`, `.gestureEnded`, `.gestureCancelled` | a handler took a press, and how it ended |
 | `.cursorChanged` | the cursor's name changed |
 

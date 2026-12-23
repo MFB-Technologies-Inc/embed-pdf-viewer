@@ -105,7 +105,9 @@ on. `FormFocusNextOptions` can go `backward`, stop only at `empty` fields, `wrap
 ``FormCapability/focus(_:options:)`` goes to one field, and ``FormCapability/focusedField()`` says where
 the cursor is.
 
-All of them need a control on screen to take the cursor, and return `false` without one. In the
+All of them need a control on screen to take the cursor. Without one they return `false`, or `true` when
+the stage plugin is on and scrolls to a page whose control isn't there yet; `focusedField()` says whether
+the cursor arrived. In the
 built-in `FormLayer` only text boxes do. Checkboxes, radio buttons, lists, buttons and signature
 boxes are passed over, so a "Next" button there visits the text fields alone.
 
@@ -137,12 +139,16 @@ A refused value comes back with the status `.rejected`. The old value stands, an
 ## Dates
 
 A date field's `format` is `.date(pattern:)` and a time field's `.time(pattern:)`, also in PDFs made
-elsewhere. The value is text in that pattern, and the package has no call that turns a `Date` into
+elsewhere. Write the value as text in that pattern. The package has no call that turns a `Date` into
 it. `DateFormatter` does, with one trap: PDF patterns write months as `m` and minutes as `M`.
 
 @Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/AddToFormFields", slice: "pattern")
 
 <doc:BuildingForms> lists the pattern letters.
+
+> Note: What you read back isn't always in the pattern. A field takes other text it can read as a date,
+> such as `3 March`, and keeps it as typed, though the page shows it in the pattern. Parse leniently, or
+> check the text, before you send it to something that expects one form.
 
 ## Show the form in your app
 

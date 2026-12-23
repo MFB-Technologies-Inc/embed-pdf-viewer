@@ -1,15 +1,47 @@
-// Mark a name and an area, check the marks, apply them and save a file without the content.
+// Mark a name and an area, check the marks, and make a copy without the content.
 
 // snippet.hide
 import EmbedPDF
 import Foundation
 
+// snippet.show
+enum RedactionProblem: Error { case marksChanged, savingNotAllowed }
+
+/// Applies `marks`, which can't be undone, and returns a new PDF without what was under them.
+/// The viewer needs the redaction, page edit and metadata plugins.
+func redact(_ marks: [AnnotationRef], in document: DocumentInfo, of viewer: PDFViewer) async throws -> Data {
+  let redaction = try await viewer.redaction(for: document)
+  let annotations = try await viewer.annotations(for: document)
+  // Checked before anything changes: `apply` skips a mark that's gone without saying so.
+  guard try await viewer.canDownload(document) else { throw RedactionProblem.savingNotAllowed }
+  let pending = Set(try await redaction.pending().map(\.annotationRef))
+  guard pending.isSuperset(of: marks) else { throw RedactionProblem.marksChanged }
+
+  // Applying leaves the text of a comment with a reply in the file, so delete what the marks touch.
+  // The estimate counts only annotations that are loaded. Deleting one takes its replies too.
+  try await annotations.refresh()
+  while let ref = try await redaction.estimateCollateral(marks).refs.first {
+    try await annotations.delete(ref)
+  }
+  _ = try await redaction.apply(marks)
+
+  // Copying the pages out leaves behind what the rest of the file still held.
+  let pages = try await viewer.pages(of: document).map(\.page)
+  let extracted = try await viewer.pageEdit(for: document).extract(pages)
+  // Only the title comes along, and it often repeats a name.
+  let copy = try await viewer.open(extracted, activate: false)
+  _ = try await viewer.metadata(for: copy).update(MetadataPatch(clear: [.title]))
+  let clean = try await viewer.save(copy, mode: .rewrite)
+  try await viewer.close(copy)
+  return clean
+}
+// snippet.hide
 let data = try Data(contentsOf: URL(fileURLWithPath: "Tests/EmbedPDFTests/Fixtures/report.pdf"))
 let name = "Andreas"
 // snippet.show
 
 let viewer = try PDFViewer(
-  ViewerConfigBuilder().interaction().annotation().selection().search(SearchConfig())
+  ViewerConfigBuilder().interaction().annotation().selection().search(SearchConfig()).pageEdit().metadata()
     .redaction(RedactionConfig(fill: "#000000", overlayText: RedactionOverlayText(color: "#ffffff"))))
 try await viewer.start()
 let document = try await viewer.open(data)
@@ -21,23 +53,9 @@ let area = try await redaction.markArea(Rect(x: 72, y: 600, width: 200, height: 
 try await redaction.updateLabel(area.annotationRef, RedactionLabelPatch(overlayText: "REDACTED"))
 print("Marks:", try await redaction.pendingCount(), "of which found by search:", found.count)
 
-// Load every page's annotations before the estimate, which counts only loaded ones.
-let annotations = try await viewer.annotations(for: document)
-try await annotations.refresh()
-let collateral = try await redaction.estimateCollateral()
-print("Annotations it takes along:", collateral.count)
-
-// A signed document refuses this save. Find out while everything is still there.
-_ = try await viewer.save(document, mode: .rewrite)
-
-// This can't be undone. Ask the user first.
-// Deleted by hand, since the apply leaves the text of one with a reply in the file.
-for ref in collateral.refs { try await annotations.delete(ref) }
-let result = try await redaction.applyAll()
-print("Pages changed:", result.results.filter { $0.status == .applied }.count)
-
-// `.rewrite`, never the default `.incremental`: that one still holds what you removed.
-let clean = try await viewer.save(document, mode: .rewrite)
-print("Clean file:", clean.count, "bytes")
+// Ask the user before this. It's for good.
+let marks = try await redaction.pending().map(\.annotationRef)
+let clean = try await redact(marks, in: document, of: viewer)
+print("Clean copy:", clean.count, "bytes")
 
 try await viewer.destroy()

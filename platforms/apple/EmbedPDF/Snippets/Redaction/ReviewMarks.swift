@@ -6,11 +6,12 @@ import SwiftUI
 
 struct RedactionReview: View {
   let session: PDFReaderModel.Session
-  let share: (Data) -> Void
+  /// Applies these marks, for good, and shares the clean copy.
+  let redact: ([AnnotationRef]) async throws -> Void
   @State private var marks: [RedactionMark] = []
   /// What the user is asked about, which is what gets applied.
   @State private var confirmed: [AnnotationRef] = []
-  @State private var collateral: [AnnotationRef] = []
+  @State private var collateral = 0
   @State private var failure: String?
   @State private var isConfirming = false
   @State private var isApplying = false
@@ -35,7 +36,7 @@ struct RedactionReview: View {
     } message: {
       Text(
         """
-        This can't be undone. It also removes \(collateral.count) annotations and any form fields \
+        This can't be undone. It also removes \(collateral) annotations and any form fields \
         that overlap a mark.
         """)
     }
@@ -57,28 +58,15 @@ struct RedactionReview: View {
   }
 
   private func prepare(_ redaction: RedactionCapability) async throws {
-    let refs = marks.map(\.annotationRef)
-    collateral = try await redaction.estimateCollateral(refs).refs
-    // A signed document refuses this save. Find out while everything is still there.
-    _ = try await session.viewer.save(session.document, mode: .rewrite)
-    confirmed = refs
+    confirmed = marks.map(\.annotationRef)
+    collateral = Int(try await redaction.estimateCollateral(confirmed).count)
     isConfirming = true
   }
 
-  private func apply(_ redaction: RedactionCapability) async throws {
+  private func apply(_: RedactionCapability) async throws {
     isApplying = true
     defer { isApplying = false }
-    // Somebody else may have removed a mark, and an apply skips those silently.
-    let pending = Set(try await redaction.pending().map(\.annotationRef))
-    guard pending.isSuperset(of: confirmed) else {
-      failure = "The marks have changed. Please check them again."
-      return
-    }
-    // Deleted by hand, since the apply leaves the text of one with a reply in the file.
-    let annotations = try await session.viewer.annotations(for: session.document)
-    for ref in collateral { try await annotations.delete(ref) }
-    _ = try await redaction.apply(confirmed)
-    share(try await session.viewer.save(session.document, mode: .rewrite))
+    try await redact(confirmed)
   }
 
   private func run(_ action: @escaping (RedactionCapability) async throws -> Void) {

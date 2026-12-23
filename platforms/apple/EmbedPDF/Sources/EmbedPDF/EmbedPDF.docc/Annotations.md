@@ -446,8 +446,8 @@ the reader says which gestures edit an annotation there.
 Three plugins build on annotations, each with a guide of its own: <doc:Measurements>, <doc:Stamps> and
 <doc:Redaction>.
 
-> Warning: After you apply redactions, save with `.rewrite`, because the default incremental save keeps
-> the original bytes in the file, and what you removed can be recovered from them.
+> Warning: Applying redactions doesn't make the file safe to share. What you removed can be recovered from
+> a plain save. <doc:Redaction> shows how to make a clean copy.
 
 ## In your interface
 

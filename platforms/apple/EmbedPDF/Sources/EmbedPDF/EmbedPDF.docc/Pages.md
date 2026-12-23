@@ -102,7 +102,7 @@ stay as well, and stop working (<doc:Outline>).
 > and hand out that file. It keeps the document's title, and nothing else of the metadata. If the title
 > has to go too, open the extract, clear it with ``MetadataCapability/update(_:)`` and
 > `MetadataPatch(clear: [.title])`, and save with `.rewrite`. The cost of an extract is that it has no
-> outline or attached files either.
+> outline, and none of the files attached to the document. Files attached to the pages you keep come along.
 
 ## Select pages
 

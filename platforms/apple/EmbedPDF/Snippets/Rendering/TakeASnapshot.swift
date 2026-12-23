@@ -18,6 +18,8 @@ struct SnapshotReader: View {
           Task { await tools.buttonTapped(.snapshot) }
         }
         .disabled(tools.isDisabled(.snapshot))
+        // Your own button runs the model, as `ToolPicker` would. Until then every tool is disabled.
+        .task { await tools.task() }
         .task { await follow(session) }
       }
       if let picture {

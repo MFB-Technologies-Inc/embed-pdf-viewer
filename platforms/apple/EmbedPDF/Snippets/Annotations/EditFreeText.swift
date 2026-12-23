@@ -10,6 +10,8 @@ struct FreeTextReaderScreen: View {
   @State private var annotations: AnnotationCapability?
   @State private var edited: AnnotationInfo?
   @State private var text = ""
+  /// The latest text on its way to the viewer.
+  @State private var sending: Task<Void, Never>?
   @FocusState private var isTyping: Bool
 
   var body: some View {
@@ -40,7 +42,12 @@ struct FreeTextReaderScreen: View {
         if edited == nil {
           Button("Edit Text") { Task { await editSelected() } }
         } else {
-          Button("Done") { Task { try? await annotations?.drafts.endTextEdit() } }
+          Button("Done") {
+            Task {
+              await sending?.value
+              try? await annotations?.drafts.endTextEdit()
+            }
+          }
         }
       }
     }
@@ -73,7 +80,11 @@ struct FreeTextReaderScreen: View {
       .background(.white)
       .onAppear { isTyping = true }
       .onChange(of: text) {
-        Task { try? await annotations?.drafts.draftContents(text, of: edited.annotationRef) }
+        // One after the other, so an older text can't land on a newer one.
+        sending = Task { [previous = sending, text] in
+          await previous?.value
+          try? await annotations?.drafts.draftContents(text, of: edited.annotationRef)
+        }
       }
       .id(edited.annotationRef)
   }

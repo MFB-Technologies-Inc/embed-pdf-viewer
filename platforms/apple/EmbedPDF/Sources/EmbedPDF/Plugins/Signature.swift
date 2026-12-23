@@ -235,7 +235,8 @@ public typealias SignatureCompletionStatus = EmbedPDFBindings.SignatureCompletio
 /// left out.
 public typealias SignatureFinishOptions = EmbedPDFBindings.SignatureFinishOptions
 /// What `finish(_:with:)` locks over the signer's part: `.without`, no lock of
-/// its own, or `.fields(lock:)`. Left out, it is the signer's part.
+/// its own, which leaves the default lock of `sign(_:with:)`, or
+/// `.fields(lock:)`. Left out, it is the signer's part.
 public typealias SignatureFinishLock = EmbedPDFBindings.SignatureFinishLock
 /// What `finish(_:with:)` resolves: `.signed(field:result:)`, or
 /// `.incomplete(missing:invalid:)` with nothing signed.

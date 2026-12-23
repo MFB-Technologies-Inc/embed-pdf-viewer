@@ -23,7 +23,7 @@ For a `Package.swift` dependency, replace `<tag>` with your chosen version.
 Depend on `EmbedPDF` for the viewer, `EmbedPDFModels` for observable models,
 and `EmbedPDFUI` for the SwiftUI views.
 
-SwiftPM downloads the prebuilt engine, about 332 MiB, so nothing builds Rust. It needs Xcode 27.1
+SwiftPM downloads the prebuilt engine, about 124 MiB, so nothing builds Rust. It needs Xcode 27.1
 or later.
 
 ## Quick start

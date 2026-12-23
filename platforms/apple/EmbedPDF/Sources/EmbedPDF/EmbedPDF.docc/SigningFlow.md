@@ -116,7 +116,8 @@ person to those fields. `.signed` carries the result. Save the document then.
 Finishing locks the signer's part, so later signers can't change it: every other field in the group
 except its signature fields, and every `.anyone` field that holds a value. In a form without groups it
 locks the fields that belong to no group and hold a value. Pass `lock: .fields(lock:)` in
-`SignatureFinishOptions` to choose others, or `.without` for none. An empty `.anyone` field stays
+`SignatureFinishOptions` to choose others. `.without` doesn't unlock anything in a form with groups: it
+leaves the choice to `sign`, which locks the rest of the group and every filled `.anyone` field too. An empty `.anyone` field stays
 open for the next signer.
 
 | `finish` throws | What happened |

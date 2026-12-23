@@ -14,8 +14,8 @@ Each row names the article with the details, and the workaround when there is on
 | A render is pixels on opaque white, with no image encoder | Encode the `CGImage` with ImageIO: <doc:Rendering> |
 | No server engine | The engine runs on the device only: <doc:Security> |
 | No call adds, changes or removes a password | None: <doc:OpeningAndSaving> |
-| A signed document refuses a rewrite, the save that leaves redacted content out | Redact before anyone signs, or extract the pages: <doc:Redaction> |
-| A redaction leaves the text of a marked comment that has a reply in the file | Delete the comment before you apply: <doc:Redaction> |
+| A signed document refuses a `.rewrite` save | Extract the pages: <doc:Pages> |
+| A redacted document can still hold some of what was removed, also after a rewrite | Share an extracted copy: <doc:Redaction> |
 | A rewrite keeps a deleted page that an outline item, link, form field or tag still points to | Extract the pages you keep: <doc:Pages> |
 
 ## Fonts
@@ -62,7 +62,7 @@ certificates. The protection a signature gives a document can't be turned off. S
 
 The scope and the identity belong to the viewer, so a document that needs another scope needs another
 viewer. There's no read-only switch: write a scope without the edit permissions (<doc:Permissions>). A
-thrown ``PDFError`` doesn't name the permission that was missing.
+thrown ``PDFError`` has no field for the permission that was missing: only its `detail` mentions it.
 
 Sync needs a transport, a server and a ``SyncStorage`` of your own, and it covers annotations, not form
 fields or stacking order: <doc:SyncingAnnotations>.

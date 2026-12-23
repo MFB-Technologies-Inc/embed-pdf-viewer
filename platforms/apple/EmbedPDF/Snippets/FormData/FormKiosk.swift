@@ -16,6 +16,10 @@ struct FormKiosk: View {
   @State private var progress = ""
   @State private var problem: String?
   @State private var busy = false
+  /// Why an answer was refused, by field name, until another one lands or the visitor has been told.
+  @State private var refused: [String: String] = [:]
+  /// The failed write the visitor has been told about.
+  @State private var toldError: PDFError?
   /// Goes up for each person; a new one opens the blank form again.
   @State private var visitor = 0
 
@@ -38,6 +42,7 @@ struct FormKiosk: View {
 
   /// Opens the form and keeps the count of required fields right.
   private func run() async {
+    (refused, toldError) = ([:], nil)
     await reader.open(blankForm, name: "Registration")
     guard case let .ready(session) = reader.phase,
       let form = try? await session.viewer.form(for: session.document)
@@ -47,8 +52,13 @@ struct FormKiosk: View {
     await count(form)
     for await event in events {
       switch event {
-      case .valueChanged, .resynced: await count(form)
-      case let .validationRejected(_, messages): problem = messages.first
+      case let .valueChanged(field, _):
+        refused[field.name] = nil
+        await count(form)
+      case .resynced: await count(form)
+      case let .validationRejected(field, messages):
+        refused[field.name] = messages.first ?? "That value doesn't fit."
+        problem = messages.first
       default: break
       }
     }
@@ -93,8 +103,14 @@ struct FormKiosk: View {
       _ = try await form.focus(box.fieldRef)
       return false
     }
-    // A box whose page has scrolled away has nowhere to put it back.
-    if layer.error != nil {
+    // A box whose page has scrolled away has nowhere to put it back. Said once: the next tap goes on.
+    if let (name, reason) = refused.first {
+      refused = [:]
+      problem = "“\(name)” is without your answer: \(reason)"
+      return false
+    }
+    if let error = layer.error, error != toldError {
+      toldError = error
       problem = "An answer wasn't saved. Please look through the form and enter it again."
       return false
     }

@@ -38,7 +38,7 @@ struct ToolbarReaderScreen: View {
           if let session {
             ShareLink(
               item: SharedPDF(
-          viewer: session.viewer, document: session.document, form: session.form),
+                viewer: session.viewer, document: session.document, form: session.form),
               preview: SharePreview("Shared.pdf")
             )
             .disabled(!canShare)

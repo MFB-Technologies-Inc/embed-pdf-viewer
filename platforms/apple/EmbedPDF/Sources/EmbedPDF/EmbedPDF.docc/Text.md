@@ -185,7 +185,9 @@ For a find bar or a drag-to-select overlay in your own interface, `EmbedPDFModel
 
 The overlay draws no handles at the ends of a selection. To add them, take the ends from
 ``SelectionCapability/snapshot()``, whose `start` and `end` each have a `rect`, and call
-``SelectionCapability/extend(to:on:)`` as the end handle is dragged.
+``SelectionCapability/extend(to:on:)`` as the end handle is dragged. That moves the end the selecting
+finished at, which is the `start` after a drag backward. When the snapshot's `direction` isn't
+`.forward`, select its range again with ``SelectionCapability/select(_:)-(SelectionInput)`` first.
 
 The overlay also takes its color as `tint`, and ignores the `color` and `handles` in
 `SelectionSettings`; those are for a view of your own. The third setting, `dragThresholdPx`, is how

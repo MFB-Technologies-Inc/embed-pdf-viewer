@@ -11,11 +11,16 @@ itself. Leave it out and none of that runs.
 @Snippet(path: "EmbedPDF/Snippets/LinksAndActions/ReadLinks")
 
 A ``LinkItem`` has its page, its `bounds` in page points and its target. Links load a page at a time,
-so call ``LinkCapability/ensureLoaded(_:)`` first; ``LinkCapability/allLinks()`` returns only what's
-loaded. With the annotation plugin in the viewer, which `PDFReaderModel` adds unless you pass `features`
-without `.tools`, the links come from its list instead and `ensureLoaded` returns at once. Wait for
-``AnnotationCapability/whenSynced()`` there, or a page can read as having no links just after opening. ``LinkCapability/link(at:on:)`` finds the one at a point. `status(for:)` reads `forbidden` when
-the scope doesn't let you read annotations.
+so call ``LinkCapability/ensureLoaded(_:)`` before ``LinkCapability/links(on:)`` or
+``LinkCapability/link(at:on:)``, which finds the one at a point. ``LinkCapability/allLinks()`` loads
+every page itself, which takes a while in a long document.
+
+With the annotation plugin in the viewer, which `PDFReaderModel` adds unless you pass `features` without
+`.tools`, the links come from its list instead, and neither call waits for it. Wait for
+``AnnotationCapability/whenSynced()`` there, or a page can read as having no links just after opening.
+
+A scope without `doc.annotate.read` doesn't hide the links: without the annotation plugin they load all
+the same.
 
 ## Follow a link
 

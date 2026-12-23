@@ -110,8 +110,9 @@ It needs the interaction plugin, and both `doc.render` and `doc.content.copy`; c
 
 Activate ``ToolID/snapshot``, and ``RenderCapability/snapshotChanges`` delivers a
 ``RenderSnapshot`` for each box, or `nil` when it's cleared. Picking another tool clears it.
-``RenderSnapshot/image()`` renders on demand, turned as the page is shown, at 2 pixels per point
-unless you change the `snapshot.scale` setting. Get the image before the document closes.
+The picture starts rendering when the box is taken, whether you use it or not, and
+``RenderSnapshot/image()`` waits for it. It's turned as the page is shown, at 2 pixels per point unless you
+change the `snapshot.scale` setting. Get the image before the document closes.
 
 No view draws the box, which is why the sample does. ``RenderCapability/snapshotBox(on:)`` has it
 in page points while it's dragged and after.

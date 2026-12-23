@@ -114,8 +114,9 @@ nobody can redesign the form, draw on it or save it. The reader has no search, l
 because `features` names only `.forms`.
 
 Two steps in `send` are easy to miss. `commitDrafts()` writes the text that's still in an open
-editor, but it doesn't throw. Text that didn't land is still a draft afterwards, so the kiosk looks for
-one, and for `error`, before it submits. Then the form opens again instead of
+editor, but it doesn't throw. Text that didn't land is a draft again while its page is loaded, so the kiosk
+looks for one first. On a page that has scrolled away the text is gone, so the kiosk keeps track of refused
+answers itself and mentions them once before it submits. Then the form opens again instead of
 resetting. That costs a moment, but ``FormCapability/reset(_:)`` would leave pictures in image fields and
 keep the page and zoom of the last visitor.
 

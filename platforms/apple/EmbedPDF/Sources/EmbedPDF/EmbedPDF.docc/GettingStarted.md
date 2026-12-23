@@ -57,8 +57,8 @@ machine.
 
 > Important: The package needs Xcode 27.1 or later.
 
-> Note: The engine archive is about 332 MiB, with four slices: `ios-arm64`, `ios-sim-arm64`,
-> `darwin-static-arm64` and `darwin-static-x64`. There's no x86_64 simulator slice, so an iOS
+> Note: The engine archive is a download of about 124 MiB, with three slices: `ios-arm64`,
+> `ios-arm64-simulator` and `macos-arm64_x86_64`. There's no x86_64 simulator slice, so an iOS
 > simulator on an Intel Mac can't run it.
 
 ## Let a macOS app read the file
@@ -109,7 +109,9 @@ already has a `ToolModel`, so give it to a `ToolPicker`:
 yourself.
 
 `ToolPicker` shows one button per tool you name, with the label you give it. A tool that isn't
-registered, such as a form tool without `.forms`, shows a disabled button. ``ToolID/builtIn``
+registered, such as a form tool without `.forms`, shows a disabled button. If you make your own
+buttons over the `ToolModel` instead, run its `task()` in a `.task` of the view. Until it has run,
+`isDisabled(_:)` is `true` for every tool. ``ToolID/builtIn``
 lists every tool id the package names, which is more than any one reader registers, so name
 the tools you want to offer.
 

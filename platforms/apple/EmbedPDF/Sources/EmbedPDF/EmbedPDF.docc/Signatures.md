@@ -89,8 +89,9 @@ Every level refuses page changes, new or changed fields, attachments and redacti
 document timestamps that need. The cost is that fields stay open, so lock the ones that matter.
 
 Certifying after someone has signed throws `operation-failed`.
-``SignatureCapability/canCertify()`` answers whether to offer it, and needs `allowCertify` in
-``SignatureConfig`` and the `doc.sign.certify` permission.
+``SignatureCapability/canCertify()`` checks `allowCertify` in ``SignatureConfig`` and the
+`doc.sign.certify` permission, but not for signatures, so offer it only while
+``SignatureCapability/signatures()`` is empty too.
 
 > Important: `allowCertify` guards your interface, not the call. `sign` with a `certify` level
 > checks only the permission. To keep a user from certifying, leave `doc.sign.certify` out of the

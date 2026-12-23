@@ -21,7 +21,8 @@ func exchange(
       // Trusts what it's given: `incoming` holds changes your server already checked.
       for await text in incoming { _ = try await sync.apply(DocumentSync.parseChange(text)) }
     }
-    try await group.waitForAll()
+    // Not `waitForAll()`, which would keep receiving after a send has failed.
+    while try await group.next() != nil {}
   }
 }
 

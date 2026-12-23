@@ -36,6 +36,10 @@ struct SigningBar: View {
   @State private var isAsking = false
   @State private var isFinishing = false
   @State private var message: String?
+  /// Why an answer was refused, by field name, until another one lands or the signer has been told.
+  @State private var refused: [String: String] = [:]
+  /// The failed write the signer has been told about.
+  @State private var toldError: PDFError?
 
   var body: some View {
     HStack {
@@ -45,7 +49,7 @@ struct SigningBar: View {
           .disabled(progress.missing.isEmpty)
       }
       if canFinish {
-        Button("Finish") { isAsking = true }
+        Button("Finish") { Task { await askToFinish() } }
           .disabled(isFinishing)
       }
       if let message { Text(message) }
@@ -54,6 +58,7 @@ struct SigningBar: View {
       Button("I agree, sign it") { Task { await finish() } }
     }
     .task(id: session.document.id) { await follow() }
+    .task(id: session.document.id) { await followAnswers() }
   }
 
   private func follow() async {
@@ -71,6 +76,35 @@ struct SigningBar: View {
       let latest = try? await form.validate()
       if latest != progress { progress = latest }
       canFinish = (try? await signatures.canFinish()) ?? false
+    }
+  }
+
+  private func followAnswers() async {
+    guard let form = try? await session.viewer.form(for: session.document) else { return }
+    for await event in form.events {
+      switch event {
+      case let .validationRejected(field, messages):
+        refused[field.name] = messages.first ?? "That value doesn't fit."
+      case let .valueChanged(field, _): refused[field.name] = nil
+      default: break
+      }
+    }
+  }
+
+  /// Signing can't be undone, so an answer that didn't get into the form is mentioned first, once.
+  /// One refused on a page that has scrolled away is gone from its box, and nothing else says so.
+  private func askToFinish() async {
+    guard let layer = session.form else { return }
+    await layer.commitDrafts()
+    if let (name, reason) = refused.first {
+      refused = [:]
+      message = "“\(name)” is without your answer: \(reason)"
+    } else if let error = layer.error, error != toldError {
+      toldError = error
+      message = "An answer wasn't saved. Look through the form before you sign."
+    } else {
+      message = nil
+      isAsking = true
     }
   }
 

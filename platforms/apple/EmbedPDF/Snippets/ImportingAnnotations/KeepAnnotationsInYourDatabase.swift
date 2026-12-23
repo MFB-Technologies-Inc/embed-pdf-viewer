@@ -12,11 +12,14 @@ struct StoredAnnotations {
   let viewer: PDFViewer
   /// Replaces what's stored for this file.
   let store: @Sendable ([String]) async throws -> Void
+  /// Replaces the file itself, and drops what's stored for the old one.
+  let replaceFile: @Sendable (Data) async throws -> Void
   private let storing: Task<Void, Never>
 
   init(
     of document: DocumentInfo, in viewer: PDFViewer, stored: [String],
-    store: @escaping @Sendable ([String]) async throws -> Void
+    store: @escaping @Sendable ([String]) async throws -> Void,
+    replaceFile: @escaping @Sendable (Data) async throws -> Void
   ) async throws {
     let sync = viewer.clientSync(for: document)
     // Applied changes aren't undo steps, so the user's first undo doesn't take them away.
@@ -25,6 +28,7 @@ struct StoredAnnotations {
     self.document = document
     self.viewer = viewer
     self.store = store
+    self.replaceFile = replaceFile
     storing = Task {
       for await event in events {
         switch event {
@@ -34,7 +38,7 @@ struct StoredAnnotations {
           } catch {
             // `close()` cancelled this one, and stores for itself.
             if Task.isCancelled { return }
-            // Not lost: the next edit stores everything again, and so does `close()`.
+            // Not lost while the document is open: `close()` stores everything again.
             print("not stored yet:", error)
           }
         default: break
@@ -50,7 +54,12 @@ struct StoredAnnotations {
     storing.cancel()
     await storing.value
     let sync = viewer.clientSync(for: document)
-    try await store(Self.parts(of: sync))
+    do {
+      try await store(Self.parts(of: sync))
+    } catch PDFError.Code.needsNewBase {
+      // Pages were edited or redactions applied, so a snapshot no longer fits the old file.
+      try await replaceFile(viewer.save(document))
+    }
     try await viewer.close(document)
   }
 
@@ -62,11 +71,14 @@ struct StoredAnnotations {
 
 // snippet.hide
 actor Database {
+  var file: Data
   var parts: [String] = []
+  init(file: Data) { self.file = file }
   func write(_ new: [String]) { parts = new }
+  func replace(_ new: Data) { (file, parts) = (new, []) }
 }
 let data = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments.dropFirst().first ?? "Sample.pdf"))
-let viewer = try PDFViewer(ViewerConfigBuilder().interaction().annotation().history())
+let viewer = try PDFViewer(ViewerConfigBuilder().interaction().annotation().history().pageEdit())
 try await viewer.start()
 // A file with two notes of its own.
 let blank = try await viewer.open(data)
@@ -75,29 +87,34 @@ for text in ["first", "second"] {
   _ = try await viewer.annotations(for: blank).create(
     NoteAnnotationDraft(rect: Rect(x: 72, y: 72, width: 20, height: 20), contents: .value(text)), on: page)
 }
-let file = try await viewer.save(blank)
-let database = Database()
+let database = Database(file: try await viewer.save(blank))
 
 /// Opens the file with what's stored, lets `edit` run, and closes it again.
-func session(_ edit: (AnnotationCapability) async throws -> Void) async throws {
-  let document = try await viewer.open(file, sync: .client)
+func session(_ edit: (AnnotationCapability, DocumentInfo) async throws -> Void) async throws {
+  let document = try await viewer.open(database.file, sync: .client)
   let annotations = try await viewer.annotations(for: document)
   let stored = try await StoredAnnotations(of: document, in: viewer, stored: await database.parts) {
     // A real database takes a moment.
     try? await Task.sleep(for: .milliseconds(50))
     await database.write($0)
-  }
+  } replaceFile: { await database.replace($0) }
   try await annotations.refresh()
   print(try await annotations.list().map { $0.contents ?? "" })
   print("can undo:", try await viewer.history(for: document).canUndo())
-  try await edit(annotations)
+  try await edit(annotations, document)
   try await stored.close()
 }
-try await session { annotations in
+try await session { annotations, _ in
   let notes = try await annotations.list().map(\.annotationRef)
   try await annotations.update(notes[0], NoteAnnotationPatch(contents: .value("changed")))
   _ = try await annotations.threads.reply(to: notes[0], "a reply")
   try await annotations.delete(notes[1])
 }
-try await session { _ in }
+try await session { annotations, document in
+  let pages = try await viewer.pages(of: document).map(\.page)
+  _ = try await viewer.pageEdit(for: document).rotate(pages, by: .clockwise)
+  try await annotations.delete(try await annotations.list()[1].annotationRef)
+}
+try await session { _, _ in }
+print("stored parts:", await database.parts.count)
 try await viewer.destroy()

@@ -15,13 +15,18 @@ enum PrintFailure: Error { case notAllowed, notPrintable }
 @MainActor
 func printDocument(in session: PDFReaderModel.Session, jobName: String) async throws {
   let (viewer, document) = (session.viewer, session.document)
-  // Saved bytes print at full quality and are a copy, so both permissions apply.
+  // The bytes print at full quality and are a copy, so both permissions apply.
   guard try await viewer.allows(.printHigh, in: document),
     try await viewer.canDownload(document)
   else { throw PrintFailure.notAllowed }
   // Text in an open form field isn't in the document yet.
   await session.form?.commitDrafts()
-  let bytes = try await viewer.save(document)
+  // Neither is a drawing that waits for its next stroke.
+  try? await viewer.annotations(for: document).drafts.finishInkDraft()
+  // An extract, since a saved copy keeps the PDF's password and the system can't print that. The
+  // viewer needs the page edit plugin: `PDFReaderModel(configure: { $0.pageEdit() })`.
+  let pages = try await viewer.pages(of: document).map(\.page)
+  let bytes = try await viewer.pageEdit(for: document).extract(pages)
 
   #if canImport(UIKit)
     guard UIPrintInteractionController.canPrint(bytes) else { throw PrintFailure.notPrintable }

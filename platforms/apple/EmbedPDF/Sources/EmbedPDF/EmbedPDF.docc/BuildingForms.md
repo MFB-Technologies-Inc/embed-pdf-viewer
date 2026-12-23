@@ -138,8 +138,8 @@ Setting and clearing the same one throws ``PDFError/Code/invalidInput``.
 
 - `name` renames the last part only: `"contact"` turns `billing.name` into `billing.contact`, and
   a name with a dot is refused.
-- `options` replaces the whole list. A chosen value that's no longer in it stays until someone
-  picks again.
+- `options` replaces the whole list. A chosen value that's no longer in it is lost, and the field reads
+  empty, unless it's a dropdown people can type in. Read the value first if you need it.
 - `maxLength` can't go below the length of the text already there.
 
 The settings marked "JSON only" above go through ``FormCapability/update(_:patchJSON:)``, as
@@ -166,7 +166,8 @@ It's never the field's value, and it doesn't print.
 
 ## Dates and times
 
-Give a text field or a dropdown a format, and only dates in that pattern get in:
+Give a text field or a dropdown a format, and it refuses text that can't be read as a date in that
+pattern. It's lenient: with `yyyy-mm-dd` it takes `3 March` and `2025-3-4` too, and stores them as typed.
 
 @Snippet(path: "EmbedPDF/Snippets/BuildingForms/CreateFields", slice: "date")
 

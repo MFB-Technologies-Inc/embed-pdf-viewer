@@ -57,12 +57,17 @@ struct ArrangedReader: View {
         Picker("Layout", selection: $arrangement) {
           ForEach(PageArrangement.allCases) { Text($0.rawValue).tag($0) }
         }
+        .disabled(!isReady)
       }
       .onChange(of: arrangement) { _, arrangement in
         guard case let .ready(session) = model.phase else { return }
         Task { try? await session.reader.stage.updateSettings(arrangement.settings) }
       }
       .task { await model.open(url) }
+  }
+
+  private var isReady: Bool {
+    if case .ready = model.phase { true } else { false }
   }
 }
 // snippet.end

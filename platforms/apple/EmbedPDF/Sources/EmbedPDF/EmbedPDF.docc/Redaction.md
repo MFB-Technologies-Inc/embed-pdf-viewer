@@ -5,18 +5,15 @@ Take text, images and drawings out of a page for good, and save a file that no l
 Redaction has two steps. You mark regions, which changes nothing on the page and can be taken back. Then
 you apply the marks, which removes the content under them.
 
-> Warning: Applying can't be undone. And only a `.rewrite` save, `viewer.save(document, mode: .rewrite)`,
-> leaves the removed content out of the file. The default incremental save keeps the original file, byte
-> for byte, at the start of the new one, so anyone can get back what you removed.
+> Warning: Applying can't be undone, and it isn't enough by itself. The document you applied to can
+> still hold what you removed, whichever way you save it. Hand out a copy made as the sample below does:
+> delete the annotations under the marks, apply, extract every page and clear the title.
 >
-> A signed document refuses a rewrite with `permission-denied`, though it doesn't refuse the apply. Redact
-> before anyone signs. The file you opened, on disk or on your server, still has everything.
->
-> Delete the annotations under your marks yourself, before you apply. The apply takes them off the page,
-> but one that has a reply keeps its text in the file, rewritten or extracted. The samples below do it.
+> The default incremental save is the worst choice. It keeps the original file, byte for byte, at the
+> start of the new one. The file you opened, on disk or on your server, still has everything too.
 
 ``RedactionCapability`` comes from ``PDFViewer/redaction(for:)``. Its plugin needs interaction and
-annotation, and marking text also needs selection or search:
+annotation, and marking text also needs selection or search. The copy takes page edit and metadata too:
 
 @Snippet(path: "EmbedPDF/Snippets/Redaction/RedactAndSave")
 
@@ -54,9 +51,8 @@ to tell the user, and the `refs` to delete. ``AnnotationCapability/delete(_:hist
 replies too. The estimate sees only annotations that are loaded, so call
 ``AnnotationCapability/refresh()`` first, and it leaves out form fields.
 
-The sample applies the marks the user confirmed, not ones that arrived since. It also tries the
-rewrite before anything is removed, because a document that refuses it would leave you with content
-gone from the page and no clean file.
+The view applies the marks the user confirmed, not ones that arrived since. Its `redact` closure is where
+you call the function from the first sample and share what it returns.
 
 The reader installs no redaction plugin by itself. Add it with
 `PDFReaderModel(configure: { $0.redaction(RedactionConfig()) })`.
@@ -98,28 +94,41 @@ one is running, and a save waits for it.
 | Text | the characters whose place is marked, not their neighbours. Invisible text, such as the text layer of a scan, goes too |
 | Images | the pixels inside the mark are erased, and the rest of the picture stays. For a slanted mark that's the box around it |
 | Drawings | the parts of lines, shapes and fills inside the mark |
-| Annotations and form fields | the whole annotation or field box, even where only a part overlaps, with its popup. Replies outside the mark stay, and keep its text in the file, so delete it first |
+| Annotations and form fields | the whole annotation or field box, even where only a part overlaps, with its popup. Replies outside the mark stay |
 
 Text or a logo that several pages share, such as a letterhead, is removed only on the pages you marked.
 
 > Important: Redaction works on pages. It leaves the title and other metadata, the outline, and
-> attached files as they are, and a rewrite save keeps them. Check those for the same words, with
+> attached files as they are, and saving the document keeps them. Check those for the same words, with
 > <doc:AttachmentsAndMetadata> and <doc:Outline>. Search doesn't look inside annotations, so
 > `markMatches` misses comments and text boxes. Read their `contents` from
 > ``AnnotationCapability/list(_:)``, and form values from ``FormCapability/exportValues()``.
 
-## Save, and check before you share
+## Make a copy that's safe to share
 
-Save with `.rewrite`, open the result, and search it for what you removed. A rewrite has a cost: it drops
-the file's revision history, and it's the save that a signed document refuses. If the document already
-carries a signature, redact the unsigned original instead. Without one, apply the marks and
-``PageEditCapability/extract(_:)`` every page: that new file doesn't have the content either. It has no
-outline or attached files, and of the metadata only the title. A title often repeats a name you just
-redacted: open the extract, clear it with ``MetadataCapability/update(_:)`` and
-`MetadataPatch(clear: [.title])`, and save with `.rewrite`. A signature copied along with its page is
-no longer valid.
-``SignatureCapability/signatures()`` tells you before you start. See <doc:OpeningAndSaving> for the two
-modes.
+``PageEditCapability/extract(_:)`` copies the pages into a new PDF, and what the rest of the file held stays
+behind. It has a cost: the copy has no outline, metadata or accessibility tags, and none of the files
+attached to the document. The title is the exception. It comes along and often repeats a name you just redacted, which is why the sample opens
+the copy, clears it and saves with `.rewrite`. Open the result and search it before you send it.
+
+> Important: Files attached to a page come along with it. List them with
+> ``AttachmentCapability/files()`` and remove the ones that shouldn't, before you extract. A PDF can also
+> tie a file to a page without an annotation (`/AF`). The package doesn't list those, and they stay.
+
+It also works on a signed document, where a rewrite throws `permission-denied`. A signature copied along
+with its page is no longer valid.
+
+If you need the outline or the attached files, save the document itself with `.rewrite`. Three things then
+keep their text in the file, though the page no longer shows them:
+
+| What was under the mark | How to get it out |
+|---|---|
+| An annotation with a reply | Delete it before you apply |
+| A form field with a calculate script | Delete it with ``FormCapability/delete(_:)`` before you apply |
+| An annotation in a tagged PDF | Only the copy leaves it out |
+
+The first keeps its text in an extract as well, so the sample always deletes. <doc:OpeningAndSaving>
+explains the two save modes.
 
 ## Permissions
 
@@ -131,7 +140,8 @@ modes.
 | ``RedactionCapability/canApply()`` | `doc.redact`, `doc.pages.modify` and `doc.annotate.modify`, all three |
 
 So one person can mark and another approve. See <doc:Permissions>. ``RedactionCapability/canApply()`` can be
-`true` for a signed document, so it isn't a check for the rewrite.
+`true` for a signed document, so it isn't a check for a `.rewrite` save. A copy also needs `doc.download`,
+and `doc.annotate.modify` or a rule that lets the person delete what's under the marks.
 
 ## Follow the marks
 
