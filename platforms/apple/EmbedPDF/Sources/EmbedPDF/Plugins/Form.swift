@@ -669,6 +669,10 @@ public struct FormCapability: Sendable {
   /// One field's value, in the shape `setValue(_:for:)` takes, so you can
   /// write it back as it is.
   ///
+  /// > Warning: A checkbox field with several boxes reads as checked or not,
+  /// > and writing that back checks its first box. Read each widget's
+  /// > `toggle` for the box that's checked.
+  ///
   /// - Parameter ref: The field to read.
   /// - Returns: The value, or `nil` for a field the form doesn't have or
   ///   one with no value to read.

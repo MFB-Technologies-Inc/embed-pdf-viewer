@@ -9,6 +9,7 @@ func autosave(_ form: FormCapability, store: @Sendable (String) async -> Void) a
   for await event in form.events {
     switch event {
     case .valueChanged, .resynced:
+      // Doesn't say which box is checked in a checkbox field with several.
       if let values = try? await form.exportValues() { await store(values) }
     case let .validationRejected(field, messages):
       print(field.name, messages.joined(separator: "\n"))

@@ -29,6 +29,18 @@ fails and nothing is written; <doc:FormsAndSignatures> says which fields do that
 The package doesn't read or write FDF or XFDF. To exchange values with a tool that speaks one of
 them, convert it to and from this JSON.
 
+### Checkboxes with several boxes
+
+> Warning: A checkbox field can have several boxes, such as "Yes" and "No". Every call that moves values
+> knows only that one is checked, not which, and importing that checks the first. So a "No" arrives as a
+> "Yes", and nothing reports it. That goes for `exportValues()`, for a bundle, for
+> ``FormCapability/value(of:)`` written back, and for a duplicate that keeps its values. A saved PDF is right.
+
+When your forms have such a field, put the checked box's export value in the JSON, here and before you send
+values to a server. After importing a bundle, import these values too:
+
+@Snippet(path: "EmbedPDF/Snippets/FormData/MoveFormData", slice: "boxes")
+
 ## Reset
 
 @Snippet(path: "EmbedPDF/Snippets/FormData/MoveFormData", slice: "reset")
@@ -53,7 +65,7 @@ fields for anyone (`.forAnyone`).
 ## Copy the form itself
 
 A bundle holds fields with their settings, scripts, boxes and values, as one JSON text you can
-store in a file or a database:
+store in a file or a database. The value of a `noExport` field stays behind, and nothing reports it:
 
 @Snippet(path: "EmbedPDF/Snippets/FormData/MoveFormData", slice: "design")
 
@@ -113,7 +125,8 @@ The scope is what makes it a kiosk: without `doc.forms.modify`, `doc.annotate.mo
 nobody can redesign the form, draw on it or save it. The reader has no search, links or tools,
 because `features` names only `.forms`.
 
-Two steps in `send` are easy to miss. `commitDrafts()` writes the text that's still in an open
+`exportValues()` can't tell which of several boxes is checked: see "Checkboxes with several boxes" above
+when the form has such a field. Two steps in `send` are easy to miss. `commitDrafts()` writes the text that's still in an open
 editor, but it doesn't throw. Text that didn't land goes back into its box while the page is loaded, and is
 gone on a page that has scrolled away. So the kiosk keeps a list of refused answers itself and asks before
 it submits without them. Then the form opens again instead of

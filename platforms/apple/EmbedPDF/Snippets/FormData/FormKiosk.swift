@@ -112,6 +112,7 @@ struct FormKiosk: View {
       if let field { try await show(field, session, form) }
       return
     }
+    // Doesn't say which box is checked in a checkbox field with several.
     try await submit(try await form.exportValues())
     // Opening the blank form again leaves nothing of this person's behind.
     visitor += 1

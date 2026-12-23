@@ -2,8 +2,8 @@
 
 Measure distances, perimeters and areas on a page, in the real units of the drawing.
 
-A measurement is an annotation: a line, a polyline or a polygon that carries a scale, with its value as
-its text. ``MeasurementCapability`` keeps each page's scale and works out the values. Its plugin needs
+A measurement is an annotation: a line, a polyline or a polygon that carries a scale and a dimension
+`intent`, with its value as its text. ``MeasurementCapability`` keeps each page's scale and works out the values. Its plugin needs
 interaction and annotation.
 
 @Snippet(path: "EmbedPDF/Snippets/Measurements/SetAScaleAndMeasure")

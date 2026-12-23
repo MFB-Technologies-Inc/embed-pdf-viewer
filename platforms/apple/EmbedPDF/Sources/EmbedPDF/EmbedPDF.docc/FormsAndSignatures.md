@@ -32,7 +32,7 @@ Prefer a field's own `fieldRef` once you hold one, since a rename changes the na
 | `family` | `.text`, `.checkbox`, `.radio`, `.combobox`, `.listbox`, `.pushbutton`, `.signature` or `.unknown` |
 | `alternateName` | The name people should see, also read out by VoiceOver |
 | `required`, `readOnly` | What the form asks of the person filling it in |
-| `noExport`, `mappingName` | Hints for form submission. ``FormCapability/exportValues()`` ignores `noExport` |
+| `noExport`, `mappingName` | Hints for form submission. ``FormCapability/exportValues()`` ignores `noExport`, but a bundle leaves the value out: <doc:FormData> |
 | `placeholder`, `purpose`, `format` | What an empty box says, what the field is for, and its date or time pattern |
 | `assignment`, `groupId` | Who fills it in: one signer's group, anyone, or no one in particular |
 | `lockedBy` | The signature that locked the field, `nil` when none did |
@@ -53,7 +53,7 @@ What you read and what you write depend on the family:
 | Family | Read in `detail` | Write | Clear |
 |---|---|---|---|
 | Text | `value` | `.value(value:)` | `.value(value: nil)` |
-| Checkbox | `checked`, `exportValue` | `.checked(checked:)` | `.checked(checked: false)` |
+| Checkbox | `checked`, `exportValue`; with several boxes, each widget's `toggle` | `.checked(checked:)` | `.checked(checked: false)` |
 | Radio group | `value`, `"Off"` for none | `.value(value:)` with a button's export value | `.value(value: nil)` |
 | Dropdown | `value`, `options` | `.value(value:)` with an option's `value` | `.value(value: nil)` |
 | List | `selectedValues`, `options` | `.selectedValues(values:)` | `.selectedValues(values: [])` |
@@ -74,7 +74,8 @@ Every write checks the value against the field:
 
 A checkbox field can have several boxes with different export values, such as "Yes" and "No".
 Write `.value(value: "No")` to check that one; each box's `toggle` says what it stands for and
-whether it's checked.
+whether it's checked. The field's `detail` doesn't: its `exportValue` is the first box's, also when "No" is
+checked. Moving such values takes care too: <doc:FormData>.
 
 ``FormCapability/setValues(_:)`` writes several fields as one step to undo. It doesn't throw for one
 bad entry: read `failed`. It also skips the fields' own keystroke and validate scripts, so call

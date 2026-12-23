@@ -25,8 +25,9 @@ The annotation plugin needs interaction. Reach it with ``PDFViewer/annotations(f
 | File attachment | An icon that holds a file | None: see Attach a file, below | `attachment` |
 | Redaction | A region to remove | ``RedactionAnnotationDraft``: <doc:Redaction> | `redact` |
 
-The tools are ``ToolID`` values, written with hyphens in JSON (`free-text`), and <doc:AnnotationTools> says what a tap or a drag does with each. A
-measurement is a line, polyline or polygon with a scale: <doc:Measurements>.
+The tools are ``ToolID`` values, written with hyphens in JSON (`free-text`), and <doc:AnnotationTools> says what a
+tap or a drag does with each. A measurement is a line, polyline or polygon with a scale and a dimension
+`intent`: <doc:Measurements>.
 
 ## Read
 
@@ -77,8 +78,9 @@ Three members repeat across the drafts and patches:
 
 Rich text sets `contents` to its plain text. A free-text note written with the rich text
 "Checked " and a bold "twice" reads back `"Checked twice"` in `contents`. A line drawn 144 points
-long with a scale of `1 in = 1 ft` reads back its scale in `measure` and the label the engine
-works out from it, `"18.00 ft"`, in `contents`.
+long with `intent: .value(.lineDimension)` and a scale of `1 in = 1 ft` reads back its scale in `measure` and
+the label the engine works out from it, `"2.00 ft"`, in `contents`. Without the intent it stays a plain line
+with no value. ``MeasurementCapability/createMeasurement(_:)`` sets both for you.
 
 > Important: Each write is checked against the engine's schema. A scale needs its `x`, `distance`
 > and `area` formats, or the write throws ``PDFError/Code/invalidInput`` ("Missing x formats").
@@ -136,7 +138,7 @@ the kind alone.
 A mark that becomes a highlight keeps its `normal` blend mode, so it paints over the text. Send
 `"blendMode":"multiply"` too. Any other change of kind throws ``PDFError/Code/invalidInput``, with the
 kinds it can become in the message. So does a strikeout that belongs to a replacement, until you clear
-its `intent`.
+its `intent`, in an update of its own: the message says "in the same change", and that throws again.
 
 ### Order
 

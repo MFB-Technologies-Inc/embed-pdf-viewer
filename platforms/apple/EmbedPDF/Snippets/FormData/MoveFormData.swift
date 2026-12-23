@@ -38,6 +38,22 @@ for skip in result.skipped { print(skip.name, skip.reason) }
 for failure in result.failed { print(failure.name ?? "?", failure.error.message) }
 // snippet.end
 
+// snippet.boxes
+/// The form's values, with the checked box of a checkbox field that has several, such as "Yes" and "No".
+func values(of form: FormCapability) async throws -> String {
+  let json = try await form.exportValues()
+  var values = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] ?? [:]
+  for field in try await form.fields() where field.family == .checkbox && field.widgets.count > 1 {
+    if let box = field.widgets.compactMap(\.toggle).first(where: \.checked) {
+      values[field.name] = box.exportValue
+    }
+  }
+  return String(decoding: try JSONSerialization.data(withJSONObject: values), as: UTF8.self)
+}
+
+_ = try await target.importValues(try await values(of: source))
+// snippet.end
+
 // snippet.reset
 let changed = try await target.reset([.fqn(name: customer.name)])
 print(changed.map(\.name))
