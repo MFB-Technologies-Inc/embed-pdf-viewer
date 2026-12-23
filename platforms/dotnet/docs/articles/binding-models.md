@@ -195,6 +195,10 @@ Here `search` is the document's <xref:EmbedPDF.SearchCapability>:
 `RunAsync` runs. Read right after an action, a property can still hold the value from before it;
 bind to it and the next notification brings the new value.
 
+`SubmitSearchAsync` searches for the plain text. For match case, whole words or a pattern, call
+<xref:EmbedPDF.SearchCapability.SearchAsync*> yourself with the [query](text.md#search-options) you want. The model
+shows that search's hits all the same.
+
 ## Show thumbnails
 
 The thumbnail and history models don't need a reader session. They work from a viewer you started

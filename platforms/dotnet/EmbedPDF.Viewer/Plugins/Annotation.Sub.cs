@@ -27,7 +27,7 @@ public sealed class AnnotationSelectionCapability : IDisposable
     public Task SelectAllAsync(PageRef? page = null, CancellationToken cancellationToken = default) =>
         viewer.Run(() => handle.SelectAll(page is { } p ? Ffi.ToFfi(p) : null), cancellationToken);
 
-    /// <summary>Selects the annotations inside a page-space rectangle.</summary>
+    /// <summary>Selects the annotations a page-space rectangle touches.</summary>
     public Task SelectInRectAsync(PageRef page, PdfRect rect, CancellationToken cancellationToken = default) =>
         viewer.Run(() => handle.SelectInRect(Ffi.ToFfi(page), Ffi.ToFfi(rect)), cancellationToken);
 

@@ -19,9 +19,10 @@ rectangle around them all: right for scrolling to a hit, but on a match that wra
 the words between the two halves.
 
 The search is the document's one current search: a new `SearchAsync` replaces the last one's hits,
-and <xref:EmbedPDF.SearchCapability.GetActiveHitAsync*> is the hit the find bar is on. The first
-hit becomes the active one without moving the view. `NextHitAsync`, `PreviousHitAsync` and
-`GoToHitAsync` scroll to the hit they land on, when the viewer has the `Stage` plugin.
+and <xref:EmbedPDF.SearchCapability.GetActiveHitAsync*> is the hit the find bar is on. The first hit
+becomes the active one without moving the view, so call `RevealActiveHitAsync` to scroll to it.
+`NextHitAsync`, `PreviousHitAsync` and `GoToHitAsync` scroll to the hit they land on, when the
+viewer has the `Stage` plugin.
 
 When you want every match without touching that state, for an index or an export, use
 <xref:EmbedPDF.SearchCapability.FindAllAsync*>. Here `search` is the capability from above:

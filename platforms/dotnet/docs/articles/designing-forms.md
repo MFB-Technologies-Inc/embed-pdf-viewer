@@ -211,6 +211,10 @@ limits. Draw one control for each and write the change with `UpdateAsync`:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DesigningForms.cs#panel)]
 
+In a document with [groups](#say-who-fills-in-what), both `assignment` and `groupId` are listed, with
+the same label. Draw `assignment` and skip `groupId`, as the example does: it can also say anyone,
+and a patch that names both throws `invalid-input`.
+
 `GetSelectedFieldsAsync` returns the fields selected in design mode.
 
 ## Say who fills in what

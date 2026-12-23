@@ -305,5 +305,6 @@ wait for an annotation they need.
 A <xref:EmbedPDF.SyncKey> names an annotation the same way on every copy, while an
 <xref:EmbedPDF.AnnotationRef> is this copy's own. <xref:EmbedPDF.DocumentSync.KeyOfAsync*> and
 <xref:EmbedPDF.DocumentSync.RefOfAsync*> convert between them, for showing who is looking at what,
-for example. `KeyOfAsync` returns `null` for a ref this document doesn't have and for a form field,
-and `RefOfAsync` for a key this copy doesn't show.
+for example. `KeyOfAsync` returns `null` for a ref this document never had and for a form field. A
+deleted annotation keeps its key, so the refs in a `Deleted` event still convert. `RefOfAsync`
+returns `null` for a key this copy doesn't show, a deleted annotation's included.

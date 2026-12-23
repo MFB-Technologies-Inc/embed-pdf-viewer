@@ -188,11 +188,10 @@ Pick the <xref:EmbedPDF.SaveMode> by what the document carries and who gets the 
 > and anyone can get them back by cutting the end off. Save with `SaveMode.Rewrite` before you
 > share a file you removed something from.
 >
-> For deleted pages, form fields and links a rewrite isn't enough in this version. The whole page can
-> stay in the file, unseen, when a bookmark, a link, a form field or anything else in it still refers
-> to the page, and no error tells you. Share an
-> [extract](document-structure.md#extract-pages) of the pages you keep instead. For redactions, see [When a
-> rewrite isn't enough](redaction.md#when-a-rewrite-isnt-enough).
+> In this version a rewrite isn't always enough. A deleted page, annotation, form field or attachment
+> stays in the file, unseen, when something else in it still refers to it, such as a bookmark to the
+> page. No error tells you. Share an [extract](document-structure.md#extract-pages) of the pages you
+> keep instead, and see [When a rewrite isn't enough](redaction.md#when-a-rewrite-isnt-enough).
 
 > [!IMPORTANT]
 > Saving needs the `doc.download` permission in the document's scope. A scope without it throws
@@ -278,10 +277,11 @@ document and hand the bytes to the operating system. On macOS and Linux that's o
 `lp` can't open a password-protected document, and a save stays protected. Windows has no such
 command: it prints a PDF only through an app that's installed for it. In both cases, [render the
 pages](rendering.md#render-a-page) at your printer's resolution and draw the pictures with your UI
-framework's print support. That needs `doc.render` instead of `doc.download`, and it prints
-pictures rather than text. When <xref:EmbedPDF.DocumentPermission.PrintHigh> is refused, the PDF's
-author allows only a low-resolution print. The example prints nothing then, because `lp` prints at
-full quality: render at 150 dpi or less instead.
+framework's print support. That needs `doc.render` instead of `doc.download`, and it prints pictures
+rather than text, with the annotations the screen shows whatever their `Print` flag says. When
+<xref:EmbedPDF.DocumentPermission.PrintHigh> is refused, the PDF's author allows only a
+low-resolution print. The example prints nothing then, because `lp` prints at full quality: render
+at 150 dpi or less instead.
 
 For a print button inside the PDF itself, see
 [Handle web links, alerts and printing](actions.md#handle-web-links-alerts-and-printing).

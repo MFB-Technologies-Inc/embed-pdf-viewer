@@ -177,11 +177,12 @@ Here `form` is the <xref:EmbedPDF.FormCapability> from above:
 
 `ExportValuesAsync` writes every exportable value as JSON, and `ImportValuesAsync` takes the same
 JSON back, so you can keep a user's answers apart from the PDF and fill a fresh copy later.
-`ResetAsync` returns every field to its default, or only the fields you name. You set a field's
-default with `DefaultValue` in a <xref:EmbedPDF.FormFieldPatch>. The reset skips image fields and
-signature fields, even when you name them, so a photo or a drawn signature stays. Clear a picture
-with `SetFieldImageAsync(field, null)`, and a drawn mark with
-<xref:EmbedPDF.SignatureCapability.ClearFieldAsync*>.
+`ResetAsync` returns every field this person may fill in to its default, or only the fields you
+name. Another signer's fields and locked ones keep their values, and naming one throws
+`permission-denied`. You set a field's default with `DefaultValue` in a
+<xref:EmbedPDF.FormFieldPatch>. The reset skips image fields and signature fields, even when you
+name them, so a photo or a drawn signature stays. Clear a picture with `SetFieldImageAsync(field,
+null)`, and a drawn mark with <xref:EmbedPDF.SignatureCapability.ClearFieldAsync*>.
 
 The JSON is an object of values by field name. An import is one undo step. A name the document
 doesn't have, or a field that doesn't take the value, is skipped or failed, and the rest go in. Both

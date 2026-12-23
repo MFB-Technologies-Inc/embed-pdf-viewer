@@ -206,8 +206,10 @@ Every file needs a `Name`, or the call throws `invalid-input`. A name that's tak
 such as `data (2).csv`, so nothing is replaced. The `MimeType` is never guessed.
 
 > [!WARNING]
-> A removed file is still inside an incremental save. Save with `SaveMode.Rewrite` when it has to be
-> gone. See [Save](opening-and-saving.md#save).
+> A removed file is still inside an incremental save. A save with `SaveMode.Rewrite` drops it, unless
+> the PDF also lists it as an associated file, as PDF/A-3 and e-invoice files do. When it has to be
+> gone, share an [extract](#extract-pages) of the pages, and see [When a rewrite isn't
+> enough](redaction.md#when-a-rewrite-isnt-enough).
 
 ## Metadata
 

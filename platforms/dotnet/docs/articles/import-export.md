@@ -167,8 +167,9 @@ Deleting a page takes its annotations with it and raises no annotation event. Li
 and compare your rows with `ListAsync` when it comes.
 
 Use the <xref:EmbedPDF.AnnotationRef> as the key. An `ObjectNumber` ref stays valid when the
-document is saved and opened again. An `Index` ref is a position on the page, so it changes when the
-annotations before it do: don't store it.
+document is saved and opened again. An `Index` ref, which only a file from another program has,
+holds while the document is open. The annotation gets an object number once you change and save the
+file, so don't store it.
 
 > [!NOTE]
 > The events don't say whether a change was made here or arrived through

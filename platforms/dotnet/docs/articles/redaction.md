@@ -8,8 +8,8 @@ that no longer has it.
 > Only a save with <xref:EmbedPDF.SaveMode.Rewrite> leaves the removed content out of the file. An
 > incremental save appends the redaction after the original bytes, so the file still holds
 > everything you removed, and anyone can cut it back to the earlier version. The two files look the
-> same in a reader. When a mark covered a form field, a link or a comment, a rewrite isn't enough
-> either: [extract the pages](#when-a-rewrite-isnt-enough).
+> same in a reader. When a mark covered an annotation or a form field, a rewrite isn't
+> enough either: [extract the pages](#when-a-rewrite-isnt-enough).
 
 Install `Interaction`, `Annotation` and `Redaction` together, and `Search` or `Selection` for the
 calls that need them. Here `path` is the PDF and `redactedPath` where the redacted one goes:
@@ -116,7 +116,7 @@ is the number to trust, since the estimate leaves out form fields and popups.
 | Text | The characters are deleted, so nobody can search, select or copy them. Text beside the mark stays. |
 | Images | The pixels inside the mark are erased. |
 | Lines, shapes and fills | The parts inside the mark are cut away. |
-| Annotations and form fields | Removed from the document whole when they overlap the mark, with their popups. The saved file [can still hold them](#when-a-rewrite-isnt-enough). |
+| Annotations and form fields | Removed whole when they overlap the mark, with their popups. A form field with a box elsewhere stays, with its value. The saved file [can still hold them](#when-a-rewrite-isnt-enough). |
 
 Redaction works on what a page shows. The same name can also be in the document's title and other
 metadata, in the outline, in an attached file or in a form field elsewhere, and a mark doesn't reach
@@ -143,23 +143,29 @@ fields or what comments and links say.
 ### When a rewrite isn't enough
 
 > [!WARNING]
-> In this version a rewrite can still hold an annotation or form field that you redacted, with its
-> text, its value or its link. It's gone from the pages and from every list, but stays in the file
-> when something else there refers to it: the calculation order for a field with a `calculate`
-> script, the structure of a tagged PDF for a field or a link, and a reply for the comment it
-> answers. No error tells you.
+> In this version, something you removed can stay in a rewritten file, with all its text, when
+> anything else in the file still refers to it. It's gone from the pages and from every list, and no
+> error tells you. That goes for redacted and deleted annotations of any kind, form fields, deleted
+> pages and attached files. The text, images and drawings of a page you keep don't have this problem.
 
-So when a mark covers a form field, a link or a comment, don't hand out the rewrite:
+You can't see from the viewer whether something refers to it. A tagged PDF refers to its
+annotations and fields, a form to its calculated fields, a bookmark or a link to its page, and a
+PDF/A-3 or e-invoice file to its attachments. So when a mark covers an annotation or a form field,
+don't hand out the rewrite:
 
-1. Before you apply, [delete the comment threads](annotations.md#comments) on the annotations under
-   your marks. A reply outside the mark would otherwise keep the comment it answers in either file.
+1. Before you apply, delete what an extract would keep too. That is every annotation under a mark
+   that has replies or is in a [group](annotations.md#delete), and every form field with more than
+   one box. Applying removes only the box under the mark, and the field keeps its value.
+   `DeleteAsync` on the annotation the others hang off removes them all, and
+   <xref:EmbedPDF.FormCapability.DeleteAsync*> removes a field with all its boxes.
 2. Apply the marks.
 3. Extract every page into a new PDF with the `PageEdit` plugin, and hand out that file:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Redaction.cs#extract)]
 
 The cost is that it's another document. It keeps the title and the form fields on its pages, but not
-the outline or attached files. Text, images and drawings on the page don't have this problem.
+the outline or attached files. One case stays even there: a file that a page itself lists as
+associated with it.
 
 ## Signed documents
 
@@ -168,7 +174,7 @@ A signature covers the exact bytes of the file, so a signed document refuses `Sa
 
 | Document | Marking and applying | Clean file |
 |---|---|---|
-| Not signed | Allowed | `SaveMode.Rewrite`, or [an extract](#when-a-rewrite-isnt-enough) when a mark covered a field, a link or a comment |
+| Not signed | Allowed | `SaveMode.Rewrite`, or [an extract](#when-a-rewrite-isnt-enough) when a mark covered an annotation or a field |
 | Signed with an approval signature, also one that locks fields only | Allowed | None from a save. The rewrite is refused, and the incremental save still holds the removed content. |
 | Certified, or a [lock with a `Permission`](signature-workflows.md#lock-fields) on the first signature | `CanApplyAsync` is `false`, but the apply still goes through: [ask first](#permissions). Marking is refused at levels 1 and 2, and allowed at level 3 | None |
 

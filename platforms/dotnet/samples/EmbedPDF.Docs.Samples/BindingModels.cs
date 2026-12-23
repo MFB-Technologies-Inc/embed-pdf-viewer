@@ -72,7 +72,8 @@ public static class BindingModels
 
         model.Text = "revenue";
         await model.SubmitSearchAsync();
-        await model.NextHitAsync();
+        // The first hit is active now. This scrolls to it; the next button calls NextHitAsync.
+        await model.RevealActiveHitAsync();
 
         // When the find bar closes. RunAsync returns without throwing.
         shown.Cancel();

@@ -175,9 +175,10 @@ position. [The engine reader](engine-reader.md) reads them, as `PageInfo.Label`.
 
 ### Keyboard
 
-The stage has standard commands with shortcuts, such as the arrow keys, Home, End, and Ctrl or Cmd
-with plus and minus. Install them with `StandardCommandList.Stage` and pass key presses to them; see
-[Handle the keyboard](commands-and-panels.md#handle-the-keyboard).
+The stage has standard commands with shortcuts, such as the left and right arrow keys to turn pages,
+Home, End, and Ctrl or Cmd with plus and minus. The up and down arrows are yours to handle. Install
+them with `StandardCommandList.Stage` and pass key presses to them; see [Handle the
+keyboard](commands-and-panels.md#handle-the-keyboard).
 
 ## Rotate the view
 

@@ -248,7 +248,8 @@ public static class DesigningForms
         if (await form.GetFieldSettingsAsync(field) is { } panel)
         {
             using var values = JsonDocument.Parse(panel.ValuesJson);
-            foreach (var property in panel.Properties)
+            // "assignment" is also in the list, and says the same as "groupId" and more.
+            foreach (var property in panel.Properties.Where(p => p.Key != "groupId"))
             {
                 bool set = values.RootElement.TryGetProperty(property.Key, out var value);
                 Console.WriteLine($"{property.Label} ({property.Control}): {(set ? value.ToString() : "not set")}");
