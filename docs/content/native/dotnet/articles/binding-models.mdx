@@ -132,7 +132,9 @@ their starting values: [HistoryModel](/docs/native/dotnet/reference/embedpdf-mod
 ### When something fails
 
 A model's actions and reads don't throw for a failure in the viewer. They set the model's `Error`,
-a [PdfException](/docs/native/dotnet/reference/embedpdf-viewer#api-a734a2a0c87d4ab0fa42c148), and your view shows it. A later success clears it. `PdfReaderModel`
+a [PdfException](/docs/native/dotnet/reference/embedpdf-viewer#api-a734a2a0c87d4ab0fa42c148), and your view shows it. In most
+models a later success clears it. In `SearchModel` only a successful `SubmitSearchAsync` or
+`ClearAsync` does, and in `ThumbnailModel` only the failed page loading after all. `PdfReaderModel`
 reports through `Phase` and `UnlockError` instead, and `RenderRevisions` and `TiledPageModel` report
 nothing. An action whose token you cancel ends as an `operation-cancelled` error there too.
 
@@ -171,7 +173,7 @@ pages.PropertyChanged += (_, e) =>
 {
     if (e.PropertyName == nameof(StageReaderModel.VisiblePages))
     {
-        Console.WriteLine($"{pages.VisiblePages.Count} pages in view");
+        Console.WriteLine($"{pages.VisiblePages.Count} pages to draw");
     }
 };
 
@@ -188,6 +190,10 @@ The stage owns the scroll position. Your view never sets an offset: it reports i
 gestures, and draws `VisiblePages`, each at its `ScreenX` and `ScreenY`, rendered at
 `StageReaderModel.RenderScale(...)`. Everything is in viewport units, with the origin at the top
 left and y growing downward.
+
+`VisiblePages` also holds up to two pages on each side of the ones on screen, so you can have them
+ready before they scroll in. A page off screen has an empty `VisibleRect`. Render those last, or at
+a lower scale, to save memory.
 
 | When your view sees                                                           | It calls                                                                       |
 | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
@@ -455,7 +461,7 @@ pages.PropertyChanged += (_, e) =>
 {
     if (e.PropertyName == nameof(StageReaderModel.VisiblePages))
     {
-        Console.WriteLine($"{pages.VisiblePages.Count} pages in view");
+        Console.WriteLine($"{pages.VisiblePages.Count} pages to draw");
     }
 };
 

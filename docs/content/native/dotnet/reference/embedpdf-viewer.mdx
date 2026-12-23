@@ -100144,7 +100144,7 @@ A save would invalidate this signature: <code class="paramref">Summary</code> is
 
 #### ShownSummary
 
-The answer to show: the worse of <code class="paramref">Summary</code> and <code class="paramref">PersistedSummary</code>, so it never reads better than the loaded file. When <code class="paramref">InvalidationPredicted</code> is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> it stays at <code class="paramref">PersistedSummary</code>, so show the prediction too.
+The answer to show: the worse of <code class="paramref">Summary</code> and <code class="paramref">PersistedSummary</code>, so it never reads better than the loaded file. A predicted invalidation doesn't lower a file that is [Valid](/docs/native/dotnet/reference/embedpdf-viewer#api-cbef468c4763c96b57ac2856) or [ValidUntrusted](/docs/native/dotnet/reference/embedpdf-viewer#api-7770820394292efccfe5c11e) now, so show <code class="paramref">InvalidationPredicted</code> too.
 
 #### Revocation
 
@@ -100360,7 +100360,7 @@ public SignatureSummary ShownSummary { get; init; }
 Public Property ShownSummary As SignatureSummary
 ```
 
-The answer to show: the worse of <code class="paramref">Summary</code> and <code class="paramref">PersistedSummary</code>, so it never reads better than the loaded file. When <code class="paramref">InvalidationPredicted</code> is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> it stays at <code class="paramref">PersistedSummary</code>, so show the prediction too.
+The answer to show: the worse of <code class="paramref">Summary</code> and <code class="paramref">PersistedSummary</code>, so it never reads better than the loaded file. A predicted invalidation doesn't lower a file that is [Valid](/docs/native/dotnet/reference/embedpdf-viewer#api-cbef468c4763c96b57ac2856) or [ValidUntrusted](/docs/native/dotnet/reference/embedpdf-viewer#api-7770820394292efccfe5c11e) now, so show <code class="paramref">InvalidationPredicted</code> too.
 
 <a id="api-5cc7dbce84aaf47575f581d4" />
 
@@ -102847,7 +102847,7 @@ public Task<IReadOnlyList<StageVisiblePage>> GetVisiblePagesAsync(CancellationTo
 Public Function GetVisiblePagesAsync(cancellationToken As CancellationToken = Nothing) As Task(Of IReadOnlyList(Of StageVisiblePage))
 ```
 
-The pages at least partly in the viewport, in order.
+The pages to draw, in order: those at least partly in the viewport and, in a scrolling layout, up to two on each side of them. One off screen has an empty [VisibleRect](/docs/native/dotnet/reference/embedpdf-viewer#api-05e04ddee4a7a80cdaad9a53).
 
 <a id="api-cd17ff99751184048e641558" />
 
@@ -103007,7 +103007,7 @@ public Task<bool> IsPageVisibleAsync(PageRef page, CancellationToken cancellatio
 Public Function IsPageVisibleAsync(page As PageRef, cancellationToken As CancellationToken = Nothing) As Task(Of Boolean)
 ```
 
-Whether any of <code class="paramref">page</code> is in the viewport.
+Whether <code class="paramref">page</code> is one of [GetVisiblePagesAsync(CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-6fd9910bd5cf1c55109ec14f), which includes neighbours just off screen.
 
 <a id="api-4a82847eef65eea756f917f2" />
 

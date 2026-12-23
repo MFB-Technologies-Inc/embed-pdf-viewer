@@ -17,9 +17,9 @@ await using var viewer = await PdfViewer.CreateAsync(new PdfViewerOptionsBuilder
     .Build());
 ```
 
-`Link` needs `Interaction`. `Actions` needs no other plugin, but submitting a form needs `Form`,
-which collects the values, and going to a place in the document needs `Stage`. The rest of the
-examples take `links` from [GetLinkAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-344dae91d8181d4c448fb963) and `actions` from
+`Link` needs `Interaction`. `Actions` needs no other plugin, but submitting or resetting a form and
+showing or hiding fields need `Form`, and going to a place in the document needs `Stage`. The rest
+of the examples take `links` from [GetLinkAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-344dae91d8181d4c448fb963) and `actions` from
 [GetActionsAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-4ee36fd5aa4d6ba54e2b7765), both for one open document.
 
 ## Open web links safely
@@ -76,6 +76,11 @@ foreach (var link in await links.GetLinksAsync(page))
 `GetLabelAsync` gives a short name for a tooltip or a screen reader. `GetAllLinksAsync` reads the
 whole document, `GetLinkAtAsync` finds the link under a point, and `ResolveAsync` says where a
 target leads without going there.
+
+> \[!IMPORTANT]
+> With the `Annotation` plugin installed, links come from its list, and `EnsureLoadedAsync` doesn't
+> wait for that. Await [WhenSyncedAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-0ce21fbc96a414f35b8bedb1) once after the open.
+> Until then every call here can find no links, and a tap on one does nothing.
 
 When you draw the pages yourself, follow the link under a tap. `point` is in page points:
 
@@ -154,8 +159,8 @@ a page.
 | -------------------------------------- | ---------------------------------------------------------------------------------------- | -------------------- | ----------------------- |
 | Go to a place in the document          | runs, with `Stage` installed                                                             | the same             | the same                |
 | Next page and the other named commands | runs, with `Stage` installed                                                             | the same             | the same                |
-| Show or hide fields                    | runs                                                                                     | runs                 | runs                    |
-| Reset the form                         | runs                                                                                     | runs                 | runs                    |
+| Show or hide fields                    | runs, with `Form` installed                                                              | the same             | the same                |
+| Reset the form                         | runs, with `Form` installed                                                              | the same             | the same                |
 | JavaScript                             | off until you [turn it on](/docs/native/dotnet/articles/actions#run-document-javascript) | off                  | off                     |
 | Open a web address                     | your UI handler                                                                          | reported, not opened | reported, not opened    |
 | Print                                  | your UI handler                                                                          | blocked              | blocked                 |

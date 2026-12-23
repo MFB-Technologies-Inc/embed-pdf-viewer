@@ -263,8 +263,13 @@ if (await annotations.GetAsync(square) is { Rect: var rect })
 On a drawing with a `Rotation`, `rect` can move it but not resize it. A `rect` of another size throws
 `invalid-input`, so resize it by its `Box`.
 
-An annotation keeps its kind. The JSON update takes a `subtype` without an error and changes
-nothing, so to make an underline of a highlight, create the underline and delete the highlight.
+### Change its kind
+
+A highlight, an underline, a squiggly and a strikeout can turn into one another, and so can a square
+and a circle. The annotation keeps its ref. Select it and send the new kind through the selection,
+which is `annotations.GetSelection()`: `UpdateAsync("""{"subtype":"underline"}""")`. The capability's
+own JSON update takes a `subtype` without an error and changes nothing. Any other kind stays what it
+is: create a new annotation and delete the old one.
 
 ### Copy and reorder
 
@@ -547,8 +552,10 @@ await threads.ClearLinkAsync(square);
 ```
 
 This adds invisible link annotations over the annotation, which move with it and show up in
-`ListAsync`. Two cases return without an error and change nothing: a `Named` target, and an
-annotation that is itself a link. Change that one with a [LinkAnnotationPatch](/docs/native/dotnet/reference/embedpdf-viewer#api-22c5487a3687208598489b07).
+`ListAsync`. Don't pass a `Named` target here. It isn't stored: an annotation without a link gets one
+that leads nowhere, which `ClearLinkAsync` removes, and an existing link keeps its old target.
+Nothing happens for an annotation that is itself a link: change that one with a
+[LinkAnnotationPatch](/docs/native/dotnet/reference/embedpdf-viewer#api-22c5487a3687208598489b07).
 
 ### Follow a link
 

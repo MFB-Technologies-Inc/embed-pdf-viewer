@@ -405,7 +405,7 @@ Your callbacks run on one of two threads, and each interface's remarks say which
   there: the viewer's next call needs the thread you're holding.
 * On the thread pool: [IDocumentFetcher](/docs/native/dotnet/reference/embedpdf-viewer#api-8592a33fa2faa82388b49ef8), [ILocaleLoader](/docs/native/dotnet/reference/embedpdf-viewer#api-f91d9e3e67e5566f99bdc200),
   [IActionExecutor](/docs/native/dotnet/reference/embedpdf-viewer#api-7fe8d52eafc006486a1e8e3b), [IAnnotationFilePicker](/docs/native/dotnet/reference/embedpdf-viewer#api-80c0478fb37124ccd3a22ee7),
-  [ISyncStorage](/docs/native/dotnet/reference/embedpdf-viewer#api-eff5856d02902bf3e6cc3821), a command's run, the copy members of
+  [ISyncStorage](/docs/native/dotnet/reference/embedpdf-viewer#api-eff5856d02902bf3e6cc3821), [ISyncConnector](/docs/native/dotnet/reference/embedpdf-viewer#api-d47e31b3f32d92d2c4500cf7), a command's run, the copy members of
   [IStandardCommandsPlatform](/docs/native/dotnet/reference/embedpdf-viewer#api-618986ecf2152cfdae467719), and the signing members that do slow work:
   `ISignatureSigner.SignAsync`, `ISignatureTransport.PostAsync` and
   `ISignatureTrustProvider.TrustAnchorsAsync`. These may take their time.

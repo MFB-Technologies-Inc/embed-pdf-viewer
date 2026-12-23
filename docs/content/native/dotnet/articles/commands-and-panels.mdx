@@ -240,7 +240,8 @@ annotation.
 > \[!NOTE]
 > The answer arrives after your key handler has returned, so it can't decide whether to mark the
 > event handled. Decide from the list `GetShortcutsAsync` gave you earlier: handle the event when
-> its keys are in it. The same list fills a shortcuts help window.
+> its keys are in it. The same list fills a shortcuts help window. It also has the commands that
+> are refused or turned off, so leave out each one `GetRefusalAsync` gives a reason for.
 
 ## Add your own command
 
@@ -322,10 +323,10 @@ ours.Dispose();
 
 ## Turn commands off
 
-Each command has categories, and turning one off removes its commands from every toolbar, palette and
-shortcut at once. A standard command's category is the part of its id before the colon, so
-`tool:snapshot` is in `tool` and not in `snapshot`. A category covers those under it: `review`
-covers a `review.approve` of yours.
+Each command has categories, and turning one off takes its commands out of every toolbar and palette
+at once. Their keys stop running them, but still match, with a `Refusal`. A standard command's
+category is the part of its id before the colon, so `tool:snapshot` is in `tool` and not in
+`snapshot`. A category covers those under it: `review` covers a `review.approve` of yours.
 
 ```csharp
 await commands.DisableCategoryAsync("annotation");

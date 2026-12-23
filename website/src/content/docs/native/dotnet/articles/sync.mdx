@@ -278,11 +278,12 @@ unlock throws them, and you close the document before you try again.
 
 | Code                                     | What to do                                                                                                                                                   |
 | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `storage-unavailable`, `storage-timeout` | Your storage threw or didn't answer in time. Check it and open again.                                                                                        |
+| `storage-unavailable`, `storage-timeout` | Your storage threw, didn't answer in time, or answered the first commit with `Aborted`. Check it and open again.                                             |
 | `storage-busy`                           | Another writer holds the slot. Close that one first.                                                                                                         |
 | `missing-checkpoint`                     | The slot is empty and `RequireExisting` said it shouldn't be.                                                                                                |
 | `restore-timeout`                        | The restore ran past `WorkerTimeout`. Raise it and open again.                                                                                               |
 | `stale-checkpoint`                       | The slot changed between your load and the first commit. Open again.                                                                                         |
+| `other-version`                          | The checkpoint belongs to another file. Check how your storage picks the slot.                                                                               |
 | `invalid-checkpoint`                     | The checkpoint can't be read. Keep it for diagnosis.                                                                                                         |
 | `invalid-input`                          | A newer version of the engine wrote the checkpoint, the viewer's `Identity` has no user id, or a limit above is out of range. Read the exception's `Detail`. |
 | `permission-denied`                      | The checkpoint you returned belongs to another user.                                                                                                         |
@@ -434,10 +435,11 @@ snapshot](/docs/native/dotnet/articles/sync#bring-a-late-copy-up-to-date) first.
 
 When a client-order document closes, it waits for each `OnChangeAsync` send that hasn't finished,
 then fires `connectionEnded`, then disposes the connection you returned. The whole close has 10
-seconds. A send that fails isn't sent again. The failure goes only to the viewer's logger, at the
-debug level, so catch it in your own send if you want to know. The other copies need a snapshot
-when the connection is back. A server-order close doesn't wait for what you're sending, so keep the
-transport open until the connection is disposed.
+seconds. A send that fails isn't sent again, and the other copies need a snapshot when the
+connection is back. [ObserveReportedErrors](/docs/native/dotnet/reference/embedpdf-viewer#api-0269f970f4abc9cad0f75151) tells you that one failed, but
+not why: the cause goes to the viewer's logger at the debug level, so catch it in your own send. A
+server-order close doesn't wait for what you're sending, so keep the transport open until the
+connection is disposed.
 
 To leave one document out, open it with `Sync = OpenSync.Off`. A document you open in the other
 order isn't connected either, so wire that one yourself.
