@@ -123,6 +123,9 @@ Stamps and file attachments have a patch but no draft, because creating one need
 bytes. Popups and widgets have neither. For those, `annotations.update` also takes the engine's
 own JSON.
 
+Links and stamps have no `blendMode`. The engine writes a blend mode while it draws an
+appearance, and it draws none for a link and keeps a stamp's image as placed.
+
 ## Set the author
 
 New annotations take their author from the viewer. Give it a `SyncIdentity` with a `displayName`
@@ -142,7 +145,8 @@ val viewer = PdfViewer(
 The identity is fixed once the viewer exists, so another user needs a new viewer. You can't set
 the author per annotation: the drafts and patches have no member for it, and an `author` in the
 JSON or in a tool's defaults is dropped without an error. Editing somebody else's annotation
-leaves their name on it, and importing annotations keeps the names in the import.
+leaves their name on it. `import` keeps the names in the bundle, unless its options have
+`"attribution": "stamp"`, which puts the viewer's author on every copy.
 
 ## Attach a link
 

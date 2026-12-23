@@ -261,10 +261,19 @@ Add the `embedpdf-javascript` artifact to your app and give the actions plugin y
 PDF `bytes` to open. Use `ActionsConfig.forCurrentTimeZone` if the scripts should use the
 current device time zone.
 
+Install the form and annotation plugins too, because they apply what a script changes in a field
+or an annotation. Without them the script still runs, but its changes are dropped. The events of
+`viewer.actions(document)` then report an `ActionsEventDiagnosticReported` whose code is
+`NO_COMMIT_SINK`.
+
 <!-- sample: Plugins.kt#javascript -->
 ```kotlin
 JavaScriptSandboxEngineFactory(context).use { scripts ->
     val config = ViewerConfigBuilder()
+        // These apply what a script changes. Annotation and form need interaction.
+        .interaction()
+        .annotation()
+        .form(FormConfig())
         .actions(ActionsConfig(javascript = ActionsJavaScriptConfig(enabled = true, engine = scripts)))
     PdfViewer(config).use { viewer ->
         viewer.start()

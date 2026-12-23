@@ -159,8 +159,10 @@ public class StageReaderModel(
     public val isPanEnabledFlow: StateFlow<Boolean> = _isPanEnabled.asStateFlow()
 
     /**
-     * Whether a pan begins only once the finger has moved more than
-     * [PAN_MOVEMENT_THRESHOLD] from where it landed. Until then a drag's
+     * Whether a pan begins only once the drag's translation is more than
+     * [PAN_MOVEMENT_THRESHOLD]. `StageReader` counts a translation from where
+     * the finger passed the system's touch slop, so the finger moves the slop
+     * and the threshold before the page does. Until then a drag's
      * changes open no stage gesture, and a drag that ends before then flings
      * nothing. False by default, so a touch opens the gesture where it lands
      * and stops a fling under it. Turn it on when something above the reader

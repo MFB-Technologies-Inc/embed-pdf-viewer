@@ -102,6 +102,9 @@ if (selection.canCopy()) {
 }
 ```
 
+`select` needs `doc.text.select` and throws `permission-denied` without it. Check `canSelect()`
+first if a document might not allow selecting.
+
 Text indices, as in a hit or a range, count the page's own characters. They aren't offsets into a
 Kotlin `String`.
 

@@ -219,5 +219,9 @@ summaries. For history you can supply `undo`, `redo`, `change`, `undoTitle(label
 `rememberSearchStrings()` use the current configuration's resources through
 `ResourceHistoryStrings` and `ResourceSearchStrings`.
 
+Undo and redo titles name the change, as in "Undo Rotate pages", when the viewer has the i18n
+plugin. `PdfReader` passes the translator itself. In your own UI, pass `viewer.i18n()` as the
+`translator` of `HistoryModel`. Without it the titles are only `undo` and `redo`.
+
 Use `HistoryModel.noticeText` for the provider's wording. If you supply your own UI wording,
 read `notice` and handle `HistoryNotice.SkippedUndo(count)` and `SkippedRedo(count)`.

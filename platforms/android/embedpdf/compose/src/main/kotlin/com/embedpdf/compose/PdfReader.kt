@@ -118,7 +118,7 @@ import kotlinx.coroutines.launch
  * passes every touch on. A long press in a field's tap area belongs to the
  * field too and starts no text selection. With selection the reader sets the
  * stage reader's `panBeginsOnMovement`, so a pan begins once the finger has
- * moved 10 dp.
+ * moved 10 dp past the system's touch slop.
  *
  * [pageOverlay] is laid over each visible page, above the search
  * highlights, the text selection, the form fields and the annotations being

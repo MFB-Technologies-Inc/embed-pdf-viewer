@@ -297,7 +297,8 @@ in the text toolbar, and TalkBack gets the same action.
 
 The engine leaves search highlights to the UI. `SearchHighlightOverlay` draws each line of
 each hit on the page, using `highlight.color`, `highlight.activeColor`, and the
-`highlight.blendMode` from `SearchModel.highlight`. The overlay maps page coordinates to the
+`highlight.blendMode` from `SearchModel.highlight`. By default a hit is yellow (`#ffd500`) and the
+active one orange (`#ff9632`), both multiplied with the page. The overlay maps page coordinates to the
 frame, so it follows zoom and rotation. `PdfReader` places it below the text selection.
 The overlay takes no touches and adds no semantics.
 

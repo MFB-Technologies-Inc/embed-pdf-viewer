@@ -10,6 +10,7 @@ import com.embedpdf.ActionsJavaScriptConfig
 import com.embedpdf.CommandExecuteResultExecuted
 import com.embedpdf.CommandExecuteResultRejected
 import com.embedpdf.DocumentInfo
+import com.embedpdf.FormConfig
 import com.embedpdf.PdfException
 import com.embedpdf.PdfViewer
 import com.embedpdf.RenderConfig
@@ -95,6 +96,10 @@ suspend fun openWithJavaScript(context: Context, bytes: ByteArray) {
     // region javascript
     JavaScriptSandboxEngineFactory(context).use { scripts ->
         val config = ViewerConfigBuilder()
+            // These apply what a script changes. Annotation and form need interaction.
+            .interaction()
+            .annotation()
+            .form(FormConfig())
             .actions(ActionsConfig(javascript = ActionsJavaScriptConfig(enabled = true, engine = scripts)))
         PdfViewer(config).use { viewer ->
             viewer.start()
