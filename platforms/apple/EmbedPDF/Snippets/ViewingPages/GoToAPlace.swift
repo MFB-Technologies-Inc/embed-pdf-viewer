@@ -16,7 +16,7 @@ let stage = try await viewer.stage(for: document)
 try await stage.setViewportSize(Size(width: 800, height: 600))
 // snippet.show
 
-// Fit a paragraph to the view's width, its top a third of the way down.
+// Fit a paragraph to the view's width, its middle a third of the way down.
 try await stage.reveal(
   page,
   options: StageRevealOptions(

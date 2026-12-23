@@ -1,6 +1,7 @@
 // Print the edited PDF through the system, after checking what it allows.
 
 import EmbedPDF
+import EmbedPDFModels
 import Foundation
 #if canImport(UIKit)
   import UIKit
@@ -12,11 +13,14 @@ import Foundation
 enum PrintFailure: Error { case notAllowed, notPrintable }
 
 @MainActor
-func printDocument(_ document: DocumentInfo, in viewer: PDFViewer, jobName: String) async throws {
+func printDocument(in session: PDFReaderModel.Session, jobName: String) async throws {
+  let (viewer, document) = (session.viewer, session.document)
   // Saved bytes print at full quality and are a copy, so both permissions apply.
   guard try await viewer.allows(.printHigh, in: document),
     try await viewer.canDownload(document)
   else { throw PrintFailure.notAllowed }
+  // Text in an open form field isn't in the document yet.
+  await session.form?.commitDrafts()
   let bytes = try await viewer.save(document)
 
   #if canImport(UIKit)

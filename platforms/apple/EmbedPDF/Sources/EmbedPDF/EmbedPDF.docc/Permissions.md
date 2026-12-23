@@ -21,11 +21,14 @@ call. This one lets people read, search and copy, and nothing else:
 | `["*"]` | Everything, whatever the PDF's flags say |
 | `["pdf.permissions"]` | Only what the PDF's flags allow. Even an unprotected file can't be saved |
 | A list of names | Those, and what they include |
-| `[]` | Nothing |
+| `[]` | Nothing but opening the file and reading its page count and sizes |
 
 Names add up. A name you list is granted even where the PDF's flags refuse it, so
-`["pdf.permissions", "doc.print"]` allows printing a file that forbids it. A scope never takes away
-what another entry grants.
+`["pdf.permissions", "doc.print"]` allows printing a file that forbids it.
+
+Annotation and field rules, such as `annotations:update:self`, are the exception: they narrow. For the
+actions a rule names, it replaces what `doc.annotate.modify`, `doc.forms.modify`, `doc.forms.fill`,
+`doc.sign` or `pdf.permissions` would grant. Actions no rule names keep the broad right.
 
 A name the engine doesn't know fails every open with ``PDFError/Code/invalidInput``, and `detail`
 quotes it. The exception is a name shaped like a plugin's own permission, such as `my-plugin.view`,
@@ -42,7 +45,7 @@ the document's signatures too. `DocumentPermission` has a constant for each name
 
 | Permission | Allows | Check |
 |---|---|---|
-| `doc.open` | Opening the document | |
+| `doc.open` | Nothing extra: any scope opens a document. List it so the scope says what it means | |
 | `doc.render` | Page images. Includes `doc.render.thumbnail` | ``RenderCapability/canRender()`` |
 | `doc.render.thumbnail` | Thumbnails only | ``RenderCapability/canRenderThumbnail()`` |
 | `doc.text.select` | Where the text is, for selecting | ``SelectionCapability/canSelect()`` |
@@ -98,8 +101,9 @@ annotation either. Any annotation rule includes `doc.annotate.read`.
 
 @Snippet(path: "EmbedPDF/Snippets/Permissions/EditYourOwnComments")
 
-Leave `doc.annotate.modify` out of such a scope: it covers everyone's annotations, and entries add
-up. The same goes for `pdf.permissions`, which grants it for most files.
+Leave `doc.annotate.modify` out of such a scope, and `pdf.permissions`, which grants it for most files.
+A rule narrows only the action it names: with `["pdf.permissions", "annotations:update:self"]` people
+can still delete everyone's annotations. If you do need the broad name, use `annotations:*:self`.
 
 In a list, read ``AnnotationInfo/canUpdate`` and ``AnnotationInfo/canDelete`` from each row. They also
 cover locked and read-only annotations. For the buttons of a comment thread, <doc:Comments> has the
@@ -117,11 +121,12 @@ field rule includes `doc.forms.read`.
 
 @Snippet(path: "EmbedPDF/Snippets/Permissions/FillYourGroupsFields")
 
-A field nobody assigned matches only `fields:fill:all` (or `doc.forms.fill`), so a buyer in this
+A field nobody assigned matches only `fields:fill:all`, or `doc.forms.fill` in a scope without a
+`fields:fill` rule, so a buyer in this
 sample can't fill the rest of the form. A field assigned to `.anyone` can be filled by everyone who
 may fill some field. Assigning fields takes `doc.forms.modify` plus the right to use that group;
-``FormCapability/canAssign(_:)`` answers for both. `doc.forms.modify` also includes filling every
-field, so give it only to whoever prepares the form.
+``FormCapability/canAssign(_:)`` answers for both. Without a `fields:fill` rule, `doc.forms.modify`
+also includes filling every field, so give it only to whoever prepares the form.
 
 ## Identity and groups
 
@@ -158,13 +163,14 @@ A PDF without encryption has no flags, so all of these are granted. So does one 
 password: every restriction is lifted.
 
 Your scope can override the flags, with `["*"]` or by naming a permission. Whether you should is
-between you and the document's author. <doc:Security> covers changing a file's protection.
+between you and the document's author. No call changes or removes a file's password or its flags.
 
 ## What signatures forbid
 
 Some signatures limit what may change afterwards, and the engine holds everyone to that, `["*"]`
 included. ``SignatureCapability/protection()`` says what applies: `certification`, `fieldLocks`, and
-`enforced`, the changes still allowed. ``SignatureEvent`` has `.protectionChanged` for when a
+`enforced`, the changes still allowed. It's `nil` until the signatures are read, which doesn't mean
+unrestricted: call ``SignatureCapability/refresh()`` first. ``SignatureEvent`` has `.protectionChanged` for when a
 signature changes the answer.
 
 | The document has | Refused for everyone |
@@ -175,7 +181,7 @@ signature changes the answer.
 | The same at level 1 (no changes) | Those, and filling, importing fields, metadata and signing |
 
 A refusal is ``PDFError/Code/permissionDenied``, and the checks above already answer `false`. A
-field locked by a signature can't be signed, nor filled while `enforced` has a value. An approval
+field locked by a signature can't be filled or signed, also when `enforced` is `nil`. An approval
 signature allows other edits, but that doesn't mean they leave it valid: <doc:Signatures> covers how
 changes after a signing are judged.
 

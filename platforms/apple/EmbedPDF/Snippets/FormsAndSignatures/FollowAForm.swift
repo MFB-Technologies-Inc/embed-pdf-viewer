@@ -21,8 +21,16 @@ func autosave(_ form: FormCapability, store: @Sendable (String) async -> Void) a
 // snippet.goToMissing
 @MainActor
 func goToFirstMissing(in session: PDFReaderModel.Session) async throws -> Bool {
-  await session.form?.commitDrafts()
   let form = try await session.viewer.form(for: session.document)
+  if let layer = session.form {
+    await layer.commitDrafts()
+    // Text a rule refused, or that couldn't be written, goes back into its box.
+    let boxes = session.pages.flatMap { layer.items(on: $0.page) }
+    if let box = boxes.first(where: { layer.draft(for: $0) != nil }) {
+      _ = try await form.focus(box.fieldRef)
+      return true
+    }
+  }
   guard let field = try await form.validate().missing.first else { return false }
   // A checkbox or a list takes no cursor in the built-in layer, so bring the box into view first.
   if let widget = field.widgets.first?.annotationRef,

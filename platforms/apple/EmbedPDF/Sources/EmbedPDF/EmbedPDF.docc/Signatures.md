@@ -67,8 +67,8 @@ certificates and key: at least 8 KB, or 16 KB with a timestamp authority. When y
 `contentsSizeBytes` is too small, `sign` throws `operation-failed` before the key is used, and the
 message names the size to pass.
 
-`prepareSignature` doesn't know who will sign, so it reserves 8 KB unless you say otherwise. Pass
-more when your service returns large signatures, with timestamps or a long chain in them. The range
+`prepareSignature` doesn't know who will sign, so it reserves 8 KB, or 16 KB with a timestamp authority, unless you say
+otherwise. Pass more when your service returns large signatures, with timestamps or a long chain in them. The range
 is 256 bytes to 4 MiB, and the file grows by two bytes for each one, used or not: 16 KB of room
 adds 32 KB.
 

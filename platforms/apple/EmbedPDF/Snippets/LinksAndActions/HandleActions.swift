@@ -11,7 +11,11 @@ final class ActionUI: ActionUiHandler {
   func openUri(uri: String, options: ActionUriOptions) {
     // Checked against http, https, mailto and tel already, except that an address
     // with no scheme, such as `example.com/page`, comes through as it is.
-    let address = uri.contains(":") ? uri : "https://\(uri)"
+    let schemes = ["http", "https", "mailto", "tel"]
+    var address = uri
+    if !schemes.contains(where: { uri.lowercased().hasPrefix("\($0):") }) {
+      address = uri.hasPrefix("//") ? "https:\(uri)" : "https://\(uri)"
+    }
     guard let url = URL(string: address) else { return }
     Task { @MainActor in ask("Open \(url)?") }
   }

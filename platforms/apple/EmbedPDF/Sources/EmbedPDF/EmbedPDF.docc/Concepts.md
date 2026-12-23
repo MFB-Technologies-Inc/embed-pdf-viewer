@@ -63,9 +63,8 @@ with ``PDFViewer/document(id:)`` after a ``DocumentEvent`` to see the current st
 A page is a ``PageRef``, the page's object number in the PDF. It stays the same when pages move,
 through saves and reopening. A deleted page's number isn't used again while the document is open, but
 after a `.rewrite` save a new page can get it, so drop the refs you stored for a page you delete.
-``PageInfo``
-carries both the `page` ref and the current zero-based `index`. Keep the ref; read the index when
-you show a page number.
+``PageInfo`` carries both the `page` ref and the current zero-based `index`. Keep the ref; read the
+index when you show a page number.
 
 An annotation is an ``AnnotationRef``. Nearly all are `.objectNumber`, the annotation's object in the
 file, and that one holds through edits, saves and reopening. A file can also write an annotation

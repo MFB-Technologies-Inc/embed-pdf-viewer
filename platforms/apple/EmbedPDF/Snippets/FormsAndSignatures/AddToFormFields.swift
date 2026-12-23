@@ -25,7 +25,7 @@ struct FormReaderWithExtras: View {
           if case let .date(pattern)? = item.format, let widget = item.annotationRef,
             widget == form.focusedWidget
           {
-            DayPicker { day in
+            DayPicker(pattern: pattern, value: form.draft(for: item) ?? fieldText(item)) { day in
               Task { await form.commitText(formFieldText(for: day, pattern: pattern), for: item) }
             }
             .position(x: box.midX, y: box.maxY + 24)
@@ -35,19 +35,32 @@ struct FormReaderWithExtras: View {
     }
     .task { await reader.open(data) }
   }
+
+  private func fieldText(_ item: FormFillItem) -> String {
+    if case let .text(value, _, _, _, _) = item.control { value } else { "" }
+  }
 }
 
 struct DayPicker: View {
   let picked: (Date) -> Void
-  @State private var day = Date.now
+  @State private var day: Date
+
+  init(pattern: String, value: String, picked: @escaping (Date) -> Void) {
+    self.picked = picked
+    // Starts on the date in the field, or today.
+    _day = State(initialValue: formFieldFormatter(pattern: pattern).date(from: value) ?? .now)
+  }
 
   var body: some View {
-    DatePicker("Pick a date", selection: $day, displayedComponents: .date)
-      .labelsHidden()
-      .padding(4)
-      .background(.regularMaterial, in: .rect(cornerRadius: 8))
-      .fixedSize()
-      .onChange(of: day) { picked(day) }
+    HStack {
+      DatePicker("Pick a date", selection: $day, displayedComponents: .date)
+        .labelsHidden()
+      // A button, since choosing the day already shown changes nothing.
+      Button("Set") { picked(day) }
+    }
+    .padding(4)
+    .background(.regularMaterial, in: .rect(cornerRadius: 8))
+    .fixedSize()
   }
 }
 // snippet.end
@@ -55,6 +68,10 @@ struct DayPicker: View {
 // snippet.pattern
 /// `date` as a field with this date or time pattern takes it.
 func formFieldText(for date: Date, pattern: String) -> String {
+  formFieldFormatter(pattern: pattern).string(from: date)
+}
+
+func formFieldFormatter(pattern: String) -> DateFormatter {
   let formatter = DateFormatter()
   formatter.locale = Locale(identifier: "en_US_POSIX")
   formatter.calendar = Calendar(identifier: .gregorian)
@@ -62,6 +79,6 @@ func formFieldText(for date: Date, pattern: String) -> String {
   formatter.dateFormat = String(
     pattern.map { $0 == "m" ? "M" : $0 == "M" ? "m" : $0 }
   ).replacingOccurrences(of: "tt", with: "a")
-  return formatter.string(from: date)
+  return formatter
 }
 // snippet.end

@@ -172,8 +172,8 @@ loaded ones can be selected.
 ``AnnotationSelectionCapability/canGroup()`` says whether it would work. The group is saved in the PDF.
 ``AnnotationSelectionCapability/rotate(by:)`` turns the selection clockwise by the degrees you pass, and
 ``AnnotationSelectionCapability/resetRotation()`` puts it upright.
-``AnnotationSelectionCapability/duplicate(offset:)`` copies it 10 points right and down, selects the
-copies, and undoes in one step.
+``AnnotationSelectionCapability/duplicate(offset:)`` copies it 10 points right and down, or the other
+way where the page ends, selects the copies, and undoes in one step.
 
 ## Show the selection, and a menu
 

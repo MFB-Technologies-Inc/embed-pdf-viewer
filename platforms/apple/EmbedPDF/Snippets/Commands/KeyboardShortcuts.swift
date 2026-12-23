@@ -58,18 +58,19 @@ extension CommandKeyStroke {
 // snippet.sheet
 struct ShortcutsSheet: View {
   let commands: CommandsCapability
-  @State private var rows: [(label: String, keys: String)] = []
+  @State private var rows: [(id: String, label: String, keys: String)] = []
 
   var body: some View {
-    List(rows, id: \.keys) { LabeledContent($0.label, value: $0.keys) }
+    List(rows, id: \.id) { LabeledContent($0.label, value: $0.keys) }
       .task {
-        var rows: [(label: String, keys: String)] = []
+        var rows: [(id: String, label: String, keys: String)] = []
         for binding in (try? await commands.shortcuts()) ?? [] {
           guard let command = try? await commands.resolve(binding.commandId) else { continue }
           // "Mod+=" is Command on an Apple device. There's no formatter in the package.
           let keys = binding.shortcut.replacingOccurrences(of: "Mod+", with: "⌘")
             .replacingOccurrences(of: "Shift+", with: "⇧")
-          rows.append((command.label, keys))
+          // Two commands can share a shortcut, and one can have several.
+          rows.append(("\(binding.commandId) \(binding.shortcut)", command.label, keys))
         }
         self.rows = rows
       }

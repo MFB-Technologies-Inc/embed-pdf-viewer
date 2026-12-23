@@ -96,8 +96,9 @@ can't go under itself, be listed twice, or be listed together with one under it.
 
 ## Bookmarks to deleted pages
 
-Deleting a page keeps the items that went to it. Their `target` reads `.unsupported` from then on, and
-goes back to the page if you undo the deletion. That's also what a target the engine can't
+Deleting a page keeps the items that went to it. Their `target` reads `.unsupported` once the outline
+has been read again, a moment after the deletion, so call ``OutlineCapability/refresh()`` before you
+look for them. It goes back to the page if you undo the deletion. That's also what a target the engine can't
 interpret reads as, so treat these as broken, not as proof of a deleted page:
 
 ```swift

@@ -51,7 +51,7 @@ breaks and soft hyphens. Every option is off until you turn it on:
 @Snippet(path: "EmbedPDF/Snippets/Text/SearchWithOptions")
 
 A regular expression uses JavaScript's syntax in Unicode mode, without lookaround and
-backreferences. `\d`, `\w` and `\b` know only ASCII. `matchCase` and `wholeWord` work with it;
+backreferences, in at most 512 characters. `\d`, `\w` and `\b` know only ASCII. `matchCase` and `wholeWord` work with it;
 `matchDiacritics` and `ignoreWhitespace` don't. Any of these that search can't run, and a pattern
 with a mistake in it, throws ``PDFError/Code/invalidInput`` with the reason in `detail`. There's
 no call that checks a pattern first, so run the search and show the error.

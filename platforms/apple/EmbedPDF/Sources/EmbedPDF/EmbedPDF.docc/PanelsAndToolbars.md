@@ -118,7 +118,7 @@ four, and <doc:AnnotationTools> covers the rest:
 |---|---|---|
 | ``ToolID/pointer`` | selects text, where the reader sends it drags | edits annotations, fills forms, follows links |
 | ``ToolID/pan`` | scrolls | edits annotations, fills forms, follows links |
-| ``ToolID/zoom`` | draws a box and zooms to it | nothing else |
+| ``ToolID/zoom`` | draws a box and zooms to it | a click zooms in one step, and out with Option held |
 | ``ToolID/snapshot`` | takes that part of the page as an image | a click takes the whole page (<doc:Rendering>) |
 
 ``InteractionCapability/activateTool(_:)`` switches, and

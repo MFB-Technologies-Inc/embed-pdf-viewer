@@ -14,12 +14,15 @@ func signer(pkcs12: Data, password: String) throws -> KeychainSigner {
 
   var items: CFArray?
   let status = SecPKCS12Import(pkcs12 as CFData, options as CFDictionary, &items)
-  guard status == errSecSuccess,
-    let first = (items as? [[CFString: Any]])?.first,
-    let identity = first[kSecImportItemIdentity]
-  else {
+  guard status == errSecSuccess else {
     // A wrong password is `errSecAuthFailed`.
     throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
+  }
+  guard let first = (items as? [[CFString: Any]])?.first,
+    let identity = first[kSecImportItemIdentity]
+  else {
+    // The file opened, but it holds no certificate with its private key.
+    throw NSError(domain: NSOSStatusErrorDomain, code: Int(errSecItemNotFound))
   }
   // The array holds a `SecIdentity` under this key, which Core Foundation can't tell Swift.
   return try KeychainSigner(identity: identity as! SecIdentity)

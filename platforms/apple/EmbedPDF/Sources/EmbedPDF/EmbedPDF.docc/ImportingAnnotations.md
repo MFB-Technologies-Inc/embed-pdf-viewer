@@ -56,10 +56,13 @@ engine can't read throws ``PDFError/Code/operationFailed``.
 By default an import restores who wrote each annotation, and when. That needs `doc.annotate.modify`
 and `doc.annotate.import`, because it writes comments in other people's names.
 
-Pass `{"attribution": "stamp"}` and the annotations become yours, dated now. That's right for pasting
-or for reusing a set of marks, and needs only the right to create annotations. An annotation that
-belongs to a group still takes the right to use that group. ``ViewerConfigBuilder/identity(_:)`` is who
-"you" are; without one the author is empty.
+Pass `{"attribution": "stamp"}` to leave the old names out and date the annotations now. That's right for
+pasting or for reusing a set of marks, and needs only the right to create annotations. An annotation that
+belongs to a group still takes the right to use that group.
+
+> Important: Stamped annotations have no author, even with an ``ViewerConfigBuilder/identity(_:)`` on
+> the viewer. Under a rule such as `annotations:update:self` the person who pasted them can't change
+> them. To make someone the author, create each annotation from a draft instead.
 
 ## Read the result
 
@@ -104,7 +107,9 @@ snapshot, and store a new one when something changes. Nothing is sent anywhere:
 A snapshot holds every difference from the file as you opened it: what people added, and what they
 changed or deleted of the file's own annotations. It applies only to the same bytes, needs the
 permissions <doc:SyncingAnnotations> lists, and stops once pages are edited or redactions applied. Each
-store writes the whole snapshot, so with many annotations wait for a pause in the edits. The last writer
+store writes the whole snapshot, so with many annotations wait for a pause in the edits. Always store
+once more before you close, as the sample's `close()` does: an edit whose store hasn't finished is
+gone otherwise. The last writer
 wins: two people with the same document overwrite each other.
 
 > Warning: Don't use an export bundle for this when the file has annotations of its own. An import

@@ -26,7 +26,9 @@ func sign(
     let cms = try await service.sign(digest: prepared.digest, algorithm: prepared.algorithm)
     return try await signatures.completeSignature(prepared.signingId, cms: cms)
   } catch {
-    try await signatures.cancelPending()
+    // In a task of its own, since a cancelled one can't cancel the signing either, and the document
+    // would stay read-only.
+    try? await Task { try await signatures.cancelPending() }.value
     throw error
   }
 }

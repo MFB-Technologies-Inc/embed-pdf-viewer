@@ -59,9 +59,9 @@ public typealias RedactionUnmarkFailure = EmbedPDFBindings.RedactionUnmarkFailur
 ///
 /// `scope` is what was applied, `results` holds one entry per page, and
 /// `removedAnnotationCount` counts the annotations removed alongside the
-/// marks (overlapping annotations and their replies, popups and detached
-/// widgets), not the marks themselves. `opId`
-/// is the operation id of the document change.
+/// marks (overlapping annotations with their popups, and detached
+/// widgets), not the marks themselves. A reply outside every mark stays.
+/// `opId` is the operation id of the document change.
 public typealias RedactionApplyResult = EmbedPDFBindings.RedactionApplyResult
 /// What an apply covered: `.pages(pages:)`, every mark on each page, or
 /// `.annotations(refs:)`, exactly these marks.

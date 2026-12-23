@@ -22,10 +22,17 @@ try await redaction.updateLabel(area.annotationRef, RedactionLabelPatch(overlayT
 print("Marks:", try await redaction.pendingCount(), "of which found by search:", found.count)
 
 // Load every page's annotations before the estimate, which counts only loaded ones.
-try await viewer.annotations(for: document).refresh()
-print("Annotations it takes along:", try await redaction.estimateCollateral().count)
+let annotations = try await viewer.annotations(for: document)
+try await annotations.refresh()
+let collateral = try await redaction.estimateCollateral()
+print("Annotations it takes along:", collateral.count)
+
+// A signed document refuses this save. Find out while everything is still there.
+_ = try await viewer.save(document, mode: .rewrite)
 
 // This can't be undone. Ask the user first.
+// Deleted by hand, since the apply leaves the text of one with a reply in the file.
+for ref in collateral.refs { try await annotations.delete(ref) }
 let result = try await redaction.applyAll()
 print("Pages changed:", result.results.filter { $0.status == .applied }.count)
 

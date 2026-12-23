@@ -20,8 +20,8 @@ layer tints their fields with. The PDF stores only each field's `groupId`. Label
 long as the open document, so keep the list on your server and set it again on every device.
 
 The `purpose` of a text field says what goes in it. `prefill()` writes the signer's name and the
-date from it, and `finish` writes the day of signing into every empty `date-signed` field. The
-purposes are `name`, `email`, `organization`, `organization-title`, `date-signed`, `signature` and
+date from it, and `finish` writes the day of signing into each `date-signed` field the signer
+may fill, over any date already in it. It leaves an `.anyone` field alone. The purposes are `name`, `email`, `organization`, `organization-title`, `date-signed`, `signature` and
 `initials`. To let the sender place fields by hand, set the group new ones get with
 ``FormCapability/setDesignGroup(_:)`` and activate a tool such as ``ToolID/signerSignature``.
 <doc:BuildingForms> covers the tools and the field options.
@@ -123,7 +123,7 @@ open for the next signer.
 |---|---|
 | `not-found` | There's no field left that this person may sign. |
 | `permission-denied` | The field you named isn't theirs to sign. |
-| `conflict` | Another `finish` or a two-step signing is under way, or the form kept changing. |
+| `conflict` | The field you named is already signed, another `finish` or a two-step signing is under way, or the form kept changing. |
 | `invalid-input` | No signer is set. |
 | `operation-failed` | The key or the timestamp authority failed. |
 | `operation-cancelled` | The task was cancelled. |

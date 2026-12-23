@@ -1,6 +1,7 @@
 // A signing screen: the contract, a count of what is left, a button to the next field, and Finish.
 
 import EmbedPDF
+import EmbedPDFModels
 import EmbedPDFUI
 import SwiftUI
 
@@ -40,7 +41,7 @@ struct SigningBar: View {
     HStack {
       if let progress {
         Text("\(progress.required.count - progress.missing.count) of \(progress.required.count)")
-        Button("Next") { Task { await goToNext(progress.missing) } }
+        Button("Next") { Task { await goToNext() } }
           .disabled(progress.missing.isEmpty)
       }
       if canFinish {
@@ -73,8 +74,27 @@ struct SigningBar: View {
     }
   }
 
-  private func goToNext(_ missing: [FormField]) async {
-    guard let field = missing.first else { return }
+  private func goToNext() async {
+    guard let layer = session.form else { return }
+    // Text in an open editor isn't in the form yet, so its field would still count as missing.
+    await layer.commitDrafts()
+    do {
+      let form = try await session.viewer.form(for: session.document)
+      // Text that didn't land goes back into its box.
+      let boxes = session.pages.flatMap { layer.items(on: $0.page) }
+      if let box = boxes.first(where: { layer.draft(for: $0) != nil }) {
+        message = "Please check “\(box.label)”"
+        _ = try await form.focus(box.fieldRef)
+        return
+      }
+      message = nil
+      if let field = try await form.validate().missing.first { await go(to: field) }
+    } catch {
+      message = error.localizedDescription
+    }
+  }
+
+  private func go(to field: FormField) async {
     let viewer = session.viewer
     do {
       if field.family == .text {
@@ -107,7 +127,7 @@ struct SigningBar: View {
         message = "Signed. Save the document to keep it."
       case .incomplete(let missing, let invalid):
         message = "\(missing.count) missing, \(invalid.count) to correct"
-        await goToNext(missing + invalid.map(\.field))
+        if let field = missing.first ?? invalid.first?.field { await go(to: field) }
       }
     } catch PDFError.Code.operationCancelled {
       message = "Not signed"

@@ -61,14 +61,12 @@ struct FormKiosk: View {
   }
 
   private func nextEmptyField(_ session: PDFReaderModel.Session, _ form: FormCapability) async throws {
-    await session.form?.commitDrafts()
+    guard try await writeTypedText(session, form) else { return }
     _ = try await form.focusNext(FormFocusNextOptions(empty: true, wrap: true))
   }
 
   private func send(_ session: PDFReaderModel.Session, _ form: FormCapability) async throws {
-    // Text in an open editor isn't in the form yet.
-    await session.form?.commitDrafts()
-    if session.form?.lastRejection != nil { return }
+    guard try await writeTypedText(session, form) else { return }
 
     let check = try await form.validateValues()
     guard check.valid else {
@@ -80,6 +78,27 @@ struct FormKiosk: View {
     try await submit(try await form.exportValues())
     // Opening the blank form again leaves nothing of this person's behind.
     visitor += 1
+  }
+
+  /// Writes the text still in open editors. `false`, with a message, when some of it didn't land.
+  private func writeTypedText(
+    _ session: PDFReaderModel.Session, _ form: FormCapability
+  ) async throws -> Bool {
+    guard let layer = session.form else { return true }
+    await layer.commitDrafts()
+    // Text a rule refuses, or that can't be written, goes back into its box.
+    let boxes = session.pages.flatMap { layer.items(on: $0.page) }
+    if let box = boxes.first(where: { layer.draft(for: $0) != nil }) {
+      problem = "Please check “\(box.label)”"
+      _ = try await form.focus(box.fieldRef)
+      return false
+    }
+    // A box whose page has scrolled away has nowhere to put it back.
+    if layer.error != nil {
+      problem = "An answer wasn't saved. Please look through the form and enter it again."
+      return false
+    }
+    return true
   }
 
   private func show(

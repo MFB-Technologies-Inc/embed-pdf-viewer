@@ -155,7 +155,7 @@ alone. `droppedJson` in the ``AnnotationDuplicateResult`` lists what the engine 
 annotations or 50 MB in one call.
 
 ``AnnotationSelectionCapability/duplicate(offset:)`` copies what's selected, 10 points down and to the
-right, and selects the copies. To carry annotations to another document, or store them apart from the
+right (or up and left where the page ends), and selects the copies. To carry annotations to another document, or store them apart from the
 PDF, export them: <doc:ImportingAnnotations>.
 
 ### Delete
@@ -309,7 +309,7 @@ ViewerConfigBuilder()
 when you create the viewer, so a different user needs a new one.
 
 The author can't be set per annotation: the drafts and patches have no member for it, and an `author`
-in the JSON field bag, or in what you pass to `updateDefaults`, is dropped without an error.
+in the JSON field bag, or in what you pass to `updateDefaults`, does nothing and gives no error.
 Registering a tool with an `author` in its `defaults` is refused. Editing somebody else's
 annotation leaves their name on it. An import keeps names too:
 ``AnnotationCapability/import(_:optionsJSON:)`` writes each annotation's `author` as the bundle has

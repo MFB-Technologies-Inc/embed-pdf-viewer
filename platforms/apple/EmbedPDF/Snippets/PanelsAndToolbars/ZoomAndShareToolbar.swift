@@ -2,6 +2,7 @@
 
 import CoreTransferable
 import EmbedPDF
+import EmbedPDFModels
 import EmbedPDFUI
 import SwiftUI
 
@@ -9,10 +10,15 @@ import SwiftUI
 struct SharedPDF: Transferable {
   let viewer: PDFViewer
   let document: DocumentInfo
+  let form: FormLayerModel?
 
   static var transferRepresentation: some TransferRepresentation {
-    DataRepresentation(exportedContentType: .pdf) { try await $0.viewer.save($0.document) }
-      .suggestedFileName("Shared.pdf")
+    DataRepresentation(exportedContentType: .pdf) { pdf in
+      // Text in an open form field isn't in the document yet.
+      await pdf.form?.commitDrafts()
+      return try await pdf.viewer.save(pdf.document)
+    }
+    .suggestedFileName("Shared.pdf")
   }
 }
 
@@ -31,7 +37,8 @@ struct ToolbarReaderScreen: View {
           Button("Zoom in", systemImage: "plus.magnifyingglass") { zoom { try await $0.zoomIn() } }
           if let session {
             ShareLink(
-              item: SharedPDF(viewer: session.viewer, document: session.document),
+              item: SharedPDF(
+          viewer: session.viewer, document: session.document, form: session.form),
               preview: SharePreview("Shared.pdf")
             )
             .disabled(!canShare)

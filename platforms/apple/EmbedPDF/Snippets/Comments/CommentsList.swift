@@ -16,7 +16,7 @@ struct ReviewScreen: View {
     HStack(spacing: 0) {
       PDFReaderView(model: model)
       List(comments) { comment in
-        CommentRow(comment: comment) { action in Task { await run(action, on: comment) } }
+        CommentRow(comment: comment) { await run($0, on: comment) }
       }
       .frame(width: 320)
       .overlay {
@@ -62,10 +62,11 @@ struct ReviewScreen: View {
     comments = loaded
   }
 
-  private func run(_ action: CommentAction, on comment: ReviewComment) async {
+  /// Whether it worked.
+  private func run(_ action: CommentAction, on comment: ReviewComment) async -> Bool {
     guard let session,
       let annotations = try? await session.viewer.annotations(for: session.document)
-    else { return }
+    else { return false }
     let root = comment.info.annotationRef
     do {
       switch action {
@@ -79,9 +80,12 @@ struct ReviewScreen: View {
       case .delete:
         let result = try await annotations.threads.deleteThread(root)
         if !result.failed.isEmpty { print("\(result.failed.count) comments can't be deleted") }
+        return result.failed.isEmpty
       }
+      return true
     } catch {
       print("The change was refused: \(error)")
+      return false
     }
   }
 
@@ -104,8 +108,9 @@ enum CommentAction {
 
 struct CommentRow: View {
   let comment: ReviewComment
-  let run: (CommentAction) -> Void
+  let run: (CommentAction) async -> Bool
   @State private var answer = ""
+  @State private var isSending = false
 
   var body: some View {
     VStack(alignment: .leading) {
@@ -116,16 +121,20 @@ struct CommentRow: View {
       }
       if let status = comment.thread.status, status != "none" { Text(status).font(.caption) }
       TextField("Reply", text: $answer)
-        .disabled(!comment.permissions.canReply)
+        .disabled(!comment.permissions.canReply || isSending)
         .onSubmit {
           guard !answer.isEmpty else { return }
-          run(.reply(answer))
-          answer = ""
+          isSending = true
+          Task {
+            // A refused reply stays in the box.
+            if await run(.reply(answer)) { answer = "" }
+            isSending = false
+          }
         }
       HStack {
-        Button("Show") { run(.show) }
-        Button("Accept") { run(.accept) }.disabled(!comment.permissions.canSetStatus)
-        Button("Delete", role: .destructive) { run(.delete) }
+        Button("Show") { Task { await run(.show) } }
+        Button("Accept") { Task { await run(.accept) } }.disabled(!comment.permissions.canSetStatus)
+        Button("Delete", role: .destructive) { Task { await run(.delete) } }
           .disabled(!comment.permissions.canDeleteThread)
       }
       .buttonStyle(.borderless)

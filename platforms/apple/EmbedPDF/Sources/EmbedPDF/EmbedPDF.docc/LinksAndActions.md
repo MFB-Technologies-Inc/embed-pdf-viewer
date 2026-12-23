@@ -12,7 +12,9 @@ itself. Leave it out and none of that runs.
 
 A ``LinkItem`` has its page, its `bounds` in page points and its target. Links load a page at a time,
 so call ``LinkCapability/ensureLoaded(_:)`` first; ``LinkCapability/allLinks()`` returns only what's
-loaded. ``LinkCapability/link(at:on:)`` finds the one at a point. `status(for:)` reads `forbidden` when
+loaded. With the annotation plugin in the viewer, which `PDFReaderModel` adds unless you pass `features`
+without `.tools`, the links come from its list instead and `ensureLoaded` returns at once. Wait for
+``AnnotationCapability/whenSynced()`` there, or a page can read as having no links just after opening. ``LinkCapability/link(at:on:)`` finds the one at a point. `status(for:)` reads `forbidden` when
 the scope doesn't let you read annotations.
 
 ## Follow a link
@@ -91,8 +93,8 @@ something (`hover`), or a page or the document opening, closing or saving (`life
 | `print`, `submitForm` | `.adapter` | `.block` | `.block` |
 
 `.allow` runs it, `.adapter` hands it to your app, `.report` only says so in a diagnostic, and
-`.block` does nothing, silently. JavaScript is allowed here but still off, because
-<doc:LinksAndActions#Scripts> need an engine first.
+`.block` does nothing, silently. JavaScript is allowed here but still off: scripts need an
+engine first, as "Scripts" below explains.
 
 Some never run, and no policy changes that: starting a program, opening another PDF or an embedded
 one, playing a sound or a movie, and importing data. They come back `.blocked`.
@@ -104,12 +106,17 @@ that differ.
 ### Actions that run by themselves
 
 `openSequence` decides when the document's own open actions run. `.auto`, the default, waits for your
-first ``ActionsCapability/setUIHandler(_:support:)`` or the first click. `.headless` runs them at open,
+first ``ActionsCapability/setUIHandler(_:support:)`` or the first click, and runs them before a save,
+a print or ``ActionsCapability/prepareClose()`` if neither has happened. `.headless` runs them at open,
 and `.off` never does. `triggers` turns off the document, page or annotation events as a group; a click
 still works.
 
 For the actions a document attaches to closing or saving, call ``ActionsCapability/prepareClose()``
-before you close it, and wrap your save in ``ActionsCapability/runDocumentVerb(_:operation:)``.
+before you close it. ``PDFViewer/save(_:mode:)`` runs the save actions itself, before and after.
+
+> Warning: Don't call `save` inside ``ActionsCapability/runDocumentVerb(_:operation:)``. Each waits for
+> the other, and neither returns. That call is for work of your own that the viewer doesn't know is a
+> save or a print, such as printing with the system.
 
 ### Submit
 

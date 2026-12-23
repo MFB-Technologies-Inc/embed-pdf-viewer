@@ -38,6 +38,10 @@ struct AccessibleLinksScreen: View {
   }
 
   private func load(_ page: PageRef, in session: PDFReaderModel.Session) async {
+    // The reader's annotation plugin holds the links, and they aren't there until it has read the file.
+    if let annotations = try? await session.viewer.annotations(for: session.document) {
+      try? await annotations.whenSynced()
+    }
     guard links[page] == nil, let link = try? await session.viewer.link(for: session.document),
       (try? await link.ensureLoaded(page)) != nil
     else { return }

@@ -15,6 +15,7 @@ Each row names the article with the details, and the workaround when there is on
 | No server engine | The engine runs on the device only: <doc:Security> |
 | No call adds, changes or removes a password | None: <doc:OpeningAndSaving> |
 | A signed document refuses a rewrite, the save that leaves redacted content out | Redact before anyone signs, or extract the pages: <doc:Redaction> |
+| A redaction leaves the text of a marked comment that has a reply in the file | Delete the comment before you apply: <doc:Redaction> |
 | A rewrite keeps a deleted page that an outline item, link, form field or tag still points to | Extract the pages you keep: <doc:Pages> |
 
 ## Fonts
@@ -71,7 +72,7 @@ fields or stacking order: <doc:SyncingAnnotations>.
 `PDFReaderView` takes no colors or layout options. It draws no outline or handles around a selected
 annotation, no selection handles on text, no mark on links, and no editor for text boxes. It has no
 panels for comments, styles, stamps, signatures or page organizing. The articles show the calls to build
-each. It binds no keys except in `HistoryControls`: <doc:Commands>.
+each. Only `HistoryControls` and `AttachmentPanel` bind keys: <doc:Commands>.
 
 VoiceOver can't read a page's text, its drawn annotations or its links. Form fields have labels.
 

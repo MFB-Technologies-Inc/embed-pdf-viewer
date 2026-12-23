@@ -5,27 +5,58 @@ import EmbedPDF
 import Foundation
 
 // snippet.show
-/// Runs until the document closes or the task is cancelled. Open the document with `sync: .client`.
-func keepAnnotations(
-  of document: DocumentInfo, in viewer: PDFViewer,
-  stored: [String], store: @Sendable ([String]) async throws -> Void
-) async throws {
-  let sync = viewer.clientSync(for: document)
-  // Applied changes aren't undo steps, so the user's first undo doesn't take them away.
-  for part in stored { _ = try await sync.apply(DocumentSync.parseSnapshot(part)) }
+/// What people added to one document. Open the document with `sync: .client`, and close it with
+/// `close()`, so an edit made just before is stored too.
+struct StoredAnnotations {
+  let document: DocumentInfo
+  let viewer: PDFViewer
+  /// Replaces what's stored for this file.
+  let store: @Sendable ([String]) async throws -> Void
+  private let storing: Task<Void, Never>
 
-  // A snapshot past the size limits comes in several parts. Store them together, in order.
-  func storeSnapshot() async throws {
-    try await store(DocumentSync.splitSnapshot(sync.snapshot()).map(DocumentSync.stringifySnapshot))
-  }
-  let events = try await viewer.annotations(for: document).events
-  // Covers an edit made before the subscription.
-  try await storeSnapshot()
-  for await event in events {
-    switch event {
-    case .created, .updated, .deleted, .resynced: try await storeSnapshot()
-    default: break
+  init(
+    of document: DocumentInfo, in viewer: PDFViewer, stored: [String],
+    store: @escaping @Sendable ([String]) async throws -> Void
+  ) async throws {
+    let sync = viewer.clientSync(for: document)
+    // Applied changes aren't undo steps, so the user's first undo doesn't take them away.
+    for part in stored { _ = try await sync.apply(DocumentSync.parseSnapshot(part)) }
+    let events = try await viewer.annotations(for: document).events
+    self.document = document
+    self.viewer = viewer
+    self.store = store
+    storing = Task {
+      for await event in events {
+        switch event {
+        case .created, .updated, .deleted, .resynced:
+          do {
+            try await store(Self.parts(of: sync))
+          } catch {
+            // `close()` cancelled this one, and stores for itself.
+            if Task.isCancelled { return }
+            // Not lost: the next edit stores everything again, and so does `close()`.
+            print("not stored yet:", error)
+          }
+        default: break
+        }
+      }
     }
+  }
+
+  /// Stores the last edits, then closes. When that fails the document stays open, so call it again.
+  /// Don't let people edit while it runs.
+  func close() async throws {
+    // One store at a time, so an older snapshot can't land on top of this one.
+    storing.cancel()
+    await storing.value
+    let sync = viewer.clientSync(for: document)
+    try await store(Self.parts(of: sync))
+    try await viewer.close(document)
+  }
+
+  /// A snapshot past the size limits comes in several parts. Store them together, in order.
+  private static func parts(of sync: ClientDocumentSync) async throws -> [String] {
+    try DocumentSync.splitSnapshot(await sync.snapshot()).map(DocumentSync.stringifySnapshot)
   }
 }
 
@@ -51,18 +82,16 @@ let database = Database()
 func session(_ edit: (AnnotationCapability) async throws -> Void) async throws {
   let document = try await viewer.open(file, sync: .client)
   let annotations = try await viewer.annotations(for: document)
-  let stored = await database.parts
-  let work = Task {
-    try await keepAnnotations(of: document, in: viewer, stored: stored) { await database.write($0) }
+  let stored = try await StoredAnnotations(of: document, in: viewer, stored: await database.parts) {
+    // A real database takes a moment.
+    try? await Task.sleep(for: .milliseconds(50))
+    await database.write($0)
   }
-  try await Task.sleep(for: .milliseconds(300))
   try await annotations.refresh()
   print(try await annotations.list().map { $0.contents ?? "" })
   print("can undo:", try await viewer.history(for: document).canUndo())
   try await edit(annotations)
-  try await Task.sleep(for: .milliseconds(300))
-  try await viewer.close(document)
-  try await work.value
+  try await stored.close()
 }
 try await session { annotations in
   let notes = try await annotations.list().map(\.annotationRef)

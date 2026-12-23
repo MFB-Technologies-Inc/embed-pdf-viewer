@@ -43,7 +43,8 @@ no document, or one that's still loading, locked or failed, it can still show. L
 menus by its id.
 
 > Important: Without ``PDFViewer/setCommandsPlatform(_:)``, a copy throws
-> ``PDFError/Code/invalidInput``, but `document:download` reports `.executed` and saves nothing.
+> ``PDFError/Code/invalidInput``, but `document:download` and `snapshot:save` report `.executed` and
+> save nothing.
 
 ## Show a command
 
@@ -105,7 +106,8 @@ The replacement is a whole new command: nothing carries over, its shortcuts incl
 
 ## Keyboard shortcuts
 
-The package binds no keys. Pass each key press to
+The package binds none of these keys. Two views in `EmbedPDFUI` bind their own: `HistoryControls` takes
+Command-Z and Shift-Command-Z, and `AttachmentPanel` Shift-Command-O. Pass each key press to
 ``CommandsCapability/matchStroke(_:isMac:inTextField:)``, which finds the command for the active
 document, and run what it returns:
 
@@ -123,7 +125,7 @@ them, such as `ArrowRight`, `Escape` and `Enter`. An unknown modifier makes `reg
 
 | Shortcut | Command |
 |---|---|
-| `Mod+=`, `Mod+-` | `zoom:in`, `zoom:out` |
+| `Mod+=`, `Mod+-`, and `Mod+NumpadAdd`, `Mod+NumpadSubtract` | `zoom:in`, `zoom:out` |
 | `ArrowRight`, `ArrowLeft`, `Home`, `End` | `page:next`, `page:previous`, `page:first`, `page:last` |
 | `V`, `H`, `Z` | `tool:pointer`, `tool:pan`, `tool:zoom` |
 | `Mod+C` | `selection:copy`, or `snapshot:copy` when that's the one that can run |

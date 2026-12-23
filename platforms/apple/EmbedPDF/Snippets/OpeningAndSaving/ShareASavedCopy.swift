@@ -2,6 +2,7 @@
 
 import CoreTransferable
 import EmbedPDF
+import EmbedPDFModels
 import EmbedPDFUI
 import SwiftUI
 import UniformTypeIdentifiers
@@ -10,11 +11,14 @@ import UniformTypeIdentifiers
 struct EditedPDF: Transferable {
   let viewer: PDFViewer
   let document: DocumentInfo
+  let form: FormLayerModel?
   let fileName: String
 
   static var transferRepresentation: some TransferRepresentation {
     DataRepresentation(exportedContentType: .pdf) { pdf in
-      try await pdf.viewer.save(pdf.document)
+      // Text in an open form field isn't in the document yet.
+      await pdf.form?.commitDrafts()
+      return try await pdf.viewer.save(pdf.document)
     }
     .suggestedFileName { $0.fileName }
   }
@@ -31,7 +35,8 @@ struct SaveButtons: View {
   var body: some View {
     HStack {
       ShareLink(
-        item: EditedPDF(viewer: session.viewer, document: session.document, fileName: fileName),
+        item: EditedPDF(
+          viewer: session.viewer, document: session.document, form: session.form, fileName: fileName),
         preview: SharePreview(fileName))
       Button("Export") { Task { await prepareExport() } }
       if let failure { Text(failure) }
@@ -48,6 +53,7 @@ struct SaveButtons: View {
 
   private func prepareExport() async {
     do {
+      await session.form?.commitDrafts()
       export = SavedFile(data: try await session.viewer.save(session.document))
       isExporting = true
     } catch {

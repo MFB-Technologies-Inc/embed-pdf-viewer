@@ -8,6 +8,7 @@ let data = try Data(contentsOf: URL(fileURLWithPath: "Unsigned.pdf"))
 let rootCertificateDER = try TrustAnchors(
   pem: [String(contentsOfFile: "Root.pem", encoding: .utf8)]
 ).certificates[0]
+let timestampRootPEM = try String(contentsOfFile: "TimestampRoot.pem", encoding: .utf8)
 let privateKey = try KeychainSigner.privateKey(
   pkcs8PEM: String(contentsOfFile: "Key.pem", encoding: .utf8))
 let certificates = [
@@ -26,8 +27,13 @@ let configuration = SignatureConfig(
 let viewer = try PDFViewer(
   ViewerConfigBuilder().interaction().form(FormConfig()).signature(configuration))
 viewer.setSigner(try KeychainSigner(privateKey: privateKey, certificates: certificates))
-// The stored answers are for the certificates between the signer and one you trust.
-viewer.setTrust(TrustAnchors(der: [rootCertificateDER]))
+// The stored answers are for the certificates between the signer and one you trust. The authority
+// needs a root here too: a timestamp from one you don't trust fails the signing.
+viewer.setTrust(
+  combineTrust([
+    try TrustAnchors(der: [rootCertificateDER]).port(),
+    try TrustAnchors(pem: [timestampRootPEM], uses: [.timestamps]).port(),
+  ]))
 // Without a transport, nothing goes out and the signing fails.
 viewer.setSignatureTransport(URLSessionSignatureTransport())
 try await viewer.start()

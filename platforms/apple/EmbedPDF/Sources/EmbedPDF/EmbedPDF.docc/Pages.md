@@ -99,7 +99,10 @@ stay as well, and stop working (<doc:Outline>).
 > it back. A `.rewrite` save isn't enough either: it keeps the page's content when anything still points
 > to the page, such as an outline item, a link, a named destination, a form field on it, or the
 > accessibility tags. When a page has to be gone, ``PageEditCapability/extract(_:)`` the pages you keep
-> and hand out that file. The cost is that an extract has no outline, metadata or attached files.
+> and hand out that file. It keeps the document's title, and nothing else of the metadata. If the title
+> has to go too, open the extract, clear it with ``MetadataCapability/update(_:)`` and
+> `MetadataPatch(clear: [.title])`, and save with `.rewrite`. The cost of an extract is that it has no
+> outline or attached files either.
 
 ## Select pages
 
