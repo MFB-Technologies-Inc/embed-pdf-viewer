@@ -282,6 +282,11 @@ Neither follows edits by itself. Pass a new `revision` when the page is invalida
 `OutlinePanel` moves the stage to a bookmark's page itself. Pass `onActivation` to open a bookmark
 that holds a web address, which otherwise does nothing.
 
+`AttachmentPanel` imports files with the system's document picker, saves one only after
+"Save copy…", and asks before it removes one. When you give a panel a new model, an open form,
+dialog, import or download of the old one is dropped. In a layout of your own, your app still asks
+for passwords, closes documents and destroys the viewer.
+
 `ThumbnailStrip` doesn't scroll to `current` and shows no error. The page list is a snapshot, so
 after a page edit make a new `ThumbnailModel` from the new list.
 
@@ -289,8 +294,9 @@ after a page edit make a new `ThumbnailModel` from the new list.
 makes that call for you with `TOOLS`. Make it yourself for a `StageReaderModel` you build.
 
 `ToolPicker` shows one toggle per tool you name over a `ToolModel`, which `session.tools` holds.
-For a picker of your own, `isSelected`, `isDisabled` and `buttonTapped` on that model follow the
-same rules. Run the model once with `run()` if no `ToolPicker` shows it, or every tool stays
+A tap on a tool activates it, and a tap on the active tool returns to the default one. A tool the
+session can't use is disabled unless it's active. For a picker of your own, `isSelected`,
+`isDisabled` and `buttonTapped` on that model follow the same rules. Run the model once with `run()` if no `ToolPicker` shows it, or every tool stays
 disabled. Collect `activeToolId`, `usable` and `submitting` so your picker redraws. Without `TOOLS`,
 make one with `ToolModel(viewer.interaction(document))`, which needs `interaction()` in the config.
 
@@ -331,7 +337,8 @@ A drag your overlay consumes never pans the page. A tap is different: one your o
 still reaches the reader, where it follows a link or selects an annotation, unless your overlay
 also consumes the lift. `Modifier.pointerInput(Unit) { detectTapGestures { } }` does that. It
 consumes the down too, so a drag that starts there neither pans nor draws. Put it only on the parts
-of the overlay that handle taps. When an
+of the overlay that handle taps. Where your overlay has a `pointerInput` or `clickable`, text
+selection and form fields under it get no touches, not even ones you don't consume. When an
 overlay needs every touch, such as a drawing surface, set `session.reader.isPanEnabled` to false
 while it works. That stops only the pan: a pinch still zooms.
 
@@ -433,7 +440,8 @@ overlay of your own, read a page's info with `viewer.page(page, document)` inste
 
 To get those layers on an added page, save the document and pass the bytes to the model's `open`,
 with the password if it has one. The cost is a full reload that loses the undo history and the
-reader's position. Moved, rotated and deleted pages keep those layers.
+reader's position. Pages you move or rotate keep those layers, and so do the pages left
+after a delete.
 
 `PdfReader`'s thumbnails panel doesn't follow any page edit. It keeps the list, order and rotation
 from when the document opened, and can outline the wrong page. Open the saved bytes to refresh it,

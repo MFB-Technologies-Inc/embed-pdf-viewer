@@ -73,7 +73,7 @@ fun readerConfigWithArguments(): ViewerConfig {
 /** A capability for a plugin the viewer may have been built without. */
 suspend fun searchIfInstalled(viewer: PdfViewer, document: DocumentInfo): SearchCapability? {
     // region accessors
-    // A capability belongs to one document. A plugin missing from the config throws `unsupported`.
+    // Most capabilities belong to one document. A plugin missing from the config throws `unsupported`.
     return try {
         viewer.search(document)
     } catch (e: PdfException) {

@@ -34,6 +34,10 @@ search.clear()
 The scan starts at the stage's current page when the stage plugin is installed. `goToHit(index)`
 jumps to one hit, and a search for an empty text clears the session.
 
+`search` also returns when a newer search replaces it or `cancel()` stops it, and the result's
+`status` says which. Stopping a search, also by cancelling the calling coroutine, keeps the hits
+found so far. `clear()` drops them.
+
 ## Scan without a session
 
 In a suspend function, use the started `viewer` and open `document` with search enabled.

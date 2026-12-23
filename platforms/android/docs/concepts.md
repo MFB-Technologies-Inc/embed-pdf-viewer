@@ -86,6 +86,9 @@ val canCopy = viewer.allows(DocumentPermission.TEXT_COPY, document)
 
 `allows` is false for a document that is locked, failed or no longer open.
 
+`DocumentPermission` is a value class, not an enum. A plugin's own permission is
+`DocumentPermission("protected-display.view")`, and a newer engine can add more.
+
 ## Watch events and handle errors
 
 Collect a flow on a scope you own. Subscriptions see new events from the time they start,
@@ -187,7 +190,7 @@ The codes you're most likely to handle:
 | `UNSUPPORTED` | The plugin isn't installed, or the platform can't do it. |
 | `NOT_FOUND` | What you named isn't there: a page, an annotation, a URL. |
 | `NOT_READY` | The document is still loading, is locked, or failed to open. |
-| `INVALID_INPUT` | The engine refused a value you passed. |
+| `INVALID_INPUT` | The engine refused a value you passed, or a URL answered with something that isn't a PDF. |
 | `CONFLICT` | The document changed under the call. |
 | `INSTANCE_CLOSED` | The document closed, or the viewer was destroyed. |
 | `OPERATION_CANCELLED` | The work was cancelled. |
@@ -199,8 +202,11 @@ The sync codes, such as `NEEDS_NEW_BASE`, are in the [sync guide](sync.md).
 
 ## Cancellation
 
-While an engine operation with a `CancelToken` is pending, cancelling the calling coroutine
-cancels that token on the cancelling thread before the caller's dispatcher runs it again.
+Cancelling the calling coroutine cancels a URL or layer open, a save, and the long reads and writes
+of the plugins, such as a search or an annotation change. Other calls, such as an open from bytes,
+`retry` and `commands.execute`, run to their end.
+
+The cancellation reaches the engine at once, on the cancelling thread.
 The facade waits for the engine's answer and usually throws the caller's
 `CancellationException` even if the work already produced a value. Use the started `viewer`
 and open `document` in a suspend function to give a search two seconds and check the progress

@@ -10,8 +10,8 @@ configuration changes.
 
 Where to start:
 
-- A whole reader: `PdfReaderModel`, `PdfViewerViewModel`
-- Open documents: `ViewerModel`
+- A whole reader: `PdfReaderModel`
+- A viewer and its open documents: `PdfViewerViewModel`, `ViewerModel`
 - Pages: `StageReaderModel`, `TiledPageModel`, `ThumbnailModel`, `RenderRevisions`
 - Text: `SearchModel`, `TextSelectionModel`
 - Tools, annotations and forms: `ToolModel`, `AnnotationModel`, `AnnotationOverlayModel`, `FormLayerModel`

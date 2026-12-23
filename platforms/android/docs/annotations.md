@@ -144,7 +144,8 @@ val viewer = PdfViewer(
 
 The identity is fixed once the viewer exists, so another user needs a new viewer. You can't set
 the author per annotation: the drafts and patches have no member for it, and an `author` in the
-JSON or in a tool's defaults is dropped without an error. Editing somebody else's annotation
+JSON, or in what you pass to `tools.updateDefaults`, is dropped without an error. Registering a tool
+with an `author` in its `defaults` is refused. Editing somebody else's annotation
 leaves their name on it. `import` keeps the names in the bundle, unless its options have
 `"attribution": "stamp"`, which puts the viewer's author on every copy.
 

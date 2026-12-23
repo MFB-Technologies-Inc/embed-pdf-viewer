@@ -56,8 +56,9 @@ take in changes. Without them the calls throw `permission-denied`. The flow does
 has to wait, collect `sends()` instead, as in [Connect every document](#connect-every-document).
 
 Every copy has to start from the same bytes. A change made on another file throws
-`other-version`. A completed signature makes another file too: sync starts over on the signed
-one, and changes from before it are refused the same way.
+`other-version`. A completed signature makes another file too. Sync starts over on the signed one,
+and changes from before it are refused the same way. With a `SyncStorage` it pauses instead, as
+[What pauses the exchange](#what-pauses-the-exchange) says.
 
 ### Bring a late copy up to date
 
@@ -305,6 +306,10 @@ Adding, deleting, restoring, reordering or rotating pages pauses the exchange, a
 and applying redactions. Undo doesn't lift the pause. The user can go on editing, but `apply` and
 `snapshot()` throw `needs-new-base` until you save the document, share the new file, and open it
 again. Filling in a form doesn't pause anything.
+
+With a `SyncStorage`, a completed signature pauses the exchange too. Whatever caused the pause, the
+storage slot is given back: the status of `recovery()` reads `REOPEN`, and what the user changes
+after that isn't stored until you save the document and open the new file.
 
 > Important: `observeChanges()` doesn't end or throw when the exchange pauses. It stays open and
 > emits nothing more. Watch for `DocumentEventPagesChanged` on `viewer.observeDocumentEvents()` and

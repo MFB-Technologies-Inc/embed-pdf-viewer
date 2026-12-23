@@ -145,8 +145,9 @@ for (verdict in signatures.validate()) {
 }
 ```
 
-`signatures.hasValidationFailed()` is true when the last check failed instead of reaching a
-verdict. Call `validate()` to try again.
+`signatures.hasValidationFailed()` is true when a check failed and there are no verdicts for the
+current document and trust. Call `validate()` to try again. If that call fails while there are
+current verdicts, it throws and the flag stays false.
 
 ## Trust from your own server
 
@@ -224,7 +225,7 @@ signatures.observeEvents().collect { event ->
 
 | Mode | A mark placed in a field |
 |---|---|
-| `SIGN`, the default | Signs with the viewer's signer. Without one it throws `invalid-input`. With the `allowCertify` setting on, the first mark sends `SignatureEventSignRequested` instead. |
+| `SIGN`, the default | Signs with the viewer's signer. Without one it throws `invalid-input`. With the `allowCertify` setting on, a mark sends `SignatureEventSignRequested` instead for as long as no field in the document is signed. |
 | `VISUAL` | Is drawn in, and nothing is sealed. |
 | `FINISH` | Is drawn in. `finish` seals it later. |
 | `ASK` | Isn't drawn. `SignatureEventSignRequested` arrives, and your app decides. |

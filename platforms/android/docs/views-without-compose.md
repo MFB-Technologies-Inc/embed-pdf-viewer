@@ -189,19 +189,33 @@ see each one.
 
 ### Drive the reader from your own gestures
 
-Feed `StageReaderModel` your viewport with `sizeChanged`, and your gestures with its drag, magnify
-and tap calls. Under the default tool, use the drag calls, which pan. While `forwardsDrags` is
-true, send the touch to `pointerDown`, `pointerMoved` and `pointerUp` instead, so the active tool
-draws. Choose the route when the touch lands and keep it until the lift. A pinch still zooms under
-a tool: `magnifyChanged` cancels the drag its first finger opened, so that drag draws nothing.
+Pass the document's `InteractionCapability` when you make the `StageReaderModel`. Without it the
+pointer and tap calls do nothing, so no tool draws and no link opens.
+
+Feed the model your viewport with `sizeChanged`, and your gestures with its drag, magnify and tap
+calls. Sizes, positions and velocities are in dp: divide a View's pixels by
+`resources.displayMetrics.density`, and pass that density to `sizeChanged` as `displayScale`.
+
+Under the default tool, use the drag calls, which pan. While `forwardsDrags` is true, send the touch
+to `pointerDown`, `pointerMoved` and `pointerUp` instead, so the active tool draws, and call
+`pointerCancelled` if the system takes the touch away. Don't also call `tapped` or `doubleTapped`
+for that touch: the tool already has its down and up, and a note tool would place two notes. Choose
+the route when the touch lands and keep it until the lift. A pinch still zooms under a tool:
+`magnifyChanged` cancels the drag its first finger opened, so that drag draws nothing.
 
 Follow `linkActivations` for the links a tap opened, and open a `LinkActivationUri` yourself. Made
-with a `LinkCapability`, the model loads a page's links when the page first comes into view, with
-one engine call per page. A tap before that load finishes finds no link.
+with a `LinkCapability` too, the model loads a page's links when the page first comes into view,
+with one engine call per page. A tap before that load finishes finds no link.
 
-To redraw only the pages that changed, key each page image on `renderRevision(page)`. It's 0 until
-the engine first invalidates the page, and rises by one each time. To show a stroke while it's
-drawn, draw the items of an `AnnotationOverlayModel` over the page.
+To redraw only the pages that changed, key each page image on `renderRevision(page)`, and collect
+`revisions.revisions` on the model to hear when it moves. It's 0 until the engine first invalidates
+the page, and rises by one each time.
+
+To show a stroke while it's drawn, call `load(page, view)` on an `AnnotationOverlayModel` for each
+page you show, and again when its zoom or rotation changes. Draw its `items(page)`, and call
+`unload(page)` when the page goes. When a new page image is up, call the reader's
+`pagePresented(page, revision)`, so a committed stroke gives way to it. For a model you made
+yourself, call the overlay's `pageRendered(page)` after that.
 
 To select text, call `dragBegan`, `dragChanged` and `dragEnded` on `TextSelectionModel` with page
 points, and draw its `rects`. Pass `TextSelectionModel.Start.WORD` to `dragBegan` to begin from the

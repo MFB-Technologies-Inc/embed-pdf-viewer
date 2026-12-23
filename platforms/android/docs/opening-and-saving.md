@@ -21,6 +21,8 @@ if (document.status == DocumentStatus.LOCKED) {
 }
 ```
 
+A failed open also leaves a tab with status `FAILED`. Find it in `viewer.documents()` and close it.
+
 > Note: A locked PDF opens with status `LOCKED`. The open can succeed even when you supply the
 > wrong password. Wait for `READY` before calling plugins that need the document's contents.
 
@@ -203,14 +205,16 @@ reader their last save:
 <!-- sample: OpeningAndSaving.kt#write-whole -->
 ```kotlin
 suspend fun writeWhole(output: File, bytes: ByteArray) = withContext(Dispatchers.IO) {
-    // The old file stays until the new one is complete.
-    val file = AtomicFile(output)
-    val stream = file.startWrite()
+    // The old file stays until the new one is complete. Every step throws when it fails.
+    val partial = File(output.path + ".new")
     try {
-        stream.write(bytes)
-        file.finishWrite(stream)
+        FileOutputStream(partial).use { stream ->
+            stream.write(bytes)
+            stream.fd.sync()
+        }
+        Os.rename(partial.path, output.path)
     } catch (e: Throwable) {
-        file.failWrite(stream)
+        partial.delete()
         throw e
     }
 }
@@ -296,9 +300,8 @@ class UnsavedChanges {
     }
 
     suspend fun save(viewer: PdfViewer, document: DocumentInfo, output: File) {
-        val hadChanges = _hasChanges.value
         // Cleared first, so a change made while the save runs sets it again.
-        _hasChanges.value = false
+        val hadChanges = _hasChanges.getAndUpdate { false }
         try {
             val bytes = viewer.save(document)
             writeWhole(output, bytes)

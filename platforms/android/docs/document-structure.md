@@ -190,6 +190,9 @@ coroutineScope {
 }
 ```
 
+`redo()` works the same way, after `canRedo()`. Its result arrives as `HistoryEventUndone` too, with
+`redo` set to `true`.
+
 With nothing to undo, `undo()` does nothing and no event arrives. The limit on how many steps the
 history keeps is 100 by default, set with `updateSettings` and shared by every document in the
 viewer.

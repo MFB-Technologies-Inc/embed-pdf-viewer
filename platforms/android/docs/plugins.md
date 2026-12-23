@@ -49,13 +49,18 @@ that's still loading or already closed.
 
 <!-- sample: Plugins.kt#accessors -->
 ```kotlin
-// A capability belongs to one document. A plugin missing from the config throws `unsupported`.
+// Most capabilities belong to one document. A plugin missing from the config throws `unsupported`.
 return try {
     viewer.search(document)
 } catch (e: PdfException) {
     if (e.code == PdfException.Code.UNSUPPORTED) null else throw e
 }
 ```
+
+An accessor has its plugin's name in camel case, such as `viewer.pageEdit(document)`. Four are
+plural: `annotations`, `attachments`, `signatures` and `stamps`. The capabilities of `stamps()`,
+`commands()`, `i18n()`, `viewManager()` and `feedback()` belong to the whole viewer, so those
+accessors take no document.
 
 A task entry point wraps a capability for the operation you want. In a suspend function, use
 the started `viewer` with `interaction` and annotation tools installed, and pass the open

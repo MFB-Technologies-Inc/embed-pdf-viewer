@@ -2,7 +2,7 @@ package com.embedpdf.samples
 
 import android.content.Context
 import android.net.Uri
-import android.util.AtomicFile
+import android.system.Os
 import com.embedpdf.AnnotationEventCreated
 import com.embedpdf.AnnotationEventDeleted
 import com.embedpdf.AnnotationEventReordered
@@ -28,6 +28,7 @@ import com.embedpdf.ViewerConfigBuilder
 import com.embedpdf.annotations
 import com.embedpdf.form
 import java.io.File
+import java.io.FileOutputStream
 import java.net.URL
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -35,6 +36,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -162,14 +164,16 @@ suspend fun saveToFile(viewer: PdfViewer, document: DocumentInfo, output: File) 
 /** Writes a file so that a failure partway leaves the old one. */
 // region write-whole
 suspend fun writeWhole(output: File, bytes: ByteArray) = withContext(Dispatchers.IO) {
-    // The old file stays until the new one is complete.
-    val file = AtomicFile(output)
-    val stream = file.startWrite()
+    // The old file stays until the new one is complete. Every step throws when it fails.
+    val partial = File(output.path + ".new")
     try {
-        stream.write(bytes)
-        file.finishWrite(stream)
+        FileOutputStream(partial).use { stream ->
+            stream.write(bytes)
+            stream.fd.sync()
+        }
+        Os.rename(partial.path, output.path)
     } catch (e: Throwable) {
-        file.failWrite(stream)
+        partial.delete()
         throw e
     }
 }
@@ -221,9 +225,8 @@ class UnsavedChanges {
     }
 
     suspend fun save(viewer: PdfViewer, document: DocumentInfo, output: File) {
-        val hadChanges = _hasChanges.value
         // Cleared first, so a change made while the save runs sets it again.
-        _hasChanges.value = false
+        val hadChanges = _hasChanges.getAndUpdate { false }
         try {
             val bytes = viewer.save(document)
             writeWhole(output, bytes)
