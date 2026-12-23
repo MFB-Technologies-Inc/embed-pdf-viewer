@@ -71,12 +71,14 @@ the lines your pad recorded, in points:
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/SignatureWorkflows.cs#saved-signature)]
 
 <xref:EmbedPDF.StampMark> also takes [typed text or a picture](stamps.md#make-stamps).
-`StampCapability.ArmAsync` arms a stored mark instead: with
-[pointer input](viewing.md#pointer-touch-and-wheel) reaching the viewer, the next click on a
-signature field does what the mode says. On an image field the mark goes in as its picture, on a
-signed or disabled field nothing happens and the mark stays armed, and anywhere else it's placed as
-a stamp. Fields take only a mark from a library of the `signatures` kind. A library lives in memory
-until you save it with `StampCapability.PersistAsync`.
+`StampCapability.ArmAsync` arms a stored mark instead: with [pointer
+input](viewing.md#pointer-touch-and-wheel) reaching the viewer, the next click on a signature field
+does what the mode says. On an image field the mark goes in as its picture, on a signed or disabled
+field nothing happens and the mark stays armed, and anywhere else it's placed as a stamp. Arming
+needs the `Annotation` plugin too, and without it throws `permission-denied`. Set a signer or
+[another mode](#choose-how-to-sign) before you arm: a click whose signing fails tells your app
+nothing, and the mark is no longer armed. Fields take only a mark from a library of the `signatures`
+kind. A library lives in memory until you save it with `StampCapability.PersistAsync`.
 
 ## Choose how to sign
 
@@ -269,9 +271,10 @@ when your trust holds more than your own certificates.
 
 <xref:EmbedPDF.SignatureTimestampAuthority> also takes a `Policy`, the `Hash` to stamp with, a
 `TimeoutMs` of 10000 by default, and `Retries`, 1 by default. A retry follows only when no answer
-came or the service was busy (429 or 5xx). <xref:EmbedPDF.HttpClientSignatureTransport> takes an
-`HttpClient` of yours for a proxy or client certificates, and <xref:EmbedPDF.ISignatureTransport> is
-the interface to implement for anything else.
+came or the service was busy (429 or 5xx). A token larger than `MaxCmsBytes`, 10240 by default,
+fails the signing. <xref:EmbedPDF.HttpClientSignatureTransport> takes an `HttpClient` of yours for a
+proxy or client certificates, and <xref:EmbedPDF.ISignatureTransport> is the interface to implement
+for anything else.
 
 ## Keep a signature checkable for years
 

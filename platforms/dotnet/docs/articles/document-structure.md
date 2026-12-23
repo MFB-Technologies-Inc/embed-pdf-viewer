@@ -306,8 +306,9 @@ items it names, except with [redaction marks](redaction.md#review-the-marks), wh
 step. You can't join several calls into one step, or make them succeed or fail together: when the
 third of five fails, the first two stay.
 
-Some changes can't be undone. Metadata edits aren't recorded at all. Applying redactions and signing
-clear the whole history, because what came before can't be put back.
+Some changes can't be undone. Metadata edits aren't recorded at all. Applying redactions, signing and
+[repairing a form](designing-forms.md) clear the whole history, because what came before can't be put
+back.
 
 An undo puts back only what still is as the change left it. What someone changed since stays, and
 `Skipped` counts the parts that were left alone. `UndoFailed` has a `Reason`: `Unavailable` when the

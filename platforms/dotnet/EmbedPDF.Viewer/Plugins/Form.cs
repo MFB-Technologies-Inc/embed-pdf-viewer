@@ -399,7 +399,7 @@ public sealed class FormCapability : IDisposable
         return Ffi.ToPublic(await viewer.RunCancellable(token => handle.Import(Ffi.WellFormed(bundleJson, "bundle"), Ffi.WellFormed(optionsJson, "import options"), token), cancellationToken).ConfigureAwait(false));
     }
 
-    /// <summary>Repairs the form's structure, and with <paramref name="bakeAppearances"/> draws every appearance; answers a report as JSON.</summary>
+    /// <summary>Repairs the form's structure, and with <paramref name="bakeAppearances"/> draws every appearance; answers a report as JSON. Can't be undone, and clears the undo history.</summary>
     public Task<string> RepairAsync(bool bakeAppearances = false, CancellationToken cancellationToken = default) =>
         viewer.RunCancellable(token => handle.Repair(bakeAppearances, token), cancellationToken);
 

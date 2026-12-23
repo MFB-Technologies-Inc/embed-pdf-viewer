@@ -12,7 +12,7 @@ public sealed record OpenDocumentOptions
     /// <summary>The document password, if it has one.</summary>
     public string? Password { get; init; }
 
-    /// <summary>Whether the new tab becomes the active document. Defaults to <see langword="true"/>.</summary>
+    /// <summary>Whether the new tab becomes the active document. Defaults to <see langword="true"/>. With no other document active, it does either way.</summary>
     public bool Activate { get; init; } = true;
 
     /// <summary>

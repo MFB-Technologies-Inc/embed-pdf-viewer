@@ -417,7 +417,8 @@ text nor fallback is reported once on standard error. The fallback language is `
 
 `AddTranslationsAsync` needs the language registered or listed as lazy, `en` included, and throws
 `not-found` otherwise. To add a whole language later, use `RegisterLocaleAsync`. Disposing the
-registration it returns removes the language again.
+registration it returns removes the language again. Switch to another one first: the viewer stays in
+a language you remove, with your own texts for it gone.
 
 ### Right to left
 

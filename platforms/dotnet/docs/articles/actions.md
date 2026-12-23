@@ -7,8 +7,9 @@ of the other instructions run, and hands the ones that leave the viewer to your 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#options)]
 
 `Link` needs `Interaction`. `Actions` needs no other plugin, but submitting or resetting a form and
-showing or hiding fields need `Form`, and going to a place in the document needs `Stage`. The rest
-of the examples take `links` from <xref:EmbedPDF.PdfViewer.GetLinkAsync*> and `actions` from
+showing or hiding fields need `Form`, going to a place in the document needs `Stage`, and a script
+that changes annotations needs `Annotation`. The rest of the examples take `links` from
+<xref:EmbedPDF.PdfViewer.GetLinkAsync*> and `actions` from
 <xref:EmbedPDF.PdfViewer.GetActionsAsync*>, both for one open document.
 
 ## Open web links safely
@@ -121,14 +122,14 @@ Implement <xref:EmbedPDF.IActionUiHandler> for what the document asks of your wi
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#ui-handler)]
 
 The viewer calls every member on its kernel thread and waits for it, so hand the work to your UI
-thread and return. An exception from `OpenUri` or `Print` stops the rest of the run, though scripts
-and resets have run by then. A call of yours, such as `ExecuteAsync`, then throws a
-<xref:EmbedPDF.PdfException> named `HostError`, and a click on a button only reports `TriggerFailed`
-in the events. A followed link reports nothing at all. An exception from `Alert` or `GotoPage`,
-which scripts call, fails only the script: the run ends as `Partial` and nothing throws. So catch
-and log inside the handler. Two arguments need care: `page` in `GotoPage` is whatever the script
-passed, so check it against the page count, and an alert's text is the document's, so show it as a
-message from the document.
+thread and return. An exception from `OpenUri`, or from a `Print` that an action asked for, stops
+the rest of the run, though scripts and resets have run by then. A call of yours, such as
+`ExecuteAsync`, then throws a <xref:EmbedPDF.PdfException> named `HostError`, and a click on a
+button only reports `TriggerFailed` in the events. A followed link reports nothing at all. An
+exception from `Alert`, `GotoPage` or a script's own `print()` fails only the script: the run ends
+as `Partial` and nothing throws. So catch and log inside the handler. Two arguments need care:
+`page` in `GotoPage` is whatever the script passed, so check it against the page count, and an
+alert's text is the document's, so show it as a message from the document.
 
 Install the handler for each document you open. `documentUi` and `inbox` are your two handlers:
 
@@ -183,8 +184,10 @@ annotation's or outline item's object number, or `{"kind":"fqn","name":"total"}`
 shape the engine doesn't know gives `null`, the same as no action. Run what it returns with
 `ExecuteAsync`, and ask `CanExecuteAsync` first if you need to gray out a button.
 
-An executor replaces the viewer's own handling of one kind of action. Here `executor` is this
-class:
+An executor replaces the viewer's own handling of one kind of action: `goto`, `reset-form`,
+`javascript`, or `named` for all named actions but `Print`. One you register for `uri`, `hide` or
+`submit-form` is never asked, without an error: web addresses, printing and submissions go to your
+handlers. Here `executor` is this class:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#executor)]
 
@@ -220,9 +223,10 @@ those, but it covers actions only.
 > aren't checked as they're set, totals aren't calculated, and `ValidateValuesAsync` and
 > `FinishAsync` still run the field scripts.
 
-A script can read and write field values, show or hide fields, read annotations and, when the scope
-allows it, change them, show an alert, move to a page, and ask to print, reset or submit the form. A
-submission always goes through the policy and your handler. The other two don't:
+A script can read and write field values, show or hide fields, read annotations and, with the
+`Annotation` plugin and a scope that allows it, change them, show an alert, move to a page, and ask
+to print, reset or submit the form. A submission always goes through the policy and your handler.
+The other two don't:
 
 - A script's reset ignores the policy, so `ResetForm` set to `Block` doesn't stop it.
 - A print from a field's own script, such as a `validate` one, reaches your handler's `Print`

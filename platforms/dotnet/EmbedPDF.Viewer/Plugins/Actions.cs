@@ -27,11 +27,13 @@ public interface IActionExecutor
 /// The kernel calls every member on its own thread, synchronously, inside the
 /// dispatch: return at once and do the work elsewhere. Never block waiting
 /// for the viewer here: a viewer call queues behind this callback, so waiting
-/// for it deadlocks. <see cref="PdfViewer.Dispose"/> throws here. An exception fails the whole
+/// for it deadlocks. <see cref="PdfViewer.Dispose"/> throws here. An exception from
+/// <see cref="OpenUri"/>, or from a <see cref="Print"/> that an action asked for, fails the whole
 /// dispatch, not one node: the <see cref="ActionsCapability.ExecuteAsync"/> or
 /// <see cref="ActionsCapability.DispatchAsync"/> that reached the handler
 /// throws <see cref="PdfException"/> named <c>HostError</c> with the
-/// exception's message.
+/// exception's message. One from <see cref="Alert"/>, <see cref="GotoPage"/> or a script's
+/// own <c>print()</c> fails only that script.
 /// </remarks>
 public interface IActionUiHandler
 {
@@ -210,7 +212,7 @@ public sealed class ActionsCapability : IDisposable
     public async Task<ActionTriggerResult> PrepareCloseAsync(CancellationToken cancellationToken = default) =>
         Ffi.ToPublic(await viewer.Run(() => handle.PrepareClose(), cancellationToken).ConfigureAwait(false));
 
-    /// <summary>Runs nodes of <paramref name="actionType"/> with <paramref name="executor"/>. The last registration per type wins. The viewer keeps it until the registration is unregistered or the document closes, and with it anything it captures: one that captures the viewer or this capability keeps the viewer alive until then.</summary>
+    /// <summary>Runs nodes of <paramref name="actionType"/> with <paramref name="executor"/>: <c>goto</c>, <c>named</c> except Print, <c>reset-form</c> or <c>javascript</c>. One for any other type is never asked. The last registration per type wins. The viewer keeps it until the registration is unregistered or the document closes, and with it anything it captures: one that captures the viewer or this capability keeps the viewer alive until then.</summary>
     public async Task<Registration> RegisterExecutorAsync(string actionType, IActionExecutor executor, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(actionType);

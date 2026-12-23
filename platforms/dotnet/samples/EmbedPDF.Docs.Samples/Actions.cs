@@ -185,7 +185,7 @@ public static class Actions
         using PdfActionTree? open = await actions.GetActionTreeAsync(new ActionTreeSource.Document(null));
         Console.WriteLine(open is null ? "nothing on open" : $"on open: {open.RootType}");
 
-        // From now on this executor answers every named action. Keep the registration:
+        // From now on this executor answers every named action except Print. Keep the registration:
         // disposing it doesn't bring the viewer's own handling back.
         Registration registration = await actions.RegisterExecutorAsync("named", executor);
         #endregion

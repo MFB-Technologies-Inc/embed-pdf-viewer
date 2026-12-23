@@ -146,7 +146,7 @@ public enum StageSettingKey
 #pragma warning restore CS1591
 }
 
-/// <summary>A zoom: a level, a fraction of the page width or height on screen, or a named fit.</summary>
+/// <summary>A zoom: a level, a page width or height in viewport units, or a named fit.</summary>
 public abstract record ZoomSpec
 {
     private protected ZoomSpec() { }

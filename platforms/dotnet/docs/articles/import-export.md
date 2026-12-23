@@ -174,8 +174,9 @@ and compare your rows with `ListAsync` when it comes.
 
 Use the <xref:EmbedPDF.AnnotationRef> as the key. An `ObjectNumber` ref stays valid when the
 document is saved and opened again. An `Index` ref, which only a file from another program has,
-holds while the document is open. The annotation gets an object number once you change and save the
-file, so don't store it.
+holds while the document is open, so don't store it. The annotation gets an object number once you
+change, delete or reorder one of the page's `Index` annotations and save the file. Adding another
+annotation isn't enough.
 
 > [!NOTE]
 > The events don't say whether a change was made here or arrived through
