@@ -30,8 +30,9 @@ add it.
 a stroke or shape while you make it. After a commit it keeps drawing it until the page image
 shows the new render, so the mark never blinks out. In a `StageReader` of your own, place
 `AnnotationOverlay` over each page with `session.overlay` and run its `start()` once yourself.
-A model you build yourself also needs `pageRendered(page)` each time
-`StageReaderModel.presentedRevisions` moves; the session's model gets it already.
+A model you build yourself takes `reader::presentedRevision` as its `revision`, not `renderRevision`,
+and needs `pageRendered(page)` each time `StageReaderModel.presentedRevisions` moves. The session's
+model has both already.
 
 Each annotation change reads every page the overlay shows again, a commit on another page
 included. The overlay never draws selection handles, and a live move, resize or rotate shows only
@@ -361,52 +362,18 @@ while it works. That stops only the pan: a pinch still zooms.
 
 ## Add haptics
 
-The viewer asks for haptic feedback through the `feedback` plugin, which takes a provider such as
-`HapticFeedback(view)`. `rememberHapticFeedback()` returns one for the current view. It holds the
-view weakly, so it doesn't keep the screen alive, and it does nothing once that view is gone.
+The `feedback` plugin plays haptics through a provider such as `HapticFeedback(view)`. `PdfReader`
+and `StageReader` never ask for one, so installing the plugin doesn't change how they feel. Ask from
+your own code, with `selection()`, `impact(weight)` or `notify(kind)` on `viewer.feedback()`. The
+engine asks by itself only when you dispatch a `PointerSample` of your own whose `gesture` is
+`PointerGesture.LONG_PRESS` and `clickCount` is 2, and it selects a word.
 
-A viewer keeps the provider it started with. When your model outlives the screen, give it a provider
-of your own that forwards to the current screen's. Keep the `HapticReader` in your `ViewModel`, with
-`viewModelScope` as its `actionScope`, and close its model as the
-[quick start](getting-started.md#show-a-pdf-in-compose) does.
-
-<!-- sample: Reader.kt#haptics -->
-```kotlin
-class ScreenFeedback : PlatformFeedback {
-    // The viewer calls from a thread of its own.
-    @Volatile
-    var screen: PlatformFeedback? = null
-
-    override fun selection() {
-        screen?.selection()
-    }
-
-    override fun impact(weight: FeedbackImpactWeight?) {
-        screen?.impact(weight)
-    }
-
-    override fun notify(kind: FeedbackNotifyKind) {
-        screen?.notify(kind)
-    }
-}
-
-class HapticReader(actionScope: CoroutineScope) {
-    val feedback = ScreenFeedback()
-    val model = PdfReaderModel(
-        // The model keeps this block and runs it for each viewer, so don't capture a view in it.
-        configure = { it.feedback(FeedbackConfig(feedback)) },
-        actionScope = actionScope,
-    )
-}
-
-@Composable
-fun HapticReaderScreen(reader: HapticReader) {
-    val haptics = rememberHapticFeedback()
-    // After a rotation, the new screen's view takes over.
-    SideEffect { reader.feedback.screen = haptics }
-    PdfReader(reader.model, Modifier.fillMaxSize())
-}
-```
+`rememberHapticFeedback()` returns a provider for the current view. Make the provider first and then
+name it in the model's block, as in `configure = { it.feedback(FeedbackConfig(haptics)) }`. The model
+keeps the block, so a view used inside it would stay in memory with its screen. The provider holds
+its view weakly and does nothing once that view is gone. A viewer keeps the provider it started with,
+so for a model that outlives the screen, write a `PlatformFeedback` that forwards to the current
+screen's.
 
 ## Enable form input
 

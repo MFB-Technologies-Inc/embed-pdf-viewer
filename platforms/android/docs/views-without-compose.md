@@ -216,8 +216,10 @@ the page, and rises by one each time.
 To show a stroke while it's drawn, call `load(page, view)` on an `AnnotationOverlayModel` for each
 page you show, and again when its zoom or rotation changes. Draw its `items(page)`, and call
 `unload(page)` when the page goes. When a new page image is up, call the reader's
-`pagePresented(page, revision)`, so a committed stroke gives way to it. For a model you made
-yourself, call the overlay's `pageRendered(page)` after that.
+`pagePresented(page, revision)`, so a committed stroke gives way to it. Make a model
+of your own with `AnnotationOverlayModel(annotations.drafts, scope, reader::presentedRevision)`. Don't
+pass `renderRevision`, which moves before the new image is up, so the stroke would blink out. Call
+the overlay's `pageRendered(page)` after `pagePresented`.
 
 To select text, call `dragBegan`, `dragChanged` and `dragEnded` on `TextSelectionModel` with page
 points, and draw its `rects`. Pass `TextSelectionModel.Start.WORD` to `dragBegan` to begin from the
