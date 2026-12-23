@@ -168,7 +168,7 @@ val viewer = PdfViewer(
 )
 try {
     viewer.start()
-    // Restores the stored edits before it returns.
+    // Restores the stored edits before it returns, or at unlock for a locked PDF.
     viewer.open(bytes, name = "report.pdf", sync = OpenSync.SERVER, syncStorage = storage)
 } catch (e: Throwable) {
     viewer.close() // nobody else holds it yet
@@ -191,6 +191,10 @@ user, and returns `null` when another writer holds it, which fails the open with
   `ABORTED` when you know nothing was written.
 - `release()` gives the slot back. It isn't a suspend function and runs on the viewer's thread, so
   don't block in it.
+
+A PDF that opens locked is the exception. `viewer.unlock` acquires its slot and restores its edits,
+so a storage failure such as `storage-busy` comes from that call. Close the document after one,
+because it refuses every other call.
 
 `acquire`, `load` and `commit` run on `Dispatchers.Default`, so switch to `Dispatchers.IO` for file
 work. The viewer cancels a call it has given up on. By default that's after 30 seconds, and

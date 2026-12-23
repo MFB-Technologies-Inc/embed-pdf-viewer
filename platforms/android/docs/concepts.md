@@ -56,7 +56,9 @@ println(viewer.index(third, document)) // 0: the same page, now first
 ## Permissions
 
 The viewer scope sets which actions your app asks the viewer to allow. Set it before you start the
-viewer. The PDF's permissions can narrow what one tab allows. A `null` scope is the engine's local
+viewer. The PDF's own permission flags apply only where the scope grants through `pdf.permissions`.
+A permission you name yourself, such as `doc.text.copy`, is granted whatever the PDF's flags say. A
+signature's restrictions still apply. A `null` scope is the engine's local
 default: what the PDF's permission flags allow (`pdf.permissions`), plus what no flag governs,
 such as downloading, importing annotations and form data, and certifying. An unprotected PDF
 allows everything; a protected one keeps its restrictions. `["*"]` is everything.
@@ -127,8 +129,8 @@ need instead of suspending it.
 To keep a view current, collect `observeStateRevisions()`. It emits a number whenever the viewer's
 state changes, a scroll included. Revisions carry no data and coalesce to the newest, and there's
 none for the state as you found it. Treat one as "what I read is stale" and read again. Revisions
-belong to the viewer, so they go on after the document closes, and a read of that document then
-throws `instance-closed`. In a
+belong to the viewer, so they go on after the document closes. A read through a capability you hold
+then throws `instance-closed`, and `viewer.pages(document)` throws `not-found`. In a
 suspend function on your `CoroutineScope`, use a started `viewer` with the outline plugin and an
 open `document`.
 

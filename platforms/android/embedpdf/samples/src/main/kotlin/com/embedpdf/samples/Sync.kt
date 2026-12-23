@@ -121,7 +121,7 @@ suspend fun openWithStorage(bytes: ByteArray, userId: String, storage: SyncStora
     )
     try {
         viewer.start()
-        // Restores the stored edits before it returns.
+        // Restores the stored edits before it returns, or at unlock for a locked PDF.
         viewer.open(bytes, name = "report.pdf", sync = OpenSync.SERVER, syncStorage = storage)
     } catch (e: Throwable) {
         viewer.close() // nobody else holds it yet

@@ -203,13 +203,19 @@ fun FreeTextReader(model: PdfReaderModel) {
             value = capability
             // The FREE_TEXT tool, beginTextEdit and a tap outside the box all report here.
             coroutineScope {
+                var reported = false
                 launch(start = CoroutineStart.UNDISPATCHED) {
                     capability.observeEvents().collect { event ->
-                        if (event is AnnotationEventEditingChanged) edited = event.annotationRef?.let { capability.get(it) }
+                        if (event is AnnotationEventEditingChanged) {
+                            reported = true
+                            edited = event.annotationRef?.let { capability.get(it) }
+                        }
                     }
                 }
-                // An edit that was open before this composition, as after a rotation.
-                edited = capability.drafts.editingRef()?.let { capability.get(it) }
+                // An edit that was open before this composition, as after a rotation. An event since
+                // then is newer.
+                val open = capability.drafts.editingRef()?.let { capability.get(it) }
+                if (!reported) edited = open
             }
         } catch (e: PdfException) {
             Log.w("Reader", e.detail) // the document closed, say
