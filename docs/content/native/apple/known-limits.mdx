@@ -1,0 +1,83 @@
+---
+title: "Known limits"
+---
+
+# Known limits
+
+What the package doesn't do, so you can plan around it before you build.
+
+Each row names the article with the details, and the workaround when there is one.
+
+## Files and output
+
+| Limit                                                                                        | What to do instead                                                                                                                      |
+| -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| No printing                                                                                  | Save a copy and print it with the system's print API: [Opening and saving documents](/docs/native/apple/opening-and-saving)             |
+| No flattened copy                                                                            | None. [`PageEditCapability/extract(_:)`](/docs/native/apple/reference/embedpdf#api-e81f646c72814ff6e816d059) keeps annotations editable |
+| The whole file is in memory on open and on save, with no streaming                           | Close documents you aren't showing: [Several documents](/docs/native/apple/several-documents)                                           |
+| A render is pixels on opaque white, with no image encoder                                    | Encode the `CGImage` with ImageIO: [Rendering](/docs/native/apple/rendering)                                                            |
+| No server engine                                                                             | The engine runs on the device only: [Security](/docs/native/apple/security)                                                             |
+| No call adds, changes or removes a password                                                  | None: [Opening and saving documents](/docs/native/apple/opening-and-saving)                                                             |
+| A signed document refuses a rewrite, the save that leaves redacted content out               | Redact before anyone signs, or extract the pages: [Redaction](/docs/native/apple/redaction)                                             |
+| A rewrite keeps a deleted page that an outline item, link, form field or tag still points to | Extract the pages you keep: [Pages](/docs/native/apple/pages)                                                                           |
+
+## Fonts
+
+No call registers a font, sets a fallback, or lists the fonts a document uses. A text box draws Western
+European characters. Others, Hebrew and Arabic included, become empty boxes, and nothing reports it.
+Text in the PDF whose font isn't embedded depends on the fonts of the system, so check yours on a
+device. [Text boxes and callouts](/docs/native/apple/free-text) has the names you can use.
+
+## Pages and viewing
+
+Page labels, page boxes, tab order and named pages aren't exposed, and nothing converts to the PDF's own
+bottom-up coordinates ([Concepts](/docs/native/apple/concepts)). A document has one stage, so it can't show in two independent
+views. The reader has no scrollbars, no dark pages and no lock for a view setting: [Viewing pages](/docs/native/apple/viewing-pages) and
+[Theming](/docs/native/apple/theming) say what you can change.
+
+`SearchModel` searches with the default options. Use [`SearchCapability`](/docs/native/apple/reference/embedpdf#api-6bf77992ef51f41e652f71f5) for the others: [Text](/docs/native/apple/text).
+
+## Editing
+
+| Limit                                                                                   | What to do instead                                                                                            |
+| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Separate calls can't be joined into one undo step                                       | [Undo and redo](/docs/native/apple/undo-and-redo)                                                             |
+| No check that a value is unchanged before a write, and no operation id for a safe retry | Read again before you write                                                                                   |
+| Metadata edits, a form repair and applied redactions can't be undone                    | [Undo and redo](/docs/native/apple/undo-and-redo)                                                             |
+| An attached file's bytes and a placed stamp's picture can't be replaced                 | Delete it and add another: [Annotations](/docs/native/apple/annotations), [Stamps](/docs/native/apple/stamps) |
+| No way to draw an annotation yourself in place of the engine                            | Lay a view over the page: [Viewing pages](/docs/native/apple/viewing-pages)                                   |
+| No standard stamps in the package                                                       | Import a library: [Stamps](/docs/native/apple/stamps)                                                         |
+
+## Forms and signing
+
+`FormLayer`'s controls can't be replaced, and only its text boxes take the cursor. Some field settings
+go in as JSON only, and there's no helper that turns a `Date` into a field's text: [Building forms](/docs/native/apple/building-forms).
+Form data has no FDF or XFDF form: [Moving form data](/docs/native/apple/form-data). XFA forms never run.
+
+> Important: With JavaScript on, a write that runs more than one script fails with
+> [`PDFError/Code/operationFailed`](/docs/native/apple/reference/embedpdf#api-f7d25e74a74d770ebd672d15). [Forms](/docs/native/apple/forms-and-signatures) has the details.
+
+The package has no signature pad, no test certificate authority and no standalone document timestamp. It
+doesn't read the EU or Adobe trusted lists on the device, and iOS can't list the system's root
+certificates. The protection a signature gives a document can't be turned off. See [Signatures](/docs/native/apple/signatures).
+
+## Permissions and sync
+
+The scope and the identity belong to the viewer, so a document that needs another scope needs another
+viewer. There's no read-only switch: write a scope without the edit permissions ([Permissions](/docs/native/apple/permissions)). A
+thrown [`PDFError`](/docs/native/apple/reference/embedpdf#api-566cd64b967966a468a8a4b5) doesn't name the permission that was missing.
+
+Sync needs a transport, a server and a [`SyncStorage`](/docs/native/apple/reference/embedpdf#api-53c8052dc2de77805169d5d1) of your own, and it covers annotations, not form
+fields or stacking order: [Syncing annotations](/docs/native/apple/syncing-annotations).
+
+## Interface
+
+`PDFReaderView` takes no colors or layout options. It draws no outline or handles around a selected
+annotation, no selection handles on text, no mark on links, and no editor for text boxes. It has no
+panels for comments, styles, stamps, signatures or page organizing. The articles show the calls to build
+each. It binds no keys except in `HistoryControls`: [Commands](/docs/native/apple/commands).
+
+VoiceOver can't read a page's text, its drawn annotations or its links. Form fields have labels.
+
+You can't write a plugin of your own. Commands, tools, action executors and overlays are the places to
+add behavior: [Plugins](/docs/native/apple/plugins).

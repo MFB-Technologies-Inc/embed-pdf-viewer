@@ -1,0 +1,203 @@
+---
+title: "Pages"
+---
+
+# Pages
+
+List a document's pages, rearrange them, merge and split PDFs, and know what goes with a page when
+you delete or copy it.
+
+Here `data` holds the bytes of a PDF you've read, from a file or the network:
+
+```swift
+let viewer = try PDFViewer(ViewerConfigBuilder().pageEdit())
+try await viewer.start()
+let document = try await viewer.open(data)
+let pageEdit = try await viewer.pageEdit(for: document)
+
+let pages = try await viewer.pages(of: document).map(\.page)
+if let first = pages.first, try await pageEdit.canEdit() {
+  // Turn a page from where it is, or set the same angle for several.
+  _ = try await pageEdit.rotate([first], by: .clockwise)
+  _ = try await pageEdit.setRotation(.none, of: pages)
+
+  // Two blank A4 pages after the first one, then a copy of it at the end.
+  let blank = try await pageEdit.insertBlank(
+    PageEditBlankOptions(
+      count: 2, size: Size(width: 595, height: 842), placement: .after(page: first)))
+  _ = try await pageEdit.duplicate([first], at: .end)
+
+  // The blank pages go to the front, and one of them goes away.
+  _ = try await pageEdit.movePages(blank.inserted, to: .start)
+  let layout = try await pageEdit.deletePages([blank.inserted[0]])
+  print(layout.pages.count, "pages")
+}
+
+try await viewer.destroy()
+```
+
+## List pages
+
+[`PDFViewer/pages(of:)`](/docs/native/apple/reference/embedpdf#api-e7b4c7db201e6c9de1096f1a) returns a [`PageInfo`](/docs/native/apple/reference/embedpdf#api-7f3e18945c4521745d24fd52) for every page, in display order. It needs no
+plugin. Each has the `page`, a [`PageRef`](/docs/native/apple/reference/embedpdf#api-b959cf245b5f2f3f2086ed2b) that stays the same when pages move, and the `index`,
+which doesn't. `width` and `height` are the size of the visible area (the crop box) in points,
+before `rotation` turns it. [Concepts](/docs/native/apple/concepts) has the coordinates.
+
+That's all there is. The package doesn't give you page labels (`iv`, `A-3`), the media, crop, bleed,
+trim and art boxes, `UserUnit`, a page's tab order, or named pages. Number pages by `index + 1`.
+
+## Edit pages
+
+[`PageEditCapability`](/docs/native/apple/reference/embedpdf#api-35c8d68a4c11f0baa20f88c6) needs `pageEdit()` in the viewer's configuration. Every call takes page refs,
+never indexes, and every one but [`PageEditCapability/extract(_:)`](/docs/native/apple/reference/embedpdf#api-e81f646c72814ff6e816d059) changes the document as one undo
+step ([Undo and redo](/docs/native/apple/undo-and-redo)).
+
+| Call                                                                                                                   | What it does                                             | Needs                                           |
+| ---------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- | ----------------------------------------------- |
+| [`PageEditCapability/rotate(_:by:)`](/docs/native/apple/reference/embedpdf#api-e0f00ca7da4ba17284185a62)               | turns each page from its own rotation                    | `doc.pages.assemble`                            |
+| [`PageEditCapability/setRotation(_:of:)`](/docs/native/apple/reference/embedpdf#api-74bc6f244b30d06a24c98350)          | gives every page the same absolute rotation              | `doc.pages.assemble`                            |
+| [`PageEditCapability/movePages(_:to:)`](/docs/native/apple/reference/embedpdf#api-02364313ada4b6a7e2fa1348)            | moves the pages as one block, in the order you list them | `doc.pages.assemble`                            |
+| [`PageEditCapability/deletePages(_:)`](/docs/native/apple/reference/embedpdf#api-3a4591b9509867589ebf8975)             | deletes the pages                                        | `doc.pages.assemble`                            |
+| [`PageEditCapability/insertBlank(_:)`](/docs/native/apple/reference/embedpdf#api-08ceed111e2bf923234f6529)             | adds 1 to 100 blank pages                                | `doc.pages.assemble`                            |
+| [`PageEditCapability/insert(contentsOf:options:)`](/docs/native/apple/reference/embedpdf#api-945edc2c6883c9a7975c59db) | adds pages from a PDF's bytes                            | `doc.pages.assemble`                            |
+| [`PageEditCapability/insert(_:from:at:)`](/docs/native/apple/reference/embedpdf#api-13ee18fae5b5cd4c9ec2b70a)          | adds pages from another open document                    | `doc.pages.assemble` here, `doc.download` there |
+| [`PageEditCapability/duplicate(_:at:)`](/docs/native/apple/reference/embedpdf#api-5f7e88f3c699fd315e88c272)            | copies pages inside the document                         | `doc.pages.assemble`                            |
+| [`PageEditCapability/extract(_:)`](/docs/native/apple/reference/embedpdf#api-e81f646c72814ff6e816d059)                 | returns the pages as a new PDF                           | `doc.download`                                  |
+
+Ask with [`PageEditCapability/canEdit()`](/docs/native/apple/reference/embedpdf#api-c2c24f63dea3433eb938ade0) and [`PageEditCapability/canExtract()`](/docs/native/apple/reference/embedpdf#api-8894b09c4ce6295649943de7) before you show a
+button. A refused call throws [`PDFError/Code/permissionDenied`](/docs/native/apple/reference/embedpdf#api-a5df2646f917e64f6d8d0991). A certified document can forbid
+page edits whatever scope you gave, and both checks know about it.
+
+These rotations are written into the file. To turn only what's on screen, turn the stage's view
+instead ([Viewing pages](/docs/native/apple/viewing-pages)), and keep the two on different buttons.
+
+### Where pages go
+
+A [`PageEditPlacement`](/docs/native/apple/reference/embedpdf#api-20ea3ba8acdfeef1be550182) is `.start`, `.end`, `.before(page:)` or `.after(page:)`, never an index, so
+it stays right when other pages move first. The page you place next to can't be one you're moving.
+Inserts go to the end when you don't say, and duplicates right after the last page you copied.
+
+A blank page takes the size of the page it goes next to unless you pass a `size`, in points: Letter
+is 612 by 792, A4 is 595 by 842.
+
+### When an edit is refused
+
+A refused edit changes nothing and isn't an undo step. An empty list, a page listed twice in a
+rotate, move, delete or extract, a blank page count outside 1 to 100, or deleting every page throws
+[`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc). A page the document doesn't have throws [`PDFError/Code/notFound`](/docs/native/apple/reference/embedpdf#api-70d46cb113d01922c92d46a3).
+
+Rotations, moves, deletions, blank pages and duplicates show before the engine confirms them. If it
+then refuses, the call throws and the page list goes back. Cancelling the task skips an edit that
+hasn't started; one that has started lands.
+
+## Merge PDFs
+
+```swift
+let viewer = try PDFViewer(ViewerConfigBuilder().pageEdit())
+try await viewer.start()
+let document = try await viewer.open(data)
+let pageEdit = try await viewer.pageEdit(for: document)
+
+for (number, other) in others.enumerated() {
+  do {
+    // Every page, at the end. `pageIndexes: [0]` would take only the first.
+    let insertion = try await pageEdit.insert(contentsOf: other)
+    print("Added \(insertion.inserted.count) pages")
+  } catch PDFError.Code.permissionDenied {
+    print("File \(number + 1) has a password, or this document can't be edited")
+  } catch PDFError.Code.invalidInput {
+    print("File \(number + 1) isn't a readable PDF")
+  }
+}
+
+try await viewer.save(document).write(to: output)
+try await viewer.destroy()
+```
+
+[`PageEditBytesOptions`](/docs/native/apple/reference/embedpdf#api-80c96cdda7dc2cf94e23d3c6) takes `pageIndexes`, zero-based, to insert only some pages, each once, and
+a `placement`. The call returns the new pages' refs as `inserted`, so you can select them or scroll
+to them.
+
+A password-protected PDF can't go in as bytes: the insert throws
+[`PDFError/Code/permissionDenied`](/docs/native/apple/reference/embedpdf#api-a5df2646f917e64f6d8d0991). Open it with its password as a document of its own, then pass
+that [`DocumentInfo`](/docs/native/apple/reference/embedpdf#api-546bfb524eb876d37625ccd6) and its pages to [`PageEditCapability/insert(_:from:at:)`](/docs/native/apple/reference/embedpdf#api-13ee18fae5b5cd4c9ec2b70a).
+
+## Split a PDF
+
+```swift
+let viewer = try PDFViewer(ViewerConfigBuilder().pageEdit())
+try await viewer.start()
+let document = try await viewer.open(data)
+let pageEdit = try await viewer.pageEdit(for: document)
+
+if try await pageEdit.canExtract() {
+  for info in try await viewer.pages(of: document) {
+    let bytes = try await pageEdit.extract([info.page])
+    let file = folder.appending(path: "Page \(info.index + 1).pdf")
+    try bytes.write(to: file)
+    print(file.lastPathComponent, bytes.count, "bytes")
+  }
+}
+
+try await viewer.destroy()
+```
+
+An extract has the pages in the order you list them, with their annotations, and the document you
+took them from doesn't change. It's a new file: pages from a password-protected document come out
+with no password on them.
+
+## What goes with a page
+
+Annotations go where their page goes. Copying a page copies them, deleting it deletes them, and
+undoing the deletion brings both back under the same [`PageRef`](/docs/native/apple/reference/embedpdf#api-b959cf245b5f2f3f2086ed2b).
+
+Form fields come along with a copied page, with their values. A name the document already uses is
+kept apart: duplicate a page with a field called `notes`, or insert the same form twice, and the
+copy is `notes_2`. Filling in one leaves the other alone. The cost is that a script looking a field
+up by name finds the original, not the copy.
+
+Deleting a page doesn't delete the form fields shown on it. They stay in the form with their values
+and show nowhere, so delete a field you no longer want too. Outline items that go to the page
+stay as well, and stop working ([Outline](/docs/native/apple/outline)).
+
+> Warning: A deleted page is still in the file after an `.incremental` save, and PDF tools can get
+> it back. A `.rewrite` save isn't enough either: it keeps the page's content when anything still points
+> to the page, such as an outline item, a link, a named destination, a form field on it, or the
+> accessibility tags. When a page has to be gone, [`PageEditCapability/extract(_:)`](/docs/native/apple/reference/embedpdf#api-e81f646c72814ff6e816d059) the pages you keep
+> and hand out that file. The cost is that an extract has no outline, metadata or attached files.
+
+## Select pages
+
+[`PageEditCapability/select(_:)`](/docs/native/apple/reference/embedpdf#api-9498193bd31e500aa1469956) and [`PageEditCapability/selectedPages()`](/docs/native/apple/reference/embedpdf#api-6c48e3070e2233df0aec4417) hold a selection for a
+page organizer. It's yours to show and to act on. Because it holds refs, it names the same pages
+after a move, and a deleted page drops out:
+
+```swift
+try await pageEdit.select([page])
+let selected = try await pageEdit.selectedPages()
+if !selected.isEmpty { _ = try await pageEdit.rotate(selected, by: .clockwise) }
+```
+
+## Follow the change
+
+Each edit returns every page as it is afterwards. Elsewhere, read [`PDFViewer/pages(of:)`](/docs/native/apple/reference/embedpdf#api-e7b4c7db201e6c9de1096f1a) again
+when [`PDFViewer/documentEvents`](/docs/native/apple/reference/embedpdf#api-1d98601b36cfce1ca578bda6) delivers `.pagesChanged`; [`PageEditCapability`](/docs/native/apple/reference/embedpdf#api-35c8d68a4c11f0baa20f88c6) has no events of
+its own.
+
+A `PDFReaderModel` reader follows a page edit by itself: its pages move, turn, appear and disappear.
+Its session's `pages` doesn't. It's the list from when the document opened, so `pageInfo(for:)` is
+`nil` for an added page, and `PDFReaderView` draws no search highlight, text selection, form field or
+live drawing over that page. Its image still shows. In an overlay of your own, read a page's info with
+[`PDFViewer/page(_:in:)`](/docs/native/apple/reference/embedpdf#api-486b570e5a9cbc3da462a69a) instead.
+
+To get those layers on an added page, open the document again: [`PDFViewer/save(_:mode:)`](/docs/native/apple/reference/embedpdf#api-eb9730979cc0ddfa094930f6) it and pass
+the bytes to the model's `open(_:name:password:)`, with the password if it has one. The cost is a full
+reload that loses the undo history and the reader's position. Moved, rotated and deleted pages need none
+of this.
+
+On a document that syncs annotations, a page edit pauses the exchange ([Syncing annotations](/docs/native/apple/syncing-annotations)).
+
+## What's missing
+
+Flattening, which draws annotations and form fields into the page itself, has no call, and neither
+does extracting a flattened copy.

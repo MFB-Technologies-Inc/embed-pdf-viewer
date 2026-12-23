@@ -67,9 +67,58 @@ model per page list and give the strip the same `pages`. A cell loads its thumbn
 appears and again when the engine invalidates its page. [`ThumbnailCell`](/docs/native/apple/reference/embedpdfui#api-801ef29a1d3057598eebdbba) is the strip's cell, public
 for layouts of your own, such as an adaptive grid.
 
+Beside a reader, give the strip the session's pages and go to the page that's tapped:
+
+```swift
+import EmbedPDF
+import EmbedPDFUI
+import SwiftUI
+
+struct PagesReaderScreen: View {
+  let url: URL
+  @State private var model = PDFReaderModel()
+  @State private var thumbnails: ThumbnailModel?
+
+  var body: some View {
+    HStack(spacing: 0) {
+      if let session, let thumbnails {
+        ThumbnailStrip(
+          model: thumbnails, pages: session.pages, current: currentPage(in: session), axis: .vertical
+        ) { page in
+          Task { try? await session.viewer.pageNavigator(for: session.document).goToPage(page.page) }
+        }
+        .frame(width: 120)
+      }
+      PDFReaderView(model: model)
+    }
+    .task { await model.open(url) }
+    // One thumbnail model per document, made once its session is ready.
+    .task(id: session?.document.id) {
+      thumbnails = nil
+      guard let session,
+        let render = try? await session.viewer.render(for: session.document)
+      else { return }
+      thumbnails = ThumbnailModel(render: render, pages: session.pages)
+    }
+  }
+
+  private func currentPage(in session: PDFReaderModel.Session) -> PageRef? {
+    let index = session.reader.pageIndex
+    return session.pages.indices.contains(index) ? session.pages[index].page : nil
+  }
+
+  private var session: PDFReaderModel.Session? {
+    if case let .ready(session) = model.phase { session } else { nil }
+  }
+}
+```
+
 The strip doesn't scroll to `current` and doesn't show the model's `error`; both are yours to do
 where you need them. The page list is a snapshot, so after a page edit make a new model from the
 new list.
+
+There's no page organizer. `PageEditCapability` in `EmbedPDF` turns, moves and deletes pages; the
+selection, the drag and the buttons over the thumbnails are yours.
 
 ## Search
 
@@ -114,7 +163,8 @@ of your own all the time, not only in a selection mode. The cost is that draggin
 
 ## Tools
 
-[`ToolPicker`](/docs/native/apple/reference/embedpdfui#api-7274ae30496d3375187e3e92) shows one toggle per tool you name, over a `ToolModel`. A `PDFReaderModel` session
+[`ToolPicker`](/docs/native/apple/reference/embedpdfui#api-7274ae30496d3375187e3e92) shows one toggle per tool you name, over a `ToolModel`. Give it another list to change
+what's on offer, for a mode of your own. A `PDFReaderModel` session
 with `.tools` has one in `tools`. Without it, make one from the document's interaction plugin:
 `ToolModel(interaction: try await viewer.interaction(for: document))`, which needs
 `interaction()` in the viewer's config. Tapping a tool activates it, and tapping the active tool
@@ -160,6 +210,9 @@ model drops what was pending.
   through [`AttachmentExportDocument`](/docs/native/apple/reference/embedpdfui#api-1a863e5986dab1a7872664ec) as `.data`, with its original name and extension.
 * [`HistoryControls`](/docs/native/apple/reference/embedpdfui#api-ad3822e6d059fa7db6c904a9) clears its "submitting" state as soon as an undo or redo call returns,
   which is before the engine confirms it.
+
+These three are all the panels there are. Comments, annotation styles, stamps, signatures, redaction
+and measurement have capabilities in `EmbedPDF` and no view here.
 
 Your app still owns closing documents, destroying the viewer, and locked documents and their
 passwords.

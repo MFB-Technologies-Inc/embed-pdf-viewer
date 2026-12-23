@@ -1,0 +1,354 @@
+---
+title: "Rendering"
+---
+
+# Rendering
+
+Turn pages into images: whole pages, details, thumbnails and snapshots, and keep them current.
+
+Install the render plugin, and [`RenderCapability`](/docs/native/apple/reference/embedpdf#api-ada02e3a9f1fe12755fd6830) draws any page of a document to a `CGImage`:
+
+```swift
+import Foundation
+import ImageIO
+import UniformTypeIdentifiers
+
+func pngData(_ image: CGImage) -> Data? {
+  let data = NSMutableData()
+  guard
+    let destination = CGImageDestinationCreateWithData(
+      data, UTType.png.identifier as CFString, 1, nil)
+  else { return nil }
+  CGImageDestinationAddImage(destination, image, nil)
+  return CGImageDestinationFinalize(destination) ? data as Data : nil
+}
+
+let viewer = try PDFViewer(ViewerConfigBuilder().render(RenderConfig()))
+try await viewer.start()
+let document = try await viewer.open(data)
+let pages = try await viewer.pages(of: document)
+let render = try await viewer.render(for: document)
+
+if let first = pages.first {
+  // 400 points wide on a 3x screen, turned the way the page shows.
+  let cover = try await render.renderPage(
+    first.page, options: RenderPageOptions(rotation: first.geometry.turn, width: 400 * 3))
+  if let png = pngData(cover.image) {
+    print("Cover: \(cover.width) by \(cover.height) pixels, \(png.count) bytes as PNG")
+  }
+
+  // The top-left corner of the page, in points, at four pixels a point.
+  let detail = try await render.renderPage(
+    first.page,
+    options: RenderPageOptions(rect: Rect(x: 0, y: 0, width: 200, height: 100), scale: 4))
+  print("Detail: \(detail.width) by \(detail.height) pixels")
+
+  // The page alone. Leaving annotations out leaves form fields out too.
+  let clean = try await render.renderPage(
+    first.page, options: RenderPageOptions(scale: 2, includeAnnotations: false))
+  print("Clean: \(clean.width) by \(clean.height) pixels")
+}
+
+let batch = try await render.renderPages(
+  pages.map(\.page), options: RenderPageOptions(width: 300), concurrency: 2)
+print("\(batch.applied.count) rendered")
+for failure in batch.failed {
+  print("Page \(failure.page.pageObjectNumber): \(failure.error.message)")
+}
+
+try await viewer.destroy()
+```
+
+You need these calls for exports, previews and your own page views. A reader view
+([Viewing pages](/docs/native/apple/viewing-pages)) renders its pages by itself.
+
+## Choose the size
+
+[`RenderCapability/renderPage(_:options:)`](/docs/native/apple/reference/embedpdf#api-6dd7d603a7239b98152873da) takes a `RenderPageOptions` with either a `width` in
+pixels or a `scale` in pixels per PDF point. With both, `width` wins, and with neither the scale
+is 1. The height follows from the page's shape. For a sharp image on screen, multiply the width in
+points by the display scale, as the sample does for a 3x screen.
+
+A [`RenderedPage`](/docs/native/apple/reference/embedpdf#api-edaf638dff4f68694fdd5dee) owns its pixels, at 4 bytes each, so it stays valid after the document closes.
+A 1200 by 1600 image takes 7.7 MB, and doubling the width makes that four times as much. An image
+whose pixels pass 2 GiB fails with [`PDFError/Code/operationFailed`](/docs/native/apple/reference/embedpdf#api-f7d25e74a74d770ebd672d15).
+
+A render is unrotated unless you pass a `rotation`. The page's [`PageGeometry/turn`](/docs/native/apple/reference/embedpdf#api-cf06724d6400d7a280c4d7c4) draws it the
+way it shows; [Concepts](/docs/native/apple/concepts) has the rest on turned pages.
+
+## Render part of a page
+
+Set `rect`, in page points, to draw only that part. Raise `scale` with it, and you get a sharp
+detail without paying for the whole page at that scale. The rect is cut at the page's edges, and
+one that misses the page throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc).
+
+## Leave out annotations or form fields
+
+By default a render draws annotations and form fields when the session may read them.
+`includeAnnotations` and `includeFormFields` change that: `false` leaves the layer out, and `true`
+throws [`PDFError/Code/permissionDenied`](/docs/native/apple/reference/embedpdf#api-a5df2646f917e64f6d8d0991) instead of leaving out one it may not draw. Setting
+`includeAnnotations` to `false` leaves form fields out too, unless you set `includeFormFields` to
+`true`.
+
+The thumbnail and epoch calls take the same choice as a [`ContentInclusion`](/docs/native/apple/reference/embedpdf#api-3353d727b9304969c7ce3b32).
+
+## Render several pages
+
+[`RenderCapability/renderPages(_:options:concurrency:)`](/docs/native/apple/reference/embedpdf#api-68467215d450de3fd48808bf) renders up to `concurrency` pages at a
+time, 4 by default. A page that fails doesn't stop the others: the [`RenderBatchResult`](/docs/native/apple/reference/embedpdf#api-a36e6720739d9d756ab9d08b) has the
+images in `applied` and the failures in `failed`. Every image is in memory at once, so for a long
+document call it with a few pages at a time and write each group out before the next.
+
+Cancelling the task throws [`PDFError/Code/operationCancelled`](/docs/native/apple/reference/embedpdf#api-b18c35dcdc1f2742e0ed8955), and you get no partial result.
+
+## Save as PNG or JPEG
+
+The package has no image encoder. Hand the `CGImage` to ImageIO, as `pngData` does above, or pass
+`UTType.jpeg` for a JPEG. The `format` and `quality` render settings change nothing here.
+
+Unpainted paper renders as opaque white. There's no option for another background or for
+transparency.
+
+## Render thumbnails
+
+[`RenderCapability/renderThumbnail(_:includeAnnotations:includeFormFields:)`](/docs/native/apple/reference/embedpdf#api-2585c7e45a36682a6ab60f57) draws the whole page
+with its long side at 512 pixels. It needs only `doc.render.thumbnail`, so a document that forbids
+full rendering can still show its thumbnails. Check with [`RenderCapability/canRenderThumbnail()`](/docs/native/apple/reference/embedpdf#api-58ece90138c89f517b97d62f).
+
+`ThumbnailModel` in `EmbedPDFModels` caches them, turned to the way each page shows. `EmbedPDFUI`
+draws a `ThumbnailStrip` or single `ThumbnailCell`s from it. The strip highlights the page you
+pass as `current` but doesn't scroll to it. This one is built from cells so that it can, and a tap
+moves the reader:
+
+```swift
+struct ReaderWithThumbnails: View {
+  let session: PDFReaderModel.Session
+  @State private var thumbnails: ThumbnailModel?
+
+  var body: some View {
+    VStack(spacing: 0) {
+      StageReaderView(model: session.reader)
+      if let thumbnails {
+        ScrollViewReader { proxy in
+          ScrollView(.horizontal) {
+            LazyHStack(spacing: 8) {
+              ForEach(session.pages, id: \.page) { info in
+                ThumbnailCell(
+                  model: thumbnails, page: info,
+                  isCurrent: Int(info.index) == session.reader.pageIndex
+                ) {
+                  Task { try? await session.reader.stage.goToPage(info.page) }
+                }
+                .id(info.index)
+              }
+            }
+            .padding(8)
+          }
+          .frame(height: 112)
+          .onChange(of: session.reader.pageIndex, initial: true) { _, index in
+            withAnimation { proxy.scrollTo(UInt32(index), anchor: .center) }
+          }
+        }
+      }
+    }
+    .task {
+      guard let render = try? await session.viewer.render(for: session.document) else { return }
+      thumbnails = ThumbnailModel(render: render, pages: session.pages)
+    }
+  }
+}
+```
+
+> Note: Page labels such as "iv" or "A-1" aren't available. [`PageInfo`](/docs/native/apple/reference/embedpdf#api-7f3e18945c4521745d24fd52) has only the zero-based
+> `index`, so show `index + 1`.
+
+## Show one page in SwiftUI
+
+`PageImageView` in `EmbedPDFUI` renders a page when it's on screen and again when its `scale` or
+`revision` changes:
+
+```swift
+struct SinglePage: View {
+  let render: RenderCapability
+  let info: PageInfo
+  @State private var revisions: RenderRevisions
+  @Environment(\.displayScale) private var displayScale
+
+  init(render: RenderCapability, info: PageInfo) {
+    self.render = render
+    self.info = info
+    _revisions = State(initialValue: RenderRevisions(render: render))
+  }
+
+  var body: some View {
+    let size = info.geometry.displayCGSize
+    GeometryReader { proxy in
+      let turned = info.rotation % 180 != 0
+      let scale = proxy.size.width / size.width
+      PageImageView(
+        render: render, page: info.page, scale: scale * displayScale,
+        revision: revisions.revision(for: info.page),
+        onPhase: { phase in print("Page \(info.index + 1): \(phase)") }
+      ) {
+        Rectangle().fill(.white)
+      }
+      // The image is unrotated, so turn it to the way the page shows.
+      .frame(
+        width: turned ? proxy.size.height : proxy.size.width,
+        height: turned ? proxy.size.width : proxy.size.height
+      )
+      .rotationEffect(.degrees(Double(info.rotation)))
+      .frame(width: proxy.size.width, height: proxy.size.height)
+    }
+    .aspectRatio(size.width / size.height, contentMode: .fit)
+    .accessibilityLabel("Page \(info.index + 1)")
+  }
+}
+```
+
+The trailing closure is what shows until the first image arrives, a spinner when you leave it out.
+A page whose first render fails shows "Page unavailable". `onPhase` reports `.began`, `.painted`
+and `.settled`. A render that ends without `.painted` has failed, and the phase doesn't carry the
+error; call [`RenderCapability/renderPage(_:options:)`](/docs/native/apple/reference/embedpdf#api-6dd7d603a7239b98152873da) yourself when you need it.
+
+In a `StageReaderView`, `pageBackground(_:)` sets the placeholder and `onPagePhase(_:)` reports the
+same phases for each page. Nothing reports that a render is slow, so time it from `.began` if you
+want to say so.
+
+## Redraw after a change
+
+An edit made through the package invalidates the pages it touches, and the reader views and
+thumbnails redraw them. For your own images, `RenderRevisions` in `EmbedPDFModels` counts each
+page's invalidations, or follow `.invalidated` in [`RenderCapability/events`](/docs/native/apple/reference/embedpdf#api-08de490a33f761b323163dc6).
+[`RenderCapability/renderEpoch(_:includeAnnotations:includeFormFields:)`](/docs/native/apple/reference/embedpdf#api-658a967065112b2ec23aae86) is a number that rises
+when a page's pixels change, which makes it a good cache key.
+
+[`RenderCapability/invalidate(_:scope:)`](/docs/native/apple/reference/embedpdf#api-08095db0717024c1da7022fb) forces a redraw of the pages you name, or of every page.
+The scope is `.content` unless you pass `.annotations` or `.fields`, which leave alone the renders
+that don't draw that layer.
+
+## Take a snapshot
+
+The snapshot tool turns a box dragged on a page into an image, and a click takes the whole page.
+It needs the interaction plugin, and both `doc.render` and `doc.content.copy`; check with
+[`RenderCapability/canSnapshot()`](/docs/native/apple/reference/embedpdf#api-71253f453f02a21651fbe6f4).
+
+```swift
+import EmbedPDF
+import EmbedPDFUI
+import SwiftUI
+
+struct SnapshotReader: View {
+  let model: PDFReaderModel
+  @State private var picture: CGImage?
+
+  var body: some View {
+    PDFReaderView(model: model) { page, session in
+      SnapshotBox(session: session, page: page)
+    }
+    .toolbar {
+      if case let .ready(session) = model.phase, let tools = session.tools {
+        Button("Snapshot", systemImage: "camera.viewfinder") {
+          Task { await tools.buttonTapped(.snapshot) }
+        }
+        .disabled(tools.isDisabled(.snapshot))
+        .task { await follow(session) }
+      }
+      if let picture {
+        ShareLink(
+          item: Image(decorative: picture, scale: 2),
+          preview: SharePreview("Snapshot", image: Image(decorative: picture, scale: 2)))
+      }
+    }
+  }
+
+  private func follow(_ session: PDFReaderModel.Session) async {
+    guard let render = try? await session.viewer.render(for: session.document) else { return }
+    for await snapshot in render.snapshotChanges {
+      // `nil` arrives when the snapshot is cleared, as when the user picks another tool.
+      picture = try? await snapshot?.image().image
+    }
+  }
+}
+
+// The reader draws no box for the tool, so follow the one it holds.
+struct SnapshotBox: View {
+  let session: PDFReaderModel.Session
+  let page: StageVisiblePage
+  @State private var box: Rect?
+
+  var body: some View {
+    ZStack(alignment: .topLeading) {
+      Color.clear
+      if let box, let info = session.pageInfo(for: page) {
+        let frame = page.localRect(box, info: info)
+        Rectangle()
+          .fill(.tint.opacity(0.08))
+          .strokeBorder(.tint, style: StrokeStyle(lineWidth: 1, dash: [4]))
+          .frame(width: frame.width, height: frame.height)
+          .offset(x: frame.minX, y: frame.minY)
+      }
+    }
+    .allowsHitTesting(false)
+    .task(id: page.page) {
+      guard let render = try? await session.viewer.render(for: session.document) else { return }
+      for await _ in session.viewer.observeStateRevisions() {
+        box = try? await render.snapshotBox(on: page.page)
+      }
+    }
+  }
+}
+```
+
+Activate [`ToolID/snapshot`](/docs/native/apple/reference/embedpdf#api-bc4826a41a039b78939c3aaa), and [`RenderCapability/snapshotChanges`](/docs/native/apple/reference/embedpdf#api-d7c843262b71081592672d25) delivers a
+[`RenderSnapshot`](/docs/native/apple/reference/embedpdf#api-8076a265459148080d6f6d81) for each box, or `nil` when it's cleared. Picking another tool clears it.
+[`RenderSnapshot/image()`](/docs/native/apple/reference/embedpdf#api-b218bea63edf9e808a5f6cdb) renders on demand, turned as the page is shown, at 2 pixels per point
+unless you change the `snapshot.scale` setting. Get the image before the document closes.
+
+No view draws the box, which is why the sample does. [`RenderCapability/snapshotBox(on:)`](/docs/native/apple/reference/embedpdf#api-a8e1a7ef093ac8d5a237c27d) has it
+in page points while it's dragged and after.
+
+## Change the settings
+
+[`RenderCapability/updateSettings(_:)`](/docs/native/apple/reference/embedpdf#api-42e8949db9bbd6ac92a930a4) changes how the on-screen views spend memory, for every
+open document. [`RenderCapability/renderPage(_:options:)`](/docs/native/apple/reference/embedpdf#api-6dd7d603a7239b98152873da) ignores it.
+
+| Setting                   | Default | What it does                                                                                                                                                                     |
+| ------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `fullPage.maxWidth`       | 640     | Widest whole-page image under the tiles, in pixels, in `TiledPageImage` and surfaces of your own. Higher is sharper before tiles arrive, and costs memory for every visible page |
+| `tiles`                   | on      | Sharp detail over the visible part. `.off` saves memory and leaves zoomed pages soft                                                                                             |
+| `tiles` `size`            | 512     | Side of a tile, in pixels                                                                                                                                                        |
+| `tiles` `maxScale`        | 128     | Sharpest scale a tile is drawn at                                                                                                                                                |
+| `tiles` `prefetch.margin` | 0.5     | How far past the visible part to render ahead. Lower saves memory and shows more blank edges in a fast scroll                                                                    |
+| `tiles` `settleMs`        | 150     | How long a zoom rests before new tiles are drawn                                                                                                                                 |
+| `snapshot.scale`          | 2       | Pixels per point of a snapshot                                                                                                                                                   |
+
+`format`, `quality`, `slowAfterMs` and `snapshot.boxLook` are stored but have no visible effect in
+the package's views.
+
+`StageReaderView` picks the size of its whole-page image itself, up to the pixels of a 4096 by 4096
+image (64 MB), and uses the tiles for detail past that.
+
+## Draw pages on your own surface
+
+Most apps should use `StageReaderView`, or `TiledPageImage` for a single deeply zoomed page. When
+neither fits, [`RenderCapability/viewDemand(_:)`](/docs/native/apple/reference/embedpdf#api-b14b56d5bee7d3bc31251ac6) gives you the plan they work from. Tell the
+[`RenderViewDemand`](/docs/native/apple/reference/embedpdf#api-0d2bf764c3c19a4b141788ff) what's visible with
+[`RenderViewDemand/setDemand(_:_:includeAnnotations:includeFormFields:)`](/docs/native/apple/reference/embedpdf#api-2abd6e13f138efa44e674c47), ask
+[`RenderViewDemand/plan(_:)`](/docs/native/apple/reference/embedpdf#api-881baf6a980cc644895a65b7) which tiles to paint, and fetch each with
+[`RenderViewDemand/tileImage(_:key:)`](/docs/native/apple/reference/embedpdf#api-3fc1d2d5cd6e70454af4c44a). Call [`RenderViewDemand/markPainted(_:key:)`](/docs/native/apple/reference/embedpdf#api-3e60a4b1958ec4804dc883b2) once a tile
+is on screen, so that the plan can retire what it replaces, and [`RenderViewDemand/dispose()`](/docs/native/apple/reference/embedpdf#api-704d547e162c62994df32a97) when
+the surface goes away. The memory stays held if you don't.
+
+## Permissions
+
+| To do this                   | The session needs                                   |
+| ---------------------------- | --------------------------------------------------- |
+| Render a page or part of one | `doc.render`                                        |
+| Render a thumbnail           | `doc.render.thumbnail`, which `doc.render` includes |
+| Draw annotations             | `doc.annotate.read` as well                         |
+| Draw form fields             | `doc.forms.read` as well                            |
+| Take a snapshot              | `doc.render` and `doc.content.copy`                 |
+
+[`RenderCapability/canRender()`](/docs/native/apple/reference/embedpdf#api-e26110884be2270f2dc510ff) answers for a full render. A refused call throws
+[`PDFError/Code/permissionDenied`](/docs/native/apple/reference/embedpdf#api-a5df2646f917e64f6d8d0991), and [Permissions](/docs/native/apple/permissions) covers where the scopes come from.

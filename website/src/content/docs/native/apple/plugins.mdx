@@ -47,13 +47,40 @@ viewer reads its [`ViewerConfig`](/docs/native/apple/reference/embedpdf#api-9528
 
 [`ViewerConfigBuilder`](/docs/native/apple/reference/embedpdf#api-3a928f9ec7e7da224d005e53) has one method per plugin, and each returns a changed copy, so a builder
 is a plain value you can keep and extend. A field you don't set is the engine's default: the
-plugin is left out, and the scope is `nil`, which grants everything. So
-`ViewerConfigBuilder().build()` equals `ViewerConfig()`, and [`PDFViewer`](/docs/native/apple/reference/embedpdf#api-a6d100c0e726ade4e1a484ca) takes either.
+plugin is left out, and the scope is `nil`, which follows the PDF's own permission flags
+([Concepts](/docs/native/apple/concepts) has the details). So `ViewerConfigBuilder().build()` equals `ViewerConfig()`, and
+[`PDFViewer`](/docs/native/apple/reference/embedpdf#api-a6d100c0e726ade4e1a484ca) takes either.
 
 `ViewerConfig`'s memberwise initializer works too, as `ViewerConfig(search: SearchConfig())`.
 Its parameter list grows with every plugin we add, which is why the builder exists. The cost is
 a second spelling we keep in step; a test fails when `ViewerConfig` gains a field the builder
 lacks.
+
+| Plugin       | What it gives you                                           | Guide                                                                                                |
+| ------------ | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| render       | a page, or part of one, as an image                         | [Rendering](/docs/native/apple/rendering)                                                            |
+| stage        | a scrolling, zooming viewport over the pages                | [Viewing pages](/docs/native/apple/viewing-pages)                                                    |
+| interaction  | the active tool, and touches sent to whoever handles them   | [Panels and toolbars](/docs/native/apple/panels-and-toolbars)                                        |
+| selection    | selecting and copying text                                  | [Text](/docs/native/apple/text)                                                                      |
+| search       | finding text                                                | [Text](/docs/native/apple/text)                                                                      |
+| link         | finding and following links                                 | [Links and actions](/docs/native/apple/links-and-actions)                                            |
+| annotation   | reading, drawing and editing annotations, comments included | [Annotations](/docs/native/apple/annotations)                                                        |
+| stamp        | libraries of stamps to place                                | [Stamps](/docs/native/apple/stamps)                                                                  |
+| measurement  | scales, distances and areas                                 | [Measurements](/docs/native/apple/measurements)                                                      |
+| redaction    | removing content for good                                   | [Redaction](/docs/native/apple/redaction)                                                            |
+| form         | filling and building forms                                  | [Forms](/docs/native/apple/forms-and-signatures)                                                     |
+| signature    | signing, and checking signatures                            | [Signatures](/docs/native/apple/signatures)                                                          |
+| history      | undo and redo                                               | [Undo and redo](/docs/native/apple/undo-and-redo)                                                    |
+| outline      | the bookmarks                                               | [Outline](/docs/native/apple/outline)                                                                |
+| attachment   | embedded files                                              | [Attachments and metadata](/docs/native/apple/attachments-and-metadata)                              |
+| metadata     | the title, the author and the other properties              | [Attachments and metadata](/docs/native/apple/attachments-and-metadata)                              |
+| page-edit    | turning, moving, inserting, removing and extracting pages   | [Pages](/docs/native/apple/pages)                                                                    |
+| view-manager | which documents are open in which pane                      | [Several documents](/docs/native/apple/several-documents)                                            |
+| commands     | actions with an id, a label, a state and a shortcut         | [Commands](/docs/native/apple/commands)                                                              |
+| shell        | which of your panels and menus are open                     | [Panels and toolbars](/docs/native/apple/panels-and-toolbars)                                        |
+| i18n         | your strings and the command labels in several languages    | [Translations](/docs/native/apple/translations)                                                      |
+| actions      | what a PDF's buttons, links and scripts do                  | [Links and actions](/docs/native/apple/links-and-actions)                                            |
+| feedback     | haptics, when your code asks for them                       | none; see [`FeedbackCapability`](/docs/native/apple/reference/embedpdf#api-daea7ded73e4506b3ca8de30) |
 
 ## Reach a plugin
 
@@ -118,7 +145,8 @@ selection and i18n; attachment uses annotation and stage.
 > Every other optional companion is skipped without an error.
 
 > Note: Printing isn't implemented. It needs a native `HostPrinter`, with prepared PDF or picture
-> representations and their disposal, which the package doesn't have yet.
+> representations and their disposal, which the package doesn't have yet. [Opening and saving documents](/docs/native/apple/opening-and-saving) shows
+> how to print a saved copy with the system instead.
 
 > Note: Flattening, which draws annotations and form fields into the page itself, has no call in the
 > package either. [`PageEditCapability/extract(_:)`](/docs/native/apple/reference/embedpdf#api-e81f646c72814ff6e816d059) copies pages with their annotations still
@@ -151,102 +179,32 @@ strip, make a `ThumbnailModel` from `session.viewer.render(for: session.document
 
 ## Standard commands
 
-The commands plugin can install ready-made commands for the other plugins' actions, for your menus,
-buttons and command palette. Name the lists you want with
-[`ViewerConfigBuilder/standardCommands(_:)`](/docs/native/apple/reference/embedpdf#api-ea8804cada9c7c31356f0ae3), beside
-[`ViewerConfigBuilder/commands(_:)`](/docs/native/apple/reference/embedpdf#api-13a723be0875e3d7db982c0d), and give the viewer a [`StandardCommandsPlatform`](/docs/native/apple/reference/embedpdf#api-5cc745cedd18296633c59867) for the
-clipboard and the files:
+[Commands](/docs/native/apple/commands) lists each standard command's id and covers shortcuts, a palette and commands of your
+own.
 
-```swift
-import EmbedPDF
-import Foundation
+## Change settings while it runs
 
-#if canImport(UIKit)
-import UIKit
-#else
-import AppKit
-#endif
+Fifteen of the plugins have settings you can change at any time, with `updateSettings(_:)` on their
+capability: stage, render, search, selection, interaction, annotation, measurement, redaction, stamp,
+form, signature, history, i18n, commands and actions. [Concepts](/docs/native/apple/concepts) shows how, how far a change
+reaches, and what needs a new viewer instead.
 
-// Called on the viewer's kernel thread, so each method returns at once.
-final class AppCommandsPlatform: StandardCommandsPlatform {
-  let folder: URL
-  init(folder: URL) { self.folder = folder }
+## One viewer or several
 
-  func saveFile(bytes: Data, fileName: String, contentType: String) {
-    let file = folder.appending(path: fileName)
-    Task.detached { try? bytes.write(to: file) }
-  }
+One viewer holds any number of documents ([Several documents](/docs/native/apple/several-documents)), and that's the usual choice for an
+app. Make a second one when something fixed at creation has to differ: another person's identity,
+another scope, another set of plugins. Two viewers can run side by side and share nothing. Each has an
+engine thread of its own, and a document open in both is loaded twice, with edits that don't meet.
 
-  func copyText(text: String, completion: StandardCommandCompletion) {
-    Task { @MainActor in
-      #if canImport(UIKit)
-      UIPasteboard.general.string = text
-      #else
-      NSPasteboard.general.clearContents()
-      NSPasteboard.general.setString(text, forType: .string)
-      #endif
-      completion.finish()
-    }
-  }
+## What the viewer doesn't have
 
-  func copyImage(png: Data, completion: StandardCommandCompletion) {
-    Task { @MainActor in
-      #if canImport(UIKit)
-      UIPasteboard.general.setData(png, forPasteboardType: "public.png")
-      #else
-      NSPasteboard.general.clearContents()
-      NSPasteboard.general.setData(png, forType: .png)
-      #endif
-      completion.finish()
-    }
-  }
-}
-
-let viewer = try PDFViewer(
-  ViewerConfigBuilder().interaction().selection().history()
-    .commands().standardCommands([.selection, .history, .document]))
-viewer.setCommandsPlatform(AppCommandsPlatform(folder: .documentsDirectory))
-try await viewer.start()
-let document = try await viewer.open(data, name: "Sample.pdf")
-
-let commands = try await viewer.commands()
-for command in try await commands.commands(document: document) where command.visible {
-  print(command.id, command.label, command.shortcuts, command.enabled)
-}
-
-try await viewer.selection(for: document).selectAll()
-if try await commands.execute("selection:copy", document: document) == .executed {
-  print("Copied")
-}
-
-try await viewer.destroy()
-```
-
-| List           | Commands                                                                                                                                                                   |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `.stage`       | `zoom:in`, `zoom:out`, `zoom:fit-width`, `zoom:fit-page`, `page:next`, `page:previous`, `page:first`, `page:last`, `view:rotate-clockwise`, `view:rotate-counterclockwise` |
-| `.interaction` | `tool:pointer`, `tool:pan`, `tool:zoom`, and `tool:<id>` for every other registered tool                                                                                   |
-| `.selection`   | `selection:copy`                                                                                                                                                           |
-| `.annotation`  | `annotation:delete`                                                                                                                                                        |
-| `.history`     | `history:undo`, `history:redo`                                                                                                                                             |
-| `.render`      | `tool:snapshot`, `snapshot:copy`, `snapshot:save`, `snapshot:clear`                                                                                                        |
-| `.document`    | `document:download`, `document:print`                                                                                                                                      |
-
-A list doesn't install its plugin. Without the plugin its commands are there but disabled or
-hidden, so name only the lists whose plugins you install.
-
-`document:print` never prints, because printing isn't implemented. For an open document it's hidden by
-default, and shows disabled when the `notAllowed` setting in [`CommandsSettings`](/docs/native/apple/reference/embedpdf#api-6456844fb2aa28ed41867989) is `.disable`. With
-no document, or one that's still loading, locked or failed, it can still show. Leave it out of your
-menus by its id.
-
-[`CommandsCapability/commands(document:)`](/docs/native/apple/reference/embedpdf#api-752d7d5447144a8dbaf8896c) gives each command's label, shortcuts and whether it's
-enabled, and [`CommandsCapability/execute(_:document:args:)`](/docs/native/apple/reference/embedpdf#api-8739cf2aaa64786eda35c1ce) runs one. The package binds no keys. Pass
-a key press to [`CommandsCapability/matchStroke(_:isMac:inTextField:)`](/docs/native/apple/reference/embedpdf#api-10f81f243950bc6ef1473d10) to find its command, or give
-your own menu items the shortcuts.
-
-> Important: Without [`PDFViewer/setCommandsPlatform(_:)`](/docs/native/apple/reference/embedpdf#api-cc3998fbe30fd0455d1f2896), a copy throws
-> [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc), but `document:download` reports `.executed` and saves nothing.
+* Fonts of your own. There's no way to register a font or a fallback, and no list of a document's
+  fonts. For text whose font isn't embedded, the engine looks in the system's font folders. On a Mac
+  that covers Chinese, for example; on iOS try your own files on a device, since a script with no match
+  can draw blank.
+* An engine on a server. The Swift package always runs on the device ([Security](/docs/native/apple/security)).
+* A setting for how images are encoded or for how edits to signed documents are treated.
+  [`RenderCapability/renderPolicy()`](/docs/native/apple/reference/embedpdf#api-644bbfbb58290ee4af0c6718) reads the render policy, and nothing sets it.
 
 ## Task-named entry points
 
@@ -286,17 +244,5 @@ for a typed member.
 
 ## Scripts
 
-The actions plugin runs a document's JavaScript through the script engine you give it, set on
-the [`ActionsConfig`](/docs/native/apple/reference/embedpdf#api-8b871964dc2e5d19c22825c9) that the actions plugin installs with. Build that config with
-[`EmbedPDFBindings/ActionsConfig/forCurrentTimeZone(policy:triggers:openSequence:javascript:)`](/docs/native/apple/reference/embedpdf#api-0d3145ac47b93254fb34417f)
-to capture the device's current UTC offset for script dates. You can pass `policy`, `triggers`,
-`openSequence` and `javascript` as needed. The offset stays fixed for the viewer's lifetime.
-
-The package ships a script engine on JavaScriptCore. Pass
-`ActionsJavaScriptConfig(enabled: true, engine: JavaScriptCoreEngineFactory())` as `javascript`.
-
-> Important: JavaScriptCore has no public execution time limit, so
-> [`JavaScriptCoreEngineFactory`](/docs/native/apple/reference/embedpdf#api-45280e942ac6c75b9bc2fffb) enforces a script's time budget by abandoning its realm. A
-> runaway script keeps one thread busy until the app exits. Memory and stack budgets aren't
-> enforced. JavaScript on a real document also needs the form and annotation plugins, whose
-> engine paths the script world reads.
+A document's JavaScript is off until you give the actions plugin a script engine.
+[Links and actions](/docs/native/apple/links-and-actions) shows how, and what it can do.

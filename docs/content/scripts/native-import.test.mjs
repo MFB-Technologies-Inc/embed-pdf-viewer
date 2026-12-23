@@ -246,3 +246,45 @@ test('renders Kotlin and Swift source documentation and retains links to symbols
   assert.match(swift, /let viewer = Viewer\(\)/);
   assert.ok(swift.includes(symbols.get('apple:macos:' + swiftId)));
 });
+
+test('expands a named slice of a Swift snippet, and leaves slice markers out of the whole one', async () => {
+  const { convertGuide } = await import('./native-guide.mjs');
+  const { sampleFor } = await import('./native-snippets.mjs');
+  const code = [
+    '// Create fields.',
+    '',
+    '// snippet.hide',
+    'import EmbedPDF',
+    '// snippet.show',
+    '// snippet.open',
+    'open()',
+    '// snippet.end',
+    'func body() {',
+    '  // snippet.fill',
+    '  // snippet.hide',
+    '  secret()',
+    '  // snippet.show',
+    '  fill()',
+    '  // snippet.end',
+    '}',
+  ].join('\n');
+  const page = { platform: 'apple', source: 'platforms/apple/EmbedPDF/Sources/A/A.docc/Forms.md' };
+  const read = (file) => {
+    assert.equal(file, 'platforms/apple/EmbedPDF/Snippets/Forms/Fill.swift');
+    return code;
+  };
+  const inputs = { snippet: (selector, from) => sampleFor(selector, from, read) };
+  const directive = (slice) => '@Snippet(path: "EmbedPDF/Snippets/Forms/Fill"' + slice + ')\n';
+  assert.equal(
+    convertGuide(page, directive(', slice: "fill"'), inputs).trim(),
+    '```swift\nfill()\n```',
+  );
+  assert.equal(
+    convertGuide(page, directive(''), inputs).trim(),
+    '```swift\nopen()\nfunc body() {\n  fill()\n}\n```',
+  );
+  assert.throws(
+    () => convertGuide(page, directive(', slice: "gone"'), inputs),
+    /Expected one Swift snippet slice gone, found 0/,
+  );
+});

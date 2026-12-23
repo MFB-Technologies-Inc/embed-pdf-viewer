@@ -49,6 +49,10 @@ Every geometry the engine gives you or takes from you is in page space: PDF poin
 origin at the top left of the unrotated page, y pointing down. Annotation rects, text boxes,
 search hits and link destinations all use it, and all of them ignore the page's rotation.
 
+The page is the part a reader sees: its crop box, cut to its media box. The origin is that box's top
+left corner, also in a file whose crop box starts somewhere else. So a point you stored stays right
+when the page is rotated, scrolled or zoomed. It changes only when the page's box or its content does.
+
 [`PageInfo`](/docs/native/apple/reference/embedpdf#api-7f3e18945c4521745d24fd52)'s `width` and `height` are the unrotated size, and its `rotation` is degrees
 clockwise. Its `geometry` is a [`PageGeometry`](/docs/native/apple/reference/embedpdf#api-76de57b0653c609a94a3e1b5), which converts points and rects between page
 space and the page as shown, turned clockwise. Both spaces put the origin at the top left with y
@@ -74,6 +78,16 @@ unlabeled initializer.
 > the whole view ([`StageCapability/setViewRotation(_:)`](/docs/native/apple/reference/embedpdf#api-23b2fad31aeb24e797b339f4)), so for a page a stage reader shows,
 > use `StageVisiblePage.geometry(for:)` from `EmbedPDFModels`, which includes it.
 
+Another PDF tool may give you the file's own numbers, which start at the bottom left with y pointing
+up. For a crop box with left edge `left` and top edge `top`, a point `(px, py)` of theirs is
+`(px - left, top - py)` here. [`PageInfo`](/docs/native/apple/reference/embedpdf#api-7f3e18945c4521745d24fd52) has the page's size and not where its box starts, and
+nothing here converts, so get the box from the tool that gave you the numbers.
+
+### Colors
+
+A color is a string, `#rrggbb` in lowercase, and opacity is a number of its own beside it. A gray or
+CMYK color in the file reads converted to RGB.
+
 ## Identity
 
 The engine names things by what survives an edit, and positions are a separate value.
@@ -83,29 +97,56 @@ A document is its [`DocumentInfo`](/docs/native/apple/reference/embedpdf#api-546
 with [`PDFViewer/document(id:)`](/docs/native/apple/reference/embedpdf#api-3234cba0e2cd37308ae90a22) after a [`DocumentEvent`](/docs/native/apple/reference/embedpdf#api-8eba3e6e3729ed558dd9f08d) to see the current state.
 
 A page is a [`PageRef`](/docs/native/apple/reference/embedpdf#api-b959cf245b5f2f3f2086ed2b), the page's object number in the PDF. It stays the same when pages move,
-and a deleted page's number never goes to another page, so it's safe to store. [`PageInfo`](/docs/native/apple/reference/embedpdf#api-7f3e18945c4521745d24fd52)
+through saves and reopening. A deleted page's number isn't used again while the document is open, but
+after a `.rewrite` save a new page can get it, so drop the refs you stored for a page you delete.
+[`PageInfo`](/docs/native/apple/reference/embedpdf#api-7f3e18945c4521745d24fd52)
 carries both the `page` ref and the current zero-based `index`. Keep the ref; read the index when
 you show a page number.
+
+An annotation is an [`AnnotationRef`](/docs/native/apple/reference/embedpdf#api-7725ad7d37a475d52fef4814). Nearly all are `.objectNumber`, the annotation's object in the
+file, and that one holds through edits, saves and reopening. A file can also write an annotation
+straight into its page, without an object. Its ref is `.index`, its place in the list the page had when
+it was opened, and it's good only until you save: the saved file can give it an object number. Read
+[`AnnotationCapability/list(_:)`](/docs/native/apple/reference/embedpdf#api-fa38b8b0c00555736ac01157) again after opening a saved copy.
+
+Copies of a file edited apart from each other can use one object number for different annotations. To
+match annotations across copies, use the name, `nm` in [`AnnotationInfo/fieldsJSON`](/docs/native/apple/reference/embedpdf#api-f40203a5e3b2977a0b4fa356). Every annotation
+created here gets a unique one, and an `annotationNamePrefix` at open puts text of yours in front. An
+annotation from another program may have none.
+
+A form field is a [`FormFieldRef`](/docs/native/apple/reference/embedpdf#api-920eb840d3c87ca1a9df5cd2): `.objectNumber`, or `.fqn` with its full name. Use the name in code
+written for a known form. Use the `fieldRef` you were given everywhere else, since a rename changes the
+name and not the object.
+
+Refs aren't `Codable`. Store the numbers, or the name, and make the ref again. You also can't reserve an
+object number: an annotation or a page has its ref once the call that creates it returns.
 
 ## Permissions
 
 Two things limit what you can do with a document: the PDF's own permissions, set by its author
 and enforced by its password, and the scope you give the viewer with
-[`ViewerConfigBuilder/scope(_:)`](/docs/native/apple/reference/embedpdf#api-0fd5445cb48152c9267b8a29). The scope is a list of capabilities such as `doc.download` or
-`doc.annotate.modify` that every document opens with. `nil` is the engine's local default: what the
-PDF's permission flags allow (`pdf.permissions`), plus what no flag governs, such as downloading,
-importing annotations and form data, and certifying. An unprotected PDF allows everything; a
-protected one keeps its restrictions. `["*"]` is everything. The PDF's flags apply where the scope
-grants through `pdf.permissions`.
+[`ViewerConfigBuilder/scope(_:)`](/docs/native/apple/reference/embedpdf#api-0fd5445cb48152c9267b8a29). `nil` follows the PDF's permission flags and adds what no flag
+governs, such as downloading. `["*"]` is everything.
 
-Ask before you offer an action, with [`PDFViewer/allows(_:in:)`](/docs/native/apple/reference/embedpdf#api-d2cc4555bacd6f6cf75e57b9) and a
-[`DocumentPermission`](/docs/native/apple/reference/embedpdf#api-53ac168e386459997ed4c378). It answers `false` for a document that isn't open, is locked, or failed.
-The engine checks the same permission again when you make the call, and a refused call throws
+Ask before you offer an action. [`PDFViewer/allows(_:in:)`](/docs/native/apple/reference/embedpdf#api-d2cc4555bacd6f6cf75e57b9) answers for a [`DocumentPermission`](/docs/native/apple/reference/embedpdf#api-53ac168e386459997ed4c378), and
+most capabilities have a `can` call of their own, such as [`SearchCapability/canSearch(snippets:)`](/docs/native/apple/reference/embedpdf#api-b81f232a94b2667c699469f7),
+which knows more. The engine checks again when you make the call, and a refused one throws
 [`PDFError/Code/permissionDenied`](/docs/native/apple/reference/embedpdf#api-a5df2646f917e64f6d8d0991).
 
-[`DocumentPermission`](/docs/native/apple/reference/embedpdf#api-53ac168e386459997ed4c378) is a struct, not an enum. Its constants are the engine's document
-permissions, a plugin's own permission is a string literal (`"protected-display.view"`), and a
-newer engine can add one without breaking your `switch`.
+[Permissions](/docs/native/apple/permissions) lists every permission, its check, and the rules for one person's annotations or one
+group's fields.
+
+## Before a document is ready
+
+A document that is loading, locked or failed has a tab and no content. [`PDFViewer/pages(of:)`](/docs/native/apple/reference/embedpdf#api-e7b4c7db201e6c9de1096f1a) gives an
+empty list for it, `allows` answers `false`, and every per-document accessor, such as
+[`PDFViewer/annotations(for:)`](/docs/native/apple/reference/embedpdf#api-41136b5a53b9a039de0c6d80), throws [`PDFError/Code/notReady`](/docs/native/apple/reference/embedpdf#api-9b07a89bf42c7cf26b440561). Look at the [`DocumentInfo`](/docs/native/apple/reference/embedpdf#api-546bfb524eb876d37625ccd6)'s
+`status`, or wait for `.opened` on [`PDFViewer/documentEvents`](/docs/native/apple/reference/embedpdf#api-1d98601b36cfce1ca578bda6).
+
+One ready document at a time is the active one: the last one opened, unless you passed
+`activate: false` or called [`PDFViewer/setActive(_:)`](/docs/native/apple/reference/embedpdf#api-2ffc32eb870ec5865d4d2659). It matters only where you pass no document. A
+command run without one acts on it, and so does `allows`. With more than one document open, name the
+document.
 
 ## Events
 
@@ -139,6 +180,43 @@ its own subscription; nothing needs to forward revisions to anyone else.
 than throws, such as a callback of yours that threw. Each subscription keeps the newest 16, and
 sees only errors reported after it returns.
 
+### What each capability reports
+
+Search, selection and stage events describe the screen. The ones that say something in the document
+changed come after the engine applied it, so an event is a confirmation. Reads are earlier: a list
+shows an edit at once, while [`AnnotationCapability/isPending(_:)`](/docs/native/apple/reference/embedpdf#api-0dc73ae067c523920afd2b5d) is still `true`. If the engine then
+refuses, the edit is taken back and `.writeFailed` arrives.
+
+| Capability           | Document changes                                                                                  | Everything else                                                                                          |
+| -------------------- | ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| annotations          | `.created`, `.updated`, `.deleted`, `.reordered`, `.resynced`, `.writeFailed`                     | `.selectionChanged`, `.editingChanged`, `.draftChanged`, `.hoverChanged`, `.threadChanged`               |
+| form                 | `.valueChanged`, `.fieldCreated`, `.fieldUpdated`, `.fieldDeleted`, `.groupsChanged`, `.resynced` | `.focusChanged`, `.validationRejected`, `.designGroupChanged`                                            |
+| signatures           | `.signed`, `.filled`, `.cleared`, `.protectionChanged`                                            | `.validated`, `.targetChanged`, `.signRequested`, `.inspectionRequested`, `.invalidationPredicted`       |
+| redaction            | `.applied`, `.pendingChanged`                                                                     |                                                                                                          |
+| metadata             | `.updated`, `.customUpdated`, `.resynced`, `.customResynced`                                      |                                                                                                          |
+| outline, attachments | `.changed`, `.resynced`                                                                           |                                                                                                          |
+| measurement          | `.scaleChanged`                                                                                   | `.calibrationRequested`, `.calibrationCompleted`, `.calibrationDismissed`                                |
+| history              | `.undone`, `.undoFailed`                                                                          | `.settingsChanged`                                                                                       |
+| search               |                                                                                                   | `.started`, `.progressChanged`, `.completed`, `.cancelled`, `.failed`, `.activeHitChanged`, `.cleared`   |
+| selection            |                                                                                                   | `.changed`, `.committed`, `.cleared`                                                                     |
+| stage                |                                                                                                   | `.pageChanged`, `.zoomChanged`, `.cameraChanged`, `.motionEnded`, `.viewportChanged`, `.settingsChanged` |
+| render               |                                                                                                   | `.invalidated`, `.completed`, `.failed`                                                                  |
+| interaction          |                                                                                                   | `.toolChanged`, `.cursorChanged`, `.gestureStarted`, `.gestureEnded`, `.gestureCancelled`                |
+| link                 |                                                                                                   | `.activated`, `.loaded`                                                                                  |
+
+`.resynced` means "read it all again": the first load, or a change too broad to list. Stamps, commands,
+translations and panes have streams for the whole viewer, which finish with it and not with a document.
+
+### Who made a change
+
+Outline and attachment changes carry an `origin`, a [`DocumentEventOrigin`](/docs/native/apple/reference/embedpdf#api-00627ac444443c10ae85466f). Its `kind` is `.local` for
+this viewer or `.remote` for one that arrived through sync. When one write makes several events, they
+share a `transaction` with an `index` and a `count`, so you can wait for the last. An event caused by an
+undo has `undoOf` set. Form events have the same as text, in `originJson`.
+
+Annotation, metadata and redaction events have no origin. To send only this person's annotation edits
+somewhere, use [`ClientDocumentSync/observeChanges()`](/docs/native/apple/reference/embedpdf#api-38a05d262923b774e280e944), which leaves out what sync applied.
+
 ## Errors
 
 Every viewer and capability call throws [`PDFError`](/docs/native/apple/reference/embedpdf#api-566cd64b967966a468a8a4b5). Match its [`PDFError/Code`](/docs/native/apple/reference/embedpdf#api-b15083d65b3d2ac3ea5a94bf) in a `catch`,
@@ -150,12 +228,39 @@ no `switch`. A string literal is a code, so `error.code == "not-found"` works to
 the engine's message, for logs. `name` says what raised the error, and is for logging too, not
 matching.
 
-The codes are [`PDFError/Code/permissionDenied`](/docs/native/apple/reference/embedpdf#api-a5df2646f917e64f6d8d0991), [`PDFError/Code/unsupported`](/docs/native/apple/reference/embedpdf#api-1f3c7ad90d41cd0d8f78caed),
-[`PDFError/Code/notFound`](/docs/native/apple/reference/embedpdf#api-70d46cb113d01922c92d46a3), [`PDFError/Code/notReady`](/docs/native/apple/reference/embedpdf#api-9b07a89bf42c7cf26b440561), [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc),
-[`PDFError/Code/conflict`](/docs/native/apple/reference/embedpdf#api-4d8d25472942dc18b78a57d7), [`PDFError/Code/instanceClosed`](/docs/native/apple/reference/embedpdf#api-636a2d5165097aeac0a80bf3),
-[`PDFError/Code/operationCancelled`](/docs/native/apple/reference/embedpdf#api-b18c35dcdc1f2742e0ed8955), [`PDFError/Code/operationFailed`](/docs/native/apple/reference/embedpdf#api-f7d25e74a74d770ebd672d15), and
-[`PDFError/Code/invalidState`](/docs/native/apple/reference/embedpdf#api-2076cf6ea4ecfa3847cc0c67). The last is the bindings' own: a value that didn't survive the
-trip across the boundary. It's a bug to report, not something you did.
+| Code                                                                                                     | What happened                                                                                           | What to do                                               |
+| -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| [`PDFError/Code/permissionDenied`](/docs/native/apple/reference/embedpdf#api-a5df2646f917e64f6d8d0991)   | The scope, the PDF, a signature or a wrong password refused it                                          | Check first with a `can` call. For a password, ask again |
+| [`PDFError/Code/unsupported`](/docs/native/apple/reference/embedpdf#api-1f3c7ad90d41cd0d8f78caed)        | The plugin isn't in the config, or the engine can't do this                                             | Add the plugin                                           |
+| [`PDFError/Code/notFound`](/docs/native/apple/reference/embedpdf#api-70d46cb113d01922c92d46a3)           | No such document, page, annotation or field                                                             | Read the list again: yours is old                        |
+| [`PDFError/Code/notReady`](/docs/native/apple/reference/embedpdf#api-9b07a89bf42c7cf26b440561)           | The document is loading, locked or failed                                                               | Wait for `.opened`, or unlock it                         |
+| [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc)       | An argument is wrong, a scope name is unknown, input is past a size limit, or a URL didn't return a PDF | Fix the input. A retry fails the same way                |
+| [`PDFError/Code/conflict`](/docs/native/apple/reference/embedpdf#api-4d8d25472942dc18b78a57d7)           | The document changed under the call, or its state doesn't allow it now                                  | Read again, then retry once                              |
+| [`PDFError/Code/instanceClosed`](/docs/native/apple/reference/embedpdf#api-636a2d5165097aeac0a80bf3)     | The document or the viewer is closed                                                                    | Drop the capability                                      |
+| [`PDFError/Code/operationCancelled`](/docs/native/apple/reference/embedpdf#api-b18c35dcdc1f2742e0ed8955) | Your task was cancelled                                                                                 | Nothing. Don't show it                                   |
+| [`PDFError/Code/operationFailed`](/docs/native/apple/reference/embedpdf#api-f7d25e74a74d770ebd672d15)    | Anything else, and opening bytes that aren't a PDF                                                      | Show a message and log `detail`                          |
+| [`PDFError/Code/invalidState`](/docs/native/apple/reference/embedpdf#api-2076cf6ea4ecfa3847cc0c67)       | A value didn't survive the trip across the boundary                                                     | Report it: it's a bug in the bindings                    |
+
+A synced document has codes of its own:
+
+| Code                                                                                                                                                                                                        | What to do                                                                                                                                             |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [`PDFError/Code/syncDisabled`](/docs/native/apple/reference/embedpdf#api-4cf454346da01a329f6c0fba)                                                                                                          | Open the document with `sync:`                                                                                                                         |
+| [`PDFError/Code/wrongSyncOrder`](/docs/native/apple/reference/embedpdf#api-e34061c5175bf5ce8c4f03f7)                                                                                                        | Use the other order's type                                                                                                                             |
+| [`PDFError/Code/otherVersion`](/docs/native/apple/reference/embedpdf#api-fcdb5881537252c2226ba9b0)                                                                                                          | The change is for another file. Get the file it was made on                                                                                            |
+| [`PDFError/Code/needsNewBase`](/docs/native/apple/reference/embedpdf#api-aebe94e8a8fe2da3fbb933ec)                                                                                                          | Save, share the new file, and open it again                                                                                                            |
+| [`PDFError/Code/mixedBaseChange`](/docs/native/apple/reference/embedpdf#api-33919d272cbc9a296a1407ec)                                                                                                       | One write would change records of two files. Open the saved file, then edit                                                                            |
+| [`PDFError/Code/syncTooComplex`](/docs/native/apple/reference/embedpdf#api-7cb584ab37b8b85afc8b051a)                                                                                                        | The change is past the engine's limits. Send it in smaller parts                                                                                       |
+| [`PDFError/Code/pendingSubmissions`](/docs/native/apple/reference/embedpdf#api-9e7b6e968ba4d761649609df), [`PDFError/Code/pendingFull`](/docs/native/apple/reference/embedpdf#api-3595b2409d748cc19791f731) | Let the server answer what waits, then try again                                                                                                       |
+| [`PDFError/Code/recoveryRequired`](/docs/native/apple/reference/embedpdf#api-8296fe45403f44a6791e50f5)                                                                                                      | Use [`ServerDocumentSync/recovery()`](/docs/native/apple/reference/embedpdf#api-80114e160b7799fb2e3abc9a), or close and open again                     |
+| [`PDFError/Code/noStorageRetry`](/docs/native/apple/reference/embedpdf#api-7c96f63b1b4f288eaba8fbb0), [`PDFError/Code/noRecoveryCopy`](/docs/native/apple/reference/embedpdf#api-a629368f3e54a9e5d0264cb3)  | There's nothing to retry or copy. Read [`SyncRecovery/status()`](/docs/native/apple/reference/embedpdf#api-ac68b5d76d9b2cbb18cead1a) first             |
+| [`PDFError/Code/recoveryCopyTimeout`](/docs/native/apple/reference/embedpdf#api-8585ce5ce023f3165cde4e58)                                                                                                   | Ask for the copy again                                                                                                                                 |
+| [`PDFError/Code/storageReleaseFailed`](/docs/native/apple/reference/embedpdf#api-819d1450f83ca768cc17d147)                                                                                                  | Arrives on [`PDFViewer/observeReportedErrors()`](/docs/native/apple/reference/embedpdf#api-d7cbd0bac3af05758b3c9913). Check your storage's `release()` |
+
+[Syncing annotations](/docs/native/apple/syncing-annotations) has the storage codes that stop an open.
+
+A thrown error doesn't say which permission was missing. An error inside an event does, in its
+`permission`.
 
 ## Cancelling
 
@@ -167,9 +272,87 @@ your cancel on. The call then throws [`PDFError/Code/operationCancelled`](/docs/
 The other calls run to completion once they've started, because the engine has no way to
 abandon them.
 
+No call takes a time limit. Cancel its task when the time is up:
+
+```swift
+/// Throws `operationCancelled` when `call` takes longer than `limit`.
+func within<Value: Sendable>(
+  _ limit: Duration, _ call: @escaping @Sendable () async throws -> Value
+) async throws -> Value {
+  let work = Task { try await call() }
+  let timer = Task {
+    try await Task.sleep(for: limit)
+    work.cancel()
+  }
+  defer { timer.cancel() }
+  return try await withTaskCancellationHandler {
+    try await work.value
+  } onCancel: {
+    work.cancel()
+  }
+}
+
+do {
+  let hits = try await within(.seconds(5)) { try await search.findAll(SearchQuery(text: "the")) }
+  print("found \(hits.count)")
+} catch PDFError.Code.operationCancelled {
+  print("gave up")
+}
+```
+
 > Note: Engine work sees a cancel only at its next check. Marking every search match for
 > redaction, for example, stops between search slices or between two marks, and keeps the marks
 > it already made.
+
+## Settings
+
+The config you create a viewer with sets where each plugin starts. Most can change later through the
+same three calls on their capability: `settings()`, `updateSettings(_:)`, which changes the fields you
+pass, and `resetSettings()`, which goes back to the config. This one shows two facing pages at a time:
+
+```swift
+let viewer = try PDFViewer(ViewerConfigBuilder().interaction().stage(StageConfig()))
+try await viewer.start()
+let document = try await viewer.open(data)
+let stage = try await viewer.stage(for: document)
+
+try await stage.updateSettings(
+  StageSettingsPatch(flow: .paged, spread: .even, zoom: .mode(mode: .fitPage)))
+let changed = try await stage.settings()
+print(changed.flow, changed.spread)
+
+try await stage.resetSettings()
+print(try await stage.settings().flow)
+try await viewer.destroy()
+```
+
+Stage settings belong to one document. The others apply to every document the viewer has, whichever
+document's capability you changed them through. The viewer's own [`PDFViewer/settings()`](/docs/native/apple/reference/embedpdf#api-d5c49dd1fddb6cc2f089d11c) are three
+colors for your interface to read. For a calm reading screen, keep that layout, leave `.tools` out of
+the reader's features, and restore the last position as `EmbedPDFUI`'s reader guide shows.
+
+What you can't change is the set of plugins, the scope and the identity. For those, create another
+viewer. [`FormCapability/updateSettings(_:)`](/docs/native/apple/reference/embedpdf#api-35500bb0657afb3a07b01991) with new tools, and turning JavaScript on or off with
+[`ActionsCapability/updateSettings(_:)`](/docs/native/apple/reference/embedpdf#api-ce63d8759e3b786c55402e0a), reach only documents you open afterwards.
+
+## Your own additions
+
+You can't register a plugin of your own. You can add to the ones that are there: commands
+([`CommandsCapability/register(_:replace:)-(CommandDefinition,_)`](/docs/native/apple/reference/embedpdf#api-6f26dcfc7f3a64918c00b762)), drawing tools
+([`AnnotationToolsCapability/register(toolJSON:)`](/docs/native/apple/reference/embedpdf#api-5fcff118244ac7dbcc9cccf6)), pointer tools
+([`InteractionCapability/registerTool(_:replace:permission:)`](/docs/native/apple/reference/embedpdf#api-e28a3b6918d7a6f0e12c9349)), what an action in the PDF does
+([`ActionsCapability/registerExecutor(for:_:)`](/docs/native/apple/reference/embedpdf#api-b410df517ad96d2de2d9410b)), the script engine, and translations
+([`I18nCapability/register(_:)`](/docs/native/apple/reference/embedpdf#api-71bec2653a54eaa2aaa31cc0)). Anything else is your app's code, calling capabilities.
+
+## Accessibility
+
+VoiceOver can use the controls and the form. Form fields have their label and value, thumbnails read as
+"Page 3" and say which is current, and outline rows say their level and whether they're open. The
+packaged controls follow Dynamic Type.
+
+It can't read the pages. A page is a picture, search highlights and drawn annotations are hidden from
+VoiceOver, and no view puts the text of a page in reach. If your readers need it, show the text beside
+the page yourself, from [Text](/docs/native/apple/text).
 
 ## Lifetime
 

@@ -1,0 +1,215 @@
+---
+title: "Attachments and metadata"
+---
+
+# Attachments and metadata
+
+List, add, download and remove the files a PDF carries, and read and change its title, author, dates
+and keys of your own.
+
+> Warning: An `.incremental` save, the default, keeps the file as you opened it and adds your changes
+> after it. A removed attachment or an old author name is still in there, and PDF tools can get it
+> back. When it has to be gone, save with `.rewrite` ([Opening and saving documents](/docs/native/apple/opening-and-saving)). A signed document
+> refuses a rewrite.
+>
+> A rewrite still keeps a removed attachment that the PDF also lists as an associated file (`/AF`), as
+> electronic invoices do. [`AttachmentCapability/files()`](/docs/native/apple/reference/embedpdf#api-0178ae815b66629c0146ad81) no longer shows it, but its bytes are there.
+
+## Attachments
+
+Here `data` holds the bytes of a PDF you've read and `folder` is a folder you can write to:
+
+```swift
+let viewer = try PDFViewer(ViewerConfigBuilder().attachment())
+try await viewer.start()
+let document = try await viewer.open(data)
+let attachments = try await viewer.attachments(for: document)
+try await attachments.ensureLoaded()
+
+for file in try await attachments.files() {
+  print(file.name, file.mimeType ?? "unknown type", file.sizeBytes.map(String.init) ?? "unknown size")
+}
+
+if try await attachments.canAdd() {
+  let added = try await attachments.add([
+    AttachmentFileSource(
+      data: Data("region,total\nnorth,42\n".utf8), name: "figures.csv", mimeType: "text/csv",
+      description: "Numbers behind the report")
+  ])
+
+  for file in added where try await attachments.canDownload() {
+    let content = try await attachments.download(file)
+    // The PDF wrote the name, so keep only its last component and pick the folder yourself.
+    let name = (content.name as NSString).lastPathComponent
+    try content.data.write(to: folder.appending(path: "Attachment - \(name)"))
+    print("Wrote", content.data.count, "bytes")
+  }
+
+  for file in added where try await attachments.canRemove(file) {
+    try await attachments.remove(file)
+  }
+}
+
+try await viewer.destroy()
+```
+
+[`AttachmentCapability`](/docs/native/apple/reference/embedpdf#api-0ec829e12fcfc5ce13d935a4) needs `attachment()` in the viewer's configuration.
+
+### List the files
+
+[`AttachmentCapability/files()`](/docs/native/apple/reference/embedpdf#api-0178ae815b66629c0146ad81) is empty until [`AttachmentCapability/ensureLoaded()`](/docs/native/apple/reference/embedpdf#api-188a3f99f4916077d7ee7585) returns.
+Listing doesn't decode the files, so it's quick however large they are. An [`AttachedFile`](/docs/native/apple/reference/embedpdf#api-a36c31d9308eb9ae2f6e7925) has:
+
+| Field                     | What it is                                                                                                       |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `id`                      | what [`AttachmentCapability/file(_:)`](/docs/native/apple/reference/embedpdf#api-56e5c22b32805afa40ecfbaa) takes |
+| `home`                    | where the file lives: `.document(file:)` or `.page(annotation:)`                                                 |
+| `name`                    | the name, as the PDF gives it                                                                                    |
+| `mimeType`, `description` | what the PDF declares; nothing checks that the type is true                                                      |
+| `sizeBytes`, `md5`        | the size and checksum the PDF states                                                                             |
+| `createdAt`, `modifiedAt` | ISO 8601 text                                                                                                    |
+
+Everything after `name` is `nil` when the PDF doesn't say.
+
+A file with the `.document` home belongs to the whole document. One with the `.page` home is a file
+attachment annotation, pinned to a spot on a page. Those are listed after the others, and only with the
+annotation plugin installed. [`AttachmentCapability/reveal(_:)`](/docs/native/apple/reference/embedpdf#api-11ade19f0b90c0f5347cb9ff) selects a page's file and scrolls to
+it, and does nothing for a document's.
+
+[`AttachmentCapability/select(_:)`](/docs/native/apple/reference/embedpdf#api-bf8aaaff9f5b9ab17111387a) and [`AttachmentCapability/selectedFiles()`](/docs/native/apple/reference/embedpdf#api-519a259e1b2a3bb8b8a7f87a) keep a selection for
+you to show.
+
+> Important: `name` is whatever the PDF says. It can hold control characters, and direction overrides
+> that make one extension read as another. The `name` on a downloaded [`AttachmentContent`](/docs/native/apple/reference/embedpdf#api-45e85e30bcd800d0d9d3b325) has both
+> taken out. It can still hold a path, so take its last component and choose the folder yourself.
+
+### Add, download and remove
+
+[`AttachmentCapability/add(_:)`](/docs/native/apple/reference/embedpdf#api-fb4ddfdbcad857b68021fdf3) takes your bytes as `Data`, with a `name` for each file. A name the
+document already has gets a number, such as `notes (2).txt`, so nothing is replaced. The engine
+records the size, the checksum and the time. It doesn't guess a type: without a `mimeType`, the file
+has none. This adds to the document. To pin a file to a page, create an annotation
+([Annotations](/docs/native/apple/annotations)).
+
+[`AttachmentCapability/download(_:)`](/docs/native/apple/reference/embedpdf#api-652b4f4f43e50d28bd8b67ff) returns the bytes, the cleaned name and the declared type, all
+in memory. A file that decodes to more than 256 MB (268,435,456 bytes) throws
+[`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc). Adding has no such check, so you can attach a file this package won't
+read back.
+
+[`AttachmentCapability/remove(_:)`](/docs/native/apple/reference/embedpdf#api-fe4f251add9e550caa42e16d) removes either kind. For a page's file that means deleting its
+annotation, comment included.
+
+Adding and removing are undo steps, one for each call however many files it takes ([Undo and redo](/docs/native/apple/undo-and-redo)).
+
+> Note: The package never opens or runs a downloaded file. What you do with the bytes is up to
+> your app.
+
+### Permissions and events
+
+| Call                                                                                                      | Needs                                                                           | Ask with                                                                                                   |
+| --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| [`AttachmentCapability/files()`](/docs/native/apple/reference/embedpdf#api-0178ae815b66629c0146ad81)      | `doc.open`; `doc.annotate.read` for the pages' files                            | [`AttachmentCapability/status()`](/docs/native/apple/reference/embedpdf#api-d06ba5169a7f381c45d43ffb)      |
+| [`AttachmentCapability/download(_:)`](/docs/native/apple/reference/embedpdf#api-652b4f4f43e50d28bd8b67ff) | `doc.download`                                                                  | [`AttachmentCapability/canDownload()`](/docs/native/apple/reference/embedpdf#api-cd35e5c9687d7b0651c3ef12) |
+| [`AttachmentCapability/add(_:)`](/docs/native/apple/reference/embedpdf#api-fb4ddfdbcad857b68021fdf3)      | `doc.attachments.modify`                                                        | [`AttachmentCapability/canAdd()`](/docs/native/apple/reference/embedpdf#api-bd4cc2f82b0bab2b11da3909)      |
+| [`AttachmentCapability/remove(_:)`](/docs/native/apple/reference/embedpdf#api-fe4f251add9e550caa42e16d)   | `doc.attachments.modify`; for a page's file, the right to delete the annotation | [`AttachmentCapability/canRemove(_:)`](/docs/native/apple/reference/embedpdf#api-96d460acf5865d588b03cfc2) |
+
+A refused call throws [`PDFError/Code/permissionDenied`](/docs/native/apple/reference/embedpdf#api-a5df2646f917e64f6d8d0991).
+
+[`AttachmentCapability/events`](/docs/native/apple/reference/embedpdf#api-abc771d1ead6a9b4851ad508) delivers `.changed(kind:files:origin:)` for a confirmed change, with a
+`kind` of `created`, `deleted`, or `restored` when an undo brought a file back.
+`.resynced(files:)` means the list was read, first or again. A page's file is an annotation, so its
+changes arrive on [`AnnotationCapability/events`](/docs/native/apple/reference/embedpdf#api-01927b1f257117e632780324) instead.
+
+In a reader, `EmbedPDFUI`'s `AttachmentPanel` lists, imports, exports and removes files over an
+`AttachmentModel`.
+
+## Metadata
+
+```swift
+let viewer = try PDFViewer(ViewerConfigBuilder().metadata())
+try await viewer.start()
+let document = try await viewer.open(data)
+let metadata = try await viewer.metadata(for: document)
+try await metadata.ensureLoaded()
+
+if let current = try await metadata.snapshot() {
+  print(current.title ?? "no title", current.author ?? "no author")
+}
+
+if try await metadata.canUpdate() {
+  let updated = try await metadata.update(
+    MetadataPatch(
+      title: "Q2 proposal",
+      // Nothing sets the modified date for you.
+      modifiedAt: Date.now.formatted(.iso8601),
+      clear: [.subject]))
+  print(updated.title ?? "no title", updated.modifiedAt ?? "no date")
+
+  // A value sets a key, `nil` removes it, and the others stay.
+  let custom = try await metadata.updateCustom(["reviewedBy": "Lee", "draftOwner": nil])
+  print(custom["reviewedBy"] ?? "not reviewed")
+}
+
+try await viewer.destroy()
+```
+
+[`MetadataCapability`](/docs/native/apple/reference/embedpdf#api-95842e268428b499373d614a) needs `metadata()` in the viewer's configuration. Reading needs only
+`doc.open`. Changing anything needs `doc.metadata.modify`, which [`MetadataCapability/canUpdate()`](/docs/native/apple/reference/embedpdf#api-6429019542f98c742d43de5c) asks
+about.
+
+### The standard fields
+
+[`MetadataCapability/snapshot()`](/docs/native/apple/reference/embedpdf#api-4e1222fc143a32c594594cbf) is `nil` until [`MetadataCapability/ensureLoaded()`](/docs/native/apple/reference/embedpdf#api-7a83005ce19d3f30b2c8c101) returns, which
+reads the standard fields and your own keys together. [`DocumentMetadata`](/docs/native/apple/reference/embedpdf#api-bb9f70303b864dd3e06006a7) has:
+
+| Field                        | What it is                                                                        |
+| ---------------------------- | --------------------------------------------------------------------------------- |
+| `title`, `author`, `subject` | as the file has them                                                              |
+| `keywords`                   | one string, often separated by commas                                             |
+| `creator`                    | the app the document was made in                                                  |
+| `producer`                   | the software that wrote the PDF                                                   |
+| `createdAt`, `modifiedAt`    | ISO 8601 text                                                                     |
+| `trapped`                    | a print setting: `.true`, `.false`, or `.unknown`, also when the file doesn't say |
+
+The others are `nil` when the file doesn't set them.
+
+[`MetadataCapability/update(_:)`](/docs/native/apple/reference/embedpdf#api-a24844a440a8d7ead3f16344) takes a [`MetadataPatch`](/docs/native/apple/reference/embedpdf#api-0830ed9921be6d0d4a0a3666). A value sets a field and `nil` leaves it
+alone. To remove a field, name it in `clear`. An empty string is a value, not a removal. Setting and
+clearing the same field throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc). The call returns the fields as they are
+after the change.
+
+> Important: Metadata changes aren't undo steps. [`HistoryCapability/undo()`](/docs/native/apple/reference/embedpdf#api-e7905151a9c5684646af86ba) steps past them to the
+> change before. To offer an undo, keep the old values and write them back.
+
+### Dates
+
+Dates are strings, such as `2026-01-04T09:00:00+01:00`, with the offset the PDF gives and none when it
+gives none. A date you write needs a day and a time. `Date.now.formatted(.iso8601)` is one, in UTC. PDF
+dates have whole seconds, so fractions are dropped, and text that isn't such a date throws
+[`PDFError/Code/operationFailed`](/docs/native/apple/reference/embedpdf#api-f7d25e74a74d770ebd672d15).
+
+Nothing updates `modifiedAt` for you, neither an edit nor a save. Set it before you save when your app
+wants it right.
+
+### Keys of your own
+
+[`MetadataCapability/customSnapshot()`](/docs/native/apple/reference/embedpdf#api-e446fafa92bc9f29ced1ec04) has every other key in the Info dictionary, yours and other
+apps'. [`MetadataCapability/updateCustom(_:)`](/docs/native/apple/reference/embedpdf#api-1347db93f496c7c3bbdfa492) takes `[String: String?]`: a value sets a key, `nil`
+removes it, and a key you leave out stays.
+
+A key is 1 to 127 printable ASCII characters, doesn't start with `/`, and isn't a standard one such as
+`Title` or `ModDate`. One bad key throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc) and nothing is written.
+
+### The XMP copy
+
+Many PDFs carry their metadata twice: in the Info dictionary, and as XML in an XMP packet. Reads use
+the Info dictionary only. An update writes both, so an app that prefers the XMP sees your change. A file
+without XMP doesn't get any, and XMP that isn't valid XML is left as it is. Of your own keys, only ones
+the XMP already has are kept in step.
+
+### Events
+
+[`MetadataCapability/events`](/docs/native/apple/reference/embedpdf#api-c988287a9de4d31fc8b5a438) delivers `.updated(event:)` for the standard fields and
+`.customUpdated(event:)` for your own keys, each with the values before and after and the
+`changedKeys`. `.resynced(metadata:)` and `.customResynced(custom:)` mean the values were read, first or
+again.
