@@ -54,9 +54,10 @@ foreach (var page in await stage.GetVisiblePagesAsync())
 ```
 
 Nothing is laid out until the stage has a size. A page you go to before then is remembered, and the
-document opens there. With the `Continuous` flow, the list also holds up to two pages, or two
-spreads, on each side of the viewport, for you to prepare: their `VisibleRect` is empty. The `Paged`
-flow lists only what it shows. `ScreenX` and `ScreenY` are the page's top left in the viewport.
+document opens there. With the `Continuous` flow in a `Vertical` or `Horizontal` layout, the list
+also holds up to two pages, or two spreads, on each side of the viewport, for you to prepare: their
+`VisibleRect` is empty. A grid and the `Paged` flow list only what they show. `ScreenX` and
+`ScreenY` are the page's top left in the viewport.
 
 `ObserveEvents` tells you when to draw again: `CameraChanged` on every frame of a scroll or a zoom,
 and `MotionEnded` when an animation or a glide comes to rest. A wheel or a plain drag ends without

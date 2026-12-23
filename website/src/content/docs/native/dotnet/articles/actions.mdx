@@ -198,9 +198,10 @@ public sealed class DocumentUi(SynchronizationContext ui, Func<Uri, Task<bool>> 
 
 The viewer calls every member on its kernel thread and waits for it, so hand the work to your UI
 thread and return. An exception stops the whole run. A call of yours, such as `ExecuteAsync`, then
-throws a [PdfException](/docs/native/dotnet/reference/embedpdf-viewer#api-a734a2a0c87d4ab0fa42c148) named `HostError`, and a click only reports `TriggerFailed` in
-the events. Two arguments need care: `page` in `GotoPage` is whatever the script passed, so check
-it against the page count, and an alert's text is the document's, so show it as a message from the
+throws a [PdfException](/docs/native/dotnet/reference/embedpdf-viewer#api-a734a2a0c87d4ab0fa42c148) named `HostError`, and a click on a button only reports
+`TriggerFailed` in the events. A followed link reports nothing at all, so catch and log inside the
+handler. Two arguments need care: `page` in `GotoPage` is whatever the script passed, so check it
+against the page count, and an alert's text is the document's, so show it as a message from the
 document.
 
 Install the handler for each document you open. `documentUi` and `inbox` are your two handlers:
@@ -241,6 +242,9 @@ public sealed class FormInbox(HttpClient http, Uri endpoint) : IActionSubmitHand
                     break;
                 case FormSubmissionValue.List list:
                     values.AddRange(list.Values.Select(value => new KeyValuePair<string, string>(entry.Name, value)));
+                    break;
+                case FormSubmissionValue.NameOnly: // an empty field the form asked to include
+                    values.Add(new(entry.Name, ""));
                     break;
             }
         }

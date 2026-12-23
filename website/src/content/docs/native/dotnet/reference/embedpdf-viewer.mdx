@@ -102855,7 +102855,7 @@ public Task<IReadOnlyList<StageVisiblePage>> GetVisiblePagesAsync(CancellationTo
 Public Function GetVisiblePagesAsync(cancellationToken As CancellationToken = Nothing) As Task(Of IReadOnlyList(Of StageVisiblePage))
 ```
 
-The pages to draw, in order: those at least partly in the viewport and, in a scrolling layout, up to two pages, or two spreads, on each side of them. One off screen has an empty [VisibleRect](/docs/native/dotnet/reference/embedpdf-viewer#api-05e04ddee4a7a80cdaad9a53).
+The pages to draw, in order: those at least partly in the viewport and, in a scrolling column or row, up to two pages, or two spreads, on each side of them. One off screen has an empty [VisibleRect](/docs/native/dotnet/reference/embedpdf-viewer#api-05e04ddee4a7a80cdaad9a53).
 
 <a id="api-cd17ff99751184048e641558" />
 
@@ -103015,7 +103015,7 @@ public Task<bool> IsPageVisibleAsync(PageRef page, CancellationToken cancellatio
 Public Function IsPageVisibleAsync(page As PageRef, cancellationToken As CancellationToken = Nothing) As Task(Of Boolean)
 ```
 
-Whether <code class="paramref">page</code> is one of [GetVisiblePagesAsync(CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-6fd9910bd5cf1c55109ec14f), which includes neighbours just off screen.
+Whether <code class="paramref">page</code> is one of [GetVisiblePagesAsync(CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-6fd9910bd5cf1c55109ec14f), which in a scrolling column or row includes neighbours just off screen.
 
 <a id="api-4a82847eef65eea756f917f2" />
 

@@ -13,9 +13,10 @@ mention a limit where you'd meet it; this page has the ones that decide what you
 
 * Applying redactions skips the permission check. Someone who may only comment can apply a mark, on a
   certified document too. [Ask `CanApplyAsync` first](/docs/native/dotnet/articles/permissions#applying-redactions-isnt-checked).
-* A rewrite can keep what you removed. `SaveMode.Rewrite` still holds a deleted page or attachment, or a
-  deleted or redacted annotation or form field, when something else in the file refers to it.
-  [Extract the pages](/docs/native/dotnet/articles/redaction#when-a-rewrite-isnt-enough) into a new PDF instead.
+* A saved file can keep what you removed. `SaveMode.Rewrite` still holds a deleted page or
+  attachment, or a deleted or redacted annotation or form field, when something else in the file
+  refers to it, and `ExtractAsync` does when something on its pages does.
+  [When a rewrite isn't enough](/docs/native/dotnet/articles/redaction#when-a-rewrite-isnt-enough) says what to share instead.
 * One bad bookmark hides the outline. When the engine can't follow a bookmark, such as one that runs
   a script or whose page was deleted, every read that includes it throws `invalid-state`.
   [Outline](/docs/native/dotnet/articles/document-structure#outline) lists the cases.
@@ -97,7 +98,6 @@ search, select or redact by search.
 * Replacing the picture in a stamp, or the file in an attachment. Delete it and add a new one.
 * Standard stamps. No "Approved" or "Draft" stamps ship with the packages. Import a PDF whose pages
   are your stamps, as [Stamps](/docs/native/dotnet/articles/stamps#offer-a-library) shows.
-* Changing an annotation's kind. A square can't become a circle. Delete it and create the other.
 * Feedback during a gesture. The shape a tool is drawing, a stamp's ghost and the selection's handles
   aren't data you can read. [What the packages don't draw](/docs/native/dotnet/articles/drawing-tools#what-the-packages-dont-draw)
   says how to show your own.
