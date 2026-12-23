@@ -93,8 +93,8 @@ and history models work this way:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/ReaderSteps.cs#reader-outline)]
 
-The model doesn't dispose the capability, and the session's viewer stops with the next open or
-close, so make the model again for each session.
+The model doesn't dispose the capability. The session's document closes with the next open, and its
+viewer stops with a close, so make the model again for each session.
 
 ## 7. Choose plugins yourself
 

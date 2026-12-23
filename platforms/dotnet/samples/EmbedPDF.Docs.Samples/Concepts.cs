@@ -135,7 +135,7 @@ public static class Concepts
     public static async Task PluginEvents(SearchCapability search, CancellationToken stop)
     {
         #region plugin-events
-        // Every capability has its own ObserveEvents stream with the same rules.
+        // Most capabilities have an ObserveEvents stream of their own with the same rules.
         await foreach (var change in search.ObserveEvents(stop))
         {
             if (change is SearchEvent.ProgressChanged progress)

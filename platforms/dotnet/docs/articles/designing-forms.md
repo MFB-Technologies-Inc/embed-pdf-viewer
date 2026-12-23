@@ -37,7 +37,8 @@ The typed input covers the common settings. For the rest, pass the engine's draf
 
 An option has a label people see and a value the field holds. Each radio button's `ExportValue` is
 the value the group takes when that button is chosen. It can't be `Off`, which means no choice.
-`AddWidgetAsync` on any other field adds a second place that shows the same value.
+`AddWidgetAsync` on any other field adds a second place that shows the same value, except a box with
+an `ExportValue` of its own on a check box: ticking it unticks the others.
 
 ### Buttons and image fields
 
@@ -155,6 +156,13 @@ every field, and `next` on any action holds a list of actions to run after it:
 { "type": "submit-form", "url": "https://example.com/forms", "fields": null }
 { "type": "javascript", "script": "app.alert('Hello')" }
 ```
+
+> [!IMPORTANT]
+> `next` doesn't run in the order you write it. Scripts, hiding and resetting go first, and
+> submitting, web addresses, printing and moving to a page wait for the end. So a submission with a
+> reset in its `next` sends an empty form. Reset from your
+> [submit handler](actions.md#receive-form-submissions) instead, once the answers arrived. If a
+> script, a hide or a reset fails, the actions that waited are `Skipped`.
 
 The page's `objectNumber` is its `PageRef.PageObjectNumber`.
 
@@ -294,12 +302,14 @@ only those. Signatures don't travel. The import is one undo step, and its option
 
 | Option | Value |
 |---|---|
-| `pages` | Where the fields go: `"same"`, the default, `"by-position"`, or a list that pairs a page of the bundle with one of this document |
+| `pages` | Where the fields go: `"same"`, the default, is the page with the same number inside the file, for a copy of the same PDF only. `"by-position"` is first page to first page, for any other. Or a list that pairs a page of the bundle with one of this document |
 | `attribution` | `"restore"`, the default, keeps who made each field and when, and needs `doc.forms.import`; `"stamp"` records the current person |
 | `values` | `false` leaves the answers out |
 
-Each pair names both pages by <xref:EmbedPDF.PageRef.PageObjectNumber>, here 12 in the bundle and 7
-in this document:
+A page of the bundle that has no match throws `invalid-input`, so a list has to cover every page its
+fields are on. [Choose the pages](import-export.md#choose-the-pages) has more on the three. Each
+pair names both pages by <xref:EmbedPDF.PageRef.PageObjectNumber>, here 12 in the bundle and 7 in
+this document:
 
 ```json
 { "pages": [{ "from": { "kind": "objectNumber", "objectNumber": 12 },

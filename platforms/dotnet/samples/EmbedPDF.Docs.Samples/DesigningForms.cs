@@ -275,7 +275,7 @@ public static class DesigningForms
         string bundle = await template.ExportAsync();
 
         FormImportResult result = await target.ImportAsync(
-            bundle, """{ "attribution": "stamp", "values": false }""");
+            bundle, """{ "pages": "by-position", "attribution": "stamp", "values": false }""");
         Console.WriteLine($"{result.Fields.Count} fields copied, left out: {result.DroppedJson}");
         #endregion
     }

@@ -74,8 +74,9 @@ its target as an action. What became of it is in the [events](#watch-what-runs).
 
 > [!IMPORTANT]
 > With `Actions` but no `Stage`, a link to a place in the document does nothing and reports
-> `NoExecutor`. If you draw the pages yourself, register an [executor](#run-or-replace-an-action)
-> for `goto`. Its node's JSON has the `destination`.
+> `NoExecutor` when the link holds an action. If you draw the pages yourself, register an
+> [executor](#run-or-replace-an-action) for `goto`. Its node's JSON has the `destination`. A link
+> that holds a plain destination comes back as `Destination` instead, so handle that too.
 
 If you send [pointer events](viewing.md#pointer-touch-and-wheel) to the viewer, taps can follow
 links by themselves. Register the tap handler once for each document, and read what happened from
@@ -120,12 +121,14 @@ Implement <xref:EmbedPDF.IActionUiHandler> for what the document asks of your wi
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#ui-handler)]
 
 The viewer calls every member on its kernel thread and waits for it, so hand the work to your UI
-thread and return. An exception stops the whole run. A call of yours, such as `ExecuteAsync`, then
-throws a <xref:EmbedPDF.PdfException> named `HostError`, and a click on a button only reports
-`TriggerFailed` in the events. A followed link reports nothing at all, so catch and log inside the
-handler. Two arguments need care: `page` in `GotoPage` is whatever the script passed, so check it
-against the page count, and an alert's text is the document's, so show it as a message from the
-document.
+thread and return. An exception from `OpenUri` or `Print` stops the rest of the run, though scripts
+and resets have run by then. A call of yours, such as `ExecuteAsync`, then throws a
+<xref:EmbedPDF.PdfException> named `HostError`, and a click on a button only reports `TriggerFailed`
+in the events. A followed link reports nothing at all. An exception from `Alert` or `GotoPage`,
+which scripts call, fails only the script: the run ends as `Partial` and nothing throws. So catch
+and log inside the handler. Two arguments need care: `page` in `GotoPage` is whatever the script
+passed, so check it against the page count, and an alert's text is the document's, so show it as a
+message from the document.
 
 Install the handler for each document you open. `documentUi` and `inbox` are your two handlers:
 
@@ -337,8 +340,8 @@ button does nothing:
 | `OpenSequenceCompleted` | The opening actions finished |
 
 Actions have no permission of their own. What they do keeps its usual one: printing needs
-`doc.print`, and setting or resetting fields needs `doc.forms.fill`. Writing scripts into a form
-needs `doc.forms.script`: see [Designing forms](designing-forms.md#scripts-and-calculations).
+`doc.print`, and setting, resetting or hiding fields needs `doc.forms.fill`. Writing scripts into a
+form needs `doc.forms.script`: see [Designing forms](designing-forms.md#scripts-and-calculations).
 
 ## A PDF you can't trust
 

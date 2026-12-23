@@ -268,9 +268,10 @@ public static class Viewing
     {
         #region destination
         // The page's top left corner at 200%. A null part of a destination keeps what the view has.
-        await stage.GoToDestinationAsync(new PageDestination.Xyz(page, 0, 0, 2));
+        await stage.GoToDestinationAsync(new PageDestination.Xyz(page, 0, 0, 2), StageScrollBehavior.Instant);
 
-        // The place the view shows now, to bookmark.
+        // The place the view shows at this moment, to bookmark. It has no zoom, and during an
+        // animated move it's a place on the way.
         var here = await stage.GetCurrentDestinationAsync();
         #endregion
     }

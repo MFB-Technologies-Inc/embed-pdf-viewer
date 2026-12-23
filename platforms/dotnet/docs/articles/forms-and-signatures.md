@@ -28,7 +28,7 @@ The value you set depends on the field's `Family`, and what it holds is in its `
 | `Family` | Set it with <xref:EmbedPDF.FormValueInput> | Read it from <xref:EmbedPDF.FormFieldDetail> |
 |---|---|---|
 | `Text` | `Value` | `Value`, with `MaxLength`, `Multiline`, `Password`, `Comb` |
-| `Checkbox` | `Checked`, or `Value` with the export value of one box | `Checked`, `ExportValue` |
+| `Checkbox` | `Checked`, or `Value` with the export value of one box | `Checked`, `ExportValue`. When its boxes have different export values, `Toggle.Checked` on each of the field's `Widgets` says which one is on |
 | `Radio` | `Value`, the export value of one button | `Value`, which is `Off` when none is chosen |
 | `Combobox` | `Value`, one option's value | `Value`, `Options`, `Edit` |
 | `Listbox` | `SelectedValues`, more than one only with `MultiSelect` | `SelectedValues`, `Options`, `MultiSelect` |
@@ -59,7 +59,8 @@ run once at the end, so check the result with
 
 Calculated totals, number formats and custom checks are JavaScript in the PDF. They run only when
 you [turn on document JavaScript](actions.md#run-document-javascript). Without it, dates and times
-are still checked against their pattern, everything else is accepted, and totals keep the value
+are still checked against their pattern, but loosely: `99` and `junk` pass for `yyyy-mm-dd`, so
+parse the date yourself before you use it. Everything else is accepted, and totals keep the value
 they had when the file was saved.
 
 ### More about a field
@@ -88,8 +89,9 @@ as a photo or drawn initials:
 
 `Missing` has the required fields that are still empty, in page order. `Invalid` has the values the
 form's own rules refuse, with the rule's message if it has one. Both cover only the fields this
-person may fill in, and `Invalid` leaves out the date of signing. Nothing is written.
-`ValidateAsync` checks the required fields only.
+person's scope lets them fill in. A required field that's `ReadOnly`, or that `Fillable` leaves out,
+can still be in `Missing`, though the person can't fill it in. `Invalid` leaves out the date of
+signing. Nothing is written. `ValidateAsync` checks the required fields only.
 
 `FocusAsync` puts the cursor in the control you [attached](#move-between-fields) to the field. With
 the `Stage` plugin installed, it first brings the field into view, answers `true`, and waits up to
@@ -106,8 +108,10 @@ what to put on a page. Here `page` is a <xref:EmbedPDF.PageRef>:
 Place each control at `Bounds`, converted from page points as in
 [Coordinates](concepts.md#coordinates). For a turned field, lay the control out in `Frame` and turn
 it by `Rotation` degrees clockwise about the middle of `Frame`. Take no input when `Disabled` is
-true. `Yours` says the field is this person's to fill in now: only then show `Placeholder` and the
-tint in `Accent`. `LookJson` has the field's saved border, background and font.
+true. `Checked` on a check box is the whole field's: for one with several export values, read the
+field's `Widgets` instead. `Yours` says the field is this person's to fill in now: only then show
+`Placeholder` and the tint in `Accent`. `LookJson` has the field's saved border, background and
+font.
 
 The rendered page already shows the saved values, so cover them or remove your control when it
 isn't in use.
@@ -193,9 +197,11 @@ export. So is a drop-down or a list with nothing chosen, so a choice the person 
 as the template's when you import into a fresh copy: clear the ones missing from the JSON yourself.
 The same goes for a text field that holds no value, because it was never filled in or was reset with
 no default. Fields marked `NoExport` are in it: that mark only keeps a field out of the PDF's own
-submit actions. What people type in a password field is in it as plain text, so keep the JSON as
-safe as the PDF. FDF and XFDF aren't supported. To move the fields themselves to another document,
-see [Move a design between documents](designing-forms.md#move-a-design-between-documents).
+submit actions. A check box is only `true` or `false` in the JSON, so when its boxes have different
+export values, an import ticks the first one: put the export value in the JSON yourself, such as
+`"c": "two"`. What people type in a password field is in it as plain text, so keep the JSON as safe
+as the PDF. FDF and XFDF aren't supported. To move the fields themselves to another document, see
+[Move a design between documents](designing-forms.md#move-a-design-between-documents).
 
 ## Save answers as they change
 

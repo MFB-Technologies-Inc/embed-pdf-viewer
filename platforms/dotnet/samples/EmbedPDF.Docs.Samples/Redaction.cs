@@ -45,11 +45,11 @@ public static class Redaction
         // A rectangle in page space: points from the top left, y down.
         var area = await redaction.MarkAreaAsync(new PdfRect(72, 100, 200, 40), page);
 
-        // A whole page.
+        // All of a page that people see. What a crop hides stays: mark a larger area for that.
         await redaction.MarkPageAsync(page);
 
-        // The selected text, one mark per page. Empty when nothing is selected, or when
-        // code selected it before the pages' text was loaded.
+        // The selected text, one mark per page. Empty when nothing is selected. A page
+        // that code selected gets no mark until its text is loaded.
         var selected = await redaction.MarkSelectionAsync();
 
         // Every match of a pattern, here on one page.

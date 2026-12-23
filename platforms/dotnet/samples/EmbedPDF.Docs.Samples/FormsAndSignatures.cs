@@ -48,7 +48,7 @@ public static class FormsAndSignatures
             // Clear a field.
             new(new FormFieldRef.Fqn("applicant.notes"), new FormValueInput.Value(null)),
         ]);
-        foreach (var failure in batch.Failed) Console.WriteLine($"{failure.Name}: {failure.Error.Message}");
+        foreach (var failure in batch.Failed) Console.WriteLine($"{failure.FieldRef}: {failure.Error.Message}");
         #endregion
     }
 

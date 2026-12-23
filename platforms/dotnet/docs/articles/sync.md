@@ -309,6 +309,9 @@ them, which is why the snapshot example splits first. `SplitSnapshot` itself thr
 single record with its bytes doesn't fit. The same four numbers limit the records of one author that
 wait for an annotation they need.
 
+Applying gets slow long before those limits: in one test, a snapshot of 1,600 records took 4.5
+seconds and one of 3,200 took 22.
+
 ## Match annotations to records
 
 A <xref:EmbedPDF.SyncKey> names an annotation the same way on every copy, while an

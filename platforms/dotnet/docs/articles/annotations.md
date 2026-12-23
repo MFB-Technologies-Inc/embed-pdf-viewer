@@ -180,8 +180,10 @@ takes the strikeout along. Deleting another member removes only that one. To kee
 | `NoZoom`, `NoRotate` | Meant to keep its size when the view zooms, or stay upright on a turned page. Clicks follow them, but the drawing doesn't: see [Notes](#notes-and-formatted-comments) |
 | `Invisible` | Hides an annotation of a kind no viewer knows |
 
-`Common` also takes a `Subject`, a `GroupId` and `Nm`, a name of your own that has to be unique on its
-page.
+`Common` also takes a `Subject` and a `GroupId`, the group of people that a scope with `:group=`
+compares. It doesn't join annotations: [`GroupAsync`](#tools-selection-and-comments) does that.
+`Nm`, a name of your own, can only be set in the draft that creates the annotation, and has to be
+unique on its page. An `UpdateAsync` patch ignores it without an error.
 
 `CanUpdateAsync` and `CanDeleteAsync` answer `false` for a locked annotation, and the tools don't
 move, restyle or erase it. A double click still opens a locked text box for typing, unless

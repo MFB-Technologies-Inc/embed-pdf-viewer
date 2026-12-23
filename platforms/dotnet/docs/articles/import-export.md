@@ -136,6 +136,12 @@ annotation JSON and 50 MiB in all, and an image in it at most 40 million pixels.
 apply to an export and an import, and past one the call throws and names the limit. Export fewer
 pages at a time to stay under them. They can't be changed.
 
+> [!IMPORTANT]
+> An import gets slow long before the limit, and the viewer's other calls wait for it, those on other
+> documents too. In one test, 200 annotations took 0.3 seconds and 1,600 took 17 to 23 seconds, with
+> other calls held up for as long as 13. Importing the same 1,600 in bundles of 50 took as long in
+> total, but no call waited more than 0.7 seconds. Each bundle is then an undo step of its own.
+
 ## Keep annotations in your own database
 
 There are three designs, and they differ in what you store and when.

@@ -90,8 +90,8 @@ over, and `ClearOverlayText` removes it.
 
 Other annotations and form fields that overlap a mark, even in part, are removed too, because they
 could show what was there. <xref:EmbedPDF.RedactionCapability.EstimateCollateralAsync*> says how
-many annotations before you apply. It doesn't count form fields or popups. Here `confirm` asks the
-user:
+many annotations before you apply. It doesn't count form fields, or popups outside the mark. Here
+`confirm` asks the user:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Redaction.cs#apply)]
 
@@ -102,7 +102,7 @@ left there. <xref:EmbedPDF.RedactionCapability.ApplyPagesAsync*> applies the one
 An apply is all or nothing. When a page fails, no page changes and the call throws. The
 <xref:EmbedPDF.RedactionApplyResult> has a <xref:EmbedPDF.RedactionPageStatus> for each page,
 `Applied` or `Unchanged` for a page without marks, and how many other annotations went. The result
-is the number to trust, since the estimate leaves out form fields and popups.
+is the number to trust, since the estimate leaves out form fields and some popups.
 
 > [!NOTE]
 > A cancelled apply may still have happened. Cancelling stops your wait at once, while the engine
@@ -117,6 +117,11 @@ is the number to trust, since the estimate leaves out form fields and popups.
 | Images | The pixels inside the mark are erased. |
 | Lines, shapes and fills | The parts inside the mark are cut away. |
 | Annotations and form fields | Removed whole when they overlap the mark, with their popups. A form field with a box elsewhere stays, with its value. The saved file [can still hold them](#when-a-rewrite-isnt-enough). |
+
+> [!IMPORTANT]
+> `MarkPageAsync` marks the part of the page people see. A cropped page can have text and pictures
+> outside it, which stay in the file, and a search still finds such text. To take those too, mark an
+> area larger than any page, such as `new PdfRect(-1000, -1000, 3000, 3000)`, with `MarkAreaAsync`.
 
 Redaction works on what a page shows. The same name can also be in the document's title and other
 metadata, in the outline, in an attached file or in a form field elsewhere, and a mark doesn't reach
@@ -217,17 +222,23 @@ there, and delete the signature fields before you apply: a signature another pro
 the whole original document into the extract, removed content included. The extract is unsigned.
 Search it for what you removed before you hand it out.
 
+That works for an approval signature. A certification refuses to delete the signature field and other
+form fields, and a signature's lock refuses it for the fields it locks. When the steps ask you to
+delete one of those, share pictures. If marking is refused too, as at levels 1 and 2, cover the area
+on the picture yourself.
+
 ## Follow redactions
 
 Here `stop` is a token you cancel when you no longer want events:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Redaction.cs#events)]
 
-`Applied` comes after every confirmed apply, and `PendingChanged` when marks are made, changed or
-removed. <xref:EmbedPDF.RedactionCapability.IsApplyingAsync*> says whether an apply is running, and
-<xref:EmbedPDF.RedactionCapability.GetLastResultAsync*> returns the last result. A save waits for a
-running apply. The count of pending marks can lag an apply for a moment, so refresh a badge from the
-events rather than right after the call.
+`Applied` comes after every apply that had marks to work on, and `PendingChanged` when marks are
+made, changed or removed. <xref:EmbedPDF.RedactionCapability.IsApplyingAsync*> says whether an apply
+is running, and <xref:EmbedPDF.RedactionCapability.GetLastResultAsync*> returns the result of the
+last one. An apply that finds no marks raises nothing and leaves that result as it was. A save waits
+for a running apply. The count of pending marks can lag an apply for a moment, so refresh a badge
+from the events rather than right after the call.
 
 An apply [pauses annotation sync](sync.md#what-pauses-the-exchange), so the redacted file has to be
 saved, shared and opened as a new one. While server-ordered edits wait for an answer, it throws

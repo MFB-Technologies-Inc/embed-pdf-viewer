@@ -122,8 +122,9 @@ Here `stop` is a token you cancel when the view that wants events goes away:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Concepts.cs#document-events)]
 
-Every capability has its own `ObserveEvents` stream with the same rules. Here `search` is a
-<xref:EmbedPDF.SearchCapability> you took for the document:
+Most capabilities have an `ObserveEvents` stream of their own with the same rules. Page edits come
+as `DocumentEvent.PagesChanged` instead. Here `search` is a <xref:EmbedPDF.SearchCapability> you
+took for the document:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Concepts.cs#plugin-events)]
 
@@ -146,6 +147,7 @@ Every capability has its own `ObserveEvents` stream with the same rules. Here `s
 | <xref:EmbedPDF.ActionsEvent> | Document actions and scripts that ran, or failed |
 | <xref:EmbedPDF.CommandsEvent> | Commands that ran, or failed |
 | <xref:EmbedPDF.ViewManagerEvent>, <xref:EmbedPDF.ShellEvent> | Panes, open surfaces and menus |
+| <xref:EmbedPDF.I18nEvent> | The language changed, or one failed to load |
 
 An event that says content changed means the engine applied the change. A read can show it slightly
 earlier, while <xref:EmbedPDF.AnnotationCapability.IsPendingAsync*> is still `true` for an

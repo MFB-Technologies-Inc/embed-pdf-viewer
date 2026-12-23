@@ -81,7 +81,7 @@ public enum StageSizingMode
 {
     /// <summary>Each at its own size.</summary>
     Intrinsic,
-    /// <summary>All to one width.</summary>
+    /// <summary>All to one width, or to one height in a horizontal layout.</summary>
     Uniform,
 }
 

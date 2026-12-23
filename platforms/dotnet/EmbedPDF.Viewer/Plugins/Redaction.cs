@@ -63,14 +63,14 @@ public sealed class RedactionCapability : IDisposable
     public Task<int> GetPendingCountAsync(PageRef? page = null, CancellationToken cancellationToken = default) =>
         viewer.Run(async () => WireInteger.ToInt(await handle.PendingCount(page is { } p ? Ffi.ToFfi(p) : null).ConfigureAwait(false), "pending count"), cancellationToken);
 
-    /// <summary>What applying <paramref name="refs"/> (every pending mark when <see langword="null"/>) would also remove. Form fields and popups aren't counted.</summary>
+    /// <summary>What applying <paramref name="refs"/> (every pending mark when <see langword="null"/>) would also remove. Form fields, and popups outside the mark, aren't counted.</summary>
     public Task<RedactionCollateral> EstimateCollateralAsync(IEnumerable<AnnotationRef>? refs = null, CancellationToken cancellationToken = default)
     {
         var list = refs is null ? null : Arguments.NoNullElements(refs, nameof(refs));
         return viewer.Run(async () => Ffi.ToPublic(await handle.EstimateCollateral(list is null ? null : [.. list.Select(Ffi.ToFfi)]).ConfigureAwait(false)), cancellationToken);
     }
 
-    /// <summary>Marks the text selection, one mark per page; empty when nothing is selected, or when code selected it before <see cref="SelectionCapability.EnsureLoadedAsync"/> loaded its pages.</summary>
+    /// <summary>Marks the text selection, one mark per page; empty when nothing is selected. A page that code selected gets none until <see cref="SelectionCapability.EnsureLoadedAsync"/> has loaded it.</summary>
     public Task<IReadOnlyList<RedactionMark>> MarkSelectionAsync(CancellationToken cancellationToken = default) =>
         viewer.RunCancellable(async token => Marks(await handle.MarkSelection(token).ConfigureAwait(false)), cancellationToken);
 
@@ -78,7 +78,7 @@ public sealed class RedactionCapability : IDisposable
     public Task<RedactionMark> MarkAreaAsync(PdfRect bounds, PageRef page, CancellationToken cancellationToken = default) =>
         viewer.RunCancellable(async token => Ffi.ToPublic(await handle.MarkArea(Ffi.ToFfi(page), Ffi.ToFfi(bounds), token).ConfigureAwait(false)), cancellationToken);
 
-    /// <summary>Marks the whole of <paramref name="page"/>.</summary>
+    /// <summary>Marks all that <paramref name="page"/> shows. Content outside its crop box isn't marked.</summary>
     public Task<RedactionMark> MarkPageAsync(PageRef page, CancellationToken cancellationToken = default) =>
         viewer.RunCancellable(async token => Ffi.ToPublic(await handle.MarkPage(Ffi.ToFfi(page), token).ConfigureAwait(false)), cancellationToken);
 
