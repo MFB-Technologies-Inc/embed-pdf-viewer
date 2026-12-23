@@ -4,15 +4,27 @@ import android.content.Context
 import com.embedpdf.AndroidKeyStoreSigner
 import com.embedpdf.DocumentInfo
 import com.embedpdf.FormConfig
+import com.embedpdf.FormCreateFieldInput
+import com.embedpdf.FormField
 import com.embedpdf.FormFieldDetailText
+import com.embedpdf.FormFieldFamily
+import com.embedpdf.FormFieldPatch
+import com.embedpdf.FormFieldRef
 import com.embedpdf.FormFieldRefFqn
 import com.embedpdf.FormValueEntry
 import com.embedpdf.FormValueInputChecked
 import com.embedpdf.FormValueInputValue
+import com.embedpdf.PageRef
 import com.embedpdf.PdfViewer
+import com.embedpdf.Rect
 import com.embedpdf.SaveMode
 import com.embedpdf.SignatureConfig
+import com.embedpdf.SignatureEventTargetChanged
+import com.embedpdf.SignatureFinishResultIncomplete
+import com.embedpdf.SignatureFinishResultSigned
 import com.embedpdf.SignatureMarkSource
+import com.embedpdf.SignatureMode
+import com.embedpdf.SignaturePlaceTargetField
 import com.embedpdf.SignatureSignInput
 import com.embedpdf.SignatureTrustUse
 import com.embedpdf.SignatureTrustedCertificate
@@ -142,5 +154,66 @@ suspend fun trustFromYourServer(viewer: PdfViewer, document: DocumentInfo, fetch
     signatures.validate()
     val verdict = signatures.documentVerdict()
     println("${verdict?.shownSummary}, trusted through ${verdict?.decidedBy?.trustedThrough}")
+    // endregion
+}
+
+/** Adds a required text field to a page. */
+suspend fun designAField(viewer: PdfViewer, document: DocumentInfo, page: PageRef): FormField? {
+    // region design
+    val form = viewer.form(document)
+    if (!form.canDesign()) return null
+    val field = form.create(
+        FormCreateFieldInput(
+            family = FormFieldFamily.TEXT,
+            name = "applicant.email",
+            page = page,
+            bounds = Rect(x = 72.0, y = 200.0, width = 240.0, height = 24.0),
+            placeholder = "name@example.com",
+        ),
+    )
+    // A patch changes the members it sets and keeps the rest.
+    return form.update(field.fieldRef, FormFieldPatch(required = true, maxLength = 120u))
+    // endregion
+}
+
+/** Follows the signature box the user taps, and draws a mark in it without sealing anything. */
+suspend fun drawVisualSignatures(
+    viewer: PdfViewer,
+    document: DocumentInfo,
+    askForMark: suspend (FormFieldRef) -> ByteArray?,
+) {
+    // region visual-signature
+    // For a viewer built with .signature(SignatureConfig(mode = SignatureMode.VISUAL)).
+    val signatures = viewer.signatures(document)
+    check(signatures.mode() == SignatureMode.VISUAL)
+    signatures.observeEvents().collect { event ->
+        // Placing a mark clears the target, which arrives as a null field.
+        val field = (event as? SignatureEventTargetChanged)?.field ?: return@collect
+        val mark = askForMark(field)
+        if (mark == null) {
+            // Without this, a second tap on the same box reports nothing.
+            signatures.setTarget(null)
+        } else {
+            signatures.place(SignatureMarkSource(mark), SignaturePlaceTargetField(field))
+        }
+    }
+    // endregion
+}
+
+/** Seals the signer's part once every field and mark is in. */
+suspend fun finishTheSignersPart(viewer: PdfViewer, document: DocumentInfo): ByteArray? {
+    // region finish
+    val signatures = viewer.signatures(document)
+    signatures.refresh()
+    if (!signatures.canFinish()) return null
+    when (val result = signatures.finish()) {
+        is SignatureFinishResultSigned -> return viewer.save(document, SaveMode.INCREMENTAL)
+        is SignatureFinishResultIncomplete -> {
+            // Nothing was signed.
+            for (field in result.missing) println("${field.name} is empty")
+            for (invalid in result.invalid) println("${invalid.field.name}: ${invalid.message.orEmpty()}")
+            return null
+        }
+    }
     // endregion
 }
