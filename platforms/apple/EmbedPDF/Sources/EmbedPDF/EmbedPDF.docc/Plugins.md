@@ -14,8 +14,9 @@ viewer reads its ``ViewerConfig`` once, when you create it.
 
 ``ViewerConfigBuilder`` has one method per plugin, and each returns a changed copy, so a builder
 is a plain value you can keep and extend. A field you don't set is the engine's default: the
-plugin is left out, and the scope is `nil`, which grants everything. So
-`ViewerConfigBuilder().build()` equals `ViewerConfig()`, and ``PDFViewer`` takes either.
+plugin is left out, and the scope is `nil`, which follows the PDF's own permission flags
+(<doc:Concepts> has the details). So `ViewerConfigBuilder().build()` equals `ViewerConfig()`, and
+``PDFViewer`` takes either.
 
 `ViewerConfig`'s memberwise initializer works too, as `ViewerConfig(search: SearchConfig())`.
 Its parameter list grows with every plugin we add, which is why the builder exists. The cost is

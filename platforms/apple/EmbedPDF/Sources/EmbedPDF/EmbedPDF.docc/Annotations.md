@@ -202,6 +202,10 @@ launches.
 applies them. It needs annotation. ``RedactionCapability/markMatches(_:on:)`` honours a cancel:
 it aborts the search, or stops between marks and keeps the ones it made.
 
+> Warning: After you apply redactions, save with `.rewrite`, as `viewer.save(document, mode: .rewrite)`.
+> The default incremental save keeps the original bytes at the start of the file, so what you removed
+> can still be recovered from it. A signed document refuses a rewrite, so redact before anyone signs.
+
 ## In your interface
 
 A `PDFReaderModel` with `.tools`, one of its default features, installs the interaction and

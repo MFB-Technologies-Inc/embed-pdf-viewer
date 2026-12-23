@@ -46,6 +46,9 @@ of this.
 what a list view draws. Items under a collapsed one are left out until you call
 ``OutlineCapability/expand(_:)`` or ``OutlineCapability/expandAll()``.
 
+The rows are empty until the outline is read, so call ``OutlineCapability/ensureLoaded()`` first. An
+`OutlineModel` calls it for you.
+
 ``OutlineCapability/activate(_:)`` follows an item as a click does. With the stage plugin
 installed, an item's page target moves the view. The result says what happened, or what's left
 for you to do, such as opening a web address.
@@ -58,7 +61,8 @@ the package never rebuilds them in Swift.
 ## Attachments
 
 ``AttachmentCapability`` lists the document's embedded files and, with the annotation plugin
-installed, its file attachment annotations beside them.
+installed, its file attachment annotations beside them. ``AttachmentCapability/files()`` is empty
+until you call ``AttachmentCapability/ensureLoaded()``.
 
 Files go in and out as `Data` you own, so zero-byte files, Unicode names and MIME types survive
 the trip. ``AttachmentCapability/add(_:)`` needs a name for each file; a name the document
@@ -74,7 +78,8 @@ name and the declared type.
 ``MetadataCapability`` reads and edits the document's Info dictionary: title, author and the
 other standard fields with ``MetadataCapability/snapshot()`` and
 ``MetadataCapability/update(_:)``, and custom keys with
-``MetadataCapability/customSnapshot()`` and ``MetadataCapability/updateCustom(_:)``.
+``MetadataCapability/customSnapshot()`` and ``MetadataCapability/updateCustom(_:)``. Both
+snapshots are `nil` until you call ``MetadataCapability/ensureLoaded()``.
 
 ## History
 

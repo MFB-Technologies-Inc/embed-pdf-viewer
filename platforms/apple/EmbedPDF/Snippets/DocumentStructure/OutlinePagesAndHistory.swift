@@ -12,12 +12,15 @@ let viewer = try PDFViewer(
 try await viewer.start()
 let document = try await viewer.open(data)
 
+// The outline and the metadata are empty until you load them.
 let outline = try await viewer.outline(for: document)
+try await outline.ensureLoaded()
 for row in try await outline.rows() {
   print(String(repeating: "  ", count: Int(row.depth)) + row.item.title)
 }
 
 let metadata = try await viewer.metadata(for: document)
+try await metadata.ensureLoaded()
 print(try await metadata.snapshot()?.title ?? "untitled")
 
 let pageEdit = try await viewer.pageEdit(for: document)
