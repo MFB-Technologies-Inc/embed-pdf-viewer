@@ -111,14 +111,19 @@ read theirs. ``MeasurementCapability/pageScale(_:)`` says whose it is:
 |---|---|
 | `.owned` | one set here. Clearing it uncovers what was there before |
 | `.foreign` | one another app wrote, whose viewport covers the middle of the page |
-| `.default` | neither, so your `defaultScale` |
+| `.default` | none of these, so your `defaultScale`. The page can still have viewports elsewhere |
 
-Each measurement also carries a copy of its scale, so it keeps its value in another file. Swift answers one
-scale per page: it has no call that lists the viewports of a page that holds several.
+Each measurement also carries a copy of its scale, so it keeps its value in another file.
+### A sheet with several scales
 
-> Important: That one scale is used for the whole page. On a sheet with details at different scales, or with a
-> viewport away from the middle, a measurement can use the wrong scale and nothing says so. Set the scale
-> yourself before people measure there, for one detail at a time.
+A drawing can hold details at different scales, each in its own viewport. The tools handle that: a
+measurement drawn by hand uses the viewport under its first point. Calls from code don't. `pageScale(_:)`,
+`measureDistance`, `measureArea` and `createMeasurement` use one scale for the whole page, the one in the table,
+and nothing says when that's the wrong one. No call lists the viewports.
+
+> Important: Don't set a scale on a page whose viewports are right. Yours covers the whole page, for the tools
+> too, and recalculates the measurements already there. When you have to, because the sheet has no viewports
+> or you measure from code, set the scale of one detail at a time and pass `recalculate: false`.
 
 ## Follow changes
 

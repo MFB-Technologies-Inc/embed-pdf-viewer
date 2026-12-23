@@ -33,7 +33,7 @@ private struct FieldSettings: View {
               set: { on in Task { problem = await write(property.key, on) } }))
         case .text:
           TextSetting(label: property.label, stored: values[property.key] as? String ?? "") { text in
-            // An empty text clears the setting; a name can't be cleared, so the form refuses that one.
+            // An empty text clears the setting. A field keeps its name, which comes back in the box.
             await write(property.key, text.isEmpty ? NSNull() : text)
           }
         default:

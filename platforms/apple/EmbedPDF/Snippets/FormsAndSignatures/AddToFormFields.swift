@@ -9,6 +9,9 @@ import SwiftUI
 struct FormReaderWithExtras: View {
   let data: Data
   @State private var reader = PDFReaderModel(features: [.all, .forms])
+  /// The last box that took the cursor. A click in the calendar takes the cursor out of the box, and
+  /// the calendar has to stay.
+  @State private var openBox: AnnotationRef?
 
   var body: some View {
     PDFReaderView(model: reader) { page, session in
@@ -23,9 +26,11 @@ struct FormReaderWithExtras: View {
               .allowsHitTesting(false)
           }
           if case let .date(pattern)? = item.format, let widget = item.annotationRef,
-            widget == form.focusedWidget
+            widget == openBox
           {
             DayPicker(pattern: pattern, value: form.draft(for: item) ?? fieldText(item)) { day in
+              openBox = nil
+              guard let day else { return }
               Task { await form.commitText(formFieldText(for: day, pattern: pattern), for: item) }
             }
             .position(x: box.midX, y: box.maxY + 24)
@@ -34,6 +39,11 @@ struct FormReaderWithExtras: View {
       }
     }
     .task { await reader.open(data) }
+    .onChange(of: focusedWidget) { if let focusedWidget { openBox = focusedWidget } }
+  }
+
+  private var focusedWidget: AnnotationRef? {
+    if case let .ready(session) = reader.phase { session.form?.focusedWidget } else { nil }
   }
 
   private func fieldText(_ item: FormFillItem) -> String {
@@ -42,10 +52,11 @@ struct FormReaderWithExtras: View {
 }
 
 struct DayPicker: View {
-  let picked: (Date) -> Void
+  /// Gets `nil` when the user closes the calendar without a date.
+  let picked: (Date?) -> Void
   @State private var day: Date
 
-  init(pattern: String, value: String, picked: @escaping (Date) -> Void) {
+  init(pattern: String, value: String, picked: @escaping (Date?) -> Void) {
     self.picked = picked
     // Starts on the date in the field, or today.
     _day = State(initialValue: formFieldFormatter(pattern: pattern).date(from: value) ?? .now)
@@ -57,6 +68,8 @@ struct DayPicker: View {
         .labelsHidden()
       // A button, since choosing the day already shown changes nothing.
       Button("Set") { picked(day) }
+      Button("Close", systemImage: "xmark") { picked(nil) }
+        .labelStyle(.iconOnly)
     }
     .padding(4)
     .background(.regularMaterial, in: .rect(cornerRadius: 8))

@@ -7,8 +7,9 @@ Here `data` holds the bytes of a PDF with a form, from a file or the network:
 @Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/FillAForm")
 
 The form plugin needs interaction. ``PDFViewer/form(for:)`` gives you a ``FormCapability`` over the
-document's AcroForm, and ``FormCapability/refresh()`` reads it: until then
+document's AcroForm. The form is read after the document opens: until that's done
 ``FormCapability/fields(_:)`` is empty and ``FormCapability/status()`` is `.loading`.
+``FormCapability/refresh()`` reads it again and returns once it's there.
 
 This page covers reading and filling. <doc:BuildingForms> creates and changes fields,
 <doc:FormData> moves values and whole forms between documents, <doc:Signatures> validates and signs,
@@ -200,7 +201,7 @@ field's `alternateName` when it matters.
 ### Put your own views on a field
 
 The page overlay of a `PDFReaderView` lies above the form layer. This one tags empty required fields
-and shows a calendar while the cursor is in a date field:
+and shows a calendar under a date field once the cursor is in it:
 
 @Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/AddToFormFields", slice: "overlay")
 

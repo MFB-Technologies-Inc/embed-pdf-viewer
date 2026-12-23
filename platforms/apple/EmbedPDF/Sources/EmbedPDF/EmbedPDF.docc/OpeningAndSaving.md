@@ -167,9 +167,12 @@ signatures each have their own `events`. As written it needs both the annotation
 plugin: leave out the stream of one you don't install, or `observe` throws `unsupported`.
 
 What's still being typed or drawn hasn't sent an event, so ask `needsSaving(_:)` before you close, not
-the flag alone. It sees the three cases above except an editor of your own, which you add. For what has
-been reported, the flag errs on the side of asking. A drawing the save itself finishes can report
-`.created` after the flag was cleared, and an undo back to the saved state still counts as a change.
+the flag alone. It finishes that input and compares, at the cost of a save. Text in an editor of your own is
+yours to send first. When `save(_:to:)` answers `false`, something couldn't be finished and isn't in the
+file. Say so before you close, because closing drops it.
+
+For what has been reported, the flag errs on the side of asking. A drawing or text the save
+itself finishes can send its event after the flag was cleared, and an undo back to the saved state still counts as a change.
 
 ### Send the bytes back
 
@@ -191,6 +194,9 @@ The bytes go through the system's own controls. `ShareLink` covers mail, AirDrop
 
 You choose the file name. ``DocumentInfo``'s `name` is a good start when you passed one to the open, but
 it can be `nil`, and nothing adds `.pdf` to it.
+
+Text the form refuses isn't in the copy. The export button says so. A share sheet has no place for that, so
+check the form before you offer it if the answers matter.
 
 ### Print it
 

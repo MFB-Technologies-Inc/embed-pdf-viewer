@@ -8,8 +8,11 @@ import Observation
 @MainActor
 @Observable
 final class UnsavedChanges {
-  /// Whether a change was reported since the last save. Before closing, ask `needsSaving(_:)`.
+  /// Whether a change was reported since the last save, for a dot in the title bar. Before closing,
+  /// ask `needsSaving(_:)`.
   private(set) var hasChanges = false
+  /// The annotations and form values at the last save.
+  private var saved: [String] = []
 
   // Run it in one task for as long as the document is open.
   func observe(_ session: PDFReaderModel.Session) async throws {
@@ -17,6 +20,9 @@ final class UnsavedChanges {
     let annotations = try await viewer.annotations(for: document).events
     let form = try await viewer.form(for: document).events
     let documents = viewer.documentEvents
+    try await viewer.annotations(for: document).refresh()
+    try await viewer.form(for: document).refresh()
+    saved = try await contents(of: session)
     async let annotationChanges: Void = watch(annotations) { event in
       switch event {
       case .created, .updated, .deleted, .reordered: true
@@ -41,30 +47,47 @@ final class UnsavedChanges {
     for await event in events where isChange(event) { hasChanges = true }
   }
 
-  /// Counts what no event has reported yet too: typing in a form field, and a shape that waits for
-  /// its next click.
-  func needsSaving(_ session: PDFReaderModel.Session) async -> Bool {
+  /// Finishes what's still being typed or drawn, which no event has reported yet, and looks again.
+  func needsSaving(_ session: PDFReaderModel.Session) async throws -> Bool {
     if hasChanges { return true }
-    if let form = session.form,
-      session.pages.flatMap({ form.items(on: $0.page) }).contains(where: { form.draft(for: $0) != nil })
-    {
-      return true
-    }
-    let annotations = try? await session.viewer.annotations(for: session.document)
-    return (try? await annotations?.drafts.hasCreationAwaitingClick()) ?? false
+    await session.form?.commitDrafts()
+    // The bytes aren't used. A save waits for the last pen stroke and the text of a text box.
+    _ = try await session.viewer.save(session.document)
+    if try await isUnfinished(session) { return true }
+    return try await contents(of: session) != saved
   }
 
-  func save(_ session: PDFReaderModel.Session, to url: URL) async throws {
-    // A save leaves out the text in an open form field unless it's committed first.
+  /// `false` when the file is written without something: text the form refuses, or a callout or
+  /// distance line that waits for its next click. Tell the user before you close.
+  func save(_ session: PDFReaderModel.Session, to url: URL) async throws -> Bool {
+    // A save leaves out the text in an open form field and a polygon still being clicked.
     await session.form?.commitDrafts()
+    _ = try? await session.viewer.annotations(for: session.document).drafts.finishCreationDraft()
     let hadChanges = hasChanges
     // Cleared first, so a change made while the save runs sets it again.
     hasChanges = false
     do {
       try await session.viewer.save(session.document).write(to: url, options: .atomic)
+      saved = try await contents(of: session)
     } catch {
       hasChanges = hasChanges || hadChanges
       throw error
     }
+    return try await !isUnfinished(session)
+  }
+
+  private func isUnfinished(_ session: PDFReaderModel.Session) async throws -> Bool {
+    if let form = session.form,
+      session.pages.flatMap({ form.items(on: $0.page) }).contains(where: { form.draft(for: $0) != nil })
+    {
+      return true
+    }
+    return try await session.viewer.annotations(for: session.document).drafts.hasCreationAwaitingClick()
+  }
+
+  private func contents(of session: PDFReaderModel.Session) async throws -> [String] {
+    let annotations = try await session.viewer.annotations(for: session.document).list()
+    let form = try await session.viewer.form(for: session.document)
+    return try await annotations.map(\.fieldsJSON) + [form.exportValues()]
   }
 }

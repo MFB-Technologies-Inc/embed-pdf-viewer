@@ -119,11 +119,12 @@ A `nil` answer places nothing, and so does a file that arrives after the user sw
 
 ## Preview before placing
 
-With a pointer that hovers, the `.note` and `.attachment` tools can show what a tap will place, at half opacity. ``AnnotationDraftsCapability/hoverGhost(tool:at:on:displayRotation:zoom:)`` puts
-it at a point, and it comes back from ``AnnotationDraftsCapability/overlayItems(on:view:)`` with the
+With a pointer that hovers, the `.note` and `.attachment` tools can show what a tap will place, at half
+opacity. ``AnnotationDraftsCapability/hoverGhost(tool:at:on:displayRotation:zoom:)`` puts it at a point, and it comes back from ``AnnotationDraftsCapability/overlayItems(on:view:)`` with the
 source `.ghost`. ``AnnotationDraftsCapability/clearGhost()`` takes it away. The reader sends no hover, so
-this is for a view of your own. Give any other tool a preview with `"ghost":true`, except `.stamp`: its
-preview isn't exposed, so draw your own from ``StampCapability/assetPreview(_:)`` or the picture you armed.
+this is for a view of your own. With `"ghost":true`, `.square`, `.circle`, `.line` and `.freeText` show one
+too. The other tools place nothing with one tap, so they have none. The preview of a `.stamp` isn't
+exposed: draw your own from ``StampCapability/assetPreview(_:)`` or the picture you armed.
 
 ## The cursor
 
@@ -214,6 +215,14 @@ keys whose values differ. Each ``AnnotationProperty`` names a field and its `con
 include the cloudy border. `valuesJson` can hold a companion field no property lists, such as `dashArray`
 beside `borderStyle`.
 
+To write a value back, pass `{key: value}` as the patch of
+``AnnotationSelectionCapability/update(_:)-(String)``, except for these:
+
+- `textFormat`: call ``AnnotationSelectionCapability/toggle(_:)``. The patch reports success and changes nothing.
+- `link`: call ``AnnotationSelectionCapability/updateLink(_:)``, for the same reason.
+- The `cloudy` option of `borderStyle`: write `{"borderStyle":"solid","cloudyIntensity":2}`. A cloudy shape
+  reads that way too, so look at `cloudyIntensity` before you show it as solid.
+
 > Important: This JSON is the engine's, so a release can add a control or a member. Skip a `control`
 > you don't know instead of failing on it.
 
@@ -291,4 +300,5 @@ A lock isn't protection. ``AnnotationInfo/canUpdate`` reads `false` for a locked
 ## Rotated pages
 
 On a page shown turned, a text box, a note or a stamp is placed so it reads level for the person placing
-it. Pass `displayRotation` to the `drafts` calls that take a point. The other tools draw along the page.
+it. So is what a tap with the square, circle or line tool makes. Pass `displayRotation` to the `drafts`
+calls that take a point. Everything else, a drag with those three included, draws along the page.

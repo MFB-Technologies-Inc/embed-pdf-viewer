@@ -14,7 +14,7 @@ and light or dark by themselves, and each thing drawn over a page has a setting:
 | Buttons, toggles and progress | the accent color | `.tint(_:)`, or the app's accent color |
 | Selected text | the accent color at 30% | the app's accent color; `tint:` on a `TextSelectionOverlay` of your own |
 | Search hits | `#ffd500`, and `#ff9632` for the active one, multiplied with the page | `highlight` in ``SearchSettingsPatch``; `color:`, `activeColor:` and `blendMode:` on a `SearchHighlightOverlay` of your own |
-| Behind the pages | nothing: what's under the reader shows | `.background(_:)` on the reader |
+| Behind the pages | nothing: what's under the reader shows | `.background(_:)` on the reader, which is also behind the search bar, the password prompt and messages |
 | Under a page while it renders | a spinner | `pageBackground(_:)` on a `StageReaderView` of your own |
 | The current thumbnail's outline | the accent color | the app's accent color; `outline:` on a `ThumbnailCell` |
 | A form field's tint, edge and placeholder | no tint color for the user's own fields, `#0891b2` for one anyone fills | `fields` in ``FormSettingsPatch`` |
@@ -47,8 +47,9 @@ The controls follow the system. The pages don't: a page is drawn with the colors
 white paper stays white, and there's no setting that inverts it. The search colors stay the same too,
 because they're drawn on that paper. Form fields open a white editor in both modes.
 
-A dark background behind the pages is yours to set, as in the snippet. Use a color from your asset
-catalog to have it switch.
+A background behind the pages is yours to set, as in the snippet. Use one that switches with the
+appearance, such as a color from your asset catalog: the search bar and messages have it behind them too,
+and their text is dark in light mode.
 
 ## Colors saved in the PDF
 

@@ -10,7 +10,7 @@ struct ThemedReaderScreen: View {
 
   var body: some View {
     PDFReaderView(model: model)
-      .background(Color(white: 0.2))
+      .background(.quaternary)
       .tint(.purple)
       .task { await model.open(url) }
       .task(id: session?.document.id) {
