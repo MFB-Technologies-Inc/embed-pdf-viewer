@@ -112,9 +112,9 @@ document, and nothing about one that another program rewrote.
 
 To find one annotation in several copies of a document, use its name. The viewer gives each
 annotation it makes a unique `Nm`, which you can set yourself through
-[AnnotationCommonFields](/docs/native/dotnet/reference/embedpdf-viewer#api-33a1c7172f9b08ee46b62dfe), and
-[AnnotationNamePrefix](/docs/native/dotnet/reference/embedpdf-viewer#api-8d275dd6b5c1b7586fd27115) puts your own text in front of the generated
-ones. You can't pick or reserve an object number.
+[AnnotationCommonFields](/docs/native/dotnet/reference/embedpdf-viewer#api-33a1c7172f9b08ee46b62dfe), and [AnnotationNamePrefix](/docs/native/dotnet/reference/embedpdf-viewer#api-8d275dd6b5c1b7586fd27115)
+puts your own text in front of the generated ones. To read it back, take `nm` from the JSON in
+[FieldsJson](/docs/native/dotnet/reference/embedpdf-viewer#api-14b7ed0ca715aedc2615932f). You can't pick or reserve an object number.
 
 ## Permissions
 

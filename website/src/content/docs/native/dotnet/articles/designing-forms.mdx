@@ -45,7 +45,7 @@ A name is a dotted path, unique in the document. `CreateAsync` returns the new f
 | `Radio`           | One choice of several, a widget each | `ExportValue` per widget; `noToggleToOff`, `radiosInUnison` in JSON           |
 | `Combobox`        | A drop-down                          | `Options`, `Placeholder`, `Format`; `edit` in JSON                            |
 | `Listbox`         | A list                               | `Options`; `multiSelect` in JSON                                              |
-| `Pushbutton`      | A button, or an image field          | `TakesImage`, `Layout`                                                        |
+| `Pushbutton`      | A button, or an image field          | `TakesImage`, `Layout`, and `Placeholder` for an image field                  |
 | `Signature`       | A place to sign                      | `Placeholder`                                                                 |
 
 The typed input covers the common settings. For the rest, pass the engine's draft as JSON:

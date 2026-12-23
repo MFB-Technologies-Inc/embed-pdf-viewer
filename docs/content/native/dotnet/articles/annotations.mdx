@@ -100,8 +100,8 @@ var marks = await drafts.CreateFromSelectionAsync(ToolId.Underline);
 ```
 
 A selection your user dragged is ready to mark. One [made from code](/docs/native/dotnet/articles/text#select-from-code) is
-only when you loaded each of its pages before you selected. Otherwise the call makes no mark, clears
-the selection and reports nothing.
+only once each page it covers [is loaded](/docs/native/dotnet/articles/text#select-text). Otherwise the call makes no mark,
+clears the selection and reports nothing.
 
 Activating a text-marking [tool](/docs/native/dotnet/articles/drawing-tools#activate-a-tool) marks the current selection too.
 

@@ -89150,7 +89150,7 @@ public bool? AllowCertify { get; init; }
 Public Property AllowCertify As Boolean?
 ```
 
-Whether certifying signatures are allowed.
+Whether [CanCertifyAsync(CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-902987a97e937483666eba6b) can answer <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a>; off by default. It doesn't stop a [Certify](/docs/native/dotnet/reference/embedpdf-viewer#api-56c57753fb32d4b43e668370) passed from code.
 
 <a id="api-1f9bd7705868915cf7feee88" />
 
@@ -98240,7 +98240,7 @@ Anything else.
 OutsideDates = 4
 ```
 
-A certificate on the path wasn't valid at the time judged, or the anchor didn't count then.
+A certificate on the path wasn't valid at the time judged.
 
 <a id="api-c615319e48b22c4dd05c51ab" />
 

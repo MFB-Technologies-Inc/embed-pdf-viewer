@@ -386,7 +386,8 @@ submission always goes through the policy and your handler. The other two don't:
 Refuse the print in your handler, and leave JavaScript off for a file whose resets you can't accept.
 A script can't reach the network: `app.launchURL` and `mailDoc` do nothing and report
 `BlockedNetwork`. It has no file access and no .NET types. The API is the part of Acrobat's
-JavaScript that forms use, and a call outside it reports `UnsupportedApi`.
+JavaScript that forms use. A few calls outside it, such as `app.beep`, report `UnsupportedApi` and
+the script goes on. Any other missing call throws, which stops the script and raises `ScriptFailed`.
 
 XFA scripts never run.
 
@@ -413,7 +414,8 @@ XFA scripts never run.
 ### Limits
 
 Each document gets a JavaScript realm of its own, on a background thread. A script that passes a
-limit fails, and the document stays usable.
+limit fails, and the document stays usable. Scripts past the 16th in one run are skipped instead:
+their nodes in `Executed` are `Inert`, and no `ScriptFailed` comes.
 
 | Limit                                       | Default | Set with                                                                                                      |
 | ------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------- |
@@ -528,7 +530,7 @@ await foreach (var e in actions.ObserveEvents(cancellationToken))
 | `Executed`                                                                                 | An action was handled, with a status per node. For one the policy sets to `Block`, this is the only sign: its node is `Blocked` |
 | `DiagnosticReported`                                                                       | An action was refused or had no handler                                                                                         |
 | `ScriptDiagnosticReported`                                                                 | A script called something blocked or unsupported                                                                                |
-| `ScriptFailed`                                                                             | A script threw or passed a limit                                                                                                |
+| `ScriptFailed`                                                                             | A script threw, made a call the API lacks, or passed a limit of its own                                                         |
 | `OpenSequenceCompleted`                                                                    | The opening actions finished                                                                                                    |
 
 Actions have no permission of their own. What they do keeps its usual one: printing needs
