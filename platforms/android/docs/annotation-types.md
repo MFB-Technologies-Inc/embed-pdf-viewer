@@ -53,7 +53,7 @@ viewer.annotations(document).create(
 
 | Field | What it is |
 |---|---|
-| `nm` | The annotation's name, unique on its page. You get a fresh one if you leave it out. It can't change after the create, so a patch ignores it. |
+| `nm` | The annotation's name, unique on its page. You get a fresh one if you leave it out. It can't change after the create: a typed patch leaves it out, and a new name in a JSON patch throws `invalid-input`. |
 | `subject` | A short title, which some PDF apps show above the comment |
 | `reply` | The annotation this one answers, or is grouped with: see [Comments and reviews](comments.md) |
 | `groupId` | The group of people it belongs to, for [permissions by group](permissions.md#groups) |

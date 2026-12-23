@@ -193,6 +193,9 @@ another scale, in a region of its own or left behind by `recalculate = false`, g
 only a new unit. Pass `MeasurementScaleChangeOptions(recalculate = false)` to change only what's
 measured from now on.
 
+Each of these also counts as setting the page's scale, so new measurements in an enlarged detail use the
+[page's scale](#scales-already-in-the-file) too, even with `recalculate = false`.
+
 `setPrecision` takes a power of ten. A label shows every digit it asks for, so 3 meters at two
 decimals reads `3.00 m`. Setting a scale or calibrating starts over at two decimals, so set the
 units and precision afterwards.

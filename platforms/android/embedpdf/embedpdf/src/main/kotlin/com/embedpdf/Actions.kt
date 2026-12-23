@@ -365,7 +365,7 @@ public typealias OpenSequenceCompleted = uniffi.epdf_plugin_actions.OpenSequence
 public typealias ScriptDiagnostic = uniffi.epdf_plugin_actions.ScriptDiagnostic
 /**
  * Why a [ScriptDiagnostic] was reported: a network call blocked, an unsupported API, a field value
- * refused, a script error, or a UI effect suppressed, such as an alert with no handler for it.
+ * refused, a script error, or a UI effect suppressed, such as a print the document doesn't allow.
  */
 public typealias ScriptDiagnosticCode = uniffi.epdf_plugin_actions.ScriptDiagnosticCode
 /**
@@ -440,8 +440,8 @@ public typealias ActionExecutorCompletion = uniffi.epdf_plugin_actions.ActionExe
 public typealias ActionUiHandler = uniffi.epdf_plugin_actions.ActionUiHandler
 /**
  * Which optional members your [ActionUiHandler] implements. Without `alert`, a script's alert is
- * suppressed with a diagnostic; without `gotoPage`, a script's page change is. Both are `true` by
- * default.
+ * dropped and nothing reports it; without `gotoPage`, so is a script's page change. Both are `true`
+ * by default.
  */
 public typealias ActionUiSupport = uniffi.epdf_plugin_actions.ActionUiSupport
 /**

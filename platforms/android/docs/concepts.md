@@ -469,7 +469,7 @@ own controls. "Set up" means that the reader shows it once you turn it on.
 | Search | Yes | Nothing | [Text](text.md) |
 | Selecting and copying text | Yes | Nothing | [Text](text.md) |
 | Links | Yes | What opens a web address | [Links and actions](links-and-actions.md) |
-| Outline, attachments, undo | Set up, with the plugin in `configure` | Nothing to read them, controls to edit them | [Document structure](document-structure.md) |
+| Outline, attachments, undo | Set up, with the plugin in `configure` | Nothing. The panels edit too: for read-only ones, leave `doc.outline.modify` and `doc.attachments.modify` out of the [scope](permissions.md) | [Document structure](document-structure.md) |
 | Drawing, shapes and markup | Set up, with `Feature.TOOLS` and `tools` | Selection handles, a style panel | [Annotations](annotations.md) |
 | Filling in forms | Set up, with `Feature.FORMS` | Nothing | [Fill in forms](forms-and-signatures.md) |
 | Designing forms | No | The controls | [Build forms](build-forms.md) |

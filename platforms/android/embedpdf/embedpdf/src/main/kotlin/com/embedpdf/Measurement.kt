@@ -102,7 +102,7 @@ public typealias MeasurementReadoutKind = uniffi.epdf_plugin_measurement.Measure
  * `NO_SCALE`: the scale's `x` conversion (or, with a `y` list, the `y` conversion times `cyx`)
  * isn't a positive number. `NO_DISTANCE_FORMAT` and `NO_AREA_FORMAT`: the scale has no format for
  * this kind. `INVALID_FORMAT`: a format can't be written. `INVALID_GEOMETRY`: too few points, a
- * point that isn't finite, or a polygon that encloses nothing.
+ * point that isn't finite, or a polygon whose edges cross, touch or enclose nothing.
  */
 public typealias MeasurementUnavailable = uniffi.epdf_plugin_measurement.MeasurementUnavailable
 /**
@@ -323,7 +323,7 @@ public class MeasurementCapability internal constructor(
      *   least three. The polygon closes itself.
      * @return a [uniffi.epdf_plugin_measurement.MeasurementReadoutKind.AREA] readout, with the
      *   perimeter when the scale has a distance format, or [MeasurementReadingUnavailable] when the
-     *   page's scale can't measure or the polygon encloses nothing.
+     *   page's scale can't measure or the polygon's edges cross, touch or enclose nothing.
      * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
      *   the viewer is destroyed.
      */

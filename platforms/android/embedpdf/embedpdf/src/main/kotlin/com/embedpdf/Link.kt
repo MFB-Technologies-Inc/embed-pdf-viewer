@@ -20,7 +20,11 @@ public typealias PdfLinkTargetUri = uniffi.epdf_ffi.PdfLinkTarget.Uri
 public typealias PdfLinkTargetGotoRemote = uniffi.epdf_ffi.PdfLinkTarget.GotoRemote
 /** A file or application to launch, by the `path` the file writes. The viewer never launches it. */
 public typealias PdfLinkTargetLaunch = uniffi.epdf_ffi.PdfLinkTarget.Launch
-/** A JavaScript action. The script isn't run or exposed. */
+/**
+ * A JavaScript action, without its script. Following this target never runs it. A link that carries
+ * the action ([LinkItem.hasAction]) runs it through the actions plugin, when that's installed with
+ * JavaScript on.
+ */
 public typealias PdfLinkTargetJavascript = uniffi.epdf_ffi.PdfLinkTarget.Javascript
 /** A named action such as `NextPage` or `Print`, by the `name` the file writes. */
 public typealias PdfLinkTargetNamed = uniffi.epdf_ffi.PdfLinkTarget.Named
@@ -81,7 +85,11 @@ public typealias PageLinkTargetUri = uniffi.epdf_ffi.PageLinkTarget.Uri
 public typealias PageLinkTargetGotoRemote = uniffi.epdf_ffi.PageLinkTarget.GotoRemote
 /** A file or application to launch, by the `path` the file writes. The viewer never launches it. */
 public typealias PageLinkTargetLaunch = uniffi.epdf_ffi.PageLinkTarget.Launch
-/** A JavaScript action. The script isn't run or exposed. */
+/**
+ * A JavaScript action, without its script. Following this target never runs it. A link that carries
+ * the action ([LinkItem.hasAction]) runs it through the actions plugin, when that's installed with
+ * JavaScript on.
+ */
 public typealias PageLinkTargetJavascript = uniffi.epdf_ffi.PageLinkTarget.Javascript
 /** A named action such as `NextPage` or `Print`, by the `name` the file writes. */
 public typealias PageLinkTargetNamed = uniffi.epdf_ffi.PageLinkTarget.Named
@@ -283,6 +291,9 @@ public class LinkCapability internal constructor(
 
     /**
      * Every link in the document, loading pages as needed.
+     *
+     * With the annotation plugin installed this loads nothing and returns the
+     * links read so far, so call [AnnotationCapability.refresh] first.
      *
      * @throws PdfException with [PdfException.Code.INVALID_INPUT] for a link
      *   whose annotation names no page, rather than dropping it, or

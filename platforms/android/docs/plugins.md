@@ -314,8 +314,9 @@ JavaScriptSandboxEngineFactory(context).use { scripts ->
 
 > Important: In this version, a change that runs more than one field script fails with
 > `operation-failed` and the message `ScriptBudget.maxExecutionMs must be a positive safe integer`,
-> and the value isn't set. A field with both a `validate` and a `format` script is affected, and so is
-> a form with two or more calculated fields. `setValues` and `importValues` don't throw for it: they
+> and the value isn't set. A text field with a `keystroke` script is affected, because that script runs
+> twice, and every text field with a date or time format has one. So is a field with both a `validate`
+> and a `format` script, and a form with two or more calculated fields. `setValues` and `importValues` don't throw for it: they
 > list the field in `failed`. A larger budget doesn't help. Leave JavaScript off for forms like
 > these. Totals then aren't calculated, but dates are still checked.
 

@@ -276,8 +276,12 @@ placeholder is never the field's value and isn't exported. Both texts are
 
 ### Dates and times
 
-`format` makes a text field or a dropdown take only a date or a time, with no script. The page shows
+`format` makes a text field or a dropdown take only a date or a time, and you write no script. The page shows
 the date in the field's pattern, and the field's value stays [as the user typed it](forms-and-signatures.md#fill-in-dates).
+
+> Important: In the PDF, a format is two scripts. With [PDF JavaScript](plugins.md#enable-pdf-javascript) on, a
+> text field with a `format` can't be filled in with this version: `setValue` throws `operation-failed`.
+> Leave JavaScript off for a form with such fields. The viewer then checks the dates itself.
 
 <!-- sample: BuildForms.kt#date-field -->
 ```kotlin
@@ -331,7 +335,8 @@ form.reorderCalculations(listOf(total), FormCalculationPositionEnd)
 Fields calculate in the order of `form.snapshot()?.calculationOrder`. Put a field that reads another
 calculated field after it, or it uses the old result. Scripts run only in a viewer with
 [PDF JavaScript](plugins.md#enable-pdf-javascript), where a change that needs more than one script
-fails in this version. That includes a form with two or more calculated fields.
+fails in this version. That includes a form with two or more calculated fields, and any text field with
+a date or time format or a `keystroke` script.
 
 ### Build a settings panel
 
@@ -519,8 +524,8 @@ Running a repair again changes nothing. You can't undo a repair.
 
 Each call is one undo step, an import or a repeat over many pages included. `observeEvents()` reports
 `FormEventFieldCreated`, `FormEventFieldUpdated` and `FormEventFieldDeleted` for your own changes, for
-undo, and for other people's. Three changes have no event: undoing a delete, `updateWidget` and
-`reorderCalculations`. For the first, collect `HistoryEventUndone` from the history plugin. `FormEventDesignGroupChanged` and `FormEventGroupsChanged` tell a signer
+undo, and for other people's. Four changes have no form event: undoing a delete, `updateWidget`,
+`reorderCalculations`, and changing which box is on top. For the first, collect `HistoryEventUndone` from the history plugin. `FormEventDesignGroupChanged` and `FormEventGroupsChanged` tell a signer
 picker to update.
 
 | To | You need | Check |

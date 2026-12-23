@@ -523,12 +523,13 @@ class UnsavedChanges {
 ```
 
 Launch `observe` before the user can edit, since it sees only the changes made while it collects.
-Merge in a flow for each other plugin that edits: outline, attachments, metadata, redaction and
-signatures each have an `observeEvents()` of their own. Call `ensureLoaded()` on the outline and the
+Merge in a flow for each other plugin that edits: outline, attachments, metadata, redaction,
+measurement and signatures each have an `observeEvents()` of their own. From measurement, keep only
+`MeasurementEventScaleChanged`. Call `ensureLoaded()` on the outline and the
 attachments first, or they report nothing, and keep only their `Changed` events: loading sends a
-`Resynced` one. Three form calls send
-no event this class listens for: set the flag yourself after `repair`, `updateWidget` and
-`reorderCalculations`. Otherwise the flag errs on
+`Resynced` one. Four form changes send
+no event this class listens for: set the flag yourself after `repair`, `updateWidget`,
+`reorderCalculations`, and an annotation `reorder` of form boxes. Otherwise the flag errs on
 the side of asking. A drawing that the save itself finishes can report a change after the flag was cleared, and an undo
 back to the saved state still counts as one.
 

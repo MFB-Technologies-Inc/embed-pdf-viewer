@@ -622,7 +622,7 @@ signatures, or call `requestInspection(field)` from your own tap handling and li
 
 | Event from `observeEvents()` | When |
 |---|---|
-| `SignatureEventSigned` | A field was signed. |
+| `SignatureEventSigned` | A field was signed, or a document timestamp was added. |
 | `SignatureEventFilled`, `SignatureEventCleared` | A mark was drawn in or taken out. An undo sends neither. |
 | `SignatureEventValidated` | Current verdicts are ready. |
 | `SignatureEventProtectionChanged` | What the signatures allow changed. |

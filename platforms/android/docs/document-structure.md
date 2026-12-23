@@ -406,7 +406,8 @@ A key is 1 to 127 printable ASCII characters with no leading slash. A standard n
 
 The outline, attachments and metadata each report changes, whether from your code, the user, an
 undo or a synced edit. Start this before the first edit, with the three capabilities. Then
-call `ensureLoaded()` on the outline and the attachments: until they're loaded, they report no changes.
+call `ensureLoaded()` on all three. Until they're loaded, the outline and the attachments report no
+changes, and the first metadata event lists every field as changed.
 
 <!-- sample: DocumentStructure.kt#structure-events -->
 ```kotlin
@@ -493,7 +494,8 @@ that part alone and `HistoryEventUndone.skipped` counts it. There's no way to ma
 conditional on nobody having changed the thing first, and no operation id for sending the same edit
 twice safely. After an error, read the document again before you repeat a call.
 
-Undoing needs the same permission as the edit did.
+Undoing is checked like any edit, against what the user may do now. It needs the permission the edit
+needed, except that undoing a new annotation takes the permission to delete it.
 
 ### When undo ends
 

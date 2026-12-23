@@ -233,7 +233,9 @@ with [PDF JavaScript](plugins.md#enable-pdf-javascript) on. Without it, totals s
 every value is accepted, except in date and time fields, which the viewer
 [checks and formats itself](#fill-in-dates).
 With it on, a change that needs more than one script
-[fails in this version](plugins.md#enable-pdf-javascript), so test your form before you turn it on.
+[fails in this version](plugins.md#enable-pdf-javascript), so test your form before you turn it on. A text
+field with a date or time format is one of those, and `validateValues()` throws once one is filled in.
+A `reset` that fails this way changes nothing and returns an empty list. It doesn't throw.
 
 The reader keeps a refused text in its box for the user to correct, until its page scrolls out of
 view. It doesn't show why, so show the form's message yourself:
