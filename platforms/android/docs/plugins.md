@@ -228,8 +228,10 @@ viewer.setCommandsPlatform(platform)
 | `DOCUMENT` | `document:download`, `document:print` |
 
 A list doesn't install its plugin. Without the plugin its commands are there, but disabled or
-hidden. `document:print` never runs, because printing isn't implemented. It's hidden by default, and
-shows disabled when the `notAllowed` command setting is `DISABLE`.
+hidden. `document:print` never prints, because printing isn't implemented. For an open document
+it's hidden by default, and shows disabled when the `notAllowed` command setting is `DISABLE`. With
+no document, or one that's still loading, locked or failed, it can still show, and running it on
+such a document throws `not-ready`. Leave it out of your menus by its id.
 
 In a suspend function, use the started `viewer` and open `document` to list the commands and run
 one. A run that fails throws its error.

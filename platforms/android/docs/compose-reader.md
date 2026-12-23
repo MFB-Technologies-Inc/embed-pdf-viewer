@@ -361,10 +361,52 @@ while it works. That stops only the pan: a pinch still zooms.
 
 ## Add haptics
 
-The viewer asks for haptic feedback through the `feedback` plugin. Install it with
-`configure = { it.feedback(FeedbackConfig(HapticFeedback(view))) }`. For a viewer you make inside a
-composition, `rememberHapticFeedback()` returns one for the current view. It holds the view weakly,
-so a viewer that outlives the screen drops its feedback instead of keeping the screen alive.
+The viewer asks for haptic feedback through the `feedback` plugin, which takes a provider such as
+`HapticFeedback(view)`. `rememberHapticFeedback()` returns one for the current view. It holds the
+view weakly, so it doesn't keep the screen alive, and it does nothing once that view is gone.
+
+A viewer keeps the provider it started with. When your model outlives the screen, give it a provider
+of your own that forwards to the current screen's. Keep the `HapticReader` in your `ViewModel`, with
+`viewModelScope` as its `actionScope`, and close its model as the
+[quick start](getting-started.md#show-a-pdf-in-compose) does.
+
+<!-- sample: Reader.kt#haptics -->
+```kotlin
+class ScreenFeedback : PlatformFeedback {
+    // The viewer calls from a thread of its own.
+    @Volatile
+    var screen: PlatformFeedback? = null
+
+    override fun selection() {
+        screen?.selection()
+    }
+
+    override fun impact(weight: FeedbackImpactWeight?) {
+        screen?.impact(weight)
+    }
+
+    override fun notify(kind: FeedbackNotifyKind) {
+        screen?.notify(kind)
+    }
+}
+
+class HapticReader(actionScope: CoroutineScope) {
+    val feedback = ScreenFeedback()
+    val model = PdfReaderModel(
+        // The model keeps this block and runs it for each viewer, so don't capture a view in it.
+        configure = { it.feedback(FeedbackConfig(feedback)) },
+        actionScope = actionScope,
+    )
+}
+
+@Composable
+fun HapticReaderScreen(reader: HapticReader) {
+    val haptics = rememberHapticFeedback()
+    // After a rotation, the new screen's view takes over.
+    SideEffect { reader.feedback.screen = haptics }
+    PdfReader(reader.model, Modifier.fillMaxSize())
+}
+```
 
 ## Enable form input
 

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -26,8 +27,12 @@ import com.embedpdf.AnnotationEventResynced
 import com.embedpdf.AnnotationEventSelectionChanged
 import com.embedpdf.AnnotationEventUpdated
 import com.embedpdf.AnnotationInfo
+import com.embedpdf.FeedbackConfig
+import com.embedpdf.FeedbackImpactWeight
+import com.embedpdf.FeedbackNotifyKind
 import com.embedpdf.LinkActivationUri
 import com.embedpdf.PdfException
+import com.embedpdf.PlatformFeedback
 import com.embedpdf.StageGoToOptions
 import com.embedpdf.StageScrollBehavior
 import com.embedpdf.StageViewpoint
@@ -42,11 +47,13 @@ import com.embedpdf.compose.SearchBar
 import com.embedpdf.compose.SearchHighlightOverlay
 import com.embedpdf.compose.StageReader
 import com.embedpdf.compose.ThumbnailStrip
+import com.embedpdf.compose.rememberHapticFeedback
 import com.embedpdf.models.PdfReaderModel
 import com.embedpdf.models.ThumbnailModel
 import com.embedpdf.models.localRect
 import com.embedpdf.pageNavigator
 import com.embedpdf.render
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -143,6 +150,44 @@ fun CustomReader(model: PdfReaderModel) {
     }
     // endregion
 }
+
+// Haptics for a model that outlives the screen, as one a `ViewModel` holds does.
+// region haptics
+class ScreenFeedback : PlatformFeedback {
+    // The viewer calls from a thread of its own.
+    @Volatile
+    var screen: PlatformFeedback? = null
+
+    override fun selection() {
+        screen?.selection()
+    }
+
+    override fun impact(weight: FeedbackImpactWeight?) {
+        screen?.impact(weight)
+    }
+
+    override fun notify(kind: FeedbackNotifyKind) {
+        screen?.notify(kind)
+    }
+}
+
+class HapticReader(actionScope: CoroutineScope) {
+    val feedback = ScreenFeedback()
+    val model = PdfReaderModel(
+        // The model keeps this block and runs it for each viewer, so don't capture a view in it.
+        configure = { it.feedback(FeedbackConfig(feedback)) },
+        actionScope = actionScope,
+    )
+}
+
+@Composable
+fun HapticReaderScreen(reader: HapticReader) {
+    val haptics = rememberHapticFeedback()
+    // After a rotation, the new screen's view takes over.
+    SideEffect { reader.feedback.screen = haptics }
+    PdfReader(reader.model, Modifier.fillMaxSize())
+}
+// endregion
 
 /** A reader that outlines the selected annotations, which the reader itself doesn't. */
 @Composable

@@ -25,10 +25,12 @@ import com.embedpdf.history
 import com.embedpdf.metadata
 import com.embedpdf.outline
 import com.embedpdf.pageEdit
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.withTimeoutOrNull
 
 // Pages, outline, attachments, metadata and history.
 
@@ -129,14 +131,17 @@ suspend fun undoTheLastChange(viewer: PdfViewer, document: DocumentInfo) {
         // undo returns once it's submitted, and an event says how it ended.
         // UNDISPATCHED subscribes before async returns, so the event can't come too early.
         val outcome = async(start = CoroutineStart.UNDISPATCHED) {
-            history.observeEvents().firstOrNull { it is HistoryEventUndone || it is HistoryEventUndoFailed }
+            // No event comes for a change the engine had already refused, so don't wait forever.
+            withTimeoutOrNull(10.seconds) {
+                history.observeEvents().firstOrNull { it is HistoryEventUndone || it is HistoryEventUndoFailed }
+            }
         }
         history.undo()
         when (val event: HistoryEvent? = outcome.await()) {
             is HistoryEventUndone -> println("undid ${event.label.key}")
             is HistoryEventUndoFailed -> println("couldn't undo: ${event.error.message}")
-            // The flow completes without either when the document or viewer closes first.
-            null -> println("closed before the undo finished")
+            // The time ran out, or the document or viewer closed first and completed the flow.
+            null -> println("no answer to the undo")
             else -> Unit
         }
     }
