@@ -45,13 +45,13 @@ Download and verify the zip for your chosen [Android release]. The zip's root is
 repository with all five artifacts, a `maven-metadata.xml` per artifact, and the checksums that
 a remote repository serves. You can read it without a token.
 
-[Android release]: https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/releases/tag/0.0.0-android.8
+[Android release]: https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/releases/tag/0.0.0-android.15
 
 Run these commands from your app's root to download and unpack the repository for
-`0.0.0-android.8`.
+`0.0.0-android.15`.
 
 ```bash
-V=0.0.0-android.8
+V=0.0.0-android.15
 base=https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/releases/download/$V
 curl -fLO "$base/embedpdf-android-maven-$V.zip" -fLO "$base/embedpdf-android-maven-$V.zip.sha256"
 sha256sum -c "embedpdf-android-maven-$V.zip.sha256"   # shasum -a 256 -c on macOS
@@ -78,9 +78,9 @@ Add the dependencies to your app module's `build.gradle.kts`. You can replace
 
 ```gradle
 dependencies {
-    implementation("com.embedpdf:embedpdf-compose:0.0.0-android.8")
+    implementation("com.embedpdf:embedpdf-compose:0.0.0-android.15")
     // Only for PDF JavaScript:
-    implementation("com.embedpdf:embedpdf-javascript:0.0.0-android.8")
+    implementation("com.embedpdf:embedpdf-javascript:0.0.0-android.15")
 }
 ```
 
@@ -89,7 +89,7 @@ dependencies {
 > [release workflow] builds the demo with the same repository settings from the unzipped
 > artifact before publication.
 
-[release workflow]: https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/0.0.0-android.8/.github/workflows/release-android.yml
+[release workflow]: https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/0.0.0-android.15/.github/workflows/release-android.yml
 
 ## From GitHub Packages
 
@@ -153,7 +153,7 @@ The [demo settings] use this included build by default. With `-Pembedpdf.fromMav
 resolves Maven Local instead. The [Local engine guide](local-engine.md) has the toolchain and
 local consumer check.
 
-[demo settings]: https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/0.0.0-android.8/platforms/android/EmbedPDFDemo/settings.gradle.kts
+[demo settings]: https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/0.0.0-android.15/platforms/android/EmbedPDFDemo/settings.gradle.kts
 
 ## Show a PDF in Compose
 
@@ -343,12 +343,12 @@ APK. The sizes change with the engine version.
 
 Fetch the `native-debug-symbols` classifier for the engine version your app resolved. The
 release zip and the Maven registry both carry it. For example, in `build.gradle.kts` for a
-build that resolves the `0.0.0-android.8` engine:
+build that resolves the `0.0.0-android.15` engine:
 
 ```gradle
 val engineSymbols by configurations.creating
 dependencies {
-    engineSymbols("com.embedpdf:embedpdf-bindings:0.0.0-engine.654c92d7643a0d83:native-debug-symbols@zip")
+    engineSymbols("com.embedpdf:embedpdf-bindings:0.0.0-engine.23265cac3f4f0193:native-debug-symbols@zip")
 }
 ```
 

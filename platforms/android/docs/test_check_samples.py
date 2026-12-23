@@ -1,4 +1,5 @@
 from pathlib import Path
+import re
 from runpy import run_path
 from tempfile import TemporaryDirectory
 import unittest
@@ -31,6 +32,17 @@ class GuideFences(unittest.TestCase):
                     else:
                         with self.assertRaisesRegex(ValueError, error):
                             check(path)
+
+
+class ReleaseVersion(unittest.TestCase):
+    def test_guides_name_one_release(self):
+        docs = Path(__file__).resolve().parent
+        named = {}
+        for path in [docs.parent / "README.md", *sorted(docs.glob("*.md"))]:
+            for index, line in enumerate(path.read_text(encoding="utf-8").splitlines()):
+                for version in re.findall(r"0\.0\.0-android\.[0-9]+", line):
+                    named.setdefault(version, []).append(f"{path.name}:{index + 1}")
+        self.assertEqual(len(named), 1, f"the guides name different releases: {named}")
 
 
 if __name__ == "__main__":
