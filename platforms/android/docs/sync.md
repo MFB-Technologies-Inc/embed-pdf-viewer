@@ -94,11 +94,11 @@ they changed.
 | `UNSUPPORTED_KIND` | A form field, or a kind the engine doesn't know |
 | `PERMISSION_DENIED` | Its author may not do this |
 | `PROTECTED_DOCUMENT` | It has an author, and a signature forbids changing annotations |
-| `WAITING_FULL` | Too many records wait already |
+| `WAITING_FULL` | Too many of its author's records wait already |
 
 At most 10,000 records wait for each writer, or 16 MiB of them, with 2,000 files and pictures and 50
 MiB in all. A `WAITING_FULL` usually means that changes got lost on the way, so ask an up-to-date
-copy for a snapshot.
+copy for a snapshot. Only an `apply` with an author is held to this, and never one in server order.
 
 ### Find an annotation by its key
 
@@ -218,7 +218,8 @@ then throws `pending-full`, so tell the user they're offline before that.
 `pending()` needs `doc.annotate.read` and `doc.download`. `answer` needs `doc.annotate.modify` and
 `doc.annotate.import`.
 
-> Note: While submissions wait, a page edit or a signing throws `pending-submissions`. Closing the
+> Note: While submissions wait, a page edit, a signing or applying redactions throws
+> `pending-submissions`. Closing the
 > document doesn't wait for them either. Without storage, they're gone when it closes.
 
 [`SyncAnswer`]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-sync-answer/index.html

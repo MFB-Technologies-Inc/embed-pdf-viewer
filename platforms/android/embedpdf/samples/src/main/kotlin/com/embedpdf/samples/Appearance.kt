@@ -34,6 +34,7 @@ import com.embedpdf.LocaleInfo
 import com.embedpdf.LocalePack
 import com.embedpdf.PdfException
 import com.embedpdf.PdfViewer
+import com.embedpdf.SearchBlendMode
 import com.embedpdf.SearchHighlightPatch
 import com.embedpdf.SearchSettingsPatch
 import com.embedpdf.ViewerConfig
@@ -63,20 +64,21 @@ fun BrandedReader(model: PdfReaderModel) {
     // endregion
 }
 
-/** A reader whose search and form colors follow the system's light and dark mode. */
+/** A reader whose search and form colors suit the document: [darkPages] when its pages are dark. */
 @Composable
-fun ThemedReader(model: PdfReaderModel) {
+fun ThemedReader(model: PdfReaderModel, darkPages: Boolean) {
     // region change-colors
     val phase by model.phase.collectAsState()
     val session = (phase as? PdfReaderModel.Phase.Ready)?.session
-    val dark = isSystemInDarkTheme()
-    LaunchedEffect(session, dark) {
+    LaunchedEffect(session, darkPages) {
         if (session == null) return@LaunchedEffect
         try {
             if (session.search != null) {
                 val highlight = SearchHighlightPatch(
-                    color = if (dark) "#8ab4f8" else "#ffd500",
-                    activeColor = if (dark) "#f28b82" else "#ff9632",
+                    color = if (darkPages) "#1a73e8" else "#ffd500",
+                    activeColor = if (darkPages) "#d93025" else "#ff9632",
+                    // Multiply only darkens, so it can't show a hit on a black page.
+                    blendMode = if (darkPages) SearchBlendMode.SCREEN else SearchBlendMode.MULTIPLY,
                 )
                 session.viewer.search(session.document).updateSettings(SearchSettingsPatch(highlight = highlight))
             }

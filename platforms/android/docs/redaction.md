@@ -205,6 +205,8 @@ so check these yourself:
 - Bookmark titles and attached files. See [Document structure](document-structure.md).
 - The document's title, author and other properties.
 - A form field's value, when the field also has a box outside the mark.
+- A calculated field's value, when the field has several boxes and all of them are removed. The list of
+  calculations can keep the field in the file. Clear the field before you apply.
 - The form's XFA data, when `formKind` is [`XFA`](forms-and-signatures.md). It can repeat field
   values inside the file, and applying doesn't change it.
 

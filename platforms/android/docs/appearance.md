@@ -53,20 +53,22 @@ Marks over the page have settings of their own, which the theme doesn't touch:
 | Placeholder of an empty field | `FormFieldSettingsPatch.placeholder` | `rgb(31 42 68 / 0.55)` |
 
 Set them when a document is ready, and again whenever they should change. Each applies at once, to
-every open document. This reader follows the system's dark mode:
+every open document. In this reader, your app says with `darkPages` whether the document has dark
+pages:
 
 <!-- sample: Appearance.kt#change-colors -->
 ```kotlin
 val phase by model.phase.collectAsState()
 val session = (phase as? PdfReaderModel.Phase.Ready)?.session
-val dark = isSystemInDarkTheme()
-LaunchedEffect(session, dark) {
+LaunchedEffect(session, darkPages) {
     if (session == null) return@LaunchedEffect
     try {
         if (session.search != null) {
             val highlight = SearchHighlightPatch(
-                color = if (dark) "#8ab4f8" else "#ffd500",
-                activeColor = if (dark) "#f28b82" else "#ff9632",
+                color = if (darkPages) "#1a73e8" else "#ffd500",
+                activeColor = if (darkPages) "#d93025" else "#ff9632",
+                // Multiply only darkens, so it can't show a hit on a black page.
+                blendMode = if (darkPages) SearchBlendMode.SCREEN else SearchBlendMode.MULTIPLY,
             )
             session.viewer.search(session.document).updateSettings(SearchSettingsPatch(highlight = highlight))
         }
@@ -101,7 +103,8 @@ and no theme changes it. Set it with [the tool's defaults](annotations.md) befor
 Give `MaterialTheme` a dark color scheme and keep the `Surface`. The controls and the area around the
 pages follow. The pages don't: a PDF's page is drawn as the file says, usually black on white, and
 there's no setting that inverts it. Hits on a white page are easiest to see in the default colors, so
-only change them for documents with dark pages.
+only change them for documents with dark pages. Those need another `blendMode` too, as in the sample
+above: the default multiplies, and black stays black.
 
 ## Fit the screen
 

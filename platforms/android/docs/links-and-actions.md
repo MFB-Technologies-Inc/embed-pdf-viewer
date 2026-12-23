@@ -263,9 +263,13 @@ fails the action.
 
 `print` is called for a print action and for a script's `print()`, and only when the document
 [allows printing](permissions.md). There's no printing in the packages, so give the saved bytes to a
-print adapter of your own. When your own button prints, wrap the job in
-`runDocumentVerb(DocumentVerb.PRINT) { … }` and the document's before-print and after-print actions
-run around it. Saving needs no such call: `viewer.save` runs them itself.
+print adapter of your own. When your own button prints, save first, then hand the bytes to Android's
+print service inside `runDocumentVerb(DocumentVerb.PRINT) { … }`. The document's before-print and
+after-print actions run around the block. What the before-print action changes isn't in the bytes you
+saved. Saving needs no such call: `viewer.save` runs its own actions itself.
+
+> Important: Don't call `save`, `prepareClose`, `dispatch` or `execute` inside the block. They wait for
+> the block to end and the block waits for them, so neither finishes, and later saves and actions wait too.
 
 ### Take a form submission
 
@@ -308,12 +312,16 @@ val event = DocumentTriggerEvent.OPEN
 val tree = actions.actionTree(ActionTreeSourceDocument(event)) ?: return // it has none
 println("starts with ${tree.rootType()}: ${tree.json()}")
 
-val context = ActionContext(ActionOrigin.USER, ActionSourceDocument, ActionTriggerEventDocument(event))
+val context = ActionContext(ActionOrigin.LIFECYCLE, ActionSourceDocument, ActionTriggerEventDocument(event))
 if (actions.canExecute(tree, context)) {
     val result = actions.execute(tree, context)
     println("${result.status}: ${result.nodes.map { it.nodeType to it.status }}")
 }
 ```
+
+The origin you pass picks the policy's column. `LIFECYCLE` is the document's own, so this opening action
+can't print or open a web address. With `USER` it could. Use this with `OpenSequence.OFF`, or the action
+runs again in the viewer's own opening sequence.
 
 `executeNamed("NextPage")` runs a named action without a tree. The result's status is `EXECUTED`,
 `PARTIAL`, `INERT`, `REFUSED` or `CANCELLED`, and `nodes` has one entry for each action in the chain. A
@@ -375,8 +383,9 @@ Check every web address before you open it, as [above](#open-links-safely).
 
 Leave scripts off unless your documents need them. They're off by default, and a script engine isn't
 in the main package. With them [on](plugins.md#enable-pdf-javascript), a script can change fields and
-annotations, scroll to a page, and ask your handler to print or show an alert. It can't read files or make a request: `app.launchURL`,
-`doc.getURL` and `doc.mailDoc` are blocked and reported. A script has 50 ms by default, but the
+annotations, and ask your handlers to go to a page, print, show an alert or send a form. It can't read
+files or make a request itself: `app.launchURL`, `doc.getURL` and `doc.mailDoc` are blocked and
+reported. A script has 50 ms by default, but the
 memory and stack budgets aren't enforced on Android, only the sandbox's own limits. `OpenSequence.OFF`
 stops the document's opening actions but not its document-level scripts: those run before the first
 script of any kind does.
@@ -462,5 +471,6 @@ At build time, Gradle fetches the packages from the repository you chose in
 so nothing more is downloaded at run time.
 
 To check this yourself, run your app through a debugging proxy and open, sign and close a document.
-Use a debug build, because a release build doesn't trust the proxy's certificate by default. The
+Android apps don't trust the proxy's certificate by default, so give your debug build a network
+security configuration whose `<debug-overrides>` trusts `user` certificates. The
 strongest check is to leave out `INTERNET`: every request then fails, and everything else still works.

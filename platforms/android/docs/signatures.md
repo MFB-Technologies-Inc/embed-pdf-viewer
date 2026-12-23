@@ -298,7 +298,9 @@ While a signing is pending, the document takes no changes and no second signing.
 closing the document or ending the process loses the prepared signing, and there's no time limit
 otherwise.
 
-When `completeSignature` throws, nothing is written and the signing stays pending. A timestamp
+When `completeSignature` throws a `PdfException`, nothing is written and the signing stays pending. A
+cancelled call is different: the signature may already be in. `pending()` is then `null` and `signatures()`
+lists it, so read both before you start over. A timestamp
 authority that didn't answer can be tried again with the same CMS, so the key doesn't sign twice. A
 CMS that was refused, for instance for signing another digest, will be refused again: call
 `cancelPending()` and start over. Both throw `operation-failed`, and only `detail` tells them apart,
@@ -353,7 +355,7 @@ val who = "${if (valid) "Signed by" else "Certificate holder:"} ${verdict.signer
 
 val stamp = verdict.timestamp
 val time = if (stamp?.summary == SignatureSummary.VALID) {
-    "${stamp.stampedAt}, confirmed by ${stamp.authorityName}"
+    "${stamp.stampedAt}, confirmed by ${stamp.authorityName ?: "an unnamed authority"}"
 } else {
     "${verdict.signature.signer.signedAt ?: "no time given"}, by the signer's clock"
 }
@@ -423,14 +425,15 @@ signatures.observeEvents().collect { event ->
             showWarning("Saving this change breaks a signature. ${event.detail.orEmpty()}")
         // Also after an undo, when the prediction no longer holds.
         is SignatureEventValidated ->
-            if (event.documentVerdict?.invalidationPredicted != true) showWarning(null)
+            if (event.verdicts.none { it.invalidationPredicted }) showWarning(null)
         else -> Unit
     }
 }
 ```
 
 `SignatureEventInvalidationPredicted` arrives once when the prediction starts. `invalidationPredicted`
-on a verdict stays true until the edit is undone. To check only the file as opened, pass
+on a verdict stays true until the edit is undone. Look at each signature's, as the sample does: the one on
+`documentVerdict` stays false when another signature was already invalid. To check only the file as opened, pass
 `SignatureValidateRequest(until = SignatureModificationsBasis.PERSISTED)`.
 
 ## Decide whom to trust

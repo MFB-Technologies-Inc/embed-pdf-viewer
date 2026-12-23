@@ -38,6 +38,8 @@ The fit modes keep fitting when the view changes size, until the user zooms:
 | `fitPage` | `FIT_PAGE` | The whole page |
 | `fitAll` | `FIT_ALL` | Every page |
 
+`zoomBy`, `fitAutomatic` and `fitAll` are on the stage: `zoom.stage.fitAll()`.
+
 Whatever you ask for stays between the `minZoom` and `maxZoom` settings, except a
 [zoom box](#zoom-to-an-area).
 
@@ -55,7 +57,8 @@ val index by session.reader.pageIndex.collectAsState()
 BasicText("Page ${index + 1} of ${session.pages.size}")
 ```
 
-The current page is the one that fills most of the view, and the first page of a spread.
+The current page is the one nearest the middle of the view, or the one you last went to. In a spread it
+can be either page, and `currentPages()` on the stage gives both.
 `session.reader` also has `visiblePages`, `camera` and `isZooming` as flows. Without a reader, collect
 `stage.observeEvents()`: `StageEventPageChanged`, `StageEventZoomChanged`, `StageEventCameraChanged`,
 `StageEventMotionEnded`, `StageEventViewportChanged` and `StageEventSettingsChanged`. `zoomLevel()`
@@ -177,8 +180,9 @@ The arrow keys and the zoom shortcuts work once you
 
 ## Bring a spot into view
 
-`stage.reveal(page)` moves as little as it can, and not at all when the page is on screen. With a
-`rect` it does the same for that part of the page. Add a `zoom` or an `anchor` to say where it lands:
+`stage.reveal(page)` moves as little as it can to show the whole page, and not at all when it's all in
+view. A page bigger than the view goes to its top left corner, so somebody reading it zoomed in loses
+their place. With a `rect` it does the same for that part of the page, which becomes the current one. Add a `zoom` or an `anchor` to say where it lands:
 
 <!-- sample: Viewing.kt#reveal -->
 ```kotlin

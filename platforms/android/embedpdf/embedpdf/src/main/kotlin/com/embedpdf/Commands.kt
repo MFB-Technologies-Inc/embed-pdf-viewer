@@ -89,8 +89,8 @@ public typealias CommandSummary = uniffi.epdf_plugin_commands.CommandSummary
  *
  * `label` is translated. `pressable` marks a toggle, shown pressed while
  * `active`: a command with an `active` hook of its own, or one that opens a
- * panel. `disabledReason` is set when the scope doesn't allow the command
- * and `notAllowed` is `DISABLE`.
+ * panel. `disabledReason` is set when the command is locked, or when the
+ * scope doesn't allow it and `notAllowed` is `DISABLE`.
  */
 public typealias ResolvedCommand = uniffi.epdf_plugin_commands.ResolvedCommand
 /**

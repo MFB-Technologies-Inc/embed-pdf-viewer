@@ -1,6 +1,7 @@
 package com.embedpdf.samples
 
 import android.app.DatePickerDialog
+import android.text.InputType
 import android.view.View
 import android.widget.EditText
 import androidx.compose.foundation.background
@@ -285,6 +286,7 @@ class FieldEditor(private val viewer: PdfViewer, private val document: DocumentI
         val form = viewer.form(document)
         // The field's value as the editor last showed or wrote it. Other text in the editor is the user's.
         var known = control.value
+        if (control.password) editor.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         editor.setText(known)
         editor.hint = item.placeholder
         editor.contentDescription = item.label

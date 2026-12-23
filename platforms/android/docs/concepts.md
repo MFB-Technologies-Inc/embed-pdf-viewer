@@ -412,8 +412,8 @@ if (result == null) {
 }
 ```
 
-> Important: A cancelled edit, outline change, metadata update, attachment add, or save may have
-> landed before you see the cancellation. Read the state again.
+> Important: A cancelled edit, signing, outline change, metadata update, attachment add, or save may
+> have landed before you see the cancellation. Read the state again.
 
 > Note: URL, URI, and layer opens close their tabs if cancellation reaches the discard check
 > in time. If cancellation arrives after that check and before you resume, the tab can stay

@@ -142,13 +142,14 @@ suspend fun createButtons(viewer: PdfViewer, document: DocumentInfo, page: PageR
 suspend fun changeFieldSettings(viewer: PdfViewer, document: DocumentInfo, comments: FormFieldRef, country: FormFieldRef) {
     // region change-field
     val form = viewer.form(document)
-    form.update(
+    val renamed = form.update(
         comments,
         // `clear` removes a setting; a member you leave out stays as it is.
         FormFieldPatch(name = "remarks", alternateName = "Anything else?", clear = listOf(FormFieldPatchKey.MAX_LENGTH)),
     )
-    // The settings the typed patch doesn't have.
-    form.update(comments, """{"multiline":true}""")
+    // The settings the typed patch doesn't have. After a rename, use the ref that came back:
+    // one made from the old name no longer matches.
+    form.update(renamed.fieldRef, """{"multiline":true}""")
     // The list replaces the old one whole.
     form.update(country, FormFieldPatch(options = listOf(FormChoiceOptionInput("Luxembourg", "lu"))))
     // endregion
@@ -245,7 +246,7 @@ suspend fun askForInitials(viewer: PdfViewer, document: DocumentInfo, page: Page
             family = FormFieldFamily.PUSHBUTTON,
             name = "initials",
             page = page,
-            bounds = Rect(x = 500.0, y = 780.0, width = 72.0, height = 36.0),
+            bounds = Rect(x = 500.0, y = 740.0, width = 72.0, height = 36.0),
             purpose = "initials",
             takesImage = true,
             layout = FormWidgetLayout.IMAGE,

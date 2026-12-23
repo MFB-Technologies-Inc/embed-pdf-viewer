@@ -216,6 +216,10 @@ println("stamped ${result.applied.size} pages")
 result.failed.forEach { println("no stamp on ${it.page}: ${it.error.detail}") }
 ```
 
+`center` and `rotation` are for the page before its own rotation. On a page that's turned, as scans
+often are, the stamp lands in another corner and lies on its side, so place those pages in a call of
+their own.
+
 The stamp goes on one page after another, and a page that fails doesn't stop the rest. Each is an
 annotation, and a step to undo, of its own. If you cancel halfway, the ones already placed stay.
 

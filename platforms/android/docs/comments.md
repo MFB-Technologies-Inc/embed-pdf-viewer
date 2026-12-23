@@ -229,7 +229,9 @@ through [sync](sync.md) instead of sending files around.
 ## Group or reply
 
 Grouping isn't replying. `selection.group()` makes the selected annotations on a page one thing to
-move and delete, with one thread for all of them. `selection.ungroup()` splits them up again.
+move and delete, with one thread for all of them. While they're grouped, `threads()` gives only the comment of the
+backmost one. Read what the others say with `annotations.list()`. `selection.ungroup()` splits them
+up again.
 
 ## Popups
 

@@ -242,7 +242,7 @@ suspend fun runOpenAction(viewer: PdfViewer, document: DocumentInfo) {
     val tree = actions.actionTree(ActionTreeSourceDocument(event)) ?: return // it has none
     println("starts with ${tree.rootType()}: ${tree.json()}")
 
-    val context = ActionContext(ActionOrigin.USER, ActionSourceDocument, ActionTriggerEventDocument(event))
+    val context = ActionContext(ActionOrigin.LIFECYCLE, ActionSourceDocument, ActionTriggerEventDocument(event))
     if (actions.canExecute(tree, context)) {
         val result = actions.execute(tree, context)
         println("${result.status}: ${result.nodes.map { it.nodeType to it.status }}")

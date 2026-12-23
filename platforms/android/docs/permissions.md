@@ -79,8 +79,10 @@ question, ask `viewer.allows(permission, document)`.
 | `doc.sign` | Sign any field | `signatures.canSign(field)` |
 | `doc.sign.certify` | Certify | `signatures.canCertify()` |
 
-`*` grants everything, and `pdf.permissions` whatever [the PDF allows](#what-the-pdf-allows). An
-entry the engine doesn't know isn't skipped: every open fails with `invalid-input`.
+`*` grants everything, and `pdf.permissions` whatever [the PDF allows](#what-the-pdf-allows). A
+misspelled `doc.` entry isn't skipped: every open fails with `invalid-input`. Leave out the `doc.`, as
+in `annotate.modify`, and the entry counts as a plugin's permission, so it grants nothing and nothing
+tells you.
 
 A few permissions bring others along. `doc.annotate.modify` and any `annotations:` entry include
 `doc.annotate.read`. `doc.forms.modify` includes filling, and filling or any `fields:` entry includes

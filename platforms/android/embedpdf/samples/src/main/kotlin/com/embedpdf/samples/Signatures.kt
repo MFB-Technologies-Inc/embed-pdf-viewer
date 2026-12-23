@@ -227,7 +227,7 @@ fun describeSignature(verdict: SignatureVerdict): String {
 
     val stamp = verdict.timestamp
     val time = if (stamp?.summary == SignatureSummary.VALID) {
-        "${stamp.stampedAt}, confirmed by ${stamp.authorityName}"
+        "${stamp.stampedAt}, confirmed by ${stamp.authorityName ?: "an unnamed authority"}"
     } else {
         "${verdict.signature.signer.signedAt ?: "no time given"}, by the signer's clock"
     }
@@ -245,7 +245,7 @@ suspend fun warnBeforeSaving(viewer: PdfViewer, document: DocumentInfo, showWarn
                 showWarning("Saving this change breaks a signature. ${event.detail.orEmpty()}")
             // Also after an undo, when the prediction no longer holds.
             is SignatureEventValidated ->
-                if (event.documentVerdict?.invalidationPredicted != true) showWarning(null)
+                if (event.verdicts.none { it.invalidationPredicted }) showWarning(null)
             else -> Unit
         }
     }

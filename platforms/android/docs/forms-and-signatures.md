@@ -381,7 +381,8 @@ form.setValues(entries)
 ```
 
 Set the identity with `ViewerConfigBuilder.identity`. The result's `skipped` list gives a reason:
-`FILLED`, `NO_VALUE`, or `FOR_ANYONE` for a field that isn't one person's.
+`FILLED`, `NO_VALUE`, or `FOR_ANYONE` for a field that anyone may fill in. A field
+assigned to nobody is filled.
 
 ## Fill in a form for several people
 
@@ -491,6 +492,7 @@ class FieldEditor(private val viewer: PdfViewer, private val document: DocumentI
         val form = viewer.form(document)
         // The field's value as the editor last showed or wrote it. Other text in the editor is the user's.
         var known = control.value
+        if (control.password) editor.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         editor.setText(known)
         editor.hint = item.placeholder
         editor.contentDescription = item.label
@@ -559,7 +561,8 @@ Without the plugin it returns `false`.
 
 ### Screen readers
 
-With `PdfReader`, TalkBack speaks a field's label, its kind and its value. The label is the author's
+With `PdfReader`, TalkBack speaks a field's label and its value, but never a password's. It names the kind
+of checkboxes and radio buttons, and calls push buttons, image fields and signature fields buttons. The label is the author's
 description of the field, or its full name when there's none, then the group's name. TalkBack doesn't
 hear that a field is required, or its `hint`. Put that in the description when you
 [design the form](build-forms.md#change-a-field), such as `alternateName = "Email, required"`.

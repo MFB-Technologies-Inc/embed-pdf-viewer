@@ -108,7 +108,7 @@ public class PdfException(
 
             /**
              * `needs-new-base`: pages were added, deleted, restored, reordered or rotated,
-             * something was flattened, or redactions were applied since the document was opened.
+             * or redactions were applied since the document was opened.
              * [DocumentSync.Client.apply] and [DocumentSync.snapshot] throw it until the document is
              * saved and opened again, also after an undo. [DocumentSync.Client.observeChanges]
              * doesn't throw it: its flow goes silent.
@@ -118,10 +118,10 @@ public class PdfException(
             /** `wrong-sync-order`: a call of one sync order on a document opened in the other ([DocumentSync]). */
             public val WRONG_SYNC_ORDER: Code = Code("wrong-sync-order")
 
-            /** `pending-submissions`: a page edit or a signing while server-ordered submissions wait for answers. */
+            /** `pending-submissions`: a page edit, a signing or applying redactions while server-ordered submissions wait for answers. */
             public val PENDING_SUBMISSIONS: Code = Code("pending-submissions")
 
-            /** `recovery-required`: the document's storage failed, and edits wait until [SyncRecovery] resolves it or the document reopens. */
+            /** `recovery-required`: the document's storage failed. Every call but [SyncRecovery] and closing throws it until the document is closed and opened again. */
             public val RECOVERY_REQUIRED: Code = Code("recovery-required")
 
             /** `storage-unavailable`: a [SyncStorage] call failed, so the open or the edit did. */

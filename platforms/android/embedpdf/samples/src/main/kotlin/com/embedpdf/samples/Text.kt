@@ -45,7 +45,7 @@ suspend fun searchAndStep(viewer: PdfViewer, document: DocumentInfo) {
     if (result.status == SearchResultStatus.COMPLETE && result.hitCount > 0u) {
         // The first hit found is already the active one. Reveal it to scroll the stage to it.
         val first = search.activeHit()
-        println("page ${first?.pageIndex}: ${first?.snippet?.matched}")
+        println("page ${first?.let { it.pageIndex + 1u }}: ${first?.snippet?.matched}")
         search.revealActiveHit()
         // Each step moves the active hit, wrapping at either end, and reveals it.
         search.nextHit()
@@ -67,7 +67,7 @@ suspend fun findEveryHit(viewer: PdfViewer, document: DocumentInfo) {
     )
     for (hit in hits) {
         val snippet = hit.snippet
-        println(if (snippet == null) "page ${hit.pageIndex}" else "${snippet.before}[${snippet.matched}]${snippet.after}")
+        println(if (snippet == null) "page ${hit.pageIndex + 1u}" else "${snippet.before}[${snippet.matched}]${snippet.after}")
     }
     // endregion
 }

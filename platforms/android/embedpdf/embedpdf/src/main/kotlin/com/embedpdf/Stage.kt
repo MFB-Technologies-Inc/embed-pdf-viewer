@@ -483,8 +483,9 @@ public class StageCapability internal constructor(
     public suspend fun isPageVisible(page: PageRef): Boolean = viewer.call { handle.isPageVisible(page) }
 
     /**
-     * The current page's zero-based index: the page that fills most of the
-     * view, and the first of a spread.
+     * The current page's zero-based index: the page nearest the middle of the
+     * view, or the one last navigated to. In a spread it can be either page;
+     * [currentPages] gives both.
      *
      * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the
      *   document closes or the viewer is destroyed.
@@ -847,9 +848,11 @@ public class StageCapability internal constructor(
     /**
      * Brings a page, or a spot on it, into view.
      *
-     * Without `rect`, `zoom` or `anchor` in [options], it scrolls only when the
-     * page is off screen and leaves the current page alone. With any of them, it
-     * lands on that spot and the current page follows.
+     * Without `rect`, `zoom` or `anchor` in [options], it scrolls only as
+     * far as it takes to show the whole page, and to the top left of a page
+     * larger than the view. That leaves the current page alone, except in
+     * paged flow, where it turns to the page. With any of them, it lands on
+     * that spot and the current page follows.
      *
      * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the
      *   document closes or the viewer is destroyed.

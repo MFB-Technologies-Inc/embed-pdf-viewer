@@ -145,7 +145,8 @@ public typealias SignaturePending = uniffi.epdf_plugin_signature.SignaturePendin
  * you trust that certificate, what changed since, whether a certificate was revoked, its timestamp,
  * and whether the file alone lets it be checked later.
  *
- * `summary` puts them together, and is the one answer to show. It's `INVALID` only on proof and
+ * `summary` puts them together, unsaved edits included, and `persistedSummary` does so for the file
+ * as opened. `shownSummary` is the one answer to show. A summary is `INVALID` only on proof and
  * `INDETERMINATE` when something can't be established. Without trust anchors, a good signature is
  * `VALID_UNTRUSTED` at best.
  */

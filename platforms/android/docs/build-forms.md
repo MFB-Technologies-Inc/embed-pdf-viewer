@@ -195,7 +195,10 @@ only some of these, and `maxLength` and `defaultValue` aren't among them. Set th
 
 ### Buttons and image fields
 
-A push button does what its action says. An image field is a push button with `takesImage`, and the
+A push button does what its action says, in a viewer with the actions plugin. Without it a press does
+nothing. Add `.actions(ActionsConfig())` to your config, or with `PdfReader` pass
+`configure = { it.actions(ActionsConfig()) }` to its model.
+[Decide what a PDF may do](links-and-actions.md#decide-what-a-pdf-may-do) has the rules. An image field is a push button with `takesImage`, and the
 person who fills in the form puts a picture in it.
 
 <!-- sample: BuildForms.kt#buttons -->
@@ -239,13 +242,14 @@ widget's `layout` places the picture against the caption: `caption`, `image`, `c
 <!-- sample: BuildForms.kt#change-field -->
 ```kotlin
 val form = viewer.form(document)
-form.update(
+val renamed = form.update(
     comments,
     // `clear` removes a setting; a member you leave out stays as it is.
     FormFieldPatch(name = "remarks", alternateName = "Anything else?", clear = listOf(FormFieldPatchKey.MAX_LENGTH)),
 )
-// The settings the typed patch doesn't have.
-form.update(comments, """{"multiline":true}""")
+// The settings the typed patch doesn't have. After a rename, use the ref that came back:
+// one made from the old name no longer matches.
+form.update(renamed.fieldRef, """{"multiline":true}""")
 // The list replaces the old one whole.
 form.update(country, FormFieldPatch(options = listOf(FormChoiceOptionInput("Luxembourg", "lu"))))
 ```
@@ -389,7 +393,7 @@ To change which box is on top, stay in design mode and call
 
 `actions` in the same JSON says what a widget does on an event: `activate`, `mouseDown`, `mouseUp`,
 `cursorEnter`, `cursorExit`, `focus`, `blur`, `pageOpen`, `pageClose`, `pageVisible` or
-`pageInvisible`. `null` removes one.
+`pageInvisible`. `null` removes one. They run only with the [actions plugin](#buttons-and-image-fields).
 
 | `type` | Members |
 | --- | --- |
@@ -428,7 +432,7 @@ val initials = form.create(
         family = FormFieldFamily.PUSHBUTTON,
         name = "initials",
         page = page,
-        bounds = Rect(x = 500.0, y = 780.0, width = 72.0, height = 36.0),
+        bounds = Rect(x = 500.0, y = 740.0, width = 72.0, height = 36.0),
         purpose = "initials",
         takesImage = true,
         layout = FormWidgetLayout.IMAGE,
@@ -452,7 +456,8 @@ can't repeat. `canRepeat(ref)` tells you beforehand.
 ## Copy a design to another document
 
 `export` writes fields as JSON text: their settings, boxes, values, button pictures, scripts and
-calculation order. `import` creates them in another document.
+calculation order. A field with `noExport` goes without its value or picture, and a signature field
+without its signature. `import` creates them in another document.
 
 <!-- sample: BuildForms.kt#copy-design -->
 ```kotlin

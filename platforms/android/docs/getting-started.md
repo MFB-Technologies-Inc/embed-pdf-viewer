@@ -305,7 +305,9 @@ class MainActivity : ComponentActivity() {
 > `LaunchedEffect(Unit)` runs again after a rotation, and opening closes the document that was
 > there, unsaved edits included.
 
-That's a whole reader: pages, a search bar, a thumbnails panel, text selection and links.
+That's a whole reader: pages, a search bar, a thumbnails panel, text selection and links to
+other pages. A web link does nothing until you pass `onLinkActivation`: see
+[Open links safely](links-and-actions.md#open-links-safely).
 `PdfReaderModel.open` reports PDF errors as `Phase.Failed`. The reader shows that failure and passes
 the exception to `onError`. A locked document shows a password prompt. Use `reader.open(URL(url))`
 to open a URL. `PdfReaderModel` doesn't take a `content:` URI, which is why the view model reads the

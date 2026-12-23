@@ -168,8 +168,10 @@ a new `box`, or one without a width or height, throws `invalid-input`.
 The four marks on text turn into each other, and so do a rectangle and an ellipse. Any other change
 of kind throws `invalid-input`.
 
-`delete` takes everything that hangs on an annotation: replies and their replies, the rest of a
-group and the popup. It's one undo step. If the user may not delete one of those, a colleague's
+`delete` takes everything that hangs on an annotation: replies and their replies, and the popup. A
+group made here hangs on its backmost member, so deleting that one takes the whole group, and deleting another
+takes only that one. To delete a group whichever member you have, select it and call
+`selection.delete()`. It's one undo step. If the user may not delete one of those, a colleague's
 reply for instance, nothing is deleted. `canDelete(ref)` has checked all of it.
 
 ## Copy and reorder
@@ -560,7 +562,7 @@ viewer.interaction(document).activateTool(redPen)
 // registration.unregister() takes the tool away again.
 ```
 
-`extends` copies the tool as it is now. `flags` sets flags such as `{"print": false}` on what it
+`extends` copies the tool as registered, without what `updateDefaults` changed. `flags` sets flags such as `{"print": false}` on what it
 draws, and `clickCreate` is `false` or a size, `{"width": 40, "height": 40}`. An entry with the `id`
 of a built-in tool changes that one. An unknown `extends`, or a default the kind doesn't have,
 throws. The tool belongs to one document, so register it after each open, or list it under `tools`
@@ -651,11 +653,12 @@ puts an armed stamp away, so call `drafts.disarmStamp()` from your own handling 
 | `selection.canGroup()`, `canUngroup()`, `canDuplicate()` | Those buttons |
 
 The answers combine the user's [permissions](permissions.md) with the annotation's
-[flags](annotation-types.md#fields-every-kind-has), except `isMovable`: it's `true` for a locked
-annotation of a kind that moves. Flags bind people and not code: `update`, `delete` and `duplicate`
+[flags](annotation-types.md#fields-every-kind-has), except three. `isMovable` is `true` for a
+locked annotation of a kind that moves, and `canGroup()` and `canUngroup()` check the permission and not
+the lock. Flags bind people and not code: `update`, `delete` and `duplicate`
 work on a locked annotation. Gestures respect the lock, and so do `update`, `delete`, `rotate` and
-`updateLink` on `selection`. Its `duplicate`, `group` and `ungroup` don't, so ask `canDuplicate()`,
-`canGroup()` or `canUngroup()` first. To unlock one, patch it with
+`updateLink` on `selection`. Its `duplicate`, `group` and `ungroup` don't, so ask `canDuplicate()`
+before the first, and `canUpdate(ref)` for each selected annotation before the other two. To unlock one, patch it with
 `AnnotationCommonFields(locked = false)`.
 
 The `editable` setting limits by kind what people can change by hand, and `canUpdate` doesn't know

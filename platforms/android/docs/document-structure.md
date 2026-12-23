@@ -350,7 +350,7 @@ if (metadata.canUpdate()) {
 
 A `DocumentMetadata` has `title`, `author`, `subject`, `keywords`, `creator` (the app the document
 was written in), `producer` (the software that made the PDF), `createdAt`, `modifiedAt` and
-`trapped`. A field the PDF doesn't have is `null`. Changing any of them needs
+`trapped`. A field the PDF doesn't have is `null`, except `trapped`, which is then unknown. Changing any of them needs
 `doc.metadata.modify`, which `canUpdate()` asks about, and is one step to undo.
 
 If the PDF also keeps this data in an XMP packet, an update changes both, so they don't disagree. A
