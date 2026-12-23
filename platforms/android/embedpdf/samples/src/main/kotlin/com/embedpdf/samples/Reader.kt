@@ -3,23 +3,38 @@ package com.embedpdf.samples
 import android.content.Intent
 import android.net.Uri
 import android.util.Log
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.embedpdf.AnnotationEventSelectionChanged
+import com.embedpdf.AnnotationEventUpdated
+import com.embedpdf.AnnotationInfo
 import com.embedpdf.LinkActivationUri
 import com.embedpdf.PdfException
+import com.embedpdf.StageGoToOptions
+import com.embedpdf.StageScrollBehavior
+import com.embedpdf.StageViewpoint
 import com.embedpdf.ToolId
+import com.embedpdf.ViewAnchor
+import com.embedpdf.ZoomMode
+import com.embedpdf.ZoomSpecLevel
+import com.embedpdf.ZoomSpecMode
+import com.embedpdf.annotations
 import com.embedpdf.compose.PdfReader
 import com.embedpdf.compose.SearchBar
 import com.embedpdf.compose.SearchHighlightOverlay
@@ -27,6 +42,7 @@ import com.embedpdf.compose.StageReader
 import com.embedpdf.compose.ThumbnailStrip
 import com.embedpdf.models.PdfReaderModel
 import com.embedpdf.models.ThumbnailModel
+import com.embedpdf.models.localRect
 import com.embedpdf.pageNavigator
 import com.embedpdf.render
 import kotlinx.coroutines.launch
@@ -123,3 +139,78 @@ fun CustomReader(model: PdfReaderModel) {
     }
     // endregion
 }
+
+/** A reader that outlines the selected annotations, which the reader itself doesn't. */
+@Composable
+fun OutliningReader(model: PdfReaderModel) {
+    // region selection-outline
+    val phase by model.phase.collectAsState()
+    val session = (phase as? PdfReaderModel.Phase.Ready)?.session
+    val selected by produceState(emptyList<AnnotationInfo>(), session) {
+        value = emptyList()
+        if (session == null) return@produceState
+        try {
+            val annotations = session.viewer.annotations(session.document)
+            annotations.observeEvents().collect { event ->
+                if (event is AnnotationEventSelectionChanged || event is AnnotationEventUpdated) {
+                    value = annotations.selected()
+                }
+            }
+        } catch (e: PdfException) {
+            Log.w("Reader", e.detail) // the document closed, say
+        }
+    }
+    PdfReader(
+        model,
+        Modifier.fillMaxSize(),
+        // PAN moves and resizes annotations. Under POINTER a drag always scrolls.
+        tools = listOf(ToolId.POINTER, ToolId.PAN, ToolId.SQUARE),
+        pageOverlay = { visiblePage, shown ->
+            val info = shown.pageInfo(visiblePage)
+            if (info != null) {
+                for (annotation in selected.filter { it.page == visiblePage.page }) {
+                    val rect = visiblePage.localRect(annotation.rect, info)
+                    // Handles no touches, so a drag still reaches the tool under it.
+                    Box(
+                        Modifier
+                            .absoluteOffset(rect.left.dp, rect.top.dp)
+                            .size(rect.width().dp, rect.height().dp)
+                            .border(1.dp, Color.Blue),
+                    )
+                }
+            }
+        },
+    )
+    // endregion
+}
+
+// Where the reader was, as plain values an app can store.
+// region position
+class ReadingPosition(
+    val pageIndex: Int,
+    // The spot on the page, as fractions of its width and height.
+    val x: Double,
+    val y: Double,
+    // null for a fit mode, which reopens as automatic.
+    val zoom: Double?,
+)
+
+suspend fun readPosition(session: PdfReaderModel.Session): ReadingPosition {
+    val viewpoint = session.reader.stage.viewpoint()
+    val anchor = viewpoint.anchor
+    return ReadingPosition(anchor.pageIndex.toInt(), anchor.fx, anchor.fy, (viewpoint.zoom as? ZoomSpecLevel)?.level)
+}
+
+suspend fun restorePosition(session: PdfReaderModel.Session, position: ReadingPosition) {
+    // The file can have fewer pages than when the position was saved.
+    if (position.pageIndex !in session.pages.indices) return
+    val viewpoint = StageViewpoint(
+        anchor = ViewAnchor(position.pageIndex.toUInt(), position.x, position.y),
+        zoom = position.zoom?.let { ZoomSpecLevel(it) } ?: ZoomSpecMode(ZoomMode.AUTOMATIC),
+    )
+    session.reader.stage.goToPageIndex(
+        position.pageIndex,
+        StageGoToOptions(behavior = StageScrollBehavior.INSTANT, viewpoint = viewpoint),
+    )
+}
+// endregion

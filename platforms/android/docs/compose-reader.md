@@ -80,6 +80,129 @@ PdfReader(
 > waiting for the save picker across configuration changes. The typed password stays out of
 > saved state.
 
+## Know what a touch does
+
+On a ready document, a drag pans, a pinch zooms and a double tap zooms. The features add to that:
+
+- With `SELECTION`, a long press and then a drag selects text, and a tap clears the selection.
+- With `LINKS`, a tap on a link activates it. The reader moves to a link inside the document
+  itself, and the outcome reaches `onLinkActivation`.
+- With `TOOLS`, a drag goes to the active tool instead of the pan while a tool other than the
+  default is active. Text selection and the double tap's zoom are off until the default tool is
+  back.
+- With `FORMS`, a tap on a field goes to the field, unless a tool other than the default is
+  active.
+
+> Note: With `SELECTION`, a pan begins only once the finger has moved more than 10 dp, so a long
+> press can start a selection. The pan starts from where the drag crossed, so the page doesn't
+> jump, but a still touch no longer stops a fling.
+
+## Select, move and resize annotations
+
+With `TOOLS`, a tap on an annotation selects it under the default `POINTER` tool, and a tap on an
+empty part of the page clears the selection. A drag under `POINTER` always pans, so it can't move
+anything. Offer `ToolId.PAN` for that. While it's active, a drag that starts on an annotation moves
+it, a drag from an edge or corner of a selected one resizes it, and a drag on an empty part of the
+page pans.
+
+Most tools that draw or place annotations do the same with a drag that starts on an annotation:
+it moves that annotation, and nothing is drawn. The ink eraser is an exception. `PAN` is the tool
+for editing because it never draws.
+
+`PdfReader` draws nothing around a selected annotation, so without an outline of your own the user
+can't tell what's selected. This composable adds one in the page overlay.
+
+<!-- sample: Reader.kt#selection-outline -->
+```kotlin
+val phase by model.phase.collectAsState()
+val session = (phase as? PdfReaderModel.Phase.Ready)?.session
+val selected by produceState(emptyList<AnnotationInfo>(), session) {
+    value = emptyList()
+    if (session == null) return@produceState
+    try {
+        val annotations = session.viewer.annotations(session.document)
+        annotations.observeEvents().collect { event ->
+            if (event is AnnotationEventSelectionChanged || event is AnnotationEventUpdated) {
+                value = annotations.selected()
+            }
+        }
+    } catch (e: PdfException) {
+        Log.w("Reader", e.detail) // the document closed, say
+    }
+}
+PdfReader(
+    model,
+    Modifier.fillMaxSize(),
+    // PAN moves and resizes annotations. Under POINTER a drag always scrolls.
+    tools = listOf(ToolId.POINTER, ToolId.PAN, ToolId.SQUARE),
+    pageOverlay = { visiblePage, shown ->
+        val info = shown.pageInfo(visiblePage)
+        if (info != null) {
+            for (annotation in selected.filter { it.page == visiblePage.page }) {
+                val rect = visiblePage.localRect(annotation.rect, info)
+                // Handles no touches, so a drag still reaches the tool under it.
+                Box(
+                    Modifier
+                        .absoluteOffset(rect.left.dp, rect.top.dp)
+                        .size(rect.width().dp, rect.height().dp)
+                        .border(1.dp, Color.Blue),
+                )
+            }
+        }
+    },
+)
+```
+
+A move or resize shows once the page image redraws, not while the finger moves. A markup that sits
+on text, such as a highlight, can be selected but not moved. From your own controls, the
+capability's `selection` updates, rotates, duplicates and deletes what's selected.
+
+> Important: A selected annotation that can turn has one more handle, 32 dp out from its edge, and
+> a drag that starts there rotates it. The reader doesn't draw that handle either. If you don't,
+> turn it off with
+> `configure = { it.annotation("""{"chrome":{"rotationHandle":{"enabled":false}}}""") }`.
+
+## Return to where the reader was
+
+The stage's `viewpoint()` holds the page's index, a spot on that page and the zoom. Copy the values
+into a type your app can store, and pass them back in `goToPageIndex` once the phase is `Ready`.
+
+<!-- sample: Reader.kt#position -->
+```kotlin
+class ReadingPosition(
+    val pageIndex: Int,
+    // The spot on the page, as fractions of its width and height.
+    val x: Double,
+    val y: Double,
+    // null for a fit mode, which reopens as automatic.
+    val zoom: Double?,
+)
+
+suspend fun readPosition(session: PdfReaderModel.Session): ReadingPosition {
+    val viewpoint = session.reader.stage.viewpoint()
+    val anchor = viewpoint.anchor
+    return ReadingPosition(anchor.pageIndex.toInt(), anchor.fx, anchor.fy, (viewpoint.zoom as? ZoomSpecLevel)?.level)
+}
+
+suspend fun restorePosition(session: PdfReaderModel.Session, position: ReadingPosition) {
+    // The file can have fewer pages than when the position was saved.
+    if (position.pageIndex !in session.pages.indices) return
+    val viewpoint = StageViewpoint(
+        anchor = ViewAnchor(position.pageIndex.toUInt(), position.x, position.y),
+        zoom = position.zoom?.let { ZoomSpecLevel(it) } ?: ZoomSpecMode(ZoomMode.AUTOMATIC),
+    )
+    session.reader.stage.goToPageIndex(
+        position.pageIndex,
+        StageGoToOptions(behavior = StageScrollBehavior.INSTANT, viewpoint = viewpoint),
+    )
+}
+```
+
+Key the position by document. A page index stops matching once pages are added, moved or removed
+before it. If the user can change stage settings, such as the page layout, store the ones you
+offer and set them with `updateSettings` before you restore the position. A rotation needs none of
+this while the model stays in a `ViewModel`.
+
 ## Compose the pieces
 
 You can arrange `StageReader`, `TiledPageImage`, `PageImageView`, `ThumbnailStrip`,
@@ -137,6 +260,46 @@ Column(Modifier.fillMaxSize()) {
     }
 }
 ```
+
+`StageReader` renders each page and redraws it when the engine invalidates it, so edits, undo and
+redo show. `PageImageView` renders one page straight from a `RenderCapability`, with no model.
+`TiledPageImage` composes a page from a base image and detail tiles over a `TiledPageModel`, for a
+surface of your own that zooms deep. Make one `RenderViewDemand` for the surface with
+`render.viewDemand(viewId)`, share it between the page models, and dispose of it with the surface.
+
+`ThumbnailStrip` doesn't scroll to `current` and shows no error. The page list is a snapshot, so
+after a page edit make a new `ThumbnailModel` from the new list.
+
+`ToolPicker` shows one toggle per tool you name over a `ToolModel`, which `session.tools` holds.
+For a picker of your own, `isSelected`, `isDisabled` and `buttonTapped` on that model follow the
+same rules.
+
+`TextSelectionOverlay` takes every touch in its frame by default, with
+`TextSelectionActivation.DRAG`, so the reader under it stops panning. That fits a selection mode
+your app switches on. With `LONG_PRESS`, which `PdfReader` uses, a plain drag stays with the
+reader. Set the reader model's `panBeginsOnMovement` to true under such an overlay, so a drag
+moves nothing until it has moved more than 10 dp. When a drag ends on text, the overlay offers Copy
+in the text toolbar, and TalkBack gets the same action.
+
+## Draw over a page and take its touches
+
+`pageOverlay` draws in the page's frame, with its origin at the page's top left. In a `StageReader`
+of your own, `visiblePage.localRect(rect, info)` turns a page-space rect into one in that frame, in
+dp, and `visiblePage.pagePoint` turns a point back. Both include the page's own rotation and the
+stage's.
+
+A drag your overlay consumes never pans the page. A tap is different: one your overlay handles
+still reaches the reader, where it follows a link or selects an annotation, unless your overlay
+also consumes the lift. `Modifier.pointerInput(Unit) { detectTapGestures { } }` does that. When an
+overlay needs every touch, such as a drawing surface, set `session.reader.isPanEnabled` to false
+while it works. That stops only the pan: a pinch still zooms.
+
+## Add haptics
+
+The viewer asks for haptic feedback through the `feedback` plugin. Install it with
+`configure = { it.feedback(FeedbackConfig(HapticFeedback(view))) }`. For a viewer you make inside a
+composition, `rememberHapticFeedback()` returns one for the current view. It holds the view weakly,
+so a viewer that outlives the screen drops its feedback instead of keeping the screen alive.
 
 The engine leaves search highlights to the UI. `SearchHighlightOverlay` draws each line of
 each hit on the page, using `highlight.color`, `highlight.activeColor`, and the
@@ -229,3 +392,15 @@ the active signature or image target.
 
 See [Save or sign with open editors](forms-and-signatures.md#save-or-sign-with-open-editors)
 before exporting a document with form input.
+
+## Change the pages of an open document
+
+The reader follows a [page edit](document-structure.md#read-and-edit-pages) by itself: its pages
+move, turn, appear and disappear. `session.pages` doesn't. It's the list from when the document
+opened, so `session.pageInfo(visiblePage)` is `null` for an added page, and `PdfReader` draws no
+search highlight, text selection, form field or live drawing over it. Its image still shows. In an
+overlay of your own, read a page's info with `viewer.page(page, document)` instead.
+
+To get those layers on an added page, save the document and pass the bytes to the model's `open`,
+with the password if it has one. The cost is a full reload that loses the undo history and the
+reader's position. Moved, rotated and deleted pages need none of this.
