@@ -41,7 +41,8 @@ annotations.create(
 ```
 
 To find the annotation at a point, such as a tap's, `annotations.hitTest(point, page)` returns the
-topmost one, or `null`. The point is in page space.
+topmost one the user can select, or `null`. The point is in page space. It passes over hidden, `noView` and
+read-only annotations, and finds marks on text and redaction marks only where nothing else lies.
 
 Enable `selection` to mark text from a selection. In a suspend function, use the started
 `viewer`, open `document`, and its `page` ref to highlight a page's selection with the
@@ -414,7 +415,8 @@ whole box. Text that's partly bold turns bold first, and regular on the next cal
 
 `tools.updateDefaults` sets what a tool draws with next, from the patch type of the tool's
 subtype. `selection.update` takes the same kind of patch for the annotations selected now, and
-reports what it couldn't change instead of throwing.
+reports what the engine refused in `failed` instead of throwing. An annotation that's locked, or that
+the user may not change, is left as it is and still listed in `applied`, so ask `canUpdate(ref)` first.
 
 <!-- sample: Annotations.kt#tool-defaults -->
 ```kotlin
@@ -497,7 +499,7 @@ A tool starts with its own style and decides what a touch makes. Activate one wi
 | `HIGHLIGHT`, `UNDERLINE`, `STRIKEOUT`, `SQUIGGLY`, `INSERT_TEXT`, `REPLACE_TEXT` | Drags over text |
 | `SQUARE`, `CIRCLE` | Drags a box, or taps for one of 80 by 60 points |
 | `LINE` | Drags from end to end, or taps for one of 80 points |
-| `POLYGON`, `POLYLINE` | Taps each corner, and double taps to finish |
+| `POLYGON`, `POLYLINE` | Taps each corner, then your Done button |
 | `INK`, `INK_HIGHLIGHT` | Draws |
 | `INK_ERASER` | Rubs over ink |
 | `FREE_TEXT` | Drags a box, or taps for one of 180 by 40 points, then types |
@@ -513,7 +515,8 @@ they read upright.
 A finished shape is selected, a new text box opens for typing, and the tool stays active. You can
 [change that](#change-the-settings).
 
-A polygon needs a way to finish that everybody finds, so show Done and Cancel while
+In `PdfReader` and `StageReader` a double tap adds two corners and doesn't finish a polygon or a
+polyline. Your button is the only way to finish, so show Done and Cancel while
 `AnnotationEventDraftChanged` has a `draft`. This is Done:
 
 <!-- sample: Annotations.kt#finish-shape -->
@@ -569,7 +572,8 @@ viewer.interaction(document).activateTool(redPen)
 
 `extends` copies the tool as registered, without what `updateDefaults` changed. `flags` sets flags such as `{"print": false}` on what it
 draws, and `clickCreate` is `false` or a size, `{"width": 40, "height": 40}`. An entry with the `id`
-of a built-in tool changes that one. An unknown `extends`, or a default the kind doesn't have,
+of a built-in tool changes that one, and puts the tool's registered defaults back over what
+`updateDefaults` set. Unregistering does so again, so call `updateDefaults` after either. An unknown `extends`, or a default the kind doesn't have,
 throws. The tool belongs to one document, so register it after each open, or list it under `tools`
 in the [settings](#change-the-settings) for all of them. For a tool that isn't an annotation, see
 [Make a tool of your own](commands-and-tools.md#make-a-tool-of-your-own).
@@ -595,7 +599,7 @@ if (selection.canDuplicate()) selection.duplicate(offset = Point(24.0, 0.0))
 selection.clear()
 ```
 
-A group is selected, moved and deleted as one. It needs at least two annotations on one page.
+A group is selected, moved and deleted as one, but one that holds a mark on text can't be moved. It needs at least two annotations on one page.
 `ungroup()` splits it. `rotate` turns the selection about its middle, except kinds that don't turn,
 such as marks on text. `resetRotation()` puts everything upright again. Without an `offset`, copies
 land 10 points to the right and down, or to the left or up where that keeps them on the page.
@@ -713,7 +717,8 @@ stroke. Change that, or have strokes straightened, with `tools.setInkBehavior`.
 <!-- sample: Annotations.kt#ink-behavior -->
 ```kotlin
 val tools = viewer.annotations(document).tools
-// Unregister the result to put the tool back as it was.
+// This puts the tool's registered color and width back, so set your own with updateDefaults afterwards.
+// Unregister the result to undo the behavior, which puts them back again.
 val behavior = tools.setInkBehavior(InkToolBehavior(joinWindow = 2.seconds, straightens = true), ToolId.INK)
 ```
 
@@ -832,7 +837,8 @@ removed.
 `AnnotationCapability` covers the document's annotations as a whole and hands out four parts:
 
 - `selection` selects and edits the selected annotations. Its `update`, `delete` and
-  `updateLink` return an `AnnotationBatchResult` instead of throwing for one that failed. The other
+  `updateLink` return an `AnnotationBatchResult` instead of throwing for one that failed. One they skipped, such as a
+  locked one, is in `applied` too. The other
   calls that change annotations, such as `rotate` and `group`, throw.
 - `tools` reads and writes each tool's defaults. Tools that share a preset share their defaults.
 - `drafts` drives the plugin's own drawing and typing from your controls.

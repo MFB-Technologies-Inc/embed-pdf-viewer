@@ -51,7 +51,7 @@ suspend fun placeAPicture(
     val ref = viewer.annotations(document).drafts.placeStamp(
         picture,
         AnnotationStampPlacement(page = page, center = Point(x = 200.0, y = 300.0)),
-        targetWidth = 150.0, // the height follows the picture's own shape
+        targetWidth = 150.0, // for a PNG or JPEG, the height follows the picture's shape
     )
     // endregion
     return ref

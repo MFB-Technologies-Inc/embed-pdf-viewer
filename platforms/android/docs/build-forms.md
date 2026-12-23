@@ -34,7 +34,7 @@ started `viewer` and open `document` to switch.
 ```kotlin
 val hub = viewer.interaction(document)
 if (on) {
-    // The next tap places a text field, selects it and leaves form-edit active.
+    // Each tap now places a text field and selects it.
     hub.activateTool(ToolId.FORM_TEXT)
 } else {
     // Back to the pointer, which fills forms in.
@@ -53,7 +53,8 @@ one throws `not-found`. `PdfReader` needs its `TOOLS` feature to place fields, a
 ## Place fields with a tool
 
 A tap places a field of the size below, and a drag draws its box. The new field is selected and
-`FORM_EDIT` becomes the active tool. Fields are named after their kind: `text_1`, `text_2`.
+the tool stays active, so the next tap places another. To go back to `FORM_EDIT` after each field, set
+`"afterCreate": {"tool": "default"}` in the [annotation settings](annotations.md#change-the-settings). Fields are named after their kind: `text_1`, `text_2`.
 
 | Tool | Field | Size of a tap, in points |
 | --- | --- | --- |
@@ -446,8 +447,9 @@ println("${repeated.fields.size} more pages ask for initials")
 
 An image field repeats as a separate field per page, so each page gets its own initials. A field
 that holds a value repeats as more boxes of the same field, so filling in one fills in all. Set
-`repeatAs` to choose yourself. Pages that already show the field are skipped, and a signature field
-can't repeat. `canRepeat(ref)` tells you beforehand.
+`repeatAs` to choose yourself. As boxes, pages that already show the field are skipped. As separate
+fields, only the page you repeat from is, so a second call adds a second set. A signature field can't
+repeat. `canRepeat(ref)` tells you beforehand.
 
 | Call | What goes |
 | --- | --- |

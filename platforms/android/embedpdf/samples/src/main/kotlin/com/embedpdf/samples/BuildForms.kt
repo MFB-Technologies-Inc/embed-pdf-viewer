@@ -54,7 +54,7 @@ suspend fun switchDesignMode(viewer: PdfViewer, document: DocumentInfo, on: Bool
     // region design-mode
     val hub = viewer.interaction(document)
     if (on) {
-        // The next tap places a text field, selects it and leaves form-edit active.
+        // Each tap now places a text field and selects it.
         hub.activateTool(ToolId.FORM_TEXT)
     } else {
         // Back to the pointer, which fills forms in.

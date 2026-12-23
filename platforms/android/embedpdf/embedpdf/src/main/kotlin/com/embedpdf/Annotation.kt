@@ -48,7 +48,8 @@ public typealias AnnotationProperty = uniffi.epdf_plugin_annotation.AnnotationPr
 public typealias AnnotationFilter = uniffi.epdf_plugin_annotation.AnnotationFilter
 /**
  * What a change to several annotations did, one by one: the refs it `applied` and the ones that
- * `failed`, each with its error. A failure of one doesn't stop the others.
+ * `failed`, each with its error. A failure of one doesn't stop the others. `applied` also lists a ref
+ * that was left as it is because it is locked or the session may not change it.
  */
 public typealias AnnotationBatchResult = uniffi.epdf_plugin_annotation.AnnotationBatchResult
 /** One annotation a batch couldn't change (`annotationRef`), and the `error` the engine gave for it. */
@@ -490,7 +491,10 @@ public class AnnotationCapability internal constructor(
         return viewer.call { handle.stageRemeasure(page, scaleJson) }
     }
 
-    /** The topmost annotation under a page-space point (`getAt`). */
+    /**
+     * The topmost annotation the user can select under a page-space point (`getAt`). Hidden, `noView`
+     * and read-only ones are passed over, and marks on text and redaction marks lie below the rest.
+     */
     public suspend fun hitTest(point: Point, page: PageRef): AnnotationInfo? =
         viewer.call { handle.hitTestAt(page, point) }?.let(::AnnotationInfo)
 
@@ -952,6 +956,8 @@ public class AnnotationToolsCapability internal constructor(
     /**
      * Adds a tool, or changes the one whose id is taken, from its JSON: an entry of the
      * annotation settings' `tools` list. Members the entry leaves out keep the tool's value.
+     * The tool's registered defaults replace what [updateDefaults] set for them, on registering and
+     * again on unregistering.
      *
      * [Registration.unregister] takes the registration back: a tool it added goes away, a tool
      * it changed returns to what it was. Registrations of one tool stack: removing the newest
@@ -975,7 +981,8 @@ public class AnnotationToolsCapability internal constructor(
 
     /**
      * Sets how the ink tool [tool] joins strokes and whether it straightens them. The tool's
-     * other members stay. Each tool is set on its own: `ink-highlight` started as a copy of
+     * other members stay, but its registered defaults replace what [updateDefaults] set, here and
+     * on unregistering. Each tool is set on its own: `ink-highlight` started as a copy of
      * `ink`, so changing `ink` leaves it alone.
      *
      * This registers the change through [register]. [Registration.unregister] restores the

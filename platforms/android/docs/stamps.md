@@ -15,7 +15,7 @@ val picture = AnnotationStampSource(resolver, uri)
 val ref = viewer.annotations(document).drafts.placeStamp(
     picture,
     AnnotationStampPlacement(page = page, center = Point(x = 200.0, y = 300.0)),
-    targetWidth = 150.0, // the height follows the picture's own shape
+    targetWidth = 150.0, // for a PNG or JPEG, the height follows the picture's shape
 )
 ```
 
@@ -23,7 +23,11 @@ A stamp can be made from a PNG, a JPEG or a PDF with exactly one page. The forma
 bytes, so a wrong MIME type or file name does no harm. Anything else throws, so convert WebP or HEIC
 to PNG first. Reading a URI stops at 64 MiB unless you pass `maxBytes`.
 
-Leave `targetWidth` out to use the picture's own size. A stamp too large for the page is shrunk to
+Without `targetWidth`, a PNG or JPEG is one point wide for each pixel, so give a photo a width. A PDF
+always gets a square box, 150 points wide unless you set `targetWidth`, with the drawing fitted inside. To
+give it its own shape, set the stamp's `box` afterwards, or put the PDF in a
+[library](#bring-in-a-stamp-library) and place it from there. A photo's EXIF rotation is ignored, so turn
+its pixels upright first. A stamp too large for the page is shrunk to
 fit, and one that would hang over an edge is moved in. The same picture placed many times is stored
 in the file once.
 

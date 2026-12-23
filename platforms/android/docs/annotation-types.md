@@ -138,7 +138,7 @@ for (ref in annotations.drafts.createFromSelection(ToolId.REPLACE_TEXT)) {
 }
 ```
 
-The two are one group, so people select, move and delete them together. `ToolId.INSERT_TEXT` makes
+The two are one group, so people select and delete them together. Neither can be moved. `ToolId.INSERT_TEXT` makes
 only the caret, at the end of the selection. Nothing changes the page's own text: a suggestion is a
 comment for whoever edits the original.
 

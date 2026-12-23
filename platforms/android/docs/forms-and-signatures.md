@@ -106,7 +106,8 @@ One field can have several boxes: a radio group has one per button, and a name c
 `form.widgets(ref)` lists them with their page and `bounds`, in page space.
 
 A field that a file stores without an object of its own can only be addressed by name, with
-`FormFieldRefFqn`. An XFA form's own layout and scripts never run. When the file has regular fields
+`FormFieldRefFqn`. You can read it but not fill it in. Leave it out of `setValues` and `importValues`: one
+such field makes the whole call fail. An XFA form's own layout and scripts never run. When the file has regular fields
 too, those work like any others.
 
 ## Set each kind of value
@@ -119,6 +120,8 @@ too, those work like any others.
 | `COMBOBOX` | `FormValueInputValue(value)` | The same |
 | `LISTBOX` | `FormValueInputSelectedValues(values)` | The same |
 | `PUSHBUTTON`, `SIGNATURE` | `null` | Nothing: they hold no value |
+
+`form.value(ref)` is also `null` for a field of any other family with no stored value.
 
 <!-- sample: FillForms.kt#every-kind -->
 ```kotlin
@@ -158,8 +161,10 @@ returns the ones that changed. `form.reset(listOf(ref))` resets only those, and 
 
 ## Store values and fill them in later
 
-`exportValues` returns every field's value by full name, `null` for an empty choice. Buttons,
-pictures and signatures aren't in it. `importValues` takes the same JSON. It
+`exportValues` returns the values by full name. A field that has never held a value isn't in it, and
+neither is a dropdown or list box that was cleared. To restore answers into a form that already has some,
+add those names yourself with `null`. Buttons, pictures and signatures are never
+in it. `importValues` takes the same JSON. It
 [doesn't check or format dates](#fill-in-dates).
 
 > Note: What people type in password fields is in it as plain text, and so are fields with `noExport`.
@@ -175,7 +180,8 @@ for (failure in result.failed) println("${failure.name}: ${failure.error.message
 ```
 
 A name the form doesn't have, a field the user may not fill in and a value of the wrong type are
-skipped. An option that isn't in the list is in `failed`. The rest is applied in one undo step.
+skipped. An option that isn't in the list is in `failed`, and so is `null` for a radio group that must
+keep a choice. If that group is empty already, ignore it. The rest is applied in one undo step.
 
 A checkbox is `true` or `false` in the JSON, and `true` checks its first box. When a checkbox has
 several boxes, that loses which one was checked. Find the widget in `field.widgets` whose `toggle` is

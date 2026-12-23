@@ -930,7 +930,10 @@ public class FormCapability internal constructor(
      */
     public suspend fun value(ref: FormFieldRef): FormValueInput? = viewer.call { handle.value(ref) }
 
-    /** Every value by full name, as plain data, JSON (`exportValues()`). */
+    /**
+     * The values by full name, as plain data, JSON (`exportValues()`). A field with no stored value
+     * isn't in it, nor is a dropdown or list box that was cleared.
+     */
     public suspend fun exportValues(): String = viewer.call { handle.exportValues() }
 
     /** One control per widget on a page: what a native form overlay draws. */
@@ -1134,8 +1137,9 @@ public class FormCapability internal constructor(
      * [uniffi.epdf_plugin_form.FormRepeatAs.BOXES] one more widget of the field on each page, as
      * [uniffi.epdf_plugin_form.FormRepeatAs.FIELDS] a new field of its own on each, named as a copy
      * is and with no value. Without [uniffi.epdf_plugin_form.FormRepeatOptions.repeatAs], what the
-     * field holds says which. A page the field already shows on is left
-     * alone, and when no page gets anything nothing changes.
+     * field holds says which. As boxes, a page the field already shows on is
+     * left alone. As fields, only the page of its first box is, so a second call adds a second
+     * set. When no page gets anything nothing changes.
      *
      * Throws `permission-denied` without `doc.forms.modify`, `not-found` for
      * a field or page the document lacks, and `invalid-input` for a signature

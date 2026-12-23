@@ -275,7 +275,8 @@ suspend fun readTheStylePanel(viewer: PdfViewer, document: DocumentInfo) {
 suspend fun joinInkStrokes(viewer: PdfViewer, document: DocumentInfo): Registration {
     // region ink-behavior
     val tools = viewer.annotations(document).tools
-    // Unregister the result to put the tool back as it was.
+    // This puts the tool's registered color and width back, so set your own with updateDefaults afterwards.
+    // Unregister the result to undo the behavior, which puts them back again.
     val behavior = tools.setInkBehavior(InkToolBehavior(joinWindow = 2.seconds, straightens = true), ToolId.INK)
     // endregion
     return behavior
