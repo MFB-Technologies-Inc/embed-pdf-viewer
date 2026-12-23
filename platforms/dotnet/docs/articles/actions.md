@@ -101,7 +101,7 @@ a page.
 | Next page and the other named commands | runs, with `Stage` installed | the same | the same |
 | Show or hide fields | runs, with `Form` installed | the same | the same |
 | Reset the form | runs, with `Form` installed | the same | the same |
-| JavaScript | off until you [turn it on](#run-document-javascript), then runs | the same | the same |
+| JavaScript actions | off until you [turn it on](#run-document-javascript), then runs | the same | the same |
 | Open a web address | your UI handler | reported, not opened | reported, not opened |
 | Print | your UI handler | blocked | blocked |
 | Submit the form | your submit handler | blocked | blocked |
@@ -205,8 +205,13 @@ Setting `Enabled` without an engine makes every script fail with a message that 
 documents you open after that.
 
 Once on, scripts also run without a click: when the pointer moves over a button, and as the document
-opens, saves or prints. To allow clicks only, set `Hover` and `Lifecycle` to `Block` for
-`JavaScript` in an <xref:EmbedPDF.ActionPolicyPatch>.
+opens, saves or prints. `Block` for `JavaScript` in an <xref:EmbedPDF.ActionPolicyPatch> stops
+those, but it covers actions only.
+
+> [!IMPORTANT]
+> Two kinds of script run whatever the policy, the open sequence and the triggers say: a field's own
+> scripts, each time a value is set, and the document's start-up scripts, before the first script of
+> any kind. Only leaving JavaScript off stops them.
 
 A script can read and write field values, show or hide fields, show an alert, move to a page, and
 ask to print, reset or submit the form. A submission always goes through the policy and your
@@ -276,7 +281,8 @@ A document can name a page to open at and an action to run on opening. With
 `OpenSequence.Auto`, the default, both wait for your UI handler or for the person's first click, so
 an alert has somewhere to go. `Headless` runs them as the document opens. `Off` never runs them.
 
-To stop everything a document starts by itself, turn the triggers off too:
+To stop every action a document starts by itself, turn the triggers off too. With JavaScript on,
+that still leaves [the scripts no policy stops](#run-document-javascript):
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#no-lifecycle)]
 
@@ -326,7 +332,8 @@ gains, so before you open files from strangers:
 1. Leave JavaScript off, or accept that Jint runs in your process.
 2. Send every address through [one check](#open-web-links-safely) and show it before opening it.
 3. Install a submit handler only if your forms use one, and choose the endpoint yourself.
-4. Turn off the triggers and the open sequence if nothing should happen without a click.
+4. Turn off the triggers and the open sequence if nothing should happen without a click. That holds
+   only with JavaScript off.
 5. Treat file names, metadata, alerts and annotation text as text. Never render them as HTML.
 
 ## What the viewer contacts
@@ -337,8 +344,8 @@ your app gave it:
 | Request | When | How to control it |
 |---|---|---|
 | The document | You open a URL | <xref:EmbedPDF.IDocumentFetcher> |
-| A timestamp authority | Signing, if you set <xref:EmbedPDF.SignatureConfig.TimestampAuthority> | <xref:EmbedPDF.PdfViewer.SetSignatureTransport*> |
-| Your revocation route | Adding validation information, if you set <xref:EmbedPDF.SignatureConfig.Revocation> | The same transport |
+| A timestamp authority | Signing, and adding a document timestamp, if you set <xref:EmbedPDF.SignatureConfig.TimestampAuthority> or pass an authority to the call | <xref:EmbedPDF.PdfViewer.SetSignatureTransport*> |
+| Your revocation route | Signing and adding validation information, if you set <xref:EmbedPDF.SignatureConfig.Revocation> | The same transport |
 | Your revocation route | Checking signatures, on open too, if you set <xref:EmbedPDF.SignatureConfig.ValidationRevocation> | The same transport |
 
 Nothing else. It doesn't follow the addresses inside a certificate or a PDF, doesn't download trust

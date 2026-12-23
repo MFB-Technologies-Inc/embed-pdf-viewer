@@ -7,9 +7,9 @@ mention a limit where you'd meet it; this page has the ones that decide what you
 
 - Applying redactions skips the permission check. Someone who may only comment can apply a mark, on a
   certified document too. [Ask `CanApplyAsync` first](permissions.md#applying-redactions-isnt-checked).
-- One bad bookmark hides the outline. When a bookmark runs a script, or its page was deleted, every
-  read that includes it throws `invalid-state`. [Outline](document-structure.md#outline) says how to
-  avoid it.
+- One bad bookmark hides the outline. When the engine can't follow a bookmark, such as one that runs
+  a script or whose page was deleted, every read that includes it throws `invalid-state`.
+  [Outline](document-structure.md#outline) lists the cases.
 - Several field scripts in one change. With JavaScript on, a change that runs more than one, such as
   setting a field with a date format, fails with `operation-failed` and sets nothing.
   [Run document JavaScript](actions.md#run-document-javascript) says which forms are affected.
@@ -115,6 +115,8 @@ search, select or redact by search.
 
 ## Interface and hosting
 
+- Alpine and older Linux. The native engine needs glibc 2.35 or later, and there's no build for
+  musl: see [Runtimes](installing.md#runtimes).
 - Views. The packages ship none. `EmbedPDF.Models` has the state behind a reader's pages, search,
   selection, tools, thumbnails, outline, attachments and undo. For everything else, such as comments,
   forms, redaction and signing, your views call the capability.

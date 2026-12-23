@@ -334,11 +334,11 @@ button. The raw CMS bytes and the digest of a signature aren't exposed.
 
 ## Trust from your own server
 
-The EU trusted lists and Adobe's AATL are signed XML and PDF files that change every few weeks.
-The .NET viewer doesn't read them itself. Read them on your server, for example with
-`readEuTrustedLists` or `trustListRoute` from `@embedpdf/core-trust-lists`, and send the app the
-certificates they list. Then hand those certificates to the viewer as trusted certificates, each
-named for the list it came from:
+The EU trusted lists and Adobe's AATL are signed XML and PDF files that change every few weeks. The
+.NET viewer doesn't read them itself. Read them on your server, for example with
+`readEuTrustedLists` from `@embedpdf/core-trust-lists/eu` and `readAdobeTrustList` from
+`@embedpdf/core-trust-lists/adobe`, and send the app the certificates they list. Then hand those
+certificates to the viewer as trusted certificates, each named for the list it came from:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/SignatureWorkflows.cs#trust-from-server)]
 
@@ -376,10 +376,11 @@ withdrawn, and it reads `Untrusted`. A renewed seal is a new certificate, so add
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/SignatureWorkflows.cs#trust-provider)]
 
-Here `lookUp` calls your server. The request carries the certificate that signed, the other
-certificates at hand, what is being judged (`Use`) and the time it is judged at (`At`). The same
-signature can be asked about more than once in a check, and every request of one check has the same
-`Check` number, so you can cache by it.
+Here `lookUp` calls your server. Install the class with `viewer.SetTrust(new ServerTrust(lookUp))`,
+or make it one source among several with `SignatureTrustPort.FromTrust` and `Combine`. The request
+carries the certificate that signed, the other certificates at hand, what is being judged (`Use`)
+and the time it is judged at (`At`). The same signature can be asked about more than once in a
+check, and every request of one check has the same `Check` number, so you can cache by it.
 
 Don't drop an anchor because it has expired since: `At` may lie in the past. When only part of your
 data is missing, return what you have and name the rest in `Missing`, because an empty answer means

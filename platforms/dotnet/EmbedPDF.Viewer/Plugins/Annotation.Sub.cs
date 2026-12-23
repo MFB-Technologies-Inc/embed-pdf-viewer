@@ -245,7 +245,7 @@ public sealed class AnnotationDraftsCapability : IDisposable
     public async Task<AnnotationCreationDraft?> GetCreationDraftAsync(CancellationToken cancellationToken = default) =>
         await viewer.Run(() => handle.CreationDraft(), cancellationToken).ConfigureAwait(false) is { } d ? Ffi.ToPublic(d) : null;
 
-    /// <summary>Commits the polygon or polyline being drawn; <see langword="null"/> when there was nothing to finish, or when the shape had too few corners and was dropped.</summary>
+    /// <summary>Commits the polygon or polyline being drawn, or drops it when it has too few corners. In this version the answer is <see langword="null"/> even when a shape was made: watch for <see cref="AnnotationEvent.Created"/>.</summary>
     public async Task<AnnotationRef?> FinishCreationDraftAsync(CancellationToken cancellationToken = default) =>
         await viewer.RunCancellable(token => handle.FinishCreationDraft(token), cancellationToken).ConfigureAwait(false) is { } r ? Ffi.ToPublic(r) : null;
 

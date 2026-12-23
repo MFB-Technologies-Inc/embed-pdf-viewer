@@ -46,7 +46,8 @@ public abstract record ViewManagerEvent
 /// <see cref="SetFocusedPaneAsync"/>, <see cref="CreatePaneAsync"/>,
 /// <see cref="SplitPaneAsync"/> and <see cref="AddDocumentAsync"/> don't check
 /// documents or panes against what is open: a closed document lands as a tab
-/// (or an unknown pane as the focus) until the open documents next change.
+/// until the open documents next change, and an unknown pane is the focus
+/// until a call sets another.
 /// </remarks>
 [SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification = "The two document moves mirror Swift's moveDocument(_:within:to:) and moveDocument(_:from:to:at:).")]
 public sealed class ViewManagerCapability : IDisposable

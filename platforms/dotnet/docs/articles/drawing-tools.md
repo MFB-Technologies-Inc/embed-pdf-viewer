@@ -31,9 +31,13 @@ the usable ones as properties.
 | `Redact` | A mark, see [Redaction](redaction.md) | A double-click marks a word |
 | `Distance`, `Perimeter`, `Area`, `Calibrate` | See [Measure](#measure) | |
 
-A press on an annotation that's already there selects or moves it instead, whatever the tool, so a
-shape can't be started on top of one. A shape with no fill counts only on its line, until it's
-selected.
+A press on an annotation that's already there selects or moves it instead, so a shape can't be
+started on top of one. A shape with no fill counts only on its line, until it's selected. The
+exceptions are `InkEraser`, `Calibrate`, `Zoom` and `Snapshot`, and the later clicks of a shape
+that's already begun.
+
+Activating a tool that marks text, such as `Underline`, marks the text that's selected at that
+moment, and clears the selection. The button then changes the document as it's pressed.
 
 The text markup tools need the `Selection` plugin. `Stamp` and `Attachment` ask your app for the
 bytes, see [Let the tool ask for a file](stamps.md#let-the-tool-ask-for-a-file).
@@ -63,7 +67,9 @@ name such as `crosshair`. Map it to your framework's cursors, and ask again on
 
 The handles are there even though nothing draws them. Pressing near a corner of a selected
 annotation resizes it, also while a drawing tool is active, so draw yours around the `Rect` of each
-selected annotation. The handle sizes are in the [settings](#what-happens-after-drawing).
+selected annotation. When the shorter side is at most six handles on screen, 48 units by default,
+they stand half a handle outside the corners, and a press on the corner itself moves the annotation.
+The handle sizes are in the [settings](#what-happens-after-drawing).
 
 A polygon or polyline lasts over many clicks, so give it Done and Cancel buttons. Here
 `showDoneAndCancel` takes whether to show them and whether to enable Done, and `stop` ends the loop:
@@ -75,9 +81,10 @@ And when your user presses one:
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DrawingTools.cs#finish-draft)]
 
 > [!IMPORTANT]
-> A polygon can finish from three corners and a polyline from two. Finishing earlier returns `null`
-> and drops the corners. Switching to another tool drops an unfinished shape too, and a save leaves
-> it out.
+> A polygon can finish from three corners and a polyline from two. Finishing earlier drops the
+> corners. In this version `FinishCreationDraftAsync` returns `null` even when it made the shape, so
+> don't go by the result: a new shape arrives as <xref:EmbedPDF.AnnotationEvent.Created>. Switching
+> to another tool drops an unfinished shape too, and a save leaves it out.
 
 ## Change what a tool draws
 
@@ -261,8 +268,11 @@ With a range, `ToggleAsync` styles those words, and with no text selection the w
 
 ## Measure
 
-Install the `Measurement` plugin with `Measurement = new MeasurementConfig()`. It adds the `Distance`,
-`Perimeter`, `Area` and `Calibrate` tools. `Distance` takes a drag along the length and then a click
+Install the `Measurement` plugin with `Measurement = new MeasurementConfig()`. The `Distance`,
+`Perimeter`, `Area` and `Calibrate` tools need it. They're in the tool list without it too, and
+`CanUseToolAsync` allows them, but they draw nothing: leave them out of your toolbar then.
+
+`Distance` takes a drag along the length and then a click
 where its line should sit; the drag alone makes nothing. `Perimeter` and `Area` take a click for each
 corner and a double-click to finish.
 
@@ -291,6 +301,8 @@ returns `null` when they cancel:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DrawingTools.cs#measure)]
 
+`CreateMeasurementAsync` returns the new annotation's ref as JSON, which only `ReadoutAsync` takes.
+To change or delete the annotation, find it with `ListAsync` or on its `Created` event.
 `ReadoutAsync` also takes the <xref:EmbedPDF.AnnotationRef> or <xref:EmbedPDF.AnnotationInfo> of a
 measurement that's already there. A perimeter is the length of the open path; close it yourself by
 repeating the first point. When there's no value, `Reason` says why:

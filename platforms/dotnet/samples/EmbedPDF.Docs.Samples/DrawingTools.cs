@@ -159,7 +159,8 @@ public static class DrawingTools
         using var drafts = annotations.GetDrafts();
         if (done)
         {
-            var shape = await drafts.FinishCreationDraftAsync(); // null when there was nothing to finish
+            // A finished shape arrives as AnnotationEvent.Created.
+            await drafts.FinishCreationDraftAsync();
         }
         else
         {

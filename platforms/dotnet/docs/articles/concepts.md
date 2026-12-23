@@ -236,7 +236,7 @@ installed. A document that's already closed gives `not-found` from the accessor 
 A few failures aren't a <xref:EmbedPDF.PdfException>:
 
 - A null argument throws `ArgumentNullException`. A present but invalid one, such as a negative
-  page index, is a <xref:EmbedPDF.PdfException> with `invalid-input`.
+  index for `GoToPageIndexAsync`, is a <xref:EmbedPDF.PdfException> with `invalid-input`.
 - An open that reads your file or stream lets that read's own exception through, unwrapped.
 - A cancelled call throws `OperationCanceledException`, as the next section explains.
 

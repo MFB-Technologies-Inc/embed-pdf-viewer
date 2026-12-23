@@ -90,8 +90,9 @@ property of the ready session. Every reader also installs the render and stage p
 
 With `Tools`, the interaction plugin registers `Pointer`, `Pan` and `Zoom`, and the annotation
 plugin registers its drawing tools, such as `Ink`, `Square`, `FreeText` and `Note`. The tools that
-mark text, such as `Highlight`, are registered only when `Selection` is on too. The default is
-`ReaderFeatures.All`, every flag above.
+mark text, such as `Highlight`, are registered only when `Selection` is on too. The four measuring
+tools are listed but draw nothing until you add the [`Measurement`
+plugin](drawing-tools.md#measure). The default is `ReaderFeatures.All`, every flag above.
 
 For a plugin no feature installs, pass `configure`, which adds to the reader's options. Then make
 its model from `Session.Viewer` and `Session.Document`, as

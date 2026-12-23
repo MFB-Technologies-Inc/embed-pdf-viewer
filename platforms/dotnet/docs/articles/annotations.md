@@ -61,6 +61,8 @@ A selection your user dragged is ready to mark. One [made from code](text.md#sel
 only when you loaded each of its pages before you selected. Otherwise the call makes no mark, clears
 the selection and reports nothing.
 
+Activating a text-marking [tool](drawing-tools.md#activate-a-tool) marks the current selection too.
+
 The mark doesn't hold the words it covers. To keep them, read them first with
 <xref:EmbedPDF.SelectionCapability.ReadTextAsync*>, which needs `doc.text.copy`, and write them to
 the mark's `Contents`. To change what a mark covers, set `QuadPoints` in a patch.

@@ -70,8 +70,9 @@ When the other PDF is open in the same viewer, pass its page refs and its `Docum
 because the pages leave their document.
 
 The pages bring their annotations and form fields. A field whose name is taken gets a number:
-`email` comes in as `email_2`, with a value of its own, so filling one doesn't fill the other. The
-same goes for copies. The form plugin's own list follows a moment after the call returns, so read the
+`email` comes in as `email_2`, with a value of its own, so filling one doesn't fill the other. In a
+nested name the first part gets it, so `buyer.email` becomes `buyer_2.email`. The same goes for
+copies. The form plugin's own list follows a moment after the call returns, so read the
 fields again on <xref:EmbedPDF.FormEvent.Resynced>.
 
 > [!NOTE]
@@ -105,9 +106,11 @@ goes past 50,000 items or 128 levels.
 
 > [!IMPORTANT]
 > Reading an item whose target the engine can't follow throws `invalid-state`, and so does any list
-> that contains one. That's a bookmark that runs JavaScript, or one whose page was deleted. It's a
-> defect in the .NET package. Catch it and show the outline as unavailable. Before you delete a page,
-> point its bookmarks elsewhere or remove them.
+> that contains one. Files nobody edited can have such a bookmark: one that runs JavaScript, submits
+> or resets a form, hides a field or switches a layer, or one whose destination has no page or a
+> name the file doesn't define. Deleting a page makes one of each of its bookmarks, so point them
+> elsewhere or remove them first. It's a defect in the .NET package. Catch it and show the outline
+> as unavailable.
 
 ### Show it as a tree
 
