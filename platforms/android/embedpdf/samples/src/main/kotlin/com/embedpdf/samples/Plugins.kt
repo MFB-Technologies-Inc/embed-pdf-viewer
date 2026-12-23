@@ -1,8 +1,14 @@
 package com.embedpdf.samples
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import com.embedpdf.ActionsConfig
 import com.embedpdf.ActionsJavaScriptConfig
+import com.embedpdf.CommandExecuteResultExecuted
+import com.embedpdf.CommandExecuteResultRejected
 import com.embedpdf.DocumentInfo
 import com.embedpdf.PdfException
 import com.embedpdf.PdfViewer
@@ -10,11 +16,17 @@ import com.embedpdf.RenderConfig
 import com.embedpdf.SearchCapability
 import com.embedpdf.SearchConfig
 import com.embedpdf.StageConfig
+import com.embedpdf.StandardCommandCompletion
+import com.embedpdf.StandardCommandList
+import com.embedpdf.StandardCommandsPlatform
 import com.embedpdf.ToolId
 import com.embedpdf.ViewerConfig
 import com.embedpdf.ViewerConfigBuilder
+import com.embedpdf.commands
+import com.embedpdf.fail
 import com.embedpdf.javascript.JavaScriptSandboxEngineFactory
 import com.embedpdf.search
+import com.embedpdf.setCommandsPlatform
 import com.embedpdf.toolSwitcher
 import com.embedpdf.viewerConfig
 import kotlinx.coroutines.CoroutineStart
@@ -99,6 +111,78 @@ suspend fun openWithJavaScript(context: Context, bytes: ByteArray) {
                 viewer.destroy()
             }
         }
+    }
+    // endregion
+}
+
+// The clipboard and the files the standard commands need from the app.
+// region commands-platform
+class AppCommandsPlatform(
+    private val context: Context,
+    // Shows a save dialog, say. Runs on the main thread.
+    private val onSaveFile: (bytes: ByteArray, fileName: String, contentType: String) -> Unit,
+) : StandardCommandsPlatform {
+    // The viewer calls these on its own thread.
+    private val main = Handler(Looper.getMainLooper())
+
+    override fun saveFile(bytes: ByteArray, fileName: String, contentType: String) {
+        main.post { onSaveFile(bytes, fileName, contentType) }
+    }
+
+    override fun copyText(text: String, completion: StandardCommandCompletion) {
+        main.post {
+            try {
+                val clipboard = context.getSystemService(ClipboardManager::class.java)
+                clipboard.setPrimaryClip(ClipData.newPlainText("PDF text", text))
+                completion.finish()
+            } catch (e: Throwable) {
+                completion.fail(e)
+            }
+        }
+    }
+
+    // Only snapshot:copy calls this, from the RENDER list. An image needs a content provider to copy.
+    override fun copyImage(png: ByteArray, completion: StandardCommandCompletion) {
+        completion.fail(UnsupportedOperationException("this app doesn't copy images"))
+    }
+}
+// endregion
+
+/** A viewer with the ready-made commands for its plugins. */
+fun viewerWithStandardCommands(platform: AppCommandsPlatform): PdfViewer {
+    // region standard-commands
+    val viewer = PdfViewer(
+        ViewerConfigBuilder()
+            .stage(StageConfig())
+            .interaction()
+            .selection()
+            .history()
+            .commands()
+            // Name only the lists whose plugins you install.
+            .standardCommands(
+                listOf(
+                    StandardCommandList.STAGE,
+                    StandardCommandList.SELECTION,
+                    StandardCommandList.HISTORY,
+                    StandardCommandList.DOCUMENT,
+                ),
+            ),
+    )
+    viewer.setCommandsPlatform(platform)
+    // endregion
+    return viewer
+}
+
+/** Lists the commands a menu would show, and runs one. */
+suspend fun runACommand(viewer: PdfViewer, document: DocumentInfo) {
+    // region run-command
+    val commands = viewer.commands()
+    for (command in commands.commands(document).filter { it.visible }) {
+        println("${command.label} ${command.shortcuts}${if (command.enabled) "" else " (disabled)"}")
+    }
+    when (val result = commands.execute("zoom:fit-width", document)) {
+        is CommandExecuteResultExecuted -> println("done")
+        is CommandExecuteResultRejected -> println("didn't run: ${result.reason}")
     }
     // endregion
 }
