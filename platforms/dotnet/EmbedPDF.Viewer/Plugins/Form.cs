@@ -185,7 +185,7 @@ public sealed class FormCapability : IDisposable
         return Ffi.ToPublic(await viewer.RunCancellable(token => handle.SetButtonImage(Ffi.ToFfi(field), bytes, token), cancellationToken).ConfigureAwait(false));
     }
 
-    /// <summary>Deletes a widget; answers its field after, or <see langword="null"/> when the field went with it.</summary>
+    /// <summary>Deletes a widget; answers its field after, or <see langword="null"/> when the widget was in no field. The field stays: delete one with a single widget with <see cref="DeleteAsync"/>, since this call may refuse it.</summary>
     public async Task<FormField?> DeleteWidgetAsync(AnnotationRef widget, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(widget);

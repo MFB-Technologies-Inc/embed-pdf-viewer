@@ -25,8 +25,9 @@ of device pixels in one unit:
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#viewport)]
 
 Nothing is laid out until the stage has a size. A page you go to before then is remembered, and the
-document opens there. The list also holds up to two pages on each side of the viewport, for you to
-prepare: their `VisibleRect` is empty. `ScreenX` and `ScreenY` are the page's top left in the viewport.
+document opens there. The list also holds up to two pages, or two spreads, on each side of the
+viewport, for you to prepare: their `VisibleRect` is empty. `ScreenX` and `ScreenY` are the page's
+top left in the viewport.
 
 `ObserveEvents` tells you when to draw again: `CameraChanged` on every frame of a scroll or a zoom,
 and `MotionEnded` when an animation or a glide comes to rest. A wheel or a plain drag ends without

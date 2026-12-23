@@ -142,6 +142,20 @@ field:
 
 An event set to `null` loses its action, and one you leave out keeps it.
 
+The other types look like this. `fields` takes the same list of names as `targets`, or `null` for
+every field, and `next` on any action holds a list of actions to run after it:
+
+```json
+{ "type": "goto", "destination": { "kind": "fit", "page": { "kind": "objectNumber", "objectNumber": 3 } } }
+{ "type": "named", "name": "NextPage" }
+{ "type": "uri", "uri": "https://example.com" }
+{ "type": "hide", "targets": [{ "kind": "name", "name": "details" }], "hide": true }
+{ "type": "submit-form", "url": "https://example.com/forms", "fields": null }
+{ "type": "javascript", "script": "app.alert('Hello')" }
+```
+
+The page's `objectNumber` is its `PageRef.PageObjectNumber`.
+
 The events are `activate`, `cursorEnter`, `cursorExit`, `mouseDown`, `mouseUp`, `focus`, `blur`,
 `pageOpen`, `pageClose`, `pageVisible` and `pageInvisible`. The types are `javascript`, `goto`,
 `uri`, `named`, `hide`, `reset-form` and `submit-form`. A script, a submission or a web address
@@ -240,6 +254,10 @@ can't be repeated, which `CanRepeatAsync` tells you first. One call reaches up t
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DesigningForms.cs#remove)]
 
+Delete the field, not the widget, when it has only one. `DeleteWidgetAsync` never deletes the field:
+on a last widget it throws `invalid-input`, or leaves a field that shows nowhere, depending on how
+the file stores the two.
+
 `RemoveWidgetAsync` is different: it takes the widget out of its field and leaves it on the page,
 where it belongs to no field and takes no input. It's for untangling a broken form.
 
@@ -300,7 +318,7 @@ own format. FDF and XFDF aren't supported for forms.
 | Add, change, copy or delete fields | `doc.forms.modify` | `CanDesignAsync` |
 | Style, move or turn a widget, or give it an action | `doc.annotate.modify` too | `PdfViewer.AllowsAsync` |
 | Write scripts, and actions that submit or open an address | `doc.forms.script` | `CanWriteScriptsAsync` |
-| Export a bundle | `doc.forms.read` and `doc.download` | `CanReadAsync` |
+| Export a bundle | `doc.forms.read` and `doc.download` | `CanReadAsync` and `PdfViewer.AllowsAsync` |
 | Import and keep who made each field | `doc.forms.import` too | `CanRestoreAttributionAsync` |
 | Assign fields to a group, or to anyone | `fields:set-group` | `CanSetGroupAsync`, `CanAssignAsync` |
 

@@ -126,15 +126,19 @@ Here `item` is one of the items above and `target` a `FocusTarget` for its contr
 `NotifyWidgetEventAsync` tells the form where the cursor is, which `GetFocusedFieldAsync` and
 `FocusNextAsync` start from. `FocusNextAsync` answers `false` when there's no field to go to or,
 without `Stage`, when the next field has no control attached. It doesn't skip that field, so attach
-a control to each one.
-`MoveInGroupAsync` moves between the buttons of a radio group, for the arrow keys.
+a target to each one. For a field Tab should pass over, attach one whose `TakesCursor` returns
+`false`.
+
+`MoveInGroupAsync` is for the arrow keys in a radio group. It moves to the next button, selects it
+and runs its click action, so don't do either again yourself. Without `Stage` it answers `false`
+when that button has no control attached.
 
 For a click on a check box or a radio button, set the value yourself with `SetValueAsync`: a
 `Checked` for a check box, and a `Value` with the button's export value for a radio button. Then, as
 for any button, call `ActivateAsync`, which runs the widget's click action and never changes the
-value by itself. Actions need the [`Actions` plugin](actions.md); without it the call does nothing. A widget
-can also have actions for the press and the release, which `ActivateAsync` doesn't run. Send those
-with `NotifyWidgetEventAsync` as `MouseDown` and `MouseUp`.
+value by itself. Actions need the [`Actions` plugin](actions.md); without it the call does nothing.
+A widget can also have actions for the press and the release, which `ActivateAsync` doesn't run.
+Send those with `NotifyWidgetEventAsync` as `MouseDown` and `MouseUp`.
 
 ### Settings
 
@@ -173,9 +177,10 @@ Here `form` is the <xref:EmbedPDF.FormCapability> from above:
 
 `ExportValuesAsync` writes every exportable value as JSON, and `ImportValuesAsync` takes the same
 JSON back, so you can keep a user's answers apart from the PDF and fill a fresh copy later.
-`ResetAsync` returns every field to its default, or only the fields you name. It skips image fields
-and signature fields, even when you name them, so a photo or a drawn signature stays. Clear a
-picture with `SetFieldImageAsync(field, null)`, and a drawn mark with
+`ResetAsync` returns every field to its default, or only the fields you name. You set a field's
+default with `DefaultValue` in a <xref:EmbedPDF.FormFieldPatch>. The reset skips image fields and
+signature fields, even when you name them, so a photo or a drawn signature stays. Clear a picture
+with `SetFieldImageAsync(field, null)`, and a drawn mark with
 <xref:EmbedPDF.SignatureCapability.ClearFieldAsync*>.
 
 The JSON is an object of values by field name. An import is one undo step. A name the document
@@ -295,9 +300,10 @@ signature itself invalid: only the time is the signer's word again.
 `Revocation` says whether a certificate was withdrawn, and `Unknown` leaves the summary as it was.
 Show "not revoked" only when it is `Good` and `RevocationAnswered` is `true`, because a certificate
 that needs no answer reads `Good` too. The answers come from the file. To fetch missing ones, set
-`SignatureConfig.ValidationRevocation` and a
-[transport](signature-workflows.md#timestamp-signatures). The cost is privacy: each check, also the
-one when a document opens, then tells the issuer that someone is looking at that signature.
+`SignatureConfig.ValidationRevocation`, a [transport](signature-workflows.md#timestamp-signatures)
+and [trust](#trust-from-your-own-server): without trusted certificates nothing is asked. The cost is
+privacy: each check, also the one when a document opens, then tells the issuer that someone is
+looking at that signature.
 
 `LongTerm` says whether the file alone is enough to check the signature
 [years from now](signature-workflows.md#keep-a-signature-checkable-for-years), and `Missing` what

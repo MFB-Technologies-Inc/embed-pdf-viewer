@@ -66,7 +66,7 @@ public sealed class StageCapability : IDisposable
     public async Task<StageScrollMetrics> GetScrollMetricsAsync(CancellationToken cancellationToken = default) =>
         Ffi.ToPublic(await viewer.Run(() => handle.ScrollMetrics(), cancellationToken).ConfigureAwait(false));
 
-    /// <summary>The pages to draw, in order: those at least partly in the viewport and, in a scrolling layout, up to two on each side of them. One off screen has an empty <see cref="StageVisiblePage.VisibleRect"/>.</summary>
+    /// <summary>The pages to draw, in order: those at least partly in the viewport and, in a scrolling layout, up to two pages, or two spreads, on each side of them. One off screen has an empty <see cref="StageVisiblePage.VisibleRect"/>.</summary>
     public async Task<IReadOnlyList<StageVisiblePage>> GetVisiblePagesAsync(CancellationToken cancellationToken = default) =>
         [.. (await viewer.Run(() => handle.VisiblePages(), cancellationToken).ConfigureAwait(false)).Select(Ffi.ToPublic)];
 

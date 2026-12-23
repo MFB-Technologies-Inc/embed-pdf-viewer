@@ -136,6 +136,9 @@ public static class Text
     public static async Task SelectFromCode(SelectionCapability selection, PageRef page)
     {
         #region select-from-code
+        // Load the page first, or the selection has no rectangles yet and can't be marked.
+        await selection.EnsureLoadedAsync(page);
+
         // The first 40 characters of a page.
         await selection.SelectAsync(new SelectionInput.Span(page, 0, 40));
 

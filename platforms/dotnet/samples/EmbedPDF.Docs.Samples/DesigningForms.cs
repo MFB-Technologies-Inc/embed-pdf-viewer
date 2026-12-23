@@ -234,8 +234,8 @@ public static class DesigningForms
         // The field and every widget.
         await form.DeleteAsync(old);
 
-        // One widget. The answer is null when it was the last and the field went too.
-        if (field.Widgets is [{ AnnotationRef: { } widget }, ..])
+        // One widget of several. The answer is the field without it.
+        if (field.Widgets is [{ AnnotationRef: { } widget }, _, ..])
         {
             FormField? left = await form.DeleteWidgetAsync(widget);
         }

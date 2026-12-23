@@ -178,7 +178,7 @@ given up on the call. Four optional members of `ISyncStorage` tune it:
 
 | Member | Default | What it does |
 |---|---|---|
-| `StorageTimeout` | 30 seconds | The limit of each acquire, load and commit, retries included. |
+| `StorageTimeout` | 30 seconds | The limit of each acquire, load and commit. A retry gets the same time again. |
 | `WorkerTimeout` | 120 seconds | The limit of each write to the document, unlock check, restore and recovery copy. |
 | `RetryDecisionTimeout` | 5 minutes | How long a failed edit waits for your retry. |
 | `RequireExisting` | `false` | `true` fails the open with `missing-checkpoint` when the slot is empty, for an app that knows it shouldn't be. |
@@ -225,8 +225,9 @@ The refused edit is lost, and so is anything else you haven't stored, such as a 
 ## Connect every document
 
 Instead of wiring each document after it opens, give the viewer an
-<xref:EmbedPDF.ISyncConnector>. It runs for each document opened in the viewer's order, before the
-document's plugins exist, so no edit can come before it. `IRoom` stands for your transport:
+<xref:EmbedPDF.ISyncConnector>. It runs for each document you open without a `Sync` in its
+<xref:EmbedPDF.OpenDocumentOptions>, before the document's plugins exist, so no edit can come before
+it. `IRoom` stands for your transport:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Sync.cs#connector)]
 
@@ -251,8 +252,12 @@ not why: the cause goes to the viewer's logger at the debug level, so catch it i
 server-order close doesn't wait for what you're sending, so keep the transport open until the
 connection is disposed.
 
-To leave one document out, open it with `Sync = OpenSync.Off`. A document you open in the other
-order isn't connected either, so wire that one yourself.
+To leave one document out, open it with `Sync = OpenSync.Off`.
+
+> [!IMPORTANT]
+> A document whose open names an order, as in the first examples on this page, isn't connected, even
+> when it's the viewer's own order. It exchanges nothing and reports no error. Leave `Sync` out, or
+> wire that document yourself.
 
 ## What pauses the exchange
 

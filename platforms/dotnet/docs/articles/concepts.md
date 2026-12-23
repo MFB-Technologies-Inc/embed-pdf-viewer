@@ -283,7 +283,8 @@ Your callbacks run on one of two threads, and each interface's remarks say which
   `ISignatureTrustProvider.TrustAnchorsAsync`. These may take their time.
 
 A callback that throws never crashes the engine. A member that can return an error answers the
-kernel with your exception's message, a `bool` member answers `false`, and the rest are logged
+kernel with your exception's message, a `bool` member answers `false` (`true` for the two on
+<xref:EmbedPDF.IFormFocusTarget>), and the rest are logged
 through the viewer's `ILogger` and dropped. Set the logger with
 <xref:EmbedPDF.PdfViewerOptions.Logger> to see them.
 

@@ -14,8 +14,9 @@ namespace EmbedPDF;
 public sealed record ViewerSyncOptions(SyncOrder Order)
 {
     /// <summary>
-    /// Connects each document opened in <see cref="Order"/>. A document opened
-    /// in the other order, or with <see cref="OpenSync.Off"/>, is not connected.
+    /// Connects each document opened without an <see cref="OpenDocumentOptions.Sync"/>
+    /// of its own. A document whose open names one, this <see cref="Order"/>
+    /// included, is not connected.
     /// <see langword="null"/> keeps the order alone, and the app calls
     /// <see cref="DocumentSync"/> itself.
     /// </summary>

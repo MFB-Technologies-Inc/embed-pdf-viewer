@@ -34,8 +34,10 @@ The examples from here on take `redaction`, the document's <xref:EmbedPDF.Redact
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Redaction.cs#mark)]
 
 `MarkSelectionAsync` needs the `Selection` plugin and `MarkMatchesAsync` the `Search` plugin, or
-they throw `unsupported`. `MarkMatchesAsync` runs the query as the document's search, so it replaces
-the one the user had. Cancelling it keeps the marks made so far.
+they throw `unsupported`. After selecting from code, check that `MarkSelectionAsync` returned a mark
+for each page you meant: it makes none, with no error, on a page whose text [wasn't loaded
+first](text.md#select-text). `MarkMatchesAsync` runs the query as the document's search, so it
+replaces the one the user had. Cancelling it keeps the marks made so far.
 
 > [!IMPORTANT]
 > A search finds only text the PDF has as text. A scanned page without a text layer has none, a word

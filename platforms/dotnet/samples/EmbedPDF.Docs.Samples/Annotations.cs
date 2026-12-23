@@ -51,7 +51,8 @@ public static class Annotations
         #region mark-selection
         using var drafts = annotations.GetDrafts();
 
-        // One annotation per page the selection covers; empty when no text is selected.
+        // One annotation per page the selection covers; empty when no text is selected,
+        // or when the text layout of the selected pages wasn't loaded.
         // This clears the text selection. Pass clear: false to keep it.
         var marks = await drafts.CreateFromSelectionAsync(ToolId.Underline);
         #endregion

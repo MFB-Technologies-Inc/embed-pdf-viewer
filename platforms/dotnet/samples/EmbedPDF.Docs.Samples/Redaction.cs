@@ -48,7 +48,8 @@ public static class Redaction
         // A whole page.
         await redaction.MarkPageAsync(page);
 
-        // The selected text, one mark per page. Empty when nothing is selected.
+        // The selected text, one mark per page. Empty when nothing is selected, or when
+        // code selected it before the pages' text was loaded.
         var selected = await redaction.MarkSelectionAsync();
 
         // Every match of a pattern, here on one page.

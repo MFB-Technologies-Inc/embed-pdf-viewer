@@ -70,7 +70,7 @@ public sealed class RedactionCapability : IDisposable
         return viewer.Run(async () => Ffi.ToPublic(await handle.EstimateCollateral(list is null ? null : [.. list.Select(Ffi.ToFfi)]).ConfigureAwait(false)), cancellationToken);
     }
 
-    /// <summary>Marks the text selection, one mark per page.</summary>
+    /// <summary>Marks the text selection, one mark per page; empty when nothing is selected, or when code selected it before <see cref="SelectionCapability.EnsureLoadedAsync"/> loaded its pages.</summary>
     public Task<IReadOnlyList<RedactionMark>> MarkSelectionAsync(CancellationToken cancellationToken = default) =>
         viewer.RunCancellable(async token => Marks(await handle.MarkSelection(token).ConfigureAwait(false)), cancellationToken);
 

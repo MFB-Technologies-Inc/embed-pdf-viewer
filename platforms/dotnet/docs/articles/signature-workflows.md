@@ -73,8 +73,10 @@ the lines your pad recorded, in points:
 <xref:EmbedPDF.StampMark> also takes [typed text or a picture](stamps.md#make-stamps).
 `StampCapability.ArmAsync` arms a stored mark instead: with
 [pointer input](viewing.md#pointer-touch-and-wheel) reaching the viewer, the next click on a
-signature field does what the mode says, and a click anywhere else places a stamp. A library lives
-in memory until you save it with `StampCapability.PersistAsync`.
+signature field does what the mode says. On an image field the mark goes in as its picture, on a
+signed or disabled field nothing happens and the mark stays armed, and anywhere else it's placed as
+a stamp. Fields take only a mark from a library of the `signatures` kind. A library lives in memory
+until you save it with `StampCapability.PersistAsync`.
 
 ## Choose how to sign
 
@@ -133,6 +135,11 @@ A lock can also limit the whole document. Set `Permission` on the
 <xref:EmbedPDF.SignatureFieldLock> to 1, 2 or 3, with the same meaning as the levels in
 [Certify a document](#certify-a-document). The engine then refuses what that level forbids, although
 the signature is an ordinary approval.
+
+> [!IMPORTANT]
+> `Permission` counts only on the document's first signature. On a later one the signing succeeds
+> and the limit is dropped, with no error. The locked fields still lock. After signing, check that
+> `Enforced` from [`GetProtectionAsync`](#what-a-signed-document-refuses) has the level you set.
 
 ## Finish a signer's part
 
@@ -289,9 +296,9 @@ before then to renew it.
 ## What a signed document refuses
 
 <xref:EmbedPDF.SignatureCapability.GetProtectionAsync*> answers two different questions. `Enforced`
-is the level the engine holds the document to, from a certification or from a
-[lock with a `Permission`](#lock-fields), and `null` without either. `Judged` is what keeps
-the signatures valid. `FieldLocks` lists the locks. Here `form` is the document's
+is the level the engine holds the document to, from a certification or from a [lock with a
+`Permission`](#lock-fields) on the first signature, and `null` without either. `Judged` is what
+keeps the signatures valid. `FieldLocks` lists the locks. Here `form` is the document's
 <xref:EmbedPDF.FormCapability>:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/SignatureWorkflows.cs#protection)]
@@ -299,7 +306,7 @@ the signatures valid. `FieldLocks` lists the locks. Here `form` is the document'
 | After | The engine refuses | What breaks a signature without being refused |
 |---|---|---|
 | An approval signature, with no `Permission` in its lock | `SaveMode.Rewrite` | Everything beyond filling in, signing and annotating, such as a new field or a turned page. |
-| A certification, or a lock with a `Permission` | The same, and what its [level](#certify-a-document) forbids | Nothing it allows. |
+| A certification, or a lock with a `Permission` on the first signature | The same, and what its [level](#certify-a-document) forbids | Nothing it allows. |
 | A field lock | The same, and writing the locked fields | As for an approval signature. |
 
 A refusal throws `permission-denied`. After an approval signature the engine lets a breaking change
@@ -331,12 +338,12 @@ is set, and they stay `true` for a field that is already signed, so look at
 
 | Code | What happened |
 |---|---|
-| `invalid-input` | No signer, a bad option, or typed text the form refuses. Adding validation data without a revocation route or trust. |
+| `invalid-input` | No signer, or typed text the form refuses. Adding validation data without a revocation route or trust. |
 | `permission-denied` | The scope doesn't allow it, or a certification or lock forbids it. |
 | `conflict` | A two-step signing is open. For `FinishAsync` and `FillAsync` also a field that is already signed. |
 | `not-found` | No such field, or no prepared signing with that id. |
 | `operation-cancelled` | Your signer threw `OperationCanceledException`. |
-| `operation-failed` | The engine refused the signature or the timestamp, `SignAsync` got a field that is already signed, the authority didn't answer, or the signer threw something else. |
+| `operation-failed` | The engine refused the signature or the timestamp, a `Certify`, `Permission` or `ContentsSizeBytes` is out of range, `SignAsync` got a field that is already signed, the authority didn't answer, or the signer threw something else. |
 
 An authority that is down and one that refuses both arrive as `operation-failed`. `Detail` tells
 them apart for a log, but it's text and may change, so don't parse it: offer to try again in both

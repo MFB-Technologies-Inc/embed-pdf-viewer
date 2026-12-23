@@ -108,6 +108,10 @@ Read the selected text with `ReadTextAsync`.
 > Call <xref:EmbedPDF.SelectionCapability.EnsureLoadedAsync*> for a page before you ask what is at a
 > point on it or where its boxes are. Until then `SelectWordAtAsync`, `SelectLineAtAsync` and
 > `BeginGestureAtAsync` return `false` and the rectangles are empty, with no error.
+>
+> Before you mark a selection made from code, load every page it covers, then select. That goes for
+> `SelectAllAsync` too, with every page of the document. Otherwise `CreateFromSelectionAsync` and the
+> redaction capability's `MarkSelectionAsync` make no mark. Reading the text needs no loading.
 
 `SelectLineAtAsync` takes a whole line, which is what a triple click usually does. The colors are
 yours to draw: `GetSettingsAsync` has a `Color`, and `null` there means your own accent color.

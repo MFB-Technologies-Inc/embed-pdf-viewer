@@ -152,9 +152,9 @@ gestures, and draws `VisiblePages`, each at its `ScreenX` and `ScreenY`, rendere
 `StageReaderModel.RenderScale(...)`. Everything is in viewport units, with the origin at the top
 left and y growing downward.
 
-`VisiblePages` also holds up to two pages on each side of the ones on screen, so you can have them
-ready before they scroll in. A page off screen has an empty `VisibleRect`. Render those last, or at
-a lower scale, to save memory.
+`VisiblePages` also holds up to two pages, or two spreads, on each side of the ones on screen, so
+you can have them ready before they scroll in. A page off screen has an empty `VisibleRect`. Render
+those last, or at a lower scale, to save memory.
 
 | When your view sees | It calls |
 |---|---|

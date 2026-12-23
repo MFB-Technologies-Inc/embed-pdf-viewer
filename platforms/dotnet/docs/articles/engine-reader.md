@@ -75,18 +75,21 @@ You don't set `LD_LIBRARY_PATH`.
 
 ## Fonts
 
-The engine registers no font on its own. Text in a font the PDF doesn't embed draws with a fallback
-font, and you pass that font when you create the engine. The Linux packages bundle DejaVu Sans for
-this; the macOS and Windows packages bundle none, so read a font of your own there. Here `pdf` is
-the document's bytes:
+Text in a font the PDF doesn't embed draws with a font installed on the machine, or with the
+engine's built-in ones, which cover Western European text. For characters neither can draw, pass a
+fallback font when you create the engine. The Linux packages bundle DejaVu Sans for this; the macOS
+and Windows packages bundle none, so read a font of your own there. Here `pdf` is the document's
+bytes:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/EngineReader.cs#startup-font)]
 
 Fonts are registered before `CreateAsync` returns, and the engine copies their bytes, so you can
 reuse the memory once it has. There's no way to add a font to a running engine.
 
-`Fallback = true` puts a font among those tried for characters a page's own fonts can't draw, so add
-one font for each script you expect, such as a Chinese one. Leave `FamilyName` empty and `Weight` at
+`Fallback = true` puts a font among those tried for characters nothing else can draw, and without it
+the font isn't used for them. Add one font for each script you expect, such as a Chinese one. An
+installed font that has the characters still comes first, so the same page can look different on two
+machines. Leave `FamilyName` empty and `Weight` at
 0 to read both from the file. Each `Key` must be different.
 
 ## Coordinates and indexes
@@ -134,7 +137,9 @@ This finds `revenue` in `document`, one slice at a time:
 One call searches until it has covered `MaxPages` pages or found `MaxMatches` matches. Keep
 calling with `NextCursor` until it's `null`. A cursor belongs to its document and query. By
 default the comparison folds case, accents, ligatures and whitespace, so `Cafe` finds `Café`;
-<xref:EmbedPDF.Engine.SearchOptions> has flags to turn each off.
+`MatchCase` and `MatchDiacritics` on <xref:EmbedPDF.Engine.SearchOptions> turn the first two off.
+Any run of whitespace counts as one space, and `IgnoreWhitespace` drops it altogether, so `foo bar`
+also finds `foobar`.
 
 ## When the engine is busy
 

@@ -31,6 +31,10 @@ the usable ones as properties.
 | `Redact` | A mark, see [Redaction](redaction.md) | A double-click marks a word |
 | `Distance`, `Perimeter`, `Area`, `Calibrate` | See [Measure](#measure) | |
 
+A press on an annotation that's already there selects or moves it instead, whatever the tool, so a
+shape can't be started on top of one. A shape with no fill counts only on its line, until it's
+selected.
+
 The text markup tools need the `Selection` plugin. `Stamp` and `Attachment` ask your app for the
 bytes, see [Let the tool ask for a file](stamps.md#let-the-tool-ask-for-a-file).
 

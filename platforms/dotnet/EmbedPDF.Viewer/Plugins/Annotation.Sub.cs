@@ -330,7 +330,8 @@ public sealed class AnnotationDraftsCapability : IDisposable
     /// <summary>
     /// Marks the current text selection (needs <see cref="PdfViewerOptions.Selection"/>)
     /// with a markup tool, one annotation per page; empty when nothing is
-    /// selected. <paramref name="clear"/> drops the text selection afterwards.
+    /// selected, or when code selected it before
+    /// <see cref="SelectionCapability.EnsureLoadedAsync"/> loaded its pages. <paramref name="clear"/> drops the text selection afterwards.
     /// </summary>
     public async Task<IReadOnlyList<AnnotationRef>> CreateFromSelectionAsync(ToolId toolId, bool clear = true, CancellationToken cancellationToken = default)
     {

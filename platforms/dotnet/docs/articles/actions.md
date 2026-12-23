@@ -173,7 +173,10 @@ There's no "ask first" decision. Ask in the handler, as `confirm` does above.
 
 An <xref:EmbedPDF.ActionDispatchResult> has a status for the whole run and one per node, with a
 detail for a node that failed. `GetActionTreeAsync` reads an action without running it, from the
-document, a page, an annotation, a field or an outline item. Run what it returns with
+document, a page, an annotation, a field or an outline item. The last three take a
+<xref:EmbedPDF.PdfObjectRef>, which holds JSON: `{"kind":"objectNumber","objectNumber":22}` with the
+annotation's or outline item's object number, or `{"kind":"fqn","name":"total"}` for a field. A
+shape the engine doesn't know gives `null`, the same as no action. Run what it returns with
 `ExecuteAsync`, and ask `CanExecuteAsync` first if you need to gray out a button.
 
 An executor replaces the viewer's own handling of one kind of action. Here `executor` is this
@@ -182,7 +185,9 @@ class:
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#executor)]
 
 It runs on the thread pool, so it may take its time and call the viewer. The policy is still
-checked first. The last executor registered for a kind wins.
+checked first. The last executor registered for a kind wins. Disposing the registration doesn't
+bring the viewer's own handling back: actions of that kind then do nothing, so keep it for the
+life of the document.
 
 ## Run document JavaScript
 
@@ -199,9 +204,16 @@ Setting `Enabled` without an engine makes every script fail with a message that 
 documents you open after that.
 
 A script can read and write field values, show or hide fields, show an alert, move to a page, and
-ask to print, reset or submit the form. The last two and printing still go through the policy and
-your handlers. A script can't reach the network: `app.launchURL` and `mailDoc` do nothing and
-report `BlockedNetwork`. It has no file access and no .NET types. The API is the part of Acrobat's
+ask to print, reset or submit the form. A submission always goes through the policy and your
+handler. The other two don't:
+
+- A script's reset ignores the policy, so `ResetForm` set to `Block` doesn't stop it.
+- A print from a field's own script, such as a `validate` one, reaches your handler's `Print`
+  whatever the policy says. One from a click script does go through the policy.
+
+Refuse the print in your handler, and leave JavaScript off for a file whose resets you can't accept.
+A script can't reach the network: `app.launchURL` and `mailDoc` do nothing and report
+`BlockedNetwork`. It has no file access and no .NET types. The API is the part of Acrobat's
 JavaScript that forms use, and a call outside it reports `UnsupportedApi`.
 
 XFA scripts never run.

@@ -57,6 +57,10 @@ the mark is and how it looks:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#mark-selection)]
 
+A selection your user dragged is ready to mark. One [made from code](text.md#select-from-code) is
+only when you loaded each of its pages before you selected. Otherwise the call makes no mark, clears
+the selection and reports nothing.
+
 The mark doesn't hold the words it covers. To keep them, read them first with
 <xref:EmbedPDF.SelectionCapability.ReadTextAsync*>, which needs `doc.text.copy`, and write them to
 the mark's `Contents`. To change what a mark covers, set `QuadPoints` in a patch.
@@ -286,8 +290,9 @@ Here `target` is the <xref:EmbedPDF.PageRef> to go to:
 
 This viewer uses the whole page for `FitB`, `FitBH` and `FitBV`. Other readers may fit the content.
 
-`AnnotationLinkTarget.Named` takes `NextPage`, `PrevPage`, `FirstPage` or `LastPage`. You can't
-create a link that opens another file, starts a program or runs a script.
+`AnnotationLinkTarget.Named` takes an <xref:EmbedPDF.AnnotationLinkVerb>: `NextPage`,
+`PreviousPage`, `FirstPage` or `LastPage`. You can't create a link that opens another file, starts a
+program or runs a script.
 
 Any other annotation can carry a link too. The threads capability attaches it:
 
