@@ -147,9 +147,13 @@ suspend fun recoverFromStorageFailures(
         try {
             recovery.retry()
         } catch (e: PdfException) {
-            // The edit was refused, and the document has to be opened again.
-            val status = recovery.status()
-            if (status.state == SyncRecoveryState.REOPEN && status.canDownloadCopy) keepCopy(recovery.downloadCopy())
+            println("not stored: ${e.code}")
+        }
+        // Also after a retry that worked: one that came too late stores the edit but doesn't resume.
+        val status = recovery.status()
+        if (status.state == SyncRecoveryState.REOPEN) {
+            println("close the document and open it again")
+            if (status.canDownloadCopy) keepCopy(recovery.downloadCopy())
         }
     }
     // endregion

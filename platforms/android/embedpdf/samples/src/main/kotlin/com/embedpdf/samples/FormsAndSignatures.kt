@@ -15,6 +15,7 @@ import com.embedpdf.FormValueEntry
 import com.embedpdf.FormValueInputChecked
 import com.embedpdf.FormValueInputValue
 import com.embedpdf.PageRef
+import com.embedpdf.PdfException
 import com.embedpdf.PdfViewer
 import com.embedpdf.Rect
 import com.embedpdf.SaveMode
@@ -194,7 +195,12 @@ suspend fun drawVisualSignatures(
             // Without this, a second tap on the same box reports nothing.
             signatures.setTarget(null)
         } else {
-            signatures.place(SignatureMarkSource(mark), SignaturePlaceTargetField(field))
+            try {
+                signatures.place(SignatureMarkSource(mark), SignaturePlaceTargetField(field))
+            } catch (e: PdfException) {
+                println("the mark wasn't placed: ${e.detail}")
+                signatures.setTarget(null)
+            }
         }
     }
     // endregion

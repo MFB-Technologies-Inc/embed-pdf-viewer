@@ -182,6 +182,8 @@ fun FreeTextReader(model: PdfReaderModel) {
     val phase by model.phase.collectAsState()
     val session = (phase as? PdfReaderModel.Phase.Ready)?.session
     var edited by remember(session) { mutableStateOf<AnnotationInfo?>(null) }
+    // Held here, not in the editor, which leaves the composition when its page scrolls away.
+    var text by remember(edited?.annotationRef) { mutableStateOf(edited?.contents.orEmpty()) }
     val annotations by produceState<AnnotationCapability?>(null, session) {
         value = null
         if (session == null) return@produceState
@@ -189,8 +191,14 @@ fun FreeTextReader(model: PdfReaderModel) {
             val capability = session.viewer.annotations(session.document)
             value = capability
             // The FREE_TEXT tool, beginTextEdit and a tap outside the box all report here.
-            capability.observeEvents().collect { event ->
-                if (event is AnnotationEventEditingChanged) edited = event.annotationRef?.let { capability.get(it) }
+            coroutineScope {
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    capability.observeEvents().collect { event ->
+                        if (event is AnnotationEventEditingChanged) edited = event.annotationRef?.let { capability.get(it) }
+                    }
+                }
+                // An edit that was open before this composition, as after a rotation.
+                edited = capability.drafts.editingRef()?.let { capability.get(it) }
             }
         } catch (e: PdfException) {
             Log.w("Reader", e.detail) // the document closed, say
@@ -210,6 +218,8 @@ fun FreeTextReader(model: PdfReaderModel) {
                     FreeTextEditor(
                         capability,
                         box,
+                        text,
+                        onTextChange = { text = it },
                         Modifier.absoluteOffset(rect.left.dp, rect.top.dp).size(rect.width().dp, rect.height().dp),
                     )
                 }
@@ -219,14 +229,19 @@ fun FreeTextReader(model: PdfReaderModel) {
 }
 
 @Composable
-private fun FreeTextEditor(annotations: AnnotationCapability, box: AnnotationInfo, modifier: Modifier) {
-    var text by remember { mutableStateOf(box.contents.orEmpty()) }
+private fun FreeTextEditor(
+    annotations: AnnotationCapability,
+    box: AnnotationInfo,
+    text: String,
+    onTextChange: (String) -> Unit,
+    modifier: Modifier,
+) {
     val focus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     BasicTextField(
         value = text,
         onValueChange = { typed ->
-            text = typed
+            onTextChange(typed)
             scope.launch {
                 try {
                     annotations.drafts.draftContents(typed, box.annotationRef)
@@ -336,7 +351,8 @@ val behavior = tools.setInkBehavior(InkToolBehavior(joinWindow = 2.seconds, stra
 `Duration.ZERO` commits each stroke on its own. A longer window means the annotation, and its undo
 step, appears that much later. With `straightens`, a stroke that strays less than 15% from a
 straight line becomes one, and snaps to horizontal or vertical within 15 degrees. The ink
-highlighter straightens by default.
+highlighter straightens by default. Each tool is set on its own, so changing `INK` leaves
+`INK_HIGHLIGHT` alone.
 
 ## Erase ink
 

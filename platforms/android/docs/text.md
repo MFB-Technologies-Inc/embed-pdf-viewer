@@ -31,6 +31,9 @@ if (result.status == SearchResultStatus.COMPLETE && result.hitCount > 0u) {
 search.clear()
 ```
 
+The scan starts at the stage's current page when the stage plugin is installed. `goToHit(index)`
+jumps to one hit, and a search for an empty text clears the session.
+
 ## Scan without a session
 
 In a suspend function, use the started `viewer` and open `document` with search enabled.
@@ -52,7 +55,7 @@ for (hit in hits) {
 
 > Note: A search hit can carry geometry even when the document doesn't allow you to read the
 > matching text. With `ContentInclusion.WHEN_PERMITTED`, check the optional `snippet` before
-> displaying it.
+> displaying it. `ContentInclusion.ALWAYS` throws `permission-denied` for such a document instead.
 
 ## Follow progress
 

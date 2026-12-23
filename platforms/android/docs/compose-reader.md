@@ -38,6 +38,9 @@ included. Selection handles and a live move, resize or rotate aren't drawn by th
 show once the page re-renders. A form-field tool's preview draws without the field's tint or
 placeholder.
 
+Leave out a feature you don't want instead of turning its plugin off in `configure`: that makes
+every open end in `Failed` with `unsupported`.
+
 Three panels need a plugin no feature installs. Add it in `configure`, and `PdfReader` shows
 its view: `outline()` adds a Bookmarks toggle, `attachment()` an Attachments toggle, and
 `history()` undo and redo under the pages. The thumbnails panel is always there.
@@ -93,8 +96,8 @@ On a ready document, a drag pans, a pinch zooms and a double tap zooms. The feat
 - With `FORMS`, a tap on a field goes to the field, unless a tool other than the default is
   active.
 
-> Note: With `SELECTION`, a pan begins only once the finger has moved more than 10 dp, so a long
-> press can start a selection. The pan starts from where the drag crossed, so the page doesn't
+> Note: With `SELECTION`, a pan begins only once the finger has moved 10 dp past the system's touch
+> slop, so a long press can start a selection. The pan starts from where the drag crossed, so the page doesn't
 > jump, but a still touch no longer stops a fling.
 
 ## Select, move and resize annotations
@@ -121,10 +124,15 @@ val selected by produceState(emptyList<AnnotationInfo>(), session) {
     if (session == null) return@produceState
     try {
         val annotations = session.viewer.annotations(session.document)
-        annotations.observeEvents().collect { event ->
-            if (event is AnnotationEventSelectionChanged || event is AnnotationEventUpdated) {
-                value = annotations.selected()
+        coroutineScope {
+            launch(start = CoroutineStart.UNDISPATCHED) {
+                annotations.observeEvents().collect { event ->
+                    if (event is AnnotationEventSelectionChanged || event is AnnotationEventUpdated) {
+                        value = annotations.selected()
+                    }
+                }
             }
+            value = annotations.selected() // selected before this composition, as after a rotation
         }
     } catch (e: PdfException) {
         Log.w("Reader", e.detail) // the document closed, say
@@ -270,6 +278,9 @@ surface of your own that zooms deep. Make one `RenderViewDemand` for the surface
 `ThumbnailStrip` doesn't scroll to `current` and shows no error. The page list is a snapshot, so
 after a page edit make a new `ThumbnailModel` from the new list.
 
+`PAN` scrolls only while the stage's `registerScrollHandler()` registration is held. `PdfReaderModel`
+makes that call for you with `TOOLS`. Make it yourself for a `StageReaderModel` you build.
+
 `ToolPicker` shows one toggle per tool you name over a `ToolModel`, which `session.tools` holds.
 For a picker of your own, `isSelected`, `isDisabled` and `buttonTapped` on that model follow the
 same rules.
@@ -278,8 +289,22 @@ same rules.
 `TextSelectionActivation.DRAG`, so the reader under it stops panning. That fits a selection mode
 your app switches on. With `LONG_PRESS`, which `PdfReader` uses, a plain drag stays with the
 reader. Set the reader model's `panBeginsOnMovement` to true under such an overlay, so a drag
-moves nothing until it has moved more than 10 dp. When a drag ends on text, the overlay offers Copy
+moves nothing until it is 10 dp past the touch slop. When a drag ends on text, the overlay offers Copy
 in the text toolbar, and TalkBack gets the same action.
+
+`SearchBar` calls its `onActiveHit` for each hit that becomes active. Call the model's
+`revealActiveHit()` there to scroll to it, as `PdfReader` does.
+
+The engine leaves search highlights to the UI. `SearchHighlightOverlay` draws each line of
+each hit on the page, using `highlight.color`, `highlight.activeColor`, and the
+`highlight.blendMode` from `SearchModel.highlight`. The overlay maps page coordinates to the
+frame, so it follows zoom and rotation. `PdfReader` places it below the text selection.
+The overlay takes no touches and adds no semantics.
+
+> Note: Colors accept CSS hex, `rgb()`, `rgba()`, or a basic color name. An unrecognized
+> value uses the plugin's default for that slot. Below API 29, blend modes outside Porter-Duff
+> fall back to multiply. The model reads highlight settings on each state revision, which adds
+> an engine call during scrolling.
 
 ## Draw over a page and take its touches
 
@@ -300,17 +325,6 @@ The viewer asks for haptic feedback through the `feedback` plugin. Install it wi
 `configure = { it.feedback(FeedbackConfig(HapticFeedback(view))) }`. For a viewer you make inside a
 composition, `rememberHapticFeedback()` returns one for the current view. It holds the view weakly,
 so a viewer that outlives the screen drops its feedback instead of keeping the screen alive.
-
-The engine leaves search highlights to the UI. `SearchHighlightOverlay` draws each line of
-each hit on the page, using `highlight.color`, `highlight.activeColor`, and the
-`highlight.blendMode` from `SearchModel.highlight`. The overlay maps page coordinates to the
-frame, so it follows zoom and rotation. `PdfReader` places it below the text selection.
-The overlay takes no touches and adds no semantics.
-
-> Note: Colors accept CSS hex, `rgb()`, `rgba()`, or a basic color name. An unrecognized
-> value uses the plugin's default for that slot. Below API 29, blend modes outside Porter-Duff
-> fall back to multiply. The model reads highlight settings on each state revision, which adds
-> an engine call during scrolling.
 
 ## Enable form input
 

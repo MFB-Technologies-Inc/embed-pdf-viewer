@@ -170,6 +170,7 @@ call or from a read the model made itself.
 - `StageReaderModel` clears it on the next good call of the kind that failed.
 - `ToolModel` clears an action's error on the next good action, and a read's error on the next good
   read.
+- `SearchModel` clears it on a good `searchSubmitted()` or `clearButtonTapped()`.
 - `TextSelectionModel` clears it on the next `dragBegan` or `clear`.
 
 The cost is that code that polls `error` can miss a failure a later success cleared. Collect it to
@@ -188,7 +189,8 @@ the engine first invalidates the page, and rises by one each time. To show a str
 drawn, draw the items of an `AnnotationOverlayModel` over the page.
 
 To select text, call `dragBegan`, `dragChanged` and `dragEnded` on `TextSelectionModel` with page
-points, and draw its `rects`.
+points, and draw its `rects`. Pass `TextSelectionModel.Start.WORD` to `dragBegan` to begin from the
+word under the finger.
 
 ### Know the costs
 

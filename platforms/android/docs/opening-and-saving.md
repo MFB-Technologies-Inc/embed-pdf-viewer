@@ -24,6 +24,9 @@ if (document.status == DocumentStatus.LOCKED) {
 > Note: A locked PDF opens with status `LOCKED`. The open can succeed even when you supply the
 > wrong password. Wait for `READY` before calling plugins that need the document's contents.
 
+An open also makes its tab the active one, unless you pass `activate = false`. Calls that take an
+optional document act on the active tab when you leave it out.
+
 ## Open a URL or a content URI
 
 The default `HttpDocumentFetcher` fetches URLs. Supply your own instance to configure the
@@ -304,3 +307,7 @@ viewer.close(document)
 viewer.destroy()
 viewer.close()
 ```
+
+Edits you haven't saved are gone when a tab closes. `closeAll()` closes every tab in order. Calling
+`viewer.close()` without `destroy()` stops the engine but skips the orderly close, so no closed
+events arrive.

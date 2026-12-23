@@ -188,5 +188,5 @@ coroutineScope {
 ```
 
 With nothing to undo, `undo()` does nothing and no event arrives. The limit on how many steps the
-history keeps is one of its settings, set with `updateSettings` and shared by every document in the
+history keeps is 100 by default, set with `updateSettings` and shared by every document in the
 viewer.

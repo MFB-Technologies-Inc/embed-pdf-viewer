@@ -55,7 +55,8 @@ one, and changes from before it are refused the same way.
 ### Bring a late copy up to date
 
 A copy that joins later applies a snapshot first. The first two parameters are a copy that's up to
-date, the last two are the one that joins.
+date, the last two are the one that joins. The snapshot has to come from your own server or a copy
+you trust, because this call checks nobody's rights.
 
 <!-- sample: Sync.kt#snapshot -->
 ```kotlin
@@ -73,9 +74,9 @@ that each apply on their own, in order.
 
 ### Check whose change it is
 
-> Important: `apply(change)` trusts what it's given and checks nobody's rights. Use it only for
-> changes your own server already checked. For a change that is one person's, pass their
-> [`SyncAuthor`]. Build it from your app's authenticated session for the sender, never from the
+> Important: `apply` without an author, for a change or a snapshot, trusts what it's given and
+> checks nobody's rights. Use it only for what your own server already checked. For a change or a
+> snapshot that is one person's, pass their [`SyncAuthor`]. Build it from your app's authenticated session for the sender, never from the
 > records, which can claim to be from anyone.
 
 With an author, `apply` checks each record against that person's `scope` and leaves out what it
@@ -205,15 +206,20 @@ recovery.failureFlow.collect {
     try {
         recovery.retry()
     } catch (e: PdfException) {
-        // The edit was refused, and the document has to be opened again.
-        val status = recovery.status()
-        if (status.state == SyncRecoveryState.REOPEN && status.canDownloadCopy) keepCopy(recovery.downloadCopy())
+        println("not stored: ${e.code}")
+    }
+    // Also after a retry that worked: one that came too late stores the edit but doesn't resume.
+    val status = recovery.status()
+    if (status.state == SyncRecoveryState.REOPEN) {
+        println("close the document and open it again")
+        if (status.canDownloadCopy) keepCopy(recovery.downloadCopy())
     }
 }
 ```
 
-A waiting edit gets one `retry()`. If it fails, `status().state` is `REOPEN`: close the document and
-open it again. `downloadCopy()` returns the file with the edits that weren't stored, as a separate
+A waiting edit gets one `retry()`. If it fails, or comes after those 5 minutes, `status().state` is
+`REOPEN`: close the document and open it again. A commit your storage answers with `STALE` can't be
+retried, so it refuses the edit at once and `failureFlow` stays silent. `downloadCopy()` returns the file with the edits that weren't stored, as a separate
 PDF, and needs `doc.download`.
 
 ## Connect every document

@@ -32,6 +32,8 @@ import com.embedpdf.annotations
 import com.embedpdf.compose.PdfReader
 import com.embedpdf.models.PdfReaderModel
 import com.embedpdf.models.localRect
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 // An editor over a free text box while its text is being edited.
@@ -43,6 +45,8 @@ fun FreeTextReader(model: PdfReaderModel) {
     val phase by model.phase.collectAsState()
     val session = (phase as? PdfReaderModel.Phase.Ready)?.session
     var edited by remember(session) { mutableStateOf<AnnotationInfo?>(null) }
+    // Held here, not in the editor, which leaves the composition when its page scrolls away.
+    var text by remember(edited?.annotationRef) { mutableStateOf(edited?.contents.orEmpty()) }
     val annotations by produceState<AnnotationCapability?>(null, session) {
         value = null
         if (session == null) return@produceState
@@ -50,8 +54,14 @@ fun FreeTextReader(model: PdfReaderModel) {
             val capability = session.viewer.annotations(session.document)
             value = capability
             // The FREE_TEXT tool, beginTextEdit and a tap outside the box all report here.
-            capability.observeEvents().collect { event ->
-                if (event is AnnotationEventEditingChanged) edited = event.annotationRef?.let { capability.get(it) }
+            coroutineScope {
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    capability.observeEvents().collect { event ->
+                        if (event is AnnotationEventEditingChanged) edited = event.annotationRef?.let { capability.get(it) }
+                    }
+                }
+                // An edit that was open before this composition, as after a rotation.
+                edited = capability.drafts.editingRef()?.let { capability.get(it) }
             }
         } catch (e: PdfException) {
             Log.w("Reader", e.detail) // the document closed, say
@@ -71,6 +81,8 @@ fun FreeTextReader(model: PdfReaderModel) {
                     FreeTextEditor(
                         capability,
                         box,
+                        text,
+                        onTextChange = { text = it },
                         Modifier.absoluteOffset(rect.left.dp, rect.top.dp).size(rect.width().dp, rect.height().dp),
                     )
                 }
@@ -80,14 +92,19 @@ fun FreeTextReader(model: PdfReaderModel) {
 }
 
 @Composable
-private fun FreeTextEditor(annotations: AnnotationCapability, box: AnnotationInfo, modifier: Modifier) {
-    var text by remember { mutableStateOf(box.contents.orEmpty()) }
+private fun FreeTextEditor(
+    annotations: AnnotationCapability,
+    box: AnnotationInfo,
+    text: String,
+    onTextChange: (String) -> Unit,
+    modifier: Modifier,
+) {
     val focus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     BasicTextField(
         value = text,
         onValueChange = { typed ->
-            text = typed
+            onTextChange(typed)
             scope.launch {
                 try {
                     annotations.drafts.draftContents(typed, box.annotationRef)

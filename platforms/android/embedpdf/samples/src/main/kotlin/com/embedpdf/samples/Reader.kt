@@ -45,6 +45,8 @@ import com.embedpdf.models.ThumbnailModel
 import com.embedpdf.models.localRect
 import com.embedpdf.pageNavigator
 import com.embedpdf.render
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 // The ready-made reader and its components.
@@ -151,10 +153,15 @@ fun OutliningReader(model: PdfReaderModel) {
         if (session == null) return@produceState
         try {
             val annotations = session.viewer.annotations(session.document)
-            annotations.observeEvents().collect { event ->
-                if (event is AnnotationEventSelectionChanged || event is AnnotationEventUpdated) {
-                    value = annotations.selected()
+            coroutineScope {
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    annotations.observeEvents().collect { event ->
+                        if (event is AnnotationEventSelectionChanged || event is AnnotationEventUpdated) {
+                            value = annotations.selected()
+                        }
+                    }
                 }
+                value = annotations.selected() // selected before this composition, as after a rotation
             }
         } catch (e: PdfException) {
             Log.w("Reader", e.detail) // the document closed, say

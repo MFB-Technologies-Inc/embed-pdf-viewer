@@ -36,7 +36,7 @@ A render is unrotated unless you pass a rotation in its options, and a thumbnail
 
 A document ID identifies one open tab. A `PageRef` identifies a page through reordering, and
 `PageInfo.index` is its current zero-based position. Store refs when you need an action to address
-the same page after an edit. Read positions again after a pages-changed event.
+the same page after an edit. A deleted page's number never goes to another page. Read positions again after a pages-changed event.
 
 In a suspend function, take `pages` from `viewer.pages(document)` on a started viewer with
 `pageEdit` installed, and check that it has at least three entries before moving the third page.
@@ -83,6 +83,8 @@ showing those controls. Use each plugin's `can*` methods for its own actions.
 val canPrint = viewer.allows(DocumentPermission.PRINT, document)
 val canCopy = viewer.allows(DocumentPermission.TEXT_COPY, document)
 ```
+
+`allows` is false for a document that is locked, failed or no longer open.
 
 ## Watch events and handle errors
 
@@ -134,7 +136,7 @@ show()
 
 Collect the started `viewer`'s reported errors from a coroutine to log asynchronous failures
 such as listener or callback exceptions. When a fetcher throws, the viewer reports that
-exception through the flow. The pending open also fails with a `PdfException` that carries its
+exception through the flow, which keeps the newest 16 for a slow collector. The pending open also fails with a `PdfException` that carries its
 message.
 
 <!-- sample: Concepts.kt#reported-errors -->

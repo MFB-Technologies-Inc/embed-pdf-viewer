@@ -206,7 +206,12 @@ signatures.observeEvents().collect { event ->
         // Without this, a second tap on the same box reports nothing.
         signatures.setTarget(null)
     } else {
-        signatures.place(SignatureMarkSource(mark), SignaturePlaceTargetField(field))
+        try {
+            signatures.place(SignatureMarkSource(mark), SignaturePlaceTargetField(field))
+        } catch (e: PdfException) {
+            println("the mark wasn't placed: ${e.detail}")
+            signatures.setTarget(null)
+        }
     }
 }
 ```
@@ -215,7 +220,7 @@ signatures.observeEvents().collect { event ->
 
 | Mode | A mark placed in a field |
 |---|---|
-| `SIGN`, the default | Signs with the viewer's signer. Without one it throws `invalid-input`. |
+| `SIGN`, the default | Signs with the viewer's signer. Without one it throws `invalid-input`. With the `allowCertify` setting on, the first mark sends `SignatureEventSignRequested` instead. |
 | `VISUAL` | Is drawn in, and nothing is sealed. |
 | `FINISH` | Is drawn in. `finish` seals it later. |
 | `ASK` | Isn't drawn. `SignatureEventSignRequested` arrives, and your app decides. |
@@ -256,7 +261,9 @@ instead, as [described below](#save-or-sign-with-open-editors).
 ## Configure signature HTTP requests
 
 Set `viewer.setSignatureTransport(HttpSignatureTransport())` alongside your signer and trust
-anchors when your signing or validation configuration uses a timestamp or revocation route.
+anchors when your signing or validation configuration uses a timestamp or revocation route. Set those routes
+on `SignatureConfig`, as `timestampAuthority` and `revocation`, or a timestamp authority for one
+signing on `SignatureSignInput`.
 Use `viewer.setTrust(TrustAnchors.fromAssets(context.assets, listOf("trust/our-ca.pem")))`
 with your asset path. The transport uses `HttpURLConnection` and sends one POST per request.
 The engine handles retries, delays, status interpretation, and error text.
