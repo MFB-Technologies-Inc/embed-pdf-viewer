@@ -209,6 +209,14 @@ Redaction works on what a page shows. The same name can also be in the document'
 metadata, in the outline, in an attached file or in a form field elsewhere, and a mark doesn't reach
 any of those. Check them with the [metadata, outline and attachment](/docs/native/dotnet/articles/document-structure) plugins.
 
+> \[!IMPORTANT]
+> Some text no call in the viewer shows, removes or finds. In a tagged PDF, a tag can have a title, a
+> table summary, properties or an ID that repeats the text you removed. Named destinations, page
+> label prefixes, the document's scripts and article threads have text of their own too. A rewrite
+> keeps all of it. If any of that could hold what you removed, share
+> [pictures or an extract](/docs/native/dotnet/articles/redaction#when-a-rewrite-isnt-enough). An extract leaves it out, except the titles
+> of article threads.
+
 ## Save the redacted file
 
 Save with `SaveMode.Rewrite` and give people that file. A rewrite holds the document as it is now
@@ -233,7 +241,8 @@ fields or what comments and links say.
 > In this version, something you removed can stay in a rewritten file, with all its text, when
 > anything else in the file still refers to it. It's gone from the pages and from every list, and no
 > error tells you. That goes for redacted and deleted annotations of any kind, form fields, deleted
-> pages and attached files. The text, images and drawings of a page you keep don't have this problem.
+> pages and attached files. The text, images and drawings of a page you keep don't have this problem,
+> but [a tag can repeat them](/docs/native/dotnet/articles/redaction#what-is-removed-and-what-isnt).
 
 You can't see from the viewer whether something refers to it. A tagged PDF refers to its
 annotations and fields, a form to its calculated fields, a bookmark or a link to its page, and a
@@ -284,11 +293,11 @@ outline or the document's list of attached files.
 A signature covers the exact bytes of the file, so a signed document refuses `SaveMode.Rewrite` with
 `permission-denied`. What that means for redaction depends on the signature:
 
-| Document                                                                                                                        | Marking and applying                                                                                                                                                                        | Clean file                                                                                                                                                      |
-| ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Not signed                                                                                                                      | Allowed                                                                                                                                                                                     | `SaveMode.Rewrite`, or [pictures or an extract](/docs/native/dotnet/articles/redaction#when-a-rewrite-isnt-enough) when a mark covered an annotation or a field |
-| Signed with an approval signature, also one that locks fields only                                                              | Allowed                                                                                                                                                                                     | None from a save. The rewrite is refused, and the incremental save still holds the removed content.                                                             |
-| Certified, or a [lock with a `Permission`](/docs/native/dotnet/articles/signature-workflows#lock-fields) on the first signature | `CanApplyAsync` is `false`, but the apply still goes through: [ask first](/docs/native/dotnet/articles/redaction#permissions). Marking is refused at levels 1 and 2, and allowed at level 3 | None                                                                                                                                                            |
+| Document                                                                                                                        | Marking and applying                                                                                                                                                                                                                      | Clean file                                                                                                                                                      |
+| ------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Not signed                                                                                                                      | Allowed                                                                                                                                                                                                                                   | `SaveMode.Rewrite`, or [pictures or an extract](/docs/native/dotnet/articles/redaction#when-a-rewrite-isnt-enough) when a mark covered an annotation or a field |
+| Signed with an approval signature, also one that locks fields only                                                              | Allowed                                                                                                                                                                                                                                   | None from a save. The rewrite is refused, and the incremental save still holds the removed content.                                                             |
+| Certified, or a [lock with a `Permission`](/docs/native/dotnet/articles/signature-workflows#lock-fields) on the first signature | `CanApplyAsync` is `false`, but the apply still goes through: [ask first](/docs/native/dotnet/articles/redaction#permissions). Marking is refused at levels 1 and 2. At level 3 it's allowed, and the mark alone breaks the certification | None                                                                                                                                                            |
 
 > \[!IMPORTANT]
 > The middle row is the dangerous one. The redaction works, the document on screen looks right, and

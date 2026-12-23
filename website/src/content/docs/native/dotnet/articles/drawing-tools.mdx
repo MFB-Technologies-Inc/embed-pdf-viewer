@@ -94,13 +94,19 @@ name such as `crosshair`. Map it to your framework's cursors, and ask again on
 The handles are there even though nothing draws them, also while a drawing tool is active. Draw yours
 where a press finds them. A press anywhere else on the selection moves it, if it can move:
 
-| Selected                              | Where its handles are                                                                                                                                                           |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Square, circle, text box, stamp       | At the corners and the middle of the sides of the `Box` in its details, turned clockwise by `Rotation` about the middle. A callout's line has them too, on its tip and its knee |
-| Line, polyline, polygon               | On each point, where it's drawn                                                                                                                                                 |
-| Ink, note, attached file              | None: they move but don't resize                                                                                                                                                |
-| Highlight and other text marks, caret | None: they stay on their text                                                                                                                                                   |
-| Several annotations                   | Around the one rectangle that holds them all, when every one of them can be resized in a group: notes, attached files, text marks, carets, callouts and links can't             |
+| Selected                                                        | Where its resize handles are                                                                                                                                                         |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Square, circle, text box, stamp                                 | At the corners and the middle of the sides of the `Box` in its details, turned clockwise by `Rotation` about the middle. A callout's line has them too, on its tip and its knee      |
+| Link, area redaction mark                                       | At the corners and the middle of the sides of its `Rect`                                                                                                                             |
+| Line, polyline, polygon                                         | On each point, where it's drawn                                                                                                                                                      |
+| Ink, note, attached file                                        | None: they move but don't resize                                                                                                                                                     |
+| Highlight and other text marks, caret, redaction mark over text | None: they stay on their text                                                                                                                                                        |
+| Several annotations                                             | Around the one rectangle that holds them all, when every one of them can be resized in a group: notes, attached files, text marks, carets, callouts, links and redaction marks can't |
+
+One more handle turns the selection: a square, circle, line, polyline, polygon, ink drawing, stamp or
+text box without a callout, or several of those together. It's 32 units on screen beyond the middle
+of the top edge, and turns with the box. When that spot is off the page, it's as far below the bottom
+edge, and when both are, at the page's edge. `chrome.rotationHandle` turns it off or moves it.
 
 When the shorter side of a box is at most six handles on screen, 48 units by default, its handles
 stand half a handle outside it, and a press on the corner itself moves the annotation. The handle
