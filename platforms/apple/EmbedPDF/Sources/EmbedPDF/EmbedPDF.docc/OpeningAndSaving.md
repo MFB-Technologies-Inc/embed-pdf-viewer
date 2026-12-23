@@ -198,7 +198,7 @@ opened it with the owner password. The sample prints an extract of the pages the
 
 @Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/PrintASavedCopy")
 
-Check first, because the system doesn't know your scope or the PDF's restrictions.
+Check first: the system doesn't know your scope, and an extract no longer carries the PDF's restrictions.
 ``DocumentPermission/print`` alone allows only pictures of the pages at 150 DPI.
 ``DocumentPermission/printHigh`` allows full quality, and printing the PDF itself takes
 ``DocumentPermission/download`` as well. Where a document grants less than that, render the pages

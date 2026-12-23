@@ -27,7 +27,8 @@ struct StoredAnnotations {
     replaceFile: @escaping @Sendable (Data) async throws -> Void
   ) async throws {
     let sync = viewer.clientSync(for: document)
-    // Applied changes aren't undo steps, so the user's first undo doesn't take them away.
+    // Applied changes aren't undo steps, so the user's first undo doesn't take them away. If this
+    // throws, keep what's stored: it's still all there.
     for part in stored { _ = try await sync.apply(DocumentSync.parseSnapshot(part)) }
     let events = try await viewer.annotations(for: document).events
     self.document = document
@@ -57,6 +58,8 @@ struct StoredAnnotations {
   /// call it again, or `close(replacingFile:)` after `NeedsNewFile`. Don't let people edit meanwhile.
   func close() async throws {
     await stopStoring()
+    // A pen stroke or typing from the last moment isn't in a snapshot yet. A save writes it out.
+    _ = try await viewer.save(document)
     try await store(Self.parts(of: viewer.clientSync(for: document), for: file))
     try await viewer.close(document)
   }
@@ -148,6 +151,14 @@ try await session { annotations, document in
   let pages = try await viewer.pages(of: document).map(\.page)
   _ = try await viewer.pageEdit(for: document).rotate(pages, by: .clockwise)
   try await annotations.delete(try await annotations.list()[1].annotationRef)
+}
+// Typing waits for a pause, so this is still pending when the session closes.
+try await session { annotations, document in
+  let page = try await viewer.pages(of: document)[0].page
+  let box = try await annotations.create(
+    FreeTextAnnotationDraft(box: Rect(x: 200, y: 200, width: 90, height: 30), contents: "start"), on: page)
+  try await annotations.drafts.beginTextEdit(box)
+  try await annotations.drafts.draftContents("typed last", of: box)
 }
 try await session { _, _ in }
 print("stored parts:", await database.parts.count)

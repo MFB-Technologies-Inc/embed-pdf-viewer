@@ -177,7 +177,7 @@ signature changes the answer.
 | The document has | Refused for everyone |
 |---|---|
 | An ordinary approval signature | Only a ``PDFViewer/save(_:mode:)`` with `.rewrite`, which would void the signature |
-| A certification, or a field lock with a permission level | Page edits, redaction, and changes to attachments, the outline, field designs and field scripts |
+| A certification, or a field lock with a permission level | Page edits, and changes to attachments, the outline, field designs and field scripts |
 | The same at level 2 (forms and signing) | Those, and creating, changing or importing annotations |
 | The same at level 1 (no changes) | Those, and filling, importing fields, metadata and signing |
 

@@ -25,7 +25,7 @@ For a `Package.swift` dependency, replace `<tag>` with your chosen version.
 Depend on `EmbedPDF` for the viewer, `EmbedPDFModels` for observable models,
 and `EmbedPDFUI` for the SwiftUI views.
 
-SwiftPM downloads the prebuilt engine, about 332 MiB, so nothing builds Rust. It needs Xcode 27.1
+SwiftPM downloads the prebuilt engine, about 124 MiB, so nothing builds Rust. It needs Xcode 27.1
 or later.
 
 ## Quick start
@@ -112,7 +112,7 @@ concurrency clean. The handwritten targets use Swift 6 mode.
 `Package.swift` and the handwritten sources and tests are tracked. The
 XCFramework, `Sources/EmbedPDFBindings/` and every `Tests/*/Fixtures/` are
 generated, and `platforms/apple/.gitignore` keeps them out of the repository.
-The packaged engine ZIP is approximately 332 MiB with all four slices.
+The packaged engine ZIP is approximately 124 MiB with all three slices.
 Generated bindings and binaries are verified build outputs, not reviewable
 handwritten sources.
 

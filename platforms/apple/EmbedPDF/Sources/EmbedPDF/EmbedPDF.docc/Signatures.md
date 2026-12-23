@@ -84,7 +84,9 @@ The first signature can certify the document, which says what may change afterwa
 | `2` | Filling in the form and signing. |
 | `3` | Filling in the form, signing and comments. |
 
-Every level refuses page changes, new or changed fields, attachments and redaction. Choose `2` over
+Every level refuses page changes, new or changed fields and attachments. Applying a redaction is the
+exception: it goes through and leaves the certification `.invalid`, so ask
+``RedactionCapability/canApply()`` first, which is `false` here. Choose `2` over
 `1` for a document that has to stay checkable for years: `1` also refuses the validation data and
 document timestamps that need. The cost is that fields stay open, so lock the ones that matter.
 
@@ -279,8 +281,8 @@ in memory until you persist it with a ``FileStampLibraryStore``; see <doc:Stamps
 
 An armed mark follows the person's next tap. On an empty signature or image field they may fill, it
 goes in as the mode says and is disarmed. On a signed field, or one that isn't theirs, nothing
-happens and it stays armed. Anywhere else on a page it becomes a stamp. Call `disarm(in:)` when they
-change their mind.
+happens and it stays armed. Anywhere else on a page it becomes a stamp, and it stays armed there too, so
+every further tap adds one. Call `disarm(in:)` after the first, or when they change their mind.
 
 ## Read the signatures
 
@@ -488,7 +490,8 @@ everyone to. Only a certification or the first signature's lock `permission` set
 | `.fill` | Filling in and signing. |
 | `.lta` | Nothing. |
 
-A call that goes past `enforced` throws `permission-denied`, whatever the user's scope, and
+A call that goes past `enforced` throws `permission-denied`, whatever the user's scope, except applying
+redactions (<doc:Redaction>). For all of them
 ``PDFViewer/allows(_:in:)`` answers `false`. The gap between the two levels is yours to handle: hide
 the page tools once something is signed, or warn.
 

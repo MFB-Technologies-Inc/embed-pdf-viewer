@@ -97,7 +97,7 @@ A bundle holds at most 10,000 fields and boxes together, 2,000 pages and 50 MB.
 | ``FormCapability/exportValues()`` | `doc.forms.read` |
 | ``FormCapability/importValues(_:)``, ``FormCapability/reset(_:)``, ``FormCapability/prefill()`` | `doc.forms.fill`, or `fields:fill` for a group |
 | ``FormCapability/export(_:)`` | `doc.forms.read` and `doc.download` |
-| ``FormCapability/import(_:optionsJSON:)`` | `doc.forms.modify`; `doc.forms.import` to restore who created the fields; `doc.forms.script` to keep scripts |
+| ``FormCapability/import(_:optionsJSON:)`` | `doc.forms.modify`; `doc.forms.import` to restore who created the fields; `doc.forms.script` to keep scripts; with `"attribution": "stamp"`, `fields:set-group` for the groups of its fields, and `fields:set-group:all` for an `.anyone` field |
 
 A viewer without a scope has them all, unless the PDF's own flags forbid filling in or changing its
 form (<doc:Permissions>).

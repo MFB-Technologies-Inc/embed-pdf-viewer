@@ -201,7 +201,7 @@ A box's style has no typed members. ``FormCapability/updateWidget(_:_:)`` takes 
 | `borderStyle`, `dashArray` | `solid`, `dashed`, `beveled`, `inset` or `underline`; the dashes, such as `[3, 2]` |
 | `fontFamily`, `fontSize`, `fontColor`, `textAlign` | Text; `left`, `center` or `right` |
 | `checkStyle` | A checkbox's or radio button's mark: `check`, `cross`, `star`, `circle`, `square`, `diamond` |
-| `caption`, `layout` | Push buttons only |
+| `caption`, `layout` | Push buttons only. `layout` is `caption`, `image`, `caption-below`, `caption-above`, `caption-right`, `caption-left` or `caption-over` |
 | `rotation` | 0, 90, 180 or 270 |
 | `actions` | What it does, see below |
 
@@ -308,9 +308,10 @@ touches.
 
 | Permission | What it allows |
 |---|---|
-| `doc.forms.modify` | Everything on this page except scripts |
+| `doc.forms.modify` | Everything on this page except scripts and assigning fields to signers |
 | `doc.forms.script` | Writing scripts, submit actions and links, beside `doc.forms.modify` |
-| `fields:set-group:group=buyer` | Putting existing fields in the group `buyer` |
+| `fields:set-group:group=buyer` | Putting new, copied and existing fields in the group `buyer`, beside `doc.forms.modify` |
+| `fields:set-group:all` | The same for every group, and for `.anyone` |
 
 A certified document can refuse design changes: ``FormCapability/canDesign()`` is `false` and `create`
 throws ``PDFError/Code/permissionDenied``.

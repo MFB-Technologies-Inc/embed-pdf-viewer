@@ -99,8 +99,8 @@ A command can also open a panel, a menu or a sheet instead of running code. That
 ### Replace a standard command
 
 Registering an id that's taken throws ``PDFError/Code/conflict``, unless you pass `replace: true`. The
-`tool:<id>` commands are different: apart from `tool:pointer`, `tool:pan` and `tool:zoom`, yours replaces
-one without an error.
+`tool:<id>` commands are different: yours replaces one without an
+error, apart from `tool:pointer`, `tool:pan`, `tool:zoom` and, with the `.render` list, `tool:snapshot`.
 The replacement is a whole new command: nothing carries over, its shortcuts included.
 ``Registration/unregister()`` brings a standard command back.
 

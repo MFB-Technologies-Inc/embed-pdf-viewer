@@ -196,12 +196,16 @@ connected either, and nothing reports it, so wire that one yourself.
 ## What isn't synced, and what pauses it
 
 Only annotations are exchanged. Form fields and their values aren't, and neither is the stacking order
-of annotations. Three changes to annotations don't arrive as you made them, and nothing reports it:
+of annotations. Two changes to annotations don't arrive as you made them, and nothing reports it:
 
 - A link that runs a script or another action loses the action on the other copies once it's moved or
   edited.
 - Deleting an annotation of a kind the package doesn't support, such as a watermark, isn't sent.
-- An edit to the text of a popup isn't sent. Its parent's `contents` is.
+
+> Warning: One kind of record can't be applied at all. Lock or move a text box whose PDF names no font for it,
+> and applying the change or a snapshot that holds it throws ``PDFError/Code/invalidInput``, with
+> `fontFamily` in `detail`. Nothing in that snapshot is applied. Such boxes are rare and come from other
+> software. An edit that sets the box's `contents` or `box` isn't affected.
 
 Adding, deleting, restoring, reordering or rotating pages pauses the exchange, and so do flattening
 and applying redactions. Undo doesn't lift the pause. Editing goes on, but `apply` and `snapshot()`

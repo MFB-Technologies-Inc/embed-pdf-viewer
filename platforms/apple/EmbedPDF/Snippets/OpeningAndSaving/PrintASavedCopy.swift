@@ -22,8 +22,6 @@ func printDocument(in session: PDFReaderModel.Session, jobName: String) async th
   else { throw PrintFailure.notAllowed }
   // Text in an open form field isn't in the document yet.
   await session.form?.commitDrafts()
-  // Neither is a drawing that waits for its next stroke.
-  try? await viewer.annotations(for: document).drafts.finishInkDraft()
   var bytes = try await viewer.save(document)
   if CGDataProvider(data: bytes as CFData).flatMap(CGPDFDocument.init)?.allowsPrinting == false {
     // A saved copy keeps the PDF's passwords and restrictions, so the system may refuse to print it. An

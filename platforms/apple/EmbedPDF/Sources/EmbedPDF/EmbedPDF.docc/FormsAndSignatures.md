@@ -89,7 +89,9 @@ steps over it.
 @Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/FillEveryKind", slice: "validate")
 
 ``FormCapability/validate()`` looks for empty required fields. Only fields this user may fill in or
-sign count, in page order, so `missing` and `required` make a "2 of 5" counter.
+sign count, in page order, so `missing` and `required` make a "2 of 5" counter. A field that is both
+required and read-only counts too, though nobody can type in it. While it's empty a form can't be
+finished, so make such a field one or the other.
 ``FormCapability/validateValues()`` also runs each field's own rules against the value it holds and
 lists the ones that fail, with the message the rule gives.
 
@@ -130,11 +132,15 @@ A refused value comes back with the status `.rejected`. The old value stands, an
 > `operation-failed` with the message `ScriptBudget.maxExecutionMs must be a positive safe integer`.
 > Two calculated fields are enough. So is one field with a keystroke script, which runs twice, and
 > that includes every date field. ``FormCapability/setValues(_:)`` and
-> ``FormCapability/importValues(_:)`` don't throw for it: they list the field in `failed`.
+> ``FormCapability/importValues(_:)`` skip keystroke scripts, so dates get in. With two calculated fields
+> they don't throw either: they list the field in `failed`.
 > ``FormCapability/reset(_:)`` says nothing at all, returns no fields and leaves the values as they
-> were. Raising the script budget doesn't help. Leave JavaScript out when your forms have date fields
-> and no calculations: dates are still checked. Otherwise `.none` takes the values without any
-> scripts.
+> were. Raising the script budget doesn't help.
+>
+> `.none` takes the values without any scripts, but ``FormCapability/validateValues()`` and
+> ``SignatureCapability/finish(_:with:)`` still run them, and throw while a date field holds a value. Only
+> a field that takes the day of signing is spared. So leave JavaScript out when your forms have date
+> fields: dates are still checked, but totals don't update.
 
 ## Dates
 
