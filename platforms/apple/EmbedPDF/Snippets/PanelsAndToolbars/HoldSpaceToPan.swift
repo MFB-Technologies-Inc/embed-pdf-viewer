@@ -13,8 +13,10 @@ struct SpaceToPanScreen: View {
     PDFReaderView(model: model)
       .focusable()
       .focused($focused)
-      .onKeyPress(.space, phases: [.down, .up]) { press in
+      .onKeyPress(.space, phases: .all) { press in
         guard let session else { return .ignored }
+        // Holding the key repeats it. A repeat nobody takes beeps on the Mac.
+        guard press.phase != .repeat else { return .handled }
         let released = press.phase == .up
         Task {
           let tools = try? await session.viewer.toolSwitcher(for: session.document)

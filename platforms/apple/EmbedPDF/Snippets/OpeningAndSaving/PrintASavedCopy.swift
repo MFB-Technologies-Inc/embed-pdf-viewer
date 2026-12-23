@@ -2,6 +2,7 @@
 
 import EmbedPDF
 import EmbedPDFModels
+import CoreGraphics
 import Foundation
 #if canImport(UIKit)
   import UIKit
@@ -23,10 +24,13 @@ func printDocument(in session: PDFReaderModel.Session, jobName: String) async th
   await session.form?.commitDrafts()
   // Neither is a drawing that waits for its next stroke.
   try? await viewer.annotations(for: document).drafts.finishInkDraft()
-  // An extract, since a saved copy keeps the PDF's password and the system can't print that. The
-  // viewer needs the page edit plugin: `PDFReaderModel(configure: { $0.pageEdit() })`.
-  let pages = try await viewer.pages(of: document).map(\.page)
-  let bytes = try await viewer.pageEdit(for: document).extract(pages)
+  var bytes = try await viewer.save(document)
+  if CGDataProvider(data: bytes as CFData).flatMap(CGPDFDocument.init)?.isUnlocked == false {
+    // A saved copy keeps the PDF's password, and the system can't print that. An extract has none, but
+    // it shows layers the PDF hides. It takes `PDFReaderModel(configure: { $0.pageEdit() })`.
+    let pages = try await viewer.pages(of: document).map(\.page)
+    bytes = try await viewer.pageEdit(for: document).extract(pages)
+  }
 
   #if canImport(UIKit)
     guard UIPrintInteractionController.canPrint(bytes) else { throw PrintFailure.notPrintable }

@@ -36,10 +36,10 @@ struct SigningBar: View {
   @State private var isAsking = false
   @State private var isFinishing = false
   @State private var message: String?
-  /// Why an answer was refused, by field name, until another one lands or the signer has been told.
+  /// The answers the form refused, by field name, each until its field takes another one.
   @State private var refused: [String: String] = [:]
-  /// The failed write the signer has been told about.
-  @State private var toldError: PDFError?
+  /// Whether a write ever failed. The model's `error` forgets it when a later write lands.
+  @State private var writeFailed = false
 
   var body: some View {
     HStack {
@@ -56,7 +56,16 @@ struct SigningBar: View {
     }
     .confirmationDialog("Sign this contract?", isPresented: $isAsking, titleVisibility: .visible) {
       Button("I agree, sign it") { Task { await finish() } }
+    } message: {
+      // Signing can't be undone. What didn't land is gone from a box whose page has scrolled away, and
+      // nothing else says so.
+      if !refused.isEmpty || writeFailed {
+        Text(
+          (["The contract doesn't have everything you typed:"] + refused.values.sorted()
+            + (writeFailed ? ["An answer couldn't be saved."] : [])).joined(separator: "\n"))
+      }
     }
+    .onChange(of: session.form?.error) { if session.form?.error != nil { writeFailed = true } }
     .task(id: session.document.id) { await follow() }
     .task(id: session.document.id) { await followAnswers() }
   }
@@ -84,28 +93,20 @@ struct SigningBar: View {
     for await event in form.events {
       switch event {
       case let .validationRejected(field, messages):
-        refused[field.name] = messages.first ?? "That value doesn't fit."
+        let reason = messages.first ?? "That value doesn't fit."
+        refused[field.name] = "“\(field.alternateName ?? field.name)”: \(reason)"
+        message = refused[field.name]
       case let .valueChanged(field, _): refused[field.name] = nil
       default: break
       }
     }
   }
 
-  /// Signing can't be undone, so an answer that didn't get into the form is mentioned first, once.
-  /// One refused on a page that has scrolled away is gone from its box, and nothing else says so.
   private func askToFinish() async {
-    guard let layer = session.form else { return }
-    await layer.commitDrafts()
-    if let (name, reason) = refused.first {
-      refused = [:]
-      message = "“\(name)” is without your answer: \(reason)"
-    } else if let error = layer.error, error != toldError {
-      toldError = error
-      message = "An answer wasn't saved. Look through the form before you sign."
-    } else {
-      message = nil
-      isAsking = true
-    }
+    // Text in an open editor first, so the question can name what the form refuses.
+    await session.form?.commitDrafts()
+    message = nil
+    isAsking = true
   }
 
   private func goToNext() async {

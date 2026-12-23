@@ -104,15 +104,18 @@ snapshot, and store a new one when something changes. Nothing is sent anywhere:
 
 @Snippet(path: "EmbedPDF/Snippets/ImportingAnnotations/KeepAnnotationsInYourDatabase")
 
-A snapshot holds every difference from the file as you opened it: what people added, and what they
-changed or deleted of the file's own annotations. It applies only to the same bytes, needs the
-permissions <doc:SyncingAnnotations> lists, and stops fitting once pages are edited or redactions applied.
-Then the sample's `close()` stores the whole file in place of the old one. After a redaction, store the
-copy <doc:Redaction> makes instead, since a plain save keeps what was removed. Each
-store writes the whole snapshot, so with many annotations wait for a pause in the edits. Always store
+A snapshot holds every annotation that differs from the file as you opened it: what people added, and what
+they changed or deleted of the file's own. Form values, metadata and any other edits aren't in it, so save
+the file for those. It applies only to the same bytes, and needs the permissions
+<doc:SyncingAnnotations> lists.
+
+It stops fitting once somebody signs, edits pages or applies redactions. From then on the sample stores the
+whole file in place of the old one. After a redaction, store the copy <doc:Redaction> makes instead, since
+a plain save keeps what was removed.
+
+Each store writes the whole snapshot, so with many annotations wait for a pause in the edits. Always store
 once more before you close, as the sample's `close()` does: an edit whose store hasn't finished is
-gone otherwise. The last writer
-wins: two people with the same document overwrite each other.
+gone otherwise. The last writer wins: two people with the same document overwrite each other.
 
 > Warning: Don't use an export bundle for this when the file has annotations of its own. An import
 > leaves out an annotation the document already has, so a change to one is dropped, a reply to one is

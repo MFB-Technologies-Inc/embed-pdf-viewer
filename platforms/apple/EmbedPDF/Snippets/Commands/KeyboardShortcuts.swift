@@ -17,7 +17,7 @@ struct KeyboardReaderScreen: View {
     PDFReaderView(model: model)
       .focusable()
       .focused($focused)
-      .onKeyPress(phases: .down) { press in
+      .onKeyPress(phases: [.down, .repeat]) { press in
         guard let commands, let session else { return .ignored }
         let stroke = CommandKeyStroke(press)
         // SwiftUI wants its answer now, so the match runs after the key is taken.

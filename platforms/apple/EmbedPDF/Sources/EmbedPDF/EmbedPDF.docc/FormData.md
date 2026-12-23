@@ -19,7 +19,7 @@ since a problem with one name isn't thrown:
 | Result | What it holds |
 |---|---|
 | `applied` | The fields that were written |
-| `skipped` | Names the form doesn't have, and fields this user may not fill in, each with a reason |
+| `skipped` | Names the form doesn't have, fields this user may not fill in, and values of a kind the field can't take, each with a reason |
 | `failed` | Entries that couldn't be written, with the error |
 
 Two things to watch. The import doesn't run the fields' own checks, so follow it with
@@ -114,9 +114,9 @@ nobody can redesign the form, draw on it or save it. The reader has no search, l
 because `features` names only `.forms`.
 
 Two steps in `send` are easy to miss. `commitDrafts()` writes the text that's still in an open
-editor, but it doesn't throw. Text that didn't land is a draft again while its page is loaded, so the kiosk
-looks for one first. On a page that has scrolled away the text is gone, so the kiosk keeps track of refused
-answers itself and mentions them once before it submits. Then the form opens again instead of
+editor, but it doesn't throw. Text that didn't land goes back into its box while the page is loaded, and is
+gone on a page that has scrolled away. So the kiosk keeps a list of refused answers itself and asks before
+it submits without them. Then the form opens again instead of
 resetting. That costs a moment, but ``FormCapability/reset(_:)`` would leave pictures in image fields and
 keep the page and zoom of the last visitor.
 

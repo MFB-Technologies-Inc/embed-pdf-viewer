@@ -10,7 +10,7 @@ itself. Leave it out and none of that runs.
 
 @Snippet(path: "EmbedPDF/Snippets/LinksAndActions/ReadLinks")
 
-A ``LinkItem`` has its page, its `bounds` in page points and its target. Links load a page at a time,
+A ``LinkItem`` has its page, its `bounds` in page points and its target, which `targetJson` holds as JSON. Links load a page at a time,
 so call ``LinkCapability/ensureLoaded(_:)`` before ``LinkCapability/links(on:)`` or
 ``LinkCapability/link(at:on:)``, which finds the one at a point. ``LinkCapability/allLinks()`` loads
 every page itself, which takes a while in a long document.

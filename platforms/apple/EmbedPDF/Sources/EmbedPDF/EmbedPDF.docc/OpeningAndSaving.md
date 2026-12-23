@@ -192,8 +192,8 @@ it can be `nil`, and nothing adds `.pdf` to it.
 
 ### Print it
 
-The package doesn't print, so hand the bytes to the system. The sample extracts every page instead of
-saving, because a saved copy of a protected PDF asks for its password again and the system refuses it:
+The package doesn't print, so hand the saved bytes to the system. A saved copy of a protected PDF asks for
+its password again and the system refuses it, so the sample prints an extract of the pages then:
 
 @Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/PrintASavedCopy")
 
@@ -202,6 +202,9 @@ Check first, because the system doesn't know your scope or the PDF's restriction
 ``DocumentPermission/printHigh`` allows full quality, and printing the PDF itself takes
 ``DocumentPermission/download`` as well. Where a document grants less than that, render the pages
 (<doc:Rendering>) and print the images.
+
+> Important: An extract shows layers the PDF hides, such as an answer layer or an older revision of a
+> drawing. If your protected documents have layers, print rendered pages instead.
 
 > Note: The system draws the page here, not this package's engine, so an annotation or a form field can
 > look slightly different on paper.

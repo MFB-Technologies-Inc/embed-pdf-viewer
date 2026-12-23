@@ -5,7 +5,7 @@ know what the PDF itself and its signatures forbid.
 
 A viewer opens every document with one scope: a list of strings, set with
 ``ViewerConfigBuilder/scope(_:)`` and fixed when you create the viewer. The engine checks it on every
-call. This one lets people read, search and copy, and nothing else:
+call but one: applying redactions (<doc:Redaction>). This one lets people read, search and copy, and nothing else:
 
 @Snippet(path: "EmbedPDF/Snippets/Permissions/OpenForReadingOnly")
 
@@ -70,7 +70,7 @@ the document's signatures too. `DocumentPermission` has a constant for each name
 | `doc.metadata.modify` | Changing the title, author and custom metadata | ``MetadataCapability/canUpdate()`` |
 | `doc.attachments.modify` | Adding and removing attached files | ``AttachmentCapability/canAdd()``, ``AttachmentCapability/canRemove(_:)`` |
 | `doc.outline.modify` | Editing the outline | ``OutlineCapability/canEdit()`` |
-| `doc.redact` | Applying redactions, with `doc.pages.modify` and `doc.annotate.modify` | ``RedactionCapability/canApply()`` |
+| `doc.redact` | Applying redactions, with `doc.pages.modify` and `doc.annotate.modify`. The apply doesn't check, so ask first | ``RedactionCapability/canApply()`` |
 | `doc.sign` | Signing | ``SignatureCapability/canSign(_:)`` |
 | `doc.sign.certify` | Certifying | ``SignatureCapability/canCertify()`` |
 
@@ -180,7 +180,8 @@ signature changes the answer.
 | The same at level 2 (forms and signing) | Those, and creating, changing or importing annotations |
 | The same at level 1 (no changes) | Those, and filling, importing fields, metadata and signing |
 
-A refusal is ``PDFError/Code/permissionDenied``, and the checks above already answer `false`. A
+A refusal is ``PDFError/Code/permissionDenied``, and the checks above already answer `false`. Applying
+redactions is the exception again: it goes through, so ask ``RedactionCapability/canApply()``. A
 field locked by a signature can't be filled or signed, also when `enforced` is `nil`. An approval
 signature allows other edits, but that doesn't mean they leave it valid: <doc:Signatures> covers how
 changes after a signing are judged.

@@ -9,7 +9,9 @@ and keys of your own.
 > refuses a rewrite.
 >
 > A rewrite still keeps a removed attachment that the PDF also lists as an associated file (`/AF`), as
-> electronic invoices do. ``AttachmentCapability/files()`` no longer shows it, but its bytes are there.
+> electronic invoices do. ``AttachmentCapability/files()`` no longer shows it, but its bytes are there. An
+> extract of every page leaves it out, also for a signed document, at the cost <doc:Pages> describes. A file
+> the PDF ties to a page that way stays even then.
 
 ## Attachments
 

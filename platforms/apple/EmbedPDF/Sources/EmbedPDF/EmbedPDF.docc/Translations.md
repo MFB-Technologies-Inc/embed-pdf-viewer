@@ -77,6 +77,8 @@ I18nConfig(
 ```
 
 Nested objects become dotted keys, here `review.approve`. The optional `dir` is `ltr` or `rtl`.
+Until its file has loaded, ``I18nCapability/locales()`` gives a lazy language its code as the name, so a
+picker needs `Locale.current.localizedString(forIdentifier:)` or names of your own.
 `setLocale` waits for the load, and ``I18nCapability/loadingLocale()`` names the one on its way. If it
 fails, the old language stays and the call throws.
 
@@ -88,7 +90,7 @@ in your app translates them, with the English text as the key:
 
 ```text
 "Search" = "Suchen";
-"Undo" = "Zurück";
+"Undo" = "Widerrufen";
 ```
 
 These follow the app's language, not `setLocale`. The package has no list of the strings and Xcode

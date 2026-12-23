@@ -81,6 +81,10 @@ An extract has the pages in the order you list them, with their annotations, and
 took them from doesn't change. It's a new file: pages from a password-protected document come out
 with no password on them.
 
+> Important: Pages copied into another file, by an extract or an insert, show every layer, also the ones the
+> source PDF hides: an answer layer, an older revision of a drawing, a hidden watermark. The setting that
+> hides them belongs to the document and doesn't come along. Look at the result before you share it.
+
 ## What goes with a page
 
 Annotations go where their page goes. Copying a page copies them, deleting it deletes them, and
@@ -102,7 +106,8 @@ stay as well, and stop working (<doc:Outline>).
 > and hand out that file. It keeps the document's title, and nothing else of the metadata. If the title
 > has to go too, open the extract, clear it with ``MetadataCapability/update(_:)`` and
 > `MetadataPatch(clear: [.title])`, and save with `.rewrite`. The cost of an extract is that it has no
-> outline, and none of the files attached to the document. Files attached to the pages you keep come along.
+> outline, and none of the files attached to the document. Files attached to the pages you keep come along,
+> and hidden layers show.
 
 ## Select pages
 

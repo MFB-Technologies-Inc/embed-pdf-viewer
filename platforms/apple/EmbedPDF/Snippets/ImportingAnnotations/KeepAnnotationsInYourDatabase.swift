@@ -6,7 +6,7 @@ import Foundation
 
 // snippet.show
 /// What people added to one document. Open the document with `sync: .client`, and close it with
-/// `close()`, so an edit made just before is stored too.
+/// `close()`, so an edit made just before is stored too. Form values and other edits aren't covered.
 struct StoredAnnotations {
   let document: DocumentInfo
   let viewer: PDFViewer
@@ -14,6 +14,8 @@ struct StoredAnnotations {
   let store: @Sendable ([String]) async throws -> Void
   /// Replaces the file itself, and drops what's stored for the old one.
   let replaceFile: @Sendable (Data) async throws -> Void
+  /// The file the stored parts belong to.
+  private let file: SyncBase
   private let storing: Task<Void, Never>
 
   init(
@@ -29,12 +31,13 @@ struct StoredAnnotations {
     self.viewer = viewer
     self.store = store
     self.replaceFile = replaceFile
-    storing = Task {
+    file = try await sync.snapshot().base
+    storing = Task { [file] in
       for await event in events {
         switch event {
         case .created, .updated, .deleted, .resynced:
           do {
-            try await store(Self.parts(of: sync))
+            try await Self.save(document, of: viewer, file: file, store: store, replaceFile: replaceFile)
           } catch {
             // `close()` cancelled this one, and stores for itself.
             if Task.isCancelled { return }
@@ -53,19 +56,28 @@ struct StoredAnnotations {
     // One store at a time, so an older snapshot can't land on top of this one.
     storing.cancel()
     await storing.value
-    let sync = viewer.clientSync(for: document)
-    do {
-      try await store(Self.parts(of: sync))
-    } catch PDFError.Code.needsNewBase {
-      // Pages were edited or redactions applied, so a snapshot no longer fits the old file.
-      try await replaceFile(viewer.save(document))
-    }
+    try await Self.save(document, of: viewer, file: file, store: store, replaceFile: replaceFile)
     try await viewer.close(document)
   }
 
-  /// A snapshot past the size limits comes in several parts. Store them together, in order.
-  private static func parts(of sync: ClientDocumentSync) async throws -> [String] {
-    try DocumentSync.splitSnapshot(await sync.snapshot()).map(DocumentSync.stringifySnapshot)
+  private static func save(
+    _ document: DocumentInfo, of viewer: PDFViewer, file: SyncBase,
+    store: @Sendable ([String]) async throws -> Void,
+    replaceFile: @Sendable (Data) async throws -> Void
+  ) async throws {
+    do {
+      let snapshot = try await viewer.clientSync(for: document).snapshot()
+      if snapshot.base == file {
+        // A snapshot past the size limits comes in several parts. Store them together, in order.
+        try await store(DocumentSync.splitSnapshot(snapshot).map(DocumentSync.stringifySnapshot))
+        return
+      }
+      // Somebody signed, and a snapshot now belongs to the signed file.
+    } catch PDFError.Code.needsNewBase {
+      // Pages were edited or redactions applied, so there's no snapshot at all.
+    }
+    // This file still holds what a redaction removed. If you redact, store a clean copy instead.
+    try await replaceFile(viewer.save(document))
   }
 }
 

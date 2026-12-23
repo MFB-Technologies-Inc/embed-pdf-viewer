@@ -46,12 +46,13 @@ let events = actions.events
 let link = try await viewer.link(for: document)
 let page = try await viewer.pages(of: document)[0].page
 try await link.ensureLoaded(page)
-if let item = try await link.links(on: page).last { _ = try await link.activate(item) }
-
-for await event in events {
-  if case let .executed(event) = event {
-    for node in event.result.nodes { print(node.nodeType, node.status) }
-    break
+if let item = try await link.links(on: page).last, case .dispatched = try await link.activate(item) {
+  // Only a link that ran actions reports them. Any other is done when `activate` returns.
+  for await event in events {
+    if case let .executed(event) = event {
+      for node in event.result.nodes { print(node.nodeType, node.status) }
+      break
+    }
   }
 }
 

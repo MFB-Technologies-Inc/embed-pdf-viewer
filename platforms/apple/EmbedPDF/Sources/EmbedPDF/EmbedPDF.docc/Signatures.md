@@ -535,7 +535,7 @@ Without a scope, the viewer may do all of it, unless the PDF's own flags refuse 
 
 | Code | What happened |
 |---|---|
-| `invalid-input` | No signer is set, the mark isn't a PNG, a JPEG or a one-page PDF, or a setting is missing. |
+| `invalid-input` | No signer is set, the form refuses text still in an editor, the mark isn't a PNG, a JPEG or a one-page PDF, or a setting is missing. |
 | `permission-denied` | The scope, a certification or a lock refuses it. |
 | `conflict` | A two-step signing waits, another `finish` runs, or the field you fill or clear is signed. |
 | `not-found` | There's no such field, nothing left to finish, or the signing already ended. |

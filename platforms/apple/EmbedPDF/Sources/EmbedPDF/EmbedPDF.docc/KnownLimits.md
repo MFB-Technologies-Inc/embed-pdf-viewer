@@ -8,7 +8,7 @@ Each row names the article with the details, and the workaround when there is on
 
 | Limit | What to do instead |
 |---|---|
-| No printing | Save a copy and print it with the system's print API: <doc:OpeningAndSaving> |
+| No printing | Print a saved copy with the system's print API, or an extract when the PDF has a password: <doc:OpeningAndSaving> |
 | No flattened copy | None. ``PageEditCapability/extract(_:)`` keeps annotations editable |
 | The whole file is in memory on open and on save, with no streaming | Close documents you aren't showing: <doc:SeveralDocuments> |
 | A render is pixels on opaque white, with no image encoder | Encode the `CGImage` with ImageIO: <doc:Rendering> |
@@ -16,6 +16,8 @@ Each row names the article with the details, and the workaround when there is on
 | No call adds, changes or removes a password | None: <doc:OpeningAndSaving> |
 | A signed document refuses a `.rewrite` save | Extract the pages: <doc:Pages> |
 | A redacted document can still hold some of what was removed, also after a rewrite | Share an extracted copy: <doc:Redaction> |
+| Applying redactions doesn't check the person's permissions | Ask ``RedactionCapability/canApply()`` first: <doc:Redaction> |
+| Pages copied into another file show the layers their PDF hides | Look through the result: <doc:Pages> |
 | A rewrite keeps a deleted page that an outline item, link, form field or tag still points to | Extract the pages you keep: <doc:Pages> |
 
 ## Fonts

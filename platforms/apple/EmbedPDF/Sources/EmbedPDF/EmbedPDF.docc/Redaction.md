@@ -54,8 +54,8 @@ replies too. The estimate sees only annotations that are loaded, so call
 The view applies the marks the user confirmed, not ones that arrived since. Its `redact` closure is where
 you call the function from the first sample and share what it returns.
 
-The reader installs no redaction plugin by itself. Add it with
-`PDFReaderModel(configure: { $0.redaction(RedactionConfig()) })`.
+The reader installs none of the plugins `redact` needs beyond annotation. Add them with
+`PDFReaderModel(configure: { $0.redaction(RedactionConfig()).pageEdit().metadata() })`.
 
 ## Choose what's left in its place
 
@@ -108,10 +108,14 @@ Text or a logo that several pages share, such as a letterhead, is removed only o
 
 ``PageEditCapability/extract(_:)`` copies the pages into a new PDF, and what the rest of the file held stays
 behind. It has a cost: the copy has no outline, metadata or accessibility tags, and none of the files
-attached to the document. The title is the exception. It comes along and often repeats a name you just redacted, which is why the sample opens
+attached to the document. It also has no password and no restrictions, even when the original did. The
+title is the exception. It comes along and often repeats a name you just redacted, which is why the sample opens
 the copy, clears it and saves with `.rewrite`. Open the result and search it before you send it.
 
-> Important: Files attached to a page come along with it. List them with
+> Important: Layers that the PDF hides are visible in the copy, on every page: an answer layer, or an older
+> revision of a drawing. Look through the copy before you send it.
+>
+> Files attached to a page come along with it. List them with
 > ``AttachmentCapability/files()`` and remove the ones that shouldn't, before you extract. A PDF can also
 > tie a file to a page without an annotation (`/AF`). The package doesn't list those, and they stay.
 
@@ -139,9 +143,13 @@ explains the two save modes.
 | ``RedactionCapability/canUpdateLabel(_:)`` | `annotations:update`, for that mark |
 | ``RedactionCapability/canApply()`` | `doc.redact`, `doc.pages.modify` and `doc.annotate.modify`, all three |
 
-So one person can mark and another approve. See <doc:Permissions>. ``RedactionCapability/canApply()`` can be
-`true` for a signed document, so it isn't a check for a `.rewrite` save. A copy also needs `doc.download`,
-and `doc.annotate.modify` or a rule that lets the person delete what's under the marks.
+> Warning: Ask ``RedactionCapability/canApply()`` before every apply, as the sample does. The apply calls
+> don't check these permissions themselves: they remove the content for a person whose scope has none of
+> them, and from a certified document.
+
+With that check, one person can mark and another approve. See <doc:Permissions>.
+``RedactionCapability/canApply()`` can be `true` for a signed document, so it isn't a check for a
+`.rewrite` save. Making the copy also takes `doc.download` and `doc.metadata.modify`.
 
 ## Follow the marks
 

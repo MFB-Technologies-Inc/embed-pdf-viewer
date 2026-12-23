@@ -125,7 +125,7 @@ open for the next signer.
 | `not-found` | There's no field left that this person may sign. |
 | `permission-denied` | The field you named isn't theirs to sign. |
 | `conflict` | The field you named is already signed, another `finish` or a two-step signing is under way, or the form kept changing. |
-| `invalid-input` | No signer is set. |
+| `invalid-input` | No signer is set, or the form refuses text that was still in an editor. |
 | `operation-failed` | The key or the timestamp authority failed. |
 | `operation-cancelled` | The task was cancelled. |
 

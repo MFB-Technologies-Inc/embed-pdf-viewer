@@ -14,7 +14,7 @@ struct ModesReaderScreen: View {
       switch self {
       case .read: [.pointer, .pan, .zoom]
       case .annotate: [.pointer, .pan, .highlight, .ink, .freeText, .note]
-      case .fields: [.formEdit, .formText, .formCheckbox, .formSignature]
+      case .fields: [.pointer, .formEdit, .formText, .formCheckbox, .formSignature]
       }
     }
   }

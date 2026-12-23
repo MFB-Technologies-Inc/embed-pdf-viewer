@@ -36,8 +36,8 @@ struct RedactionReview: View {
     } message: {
       Text(
         """
-        This can't be undone. It also removes \(collateral) annotations and any form fields \
-        that overlap a mark.
+        This can't be undone. It also removes \(collateral) annotations that overlap a mark, with \
+        their replies and anything grouped with them, and any form fields there.
         """)
     }
   }

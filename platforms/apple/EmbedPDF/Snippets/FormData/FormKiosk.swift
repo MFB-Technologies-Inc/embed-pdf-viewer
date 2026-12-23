@@ -16,10 +16,11 @@ struct FormKiosk: View {
   @State private var progress = ""
   @State private var problem: String?
   @State private var busy = false
-  /// Why an answer was refused, by field name, until another one lands or the visitor has been told.
+  /// The answers the form refused, by field name, each until its field takes another one.
   @State private var refused: [String: String] = [:]
-  /// The failed write the visitor has been told about.
-  @State private var toldError: PDFError?
+  /// Whether a write ever failed. The model's `error` forgets it when a later write lands.
+  @State private var writeFailed = false
+  @State private var isAsking = false
   /// Goes up for each person; a new one opens the blank form again.
   @State private var visitor = 0
 
@@ -37,12 +38,23 @@ struct FormKiosk: View {
         .padding()
         .background(.bar)
       }
+      .confirmationDialog("Submit without these answers?", isPresented: $isAsking, titleVisibility: .visible) {
+        Button("Submit anyway") { act { try await submitAnswers($0, $1) } }
+        Button("Go back", role: .cancel) {}
+      } message: {
+        Text((refused.values.sorted() + (writeFailed ? ["An answer couldn't be saved."] : [])).joined(separator: "\n"))
+      }
+      .onChange(of: writeError) { if writeError != nil { writeFailed = true } }
       .task(id: visitor) { await run() }
+  }
+
+  private var writeError: PDFError? {
+    if case let .ready(session) = reader.phase { session.form?.error } else { nil }
   }
 
   /// Opens the form and keeps the count of required fields right.
   private func run() async {
-    (refused, toldError) = ([:], nil)
+    (refused, writeFailed, isAsking, problem) = ([:], false, false, nil)
     await reader.open(blankForm, name: "Registration")
     guard case let .ready(session) = reader.phase,
       let form = try? await session.viewer.form(for: session.document)
@@ -54,11 +66,13 @@ struct FormKiosk: View {
       switch event {
       case let .valueChanged(field, _):
         refused[field.name] = nil
+        problem = nil
         await count(form)
       case .resynced: await count(form)
       case let .validationRejected(field, messages):
-        refused[field.name] = messages.first ?? "That value doesn't fit."
-        problem = messages.first
+        let reason = messages.first ?? "That value doesn't fit."
+        refused[field.name] = "“\(field.alternateName ?? field.name)”: \(reason)"
+        problem = refused[field.name]
       default: break
       }
     }
@@ -71,13 +85,23 @@ struct FormKiosk: View {
   }
 
   private func nextEmptyField(_ session: PDFReaderModel.Session, _ form: FormCapability) async throws {
-    guard try await writeTypedText(session, form) else { return }
+    // Text in an open editor isn't in the form yet, so its field would still count as empty.
+    await session.form?.commitDrafts()
     _ = try await form.focusNext(FormFocusNextOptions(empty: true, wrap: true))
   }
 
   private func send(_ session: PDFReaderModel.Session, _ form: FormCapability) async throws {
-    guard try await writeTypedText(session, form) else { return }
+    await session.form?.commitDrafts()
+    // What didn't land is gone from a box whose page has scrolled away, and nothing else says so.
+    if !refused.isEmpty || writeFailed || writeError != nil || session.form?.lastRejection != nil {
+      writeFailed = writeFailed || writeError != nil
+      isAsking = true
+      return
+    }
+    try await submitAnswers(session, form)
+  }
 
+  private func submitAnswers(_ session: PDFReaderModel.Session, _ form: FormCapability) async throws {
     let check = try await form.validateValues()
     guard check.valid else {
       let field = check.missing.first ?? check.invalid.first?.field
@@ -88,33 +112,6 @@ struct FormKiosk: View {
     try await submit(try await form.exportValues())
     // Opening the blank form again leaves nothing of this person's behind.
     visitor += 1
-  }
-
-  /// Writes the text still in open editors. `false`, with a message, when some of it didn't land.
-  private func writeTypedText(
-    _ session: PDFReaderModel.Session, _ form: FormCapability
-  ) async throws -> Bool {
-    guard let layer = session.form else { return true }
-    await layer.commitDrafts()
-    // Text a rule refuses, or that can't be written, goes back into its box.
-    let boxes = session.pages.flatMap { layer.items(on: $0.page) }
-    if let box = boxes.first(where: { layer.draft(for: $0) != nil }) {
-      problem = "Please check “\(box.label)”"
-      _ = try await form.focus(box.fieldRef)
-      return false
-    }
-    // A box whose page has scrolled away has nowhere to put it back. Said once: the next tap goes on.
-    if let (name, reason) = refused.first {
-      refused = [:]
-      problem = "“\(name)” is without your answer: \(reason)"
-      return false
-    }
-    if let error = layer.error, error != toldError {
-      toldError = error
-      problem = "An answer wasn't saved. Please look through the form and enter it again."
-      return false
-    }
-    return true
   }
 
   private func show(

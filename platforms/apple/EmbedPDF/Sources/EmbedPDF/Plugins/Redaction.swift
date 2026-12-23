@@ -264,10 +264,11 @@ public struct RedactionCapability: Sendable {
 
   /// Apply these pending marks. Irreversible.
   ///
+  /// It doesn't check permissions, so ask ``canApply()`` first.
+  ///
   /// - Throws: ``PDFError/Code/notFound`` when none of `refs` is a pending
   ///   mark; ``PDFError/Code/unsupported`` when the engine has no redaction
-  ///   service; ``PDFError/Code/permissionDenied`` when the engine refuses
-  ///   the permissions ``canApply()`` checks;
+  ///   service;
   ///   ``PDFError/Code/operationCancelled`` when the task is cancelled; or
   ///   ``PDFError/Code/instanceClosed`` after the document closes.
   public func apply(_ refs: [AnnotationRef]) async throws(PDFError) -> RedactionApplyResult {
@@ -276,11 +277,12 @@ public struct RedactionCapability: Sendable {
 
   /// Apply every mark on these pages. Irreversible.
   ///
+  /// It doesn't check permissions, so ask ``canApply()`` first.
+  ///
   /// - Throws: ``PDFError/Code/invalidInput`` for an empty `pages`;
   ///   ``PDFError/Code/notFound`` for a page that isn't in the document;
   ///   ``PDFError/Code/unsupported`` when the engine has no redaction
-  ///   service; ``PDFError/Code/permissionDenied`` when the engine refuses
-  ///   the permissions ``canApply()`` checks;
+  ///   service;
   ///   ``PDFError/Code/operationCancelled`` when the task is cancelled; or
   ///   ``PDFError/Code/instanceClosed`` after the document closes.
   public func apply(pages: [PageRef]) async throws(PDFError) -> RedactionApplyResult {
@@ -289,10 +291,11 @@ public struct RedactionCapability: Sendable {
 
   /// Apply every redaction in the document. Irreversible.
   ///
+  /// It doesn't check permissions, so ask ``canApply()`` first.
+  ///
   /// - Throws: ``PDFError/Code/notReady`` when the document has no pages;
   ///   ``PDFError/Code/unsupported`` when the engine has no redaction
-  ///   service; ``PDFError/Code/permissionDenied`` when the engine refuses
-  ///   the permissions ``canApply()`` checks;
+  ///   service;
   ///   ``PDFError/Code/operationCancelled`` when the task is cancelled; or
   ///   ``PDFError/Code/instanceClosed`` after the document closes.
   public func applyAll() async throws(PDFError) -> RedactionApplyResult {

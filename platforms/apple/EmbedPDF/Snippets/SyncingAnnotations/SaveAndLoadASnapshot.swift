@@ -1,4 +1,4 @@
-// Save everything that differs from the file as opened, and load it into another copy.
+// Save every annotation that differs from the file as opened, and load it into another copy.
 
 // snippet.hide
 import EmbedPDF
