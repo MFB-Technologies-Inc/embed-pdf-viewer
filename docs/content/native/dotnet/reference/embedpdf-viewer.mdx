@@ -10215,7 +10215,8 @@ Public Function CreateFromSelectionAsync(toolId As ToolId, clear As Boolean = Tr
 
 Marks the current text selection (needs [Selection](/docs/native/dotnet/reference/embedpdf-viewer#api-d82500b5808818f424a7bdf2))
 with a markup tool, one annotation per page; empty when nothing is
-selected. <code class="paramref">clear</code> drops the text selection afterwards.
+selected, or when code selected it before
+[EnsureLoadedAsync(PageRef, CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-04fa5f51c20d7305f075180a) loaded its pages. <code class="paramref">clear</code> drops the text selection afterwards.
 
 <a id="api-50718dddd9ecb2bc89d6f7a2" />
 
@@ -30948,7 +30949,7 @@ public Task<FormField?> DeleteWidgetAsync(AnnotationRef widget, CancellationToke
 Public Function DeleteWidgetAsync(widget As AnnotationRef, cancellationToken As CancellationToken = Nothing) As Task(Of FormField)
 ```
 
-Deletes a widget; answers its field after, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> when the field went with it.
+Deletes a widget; answers its field after, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> when the widget was in no field. The field stays: delete one with a single widget with [DeleteAsync(FormFieldRef, CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-d350641cc73dacdaafaef92f), since this call may refuse it.
 
 <a id="api-8bdeffa7be1e88727aa2c220" />
 
@@ -73108,7 +73109,7 @@ public Task<IReadOnlyList<RedactionMark>> MarkSelectionAsync(CancellationToken c
 Public Function MarkSelectionAsync(cancellationToken As CancellationToken = Nothing) As Task(Of IReadOnlyList(Of RedactionMark))
 ```
 
-Marks the text selection, one mark per page.
+Marks the text selection, one mark per page; empty when nothing is selected, or when code selected it before [EnsureLoadedAsync(PageRef, CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-04fa5f51c20d7305f075180a) loaded its pages.
 
 <a id="api-ee956148865fe4dba4c03c3e" />
 
@@ -90683,7 +90684,7 @@ public int? Permission { get; init; }
 Public Property Permission As Integer?
 ```
 
-The most the whole document may change afterwards, 1, 2 or 3 as in [Certify](/docs/native/dotnet/reference/embedpdf-viewer#api-56c57753fb32d4b43e668370); the engine enforces it.
+The most the whole document may change afterwards, 1, 2 or 3 as in [Certify](/docs/native/dotnet/reference/embedpdf-viewer#api-56c57753fb32d4b43e668370). The engine enforces it on the document's first signature and drops it, with no error, on a later one.
 
 <a id="api-b15f8096e3201f5d6cb35ea2" />
 
@@ -102847,7 +102848,7 @@ public Task<IReadOnlyList<StageVisiblePage>> GetVisiblePagesAsync(CancellationTo
 Public Function GetVisiblePagesAsync(cancellationToken As CancellationToken = Nothing) As Task(Of IReadOnlyList(Of StageVisiblePage))
 ```
 
-The pages to draw, in order: those at least partly in the viewport and, in a scrolling layout, up to two on each side of them. One off screen has an empty [VisibleRect](/docs/native/dotnet/reference/embedpdf-viewer#api-05e04ddee4a7a80cdaad9a53).
+The pages to draw, in order: those at least partly in the viewport and, in a scrolling layout, up to two pages, or two spreads, on each side of them. One off screen has an empty [VisibleRect](/docs/native/dotnet/reference/embedpdf-viewer#api-05e04ddee4a7a80cdaad9a53).
 
 <a id="api-cd17ff99751184048e641558" />
 
@@ -118638,8 +118639,9 @@ public ISyncConnector? Connector { get; init; }
 Public Property Connector As ISyncConnector
 ```
 
-Connects each document opened in [Order](/docs/native/dotnet/reference/embedpdf-viewer#api-43cc50b84a92231ddf011f5b). A document opened
-in the other order, or with [Off](/docs/native/dotnet/reference/embedpdf-viewer#api-3f38a862c1e7646ea8e0225e), is not connected. <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> keeps the order alone, and the app calls
+Connects each document opened without an [Sync](/docs/native/dotnet/reference/embedpdf-viewer#api-a34351146619f089507ddc52)
+of its own. A document whose open names one, this [Order](/docs/native/dotnet/reference/embedpdf-viewer#api-43cc50b84a92231ddf011f5b)
+included, is not connected. <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> keeps the order alone, and the app calls
 [DocumentSync](/docs/native/dotnet/reference/embedpdf-viewer#api-8562e031dc0502c6bbd4da7d) itself.
 
 <a id="api-f8ee4ef104cbaa96bcf47d17" />

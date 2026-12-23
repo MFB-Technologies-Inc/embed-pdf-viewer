@@ -1,5 +1,5 @@
 {
-  "source": "76f54a1c86265278aa6e181f620ebd1b8733303f",
+  "source": "4f0075752a25e0047a0db0104b17056bb32ce913",
   "pages": [
     {
       "platform": "android",
@@ -284,7 +284,7 @@
     {
       "platform": "dotnet",
       "source": "platforms/dotnet/docs/articles/actions.md",
-      "blob": "7ad36ac5c9518e573312be8fd7c3a329f34af576",
+      "blob": "73aebb9b79edc8f190bffe5ca7fb32a998a91ac8",
       "destination": "dotnet/articles/actions.mdx",
       "legacyRoutes": [
         "/dotnet/articles/actions.html"
@@ -293,7 +293,7 @@
     {
       "platform": "dotnet",
       "source": "platforms/dotnet/docs/articles/annotations.md",
-      "blob": "54cb5f640f37726ac4f3a51753277bf64380c43d",
+      "blob": "1cade6a83846aa61257eac2f178328a8eae631b2",
       "destination": "dotnet/articles/annotations.mdx",
       "legacyRoutes": [
         "/dotnet/articles/annotations.html"
@@ -302,7 +302,7 @@
     {
       "platform": "dotnet",
       "source": "platforms/dotnet/docs/articles/binding-models.md",
-      "blob": "e3877e2aebacb7b269297f525923d091bbfc084a",
+      "blob": "fbb5367ef3ecd628d482ed6fe9c1d90991fb69c7",
       "destination": "dotnet/articles/binding-models.mdx",
       "legacyRoutes": [
         "/dotnet/articles/binding-models.html"
@@ -311,7 +311,7 @@
     {
       "platform": "dotnet",
       "source": "platforms/dotnet/docs/articles/commands-and-panels.md",
-      "blob": "d6b78d69cdd169fb9c8a16521c2da0c81105e205",
+      "blob": "6b68d75b6bc84621fc28d30e3be79cb1c140a3fb",
       "destination": "dotnet/articles/commands-and-panels.mdx",
       "legacyRoutes": [
         "/dotnet/articles/commands-and-panels.html"
@@ -320,7 +320,7 @@
     {
       "platform": "dotnet",
       "source": "platforms/dotnet/docs/articles/concepts.md",
-      "blob": "ee1ba13987fb49c242fd73298912993a9d34bd7f",
+      "blob": "ae07fd9a59d261b1460ad6fdb3f98e52451e5c18",
       "destination": "dotnet/articles/concepts.mdx",
       "legacyRoutes": [
         "/dotnet/articles/concepts.html"
@@ -338,7 +338,7 @@
     {
       "platform": "dotnet",
       "source": "platforms/dotnet/docs/articles/designing-forms.md",
-      "blob": "73804c9797275833510db60238a1436c79a5853e",
+      "blob": "1eb32b3eeeb49fbeab6e6f6e9e7a5024f988c8d4",
       "destination": "dotnet/articles/designing-forms.mdx",
       "legacyRoutes": [
         "/dotnet/articles/designing-forms.html"
@@ -356,7 +356,7 @@
     {
       "platform": "dotnet",
       "source": "platforms/dotnet/docs/articles/drawing-tools.md",
-      "blob": "fffae8549d12c61bb2048f78d7c2ba8c4c8e8b5d",
+      "blob": "27302e6bb8e471125f32c67f6f48c3500fd37153",
       "destination": "dotnet/articles/drawing-tools.mdx",
       "legacyRoutes": [
         "/dotnet/articles/drawing-tools.html"
@@ -365,7 +365,7 @@
     {
       "platform": "dotnet",
       "source": "platforms/dotnet/docs/articles/engine-reader.md",
-      "blob": "e97f038f87051560bce3897b37f672e57b98cc20",
+      "blob": "312d4700f4168c498d988f76a306c1d2bdec01fc",
       "destination": "dotnet/articles/engine-reader.mdx",
       "legacyRoutes": [
         "/dotnet/articles/engine-reader.html"
@@ -374,7 +374,7 @@
     {
       "platform": "dotnet",
       "source": "platforms/dotnet/docs/articles/forms-and-signatures.md",
-      "blob": "27d0cba9336bcbf13740db31250640bf157eb6d2",
+      "blob": "f3336d1f5384b5caedb292b384764dc0b6fd2274",
       "destination": "dotnet/articles/forms-and-signatures.mdx",
       "legacyRoutes": [
         "/dotnet/articles/forms-and-signatures.html"
@@ -401,7 +401,7 @@
     {
       "platform": "dotnet",
       "source": "platforms/dotnet/docs/articles/installing.md",
-      "blob": "b99d42e84ae08de009d46b95afd8bd531a24b041",
+      "blob": "31c0e70ea4a0ca54c6d874b84a83470e9e4ea9c3",
       "destination": "dotnet/articles/installing.mdx",
       "legacyRoutes": [
         "/dotnet/articles/installing.html"
@@ -410,7 +410,7 @@
     {
       "platform": "dotnet",
       "source": "platforms/dotnet/docs/articles/known-gaps.md",
-      "blob": "c6d28941eb4d38c52db8129bdd378131e5d2d0fa",
+      "blob": "80f3e4166499741a31d00662e564650b632950a4",
       "destination": "dotnet/articles/known-gaps.mdx",
       "legacyRoutes": [
         "/dotnet/articles/known-gaps.html"
@@ -446,7 +446,7 @@
     {
       "platform": "dotnet",
       "source": "platforms/dotnet/docs/articles/redaction.md",
-      "blob": "a37c7b896ea140e484fb23cc611a0300a4fc7bc1",
+      "blob": "705477e1d2c22e252da807f348c0fd3eab1743b7",
       "destination": "dotnet/articles/redaction.mdx",
       "legacyRoutes": [
         "/dotnet/articles/redaction.html"
@@ -464,7 +464,7 @@
     {
       "platform": "dotnet",
       "source": "platforms/dotnet/docs/articles/signature-workflows.md",
-      "blob": "17e2cbc47c20432aaa1127e082f670d6b36ce89d",
+      "blob": "3017b4f408660ef4aa1356089d78297ca2906758",
       "destination": "dotnet/articles/signature-workflows.mdx",
       "legacyRoutes": [
         "/dotnet/articles/signature-workflows.html"
@@ -482,7 +482,7 @@
     {
       "platform": "dotnet",
       "source": "platforms/dotnet/docs/articles/sync.md",
-      "blob": "ea6fd3972c4fcafdb5aaa43d2272b709d957a65c",
+      "blob": "6afb04250c28eff72a10e4b7711c86b0b7ca2d59",
       "destination": "dotnet/articles/sync.mdx",
       "legacyRoutes": [
         "/dotnet/articles/sync.html"
@@ -491,7 +491,7 @@
     {
       "platform": "dotnet",
       "source": "platforms/dotnet/docs/articles/text.md",
-      "blob": "778c6ce4cce41938912339d4651d0e7ad84be663",
+      "blob": "cc3dd44b99e599bafa9cf9a090509288be7184da",
       "destination": "dotnet/articles/text.mdx",
       "legacyRoutes": [
         "/dotnet/articles/text.html"
@@ -500,7 +500,7 @@
     {
       "platform": "dotnet",
       "source": "platforms/dotnet/docs/articles/viewing.md",
-      "blob": "83bc1d9ecfb3c5f953787e32afb330f9e4b415f1",
+      "blob": "3258576afab407abd640be8a7bd96ebe953e16bc",
       "destination": "dotnet/articles/viewing.mdx",
       "legacyRoutes": [
         "/dotnet/articles/viewing.html"

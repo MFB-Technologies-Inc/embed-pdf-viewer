@@ -31,9 +31,10 @@ New text in a text box or a form field uses the 14 fonts every PDF reader has, a
 > as a picture with a [stamp](/docs/native/dotnet/articles/stamps#place-a-picture).
 
 Text already in a PDF draws in any script when the file embeds its fonts, which most files do. When
-it doesn't, the engine substitutes a font installed on the machine. Without a suitable one the
-letters are missing: on a Linux container with no fonts, Chinese text that isn't embedded comes out
-blank. Install fonts for the scripts you expect in your container image.
+it doesn't, the engine substitutes a font installed on the machine, or one of its own for Western
+European text. In any other script the letters are missing without a suitable installed font: on a
+Linux container with no fonts, Chinese text that isn't embedded comes out blank. Install fonts for
+the scripts you expect in your container image.
 
 Only the separate [engine reader](/docs/native/dotnet/articles/engine-reader#fonts) takes fonts of yours, when it starts. It
 reads and renders, so it doesn't help with new text.

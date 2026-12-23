@@ -95,10 +95,15 @@ the mark is and how it looks:
 ```csharp
 using var drafts = annotations.GetDrafts();
 
-// One annotation per page the selection covers; empty when no text is selected.
+// One annotation per page the selection covers; empty when no text is selected,
+// or when the text layout of the selected pages wasn't loaded.
 // This clears the text selection. Pass clear: false to keep it.
 var marks = await drafts.CreateFromSelectionAsync(ToolId.Underline);
 ```
+
+A selection your user dragged is ready to mark. One [made from code](/docs/native/dotnet/articles/text#select-from-code) is
+only when you loaded each of its pages before you selected. Otherwise the call makes no mark, clears
+the selection and reports nothing.
 
 The mark doesn't hold the words it covers. To keep them, read them first with
 [ReadTextAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-11a4dbd2da78b64dbbc9c8f3), which needs `doc.text.copy`, and write them to
@@ -545,8 +550,9 @@ await annotations.UpdateAsync(link, new LinkAnnotationPatch
 
 This viewer uses the whole page for `FitB`, `FitBH` and `FitBV`. Other readers may fit the content.
 
-`AnnotationLinkTarget.Named` takes `NextPage`, `PrevPage`, `FirstPage` or `LastPage`. You can't
-create a link that opens another file, starts a program or runs a script.
+`AnnotationLinkTarget.Named` takes an [AnnotationLinkVerb](/docs/native/dotnet/reference/embedpdf-viewer#api-24b097d991e11655754eee1c): `NextPage`,
+`PreviousPage`, `FirstPage` or `LastPage`. You can't create a link that opens another file, starts a
+program or runs a script.
 
 Any other annotation can carry a link too. The threads capability attaches it:
 

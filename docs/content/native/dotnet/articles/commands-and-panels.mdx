@@ -494,7 +494,8 @@ surface in the `modal` exclusive group. Without the `Shell` plugin, such a comma
 nothing.
 
 `Focus` raises the surface's `FocusRequest` each time it opens. When the number rises, move the
-keyboard focus into the panel, to its search field say. `OpenAsync` has no focus argument, so only a
+keyboard focus into the panel, to its search field say. It's 0 again once the panel closes, so reset
+the number you remember then. `OpenAsync` has no focus argument, so only a
 command can ask for it.
 
 Menus are a stack beside the panels, for menus you draw yourself: `OpenMenuAsync`, `CloseMenuAsync`,
@@ -545,6 +546,10 @@ You draw each pane as a tab strip over a page view. `SetActiveDocumentAsync` sho
 rearrange them. A document that closes leaves its pane by itself. The pane stays, empty, until you
 remove it. `ObserveEvents` reports `PaneCreated`, `PaneRemoved`, `FocusChanged` and `DocumentMoved`,
 and none for a changed active tab, so read the panes again on a state revision.
+
+While a document opens it's in its pane under a temporary id, such as `pending:2`, and
+`DocumentMoved` comes for that id and again for the real one. Rebuild your tabs from
+`ListPanesAsync` instead of keeping them by the ids in the events.
 
 > \[!IMPORTANT]
 > A pane's active document and the viewer's own are separate. When your user moves to another pane or
