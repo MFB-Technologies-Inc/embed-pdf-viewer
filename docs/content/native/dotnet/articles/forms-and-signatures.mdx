@@ -308,10 +308,11 @@ doesn't have, or a field that doesn't take the value, is skipped or failed, and 
 lists are in the [FormBatchResult](/docs/native/dotnet/reference/embedpdf-viewer#api-b631e2a0a9fbd4db04c08e53). Signatures and push buttons are left out of the
 export. So is a drop-down or a list with nothing chosen, so a choice the person cleared comes back
 as the template's when you import into a fresh copy: clear the ones missing from the JSON yourself.
-Fields marked `NoExport` are in it: that mark only keeps a field out of the PDF's own submit
-actions. What people type in a password field is in it as plain text, so keep the JSON as safe as
-the PDF. FDF and XFDF aren't supported. To move the fields themselves to another document, see [Move
-a design between documents](/docs/native/dotnet/articles/designing-forms#move-a-design-between-documents).
+The same goes for a text field that holds no value, because it was never filled in or was reset with
+no default. Fields marked `NoExport` are in it: that mark only keeps a field out of the PDF's own
+submit actions. What people type in a password field is in it as plain text, so keep the JSON as
+safe as the PDF. FDF and XFDF aren't supported. To move the fields themselves to another document,
+see [Move a design between documents](/docs/native/dotnet/articles/designing-forms#move-a-design-between-documents).
 
 ## Save answers as they change
 
@@ -647,15 +648,15 @@ certificate `Policies` it requires.
 
 `TrustProblem` is the reason as a value, and `TrustReason` the same in words for a log:
 
-| `TrustProblem`                         | `Trust`     | What happened                                                                                                                           |
-| -------------------------------------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `NoneConfigured`                       | `Unknown`   | No trust is set, or a [TrustAnchors](/docs/native/dotnet/reference/embedpdf-viewer#api-c4d766a0f2ee6f354d20e6cc) holds no certificates. |
-| `SourceUnavailable`, `SourceOutOfDate` | `Unknown`   | Nobody vouches, and a source that might have couldn't answer.                                                                           |
-| `NoPath`                               | `Untrusted` | The certificate doesn't lead to one you trust, or your own trust port or server answered with no certificates.                          |
-| `OutsideDates`                         | `Untrusted` | A certificate wasn't valid at the time judged.                                                                                          |
-| `OutsideLimits`                        | `Untrusted` | The anchor's uses, signers, policies or periods rule it out.                                                                            |
-| `NotForSigning`, `NotForTimestamping`  | `Untrusted` | The certificate was issued for something else, such as a web server.                                                                    |
-| `Other`                                | either      | Anything else.                                                                                                                          |
+| `TrustProblem`                         | `Trust`     | What happened                                                                                                                                                                                                                                               |
+| -------------------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NoneConfigured`                       | `Unknown`   | No trust is set, or your [ISignatureTrust](/docs/native/dotnet/reference/embedpdf-viewer#api-384df90648151296c27bf3db), such as an empty [TrustAnchors](/docs/native/dotnet/reference/embedpdf-viewer#api-c4d766a0f2ee6f354d20e6cc), gives no certificates. |
+| `SourceUnavailable`, `SourceOutOfDate` | `Unknown`   | Nobody vouches, and a source that might have couldn't answer.                                                                                                                                                                                               |
+| `NoPath`                               | `Untrusted` | The certificate doesn't lead to one you trust, or an [ISignatureTrustProvider](/docs/native/dotnet/reference/embedpdf-viewer#api-67a373d0b95657e91de88ea9) or a `TrustedCertificates` list has none.                                                        |
+| `OutsideDates`                         | `Untrusted` | A certificate wasn't valid at the time judged.                                                                                                                                                                                                              |
+| `OutsideLimits`                        | `Untrusted` | The anchor's uses, signers, policies or periods rule it out.                                                                                                                                                                                                |
+| `NotForSigning`, `NotForTimestamping`  | `Untrusted` | The certificate was issued for something else, such as a web server.                                                                                                                                                                                        |
+| `Other`                                | either      | Anything else.                                                                                                                                                                                                                                              |
 
 Keep `Unknown` and `Untrusted` apart in your interface. The first can change once a source is back,
 so say "not checked", and look in `TrustGaps` for which source failed and why.

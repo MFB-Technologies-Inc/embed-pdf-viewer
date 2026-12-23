@@ -79,6 +79,11 @@ that move. A page the document doesn't have throws `not-found`.
 A deleted page takes its annotations with it. A form field on it stays in the form with its value,
 but shows nowhere.
 
+> \[!WARNING]
+> Deleting a page doesn't reliably remove its content from the file, even with `SaveMode.Rewrite`: the
+> text and pictures stay when a bookmark, a link or a form field still refers to the page. If nobody
+> may read it again, pass the pages you keep to `ExtractAsync` and share the PDF it returns.
+
 > \[!NOTE]
 > Deleting every page throws and keeps them all.
 
@@ -568,8 +573,9 @@ does nothing and no event comes.
 
 Page, outline, attachment, annotation and form edits are recorded, and so is a change to a page's
 measuring scale, but only what this viewer changed. Each call is one step, however many pages or
-items it names. You can't join several calls into one step, or make them succeed or fail together:
-when the third of five fails, the first two stay.
+items it names, except with [redaction marks](/docs/native/dotnet/articles/redaction#review-the-marks), where each mark is a
+step. You can't join several calls into one step, or make them succeed or fail together: when the
+third of five fails, the first two stay.
 
 Some changes can't be undone. Metadata edits aren't recorded at all. Applying redactions and signing
 clear the whole history, because what came before can't be put back.

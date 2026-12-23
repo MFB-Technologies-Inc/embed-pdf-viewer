@@ -17,12 +17,12 @@ Enable `Interaction` and `Annotation` in the [viewer options](/docs/native/dotne
 choose an order, and a document's order is fixed when it opens. Give each viewer an `Identity` too,
 or the annotations people exchange have [no author](/docs/native/dotnet/articles/annotations#author).
 
-|                    | Client order                                                                                       | Server order                                                                                                             |
-| ------------------ | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| Open with          | `Sync = OpenSync.Client`                                                                           | `Sync = OpenSync.Server`                                                                                                 |
-| Who decides        | Each device orders its own edits                                                                   | Your server accepts or refuses each edit                                                                                 |
-| You send           | Each [SyncChange](/docs/native/dotnet/reference/embedpdf-viewer#api-03be52ca24843d272eea9106) once | Each [SyncSubmission](/docs/native/dotnet/reference/embedpdf-viewer#api-7a91e7afc40228c385dc7561) until it's answered    |
-| Survives a restart | What you save in the PDF, a layer or a snapshot                                                    | Unanswered edits too, with an [ISyncStorage](/docs/native/dotnet/reference/embedpdf-viewer#api-eff5856d02902bf3e6cc3821) |
+|                    | Client order                                                                                                                                                      | Server order                                                                                                             |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Open with          | `Sync = OpenSync.Client`                                                                                                                                          | `Sync = OpenSync.Server`                                                                                                 |
+| Who decides        | Each device orders its own edits                                                                                                                                  | Your server accepts or refuses each edit                                                                                 |
+| You send           | Each [SyncChange](/docs/native/dotnet/reference/embedpdf-viewer#api-03be52ca24843d272eea9106) once                                                                | Each [SyncSubmission](/docs/native/dotnet/reference/embedpdf-viewer#api-7a91e7afc40228c385dc7561) until it's answered    |
+| Survives a restart | What you save. Only a snapshot, applied to the original PDF, [keeps the copy in the exchange](/docs/native/dotnet/articles/sync#exchange-changes-in-client-order) | Unanswered edits too, with an [ISyncStorage](/docs/native/dotnet/reference/embedpdf-viewer#api-eff5856d02902bf3e6cc3821) |
 
 [GetSyncAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-fb8adf8951cbc7d284d9248f) asks the document for its order and returns a
 [DocumentSync](/docs/native/dotnet/reference/embedpdf-viewer#api-8562e031dc0502c6bbd4da7d): a `Disabled`, a `Client` or a `Server`. When you already know the
@@ -75,9 +75,12 @@ A change whose `send` failed isn't sent again. Once you're connected, call
 [snapshot](/docs/native/dotnet/articles/sync#bring-a-late-copy-up-to-date) of the document, which is still open. In the other order,
 an edit made between the two reaches nobody. A change that's in both does nothing the second time.
 
-Every copy has to start from the same bytes. A change made on another file throws `other-version`.
-A completed signature makes another file too: sync starts over on the signed one, and changes from
-before it are refused the same way.
+Every copy has to start from the same bytes, and from the same [layer](/docs/native/dotnet/articles/opening-and-saving#save)
+or none. A change made on another file throws `other-version`. That includes your own work saved as
+a PDF or a layer: a copy opened from it can't exchange with the others. To go on after a restart,
+save a snapshot, open the original and [apply it](/docs/native/dotnet/articles/sync#bring-a-late-copy-up-to-date). A completed
+signature makes another file too: sync starts over on the signed one, and changes from before it are
+refused the same way.
 
 > \[!NOTE]
 > The stream doesn't wait for your `send`, so a document can close with a change still on its way.
@@ -235,8 +238,8 @@ public static async Task<PdfViewer> OpenWithStorage(byte[] bytes, string userId,
 }
 ```
 
-Keep the PDF itself on the device too: the slot belongs to one exact file, and only the same bytes
-open it again. Only annotations are stored, so save the PDF for any other change.
+Keep the PDF itself on the device too: the slot belongs to one exact file and its layer, and only
+the same two open it again. Only annotations are stored, so save the PDF for any other change.
 
 You implement two interfaces. `ISyncStorage.AcquireAsync` reserves the slot for one file and one
 user, and returns `null` when another writer holds it, which fails the open with `storage-busy`. The
@@ -341,7 +344,7 @@ Instead of wiring each document after it opens, give the viewer an
 it. `IRoom` stands for your transport:
 
 ```csharp
-/// <summary>Your transport: one room per file.</summary>
+/// <summary>Your transport: one room per file and layer.</summary>
 public interface IRoom : IAsyncDisposable
 {
     Task SendAsync(string text);
@@ -356,9 +359,10 @@ public sealed class RoomConnector(Func<string, CancellationToken, Task<IRoom>> j
     public async Task<IAsyncDisposable?> ConnectAsync(string documentId, CancellationToken connectionEnded)
     {
         var sync = Viewer!.GetClientSync(documentId);
-        // The document id is this viewer's own. The file's hash is the same on every copy.
+        // The document id is this viewer's own. These hashes are the same on every copy that can sync:
+        // one opened with a layer can't exchange changes with one opened without it.
         var file = (await sync.SnapshotAsync(connectionEnded)).Base;
-        var room = await joinRoom(file.Sha256, connectionEnded);
+        var room = await joinRoom($"{file.Sha256} {file.LayerSha256}", connectionEnded);
         try
         {
             var sends = await sync.OnChangeAsync(
@@ -492,4 +496,5 @@ wait for an annotation they need.
 A [SyncKey](/docs/native/dotnet/reference/embedpdf-viewer#api-f261861cd563be0d22c7f786) names an annotation the same way on every copy, while an
 [AnnotationRef](/docs/native/dotnet/reference/embedpdf-viewer#api-94c4ae5e50051d04f90c9e16) is this copy's own. [KeyOfAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-6e368b89759095210b26fdab) and
 [RefOfAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-aa1d56ed448c60162b0aff78) convert between them, for showing who is looking at what,
-for example. Both return `null` for an annotation the other side doesn't have.
+for example. `KeyOfAsync` returns `null` for a ref this document doesn't have and for a form field,
+and `RefOfAsync` for a key this copy doesn't show.

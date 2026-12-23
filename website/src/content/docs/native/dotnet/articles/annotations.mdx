@@ -118,7 +118,7 @@ reply. `replacement` is the text your user suggests:
 ```csharp
 using var drafts = annotations.GetDrafts();
 
-// Strikes the selected text out and puts a caret after it, as one group.
+// Strikes the selected text out and puts a caret after it: one group per page it covers.
 var parts = await drafts.CreateFromSelectionAsync(ToolId.ReplaceText);
 foreach (var part in parts)
 {
@@ -126,6 +126,7 @@ foreach (var part in parts)
     if (await annotations.GetAsync(part) is { Caret: not null })
     {
         await annotations.UpdateAsync(part, new CaretAnnotationPatch { Contents = replacement });
+        break; // Once is enough when the selection runs over two pages.
     }
 }
 ```
@@ -308,10 +309,10 @@ carry. `CanDuplicateAsync` answers `false` for a locked annotation or one that w
 none: when one is somebody else's and the user may not delete it, the call throws. `CanDeleteAsync`
 takes the replies into account.
 
-A [group](/docs/native/dotnet/articles/annotations#tools-selection-and-comments) hangs off its first member. Deleting that one deletes the
-whole group, and with a suggested replacement, deleting the caret takes the strikeout along.
-Deleting another member removes only that one. To keep the rest, call `UngroupAsync` on the
-selection first.
+A [group](/docs/native/dotnet/articles/annotations#tools-selection-and-comments) hangs off the member furthest back in the drawing order.
+Deleting that one deletes the whole group, and with a suggested replacement, deleting the caret
+takes the strikeout along. Deleting another member removes only that one. To keep the rest, call
+`UngroupAsync` on the selection first.
 
 ### Flags
 
@@ -436,10 +437,12 @@ foreach (var thread in await threads.GetThreadsAsync())
 }
 ```
 
-Every annotation but a link or a popup starts a thread, whether it has a comment or not, which is why
-the loop skips the silent ones. Read the threads again on `ThreadChanged`, `Created` and `Deleted`.
-Replies other people make reach you through [sync](/docs/native/dotnet/articles/sync). To jump to a comment, scroll to its
-annotation's `Rect` with [the stage](/docs/native/dotnet/articles/viewing#move-through-the-pages) and select it.
+Every annotation but a link or a popup starts a thread, whether it has a comment or not, which is
+why the loop skips the silent ones. A group has one thread, on the member the others hang off, so
+read the other members' `Contents` from the annotations themselves. Read the threads again on
+`ThreadChanged`, `Created` and `Deleted`. Replies other people make reach you through
+[sync](/docs/native/dotnet/articles/sync). To jump to a comment, scroll to its annotation's `Rect` with [the
+stage](/docs/native/dotnet/articles/viewing#move-through-the-pages) and select it.
 
 `comment` is the ref of any annotation in the thread:
 
@@ -659,8 +662,9 @@ await selection.ClearAsync();
 ```
 
 A change to the selection is one undo step however many annotations it covers. `DuplicateAsync` puts
-the copies 10 points right and down unless you pass an offset. A group isn't a thread: its members
-are parts of one drawing, and selecting one selects them all.
+the copies 10 points right and down, or left or up where they'd leave the page, unless you pass an
+offset. A group isn't a thread: its members are parts of one drawing, and selecting one selects them
+all.
 
 ```csharp
 if (await annotations.HitTestAsync(page, point) is { } hit)

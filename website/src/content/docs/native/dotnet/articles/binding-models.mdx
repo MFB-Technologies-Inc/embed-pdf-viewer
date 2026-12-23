@@ -201,9 +201,10 @@ gestures, and draws `VisiblePages`, each at its `ScreenX` and `ScreenY`, rendere
 clockwise, which holds the page's own rotation and the view's. Everything is in viewport units, with
 the origin at the top left and y growing downward.
 
-`VisiblePages` also holds up to two pages, or two spreads, on each side of the ones on screen, so
-you can have them ready before they scroll in. A page off screen has an empty `VisibleRect`. Render
-those last, or at a lower scale, to save memory.
+With the `Continuous` flow, `VisiblePages` also holds up to two pages, or two spreads, on each side
+of the ones on screen, so you can have them ready before they scroll in. With `Paged` it holds only
+what's shown. A page off screen has an empty `VisibleRect`. Render those last, or at a lower scale,
+to save memory.
 
 | When your view sees                                                           | It calls                                                                       |
 | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |

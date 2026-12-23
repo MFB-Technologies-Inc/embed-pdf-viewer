@@ -72950,7 +72950,7 @@ public Task<RedactionCollateral> EstimateCollateralAsync(IEnumerable<AnnotationR
 Public Function EstimateCollateralAsync(refs As IEnumerable(Of AnnotationRef) = Nothing, cancellationToken As CancellationToken = Nothing) As Task(Of RedactionCollateral)
 ```
 
-What applying <code class="paramref">refs</code> (every pending mark when <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>) would also remove.
+What applying <code class="paramref">refs</code> (every pending mark when <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>) would also remove. Form fields and popups aren't counted.
 
 <a id="api-8ffbbbbad46ba72e4e194106" />
 

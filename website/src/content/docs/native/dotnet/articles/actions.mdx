@@ -389,11 +389,15 @@ JavaScript that forms use, and a call outside it reports `UnsupportedApi`.
 XFA scripts never run.
 
 > \[!IMPORTANT]
-> In this version, a change that runs more than one field script fails with `operation-failed` and
-> the message `ScriptBudget.maxExecutionMs must be a positive safe integer`, and the value isn't
-> set. That includes any field with a date or time format, a field with both a `validate` and a
-> `format` script, and a form with two or more calculated fields. `SetValuesAsync` doesn't throw
-> then: it lists the fields in `Failed`. A larger budget doesn't help.
+> In this version, a change that runs field scripts more than once fails with the message
+> `ScriptBudget.maxExecutionMs must be a positive safe integer`, and the value isn't set. A larger
+> budget doesn't help.
+>
+> * `SetValueAsync` throws it as `operation-failed` for a text field with a `keystroke` script, which
+>   every date and time format adds, for a field with both a `validate` and a `format` script, and in
+>   a form with two or more calculated fields.
+> * `SetValuesAsync` and `ImportValuesAsync` skip the scripts that check a value, so they can still
+>   write dates. With two or more calculated fields they fail too, and list the fields in `Failed`.
 >
 > `ValidateValuesAsync` and [`FinishAsync`](/docs/native/dotnet/articles/signature-workflows#finish-a-signers-part) fail the
 > same way as soon as one filled-in text field has a `keystroke` script, which every date and time

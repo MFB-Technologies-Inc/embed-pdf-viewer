@@ -426,9 +426,13 @@ it on and your handler still gets the gestures. Check again in the handler.
 
 | Event                                                | When                                                                                |
 | ---------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `ToolChanged`                                        | Another tool became active                                                          |
+| `ToolChanged`                                        | A tool was activated, also the one that was active already                          |
 | `GestureStarted`, `GestureEnded`, `GestureCancelled` | A handler took a gesture, and how it finished                                       |
 | `CursorChanged`                                      | The pointer should look different: map the CSS name in `Cursor` to your framework's |
+
+Switching tools in the middle of a gesture drops it: no `GestureEnded` or `GestureCancelled` comes,
+and the handler gets neither `OnUp` nor `OnCancel`. Holding Space can do that. Treat `ToolChanged`
+as the end of any gesture.
 
 A tool's cursor shows while the pointer is over a page. `SetToolCursorAsync` swaps one cursor name
 for another, for a cursor picture of your own.
