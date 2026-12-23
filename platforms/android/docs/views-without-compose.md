@@ -150,6 +150,52 @@ owner.lifecycleScope.launch {
 button.setOnClickListener { owner.lifecycleScope.launch { history.undo() } }
 ```
 
+### Own the models
+
+Make one set of models per open document and keep them where your screen keeps its state. A model
+belongs to one document, so when you reopen one, make new capabilities and new models. Any number
+of models can observe one viewer without taking each other's updates.
+
+Most models have a `run()`. `FormLayerModel` and `AnnotationOverlayModel` have a `start()` instead.
+Run each once: the Compose views run theirs, so don't run a model you gave to one.
+
+`PdfReaderModel` needs neither. It starts the viewer, opens one document at a time and puts the
+document's models in its `Ready` phase. You can draw that phase with your own views too.
+
+### Read errors as state
+
+Model actions don't throw a `PdfException`. A model's `error` holds its latest failure, from your
+call or from a read the model made itself.
+
+- `StageReaderModel` clears it on the next good call of the kind that failed.
+- `ToolModel` clears an action's error on the next good action, and a read's error on the next good
+  read.
+- `TextSelectionModel` clears it on the next `dragBegan` or `clear`.
+
+The cost is that code that polls `error` can miss a failure a later success cleared. Collect it to
+see each one.
+
+### Drive the reader from your own gestures
+
+Feed `StageReaderModel` your viewport with `sizeChanged`, and your gestures with its drag, magnify
+and tap calls. Under the default tool, use the drag calls, which pan. While `forwardsDrags` is
+true, send the touch to `pointerDown`, `pointerMoved` and `pointerUp` instead, so the active tool
+draws. Choose the route when the touch lands and keep it until the lift. Follow
+`linkActivations` for the links a tap opened, and open a `LinkActivationUri` yourself.
+
+To redraw only the pages that changed, key each page image on `renderRevision(page)`. It's 0 until
+the engine first invalidates the page, and rises by one each time. To show a stroke while it's
+drawn, draw the items of an `AnnotationOverlayModel` over the page.
+
+To select text, call `dragBegan`, `dragChanged` and `dragEnded` on `TextSelectionModel` with page
+points, and draw its `rects`.
+
+### Know the costs
+
+`ToolModel` asks once per registered tool after each state revision whether the session may use it,
+and a scroll is a revision. `ThumbnailModel` renders a page when it is asked for and keeps the 128 used last.
+`PdfReaderModel` reads every page's `PageInfo` at each open, which grows with the page count.
+
 ### Queued actions
 
 `TextSelectionModel` drag calls and `StageReaderModel` pointer calls, pan switch, and link

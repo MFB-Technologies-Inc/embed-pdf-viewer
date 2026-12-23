@@ -5,17 +5,23 @@ import android.content.ClipboardManager
 import android.content.Context
 import com.embedpdf.ContentInclusion
 import com.embedpdf.DocumentInfo
+import com.embedpdf.PageRef
 import com.embedpdf.PdfViewer
+import com.embedpdf.Point
 import com.embedpdf.SearchEventCompleted
 import com.embedpdf.SearchEventProgressChanged
 import com.embedpdf.SearchQuery
 import com.embedpdf.SearchResultStatus
+import com.embedpdf.SelectionEventCommitted
 import com.embedpdf.search
 import com.embedpdf.selection
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 // Text: search sessions, a one-off scan, and selecting and copying text.
 
@@ -93,4 +99,26 @@ suspend fun selectAndCopy(context: Context, viewer: PdfViewer, document: Documen
     }
     // endregion
     println("${rects.size} rects")
+}
+
+/** Selects text from a drag, given as points in page space. */
+suspend fun selectByDragging(
+    viewer: PdfViewer,
+    document: DocumentInfo,
+    page: PageRef,
+    start: Point,
+    moves: Flow<Point>,
+) {
+    // region selection-gesture
+    val selection = viewer.selection(document)
+    selection.ensureLoaded(page)
+    // false when there's no text at the point.
+    if (!selection.beginGesture(start, page)) return
+    try {
+        moves.collect { point -> selection.extend(point, page) }
+    } finally {
+        // Ends the gesture when the drag is cancelled too.
+        withContext(NonCancellable) { selection.endGesture() }
+    }
+    // endregion
 }

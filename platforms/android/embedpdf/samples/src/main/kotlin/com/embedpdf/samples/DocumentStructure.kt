@@ -11,7 +11,10 @@ import com.embedpdf.HistoryEventUndone
 import com.embedpdf.LinkActivationUri
 import com.embedpdf.MetadataPatch
 import com.embedpdf.OutlineCapability
+import com.embedpdf.OutlineItemInput
+import com.embedpdf.OutlineItemPatch
 import com.embedpdf.OutlineItemRef
+import com.embedpdf.OutlinePatchKey
 import com.embedpdf.PageEditBlankOptions
 import com.embedpdf.PageEditPlacementEnd
 import com.embedpdf.PageEditTurn
@@ -136,6 +139,32 @@ suspend fun undoTheLastChange(viewer: PdfViewer, document: DocumentInfo) {
             null -> println("closed before the undo finished")
             else -> Unit
         }
+    }
+    // endregion
+}
+
+/** Adds a bookmark for the page on screen, then restyles it. */
+suspend fun editTheOutline(viewer: PdfViewer, document: DocumentInfo) {
+    // region outline-edit
+    val outline = viewer.outline(document)
+    outline.ensureLoaded()
+    if (!outline.canEdit()) return
+    // With no target, the bookmark goes to where the stage is now.
+    val added = outline.create(OutlineItemInput(title = "Read this", color = "#d0021b"))
+    // A member you leave out keeps its value; `clear` removes one.
+    outline.update(added.itemRef, OutlineItemPatch(bold = true, clear = listOf(OutlinePatchKey.COLOR)))
+    // endregion
+}
+
+/** Sets one custom metadata key and removes another. */
+suspend fun editCustomMetadata(viewer: PdfViewer, document: DocumentInfo) {
+    // region custom-metadata
+    val metadata = viewer.metadata(document)
+    metadata.ensureLoaded()
+    println(metadata.customSnapshot())
+    if (metadata.canUpdate()) {
+        // null removes a key, and a key you leave out stays.
+        metadata.updateCustom(mapOf("CaseNumber" to "2026-014", "DraftOf" to null))
     }
     // endregion
 }

@@ -19,15 +19,16 @@ import com.embedpdf.SearchHit
 import com.embedpdf.SearchQuery
 import com.embedpdf.ViewerConfigBuilder
 import com.embedpdf.geometry
+import com.embedpdf.outline
 import com.embedpdf.pageEdit
 import com.embedpdf.search
 import com.embedpdf.toRectF
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.time.Duration.Companion.seconds
 
 // Concepts: coordinates, identity, permissions, events, errors and
 // cancelling.
@@ -154,4 +155,18 @@ suspend fun searchWithATimeout(viewer: PdfViewer, document: DocumentInfo) {
         println("${search.hitCount()} hits before the timeout")
     }
     // endregion
+}
+
+/** Keeps a view of the outline current. Cancel the job to stop. */
+suspend fun CoroutineScope.followTheOutline(viewer: PdfViewer, document: DocumentInfo): Job {
+    // region state-revisions
+    val outline = viewer.outline(document)
+    suspend fun show() = println("${outline.rows().size} bookmarks showing")
+    // Subscribe first, so a change made during the first read still arrives.
+    val updates = launch(start = CoroutineStart.UNDISPATCHED) {
+        viewer.observeStateRevisions().collect { show() }
+    }
+    show()
+    // endregion
+    return updates
 }

@@ -99,4 +99,33 @@ if (selection.canCopy()) {
 }
 ```
 
+Text indices, as in a hit or a range, count the page's own characters. They aren't offsets into a
+Kotlin `String`.
+
+## Select by dragging
+
+To select from a drag of your own, pass its `start` and its later `moves`, in page space, to this
+suspend function. `StageReader`'s `visiblePage.pagePoint` converts from the page's frame.
+
+<!-- sample: Text.kt#selection-gesture -->
+```kotlin
+val selection = viewer.selection(document)
+selection.ensureLoaded(page)
+// false when there's no text at the point.
+if (!selection.beginGesture(start, page)) return
+try {
+    moves.collect { point -> selection.extend(point, page) }
+} finally {
+    // Ends the gesture when the drag is cancelled too.
+    withContext(NonCancellable) { selection.endGesture() }
+}
+```
+
+`observeEvents()` delivers `SelectionEventChanged` as the range changes, `SelectionEventCleared`
+when it goes from a range to nothing, and `SelectionEventCommitted` when a gesture ends with a
+selection.
+
+> Important: Only `endGesture()` commits. `select` and the other select calls never send
+> `SelectionEventCommitted`, so don't wait for one after selecting from code.
+
 For a ready-made search bar and selection overlay, see the [Compose reader](compose-reader.md).
