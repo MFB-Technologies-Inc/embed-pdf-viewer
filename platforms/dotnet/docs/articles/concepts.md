@@ -214,7 +214,7 @@ logs. `Name` says what raised the error and is for logging too, not for matching
 | Code | What it means | What to do |
 |---|---|---|
 | `invalid-input` | An argument is wrong, the input is past a size limit, or a URL answered with something other than a PDF | Fix the call, or check what the server sends |
-| `not-ready` | The document is loading, locked by a password, or failed to open | Wait for `DocumentEvent.Opened`, or unlock it |
+| `not-ready` | The document is loading, locked by a password, or failed to open | Wait for `DocumentEvent.Opened`, or unlock it. From a save, check that the document is still open |
 | `permission-denied` | The scope, the file's flags, a signature or a wrong password refused it | Ask with a `Can...Async` method first, and hide the control |
 | `not-found` | No such document, page, annotation or field | Read the list again: it was deleted or closed |
 | `conflict` | The document changed under the call, or a signing is under way | Read again and retry |
@@ -228,7 +228,8 @@ logs. `Name` says what raised the error and is for logging too, not for matching
 
 Taking a capability for a document that's still locked throws `not-ready`, even though the plugin is
 installed. A document that's already closed gives `not-found` from the accessor and
-`instance-closed` from a capability you still hold.
+`instance-closed` from a capability you still hold. `SaveAsync` on a closed document throws
+`not-ready`.
 
 A few failures aren't a <xref:EmbedPDF.PdfException>:
 

@@ -42,8 +42,9 @@ the one the user had. Cancelling it keeps the marks made so far.
 > can be drawn as a picture, and an account number can be written with different spacing. Look at the
 > pages before you rely on a search to find everything.
 
-To let the user mark by hand, activate the redact tool. With the `Selection` plugin installed it
-marks text the user drags over, and it marks an area anywhere else, once your view sends it
+To let the user mark by hand, activate the redact tool. It exists only with the `Selection` plugin
+installed, and without it `ActivateToolAsync` throws `not-found`. It marks text the user drags over,
+and an area anywhere else, once your view sends it
 [pointer input](viewing.md#pointer-touch-and-wheel):
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Redaction.cs#tool)]

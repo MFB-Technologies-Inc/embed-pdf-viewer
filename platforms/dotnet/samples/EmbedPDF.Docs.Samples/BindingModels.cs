@@ -87,7 +87,7 @@ public static class BindingModels
         var pages = await viewer.GetPagesAsync(document);
         using var thumbnails = new ThumbnailModel(render, pages);
 
-        // Load the thumbnails a list shows; Images updates as each one lands.
+        // Load the thumbnails a list shows; Images updates as each one lands. After an edit, load a page again.
         foreach (var page in pages.Take(8))
         {
             await thumbnails.LoadAsync(page.Page);
@@ -131,7 +131,7 @@ public static class BindingModels
     public static async Task Titles(PdfViewer viewer, HistoryCapability history)
     {
         #region history-titles
-        // The viewer needs I18n. Add the text for each change you want named.
+        // The viewer needs I18n, with an "en" LocalePack in its Locales. Add the text for each change you want named.
         using var i18n = await viewer.GetI18nAsync();
         await i18n.AddTranslationsAsync("en", new Dictionary<string, string>
         {

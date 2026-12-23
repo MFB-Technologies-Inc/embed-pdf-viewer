@@ -215,7 +215,7 @@ public static class Sync
     }
     #endregion
 
-    public static async Task<PdfViewer> Connect(Func<string, CancellationToken, Task<IRoom>> joinRoom)
+    public static async Task<PdfViewer> Connect(Func<string, CancellationToken, Task<IRoom>> joinRoom, string userId)
     {
         #region connect
         var connector = new RoomConnector(joinRoom);
@@ -223,6 +223,7 @@ public static class Sync
         {
             Interaction = true,
             Annotation = "",
+            Identity = new SyncIdentity(userId),
             Sync = new ViewerSyncOptions(SyncOrder.Client) { Connector = connector },
         });
         connector.Viewer = viewer;

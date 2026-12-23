@@ -281,7 +281,7 @@ button does nothing:
 
 | <xref:EmbedPDF.ActionsEvent> | When |
 |---|---|
-| `Executed` | An action ran, with the result per node |
+| `Executed` | An action was handled, with a status per node. For one the policy sets to `Block`, this is the only sign: its node is `Blocked` |
 | `DiagnosticReported` | An action was refused or had no handler |
 | `ScriptDiagnosticReported` | A script called something blocked or unsupported |
 | `ScriptFailed` | A script threw or passed a limit |

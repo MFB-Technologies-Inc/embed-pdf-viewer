@@ -246,6 +246,12 @@ public static class Actions
         {
             switch (e)
             {
+                case ActionsEvent.Executed executed:
+                    foreach (var node in executed.Result.Nodes)
+                    {
+                        if (node.Status != ActionNodeStatus.Executed) Console.WriteLine($"{node.NodeType}: {node.Status} {node.Detail}");
+                    }
+                    break;
                 case ActionsEvent.DiagnosticReported diagnostic:
                     Console.WriteLine($"{diagnostic.Action}: {diagnostic.Code}");
                     break;

@@ -234,6 +234,9 @@ public static class OpeningAndSaving
 
         public bool HasChanges => Volatile.Read(ref changes) != Volatile.Read(ref saved);
 
+        /// <summary>Counts an edit that raises no event.</summary>
+        public void MarkChanged() => Interlocked.Increment(ref changes);
+
         /// <summary>Counts the edits on these streams until each one ends.</summary>
         public Task FollowAsync(params IAsyncEnumerable<object>[] streams) => Task.WhenAll(streams.Select(CountAsync));
 
@@ -241,13 +244,14 @@ public static class OpeningAndSaving
         {
             await foreach (var change in stream)
             {
-                if (IsEdit(change)) Interlocked.Increment(ref changes);
+                if (IsEdit(change)) MarkChanged();
             }
         }
 
         bool IsEdit(object change) => change switch
         {
             DocumentEvent.PagesChanged pages => pages.DocumentId == document.Id,
+            HistoryEvent.Undone => true, // A redo too.
             AnnotationEvent.Created or AnnotationEvent.Updated or AnnotationEvent.Deleted or AnnotationEvent.Reordered => true,
             FormEvent.ValueChanged or FormEvent.FieldCreated or FormEvent.FieldUpdated or FormEvent.FieldDeleted => true,
             OutlineEvent.Changed or AttachmentEvent.Changed or MetadataEvent.Updated or MetadataEvent.CustomUpdated => true,
@@ -277,14 +281,15 @@ public static class OpeningAndSaving
 
     public static async Task FollowChanges(
         PdfViewer viewer, DocumentInfo document, AnnotationCapability annotations, FormCapability form,
-        string path, Func<Task<bool>> askToSave)
+        HistoryCapability history, string path, Func<Task<bool>> askToSave)
     {
         #region follow-changes
         // Right after the open: only changes made from here on are counted.
         var unsaved = new UnsavedChanges(viewer, document);
         using var stop = new CancellationTokenSource();
         var following = unsaved.FollowAsync(
-            viewer.ObserveDocumentEvents(stop.Token), annotations.ObserveEvents(stop.Token), form.ObserveEvents(stop.Token));
+            viewer.ObserveDocumentEvents(stop.Token), annotations.ObserveEvents(stop.Token),
+            form.ObserveEvents(stop.Token), history.ObserveEvents(stop.Token));
 
         // ... the user edits, then closes the window ...
 

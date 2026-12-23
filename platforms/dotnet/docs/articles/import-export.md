@@ -158,7 +158,11 @@ Store each annotation as it changes when your database needs rows to query. List
 | `Created`, `Updated` | The annotation it carries, as it is now. |
 | `Deleted` | Remove each of its `Refs`, replies and popups included. |
 | `Reordered` | The page's new order, if you keep one. |
-| `Resynced` | Compare your rows with `ListAsync` for its `Pages`, or for all of them when it's `null`. It comes after a load or a redaction, instead of an event per annotation. |
+| `Resynced` | Compare your rows with `ListAsync` for its `Pages`, or for all of them when it's `null`. It comes after a load, a redaction, or an undo or redo that brings annotations back, instead of an event per annotation. |
+
+Deleting a page takes its annotations with it and raises no annotation event. Listen for
+<xref:EmbedPDF.DocumentEvent.PagesChanged> on <xref:EmbedPDF.PdfViewer.ObserveDocumentEvents*> too,
+and compare your rows with `ListAsync` when it comes.
 
 Use the <xref:EmbedPDF.AnnotationRef> as the key. An `ObjectNumber` ref stays valid when the
 document is saved and opened again. An `Index` ref is a position on the page, so it changes when the

@@ -159,7 +159,7 @@ takes the replies into account.
 
 | Flag | Effect |
 |---|---|
-| `Print` | Shows on paper. On for a new annotation, and the only one that is |
+| `Print` | Shows on paper. On for a new annotation, and the only one that is, except that the `Note` and `Attachment` tools turn on `NoZoom` and `NoRotate` too |
 | `Hidden` | Not shown anywhere |
 | `NoView`, `ToggleNoView` | Not shown on screen; the second shows it while it's engaged |
 | `ReadOnly` | Shown, but the user can't select or change it |
@@ -194,7 +194,9 @@ other forms, and [Permissions](concepts.md#permissions) for what a scope doesn't
 
 ## Follow changes
 
-The plugin reports every annotation created, changed or deleted, by anyone, on its event stream.
+The plugin reports annotations created, changed or deleted, by anyone, on its event stream. One case
+is missing: deleting a page removes its annotations with no event here, only a
+<xref:EmbedPDF.DocumentEvent.PagesChanged> on <xref:EmbedPDF.PdfViewer.ObserveDocumentEvents*>.
 Here `stop` is a token you cancel when you no longer want events:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#events)]
@@ -281,6 +283,8 @@ Here `target` is the <xref:EmbedPDF.PageRef> to go to:
 | `FitH`, `FitBH` | The page's or the content's width, with a `Y` at the top |
 | `FitV`, `FitBV` | The page's or the content's height, with an `X` at the left |
 | `FitR` | A rectangle |
+
+This viewer uses the whole page for `FitB`, `FitBH` and `FitBV`. Other readers may fit the content.
 
 `AnnotationLinkTarget.Named` takes `NextPage`, `PrevPage`, `FirstPage` or `LastPage`. You can't
 create a link that opens another file, starts a program or runs a script.

@@ -160,6 +160,11 @@ The selection tells you which controls fit it and what they show:
 names. They can't be set as a tool's defaults either: for bold or italic new text boxes, choose a
 bold or italic `FontFamily`.
 
+One option of `borderStyle` can be read but not written: `cloudy`. Set `cloudyIntensity` instead, as
+in `{"borderStyle":"solid","cloudyIntensity":1}`, and take the clouds away with
+`"cloudyIntensity":null`. As a tool's default `cloudy` is accepted without an error, and then every
+shape the tool draws is refused with a `WriteFailed`.
+
 `{"$undefined":true}` is the value of a property nobody has set. Skip a control you don't know: a
 release can add one. With nothing selected, `GetPropertiesAsync` on the tools gives the same for a
 tool's defaults, and `UpdateDefaultsAsync` takes the change.

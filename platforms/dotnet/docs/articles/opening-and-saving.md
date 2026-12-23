@@ -242,13 +242,16 @@ after a save. Count the edits yourself, from the events of the plugins you insta
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#unsaved-changes)]
 
 Start following right after the open, since it sees only changes made from then on. Here
-`annotations` and `form` are the document's capabilities, and `askToSave` your own prompt:
+`annotations`, `form` and `history` are the document's capabilities, and `askToSave` your own prompt:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#follow-changes)]
 
 Pass the `ObserveEvents` stream of every other plugin that edits as well: outline, attachments,
-metadata, measurement, redaction and signatures. Undoing back to the saved state still counts as a
-change, so the prompt can come up with nothing new to save.
+metadata, measurement, redaction and signatures. Always pass the history's: undoing a deleted
+annotation or form field raises no other event that says so. Undoing back to the saved state counts
+as a change too, so the prompt can come up with nothing new to save.
+
+`UpdateWidgetAsync` on the form capability raises no event at all. Call `MarkChanged` after it.
 
 A drawing or text that's still in progress raises no event until it's committed, which is why the
 example finishes it before it reads `HasChanges`. Text in an editor of your own isn't known to the

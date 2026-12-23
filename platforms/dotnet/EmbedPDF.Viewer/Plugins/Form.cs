@@ -403,7 +403,7 @@ public sealed class FormCapability : IDisposable
     public Task<string> RepairAsync(bool bakeAppearances = false, CancellationToken cancellationToken = default) =>
         viewer.RunCancellable(token => handle.Repair(bakeAppearances, token), cancellationToken);
 
-    /// <summary>What a click on a widget does.</summary>
+    /// <summary>Runs a widget's click action. It never sets a value by itself: for a check box or a radio button, call <see cref="SetValueAsync"/> first.</summary>
     public async Task<FormActivationResult> ActivateAsync(AnnotationRef widget, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(widget);

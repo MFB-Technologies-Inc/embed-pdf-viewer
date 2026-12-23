@@ -24,7 +24,8 @@ or the annotations people exchange have [no author](annotations.md#author).
 <xref:EmbedPDF.DocumentSync>: a `Disabled`, a `Client` or a `Server`. When you already know the
 order, <xref:EmbedPDF.PdfViewer.GetClientSync*> and <xref:EmbedPDF.PdfViewer.GetServerSync*> return
 the type without asking. A call that belongs to the other order throws `wrong-sync-order`, and any
-call on a document without sync throws `sync-disabled`.
+call on a document without sync throws `sync-disabled`. `GetRecoveryAsync` is the exception: it
+returns `null` in both cases.
 
 ## Exchange changes in client order
 
@@ -230,7 +231,7 @@ document's plugins exist, so no edit can come before it. `IRoom` stands for your
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Sync.cs#connector)]
 
 The connector gets a document id and not a viewer, so hand it the viewer once that exists. Here
-`joinRoom` opens your transport's room for a file:
+`joinRoom` opens your transport's room for a file, and `userId` is the signed-in user:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Sync.cs#connect)]
 
@@ -275,7 +276,7 @@ that isn't stored until you save the document and open the new file.
 
 | Calls | Permissions |
 |---|---|
-| `ObserveChangesAsync`, `OnChangeAsync`, `SnapshotAsync`, `PendingAsync` | `doc.annotate.read` and `doc.download` |
+| `ObserveChangesAsync`, `OnChangeAsync`, `SnapshotAsync`, `PendingAsync`, `ObservePendingAsync` | `doc.annotate.read` and `doc.download` |
 | `ApplyAsync`, `ApplySnapshotAsync`, `AnswerAsync` | `doc.annotate.modify` and `doc.annotate.import` |
 
 `doc.annotate.modify` includes `doc.annotate.read`. Without them the calls throw

@@ -33,7 +33,7 @@ Any binding engine reads a model through the interface alone. Here `model` is an
 | <xref:EmbedPDF.Models.StageReaderModel> | [The pages](#show-the-pages) | `RunAsync` | yes |
 | <xref:EmbedPDF.Models.TiledPageModel> | [A sharp page at a high zoom](rendering.md#zoom-in-far) | no: call `UpdateAsync` | `ReleaseAsync` |
 | <xref:EmbedPDF.Models.RenderRevisions> | [Which pages to draw again](#draw-a-page-again-after-an-edit) | by itself | yes |
-| <xref:EmbedPDF.Models.ThumbnailModel> | [Thumbnails](#show-thumbnails) | by itself | yes |
+| <xref:EmbedPDF.Models.ThumbnailModel> | [Thumbnails](#show-thumbnails) | counts edits by itself; you load again | yes |
 | <xref:EmbedPDF.Models.SearchModel> | [A find bar](#bind-a-find-bar) | `RunAsync` | no |
 | <xref:EmbedPDF.Models.TextSelectionModel> | [Selected text](#bind-a-text-selection) | by itself | yes |
 | <xref:EmbedPDF.Models.ToolModel> | [A tool picker](#bind-a-tool-picker) | `RunAsync` | no |
@@ -108,11 +108,17 @@ their starting values: <xref:EmbedPDF.Models.HistoryModel>'s `CanUndo`, for exam
 ### When something fails
 
 A model's actions and reads don't throw for a failure in the viewer. They set the model's `Error`,
-a <xref:EmbedPDF.PdfException>, and your view shows it. In most
-models a later success clears it. In `SearchModel` only a successful `SubmitSearchAsync` or
-`ClearAsync` does, and in `ThumbnailModel` only the failed page loading after all. `PdfReaderModel`
-reports through `Phase` and `UnlockError` instead, and `RenderRevisions` and `TiledPageModel` report
-nothing. An action whose token you cancel ends as an `operation-cancelled` error there too.
+a <xref:EmbedPDF.PdfException>, and your view shows it. In most models a later success clears it.
+Three keep it longer:
+
+- `SearchModel`, until a successful `SubmitSearchAsync` or `ClearAsync`.
+- `TextSelectionModel`, until the next `DragBegan` or `ClearAsync`.
+- `ThumbnailModel`, until the page that failed loads.
+
+`PdfReaderModel` reports through `Phase` and `UnlockError` instead, and `RenderRevisions` and
+`TiledPageModel` report nothing. An action whose token you cancel ends as an `operation-cancelled`
+error there too, except `ThumbnailModel.LoadAsync`, which a scrolling list cancels all the time and
+which leaves `Error` alone.
 
 The tool, history, outline and attachment models run one action at a time and ignore a second one
 asked for meanwhile. Disable their buttons while `Submitting`, or `Performing` on the last two, is
@@ -198,6 +204,10 @@ yourself: here `viewer` is a started <xref:EmbedPDF.PdfViewer> and `document` a
 to the page as shown. Its page list is a snapshot, so make a new model after a page edit that
 rotates, inserts or removes pages.
 
+An edit doesn't replace a thumbnail by itself. `GetRevision` rises for the page, and you call
+`LoadAsync` again. Do the same when `GetImage` answers `null` for a page you loaded earlier: the
+model keeps a limited number of pictures and drops the oldest.
+
 ## Bind undo and redo
 
 This model takes the same `viewer` and `document`:
@@ -206,7 +216,8 @@ This model takes the same `viewer` and `document`:
 
 <xref:EmbedPDF.Models.HistoryModel>'s `UndoTitle` and `RedoTitle` are English. Without a
 translator they're only "Undo" and "Redo". To name the change, pass the viewer's
-<xref:EmbedPDF.I18nCapability> as `translator` and add a text for each change's key:
+<xref:EmbedPDF.I18nCapability> as `translator` and add a text for each change's key. The language
+you add to has to be [registered](commands-and-panels.md#translate-your-interface) first:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/BindingModels.cs#history-titles)]
 
