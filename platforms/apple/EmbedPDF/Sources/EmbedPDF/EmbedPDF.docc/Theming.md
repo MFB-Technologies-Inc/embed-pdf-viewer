@@ -19,11 +19,12 @@ and light or dark by themselves, and each thing drawn over a page has a setting:
 | The current thumbnail's outline | the accent color | the app's accent color; `outline:` on a `ThumbnailCell` |
 | A form field's tint, edge and placeholder | no tint color for the user's own fields, `#0891b2` for one anyone fills | `fields` in ``FormSettingsPatch`` |
 | The box of a field being edited | white | nothing |
-| Errors | red | nothing |
+| Errors | red. The message for a PDF that can't be opened is in the text colors | nothing |
 
 > Important: `.tint(_:)` reaches the controls but not selected text or the thumbnail outline. Those
 > draw SwiftUI's `Color.accentColor`, which comes from the `AccentColor` in your asset catalog. Set
-> your brand color there and both follow.
+> your brand color there and both follow, except on a Mac whose user has picked an accent color in System
+Settings: theirs wins.
 
 Fonts are the system's text styles, such as `.headline` and `.caption`, and follow Dynamic Type.
 

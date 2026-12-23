@@ -8,7 +8,7 @@ Each row names the article with the details, and the workaround when there is on
 
 | Limit | What to do instead |
 |---|---|
-| No printing | Print a saved copy with the system's print API, or an extract when the PDF has a password: <doc:OpeningAndSaving> |
+| No printing | Print a saved copy with the system's print API, or an extract when the PDF's password or restrictions stop that: <doc:OpeningAndSaving> |
 | No flattened copy | None. ``PageEditCapability/extract(_:)`` keeps annotations editable |
 | The whole file is in memory on open and on save, with no streaming | Close documents you aren't showing: <doc:SeveralDocuments> |
 | A render is pixels on opaque white, with no image encoder | Encode the `CGImage` with ImageIO: <doc:Rendering> |

@@ -122,16 +122,17 @@ the copy, clears it and saves with `.rewrite`. Open the result and search it bef
 It also works on a signed document, where a rewrite throws `permission-denied`. A signature copied along
 with its page is no longer valid.
 
-If you need the outline or the attached files, save the document itself with `.rewrite`. Three things then
+If you need the outline or the attached files, save the document itself with `.rewrite`. Four things then
 keep their text in the file, though the page no longer shows them:
 
-| What was under the mark | How to get it out |
+| What keeps its text | How to get it out |
 |---|---|
 | An annotation with a reply | Delete it before you apply |
+| The comment on a mark that has a reply or a verdict of its own | Delete the replies and verdicts before you apply |
 | A form field with a calculate script | Delete it with ``FormCapability/delete(_:)`` before you apply |
 | An annotation in a tagged PDF | Only the copy leaves it out |
 
-The first keeps its text in an extract as well, so the sample always deletes. <doc:OpeningAndSaving>
+The first two keep their text in an extract as well, so the sample always deletes. <doc:OpeningAndSaving>
 explains the two save modes.
 
 ## Permissions

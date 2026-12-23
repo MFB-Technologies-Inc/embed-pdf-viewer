@@ -123,5 +123,9 @@ keep the page and zoom of the last visitor.
 "Next empty field" goes to text boxes only, since the layer's checkboxes and lists take no cursor.
 "Submit" reaches the others, because it scrolls to the first field that needs an answer.
 
+The kiosk can't fill in an image field, because a tap on one only asks your app for a picture, so leave
+required ones out of its form. <doc:Signatures> shows how to answer that tap, and the values you
+submit don't include pictures.
+
 A kiosk also needs things this package doesn't do: Guided Access or a managed single-app mode to
 keep people in your app, and a timer that raises `visitor` when somebody walks away.

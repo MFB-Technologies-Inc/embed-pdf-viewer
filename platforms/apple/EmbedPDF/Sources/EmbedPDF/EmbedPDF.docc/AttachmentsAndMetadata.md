@@ -8,10 +8,11 @@ and keys of your own.
 > back. When it has to be gone, save with `.rewrite` (<doc:OpeningAndSaving>). A signed document
 > refuses a rewrite.
 >
-> A rewrite still keeps a removed attachment that the PDF also lists as an associated file (`/AF`), as
-> electronic invoices do. ``AttachmentCapability/files()`` no longer shows it, but its bytes are there. An
-> extract of every page leaves it out, also for a signed document, at the cost <doc:Pages> describes. A file
-> the PDF ties to a page that way stays even then.
+> A rewrite still keeps two kinds of removed attachment: one the PDF also lists as an associated file
+> (`/AF`), as electronic invoices do, and one pinned to a page of a PDF with accessibility tags.
+> ``AttachmentCapability/files()`` no longer shows it, but its bytes are there. An extract of every page
+> leaves both out, also for a signed document, at the cost <doc:Pages> describes. Only an associated file
+> that belongs to a page, not to the document, stays even then.
 
 ## Attachments
 

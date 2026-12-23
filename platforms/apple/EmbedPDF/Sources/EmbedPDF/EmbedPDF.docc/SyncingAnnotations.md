@@ -196,7 +196,12 @@ connected either, and nothing reports it, so wire that one yourself.
 ## What isn't synced, and what pauses it
 
 Only annotations are exchanged. Form fields and their values aren't, and neither is the stacking order
-of annotations.
+of annotations. Three changes to annotations don't arrive as you made them, and nothing reports it:
+
+- A link that runs a script or another action loses the action on the other copies once it's moved or
+  edited.
+- Deleting an annotation of a kind the package doesn't support, such as a watermark, isn't sent.
+- An edit to the text of a popup isn't sent. Its parent's `contents` is.
 
 Adding, deleting, restoring, reordering or rotating pages pauses the exchange, and so do flattening
 and applying redactions. Undo doesn't lift the pause. Editing goes on, but `apply` and `snapshot()`

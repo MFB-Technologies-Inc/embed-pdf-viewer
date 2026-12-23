@@ -129,6 +129,9 @@ open for the next signer.
 | `operation-failed` | The key or the timestamp authority failed. |
 | `operation-cancelled` | The task was cancelled. |
 
+`FormLayerModel`'s `finish` first writes the text still in an editor. When that write fails, it throws the
+write's error instead, such as `not-found` for a field that can't be changed.
+
 The marks and values stay in the document after any of these, so the person can try again.
 
 > Note: The form is checked before the signer is asked for. A viewer without one answers

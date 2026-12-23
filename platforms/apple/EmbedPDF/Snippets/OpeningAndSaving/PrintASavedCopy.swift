@@ -25,9 +25,9 @@ func printDocument(in session: PDFReaderModel.Session, jobName: String) async th
   // Neither is a drawing that waits for its next stroke.
   try? await viewer.annotations(for: document).drafts.finishInkDraft()
   var bytes = try await viewer.save(document)
-  if CGDataProvider(data: bytes as CFData).flatMap(CGPDFDocument.init)?.isUnlocked == false {
-    // A saved copy keeps the PDF's password, and the system can't print that. An extract has none, but
-    // it shows layers the PDF hides. It takes `PDFReaderModel(configure: { $0.pageEdit() })`.
+  if CGDataProvider(data: bytes as CFData).flatMap(CGPDFDocument.init)?.allowsPrinting == false {
+    // A saved copy keeps the PDF's passwords and restrictions, so the system may refuse to print it. An
+    // extract has none, but it shows layers the PDF hides. It takes `PDFReaderModel(configure: { $0.pageEdit() })`.
     let pages = try await viewer.pages(of: document).map(\.page)
     bytes = try await viewer.pageEdit(for: document).extract(pages)
   }

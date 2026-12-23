@@ -5,7 +5,8 @@ know what the PDF itself and its signatures forbid.
 
 A viewer opens every document with one scope: a list of strings, set with
 ``ViewerConfigBuilder/scope(_:)`` and fixed when you create the viewer. The engine checks it on every
-call but one: applying redactions (<doc:Redaction>). This one lets people read, search and copy, and nothing else:
+call but one that changes the document: applying redactions (<doc:Redaction>). A few reads ask for nothing
+either: the title and other metadata, the outline, and the names of attached files. This one lets people read, search and copy, and nothing else:
 
 @Snippet(path: "EmbedPDF/Snippets/Permissions/OpenForReadingOnly")
 
@@ -21,7 +22,7 @@ call but one: applying redactions (<doc:Redaction>). This one lets people read, 
 | `["*"]` | Everything, whatever the PDF's flags say |
 | `["pdf.permissions"]` | Only what the PDF's flags allow. Even an unprotected file can't be saved |
 | A list of names | Those, and what they include |
-| `[]` | Nothing but opening the file and reading its page count and sizes |
+| `[]` | Nothing but opening the file and reading its page count and sizes, metadata, outline and the names of attached files |
 
 Names add up. A name you list is granted even where the PDF's flags refuse it, so
 `["pdf.permissions", "doc.print"]` allows printing a file that forbids it.

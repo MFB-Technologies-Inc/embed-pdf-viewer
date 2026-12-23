@@ -46,7 +46,8 @@ extension CommandKeyStroke {
     let names: [KeyEquivalent: String] = [
       .leftArrow: "ArrowLeft", .rightArrow: "ArrowRight", .upArrow: "ArrowUp",
       .downArrow: "ArrowDown", .home: "Home", .end: "End", .escape: "Escape",
-      .delete: "Backspace", .deleteForward: "Delete", .return: "Enter",
+      // The Mac's Delete key sends U+007F, not the character of `.delete`.
+      .delete: "Backspace", KeyEquivalent("\u{7F}"): "Backspace", .deleteForward: "Delete", .return: "Enter",
     ]
     self.init(
       key: names[press.key] ?? String(press.key.character),

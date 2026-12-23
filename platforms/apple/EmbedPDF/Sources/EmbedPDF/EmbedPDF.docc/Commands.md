@@ -98,7 +98,9 @@ A command can also open a panel, a menu or a sheet instead of running code. That
 
 ### Replace a standard command
 
-Registering an id that's taken throws ``PDFError/Code/conflict``, unless you pass `replace: true`.
+Registering an id that's taken throws ``PDFError/Code/conflict``, unless you pass `replace: true`. The
+`tool:<id>` commands are different: apart from `tool:pointer`, `tool:pan` and `tool:zoom`, yours replaces
+one without an error.
 The replacement is a whole new command: nothing carries over, its shortcuts included.
 ``Registration/unregister()`` brings a standard command back.
 
@@ -134,6 +136,9 @@ them, such as `ArrowRight`, `Escape` and `Enter`. An unknown modifier makes `reg
 | `Mod+Shift+Z`, `Mod+Y` | `history:redo` |
 | `Mod+S`, `Mod+P` | `document:download`, `document:print` |
 | `Escape` | `snapshot:clear` |
+
+The two `Numpad` shortcuts match only a ``CommandKeyStroke`` with its `code` set. SwiftUI's `KeyPress`
+doesn't have one, so the sample can't zoom in with the keypad's plus key.
 
 When several commands share a stroke, one that can run wins. A match can carry a `refusal`, for a
 command that's turned off, not allowed or locked: show its `message` instead of running it.

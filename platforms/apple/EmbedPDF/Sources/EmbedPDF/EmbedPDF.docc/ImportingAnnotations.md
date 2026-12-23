@@ -104,14 +104,19 @@ snapshot, and store a new one when something changes. Nothing is sent anywhere:
 
 @Snippet(path: "EmbedPDF/Snippets/ImportingAnnotations/KeepAnnotationsInYourDatabase")
 
-A snapshot holds every annotation that differs from the file as you opened it: what people added, and what
-they changed or deleted of the file's own. Form values, metadata and any other edits aren't in it, so save
-the file for those. It applies only to the same bytes, and needs the permissions
-<doc:SyncingAnnotations> lists.
+A snapshot holds the annotations that differ from the file as you opened it: what people added, and what
+they changed or deleted of the file's own. <doc:SyncingAnnotations> lists the few changes it leaves out and
+the permissions it needs. It applies only to the same bytes.
 
-It stops fitting once somebody signs, edits pages or applies redactions. From then on the sample stores the
-whole file in place of the old one. After a redaction, store the copy <doc:Redaction> makes instead, since
-a plain save keeps what was removed.
+Form values, metadata and any other edits aren't in it. If people make those, close with
+`close(replacingFile:)` every time, which stores the whole file and drops the snapshot. Never store a new
+file yourself while the old one's snapshot is still there, or the next open throws
+``PDFError/Code/otherVersion``.
+
+A snapshot also stops fitting once somebody signs, edits pages, applies redactions or attaches a file of
+over 50 MB. Nothing more is stored then until you close, and `close()` throws `NeedsNewFile` and leaves the
+document open for you to pick the new file. After a redaction that's the copy <doc:Redaction> makes, since a
+plain save keeps what was removed.
 
 Each store writes the whole snapshot, so with many annotations wait for a pause in the edits. Always store
 once more before you close, as the sample's `close()` does: an edit whose store hasn't finished is

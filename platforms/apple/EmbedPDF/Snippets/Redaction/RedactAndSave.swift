@@ -31,6 +31,12 @@ func redact(_ marks: [AnnotationRef], in document: DocumentInfo, of viewer: PDFV
   while let ref = try await redaction.estimateCollateral(marks).refs.first {
     try await annotations.delete(ref)
   }
+  // So does a reply to a mark, or a verdict on one, with the mark's own comment.
+  while let reply = try await annotations.list().first(where: { annotation in
+    annotation.inReplyTo.map(marks.contains) == true && !marks.contains(annotation.annotationRef)
+  }) {
+    try await annotations.delete(reply.annotationRef)
+  }
   // A mark grouped with one of those went with it.
   try await checkMarks()
   _ = try await redaction.apply(marks)

@@ -61,8 +61,9 @@ struct SigningBar: View {
       // nothing else says so.
       if !refused.isEmpty || writeFailed {
         Text(
-          (["The contract doesn't have everything you typed:"] + refused.values.sorted()
-            + (writeFailed ? ["An answer couldn't be saved."] : [])).joined(separator: "\n"))
+          ((refused.isEmpty ? [] : ["The contract doesn't have these answers:"]) + refused.values.sorted()
+            + (writeFailed ? ["Something couldn't be saved earlier. Check your answers."] : []))
+            .joined(separator: "\n"))
       }
     }
     .onChange(of: session.form?.error) { if session.form?.error != nil { writeFailed = true } }
@@ -111,18 +112,11 @@ struct SigningBar: View {
 
   private func goToNext() async {
     guard let layer = session.form else { return }
+    message = nil
     // Text in an open editor isn't in the form yet, so its field would still count as missing.
     await layer.commitDrafts()
     do {
       let form = try await session.viewer.form(for: session.document)
-      // Text that didn't land goes back into its box.
-      let boxes = session.pages.flatMap { layer.items(on: $0.page) }
-      if let box = boxes.first(where: { layer.draft(for: $0) != nil }) {
-        message = "Please check “\(box.label)”"
-        _ = try await form.focus(box.fieldRef)
-        return
-      }
-      message = nil
       if let field = try await form.validate().missing.first { await go(to: field) }
     } catch {
       message = error.localizedDescription
@@ -156,8 +150,15 @@ struct SigningBar: View {
     isFinishing = true
     defer { isFinishing = false }
     do {
-      // Through the form model, so text still in an open editor is part of what is signed.
-      switch try await form.finish(with: signer) {
+      // Through the form model, so text still in an open editor is part of what is signed. It refuses
+      // while a box holds text that didn't land. The signer has seen that and agreed, so then sign
+      // what the contract does hold.
+      let agreedWithout = !refused.isEmpty || writeFailed
+      let result =
+        agreedWithout
+        ? try await session.viewer.signatures(for: session.document).finish(with: signer)
+        : try await form.finish(with: signer)
+      switch result {
       case .signed:
         message = "Signed. Save the document to keep it."
       case .incomplete(let missing, let invalid):

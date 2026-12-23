@@ -37,7 +37,7 @@ struct RedactionReview: View {
       Text(
         """
         This can't be undone. It also removes \(collateral) annotations that overlap a mark, with \
-        their replies and anything grouped with them, and any form fields there.
+        their replies and anything grouped with them, any replies to a mark, and any form fields there.
         """)
     }
   }

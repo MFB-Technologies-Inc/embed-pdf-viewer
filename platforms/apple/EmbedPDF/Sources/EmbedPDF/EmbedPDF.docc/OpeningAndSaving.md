@@ -192,8 +192,9 @@ it can be `nil`, and nothing adds `.pdf` to it.
 
 ### Print it
 
-The package doesn't print, so hand the saved bytes to the system. A saved copy of a protected PDF asks for
-its password again and the system refuses it, so the sample prints an extract of the pages then:
+The package doesn't print, so hand the saved bytes to the system. A saved copy keeps its
+passwords and restrictions, and the system refuses one that is locked or forbids printing, also when you
+opened it with the owner password. The sample prints an extract of the pages then:
 
 @Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/PrintASavedCopy")
 

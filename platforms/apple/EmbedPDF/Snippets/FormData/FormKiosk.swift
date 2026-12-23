@@ -38,11 +38,14 @@ struct FormKiosk: View {
         .padding()
         .background(.bar)
       }
-      .confirmationDialog("Submit without these answers?", isPresented: $isAsking, titleVisibility: .visible) {
+      .confirmationDialog("Submit it as it is?", isPresented: $isAsking, titleVisibility: .visible) {
         Button("Submit anyway") { act { try await submitAnswers($0, $1) } }
         Button("Go back", role: .cancel) {}
       } message: {
-        Text((refused.values.sorted() + (writeFailed ? ["An answer couldn't be saved."] : [])).joined(separator: "\n"))
+        Text(
+          ((refused.isEmpty ? [] : ["The form doesn't have these answers:"]) + refused.values.sorted()
+            + (writeFailed ? ["Something couldn't be saved earlier. Check your answers."] : []))
+            .joined(separator: "\n"))
       }
       .onChange(of: writeError) { if writeError != nil { writeFailed = true } }
       .task(id: visitor) { await run() }

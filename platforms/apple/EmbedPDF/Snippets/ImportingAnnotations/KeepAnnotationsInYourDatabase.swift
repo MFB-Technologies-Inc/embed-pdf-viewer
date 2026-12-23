@@ -5,14 +5,17 @@ import EmbedPDF
 import Foundation
 
 // snippet.show
+/// The annotations no longer fit the file you have. Store a new file with `close(replacingFile:)`.
+struct NeedsNewFile: Error {}
+
 /// What people added to one document. Open the document with `sync: .client`, and close it with
-/// `close()`, so an edit made just before is stored too. Form values and other edits aren't covered.
+/// one of the two `close` calls, so an edit made just before is stored too.
 struct StoredAnnotations {
   let document: DocumentInfo
   let viewer: PDFViewer
   /// Replaces what's stored for this file.
   let store: @Sendable ([String]) async throws -> Void
-  /// Replaces the file itself, and drops what's stored for the old one.
+  /// Replaces the file, and deletes what's stored for the old one, in one step.
   let replaceFile: @Sendable (Data) async throws -> Void
   /// The file the stored parts belong to.
   private let file: SyncBase
@@ -37,11 +40,11 @@ struct StoredAnnotations {
         switch event {
         case .created, .updated, .deleted, .resynced:
           do {
-            try await Self.save(document, of: viewer, file: file, store: store, replaceFile: replaceFile)
+            try await store(Self.parts(of: sync, for: file))
           } catch {
             // `close()` cancelled this one, and stores for itself.
             if Task.isCancelled { return }
-            // Not lost while the document is open: `close()` stores everything again.
+            // Not lost while the document is open: closing stores everything again.
             print("not stored yet:", error)
           }
         default: break
@@ -50,37 +53,56 @@ struct StoredAnnotations {
     }
   }
 
-  /// Stores the last edits, then closes. When that fails the document stays open, so call it again.
-  /// Don't let people edit while it runs.
+  /// Stores the last edits, then closes. When it throws, the document stays open and nothing is lost:
+  /// call it again, or `close(replacingFile:)` after `NeedsNewFile`. Don't let people edit meanwhile.
   func close() async throws {
-    // One store at a time, so an older snapshot can't land on top of this one.
-    storing.cancel()
-    await storing.value
-    try await Self.save(document, of: viewer, file: file, store: store, replaceFile: replaceFile)
+    await stopStoring()
+    try await store(Self.parts(of: viewer.clientSync(for: document), for: file))
     try await viewer.close(document)
   }
 
-  private static func save(
-    _ document: DocumentInfo, of viewer: PDFViewer, file: SyncBase,
-    store: @Sendable ([String]) async throws -> Void,
-    replaceFile: @Sendable (Data) async throws -> Void
-  ) async throws {
+  /// Stores `data` as the file from now on, then closes. That's `viewer.save(document)`, or after a
+  /// redaction the clean copy: a save still holds what was removed.
+  func close(replacingFile data: Data) async throws {
+    await stopStoring()
+    try await replaceFile(data)
+    try await viewer.close(document)
+  }
+
+  /// One store at a time, so an older snapshot can't land on top of the last one.
+  private func stopStoring() async {
+    storing.cancel()
+    await storing.value
+  }
+
+  /// A snapshot past the size limits comes in several parts. Store them together, in order.
+  private static func parts(of sync: ClientDocumentSync, for file: SyncBase) async throws -> [String] {
+    let snapshot: SyncSnapshot
     do {
-      let snapshot = try await viewer.clientSync(for: document).snapshot()
-      if snapshot.base == file {
-        // A snapshot past the size limits comes in several parts. Store them together, in order.
-        try await store(DocumentSync.splitSnapshot(snapshot).map(DocumentSync.stringifySnapshot))
-        return
-      }
-      // Somebody signed, and a snapshot now belongs to the signed file.
+      snapshot = try await sync.snapshot()
     } catch PDFError.Code.needsNewBase {
-      // Pages were edited or redactions applied, so there's no snapshot at all.
+      // Pages were edited or redactions applied.
+      throw NeedsNewFile()
     }
-    // This file still holds what a redaction removed. If you redact, store a clean copy instead.
-    try await replaceFile(viewer.save(document))
+    // Somebody signed, and the snapshot belongs to the signed file.
+    guard snapshot.base == file else { throw NeedsNewFile() }
+    do {
+      return try DocumentSync.splitSnapshot(snapshot).map(DocumentSync.stringifySnapshot)
+    } catch PDFError.Code.invalidInput {
+      // One annotation is too big for a part, such as an attached file of over 50 MB.
+      throw NeedsNewFile()
+    }
   }
 }
 
+func finish(_ stored: StoredAnnotations) async throws {
+  do {
+    try await stored.close()
+  } catch is NeedsNewFile {
+    // Not after a redaction: pass the clean copy then.
+    try await stored.close(replacingFile: stored.viewer.save(stored.document))
+  }
+}
 // snippet.hide
 actor Database {
   var file: Data
@@ -114,7 +136,7 @@ func session(_ edit: (AnnotationCapability, DocumentInfo) async throws -> Void) 
   print(try await annotations.list().map { $0.contents ?? "" })
   print("can undo:", try await viewer.history(for: document).canUndo())
   try await edit(annotations, document)
-  try await stored.close()
+  try await finish(stored)
 }
 try await session { annotations, _ in
   let notes = try await annotations.list().map(\.annotationRef)
