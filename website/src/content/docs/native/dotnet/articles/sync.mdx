@@ -201,7 +201,7 @@ the record. `SnapshotAsync` holds the rows the server confirmed, without the edi
 
 While submissions wait, a page edit, a redaction or a signing throws `pending-submissions`. Closing
 the document doesn't wait for them. Without storage, they're gone when it closes. With 1,000 of them
-waiting, the next edit throws `pending-full`.
+waiting, or 50 MiB with their files and images, the next edit throws `pending-full`.
 
 ### Keep unanswered edits across restarts
 
@@ -325,9 +325,13 @@ await foreach (var _ in await recovery.ObserveFailuresAsync(stop))
 ```
 
 A waiting edit gets one retry. If it fails or comes too late, the state is `Reopen`: close the
-document and open it again. A commit your storage answers with `Stale` can't be retried, so it
-refuses the edit at once and the failure stream stays silent. `DownloadCopyAsync` returns the file
-with the edits that weren't stored, as a separate PDF, and needs `doc.download`.
+document and open it again. Before you close it, `DownloadCopyAsync` returns the file with the edits
+that weren't stored, as a separate PDF. It needs `doc.download`, and `CanDownloadCopy` says whether
+there is a copy to get.
+
+A commit your storage answers with `Stale` can't be retried, so it refuses the edit at once and the
+failure stream stays silent. There's no copy either: `DownloadCopyAsync` throws `no-recovery-copy`.
+The refused edit is lost, and so is anything else you haven't stored, such as a form's changes.
 
 ## Connect every document
 

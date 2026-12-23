@@ -561,11 +561,12 @@ language files:
 ```csharp
 var options = new PdfViewerOptionsBuilder()
     .Commands()
+    .Stage(new StageConfig())
     .StandardCommands([StandardCommandList.Stage])
     .I18n(new I18nConfig
     {
         // Dutch and Arabic load from embedded files the first time you switch to them.
-        Locales = [new LocalePack("en", "English", new Dictionary<string, string> { ["review.approve"] = "Approve" })],
+        Locales = [new LocalePack("en", "English", new Dictionary<string, string> { ["review:approve"] = "Approve" })],
         LazyLocales = ["nl", "ar"],
         Loader = new EmbeddedResourceLocaleLoader(assembly, "MyApp.Locales."),
     })
@@ -580,7 +581,8 @@ A language is a [LocalePack](/docs/native/dotnet/reference/embedpdf-viewer#api-e
   "name": "العربية",
   "direction": "rtl",
   "translations": {
-    "review": { "approve": "موافقة" }
+    "review:approve": "موافقة",
+    "review": { "title": "مراجعة" }
   }
 }
 ```

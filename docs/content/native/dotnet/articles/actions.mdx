@@ -392,10 +392,10 @@ runs one script and returns its alerts and its error.
 
 ### What scripts know about the person
 
-A script can read a name, a login name, an email address and a company through Acrobat's
-`identity` object. From the viewer's `Identity`, the name is `DisplayName` and the login name is
-`UserId`; the other two read as empty text. Set your own to keep the real ones from the document.
-Set both, since one you leave out still comes from `Identity`:
+A script can read a name, a login name, an email address and a company through Acrobat's `identity`
+object. From the viewer's `Identity`, the name is `DisplayName` and the login name is `UserId`; the
+other two read as empty text. Without a `DisplayName`, the name is `UserId` too. Set your own to
+keep the real ones from the document. Set both, since one you leave out still comes from `Identity`:
 
 ```csharp
 await actions.UpdateSettingsAsync(new ActionsSettingsPatch
@@ -426,9 +426,10 @@ await using var viewer = await PdfViewer.CreateAsync(new PdfViewerOptionsBuilder
     .Build());
 ```
 
-`Document` covers saving, printing and closing, `Page` covers turning pages, and `Annotation`
-covers the pointer entering a button and a field gaining focus. A click on a link or a button
-always runs.
+`Document` covers saving, printing and closing, and `Page` covers turning pages. `Annotation`
+covers the pointer entering, leaving, pressing and releasing a button, and a field gaining or losing
+focus. The click action of a link or a button always runs. Many buttons keep their action on the
+release instead, so turning `Annotation` off stops those.
 
 `CloseAsync` doesn't run the document's closing action. Ask for it first if you want it:
 

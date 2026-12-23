@@ -154,8 +154,10 @@ form's own rules refuse, with the rule's message if it has one. Both cover only 
 person may fill in, and `Invalid` leaves out the date of signing. Nothing is written.
 `ValidateAsync` checks the required fields only.
 
-`FocusAsync` answers `false` unless a control of yours [is attached](/docs/native/dotnet/articles/forms-and-signatures#draw-your-own-controls) to
-the field.
+`FocusAsync` puts the cursor in the control you [attached](/docs/native/dotnet/articles/forms-and-signatures#move-between-fields) to the field. With
+the `Stage` plugin installed, it first brings the field into view, answers `true`, and waits up to
+2 seconds for a control that isn't attached yet. Without `Stage`, a field with no attached control
+answers `false`.
 
 ## Draw your own controls
 
@@ -227,9 +229,13 @@ attached.Unregister();
 ```
 
 `NotifyWidgetEventAsync` tells the form where the cursor is, which `GetFocusedFieldAsync` and
-`FocusNextAsync` start from. `FocusNextAsync` answers `false` when there's no field to go to.
-`MoveInGroupAsync` moves between the buttons of a radio group, for the arrow keys. For a click on a
-button or a check box, `ActivateAsync` does what the PDF says it does.
+`FocusNextAsync` start from. `FocusNextAsync` answers `false` when there's no field to go to or,
+without `Stage`, when no field it could go to has a control attached.
+`MoveInGroupAsync` moves between the buttons of a radio group, for the arrow keys.
+
+For a click on a button or a check box, call `ActivateAsync`: it runs the widget's click action or
+changes its value. A button can also have actions for the press and the release, which
+`ActivateAsync` doesn't run. Send those with `NotifyWidgetEventAsync` as `MouseDown` and `MouseUp`.
 
 ### Settings
 
@@ -289,9 +295,10 @@ JSON back, so you can keep a user's answers apart from the PDF and fill a fresh 
 
 The JSON is an object of values by field name. An import is one undo step. A name the document
 doesn't have, or a field that doesn't take the value, is skipped or failed, and the rest go in. Both
-lists are in the [FormBatchResult](/docs/native/dotnet/reference/embedpdf-viewer#api-b631e2a0a9fbd4db04c08e53). Fields marked `NoExport` and signatures are left
-out of the export. What people type in a password field is in it as plain text, so keep the JSON as
-safe as the PDF. FDF and XFDF aren't supported. To move the fields themselves to another document,
+lists are in the [FormBatchResult](/docs/native/dotnet/reference/embedpdf-viewer#api-b631e2a0a9fbd4db04c08e53). Signatures and push buttons are left out of the
+export. Fields marked `NoExport` are in it: that mark only keeps a field out of the PDF's own submit
+actions. What people type in a password field is in it as plain text, so keep the JSON as safe as
+the PDF. FDF and XFDF aren't supported. To move the fields themselves to another document,
 see [Move a design between documents](/docs/native/dotnet/articles/designing-forms#move-a-design-between-documents).
 
 ## Save answers as they change

@@ -384,7 +384,8 @@ if (await form.CanAssignAsync(anyone))
 
 `SetGroupsAsync` names and colors the groups for this session. The names and colors aren't saved;
 the group ids on the fields are. Putting a field in another group needs `fields:set-group` for that
-group, and giving it to anyone needs `fields:set-group:all`. A signature field can't be anyone's.
+group, and giving it to anyone needs `fields:set-group:all`. A signature field can't be anyone's, and
+neither can a field with the `date-signed` purpose.
 
 When you open the document for a signer, give the viewer a scope with that group's permissions,
 such as `fields:fill:group=buyer` and `fields:sign:group=buyer`, in place of `doc.forms.fill`:
@@ -469,9 +470,17 @@ only those. Signatures don't travel. The import is one undo step, and its option
 
 | Option        | Value                                                                                                                            |
 | ------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `pages`       | `"same"`, `"by-position"`, or a list of pages: where the fields go                                                               |
+| `pages`       | Where the fields go: `"same"`, the default, `"by-position"`, or a list that pairs a page of the bundle with one of this document |
 | `attribution` | `"restore"`, the default, keeps who made each field and when, and needs `doc.forms.import`; `"stamp"` records the current person |
 | `values`      | `false` leaves the answers out                                                                                                   |
+
+Each pair names both pages by [PageObjectNumber](/docs/native/dotnet/reference/embedpdf-viewer#api-427811a5d01699e1e53f93dc), here 12 in the bundle and 7
+in this document:
+
+```json
+{ "pages": [{ "from": { "kind": "objectNumber", "objectNumber": 12 },
+              "to": { "kind": "objectNumber", "objectNumber": 7 } }] }
+```
 
 `DroppedJson` lists what was left out and why: `name-conflict`, `no-field`, `unsupported-kind`,
 `script-not-allowed` or `unsupported-action`. A field whose name the document already has isn't

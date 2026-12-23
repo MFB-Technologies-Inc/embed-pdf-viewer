@@ -35794,7 +35794,7 @@ public bool? NoExport { get; init; }
 Public Property NoExport As Boolean?
 ```
 
-Left out of exports.
+Left out of the PDF's submit actions. [ExportValuesAsync(CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-57854124af51ba7c614f06c2) still includes it.
 
 <a id="api-53bd872cfdcac57de0d3d43f" />
 
@@ -64557,7 +64557,7 @@ public static PdfErrorCode InvalidInput { get; }
 Public Shared ReadOnly Property InvalidInput As PdfErrorCode
 ```
 
-<code>invalid-input</code>: an argument the call can't take. Bytes that aren't a PDF are [OperationFailed](/docs/native/dotnet/reference/embedpdf-viewer#api-0cb212c01788a09393ff846c).
+<code>invalid-input</code>: an argument the call can't take, or a URL that answers with something other than a PDF. Bytes you pass that aren't a PDF are [OperationFailed](/docs/native/dotnet/reference/embedpdf-viewer#api-0cb212c01788a09393ff846c).
 
 <a id="api-62e43bb0bc3076107d2350b8" />
 
@@ -90683,7 +90683,7 @@ public int? Permission { get; init; }
 Public Property Permission As Integer?
 ```
 
-The permission.
+The most the whole document may change afterwards, 1, 2 or 3 as in [Certify](/docs/native/dotnet/reference/embedpdf-viewer#api-56c57753fb32d4b43e668370); the engine enforces it.
 
 <a id="api-b15f8096e3201f5d6cb35ea2" />
 

@@ -229,10 +229,10 @@ Until it's unlocked, the document has no pages, [AllowsAsync](/docs/native/dotne
 password and it was wrong.
 
 A PDF can have two passwords. The user password opens it with [the restrictions its author
-set](/docs/native/dotnet/articles/permissions#the-pdfs-own-restrictions), and the owner password opens it without them. Either one unlocks the document, and nothing in the API
-says which it was. To go from the user password to the owner password, close the document and open
-it again: [UnlockAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-e2c9aab3f9202df366061301) throws `invalid-input` for a document that's
-already open.
+set](/docs/native/dotnet/articles/permissions#the-pdfs-own-restrictions), and the owner password opens it without them. Either
+one unlocks the document, and nothing in the API says which it was. To go from the user password to
+the owner password, close the document and open it again: [UnlockAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-e2c9aab3f9202df366061301)
+throws `invalid-input` for a document that's already open.
 
 A protected PDF stays protected, with the same passwords, when you save it in either mode. No call
 adds, changes or removes a password.
@@ -477,6 +477,16 @@ var following = unsaved.FollowAsync(
     viewer.ObserveDocumentEvents(stop.Token), annotations.ObserveEvents(stop.Token), form.ObserveEvents(stop.Token));
 
 // ... the user edits, then closes the window ...
+
+// A fresh ink stroke, typed text or an open polygon isn't an edit yet. Commit it, and let its event arrive.
+using (var drafts = annotations.GetDrafts())
+{
+    await drafts.FinishInkDraftAsync();
+    await drafts.EndTextEditAsync();
+    await drafts.FinishCreationDraftAsync();
+}
+await Task.Delay(TimeSpan.FromMilliseconds(250));
+
 if (unsaved.HasChanges && await askToSave())
 {
     await unsaved.SaveAsync(path);
@@ -494,8 +504,12 @@ catch (OperationCanceledException)
 ```
 
 Pass the `ObserveEvents` stream of every other plugin that edits as well: outline, attachments,
-metadata, measurement, redaction and signatures. The count errs on the side of asking: undoing back
-to the saved state still counts as a change.
+metadata, measurement, redaction and signatures. Undoing back to the saved state still counts as a
+change, so the prompt can come up with nothing new to save.
+
+A drawing or text that's still in progress raises no event until it's committed, which is why the
+example finishes it before it reads `HasChanges`. Text in an editor of your own isn't known to the
+viewer at all: send it first.
 
 ## Print
 

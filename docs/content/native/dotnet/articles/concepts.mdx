@@ -327,18 +327,18 @@ catch (PdfException error) when (error.Code == PdfErrorCode.PermissionDenied)
 needs no new constant and breaks no `switch` of yours. `Detail` is the engine's message, for your
 logs. `Name` says what raised the error and is for logging too, not for matching.
 
-| Code                  | What it means                                                           | What to do                                                  |
-| --------------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------- |
-| `invalid-input`       | An argument is wrong, or the input is past a size limit                 | Fix the call                                                |
-| `not-ready`           | The document is loading, locked by a password, or failed to open        | Wait for `DocumentEvent.Opened`, or unlock it               |
-| `permission-denied`   | The scope, the file's flags, a signature or a wrong password refused it | Ask with a `Can...Async` method first, and hide the control |
-| `not-found`           | No such document, page, annotation or field                             | Read the list again: it was deleted or closed               |
-| `conflict`            | The document changed under the call, or a signing is under way          | Read again and retry                                        |
-| `unsupported`         | The plugin isn't installed, or the engine can't do this                 | Install the plugin                                          |
-| `instance-closed`     | The document or the viewer closed                                       | Stop using the capability                                   |
-| `operation-cancelled` | The engine stopped at your cancellation                                 | Nothing. You normally see `OperationCanceledException`      |
-| `operation-failed`    | Anything else, including opening bytes that aren't a PDF                | Log `Detail`, and tell the person if it was their file      |
-| `invalid-state`       | A value didn't survive the trip to or from the engine                   | Report it as a bug                                          |
+| Code                  | What it means                                                                                           | What to do                                                  |
+| --------------------- | ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| `invalid-input`       | An argument is wrong, the input is past a size limit, or a URL answered with something other than a PDF | Fix the call, or check what the server sends                |
+| `not-ready`           | The document is loading, locked by a password, or failed to open                                        | Wait for `DocumentEvent.Opened`, or unlock it               |
+| `permission-denied`   | The scope, the file's flags, a signature or a wrong password refused it                                 | Ask with a `Can...Async` method first, and hide the control |
+| `not-found`           | No such document, page, annotation or field                                                             | Read the list again: it was deleted or closed               |
+| `conflict`            | The document changed under the call, or a signing is under way                                          | Read again and retry                                        |
+| `unsupported`         | The plugin isn't installed, or the engine can't do this                                                 | Install the plugin                                          |
+| `instance-closed`     | The document or the viewer closed                                                                       | Stop using the capability                                   |
+| `operation-cancelled` | The engine stopped at your cancellation                                                                 | Nothing. You normally see `OperationCanceledException`      |
+| `operation-failed`    | Anything else, including opening bytes of your own that aren't a PDF                                    | Log `Detail`, and tell the person if it was their file      |
+| `invalid-state`       | A value didn't survive the trip to or from the engine                                                   | Report it as a bug                                          |
 
 [Sync annotations between copies](/docs/native/dotnet/articles/sync) has the codes only a synced document raises.
 
@@ -399,13 +399,16 @@ Your callbacks run on one of two threads, and each interface's remarks say which
 * On the kernel thread, synchronously: [IInteractionHandler](/docs/native/dotnet/reference/embedpdf-viewer#api-b6c7e4c6480ee1f4730b3108),
   [IPlatformFeedback](/docs/native/dotnet/reference/embedpdf-viewer#api-863f43744d0fdb51c18047ac), [IStageInitialViewProvider](/docs/native/dotnet/reference/embedpdf-viewer#api-ef2bdfae20b6ddb76fa2f8f3),
   [IStampLibraryStore](/docs/native/dotnet/reference/embedpdf-viewer#api-1a480434a85a0bb35c6e602a), [IFormFocusTarget](/docs/native/dotnet/reference/embedpdf-viewer#api-2126ee7d65bde0bba496ca0a), script engines, the
-  action UI and submit handlers, a command's state hooks, and the signing members that answer at
-  once, such as [ISignatureTrust](/docs/native/dotnet/reference/embedpdf-viewer#api-384df90648151296c27bf3db). Return quickly, and never wait for the viewer
+  action UI and submit handlers, a command's state hooks,
+  `IStandardCommandsPlatform.SaveFile`, and the signing members that answer at once, such as
+  [ISignatureTrust](/docs/native/dotnet/reference/embedpdf-viewer#api-384df90648151296c27bf3db). Return quickly, and never wait for the viewer
   there: the viewer's next call needs the thread you're holding.
 * On the thread pool: [IDocumentFetcher](/docs/native/dotnet/reference/embedpdf-viewer#api-8592a33fa2faa82388b49ef8), [ILocaleLoader](/docs/native/dotnet/reference/embedpdf-viewer#api-f91d9e3e67e5566f99bdc200),
-  [IActionExecutor](/docs/native/dotnet/reference/embedpdf-viewer#api-7fe8d52eafc006486a1e8e3b), [IAnnotationFilePicker](/docs/native/dotnet/reference/embedpdf-viewer#api-80c0478fb37124ccd3a22ee7), a command's run, and
-  the signing members that do slow work, `ISignatureSigner.SignAsync` and
-  `ISignatureTransport.PostAsync`. These may take their time.
+  [IActionExecutor](/docs/native/dotnet/reference/embedpdf-viewer#api-7fe8d52eafc006486a1e8e3b), [IAnnotationFilePicker](/docs/native/dotnet/reference/embedpdf-viewer#api-80c0478fb37124ccd3a22ee7),
+  [ISyncStorage](/docs/native/dotnet/reference/embedpdf-viewer#api-eff5856d02902bf3e6cc3821), a command's run, the copy members of
+  [IStandardCommandsPlatform](/docs/native/dotnet/reference/embedpdf-viewer#api-618986ecf2152cfdae467719), and the signing members that do slow work:
+  `ISignatureSigner.SignAsync`, `ISignatureTransport.PostAsync` and
+  `ISignatureTrustProvider.TrustAnchorsAsync`. These may take their time.
 
 A callback that throws never crashes the engine. A member that can return an error answers the
 kernel with your exception's message, a `bool` member answers `false`, and the rest are logged

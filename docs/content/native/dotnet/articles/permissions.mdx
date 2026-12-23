@@ -44,8 +44,9 @@ A scope is fixed once the viewer exists, and every document it opens gets the sa
 or the person changes, create one viewer per scope. The cost is a second engine with a thread and
 documents of its own.
 
-A string the engine doesn't know, such as a misspelled permission, throws `invalid-input` when
-you open a document, not when you create the viewer.
+A string that doesn't parse, such as `doc.dowload`, throws `invalid-input` when you open a
+document, not when you create the viewer. A typo in the first word isn't caught: `dco.download`
+reads as the permission of a plugin called `dco`, so the document opens and the right is missing.
 
 > \[!NOTE]
 > Always include `doc.open`, but don't rely on leaving it out to block a file. The .NET viewer
@@ -105,7 +106,7 @@ that's still locked allows nothing, `doc.open` included, so ask again after
 | `doc.text.search`        | Finding text, without the words around it                                                                                                      | `SearchCapability.CanSearchAsync`                    |
 | `doc.text.copy`          | Reading the text itself, search snippets included                                                                                              | `SelectionCapability.CanCopyAsync`                   |
 | `doc.content.copy`       | The snapshot tool, with `doc.render`                                                                                                           | `RenderCapability.CanSnapshotAsync`                  |
-| `doc.download`           | Saving, exporting annotations, downloading attached files, extracting pages, reading a signed revision                                         | `PdfViewer.CanDownloadAsync`                         |
+| `doc.download`           | Saving, exporting annotations or form fields, downloading attached files, extracting pages, reading a signed revision                          | `PdfViewer.CanDownloadAsync`                         |
 | `doc.download.flattened` | Nothing yet: .NET has no flattened save                                                                                                        |                                                      |
 | `doc.print`              | Running a document's own print action. [The viewer doesn't print](/docs/native/dotnet/articles/known-gaps#output)                              | `AllowsAsync`                                        |
 | `doc.print.high`         | Nothing yet: your print code can read it to choose a resolution                                                                                | `AllowsAsync`                                        |
@@ -283,11 +284,12 @@ the interface. Your own code can still make the call, so use the scope for what 
 
 ## What signatures forbid
 
-A certified document says which changes may follow, and that binds everyone, `["*"]` included, except
-for [applying redactions](/docs/native/dotnet/articles/permissions#applying-redactions-isnt-checked). Such a refusal is `permission-denied` too, and every check above already counts it. After an ordinary
-signature the engine refuses only a rewriting save and lets other edits through, even the ones that
-break the signature. [Signature workflows](/docs/native/dotnet/articles/signature-workflows#what-a-signed-document-refuses) has
-the levels, the field locks and how to warn before an edit.
+A certified document says which changes may follow, and that binds everyone, `["*"]` included,
+except for [applying redactions](/docs/native/dotnet/articles/permissions#applying-redactions-isnt-checked). Such a refusal is
+`permission-denied` too, and every check above already counts it. After an ordinary signature the
+engine refuses only a rewriting save and lets other edits through, even the ones that break the
+signature. [Signature workflows](/docs/native/dotnet/articles/signature-workflows#what-a-signed-document-refuses) has the
+levels, the field locks and how to warn before an edit.
 
 ## A scope doesn't protect the file
 
