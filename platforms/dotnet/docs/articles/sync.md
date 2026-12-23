@@ -63,7 +63,7 @@ record in one list:
 | `Superseded` | This copy already had it, or something newer. |
 | `Waiting` | It needs an annotation that hasn't arrived, such as the note a reply belongs to. It shows by itself once that does. |
 | `KeptAside` | Server order only: a local edit of the same annotation still waits for its answer. |
-| `Dropped` | It was left out, with an <xref:EmbedPDF.SyncDropReason>. |
+| `Dropped` | It was left out, with a <xref:EmbedPDF.SyncDropReason>. |
 
 Of the drop reasons, only `WaitingFull` is worth sending again: the records waiting have reached
 [their limit](#size-limits). `PermissionDenied` and `ProtectedDocument` come only from an apply

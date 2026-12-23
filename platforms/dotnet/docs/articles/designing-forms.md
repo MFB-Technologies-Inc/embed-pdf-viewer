@@ -157,10 +157,10 @@ every field, and `next` on any action holds a list of actions to run after it:
 The page's `objectNumber` is its `PageRef.PageObjectNumber`.
 
 The events are `activate`, `cursorEnter`, `cursorExit`, `mouseDown`, `mouseUp`, `focus`, `blur`,
-`pageOpen`, `pageClose`, `pageVisible` and `pageInvisible`. The types are `javascript`, `goto`,
-`uri`, `named`, `hide`, `reset-form` and `submit-form`. A script, a submission or a web address
-needs `doc.forms.script`. The [action policy](actions.md#what-a-pdf-may-do-by-default) decides what
-runs.
+`pageOpen`, `pageClose`, `pageVisible` and `pageInvisible`. On a widget with an `activate` action,
+`mouseUp` never runs. The types are `javascript`, `goto`, `uri`, `named`, `hide`, `reset-form` and
+`submit-form`. A script, a submission or a web address needs `doc.forms.script`. The [action
+policy](actions.md#what-a-pdf-may-do-by-default) decides what runs.
 
 ## Let people place fields
 
@@ -227,9 +227,9 @@ signer:
 | `Unassigned` | People who may fill in every field |
 
 `SetGroupsAsync` names and colors the groups for this session. The names and colors aren't saved;
-the group ids on the fields are. Putting a field in another group needs `fields:set-group` for that
-group, and giving it to anyone needs `fields:set-group:all`. A signature field can't be anyone's, and
-neither can a field with the `date-signed` purpose.
+the group ids on the fields are. Putting a field in another group needs a scope for that group, such
+as `fields:set-group:group=buyer`, and giving it to anyone needs `fields:set-group:all`. A signature
+field can't be anyone's, and neither can a field with the `date-signed` purpose.
 
 When you open the document for a signer, give the viewer a scope with that group's permissions,
 such as `fields:fill:group=buyer` and `fields:sign:group=buyer`, in place of `doc.forms.fill`:
@@ -320,7 +320,7 @@ own format. FDF and XFDF aren't supported for forms.
 | Write scripts, and actions that submit or open an address | `doc.forms.script` | `CanWriteScriptsAsync` |
 | Export a bundle | `doc.forms.read` and `doc.download` | `CanReadAsync` and `PdfViewer.AllowsAsync` |
 | Import and keep who made each field | `doc.forms.import` too | `CanRestoreAttributionAsync` |
-| Assign fields to a group, or to anyone | `fields:set-group` | `CanSetGroupAsync`, `CanAssignAsync` |
+| Assign fields to a group, or to anyone | `fields:set-group:group=<id>`, or `fields:set-group:all` | `CanSetGroupAsync`, `CanAssignAsync` |
 
 > [!IMPORTANT]
 > Finish the form before the first person signs. A certified document that forbids the change

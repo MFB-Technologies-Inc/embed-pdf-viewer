@@ -193,9 +193,11 @@ configuration later: `GetSettingsAsync` reads it, `UpdateSettingsAsync` takes a 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Concepts.cs#settings)]
 
 <xref:EmbedPDF.PdfViewer.UpdateSettingsAsync*> on the viewer itself holds hints for your own views,
-such as an accent color. Which plugins are installed, the scope, the identity and your callbacks are
-fixed when the viewer starts. To change one of those, create a new viewer. The viewer doesn't store
-settings, so save the ones a person chose and pass them in next time.
+such as an accent color. Which plugins are installed, the scope, the identity and most of the
+callbacks you pass in the options are fixed when the viewer starts. To change one of those, create a
+new viewer. The signer, the trust, the signature transport, the commands platform and the annotation
+file picker have a `Set...` method, which works at any time. The viewer doesn't store settings, so
+save the ones a person chose and pass them in next time.
 
 You can run several viewers in one process. Each has an engine and a thread of its own and shares no
 documents, settings or undo history with the others.

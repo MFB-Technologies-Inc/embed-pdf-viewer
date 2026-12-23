@@ -314,6 +314,9 @@ rearrange them. A document that closes leaves its pane by itself. The pane stays
 remove it. `ObserveEvents` reports `PaneCreated`, `PaneRemoved`, `FocusChanged` and `DocumentMoved`,
 and none for a changed active tab, so read the panes again on a state revision.
 
+Opening a document adds a tab and doesn't show it: the pane stays on the tab it had. To show the new
+one, call `SetActiveDocumentAsync` with it and the pane `GetPaneOfDocumentAsync` gives.
+
 While a document opens it's in its pane under a temporary id, such as `pending:2`, and
 `DocumentMoved` comes for that id and again for the real one. Rebuild your tabs from
 `ListPanesAsync` instead of keeping them by the ids in the events.
@@ -321,7 +324,8 @@ While a document opens it's in its pane under a temporary id, such as `pending:2
 > [!IMPORTANT]
 > A pane's active document and the viewer's own are separate. When your user moves to another pane or
 > tab, also call <xref:EmbedPDF.PdfViewer.SetActiveAsync*>, or a shortcut acts on the document they
-> just left.
+> just left. An open is the other way around: it makes the new document the viewer's active one, so
+> until you show its tab a shortcut acts on a document your user can't see.
 
 An id the view manager doesn't know is ignored, not refused.
 

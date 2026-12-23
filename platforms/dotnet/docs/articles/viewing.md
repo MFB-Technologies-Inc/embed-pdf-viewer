@@ -177,7 +177,9 @@ with plus and minus. Install them with `StandardCommandList.Stage` and pass key 
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#rotate)]
 
-This turns every page on screen and never touches the file. `RotateViewByAsync` turns one quarter
+This turns every page on screen and never touches the file. The stage only reports the turn: draw
+each page's picture turned by its `Transform.Rotation` degrees clockwise, which holds the page's own
+rotation as well. `RotateViewByAsync` turns one quarter
 at a time: `90` is clockwise and `-90` counterclockwise. To turn a page in the file, see
 [Edit pages](document-structure.md#edit-pages).
 

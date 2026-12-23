@@ -120,7 +120,7 @@ doesn't apply it for you.
 ## Render
 
 This renders the first page of `document`, an open <xref:EmbedPDF.Engine.PdfDocument>, on a white
-background:
+background. A render leaves out the page's own rotation unless you pass it:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/EngineReader.cs#render)]
 

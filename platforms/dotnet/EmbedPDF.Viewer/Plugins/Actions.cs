@@ -10,7 +10,10 @@ namespace EmbedPDF;
 /// </summary>
 /// <remarks>
 /// Called on the thread pool, never on the kernel thread, so it may take its
-/// time and may call the viewer. An exception or a faulted task fails the
+/// time and may call the viewer. The exceptions are
+/// <see cref="PdfViewer.SaveAsync"/>, <see cref="ActionsCapability.PrepareCloseAsync"/>
+/// and running another action: they wait for this one, so awaiting them here
+/// never ends. An exception or a faulted task fails the
 /// node with the exception's message.
 /// </remarks>
 public interface IActionExecutor
@@ -234,7 +237,9 @@ public sealed class ActionsCapability : IDisposable
     /// <summary>
     /// The document's will- trees, then <paramref name="operation"/> on the
     /// thread pool, then its did- trees. A <see cref="PdfException"/> the
-    /// operation throws keeps its code.
+    /// operation throws keeps its code. Never save or run another action
+    /// inside the operation: it waits for this call, and both hang.
+    /// <see cref="PdfViewer.SaveAsync"/> runs the save trees by itself.
     /// </summary>
     public Task RunDocumentVerbAsync(DocumentVerb verb, Func<Task> operation, CancellationToken cancellationToken = default)
     {

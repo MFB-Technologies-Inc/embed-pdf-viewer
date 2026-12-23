@@ -10,8 +10,8 @@ the document's <xref:EmbedPDF.RenderCapability>.
 
 ## Render a page
 
-`widthOnScreen` is how wide you'll draw the page, in your framework's units, and `pixelRatio` the
-display's device pixels in one unit:
+`info` is the page's <xref:EmbedPDF.PageInfo> from `GetPagesAsync`, `widthOnScreen` how wide you'll
+draw the page, in your framework's units, and `pixelRatio` the display's device pixels in one unit:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Rendering.cs#page)]
 
@@ -22,8 +22,11 @@ inch, and 2 is 144. `Width` wins when you set both, and with neither the scale i
 A page is drawn on opaque white. There's no option for another color or for a transparent
 background.
 
-`Rotation` turns the picture on top of the page's own rotation, and `Width` is then the turned
-picture's width. `Rect` picks a part of the page, in page space:
+Without `Rotation` you get the page unturned, even when the file says it shows turned. Pass the
+page's own `Turn`, as above, or turn the picture afterwards with `PageGeometry.ToDisplay`. The value
+is the whole turn and isn't added to the page's own. `Width` is the turned picture's width.
+
+`Rect` picks a part of the page, in page space:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Rendering.cs#region)]
 

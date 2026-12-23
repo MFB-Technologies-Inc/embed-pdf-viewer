@@ -101,7 +101,7 @@ a page.
 | Next page and the other named commands | runs, with `Stage` installed | the same | the same |
 | Show or hide fields | runs, with `Form` installed | the same | the same |
 | Reset the form | runs, with `Form` installed | the same | the same |
-| JavaScript | off until you [turn it on](#run-document-javascript) | off | off |
+| JavaScript | off until you [turn it on](#run-document-javascript), then runs | the same | the same |
 | Open a web address | your UI handler | reported, not opened | reported, not opened |
 | Print | your UI handler | blocked | blocked |
 | Submit the form | your submit handler | blocked | blocked |
@@ -184,10 +184,11 @@ class:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#executor)]
 
-It runs on the thread pool, so it may take its time and call the viewer. The policy is still
-checked first. The last executor registered for a kind wins. Disposing the registration doesn't
-bring the viewer's own handling back: actions of that kind then do nothing, so keep it for the
-life of the document.
+It runs on the thread pool, so it may take its time and call the viewer, with one exception: never
+wait there for `SaveAsync`, `PrepareCloseAsync` or another action. Those wait for the action you're
+in, so neither ever finishes. The policy is still checked first. The last executor registered for a
+kind wins. Disposing the registration doesn't bring the viewer's own handling back: actions of that
+kind then do nothing, so keep it for the life of the document.
 
 ## Run document JavaScript
 
@@ -202,6 +203,10 @@ so a clock change during a long session isn't picked up; a plain `ActionsConfig`
 Setting `Enabled` without an engine makes every script fail with a message that starts
 `[actions] no script sandbox`. Changing `Enabled` later, with `UpdateSettingsAsync`, counts for the
 documents you open after that.
+
+Once on, scripts also run without a click: when the pointer moves over a button, and as the document
+opens, saves or prints. To allow clicks only, set `Hover` and `Lifecycle` to `Block` for
+`JavaScript` in an <xref:EmbedPDF.ActionPolicyPatch>.
 
 A script can read and write field values, show or hide fields, show an alert, move to a page, and
 ask to print, reset or submit the form. A submission always goes through the policy and your
@@ -223,8 +228,11 @@ XFA scripts never run.
 > the message `ScriptBudget.maxExecutionMs must be a positive safe integer`, and the value isn't
 > set. That includes any field with a date or time format, a field with both a `validate` and a
 > `format` script, and a form with two or more calculated fields. `SetValuesAsync` doesn't throw
-> then: it lists the fields in `Failed`. A larger budget doesn't help. For forms like these, leave
-> JavaScript off: dates are still checked without it, and totals aren't calculated.
+> then: it lists the fields in `Failed`. `ValidateValuesAsync` and
+> [`FinishAsync`](signature-workflows.md#finish-a-signers-part) check every filled-in field, so they
+> fail the same way as soon as two of them have scripts, and the signer can't finish. A larger
+> budget doesn't help. For forms like these, leave JavaScript off: dates are still checked without
+> it, and totals aren't calculated.
 
 ### Limits
 
@@ -281,8 +289,14 @@ release instead, so turning `Annotation` off stops those.
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#close)]
 
-Around your own save or print, `RunDocumentVerbAsync` runs the document's before and after actions
-and calls your operation in between.
+`SaveAsync` runs the document's before and after save actions by itself. Around your own printing,
+`RunDocumentVerbAsync` with `DocumentVerb.Print` runs the print ones and calls your operation in
+between.
+
+> [!WARNING]
+> Never call `SaveAsync`, or run another action, inside that operation. Each waits for the other,
+> and the document's saves and actions hang for good, with no error. Save the bytes to print before
+> the call.
 
 ## Watch what runs
 

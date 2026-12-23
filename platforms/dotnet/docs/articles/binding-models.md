@@ -149,8 +149,9 @@ one's models are dead.
 
 The stage owns the scroll position. Your view never sets an offset: it reports its size and its
 gestures, and draws `VisiblePages`, each at its `ScreenX` and `ScreenY`, rendered at
-`StageReaderModel.RenderScale(...)`. Everything is in viewport units, with the origin at the top
-left and y growing downward.
+`StageReaderModel.RenderScale(...)`. Turn each page's picture by its `Transform.Rotation` degrees
+clockwise, which holds the page's own rotation and the view's. Everything is in viewport units, with
+the origin at the top left and y growing downward.
 
 `VisiblePages` also holds up to two pages, or two spreads, on each side of the ones on screen, so
 you can have them ready before they scroll in. A page off screen has an empty `VisibleRect`. Render
@@ -276,7 +277,8 @@ to `ActiveDocument` and an empty state to `DocumentCount`:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/BindingModels.cs#viewer-model)]
 
-Both count a document that's still loading, or waiting for a password. For a strip of tabs, read
+Both count a document that's still loading, waiting for a password, or that failed to open. Check
+`ActiveDocument.Status`, and close a failed document to clear it. For a strip of tabs, read
 <xref:EmbedPDF.PdfViewer.GetDocumentsAsync*> after each state revision, or use
 [panes](commands-and-panels.md#show-documents-side-by-side).
 

@@ -8,13 +8,18 @@ namespace DocsSamples;
 
 public static class Rendering
 {
-    public static async Task Page(PdfViewer viewer, DocumentInfo document, PageRef page, double widthOnScreen, double pixelRatio)
+    public static async Task Page(PdfViewer viewer, DocumentInfo document, PageInfo info, double widthOnScreen, double pixelRatio)
     {
         #region page
         using var render = await viewer.GetRenderAsync(document);
 
         // Ask for device pixels: the width on screen times the display's pixels per unit.
-        var rendered = await render.RenderPageAsync(page, new RenderPageOptions { Width = widthOnScreen * pixelRatio });
+        // A page can carry a turn of its own, which a render leaves out unless you pass it.
+        var rendered = await render.RenderPageAsync(info.Page, new RenderPageOptions
+        {
+            Width = widthOnScreen * pixelRatio,
+            Rotation = info.Geometry.Turn,
+        });
         Console.WriteLine($"{rendered.Width} by {rendered.Height} pixels, {rendered.Scale} per point");
         #endregion
     }
