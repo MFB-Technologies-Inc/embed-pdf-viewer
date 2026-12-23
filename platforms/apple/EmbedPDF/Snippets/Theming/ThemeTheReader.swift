@@ -23,8 +23,11 @@ struct ThemedReaderScreen: View {
   private func recolor(_ session: PDFReaderModel.Session) async throws {
     try await session.viewer.search(for: session.document).updateSettings(
       SearchSettingsPatch(highlight: SearchHighlightPatch(color: "#c4b5fd", activeColor: "#7c3aed")))
-    try await session.viewer.form(for: session.document).updateSettings(
+    let form = try await session.viewer.form(for: session.document)
+    try await form.updateSettings(
       FormSettingsPatch(fields: FormFieldSettingsPatch(tint: 0.3, tintColor: "#7c3aed", required: "#dc2626")))
+    // The fields on screen take the new tint when the form is read again.
+    try await form.refresh()
   }
 
   private var session: PDFReaderModel.Session? {

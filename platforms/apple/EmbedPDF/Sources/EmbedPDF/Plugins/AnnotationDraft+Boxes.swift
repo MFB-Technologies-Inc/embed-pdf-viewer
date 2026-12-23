@@ -44,6 +44,7 @@ public struct FreeTextAnnotationDraft: AnnotationDraft, Hashable {
   /// The dash lengths, each 0 or more, at least one. `.null` is none.
   public var dashArray: Nullable<[Double]>?
   /// `/BE`: a cloudy border's intensity, above 0. `.null` is a plain border.
+  /// Saved in the PDF, but a text box's border is drawn plain.
   public var cloudyIntensity: Nullable<Double>?
   /// Degrees. `.null` is none.
   public var rotation: Nullable<Double>?
@@ -144,7 +145,8 @@ public struct FreeTextAnnotationPatch: AnnotationPatch, Hashable {
   public var borderStyle: AnnotationBorderStyle?
   /// `.null` removes the pattern.
   public var dashArray: Nullable<[Double]>?
-  /// `.null` makes the border plain.
+  /// `.null` makes the border plain. Saved in the PDF, but a text box's border
+  /// is drawn plain.
   public var cloudyIntensity: Nullable<Double>?
   /// `.null` removes the rotation.
   public var rotation: Nullable<Double>?

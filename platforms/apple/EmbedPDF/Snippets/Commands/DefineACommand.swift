@@ -21,7 +21,7 @@ let approve = CommandDefinition(
   categories: ["review"],
   handler: CommandHandler(
     run: { context in
-      // Your work goes here. A throw fails the command with that error.
+      // Your work goes here. A throw fails the command, and `execute` throws a `PDFError`.
       print("Approved", context.documentId ?? "nothing")
     },
     enabled: { $0.documentId != nil }))

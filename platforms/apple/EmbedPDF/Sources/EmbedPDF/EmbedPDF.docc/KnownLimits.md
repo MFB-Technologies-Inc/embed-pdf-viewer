@@ -19,6 +19,7 @@ Each row names the article with the details, and the workaround when there is on
 | Applying redactions doesn't check the person's permissions | Ask ``RedactionCapability/canApply()`` first: <doc:Redaction> |
 | Pages copied into another file show the layers their PDF hides | Look through the result: <doc:Pages> |
 | A rewrite keeps a deleted page that an outline item, link, form field or tag still points to | Extract the pages you keep: <doc:Pages> |
+| A rewrite keeps some removed attachments | Extract the pages: <doc:AttachmentsAndMetadata> |
 
 ## Fonts
 
@@ -46,11 +47,13 @@ views. The reader has no scrollbars, no dark pages and no lock for a view settin
 | An attached file's bytes and a placed stamp's picture can't be replaced | Delete it and add another: <doc:Annotations>, <doc:Stamps> |
 | No way to draw an annotation yourself in place of the engine | Lay a view over the page: <doc:ViewingPages> |
 | No standard stamps in the package | Import a library: <doc:Stamps> |
+| Clearing a scale can put wrong values on measurements | Undo the scale instead: <doc:Measurements> |
 
 ## Forms and signing
 
 `FormLayer`'s controls can't be replaced, and only its text boxes take the cursor. Some field settings
 go in as JSON only, and there's no helper that turns a `Date` into a field's text: <doc:BuildingForms>.
+A form on screen doesn't follow every settings change by itself: <doc:FormsAndSignatures>.
 Form data has no FDF or XFDF form: <doc:FormData>. XFA forms never run.
 
 > Important: With JavaScript on, a write that runs more than one script fails with
@@ -68,7 +71,8 @@ viewer. There's no read-only switch: write a scope without the edit permissions 
 thrown ``PDFError`` has no field for the permission that was missing: only its `detail` mentions it.
 
 Sync needs a transport, a server and a ``SyncStorage`` of your own, and it covers annotations, not form
-fields or stacking order: <doc:SyncingAnnotations>.
+fields or stacking order. A locked or moved text box whose PDF names no font for it can't be applied, nor
+can a snapshot that holds one: <doc:SyncingAnnotations>.
 
 ## Interface
 

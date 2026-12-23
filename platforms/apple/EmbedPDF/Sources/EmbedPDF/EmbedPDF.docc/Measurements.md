@@ -40,9 +40,11 @@ call returns a ``ScaleChangeReport`` per page. Read `skipped` in it: a locked me
 the user may not change, keeps its old value. With one page a failure throws, and with several it comes
 back as `.scaleFailed`.
 
-> Warning: Pass `recalculate: false` to `clearScale` when the page has a scale from another app. That scale
-> comes back, but the measurements already there are recalculated with your `defaultScale` instead. Their
-> values are then wrong, and no report says so. An undo puts them back.
+> Warning: `clearScale` doesn't bring back the values another app's scale gave. That scale returns, but the
+> measurements on the page are recalculated with your `defaultScale`, or with `recalculate: false` keep the
+> values they have now. To go back, undo the change that set your scale instead of clearing it. When it's too
+> late for that, write the `measure` of ``MeasurementCapability/pageScale(_:)`` to each measurement after the
+> clear, with the `measure` of its patch. On a page with several scales that's only the one in the middle.
 
 ## Calibrate from a known length
 

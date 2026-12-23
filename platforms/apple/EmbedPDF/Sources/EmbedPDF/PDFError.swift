@@ -120,8 +120,8 @@ public struct PDFError: Error, Sendable, Equatable {
     /// `missing-checkpoint`: the storage has no slot, and its options say
     /// one must exist.
     public static let missingCheckpoint = Code("missing-checkpoint")
-    /// `invalid-checkpoint`: the stored checkpoint doesn't read, or belongs
-    /// to another file or user.
+    /// `invalid-checkpoint`: the stored checkpoint doesn't read. One of another
+    /// file is ``otherVersion``, and one of another user ``permissionDenied``.
     public static let invalidCheckpoint = Code("invalid-checkpoint")
     /// `stale-checkpoint`: another generation holds the storage slot.
     public static let staleCheckpoint = Code("stale-checkpoint")

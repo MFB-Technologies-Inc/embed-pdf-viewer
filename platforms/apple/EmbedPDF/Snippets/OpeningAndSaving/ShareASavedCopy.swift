@@ -55,8 +55,11 @@ struct SaveButtons: View {
     do {
       await session.form?.commitDrafts()
       export = SavedFile(data: try await session.viewer.save(session.document))
-      // The last value the form refused. One it takes after that clears this.
-      failure = session.form?.lastRejection != nil ? "An answer wasn't accepted, and isn't in the file." : nil
+      // A value that isn't in the document goes back in its box, or is dropped when its page has scrolled away.
+      let isInBox = session.pages.contains { page in
+        session.form?.items(on: page.page).contains { session.form?.draft(for: $0) != nil } ?? false
+      }
+      failure = isInBox || session.form?.lastRejection != nil ? "An answer wasn't accepted, and isn't in the file." : nil
       isExporting = true
     } catch {
       failure = error.detail

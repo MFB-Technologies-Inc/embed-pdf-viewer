@@ -23,6 +23,7 @@ let signatures = try await viewer.signatures(for: document)
 _ = try await signatures.refresh()
 
 if let field = try await signatures.unsignedFields().first?.field,
+  try await signatures.canSign(field),
   try await signatures.canCertify(),
   // Only the first signature can certify.
   try await signatures.signatures().isEmpty

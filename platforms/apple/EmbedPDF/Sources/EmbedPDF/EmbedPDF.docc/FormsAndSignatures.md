@@ -180,6 +180,10 @@ leaves the box, so call `FormLayerModel.commitDrafts()` before you save, export 
 | `fields.placeholder` | `rgb(31 42 68 / 0.55)` | The placeholder's color |
 | `fields.background`, `focus.color` | | For controls you draw. `FormLayer` ignores both |
 
+> Important: A form that's already on screen keeps its old `fillable`, `tint`, `tintColor` and
+> `anyoneTintColor`, so its boxes still take input after `.none`. Call ``FormCapability/refresh()`` after the
+> change, for each document on screen.
+
 `fillable` is about the interface, not security: your code can still write, and
 ``FormCapability/canFill(_:)`` doesn't change.
 

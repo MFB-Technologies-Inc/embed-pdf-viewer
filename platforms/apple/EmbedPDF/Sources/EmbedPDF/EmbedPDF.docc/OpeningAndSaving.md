@@ -197,8 +197,9 @@ The bytes go through the system's own controls. `ShareLink` covers mail, AirDrop
 You choose the file name. ``DocumentInfo``'s `name` is a good start when you passed one to the open, but
 it can be `nil`, and nothing adds `.pdf` to it.
 
-Text the form refuses isn't in the copy. The export button says so. A share sheet has no place for that, so
-check the form before you offer it if the answers matter.
+Text the form refuses isn't in the copy. The export button says so, except for a value from a page that has
+scrolled away when the form took another one after it. A share sheet has no place for a message, so check the
+form before you offer it if the answers matter.
 
 ### Print it
 

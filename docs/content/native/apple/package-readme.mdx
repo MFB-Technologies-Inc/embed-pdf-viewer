@@ -79,7 +79,7 @@ The rest of this file is for people changing the package in this repository.
 
 ### The engine pin and local modes
 
-Both manifests pin the engine release `apple-engine-d180c7cfc165e8bc`:
+Both manifests pin the same `apple-engine-<hash>` release:
 `platforms/apple/EmbedPDF/Package.swift:9` and the repository-root
 `Package.swift:16`. SwiftPM downloads that binary by default, so nothing builds
 Rust, and the package's tests and the demo run on it.

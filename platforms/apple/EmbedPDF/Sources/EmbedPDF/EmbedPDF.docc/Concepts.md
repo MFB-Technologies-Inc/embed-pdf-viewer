@@ -166,6 +166,8 @@ refuses, the edit is taken back and `.writeFailed` arrives.
 | render | | `.invalidated`, `.completed`, `.failed` |
 | interaction | | `.toolChanged`, `.cursorChanged`, `.gestureStarted`, `.gestureEnded`, `.gestureCancelled` |
 | link | | `.activated`, `.loaded` |
+| actions | | `.executed`, `.openSequenceCompleted`, `.diagnosticReported`, `.scriptDiagnosticReported`, `.scriptFailed` |
+| shell | | `.surfaceOpened`, `.surfaceClosed`, `.menuOpened`, `.menuClosed` |
 
 `.resynced` means "read it all again": the first load, or a change too broad to list. Stamps, commands,
 translations and panes have streams for the whole viewer, which finish with it and not with a document.

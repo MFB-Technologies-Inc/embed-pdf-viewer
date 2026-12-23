@@ -155,7 +155,9 @@ When the storage stops an open, the code says why:
 | ``PDFError/Code/storageBusy`` | Close the document's other window, or wait for it |
 | ``PDFError/Code/storageUnavailable``, ``PDFError/Code/storageTimeout``, ``PDFError/Code/restoreTimeout`` | Try again |
 | ``PDFError/Code/missingCheckpoint`` | You set `requireExisting` and there's no slot. Open without it to start empty |
-| ``PDFError/Code/invalidCheckpoint`` | The stored data is damaged or belongs to another file or user. Keep it for support, then remove it |
+| ``PDFError/Code/invalidCheckpoint`` | The stored data is damaged. Keep it for support, then remove it |
+| ``PDFError/Code/permissionDenied`` | It belongs to another user. Use a slot for each user |
+| ``PDFError/Code/otherVersion`` | It belongs to another file. Use a slot for each file |
 | ``PDFError/Code/staleCheckpoint`` | Another writer took the slot. Open again |
 
 A locked PDF opens without its storage, so there these come from

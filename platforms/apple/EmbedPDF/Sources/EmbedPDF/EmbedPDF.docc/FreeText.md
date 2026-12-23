@@ -25,7 +25,7 @@ annotation with a line that points at something:
 | `textAlign` | `.left`, `.center`, `.right` or `.justify` | `.left` |
 | `verticalAlign` | `.top`, `.middle` or `.bottom` | `.top` |
 | `strokeWidth` | The border's width; 0 draws no border | 1 |
-| `borderStyle`, `dashArray`, `cloudyIntensity` | A dashed or cloudy border, as on <doc:Annotations> | solid |
+| `borderStyle`, `dashArray`, `cloudyIntensity` | A dashed border, as on <doc:Annotations>. A cloudy one is saved in the PDF but drawn solid | solid |
 | `rotation` | Degrees clockwise about the middle of the box | none |
 | `calloutLine`, `lineEnding` | A callout's line, and what's drawn at the end that points | none |
 

@@ -92,8 +92,9 @@ document timestamps that need. The cost is that fields stay open, so lock the on
 
 Certifying after someone has signed throws `operation-failed`.
 ``SignatureCapability/canCertify()`` checks `allowCertify` in ``SignatureConfig`` and the
-`doc.sign.certify` permission, but not for signatures, so offer it only while
-``SignatureCapability/signatures()`` is empty too.
+`doc.sign.certify` permission, but not whether the person may sign or
+someone already has. Offer it only while ``SignatureCapability/canSign(_:)`` is `true` for the field and
+``SignatureCapability/signatures()`` is empty.
 
 > Important: `allowCertify` guards your interface, not the call. `sign` with a `certify` level
 > checks only the permission. To keep a user from certifying, leave `doc.sign.certify` out of the
@@ -527,7 +528,7 @@ every open document follows.
 | To | The scope needs | Ask first |
 |---|---|---|
 | Sign, or draw a mark in a field | `doc.sign`, or `fields:sign` for the field | ``SignatureCapability/canSign(_:)``, ``SignatureCapability/canFill(_:)`` |
-| Certify | `doc.sign.certify` as well | ``SignatureCapability/canCertify()`` |
+| Certify | `doc.sign.certify` as well | ``SignatureCapability/canCertify()`` and ``SignatureCapability/canSign(_:)`` |
 | Store validation data | `doc.sign` | ``SignatureCapability/canAddValidationInfo()`` |
 | Read a signed revision | `doc.download` | ``SignatureCapability/canReadRevision()`` |
 
