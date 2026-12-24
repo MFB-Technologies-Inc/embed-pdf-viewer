@@ -172,7 +172,7 @@ return viewer.save(document, SaveMode.REWRITE)
 
 An apply is all or nothing. If one page fails, every page stays as it was, and the call throws. One
 cause is an image under a mark that can't be decoded: it can't be redacted in part, so the whole
-apply is refused.
+apply is refused. Another is a page whose only mark has no width or height.
 
 The sample saves twice on purpose. A save that turns out to be refused after the apply would leave you with
 a document you can't take back and can't share.
@@ -181,14 +181,17 @@ The result has one entry per page, `APPLIED` or `UNCHANGED` for a page without m
 `removedAnnotationCount` for each page and for the whole apply. The count covers the annotations
 under the marks, their popups and form fields, but not the marks themselves. `estimateCollateral` is
 an estimate for a confirmation dialog: it compares rectangles of the annotations that are loaded,
-and leaves popups out.
+and leaves out popups, form fields and annotations whose box is saved with its corners swapped. Expect the
+apply to remove more.
 
 After an apply, undo stops there. That change and everything before it can no longer be taken back,
 in any part of the document. If you [sync](sync.md#what-pauses-the-exchange), the exchange pauses too.
 
 Applies run one at a time, and a save waits for one that's running. `isApplying()` tells you whether
-to show progress. An apply that has started finishes even if you cancel your coroutine, so read
-`lastResult()` and `pending()` afterwards to find out what happened.
+to show progress. An apply that has started finishes even if you cancel your coroutine, but the
+cancelled call ends first. From then on `isApplying()` is `false`, while `lastResult()` and `pending()` still
+show the old state until the apply is done. So run it in a scope that outlives the screen, and don't cancel
+it.
 
 ## What gets removed
 
@@ -215,6 +218,12 @@ so check these yourself:
 - Comments. A note beside the mark stays, and so can the replies to a comment that was removed, because
   each reply has a small box of its own. Read `annotations.list()` after you apply, and delete what
   repeats the content.
+- Comments under the mark, too. One that has a reply can stay in the file with its text, although no list
+  shows it any more. In a tagged PDF, made for screen readers, any removed annotation can. For the first,
+  delete the comment with its replies before you apply. For the second, share an
+  [`extract`](document-structure.md#split-a-pdf) of all the pages instead of a save.
+- Annotations and form fields whose box has no width or height. An apply never removes those. Delete them
+  yourself.
 - Bookmark titles and attached files. See [Document structure](document-structure.md).
 - The document's title, author and other properties.
 - The titles of accessibility tags, in a PDF made for screen readers. A tag's title can repeat a heading or

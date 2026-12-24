@@ -96,14 +96,20 @@ doesn't have throws `not-found`.
 | `attribution` | Author, dates and names | Needs |
 |---|---|---|
 | `"restore"`, the default | as they were | `doc.annotate.modify`, `doc.annotate.import` and `annotations:create` |
-| `"stamp"` | the viewer's own user, now, with new names | `annotations:create`, and the right to use the group of an annotation that's in one |
+| `"stamp"` | no author, now, with new names | `annotations:create`, and the right to use the group of an annotation that's in one |
 
 A stamped annotation stays in the group it was exported from. When that isn't the user's own group, the
 import needs a [right for that group](permissions.md#groups), and without it the whole call throws
 `permission-denied`.
 
 Use `restore` to load what you stored, and `stamp` when a user copies annotations into another
-document. Otherwise their paste is signed by somebody else. A user without the rights for `restore`
+document. Otherwise their paste is signed by somebody else.
+
+> Important: A stamped annotation should get the viewer's user as its author, but it gets no author and no
+> user ID, even when the viewer has an identity. A user who may only change
+> [their own annotations](permissions.md#let-people-change-only-their-own-annotations) can't edit what they just pasted.
+
+A user without the rights for `restore`
 gets `permission-denied`, not a `stamp`.
 
 ### See what was left out
@@ -125,6 +131,19 @@ gets `permission-denied`, not a `stamp`.
 `stamp`, or for annotations without a name, it does. It also takes the replies with it: a new reply
 to a comment the document already has is left out as `parent-dropped`. So import into a copy without
 annotations, rather than to add what's new.
+
+### Annotations that stop an import
+
+Some annotations made in other apps export fine but can't be created again. One of them makes the whole
+import throw `invalid-input`, with nothing added and nothing in `droppedJson`:
+
+- a text box in a font other than the [standard ones](annotation-types.md#fonts), such as Calibri, or without a font
+- a stamp without a picture, or an attached file without the file
+- a mark on text, such as a highlight, without `quadPoints`
+
+`duplicate` fails on them too. Leave them out with the `refs` of `export`, together with their replies, the
+members of their group and their popup, because each of those brings the annotation back into the text. If you
+store annotations as JSON, try an import into a copy before you drop them from the PDF.
 
 ## Limits
 

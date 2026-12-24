@@ -209,6 +209,7 @@ suspend fun restyleForm(viewer: PdfViewer, document: DocumentInfo, readOnly: Boo
             fillable = if (readOnly) FormFillableNone else null,
         ),
     )
+    form.refresh() // without it, fields on screen can still be filled in
     // endregion
 }
 

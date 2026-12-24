@@ -241,6 +241,9 @@ worked out when the stamp is armed or placed, and then become part of the pictur
 doesn't change later. This needs [PDF JavaScript](plugins.md#enable-pdf-javascript). Without it, the
 stamp is placed as it is in the library. `StampConfig(dynamic = false)` turns it off.
 
+A stamp placed as it is loses the form fields and annotations on its page, although its preview shows them. So
+draw everything in the page itself when you make a stamp.
+
 ## Get a stamp's drawing
 
 `assetBytes(id)` returns a stamp from a library as a one-page PDF. For a stamp that's already on a

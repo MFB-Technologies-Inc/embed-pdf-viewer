@@ -336,7 +336,7 @@ public class RedactionCapability internal constructor(
 
     /**
      * Whether an apply from this session is running at the engine. Applies run one at a time, in
-     * call order.
+     * call order. `false` as soon as the call is cancelled, although the engine still finishes.
      *
      * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
      *   the viewer is destroyed.

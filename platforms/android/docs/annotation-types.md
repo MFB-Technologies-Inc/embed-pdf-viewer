@@ -87,7 +87,7 @@ Each kind's draft has the ones that apply to it.
 | `strokeWidth` | The line's width in points | 1 |
 | `borderStyle` | `SOLID` or `DASHED` | `SOLID` |
 | `dashArray` | Dash and gap lengths in points | `[3, 3]` when dashed |
-| `cloudyIntensity` | How large the bumps of a cloudy border are, above 0. Rectangles, ellipses, polygons and text boxes only. | no cloud |
+| `cloudyIntensity` | How large the bumps of a cloudy border are, above 0. Rectangles, ellipses, polygons and text boxes only. A text box keeps the value, but its border is drawn as a plain line. | no cloud |
 | `rotation` | Degrees clockwise | none |
 | `blendMode` | How it mixes with the page under it | `NORMAL`; `MULTIPLY` for a highlight, so the text stays readable |
 

@@ -106,7 +106,8 @@ public typealias SignatureFieldLockAction = uniffi.epdf_plugin_signature.Signatu
  * no-changes certification level (DocMDP permission 1). `FILL` (permission 2) allows form
  * filling, signing and new signature fields. `ANNOTATE` (permission 3) also allows annotations.
  *
- * > When the engine enforces `LTA`, it blocks all document writes. When validating the
+ * > When the engine enforces `LTA`, it blocks every document write except applying redactions:
+ * > call [RedactionCapability.canApply] before those. When validating the
  * > certification, it judges later additions of document timestamps or validation data as
  * > `FORBIDDEN` changes, including additions made by another viewer.
  */

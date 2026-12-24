@@ -147,6 +147,11 @@ open the saved file, the old snapshot throws `other-version`: start a new one.
 
 ### Check whose change it is
 
+An odd annotation from another app can make a snapshot unusable once someone edits it: a text box that
+names no font, or a highlight without `quadPoints`, for example. The edit reports nothing, and `apply` then
+throws `invalid-input` for the whole snapshot. Before you rely on a stored one, apply it to a second copy
+of the file, and keep the last one that worked.
+
 > Important: `apply` without an author, for a change or a snapshot, trusts what it's given and
 > checks nobody's rights. Use it only for what your own server already checked. For a change or a
 > snapshot that is one person's, pass their [`SyncAuthor`]. Build it from your app's authenticated session for the sender, never from the

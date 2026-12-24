@@ -181,9 +181,11 @@ another takes only that one. To delete a group whichever member you have, call `
 the member and call `selection.delete()`, which makes one undo step. Without the `clear()`, a member that
 can't be selected, such as a read-only one, leaves the user's own selection in place, and that is what goes.
 
-`selection.delete()` isn't all or nothing: a member that's locked, or that the user may not delete, stays,
-and the others go. To delete the group only as a whole, first ask `canDelete` for each of
-`annotations.selected()`.
+`selection.delete()` looks at each selected annotation's own lock and permission, not at what hangs on it. A
+member that's locked, or that the user may not delete, stays, and the others go. But when the backmost one
+goes, it takes a locked member or a locked reply with it. If the user may not delete one of those, nothing
+is deleted and the refusal is in `failed`. To keep locked annotations, or to delete the group only as a
+whole, first ask `canDelete` for each of `annotations.selected()`.
 
 ## Copy and reorder
 

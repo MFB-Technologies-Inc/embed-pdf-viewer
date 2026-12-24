@@ -130,6 +130,10 @@ for (page in viewer.pages(document)) {
 
 Each file has the fields and annotations of its own pages, and the original's title.
 
+> Important: The copy shows layers that are hidden in the original, such as an answer key or an old version
+> of a drawing. The setting that hides them isn't copied. The same goes for pages you `insert`. The viewer has
+> no call that tells you about layers, so look at the copy before you share it.
+
 > Important: The files have no password, even when `document` needs one to open. `extract` asks only
 > for `doc.download`, and no permission flag in a PDF withholds that. Under the
 > [default scope](permissions.md#what-the-pdf-allows), anyone who can open a protected PDF can
