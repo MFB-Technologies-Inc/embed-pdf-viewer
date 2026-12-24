@@ -330,7 +330,8 @@ The save that finishes last wins, so run saves to one file one after another.
 
 > Important: If you use the Compose form layer, flush [pending form drafts](forms-and-signatures.md#save-or-sign-with-open-editors)
 > before saving. For redaction, [apply the marks and rewrite](annotations.md#redact-content)
-> so the original revisions don't carry the redacted content into the output.
+> so the original revisions don't carry the redacted content into the output. A redacted picture
+> [needs more care](redaction.md#pictures-that-stay-in-the-file).
 
 A save doesn't end the editing. The document stays open with its undo history, and each save
 writes the document as it stands then. A second incremental save holds the first one's edits too:
@@ -339,7 +340,8 @@ last.
 
 An incremental save of a document nobody changed gives you the bytes you opened, exactly.
 `REWRITE` never does. It drops the earlier versions, but it can still hold a page, comment or attached file
-you removed: see [Read and edit pages](document-structure.md#read-and-edit-pages).
+you removed: see [Read and edit pages](document-structure.md#read-and-edit-pages). It can also hold the
+original of [a picture you redacted](redaction.md#pictures-that-stay-in-the-file).
 
 Use `saveLayer` if your app stores edits and the base PDF separately. In a suspend function, keep
 the byte-for-byte `original` PDF from before any edits, then use the started `viewer` and the edited

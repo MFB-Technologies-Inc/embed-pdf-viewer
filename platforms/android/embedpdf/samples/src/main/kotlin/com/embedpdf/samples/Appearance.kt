@@ -77,8 +77,8 @@ fun ThemedReader(model: PdfReaderModel, darkPages: Boolean) {
                 val highlight = SearchHighlightPatch(
                     color = if (darkPages) "#1a73e8" else "#ffd500",
                     activeColor = if (darkPages) "#d93025" else "#ff9632",
-                    // Multiply only darkens, so it can't show a hit on a black page.
-                    blendMode = if (darkPages) SearchBlendMode.SCREEN else SearchBlendMode.MULTIPLY,
+                    // Darken works on every Android version, but can't show a hit on a black page.
+                    blendMode = if (darkPages) SearchBlendMode.SCREEN else SearchBlendMode.DARKEN,
                 )
                 session.viewer.search(session.document).updateSettings(SearchSettingsPatch(highlight = highlight))
             }

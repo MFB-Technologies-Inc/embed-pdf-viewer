@@ -320,7 +320,8 @@ lists it, so read both before you start over. A timestamp
 authority that didn't answer can be tried again with the same CMS, so the key doesn't sign twice. A
 CMS that was refused, for instance for signing another digest, will be refused again: call
 `cancelPending()` and start over. Both throw `operation-failed`, and only `detail` tells them apart,
-which is why the sample tries once more and then gives up.
+which is why the sample tries once more and then gives up. The exception is a CMS that already has a
+timestamp while an authority is set: that throws `invalid-input`.
 
 ## Read the signatures
 

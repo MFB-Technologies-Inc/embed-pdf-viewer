@@ -127,6 +127,11 @@ public typealias RedactionEventPendingChanged = uniffi.epdf_plugin_redaction.Red
  * the result (see the
  * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)). Read [pending] again
  * after a cancelled one.
+ *
+ * An apply can leave the original of a redacted picture in the file, where no
+ * page shows it. The
+ * [redaction guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/redaction.html#pictures-that-stay-in-the-file)
+ * says when, and what is safe to share.
  * @sample com.embedpdf.samples.redactAName
  */
 public class RedactionCapability internal constructor(

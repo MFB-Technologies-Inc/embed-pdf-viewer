@@ -60,8 +60,9 @@ import com.embedpdf.Rect as PageRect
  * web layer's CSS variables win over them. A setting's color is read as CSS:
  * `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb()` and `rgba()`, the 16 basic
  * color names, `orange` and `transparent`. A color it can't read draws the
- * plugin's default for that slot, `#ffd500` or `#ff9632`. Below API 29 a
- * blend mode the platform can't draw falls back to multiply.
+ * plugin's default for that slot, `#ffd500` or `#ff9632`. Below API 29 only
+ * normal, screen, overlay, darken and lighten are drawn. Any other mode, the
+ * default multiply included, paints the plain color over the text there.
  *
  * @param model the [SearchModel] whose hits are drawn.
  * @param page the page under the overlay.
@@ -152,8 +153,8 @@ private fun Quad.box(): PageRect =
 /**
  * The Compose blend mode for [mode]. Each setting has a Compose mode of the
  * same name, and `NORMAL` is source over. Below API 29 the platform draws
- * only the Porter-Duff modes, so another falls back to multiply, which keeps
- * the text under the fill readable as the default does.
+ * only the Porter-Duff modes, so another falls back to multiply. Compose
+ * can't draw that there either, and paints the fill over the text.
  */
 internal fun drawableBlendMode(mode: SearchBlendMode): BlendMode {
     val wanted = when (mode) {
