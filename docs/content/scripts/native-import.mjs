@@ -8,7 +8,7 @@ import { verifyGuide } from './native-fidelity.mjs';
 import { nativeNavigation } from './native-navigation.mjs';
 import { sampleFor } from './native-snippets.mjs';
 
-export const SOURCE_REF = '3a159e05463b48386f4748deb8c9594896d4c641';
+export const SOURCE_REF = '29e64d39bd7e09886c98641dad799d51e765b446';
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
 const platformRoot = /^platforms\/(apple|android|dotnet)\//;
 const nativeRoot = path.join(repoRoot, 'docs/content/native');

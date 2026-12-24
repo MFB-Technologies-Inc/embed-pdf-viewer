@@ -195,8 +195,9 @@ All three parts are required: `annotations:create` alone is an invalid scope, an
 
 An action you spell out this way replaces `doc.annotate.modify` for that action only. So
 `["doc.annotate.modify", "annotations:update:self"]` creates and deletes any annotation, and updates
-only the person's own. `group=legal` covers the annotations in that group, and the person doesn't
-have to be a member. To cover several groups, add one entry for each.
+only the person's own. `group=legal` covers the annotations in that group. To update or delete
+those, the person doesn't have to be a member. To create one, the `GroupId` of their `Identity` has
+to be `legal`. To cover several groups, add one entry for each.
 
 > \[!IMPORTANT]
 > `:self` matches nothing without an `Identity`. The document opens without an error, and every

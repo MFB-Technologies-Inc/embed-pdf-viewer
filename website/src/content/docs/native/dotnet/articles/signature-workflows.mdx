@@ -17,6 +17,11 @@ plugins; `document`, an open [DocumentInfo](/docs/native/dotnet/reference/embedp
 [SignatureCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-76e82c41fd167cdab0ebfddd); `field`, the [FormFieldRef](/docs/native/dotnet/reference/embedpdf-viewer#api-b58ca0acc2c84a52867868db) of an unsigned
 signature field; and `signer`, an [ISignatureSigner](/docs/native/dotnet/reference/embedpdf-viewer#api-4272d0d1d8efb94351238cb7).
 
+> \[!IMPORTANT]
+> The signatures load in the background after the document opens. Until they have, a signed file reads
+> as unsigned and unprotected: the lists are empty, `GetProtectionAsync` returns `null` and
+> `CanFillAsync` can answer `false`. Await `RefreshAsync` once after the open, before you ask.
+
 ## Prepare a signature field
 
 A signature lives in a form field. Many files already have one, and `GetUnsignedFieldsAsync` lists
@@ -161,6 +166,7 @@ key is asked to sign.
 The first signature in a document can certify it: the signer says which changes may follow.
 
 ```csharp
+await signatures.RefreshAsync(); // until the signatures have loaded, the count below is 0
 await signatures.UpdateSettingsAsync(new SignatureSettingsPatch { AllowCertify = true });
 
 // Only the first signature can certify. CanCertifyAsync doesn't check that part.
@@ -506,6 +512,7 @@ and 3 is `Annotate`. At `Lta` this viewer refuses every change, a timestamp incl
 lists the locks. Here `form` is the document's [FormCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-05c88d8fb8ab700efbc5894d):
 
 ```csharp
+await signatures.RefreshAsync();
 if (await signatures.GetProtectionAsync() is { Enforced: { } level } protection)
 {
     var source = protection.Certification is { } certification ? $"Certified at level {certification.Permission}" : "Limited by a signature's lock";

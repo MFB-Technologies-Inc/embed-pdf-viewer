@@ -108,6 +108,7 @@ Console.WriteLine($"{result.Applied.Count} placed, {result.Skipped.Count} skippe
 
 [StampPlacementOptions](/docs/native/dotnet/reference/embedpdf-viewer#api-af1bc2e602c710716a2b486b) has the same `Rotation` for turned pages.
 `PlaceOnPagesAsync` uses one for all its pages, so call it once for each way the pages are turned.
+Each page it stamps is an undo step of its own.
 
 Refresh the picker from the events, which cover changes your own code makes too:
 

@@ -221,11 +221,14 @@ any of those. Check them with the [metadata, outline and attachment](/docs/nativ
 > \[!IMPORTANT]
 > Some text no call in the viewer shows, removes or finds. In a tagged PDF, a tag can have a title, a
 > table summary, properties or an ID that repeats the text you removed. Named destinations, page
-> label prefixes, page templates, layers, measuring areas, the document's scripts, article threads
-> and the private data of other apps have text of their own too. A rewrite keeps all of it. If any of
-> that could hold what you removed, share [pictures or an extract](/docs/native/dotnet/articles/redaction#when-a-rewrite-isnt-enough). An
-> extract leaves it out, except the titles of article threads and the names of layers and measuring
-> areas.
+> label prefixes, page templates, layers, measuring areas, scripts, article threads, alternative
+> text and the private data of other apps have text of their own too. A rewrite keeps all of it. If
+> any of that could hold what you removed, share [pictures](/docs/native/dotnet/articles/redaction#when-a-rewrite-isnt-enough).
+>
+> An extract leaves out what belongs to the document, such as its tags, named destinations and
+> scripts. What belongs to a page or to a drawing on it can stay, also on a page you redacted: private
+> data and metadata of other apps, alternative text, the page's own scripts, and the names of layers
+> and measuring areas. The titles of article threads stay too.
 
 ## Save the redacted file
 
@@ -298,8 +301,9 @@ For an extract:
 
 > \[!IMPORTANT]
 > The steps cover the cases we know of, not every PDF. An action that runs when a page opens and a
-> file listed on a page itself can bring something along too, and no call here removes either. For a
-> file from another program that must be clean, use pictures.
+> file listed on a page itself can bring something along too, and so can [hidden text that belongs
+> to a page](/docs/native/dotnet/articles/redaction#what-is-removed-and-what-isnt). No call here removes any of them. For a file from
+> another program that must be clean, use pictures.
 
 The extract is another document. It keeps the title and the form fields on its pages, but not the
 rest of the metadata, the outline or the document's list of attached files.

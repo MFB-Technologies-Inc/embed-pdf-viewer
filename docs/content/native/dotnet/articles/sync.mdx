@@ -458,7 +458,10 @@ not why: the cause goes to the viewer's logger at the debug level, so catch it i
 server-order close doesn't wait for what you're sending, so keep the transport open until the
 connection is disposed.
 
-To leave one document out, open it with `Sync = OpenSync.Off`.
+To leave one document out, open it with `Sync = OpenSync.Off`. Do that for a viewer without
+`doc.annotate.read` and `doc.download` too, or give it no connector. This connector's calls [need
+both](/docs/native/dotnet/articles/sync#permissions), so without them every open fails with `operation-failed`, and the error doesn't
+mention a permission.
 
 > \[!IMPORTANT]
 > A document whose open names an order, as in the first examples on this page, isn't connected, even

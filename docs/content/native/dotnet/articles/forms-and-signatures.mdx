@@ -549,7 +549,10 @@ instead. `HasValidationFailedAsync` is `true` when a check broke off with no ver
 
 ### See what changed after signing
 
+As with the form, the signatures load in the background, so the sample waits for them first:
+
 ```csharp
+await signatures.RefreshAsync();
 foreach (var signature in await signatures.GetSignaturesAsync())
 {
     var changes = await signatures.AnalyzeChangesAsync(signature.Index);
