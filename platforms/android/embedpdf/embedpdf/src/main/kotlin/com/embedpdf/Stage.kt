@@ -38,8 +38,8 @@ public typealias Camera = uniffi.epdf_ffi.Camera
 /**
  * A fit mode: `AUTOMATIC` fits the page width but never zooms past 100%,
  * `FIT_PAGE` fits the whole page, `FIT_WIDTH` fills the width, and
- * `FIT_ALL` zooms out until every page shows. A fit mode keeps applying when
- * the viewport resizes.
+ * `FIT_ALL` zooms out until every page shows, or in `PAGED` flow fits the page
+ * or spread that shows. A fit mode keeps applying when the viewport resizes.
  */
 public typealias ZoomMode = uniffi.epdf_ffi.ZoomMode
 /**
@@ -107,7 +107,7 @@ public typealias StageSpreadMode = uniffi.epdf_ffi.StageSpreadMode
 /**
  * How pages are sized against each other: `INTRINSIC` (each at its true
  * size) or `UNIFORM` (pages, or whole spreads, equally wide, and equally
- * tall in a `HORIZONTAL` layout).
+ * tall in a `HORIZONTAL` layout). `UNIFORM` does nothing in `PAGED` flow.
  */
 public typealias StageSizingMode = uniffi.epdf_ffi.StageSizingMode
 /**
@@ -1015,7 +1015,8 @@ public class StageCapability internal constructor(
     }
 
     /**
-     * Switches to the fit-all mode, which keeps every page in view.
+     * Switches to the fit-all mode, which keeps every page in view, or in `PAGED` flow the
+     * page or spread that shows.
      *
      * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the
      *   document closes or the viewer is destroyed.

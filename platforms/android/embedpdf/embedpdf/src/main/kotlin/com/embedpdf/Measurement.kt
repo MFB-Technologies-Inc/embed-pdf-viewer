@@ -179,7 +179,8 @@ public typealias ScaleFailedAnnotation = uniffi.epdf_plugin_measurement.ScaleFai
  * [MeasurementEventScaleChanged] comes once for each page a scale change rewrote.
  * [MeasurementEventCalibrationRequested] comes when the calibrate tool has captured two points;
  * [MeasurementEventCalibrationCompleted] when [MeasurementCapability.calibrate] has written its
- * scale; [MeasurementEventCalibrationDismissed] when a pending request is dropped.
+ * scale; [MeasurementEventCalibrationDismissed] when [MeasurementCapability.dismissCalibration]
+ * drops a pending request. [MeasurementCapability.startCalibration] drops one without an event.
  */
 public typealias MeasurementEvent = uniffi.epdf_plugin_measurement.MeasurementEvent
 /** A scale change rewrote `page`, with its `report`. */
@@ -188,7 +189,7 @@ public typealias MeasurementEventScaleChanged = uniffi.epdf_plugin_measurement.M
 public typealias MeasurementEventCalibrationRequested = uniffi.epdf_plugin_measurement.MeasurementEvent.CalibrationRequested
 /** [MeasurementCapability.calibrate] wrote its scale; `page` is the input's page. */
 public typealias MeasurementEventCalibrationCompleted = uniffi.epdf_plugin_measurement.MeasurementEvent.CalibrationCompleted
-/** A pending calibration request was dropped. */
+/** [MeasurementCapability.dismissCalibration] dropped a pending request. */
 public typealias MeasurementEventCalibrationDismissed = uniffi.epdf_plugin_measurement.MeasurementEvent.CalibrationDismissed
 
 /**

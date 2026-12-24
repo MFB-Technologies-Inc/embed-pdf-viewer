@@ -178,7 +178,9 @@ form.addWidget(
 For a choice between boxes, use a radio group. A checkbox whose boxes each have their own `exportValue` is
 one too, but only from code: in `PdfReader` a tap on any of its boxes checks the first, or clears the field
 when one is checked. And [exported values](forms-and-signatures.md#store-values-and-fill-them-in-later) don't
-say which box is checked. Leave out the bounds
+say which box is checked, and a copy made by [`import`](#copy-a-design-to-another-document) or by `duplicate`
+with `values` checks the first. Set the right one again with
+`setValue(FormValueInputValue(exportValue), ref)`. Leave out the bounds
 and the new box goes next in line after the last one, with the same size and look. A radio button
 without an `exportValue` gets the next free `Choice1`, `Choice2`.
 

@@ -490,7 +490,8 @@ Box(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
 ```
 
 You can't replace a single control: `PdfReader`'s form layer takes no builder for one. Either draw
-over it, or leave out the `FORMS` feature and draw every field yourself. `form.widgets(page)` returns
+over it, or leave out the `FORMS` feature and draw every field yourself. Without that feature the reader has no
+form plugin, so add it with `configure = { it.interaction().form(FormConfig()) }`. `form.widgets(page)` returns
 the same items without the reader, so this works with Android views too.
 
 | `FormFillItem` member | Use |

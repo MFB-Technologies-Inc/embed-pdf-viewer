@@ -36,7 +36,7 @@ The fit modes keep fitting when the view changes size, until the user zooms:
 | `fitAutomatic` | `AUTOMATIC`, the default | The width, but never past 100% |
 | `fitWidth` | `FIT_WIDTH` | The width |
 | `fitPage` | `FIT_PAGE` | The whole page |
-| `fitAll` | `FIT_ALL` | Every page |
+| `fitAll` | `FIT_ALL` | Every page. With `flow` set to `PAGED`, only the page or spread that shows |
 
 `zoomBy`, `fitAutomatic` and `fitAll` are on the stage: `zoom.stage.fitAll()`.
 
@@ -97,7 +97,7 @@ stage.updateSettings(
 | `flow` | `CONTINUOUS` scrolls through all pages, `PAGED` shows one page or spread at a time | `CONTINUOUS` |
 | `layout` | `VERTICAL`, `HORIZONTAL`, `GRID` | `VERTICAL` |
 | `spread` | `NONE`, `ODD` pairs 1-2 and 3-4, `EVEN` shows the cover alone, then 2-3 | `NONE` |
-| `sizing` | `INTRINSIC` keeps each page's size, `UNIFORM` makes pages, or whole spreads, equally wide, and equally tall in a `HORIZONTAL` layout | `INTRINSIC` |
+| `sizing` | `INTRINSIC` keeps each page's size, `UNIFORM` makes pages, or whole spreads, equally wide, and equally tall in a `HORIZONTAL` layout. It does nothing in `PAGED` flow | `INTRINSIC` |
 | `columns` | For `GRID`: about square, as many as fit, or a count | About square |
 | `direction` | `LTR`, or `RTL` for books read from the right | `LTR` |
 | `zoom`, `minZoom`, `maxZoom` | A mode or a level, and the limits | Automatic, 0.05, 64 |

@@ -480,7 +480,9 @@ control needs:
 Write a value back with `selection.update`, under the property's `key`. Two controls have a call of
 their own: `selection.toggle(format)` for `textFormat`, and `selection.updateLink(target)` for `link`.
 `selection.update` ignores those keys on a whole annotation and reports no failure, and
-`tools.updateDefaults` can't set them for a tool.
+`tools.updateDefaults` can't set them for a tool. With only form boxes selected in
+[design mode](build-forms.md), the list also has `orientation`, which `selection.update` ignores the same way. Write
+that one as a number, with `form.updateWidget(ref, """{"rotation":90}""")` for each box.
 
 A value that's none is `null`, and one that isn't set is `{"$undefined":true}`. `valuesJson` can hold
 companion fields no property lists: `dashArray` and `cloudyIntensity` beside `borderStyle`.

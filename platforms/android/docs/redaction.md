@@ -133,7 +133,8 @@ with a repeated label, pass `repeat = true` in the `RedactionLabelPatch`; a repe
 0 is drawn at 12 points. `clearOverlayText = true` removes a label.
 
 The label becomes ordinary page text, so people can select it and search for it. A mark from
-another app that brings its own drawing for the box uses that drawing.
+another app keeps its own look: its drawing if it brings one, or else its own fill and label. With none of these
+the content is removed and nothing shows in its place.
 
 ## Apply
 

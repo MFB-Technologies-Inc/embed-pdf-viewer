@@ -115,7 +115,7 @@ code has to look for the new name if it fills that field. Undoing the
 insert removes those fields too. The same happens in `duplicate`, so a copied form page has fields
 of its own and doesn't repeat what the user types on the first one.
 
-If the document has any of the standard [metadata](#update-metadata), both calls also set its `producer` to `PDFium`, and an undo doesn't put the old
+If the document has any [metadata](#update-metadata), custom keys included, both calls also set its `producer` to `PDFium`, and an undo doesn't put the old
 value back. Read it first and write it again if your app needs it.
 
 Protected bytes throw `permission-denied`, and `insert` takes no password, which is why the example
@@ -430,8 +430,8 @@ A key is 1 to 127 printable ASCII characters with no leading slash. A standard n
 
 ## Follow changes
 
-The outline, attachments and metadata each report changes, whether from your code, the user, an
-undo or a synced edit. Start this before the first edit, with the three capabilities. Then
+The outline, attachments and metadata each report changes, whether from your code, the user or an
+undo. [Sync](sync.md) carries only annotations, so another person's change doesn't arrive here. Start this before the first edit, with the three capabilities. Then
 call `ensureLoaded()` on all three. Until they're loaded, the outline and the attachments report no
 changes, and the first metadata event lists every field as changed.
 

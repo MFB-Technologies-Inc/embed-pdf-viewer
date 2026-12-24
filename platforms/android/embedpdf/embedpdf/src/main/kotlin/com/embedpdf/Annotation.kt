@@ -974,8 +974,9 @@ public class AnnotationToolsCapability internal constructor(
      * restores the one before it, and removing them in any order ends with the tool as it was
      * before the first. Dropping the result keeps the registration.
      *
-     * @throws PdfException with [PdfException.Code.INVALID_INPUT] when [toolJson] isn't JSON or
-     *   the engine refuses the entry.
+     * @throws PdfException with [PdfException.Code.INVALID_INPUT] when [toolJson] isn't JSON, and
+     *   [PdfException.Code.OPERATION_FAILED] when it extends an unknown tool or sets a default its
+     *   kind doesn't have.
      */
     public suspend fun register(toolJson: String): Registration =
         Registration(viewer.call { handle.register(toolJson) })
