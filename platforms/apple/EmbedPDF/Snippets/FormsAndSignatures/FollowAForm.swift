@@ -20,7 +20,8 @@ func autosave(_ form: FormCapability, store: @Sendable (String) async -> Void) a
 // snippet.end
 
 // snippet.goToMissing
-/// `false` when there was no box to go to. That doesn't mean every answer got in.
+/// `false` when no box holds refused text and no required field is empty. That doesn't mean every answer
+/// got in.
 @MainActor
 func goToFirstMissing(in session: PDFReaderModel.Session) async throws -> Bool {
   let form = try await session.viewer.form(for: session.document)

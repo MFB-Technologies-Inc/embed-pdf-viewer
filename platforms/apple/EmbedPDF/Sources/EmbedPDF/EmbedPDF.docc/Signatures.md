@@ -140,7 +140,8 @@ signatures are checked.
 `timeoutMs` (10000 by default), and `retries` (1) more follow when no answer came, or a 5xx or 429
 status. `hash` and `policy` go into the request. `maxCmsBytes` reserves room for a token over 10 KB.
 A key in `headers` ships inside your app, and `URLSession` sends it along when the authority redirects
-to another host. Prefer a route of your own that adds it.
+to another host. An `Authorization` header is the exception: any redirect drops it, so the authority may answer
+as if you sent no key. Prefer a route of your own that adds it.
 
 The RFC 3161 query, retries and what a status means stay in the engine. The transport only posts:
 

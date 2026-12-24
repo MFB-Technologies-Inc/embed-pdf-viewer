@@ -80,7 +80,7 @@ options are JSON:
 
 | Option | Values |
 |---|---|
-| `pages` | `"same"` (default) needs the very same pages, as in two copies of one file. `"by-position"` puts page 3 on page 3. A list of `{"from": page, "to": page}` pairs says it exactly |
+| `pages` | `"same"` (default) needs the very same pages, as in two copies of one file. `"by-position"` puts page 3 on page 3. A list of `{"from": page, "to": page}` pairs says it exactly. Each page is `{"kind": "objectNumber", "objectNumber": 2}`, with the `pageObjectNumber` of a ``PageRef``: the bundle's own page in `from`, this document's in `to` |
 | `attribution` | `"restore"` (default) keeps who created each field. `"stamp"` makes them yours |
 | `values` | `false` leaves the values out. Default `true` |
 | `history` | `false` keeps the import out of undo |

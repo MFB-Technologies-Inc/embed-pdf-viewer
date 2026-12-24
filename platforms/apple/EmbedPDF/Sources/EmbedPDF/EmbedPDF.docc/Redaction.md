@@ -51,9 +51,14 @@ to tell the user, and the `refs` to delete. ``AnnotationCapability/delete(_:hist
 replies too. The estimate sees only annotations that are loaded, so call
 ``AnnotationCapability/refresh()`` first, and it leaves out form fields.
 
-> Important: The estimate also misses an annotation, and everything under a mark, whose box another app saved
-> without a width or height or with its corners the wrong way round. A missed comment can keep its text in the
-> file. Use `annotationsUnder` from the first sample, which finds those too.
+> Important: The estimate can miss annotations in a file from another app: one whose box has no width or height,
+> one whose box or mark has its corners stored the wrong way round, and one under a text mark with an empty line,
+> which applies to its whole box. A missed comment can keep its text in the file. Use `annotationsUnder` from
+> the first sample, which finds those too.
+>
+> A mark can be empty as well: a box without a width or height, and no usable lines. It removes nothing, and when
+> it's the only mark on its page the apply throws ``PDFError/Code/operationFailed``. The sample refuses it with
+> `emptyMark` before it deletes anything. Take it out with ``RedactionCapability/unmark(_:)``.
 >
 > Neither finds a form field without a width or height, and applying leaves it with its value. An app can hide a
 > field that way, so go through ``FormCapability/fields(_:)`` and delete what shouldn't stay with

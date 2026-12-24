@@ -5,9 +5,26 @@ import EmbedPDF
 import Foundation
 
 // snippet.show
-enum RedactionProblem: Error { case notAllowed, marksChanged }
+enum RedactionProblem: Error { case notAllowed, marksChanged, emptyMark }
 
-/// The annotations that applying `marks` would remove, to count for the user and to delete.
+/// Another app can store a box with its corners the wrong way round.
+private func box(_ rect: Rect) -> CGRect {
+  CGRect(x: rect.x, y: rect.y, width: rect.width, height: rect.height).standardized
+}
+
+/// What a mark covers, as `apply` sees it: the lines of a mark over text, or the mark's box when there are
+/// none or one of them is empty. A mark whose box is empty too covers nothing.
+private func regions(of mark: AnnotationInfo) -> [CGRect] {
+  let lines = (mark.redaction?.quadPoints ?? []).map { quad in
+    let corners = [quad.upperLeft, quad.upperRight, quad.lowerLeft, quad.lowerRight]
+    let (xs, ys) = (corners.map(\.x).sorted(), corners.map(\.y).sorted())
+    return CGRect(x: xs[0], y: ys[0], width: xs[3] - xs[0], height: ys[3] - ys[0])
+  }
+  if !lines.isEmpty, !lines.contains(where: \.isEmpty) { return lines }
+  return [box(mark.rect)].filter { !$0.isEmpty }
+}
+
+/// The annotations under `marks`, to count for the user and to delete before applying.
 func annotationsUnder(
   _ marks: [AnnotationRef], in document: DocumentInfo, of viewer: PDFViewer
 ) async throws -> [AnnotationRef] {
@@ -16,32 +33,19 @@ func annotationsUnder(
   // The estimate counts only annotations that are loaded.
   try await annotations.refresh()
   let estimated = try await redaction.estimateCollateral(marks).refs
-  // It also misses a box without a width or height, or with its corners stored the wrong way round.
-  func isOdd(_ rect: Rect) -> Bool { rect.width <= 0 || rect.height <= 0 }
-  func box(_ rect: Rect) -> CGRect {
-    CGRect(x: rect.x, y: rect.y, width: rect.width, height: rect.height).standardized
-  }
-  // A mark over text covers its lines, not the whole box around them.
-  func regions(of mark: AnnotationInfo) -> [CGRect] {
-    let lines = (mark.redaction?.quadPoints ?? []).map { quad in
-      let corners = [quad.upperLeft, quad.upperRight, quad.lowerLeft, quad.lowerRight]
-      let (xs, ys) = (corners.map(\.x).sorted(), corners.map(\.y).sorted())
-      return CGRect(x: xs[0], y: ys[0], width: xs[3] - xs[0], height: ys[3] - ys[0])
-    }
-    return lines.isEmpty ? [box(mark.rect)] : lines
-  }
-  // `CGRect.intersects` leaves out the right and bottom edges, where an empty box often is.
-  func touches(_ a: CGRect, _ b: CGRect) -> Bool {
-    a.minX <= b.maxX && b.minX <= a.maxX && a.minY <= b.maxY && b.minY <= a.maxY
-  }
+  // The estimate misses some boxes that another app saved, so compare them here too.
   let all = try await annotations.list()
   let chosen = all.filter { marks.contains($0.annotationRef) }
   let missed = all.filter { annotation in
-    annotation.subtype != .redact && !estimated.contains(annotation.annotationRef)
-      && chosen.contains { mark in
-        mark.page == annotation.page && (isOdd(mark.rect) || isOdd(annotation.rect))
-          && regions(of: mark).contains { touches($0, box(annotation.rect)) }
-      }
+    guard annotation.subtype != .redact, !estimated.contains(annotation.annotationRef) else { return false }
+    let other = box(annotation.rect)
+    return chosen.filter { $0.page == annotation.page }.flatMap(regions).contains { region in
+      // An empty box counts on every edge, where `CGRect.intersects` leaves out two.
+      other.isEmpty
+        ? region.minX <= other.maxX && other.minX <= region.maxX
+          && region.minY <= other.maxY && other.minY <= region.maxY
+        : region.intersects(other)
+    }
   }
   return estimated + missed.map(\.annotationRef)
 }
@@ -63,6 +67,10 @@ func redact(_ marks: [AnnotationRef], in document: DocumentInfo, of viewer: PDFV
     guard pending.isSuperset(of: marks) else { throw RedactionProblem.marksChanged }
   }
   try await checkMarks()
+  // `apply` can fail on a mark that covers nothing, so stop before anything is deleted.
+  try await annotations.refresh()
+  guard try await annotations.list().allSatisfy({ !marks.contains($0.annotationRef) || !regions(of: $0).isEmpty })
+  else { throw RedactionProblem.emptyMark }
 
   // Applying leaves the text of a comment with a reply in the file, so delete what the marks touch.
   // Deleting one takes its replies too.

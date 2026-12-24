@@ -11,7 +11,7 @@ final class UnsavedChanges {
   /// Whether a change was reported since the last save, for a dot in the title bar. Before closing,
   /// ask `needsSaving(_:)`.
   private(set) var hasChanges = false
-  /// The pages, annotations and form values at the last save.
+  /// The pages, annotations, form values and calculation order at the last save.
   private var saved: [String] = []
 
   // Run it in one task for as long as the document is open.
@@ -47,6 +47,9 @@ final class UnsavedChanges {
     guard let events else { return }
     for await event in events where isChange(event) { hasChanges = true }
   }
+
+  /// Call it after a change that sends no change event, such as `FormCapability.repair()`.
+  func noteChange() { hasChanges = true }
 
   /// Finishes what's still being typed or drawn, which no event has reported yet, and looks again.
   /// Throws `permissionDenied` where the document can't be saved.
@@ -94,8 +97,10 @@ final class UnsavedChanges {
   private func contents(of session: PDFReaderModel.Session) async throws -> [String] {
     let (annotations, form) = await plugins(of: session)
     let values = try await form?.exportValues()
+    // Changing the order sends no event.
+    let order = try await form?.snapshot()?.calculationOrder.map { String(describing: $0) } ?? []
     let pages = try await session.viewer.pages(of: session.document).map { "\($0)" }
-    return try await pages + (annotations?.list() ?? []).map(\.fieldsJSON) + [values ?? ""]
+    return try await pages + (annotations?.list() ?? []).map(\.fieldsJSON) + [values ?? ""] + order
   }
 
   /// `nil` for a plugin that isn't installed.

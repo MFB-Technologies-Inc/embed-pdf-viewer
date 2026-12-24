@@ -181,8 +181,10 @@ public typealias SignatureFindingVerdict = EmbedPDFBindings.SignatureFindingVerd
 /// the stamp plugin), or artwork bytes, a PDF, PNG or JPEG.
 public typealias SignatureMark = EmbedPDFBindings.SignatureMark
 /// What the signature dictionary says about the signer: name, reason,
-/// location and contact. Every member is optional, and `name` defaults to
-/// the certificate's common name. Readers see it as the signer's claim.
+/// location and contact. Every member is optional. When you
+/// `sign`, `name` defaults to the certificate's common name; when you
+/// `prepareSignature`, it stays empty unless you pass one. Readers see it as
+/// the signer's claim.
 public typealias SignatureSignerInput = EmbedPDFBindings.SignatureSignerInput
 /// What `SignatureCapability.sign(_:with:)` takes: the field, the mark
 /// drawn into it (`nil` signs with no appearance), what the signature
