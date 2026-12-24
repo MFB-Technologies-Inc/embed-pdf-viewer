@@ -131,7 +131,8 @@ public typealias RedactionEventPendingChanged = uniffi.epdf_plugin_redaction.Red
  * An apply can leave the original of a redacted picture in the file, where no
  * page shows it. The
  * [redaction guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/redaction.html#pictures-that-stay-in-the-file)
- * says when, and what is safe to share.
+ * says when, and what is safe to share. A mark made from a scan's hidden text
+ * can leave that text in the file too, which the guide also covers.
  * @sample com.embedpdf.samples.redactAName
  */
 public class RedactionCapability internal constructor(

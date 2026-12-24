@@ -16,7 +16,8 @@ The redact tool and marking the selection also need `selection`, and marking sea
 > Important: Applying can't be undone, and an ordinary save still holds the removed content. Save
 > with `SaveMode.REWRITE` before you share the file. See
 > [Save without the original](#save-without-the-original). If you redacted part of a picture, even that file
-> [can still hold the original picture](#pictures-that-stay-in-the-file).
+> [can still hold the original picture](#pictures-that-stay-in-the-file). If it's a scan, its
+> [hidden text can stay](#hidden-text-that-stays-in-a-scan) too.
 
 ## Mark by hand
 
@@ -200,7 +201,8 @@ it.
 Under a mark:
 
 - Text, a whole character at a time. A character goes if any part of its box is under the mark, so an
-  area drawn a little too tall also takes letters from the next line. Check the page afterwards.
+  area drawn a little too tall also takes letters from the next line. Check the page afterwards. The hidden
+  text of a scan [can stay](#hidden-text-that-stays-in-a-scan).
 - The pixels of images. The page gets a new image without them, not just a cover. The old one
   [can stay in the file](#pictures-that-stay-in-the-file). Under slanted text, the
   smallest upright box around the text is cleared.
@@ -215,7 +217,8 @@ hold a copy of what was there.
 Applying looks only at the pages and areas you marked. It doesn't look for the same words elsewhere,
 so check these yourself:
 
-- Other pages, headers and footers. `markMatches` finds the text, but not words inside a picture.
+- Other pages, headers and footers. `markMatches` finds the text, but not words inside a picture, and in a scan
+  [the text it marks can stay](#hidden-text-that-stays-in-a-scan).
 - Margins the PDF crops off. Nobody sees them in a reader, but what's in them stays in the file, also
   after `markPage`.
 - Comments. A note beside the mark stays, and so can the replies to a comment that was removed, because
@@ -238,6 +241,17 @@ so check these yourself:
   of calculations can keep the field, and its value, in the file. Clear the field before you apply.
 - The form's XFA data, when `formKind` is [`XFA`](forms-and-signatures.md). It can repeat field
   values inside the file, and applying doesn't change it.
+
+### Hidden text that stays in a scan
+
+> Important: Many scans carry a hidden text layer, so people can search them. When its font has no
+> shapes for its characters, a mark made from that text, by `markMatches`, `markSelection` or the redact
+> tool, can leave all of the text or its first letter behind. The page shows the box and the apply reports
+> `APPLIED`, but the text can still be searched and copied, also after a `SaveMode.REWRITE`.
+
+For a scan, use `markArea` with a box at least one point larger than the text on every side. That can take a
+letter of the next word too. After you apply, search the document for the text again before you share it:
+looking at the page doesn't show what's left.
 
 ### Pictures that stay in the file
 

@@ -862,7 +862,8 @@ val redacted = viewer.save(document, SaveMode.REWRITE)
 > Export with `SaveMode.REWRITE`. An incremental save keeps the original revisions, including
 > the original text. A signed document refuses a rewrite but not the apply, and `applyAll` doesn't
 > check the user's permissions, so make both checks before you apply, as here. Even a rewrite can hold
-> [the original of a redacted picture](redaction.md#pictures-that-stay-in-the-file).
+> [the original of a redacted picture](redaction.md#pictures-that-stay-in-the-file) or
+> [the hidden text of a scan](redaction.md#hidden-text-that-stays-in-a-scan).
 
 [Redact a document](redaction.md) covers marking by hand, the label over a redaction, and what gets
 removed.

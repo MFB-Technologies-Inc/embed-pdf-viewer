@@ -159,7 +159,8 @@ events for each, such as `StampEventAssetCreated`, if you update single cells.
 ## Make a stamp
 
 A stamp can be typed, drawn, or taken from a picture (`StampMarkImage`) or a page of a PDF
-(`StampMarkPdf`):
+(`StampMarkPdf`). Pass `pageIndex` for a PDF with more than one page; without it, `createAsset`
+throws `invalid-input`.
 
 <!-- sample: Stamps.kt#marks -->
 ```kotlin

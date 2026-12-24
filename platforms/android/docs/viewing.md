@@ -181,7 +181,8 @@ you want kept still. Pinching and double tapping still zoom.
 
 The stage has settings the Android reader stores and ignores: `zoomGestures`, `interaction`,
 `panFallback` and the look of the zoom box. To keep the zoom fixed, set `minZoom` and `maxZoom` to
-the same level.
+the same level. `scrollChaining` can't pass a mouse wheel on to a scrolling view around the reader,
+because the reader takes every wheel that reaches it.
 
 The arrow keys and the zoom shortcuts work once you
 [send key presses to the commands](plugins.md#use-the-standard-commands).
