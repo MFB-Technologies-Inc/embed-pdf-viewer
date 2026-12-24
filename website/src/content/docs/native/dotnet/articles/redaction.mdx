@@ -212,10 +212,11 @@ any of those. Check them with the [metadata, outline and attachment](/docs/nativ
 > \[!IMPORTANT]
 > Some text no call in the viewer shows, removes or finds. In a tagged PDF, a tag can have a title, a
 > table summary, properties or an ID that repeats the text you removed. Named destinations, page
-> label prefixes, the document's scripts and article threads have text of their own too. A rewrite
-> keeps all of it. If any of that could hold what you removed, share
-> [pictures or an extract](/docs/native/dotnet/articles/redaction#when-a-rewrite-isnt-enough). An extract leaves it out, except the titles
-> of article threads.
+> label prefixes, page templates, layers, measuring areas, the document's scripts, article threads
+> and the private data of other apps have text of their own too. A rewrite keeps all of it. If any of
+> that could hold what you removed, share [pictures or an extract](/docs/native/dotnet/articles/redaction#when-a-rewrite-isnt-enough). An
+> extract leaves it out, except the titles of article threads and the names of layers and measuring
+> areas.
 
 ## Save the redacted file
 
@@ -257,7 +258,8 @@ again, there are two ways out:
   or copy and no form.
 * An extract, a new PDF of the pages. It leaves out the outline, the XFA copy and nearly everything
   else outside the pages, but it takes along whatever the pages it has still refer to. That can be a
-  field or an annotation you removed, or one on a page you left out.
+  field or an annotation you removed, or one on a page you left out. It also shows every layer of
+  those pages, including text that nobody saw in the viewer because its layer is off.
 
 For an extract:
 
@@ -271,14 +273,19 @@ For an extract:
      tagged PDF every link to a place in the document.
    * Signature fields. In files other programs signed, one can bring the whole original document
      along.
-2. Apply the marks.
-3. Extract the pages with the `PageEdit` plugin, and hand out that file:
 
-```csharp
-using var pageEdit = await viewer.GetPageEditAsync(document);
-var pages = await viewer.GetPagesAsync(document);
-byte[] copy = await pageEdit.ExtractAsync(pages.Select(page => page.Page));
-```
+2. Apply the marks.
+
+3. Extract the pages with the `PageEdit` plugin:
+
+   ```csharp
+   using var pageEdit = await viewer.GetPageEditAsync(document);
+   var pages = await viewer.GetPagesAsync(document);
+   byte[] copy = await pageEdit.ExtractAsync(pages.Select(page => page.Page));
+   ```
+
+4. Open the extract and look at every page before you hand it out. If a hidden layer now shows, use
+   pictures instead.
 
 > \[!IMPORTANT]
 > The steps cover the cases we know of, not every PDF. An action that runs when a page opens and a
@@ -286,7 +293,7 @@ byte[] copy = await pageEdit.ExtractAsync(pages.Select(page => page.Page));
 > file from another program that must be clean, use pictures.
 
 The extract is another document. It keeps the title and the form fields on its pages, but not the
-outline or the document's list of attached files.
+rest of the metadata, the outline or the document's list of attached files.
 
 ## Signed documents
 

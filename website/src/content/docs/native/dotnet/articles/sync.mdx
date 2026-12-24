@@ -16,8 +16,8 @@ order of annotations don't travel with it, and neither do page edits, which
 copies in step, [export and import them](/docs/native/dotnet/articles/import-export).
 
 Enable `Interaction` and `Annotation` in the [viewer options](/docs/native/dotnet/articles/plugins). Sync is off until you
-choose an order, and a document's order is fixed when it opens. Give each viewer an `Identity` too,
-or the annotations people exchange have [no author](/docs/native/dotnet/articles/annotations#author).
+choose an order, and a document's order is fixed when it opens. Give each viewer an `Identity` with
+a `DisplayName` too, or the annotations people exchange have [no author](/docs/native/dotnet/articles/annotations#author).
 
 |                    | Client order                                                                                                                                                      | Server order                                                                                                             |
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
@@ -221,17 +221,18 @@ waiting, or 50 MiB with their files and images, the next edit throws `pending-fu
 
 Pass an [ISyncStorage](/docs/native/dotnet/reference/embedpdf-viewer#api-eff5856d02902bf3e6cc3821) of your own to the open. The open restores what's stored before
 it returns, and from then on each edit finishes only once it's stored. Here `bytes` is the PDF,
-`userId` the signed-in user and `storage` your storage. The caller owns the viewer this returns.
+`userId` and `displayName` the signed-in user and `storage` your storage. The caller owns the viewer
+this returns.
 
 ```csharp
-public static async Task<PdfViewer> OpenWithStorage(byte[] bytes, string userId, ISyncStorage storage)
+public static async Task<PdfViewer> OpenWithStorage(byte[] bytes, string userId, string displayName, ISyncStorage storage)
 {
     var viewer = await PdfViewer.CreateAsync(new PdfViewerOptions
     {
         Interaction = true,
         Annotation = "",
         // The storage slot belongs to this user, so a missing or blank user id fails the open.
-        Identity = new SyncIdentity(userId),
+        Identity = new SyncIdentity(userId) { DisplayName = displayName },
     });
     try
     {
@@ -428,7 +429,8 @@ public sealed class RoomConnector(Func<string, CancellationToken, Task<IRoom>> j
 ```
 
 The connector gets a document id and not a viewer, so hand it the viewer once that exists. Here
-`joinRoom` opens your transport's room for a file, and `userId` is the signed-in user:
+`joinRoom` opens your transport's room for a file, and `userId` and `displayName` are the signed-in
+user:
 
 ```csharp
 var connector = new RoomConnector(joinRoom);
@@ -436,7 +438,7 @@ var viewer = await PdfViewer.CreateAsync(new PdfViewerOptions
 {
     Interaction = true,
     Annotation = "",
-    Identity = new SyncIdentity(userId),
+    Identity = new SyncIdentity(userId) { DisplayName = displayName },
     Sync = new ViewerSyncOptions(SyncOrder.Client) { Connector = connector },
 });
 connector.Viewer = viewer;
@@ -482,6 +484,10 @@ that isn't stored until you save the document and open the new file.
 > [ObserveDocumentEvents](/docs/native/dotnet/reference/embedpdf-viewer#api-15239cb24886bf92fb798d46) and [RedactionEvent.Applied](/docs/native/dotnet/reference/embedpdf-viewer#api-a7dfa06b411e94d52b24483e) on
 > [ObserveEvents](/docs/native/dotnet/reference/embedpdf-viewer#api-ee956148865fe4dba4c03c3e), then call `SnapshotAsync` to see whether it
 > throws `needs-new-base`.
+>
+> A page move or rotation that changes nothing, such as a thumbnail dropped where it was, pauses the
+> exchange too and raises no event. Skip such calls, or call `SnapshotAsync` after every page edit
+> your app makes.
 
 ## Permissions
 

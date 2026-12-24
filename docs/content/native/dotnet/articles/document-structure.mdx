@@ -124,6 +124,13 @@ nested name the first part gets it, so `buyer.email` becomes `buyer_2.email`. Th
 copies. The form plugin's own list follows a moment after the call returns, so read the
 fields again on [FormEvent.Resynced](/docs/native/dotnet/reference/embedpdf-viewer#api-99201c7046b014a1a6f63dc9).
 
+The other PDF's outline and attached files don't come along. Two more things change on the way:
+
+* Links from page to page stop working, so a table of contents in a merged file leads nowhere, and
+  no error says so. Web links still work. In a duplicate, only links to a named destination do.
+* Every [layer](/docs/native/dotnet/articles/known-gaps) shows, also one the source hides, such as a draft note or a price
+  list that's switched off. Look at the new pages before you pass the file on.
+
 > \[!NOTE]
 > The bytes of a PDF that needs a password to open can't be inserted: the call throws
 > `permission-denied`. Open that PDF, unlock it, and insert its pages from the open document. One that
@@ -147,12 +154,13 @@ if (await pageEdit.CanExtractAsync())
 ```
 
 The new file keeps the form fields and annotations of its pages. It never has a password, even when
-the source did.
+the source did. The outline, the attached files and all metadata but the title stay behind. Links
+from page to page stop working, also when both pages are in the file.
 
 > \[!WARNING]
 > An extract can hold more than its pages show. When a button, a link or a signature on them refers
-> to a field or an annotation on another page, that one is in the file too, with its value. Before
-> you split a document so that people see only their part, read [When a rewrite isn't
+> to a field or an annotation on another page, that one is in the file too, with its value. An
+> extract also shows every layer, including text the source hides on one that's off. Before you split a document so that people see only their part, read [When a rewrite isn't
 > enough](/docs/native/dotnet/articles/redaction#when-a-rewrite-isnt-enough).
 
 There's no call that flattens pages, painting annotations and form fields into them. For a copy
@@ -450,6 +458,9 @@ that isn't an ISO date and time throws.
 Nothing updates `ModifiedAt` for you, neither an edit nor a save, so set it before you save if it
 should be right. A document with an XMP packet, a second copy of its metadata, has the fields you
 change updated there too. A document without one doesn't get one.
+
+`InsertAsync` and `DuplicateAsync` set `Producer` to `PDFium`. No metadata event tells you, and
+undoing the copy doesn't bring the old value back. Call `RefreshAsync` to read it again.
 
 > \[!WARNING]
 > An incremental save keeps the old values in the file. To share a document without its former

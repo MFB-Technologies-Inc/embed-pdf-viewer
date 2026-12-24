@@ -1416,7 +1416,8 @@ What the policy does with an action type for one origin.
 Adapter = 1
 ```
 
-Hand it to the UI handler.
+Hand a web address, a print or a submission to the app's handler. Any other
+action runs, as with [Allow](/docs/native/dotnet/reference/embedpdf-viewer#api-3e644c914439f815b097cd16).
 
 <a id="api-3e644c914439f815b097cd16" />
 
@@ -28666,6 +28667,8 @@ notice, watch for [DocumentEvent.PagesChanged](/docs/native/dotnet/reference/emb
 [ObserveEvents(CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-ad926f66371774af80cd246e), then call
 [SnapshotAsync(CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-669a384c9bf8ce6f65eb64e6): it throws
 [NeedsNewBase](/docs/native/dotnet/reference/embedpdf-viewer#api-4499471a8c7b8ccd24021ac8) while the exchange is paused.
+A page move or rotation that changes nothing pauses the exchange too and
+raises no event, so check after each page edit your app makes.
 
 <a id="api-a5b4c2e4b2624b2efa4a261d" />
 

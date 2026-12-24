@@ -237,8 +237,10 @@ same as leaving it alone, so a member the engine can set to nothing is a
 `JsonNullable<T>.Null` to remove the value, or assign a value, which converts implicitly. A patch
 of another subtype's fields throws `invalid-input`.
 
-Each call is one undo step, and there's no way to join several into one. Pass
-`new AnnotationWriteOptions { History = false }` for a change that undo should skip.
+Each call is one undo step, and there's no way to join several into one. Pass `new
+AnnotationWriteOptions { History = false }` for a change that undo should skip. It can cost you
+earlier steps: an undo [leaves alone what changed since](/docs/native/dotnet/articles/document-structure#what-an-undo-covers),
+so a step on the same annotation may no longer put anything back.
 
 ### Move
 
@@ -325,7 +327,7 @@ await annotations.UpdateAsync(square, new SquareAnnotationPatch
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Print`                  | Shows on paper. On for a new annotation, and the only one that is, except that the `Note` and `Attachment` tools turn on `NoZoom` and `NoRotate` too                                                          |
 | `Hidden`                 | Not shown anywhere                                                                                                                                                                                            |
-| `NoView`, `ToggleNoView` | Not shown on screen; the second shows it while it's engaged                                                                                                                                                   |
+| `NoView`, `ToggleNoView` | `NoView`: not shown on screen. `ToggleNoView` turns `NoView` around while the annotation is engaged, and hides nothing by itself                                                                              |
 | `ReadOnly`               | Shown, but the user can't select or change it                                                                                                                                                                 |
 | `Locked`                 | The user can't move, restyle or delete it                                                                                                                                                                     |
 | `LockedContents`         | The user can't change its text                                                                                                                                                                                |
@@ -337,10 +339,12 @@ compares. It doesn't join annotations: [`GroupAsync`](/docs/native/dotnet/articl
 `Nm`, a name of your own, can only be set in the draft that creates the annotation, and has to be
 unique on its page. An `UpdateAsync` patch ignores it without an error.
 
-`CanUpdateAsync` and `CanDeleteAsync` answer `false` for a locked annotation, and the tools don't
-move, restyle or erase it. A double click still opens a locked text box for typing, unless
-`LockedContents` is on too. Your own `UpdateAsync` and `DeleteAsync` calls go through all the same,
-as do the ones on the selection, so ask first.
+`CanUpdateAsync` and `CanDeleteAsync` answer `false` for an annotation that's `Locked`, `ReadOnly`,
+`Hidden` or `NoView`, and the tools don't move, restyle or erase it. A double click still opens a
+locked text box for typing, unless `LockedContents` is on too. Your own `UpdateAsync` and
+`DeleteAsync` calls go through all the same, as do the ones on the selection, so ask first. The
+exception is clearing such a flag, to show a hidden annotation again for example: call `UpdateAsync`
+without asking.
 
 ### Permissions
 

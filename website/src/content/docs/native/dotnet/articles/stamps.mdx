@@ -32,6 +32,10 @@ A stamp takes a PNG, a JPEG or a PDF of one page, and the bytes decide, not the 
 sharp at any zoom. Anything else throws `invalid-input`, a PDF with two pages too. The point is the
 stamp's middle, and the height follows the width.
 
+On a turned page, a stamp you place from code lies on its side, while one the user places with the
+tool stands upright. Set `Rotation` on the placement to 360 minus the page's rotation, so 270 on a
+page turned by 90.
+
 ```csharp
 await annotations.UpdateAsync(stamp, new StampAnnotationPatch
 {
@@ -100,6 +104,9 @@ var result = await stamps.PlaceOnPagesAsync(asset.Id, document, pages: null, cen
 Console.WriteLine($"{result.Applied.Count} placed, {result.Skipped.Count} skipped, {result.Failed.Count} failed");
 ```
 
+[StampPlacementOptions](/docs/native/dotnet/reference/embedpdf-viewer#api-af1bc2e602c710716a2b486b) has the same `Rotation` for turned pages.
+`PlaceOnPagesAsync` uses one for all its pages, so call it once for each way the pages are turned.
+
 Refresh the picker from the events, which cover changes your own code makes too:
 
 ```csharp
@@ -144,6 +151,28 @@ var pdf = await stamps.ExportLibraryAsync(library);
 `StampMark.Text` takes the [14 standard fonts](/docs/native/dotnet/articles/drawing-tools#fonts) and no others, so there's no
 handwriting font for typed initials. `Kind` on a library keeps signatures apart from stamps;
 [Keep a person's signature](/docs/native/dotnet/articles/signature-workflows#keep-a-persons-signature) uses that.
+
+### Rename, move and delete
+
+`library` and `archive` are the ids of two libraries, and `asset` is a stamp in the first:
+
+```csharp
+foreach (var item in await stamps.GetLibrariesAsync())
+{
+    Console.WriteLine($"{item.Name}: {item.AssetIds.Count} stamps");
+}
+await stamps.UpdateLibraryAsync(library, new StampLibraryPatch { Name = "Review stamps" });
+
+await stamps.UpdateAssetAsync(asset.Id, new StampAssetPatch { Label = "Checked" });
+var copy = await stamps.DuplicateAssetAsync(asset.Id, "Checked twice");
+var moved = await stamps.MoveAssetAsync(asset.Id, archive); // asset.Id is gone now
+
+await stamps.DeleteAssetAsync(copy);
+await stamps.DeleteLibraryAsync(archive); // and every stamp in it, the moved one too
+```
+
+A moved stamp gets a new id, so drop the one you had. None of this touches stamps already placed on a
+page.
 
 ### Make a stamp from annotations
 
