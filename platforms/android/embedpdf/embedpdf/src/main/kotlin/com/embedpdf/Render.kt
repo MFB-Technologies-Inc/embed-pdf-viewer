@@ -16,8 +16,9 @@ import uniffi.epdf_plugin_render.RenderedImage
  * first picture before it counts as slow (`slowAfterMs`, milliseconds),
  * `debug` logging, and the snapshot tool's settings (`snapshot`).
  *
- * `format` and `quality` are stored but change nothing here: an Android
- * raster is raw pixels, never encoded.
+ * `format`, `quality` and `slowAfterMs` are stored but change nothing here:
+ * an Android raster is raw pixels, never encoded, and nothing reports a page
+ * as slow.
  */
 public typealias RenderSettings = uniffi.epdf_plugin_render.RenderSettings
 /**

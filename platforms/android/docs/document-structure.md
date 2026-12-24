@@ -157,7 +157,9 @@ if (activation is LinkActivationUri) openLink(context, activation.uri)
 ```
 
 `openLink` opens web, mail and phone links and refuses anything else. It's in
-[Open links safely](links-and-actions.md#open-links-safely), with the reasons.
+[Open links safely](links-and-actions.md#open-links-safely), with the reasons. With the link plugin, a reader
+that shows the document gets the same outcome in its `onLinkActivation`. Leave the last line out then, or the
+address opens twice.
 
 With the `actions` plugin installed, that plugin runs a bookmark's action instead. `activate` returns
 `LinkActivationDispatched`, and a web address goes to your

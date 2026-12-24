@@ -68,7 +68,7 @@ The others are flags. `print` is on for a new annotation and the rest are off.
 | `invisible` | It isn't shown by an app that doesn't know its kind |
 | `readOnly` | People can't select or change it |
 | `locked` | People can't move, restyle or delete it, and can still select it |
-| `lockedContents` | People can't change its text |
+| `lockedContents` | People can't change its text, or make it bold, italic or underlined |
 | `noZoom`, `noRotate` | It keeps its size as the page zooms in past 100% (below that it shrinks with the page), or stays upright as the page turns |
 | `toggleNoView` | Some events turn `noView` around |
 

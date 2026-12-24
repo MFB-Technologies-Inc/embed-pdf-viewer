@@ -47,7 +47,6 @@ import com.embedpdf.ActionsSettingsPatch
 import com.embedpdf.DocumentInfo
 import com.embedpdf.DocumentTriggerEvent
 import com.embedpdf.FormSubmissionEntry
-import com.embedpdf.LinkActivation
 import com.embedpdf.LinkActivationDestination
 import com.embedpdf.LinkActivationDispatched
 import com.embedpdf.LinkActivationNamed
@@ -108,7 +107,7 @@ suspend fun followLink(context: Context, viewer: PdfViewer, document: DocumentIn
 // region link-buttons
 /** A button TalkBack can reach for each link on a page. Use it in a page overlay. */
 @Composable
-fun LinkButtons(visiblePage: StageVisiblePage, session: PdfReaderModel.Session, onActivated: (LinkActivation) -> Unit) {
+fun LinkButtons(visiblePage: StageVisiblePage, session: PdfReaderModel.Session) {
     val info = session.pageInfo(visiblePage) ?: return
     val scope = rememberCoroutineScope()
     val links by produceState(emptyList<Pair<LinkItem, String>>(), session, visiblePage.page) {
@@ -140,7 +139,8 @@ fun LinkButtons(visiblePage: StageVisiblePage, session: PdfReaderModel.Session, 
                         onClick {
                             scope.launch {
                                 try {
-                                    onActivated(session.viewer.link(session.document).activate(link))
+                                    // The reader's onLinkActivation gets the outcome, as it does for a tap.
+                                    session.viewer.link(session.document).activate(link)
                                 } catch (e: PdfException) {
                                     Log.w("Reader", e.detail)
                                 }

@@ -418,8 +418,9 @@ whole box. Text that's partly bold turns bold first, and regular on the next cal
 
 `tools.updateDefaults` sets what a tool draws with next, from the patch type of the tool's
 subtype. `selection.update` takes the same kind of patch for the annotations selected now, and
-reports what the engine refused in `failed` instead of throwing. An annotation that's locked, or that
-the user may not change, is left as it is and still listed in `applied`, so ask `canUpdate(ref)` first.
+reports what the engine refused in `failed` instead of throwing. On a locked annotation it
+changes only the flags and the text, and `lockedContents` keeps the text too. One that the user may not
+change is left as it is. Both are still listed in `applied`, so ask `canUpdate(ref)` first.
 
 <!-- sample: Annotations.kt#tool-defaults -->
 ```kotlin
@@ -588,7 +589,8 @@ viewer.interaction(document).activateTool(redPen)
 ```
 
 `extends` copies the tool as registered, without what `updateDefaults` changed. `flags` sets flags such as `{"print": false}` on what it
-draws, and `clickCreate` is `false` or a size, `{"width": 40, "height": 40}`. An entry with the `id`
+draws, and `clickCreate` is `false` or what a tap draws: `{"width": 40, "height": 40}`, or `{"length": 80}` for a
+line. An entry with the `id`
 of a built-in tool changes that one, and puts the tool's registered defaults back over what
 `updateDefaults` set. Unregistering does so again, so call `updateDefaults` after either. An unknown `extends`, or a default the kind doesn't have,
 throws. The tool belongs to one document, so register it after each open, or list it under `tools`
@@ -685,7 +687,8 @@ The answers combine the user's [permissions](permissions.md) with the annotation
 locked annotation of a kind that moves, and `canGroup()` and `canUngroup()` check the permission and not
 the lock. Flags bind people and not code: `update`, `delete` and `duplicate`
 work on a locked annotation. Gestures respect the lock, and so do `update`, `delete`, `rotate` and
-`updateLink` on `selection`. Its `duplicate`, `group` and `ungroup` don't, so ask `canDuplicate()`
+`updateLink` on `selection`, except that `update` still changes flags and text. `toggle`, for bold, italic
+and underline, looks at `lockedContents` instead. `duplicate`, `group` and `ungroup` on `selection` don't look at either, so ask `canDuplicate()`
 before the first, and `canUpdate(ref)` for each selected annotation before the other two. To unlock one, patch it with
 `AnnotationCommonFields(locked = false)`.
 

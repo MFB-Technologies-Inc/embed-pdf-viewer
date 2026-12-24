@@ -87,7 +87,9 @@ public class StageReaderModel(
     private val _isPanEnabled = MutableStateFlow(true)
 
     /**
-     * The pages visible in the stage, with their viewport positions. Empty before the first read.
+     * The pages the stage lists as visible, with their viewport positions: the ones on screen, and in a
+     * continuous layout a few just past the edge ([StageCapability.visiblePages]). Empty before the
+     * first read.
      */
     public val visiblePages: StateFlow<List<StageVisiblePage>> = _visiblePages.asStateFlow()
     /** The last camera snapshot, or `null` before the first one arrives. */

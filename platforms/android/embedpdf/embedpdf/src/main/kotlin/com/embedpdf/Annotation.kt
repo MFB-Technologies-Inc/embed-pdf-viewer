@@ -49,7 +49,8 @@ public typealias AnnotationFilter = uniffi.epdf_plugin_annotation.AnnotationFilt
 /**
  * What a change to several annotations did, one by one: the refs it `applied` and the ones that
  * `failed`, each with its error. A failure of one doesn't stop the others. `applied` also lists a ref
- * that was left as it is because it is locked or the session may not change it.
+ * that was left as it is, or changed only in part, because it is locked or the session may not change
+ * it. A lock doesn't keep the flags and the text from changing.
  */
 public typealias AnnotationBatchResult = uniffi.epdf_plugin_annotation.AnnotationBatchResult
 /** One annotation a batch couldn't change (`annotationRef`), and the `error` the engine gave for it. */

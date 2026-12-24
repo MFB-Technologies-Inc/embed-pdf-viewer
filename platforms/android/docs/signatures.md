@@ -468,7 +468,7 @@ renewed certificate is a different one, so add it too.
 | `NONE_CONFIGURED` | `UNKNOWN` | You set no trust anchors. |
 | `SOURCE_UNAVAILABLE` | `UNKNOWN` | Nothing vouches, and a source that might have couldn't answer. |
 | `SOURCE_OUT_OF_DATE` | `UNKNOWN` | The same, and what's missing is out of date. |
-| `NO_PATH` | `UNTRUSTED` | The certificate doesn't lead to one you trust. |
+| `NO_PATH` | `UNTRUSTED` | The certificate doesn't lead to one you trust. Listing the signer's own certificate helps only when it's self-signed: otherwise trust its issuer, with the certificate in `signers`. |
 | `OUTSIDE_DATES` | `UNTRUSTED` | A certificate wasn't valid at the time judged. |
 | `OUTSIDE_LIMITS` | `UNTRUSTED` | You trust the issuer, but not for this use, signer, policy or time. |
 | `NOT_FOR_SIGNING` | `UNTRUSTED` | The certificate isn't made for signing documents, such as a web server's. |

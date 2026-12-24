@@ -29,8 +29,8 @@ fun openLink(context: Context, uri: String): Boolean {
 }
 ```
 
-Call it from `onLinkActivation` in [the reader](compose-reader.md#use-the-ready-made-reader), and
-wherever else you follow a link. An address with no scheme, such as `example.com`, opens nothing. The
+Call it from `onLinkActivation` in [the reader](compose-reader.md#use-the-ready-made-reader). Without a
+reader, call it where you [follow a link](#follow-a-link-from-code). An address with no scheme, such as `example.com`, opens nothing. The
 check says nothing about where a web address leads. If your users open files from strangers, show the
 address and ask first.
 
@@ -61,7 +61,13 @@ With the annotation plugin installed, as the reader's `TOOLS` feature does, `ens
 
 ## Follow a link from code
 
-`activate` does what a tap does and returns the outcome. Handle each one:
+`activate` does what a tap does and returns the outcome.
+
+> Important: While a `PdfReader` or `StageReader` with the link plugin shows the document, its
+> `onLinkActivation` gets the same outcome. Open the address there, and ignore what `activate` returns, or
+> it opens twice.
+
+Without a reader, handle each outcome:
 
 <!-- sample: LinksAndActions.kt#follow-link -->
 ```kotlin
@@ -121,7 +127,7 @@ and place them in the page overlay:
 ```kotlin
 /** A button TalkBack can reach for each link on a page. Use it in a page overlay. */
 @Composable
-fun LinkButtons(visiblePage: StageVisiblePage, session: PdfReaderModel.Session, onActivated: (LinkActivation) -> Unit) {
+fun LinkButtons(visiblePage: StageVisiblePage, session: PdfReaderModel.Session) {
     val info = session.pageInfo(visiblePage) ?: return
     val scope = rememberCoroutineScope()
     val links by produceState(emptyList<Pair<LinkItem, String>>(), session, visiblePage.page) {
@@ -153,7 +159,8 @@ fun LinkButtons(visiblePage: StageVisiblePage, session: PdfReaderModel.Session, 
                         onClick {
                             scope.launch {
                                 try {
-                                    onActivated(session.viewer.link(session.document).activate(link))
+                                    // The reader's onLinkActivation gets the outcome, as it does for a tap.
+                                    session.viewer.link(session.document).activate(link)
                                 } catch (e: PdfException) {
                                     Log.w("Reader", e.detail)
                                 }

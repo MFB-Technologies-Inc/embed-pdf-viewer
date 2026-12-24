@@ -59,7 +59,9 @@ BasicText("Page ${index + 1} of ${session.pages.size}")
 
 The current page is the one nearest the middle of the view, or the one you last went to. In a spread it
 can be either page, and `currentItemPages()` on the stage gives both.
-`session.reader` also has `visiblePages`, `camera` and `isZooming` as flows. Without a reader, collect
+`session.reader` also has `visiblePages`, `camera` and `isZooming` as flows. In a continuous layout
+`visiblePages` also lists up to two pages or spreads past each edge, so check that a page's `visibleRect` has a
+width and a height before you count it as seen. Without a reader, collect
 `stage.observeEvents()`: `StageEventPageChanged`, `StageEventZoomChanged`, `StageEventCameraChanged`,
 `StageEventMotionEnded`, `StageEventViewportChanged` and `StageEventSettingsChanged`. `zoomLevel()`
 gives the zoom, and `zoomMode()` whether it's fitting or a level the user picked.
@@ -103,7 +105,7 @@ stage.updateSettings(
 | `gap` | Space between pages | 16 |
 | `pageFrame` | Space around each page for things you draw, one inset per side | 0 |
 | `viewRotation` | The whole view, turned | 0 |
-| `scrollBehavior` | `SMOOTH` animates going to a page or a spot, and a zoom box. `INSTANT` jumps. Other zoom calls always jump, and so do `scrollTo` and `scrollBy` unless you pass a `behavior`. | `SMOOTH` |
+| `scrollBehavior` | `SMOOTH` animates going to a page or a spot, and a zoom box. `INSTANT` jumps. A double tap always animates. Other zoom calls always jump, and so do `scrollTo` and `scrollBy` unless you pass a `behavior`. | `SMOOTH` |
 
 Each document has its own copy of these settings, unlike the settings of other plugins. The ones you
 [pass to the config](#fit-the-layout-to-the-window) are what every document starts with, and
@@ -597,7 +599,7 @@ its page drawing to you: your surface replaces it.
 ### Tune tiles and memory
 
 `RenderSettings` changes how tiled pages load. Change them with `render.updateSettings` once a document
-is open, and the change reaches every document. Only `fullPage` can also go in the config, with
+is open, and the change reaches every document. Only `fullPage` and `debug` can also go in the config, with
 `ViewerConfigBuilder.render(RenderConfig(fullPage = …))`.
 
 | Setting | What more of it costs | Starts as |

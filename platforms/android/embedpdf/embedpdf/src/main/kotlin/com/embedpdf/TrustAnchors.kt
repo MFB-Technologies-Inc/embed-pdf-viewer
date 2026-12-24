@@ -26,7 +26,9 @@ import java.security.cert.X509Certificate
  * none (`UNKNOWN` with `NONE_CONFIGURED`).
  *
  * @property certificates the anchors, in the order given. A chain can end at any supplied
- *   certificate, including an intermediate. The verifier checks the path at the validation time.
+ *   certificate, including an intermediate. A signer's own certificate counts only when it signed
+ *   itself: for one somebody issued, list the issuer with [trustedCertificates] and name the
+ *   certificate in its `signers`. The verifier checks the path at the validation time.
  * @property uses what the anchors may vouch for; `null` for every use.
  * @property name the source a verdict names; `null` for the name in each certificate.
  * @sample com.embedpdf.samples.validateSignatures

@@ -365,8 +365,9 @@ public typealias StageZoomChangedEvent = uniffi.epdf_plugin_stage.StageZoomChang
 /** The view moved, to `camera`. It fires once per camera write, not once per frame. */
 public typealias StageCameraChangedEvent = uniffi.epdf_plugin_stage.StageCameraChangedEvent
 /**
- * A glide or a fling came to rest, or was stopped, at `camera`: the time
- * for anything expensive.
+ * A glide or a fling came to rest at `camera`, or [StageCapability.stopMotion]
+ * ended it: the time for anything expensive. One that another call cuts off
+ * sends nothing.
  */
 public typealias StageMotionEndedEvent = uniffi.epdf_plugin_stage.StageMotionEndedEvent
 /**
@@ -467,7 +468,9 @@ public class StageCapability internal constructor(
 
     /**
      * The pages on screen, each with where it sits and the part of it that
-     * shows.
+     * shows. In the vertical and horizontal continuous layouts the list also
+     * holds up to two pages or spreads past each edge, ready to scroll in.
+     * Nothing of those shows: their `visibleRect` has no width or no height.
      *
      * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the
      *   document closes or the viewer is destroyed.
@@ -475,7 +478,9 @@ public class StageCapability internal constructor(
     public suspend fun visiblePages(): List<StageVisiblePage> = viewer.call { handle.visiblePages() }
 
     /**
-     * Whether any part of the page is on screen. `false` for a page the
+     * Whether [visiblePages] lists the page, so also `true` for one just past
+     * the edge. For a page the user can see, check that its `visibleRect` has a
+     * width and a height. `false` for a page the
      * document doesn't have.
      *
      * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the
@@ -576,7 +581,7 @@ public class StageCapability internal constructor(
      * Converts a viewport point to a point on the page, in page space. The
      * result isn't clamped to the page.
      *
-     * Returns `null` when the page isn't on screen or isn't in the document.
+     * Returns `null` when [visiblePages] doesn't list the page.
      *
      * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the
      *   document closes or the viewer is destroyed.
