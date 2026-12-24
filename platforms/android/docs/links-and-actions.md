@@ -282,7 +282,7 @@ fails the action.
 
 `print` is called for a print action and for a script's `print()`, and only when the document
 [allows printing](permissions.md). There's no printing in the packages, so give the saved bytes to a
-print adapter of your own. When your own button prints, save first, then hand the bytes to Android's
+[print adapter of your own](opening-and-saving.md#share-or-print-a-copy), which may print without the annotations. When your own button prints, save first, then hand the bytes to Android's
 print service inside `runDocumentVerb(DocumentVerb.PRINT) { … }`. The document's before-print and
 after-print actions run around the block. What the before-print action changes isn't in the bytes you
 saved. Saving needs no such call: `viewer.save` runs its own actions itself.

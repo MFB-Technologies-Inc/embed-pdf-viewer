@@ -369,7 +369,7 @@ suspend fun sharePdf(activity: Activity, viewer: PdfViewer, document: DocumentIn
     // endregion
 }
 
-/** Prints the document as it stands, edits included. */
+/** Hands the saved document to Android's print system, which decides whether annotations get onto the paper. */
 suspend fun printPdf(activity: Activity, viewer: PdfViewer, document: DocumentInfo) {
     // region print
     // The file prints at full quality, which `doc.print` alone doesn't cover.

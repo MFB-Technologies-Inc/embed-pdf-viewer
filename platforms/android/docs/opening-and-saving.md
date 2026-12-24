@@ -457,6 +457,11 @@ class PdfPrintAdapter(private val pdf: ByteArray, private val name: String) : Pr
 the printer as it is, so this checks the second one. For a document that grants only the first,
 [render its pages](viewing.md#render-a-page-yourself) at 150 DPI and print the pictures.
 
+> Important: The print service draws the file, not the viewer, so it decides whether comments, stamps, form values and
+> visible signatures get onto the paper. Android's own service can leave them all out, without an error.
+> If they have to be there, render the pages and print the pictures. Leave out that sample's
+> `includeAnnotations = false`, which drops them too.
+
 > Note: A saved copy keeps its password. The print system can't ask for one, so a PDF that needs a
 > password to open has to be printed as pictures too.
 

@@ -480,7 +480,8 @@ Pages always render on opaque white. There's no transparent or colored backgroun
 For printing, `scale = 150.0 / 72.0` gives 150 DPI, about 8.4 MB for a Letter page. Check
 `viewer.allows(DocumentPermission.PRINT, document)` first, because `renderPage` asks only for
 `doc.render`. Above 150 DPI, check `DocumentPermission.PRINT_HIGH`. Render one page, hand it to the
-print job, and then render the next.
+print job, and then render the next. Leave out `includeAnnotations = false` if comments and stamps belong on the
+paper. The picture is drawn as on screen, so an annotation whose `print` flag is off is in it too.
 
 To render part of a page, pass `rect`:
 

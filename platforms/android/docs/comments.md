@@ -1,6 +1,7 @@
 # Comments and reviews
 
-Every annotation can carry a comment, and people can reply to it. A comment with its replies and
+Almost every annotation can carry a comment, and people can reply to it. Links, form boxes and popups
+can't: `thread(ref)` is `null` for them, and a reply throws `operation-failed`. A comment with its replies and
 its review state is a thread. Use `viewer.annotations(document).threads`, an
 [`AnnotationThreadsCapability`], to read and change them. You need the `interaction` and `annotation`
 plugins.
@@ -191,7 +192,7 @@ result.failed.forEach { println("${it.annotationRef} blocks the delete: ${it.err
 
 | Answer | True when the user may |
 | --- | --- |
-| `canReply`, `canSetStatus` | Create annotations (`annotations:create`). They can reply to other people's comments even when they can't edit them. |
+| `canReply`, `canSetStatus` | Create annotations (`annotations:create`), so they're also true for a link, which takes no reply. They can reply to other people's comments even when they can't edit them. |
 | `canEditText` | Change this comment. Never for a measurement, whose text is its value. |
 | `canDelete` | Delete this comment and every reply to it |
 | `canDeleteThread` | Delete every comment in the thread |

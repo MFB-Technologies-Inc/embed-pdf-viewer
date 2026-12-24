@@ -244,9 +244,12 @@ form.updateWidget(
 
 To give a button a picture of its own, such as a logo, call `form.setButtonImage(ref, bytes)` with a
 PNG, a JPEG or a one-page PDF, and pass `null` to take it out. Undo doesn't cover that call, and
-anyone who may fill the button's field in may make it: `doc.forms.fill` is enough. The
-widget's `layout` places the picture against the caption: `caption`, `image`, `caption-below`,
-`caption-above`, `caption-right`, `caption-left` or `caption-over`.
+anyone who may fill the button's field in may make it: `doc.forms.fill` is enough.
+
+The picture shows only if the widget's `layout` has room for it. A button or image field you create from code
+without a `layout` gets `caption`, which hides it. Pass a `layout` to `create`, or change it with
+`form.updateWidget(widget, """{"layout":"image"}""")`. `image` shows the picture alone, and `caption-below`,
+`caption-above`, `caption-right`, `caption-left` and `caption-over` add the caption at that spot.
 
 ## Change a field
 
