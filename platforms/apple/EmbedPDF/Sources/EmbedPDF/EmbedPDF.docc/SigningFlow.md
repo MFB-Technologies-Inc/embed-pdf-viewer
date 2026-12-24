@@ -87,6 +87,9 @@ puts the reader over a bar with Next and Finish:
 
 @Snippet(path: "EmbedPDF/Snippets/SigningFlow/GuideASigner")
 
+Don't send people a contract with a checkbox field that has several boxes, such as "Yes" and "No". A tap on
+"No" checks "Yes", and they'd sign that. Use a radio group: <doc:FormsAndSignatures>.
+
 Two things to know about Next. The cursor only goes into a text box, so for a signature, a checkbox
 or a choice the bar scrolls the field into view instead. And
 ``FormCapability/focusNext(_:)`` with `FormFocusNextOptions(empty: true, wrap: true)` moves to the

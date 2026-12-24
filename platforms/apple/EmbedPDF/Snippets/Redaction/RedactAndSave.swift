@@ -7,6 +7,31 @@ import Foundation
 // snippet.show
 enum RedactionProblem: Error { case notAllowed, marksChanged }
 
+/// The annotations that applying `marks` would remove, to count for the user and to delete.
+func annotationsUnder(
+  _ marks: [AnnotationRef], in document: DocumentInfo, of viewer: PDFViewer
+) async throws -> [AnnotationRef] {
+  let redaction = try await viewer.redaction(for: document)
+  let annotations = try await viewer.annotations(for: document)
+  // The estimate counts only annotations that are loaded.
+  try await annotations.refresh()
+  let estimated = try await redaction.estimateCollateral(marks).refs
+  // It also misses a box without a width or height, or with its corners stored the wrong way round.
+  func box(_ rect: Rect) -> CGRect {
+    CGRect(x: rect.x, y: rect.y, width: rect.width, height: rect.height).standardized
+  }
+  func isOdd(_ rect: Rect) -> Bool { rect.width <= 0 || rect.height <= 0 }
+  let chosen = try await redaction.pending().filter { marks.contains($0.annotationRef) }
+  let missed = try await annotations.list().filter { annotation in
+    annotation.subtype != .redact && !estimated.contains(annotation.annotationRef)
+      && chosen.contains { mark in
+        mark.page == annotation.page && (isOdd(mark.bounds) || isOdd(annotation.rect))
+          && box(mark.bounds).intersects(box(annotation.rect))
+      }
+  }
+  return estimated + missed.map(\.annotationRef)
+}
+
 /// Applies `marks`, which can't be undone, and returns a new PDF without what was under them.
 /// The viewer needs the redaction, page edit and metadata plugins.
 func redact(_ marks: [AnnotationRef], in document: DocumentInfo, of viewer: PDFViewer) async throws -> Data {
@@ -26,9 +51,8 @@ func redact(_ marks: [AnnotationRef], in document: DocumentInfo, of viewer: PDFV
   try await checkMarks()
 
   // Applying leaves the text of a comment with a reply in the file, so delete what the marks touch.
-  // The estimate counts only annotations that are loaded. Deleting one takes its replies too.
-  try await annotations.refresh()
-  while let ref = try await redaction.estimateCollateral(marks).refs.first {
+  // Deleting one takes its replies too.
+  while let ref = try await annotationsUnder(marks, in: document, of: viewer).first {
     try await annotations.delete(ref)
   }
   // So does a reply to a mark, or a verdict on one, with the mark's own comment.

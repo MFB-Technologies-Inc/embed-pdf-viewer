@@ -233,7 +233,9 @@ public struct SelectionCapability: Sendable {
   }
 
   /// Where floating UI for the selection attaches, or `nil` with nothing
-  /// selected or while the text of its page isn't loaded.
+  /// selected or while the text of no selected page is loaded (see
+  /// ``ensureLoaded(_:)``). While only the text of the page the selection ends
+  /// on is missing, it's on the last selected page that has its text.
   ///
   /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func anchor() async throws(PDFError) -> SelectionAnchor? {

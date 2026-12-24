@@ -54,8 +54,8 @@ views. The reader has no scrollbars, no dark pages and no lock for a view settin
 `FormLayer`'s controls can't be replaced, and only its text boxes take the cursor. Some field settings
 go in as JSON only, and there's no helper that turns a `Date` into a field's text: <doc:BuildingForms>.
 A form on screen doesn't follow every settings change by itself: <doc:FormsAndSignatures>.
-Moving values turns a checked "No" into "Yes" in a checkbox field with several boxes, unless you
-write the box yourself: <doc:FormData>. Form data has no FDF or XFDF form: <doc:FormData>. XFA forms never run.
+In a checkbox field with several boxes, a tap on "No" checks "Yes", and moving values turns a checked "No" into
+"Yes". Use a radio group: <doc:FormData>. Form data has no FDF or XFDF form: <doc:FormData>. XFA forms never run.
 
 > Important: With JavaScript on, a write that runs more than one script fails with
 > ``PDFError/Code/operationFailed``, and so do checking and finishing a form with a filled-in date or time field.

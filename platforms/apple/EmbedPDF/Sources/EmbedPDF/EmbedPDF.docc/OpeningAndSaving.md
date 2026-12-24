@@ -172,8 +172,8 @@ Text in an editor of your own is yours to send first.
 
 When `save(_:to:)` answers `false`, something couldn't be finished and isn't in the file. Say so before you
 close, because closing drops it. Of the form values that were refused or whose write failed, only the last
-is remembered, and only until the form takes another. So one from a page that has scrolled away can be
-missed. The sample also asks after a form error that lost nothing, such as a failed cursor move.
+is remembered, and only until the form takes another. A failed one is also forgotten when a button's action
+runs or a signature box is chosen for signing. So one from a page that has scrolled away can be missed. The sample also asks after a form error that lost nothing, such as a failed cursor move.
 
 For what has been reported, the flag errs on the side of asking. A drawing or text the save itself
 finishes can send its event after the flag was cleared, and an undo back to the saved state still counts as
@@ -200,8 +200,8 @@ The bytes go through the system's own controls. `ShareLink` covers mail, AirDrop
 You choose the file name. ``DocumentInfo``'s `name` is a good start when you passed one to the open, but
 it can be `nil`, and nothing adds `.pdf` to it.
 
-Text the form refuses, or can't write, isn't in the copy. The export button says so, except for a value from a
-page that has scrolled away when the form took another one after it. A share sheet has no place for a message, so check the
+Text the form refuses, or can't write, isn't in the copy. The export button says so, except for one from a
+page that has scrolled away that the form has since forgotten, as above. A share sheet has no place for a message, so check the
 form before you offer it if the answers matter.
 
 ### Print it

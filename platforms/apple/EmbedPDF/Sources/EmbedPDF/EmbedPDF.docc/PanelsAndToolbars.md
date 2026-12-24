@@ -153,6 +153,9 @@ the pointer while such a tool is active:
 editing working under your tool. A tool on the reader gets its drags and taps like any other. Pass a
 ``ToolPermission`` to `registerTool` when only some users may use it.
 
+Don't act on the down alone. A drag and a pinch to zoom start with one too, and the reader can deliver a quick
+tap twice, so the handler above waits for the up and skips a repeat.
+
 > Important: ``InteractionHandler`` methods run on the viewer's kernel thread for every sample. Return
 > quickly, and never wait for the viewer or the main actor.
 

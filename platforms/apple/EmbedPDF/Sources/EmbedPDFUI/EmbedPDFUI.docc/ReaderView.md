@@ -199,7 +199,8 @@ The page image paints the fields. The layer draws only the viewer's highlighting
 (its tint, edge and placeholder) and a control over its box:
 
 - A tap toggles a checkbox or radio, runs a button's action, opens an editor on a text box, a
-  menu on a dropdown and a popover on a list box.
+  menu on a dropdown and a popover on a list box. In a checkbox field with several boxes, such as
+  "Yes" and "No", a tap on any of them checks the first, so give people a radio group instead.
 - Typed text commits on Return, on Done, or when the editor loses the cursor. In a single-line
   box, Return ends the edit. Picking a tool mid-edit closes the editor and still commits its
   text, except the Pan tool and the form plugin's own `form-fill` tool, which leave the editor

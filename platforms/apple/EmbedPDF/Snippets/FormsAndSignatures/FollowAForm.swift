@@ -20,19 +20,24 @@ func autosave(_ form: FormCapability, store: @Sendable (String) async -> Void) a
 // snippet.end
 
 // snippet.goToMissing
+enum FormProblem { case none, shown, answerLost }
+
 @MainActor
-func goToFirstMissing(in session: PDFReaderModel.Session) async throws -> Bool {
+func goToFirstProblem(in session: PDFReaderModel.Session) async throws -> FormProblem {
   let form = try await session.viewer.form(for: session.document)
   if let layer = session.form {
     await layer.commitDrafts()
-    // Text a rule refused, or that couldn't be written, goes back into its box.
+    // Text a rule refused, or that couldn't be written, goes back into its box while its page is loaded.
     let boxes = session.pages.flatMap { layer.items(on: $0.page) }
     if let box = boxes.first(where: { layer.draft(for: $0) != nil }) {
       _ = try await form.focus(box.fieldRef)
-      return true
+      return .shown
     }
   }
-  guard let field = try await form.validate().missing.first else { return false }
+  guard let field = try await form.validate().missing.first else {
+    let isLost = session.form?.lastRejection != nil || session.form?.error != nil
+    return isLost ? .answerLost : .none
+  }
   // A checkbox or a list takes no cursor in the built-in layer, so bring the box into view first.
   if let widget = field.widgets.first?.annotationRef,
     let anchor = try await form.widgetAnchor(widget)
@@ -41,6 +46,6 @@ func goToFirstMissing(in session: PDFReaderModel.Session) async throws -> Bool {
     try await stage.reveal(anchor.page, options: StageRevealOptions(rect: anchor.bounds))
   }
   _ = try await form.focus(field.fieldRef)
-  return true
+  return .shown
 }
 // snippet.end

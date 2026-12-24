@@ -6,6 +6,8 @@ import SwiftUI
 
 struct RedactionReview: View {
   let session: PDFReaderModel.Session
+  /// `annotationsUnder` from the first sample, for this session's document.
+  let annotationsUnder: ([AnnotationRef]) async throws -> [AnnotationRef]
   /// Applies these marks, for good, and shares the clean copy.
   let redact: ([AnnotationRef]) async throws -> Void
   @State private var marks: [RedactionMark] = []
@@ -57,9 +59,9 @@ struct RedactionReview: View {
     marks = (try? await redaction.pending()) ?? []
   }
 
-  private func prepare(_ redaction: RedactionCapability) async throws {
+  private func prepare(_: RedactionCapability) async throws {
     confirmed = marks.map(\.annotationRef)
-    collateral = Int(try await redaction.estimateCollateral(confirmed).count)
+    collateral = try await annotationsUnder(confirmed).count
     isConfirming = true
   }
 

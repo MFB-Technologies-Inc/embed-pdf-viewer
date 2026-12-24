@@ -51,8 +51,12 @@ to tell the user, and the `refs` to delete. ``AnnotationCapability/delete(_:hist
 replies too. The estimate sees only annotations that are loaded, so call
 ``AnnotationCapability/refresh()`` first, and it leaves out form fields.
 
-The view applies the marks the user confirmed, not ones that arrived since. Its `redact` closure is where
-you call the function from the first sample and share what it returns.
+> Important: The estimate also misses an annotation, and everything under a mark, whose box another app saved
+> without a width or height or with its corners the wrong way round. A missed comment can keep its text in the
+> file. Use `annotationsUnder` from the first sample, which finds those too.
+
+The view applies the marks the user confirmed, not ones that arrived since. Its two closures call the
+functions from the first sample, and `redact` also shares the copy it gets back.
 
 The reader installs none of the plugins `redact` needs beyond annotation. Add them with
 `PDFReaderModel(configure: { $0.redaction(RedactionConfig()).pageEdit().metadata() })`.
@@ -94,7 +98,7 @@ one is running, and a save waits for it.
 | Text | the characters whose place is marked, not their neighbours. Invisible text, such as the text layer of a scan, goes too |
 | Images | the pixels inside the mark are erased, and the rest of the picture stays. For a slanted mark that's the box around it |
 | Drawings | the parts of lines, shapes and fills inside the mark |
-| Annotations and form fields | the whole annotation or field box, even where only a part overlaps, with its popup. Replies outside the mark stay |
+| Annotations and form fields | the whole annotation or field box, even where only a part overlaps, with its popup. Replies outside the mark stay, and so does an annotation whose box has no width or height, such as a level line from another app |
 
 Text or a logo that several pages share, such as a letterhead, is removed only on the pages you marked.
 
@@ -110,7 +114,8 @@ Text or a logo that several pages share, such as a letterhead, is removed only o
 behind. It has a cost: the copy has no outline, metadata or accessibility tags, and none of the files
 attached to the document. It also has no password and no restrictions, even when the original did. The
 title is the exception. It comes along and often repeats a name you just redacted, which is why the sample opens
-the copy, clears it and saves with `.rewrite`. Open the result and search it before you send it.
+the copy, clears it and saves with `.rewrite`. Open the result and search it before you send it,
+and read the `contents` of the annotations that are left, since search skips those.
 
 > Important: Layers that the PDF hides are visible in the copy, on every page: an answer layer, or an older
 > revision of a drawing. Look through the copy before you send it.
@@ -127,7 +132,7 @@ keep their text in the file, though the page no longer shows them:
 
 | What keeps its text | How to get it out |
 |---|---|
-| An annotation with a reply | Delete it before you apply |
+| An annotation with a reply, or one whose box has no width or height | Delete it before you apply |
 | The comment on a mark that has a reply or a verdict of its own | Delete the replies and verdicts before you apply |
 | A form field with a calculate script | Delete it with ``FormCapability/delete(_:)`` before you apply |
 | An annotation in a tagged PDF | Only the copy leaves it out |

@@ -24,7 +24,7 @@ parent `billing`.
 | Family | Its own settings |
 |---|---|
 | `.text` | `maxLength`, `defaultValue`, `format`; JSON only: `multiline`, `password`, `comb` |
-| `.checkbox` | `exportValue`, "Yes" unless you say |
+| `.checkbox` | `exportValue`, "Yes" unless you say. For a choice between answers use `.radio` |
 | `.radio` | An `exportValue` for each button; JSON only: `noToggleToOff`, `radiosInUnison` |
 | `.combobox` | `options`, `defaultValue`, `format`; JSON only: `edit` |
 | `.listbox` | `options`; JSON only: `multiSelect`, and `defaultValue` as an array |

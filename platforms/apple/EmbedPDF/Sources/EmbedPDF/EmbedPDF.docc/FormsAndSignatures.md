@@ -77,6 +77,9 @@ Write `.value(value: "No")` to check that one; each box's `toggle` says what it 
 whether it's checked. The field's `detail` doesn't: its `exportValue` is the first box's, also when "No" is
 checked. Moving such values takes care too: <doc:FormData>.
 
+> Warning: `FormLayer`, and so `PDFReaderView`, gets such a field wrong: a tap on "No" checks "Yes", and no tap
+> checks "No". Give people a radio group for a question with several answers, or draw the field yourself.
+
 ``FormCapability/setValues(_:)`` writes several fields as one step to undo. It doesn't throw for one
 bad entry: read `failed`. It also skips the fields' own keystroke and validate scripts, so call
 ``FormCapability/validateValues()`` afterwards.
@@ -100,6 +103,9 @@ lists the ones that fail, with the message the rule gives.
 To take people to a problem, bring the box into view and then ask for the cursor:
 
 @Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/FollowAForm", slice: "goToMissing")
+
+`.answerLost` means that an answer didn't get in and its page has scrolled away, so its text is gone and there's
+no box to go to. Ask the person to look through the form. It stays until the form takes another value.
 
 ## Move between fields
 
@@ -228,7 +234,13 @@ from, and it's all you need for UIKit, AppKit or a layer of your own. Read it ag
 | `label`, `hint` | Accessibility |
 
 A click on a box is a ``FormCapability/setValue(_:for:)`` for a checkbox or radio button, then
-``FormCapability/activate(_:)``, which runs the box's action. To join the Tab order, lend
+``FormCapability/activate(_:)``, which runs the box's action.
+
+In a checkbox field with several boxes, `control` says `checked` for all of them when one is. Take each box's
+state from its widget's `toggle`, in the `widgets` of ``FormCapability/field(_:)``. For a click, write
+`.value(value:)` with the `exportValue` in the box's `control`, or `.value(value: nil)` when that box is checked.
+
+To join the Tab order, lend
 the form a target for each control on screen:
 
 @Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/AttachAFormControl", slice: "target")
@@ -239,6 +251,9 @@ the form a target for each control on screen:
 time one changes:
 
 @Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/FollowAForm", slice: "autosave")
+
+A write that throws sends no event. When the form layer made it, the error is in the `error` of
+`session.form`, the reader's `FormLayerModel`, and the last refused value is in its `lastRejection`.
 
 | `FormEvent` | When |
 |---|---|

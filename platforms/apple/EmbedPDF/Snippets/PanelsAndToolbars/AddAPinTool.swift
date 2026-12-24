@@ -4,19 +4,42 @@ import EmbedPDF
 import Foundation
 
 /// Gets every pointer sample while a tool that enables `pin` is active.
-final class PinHandler: InteractionHandler {
-  let pins: AsyncStream<PointerPageHit>.Continuation
+///
+/// The hub calls it on the viewer's kernel thread only, which is what makes `@unchecked` safe here.
+final class PinHandler: InteractionHandler, @unchecked Sendable {
+  private let pins: AsyncStream<PointerPageHit>.Continuation
+  private var start: PointerSample?
+  private var last: (at: Point, when: ContinuousClock.Instant)?
   init(pins: AsyncStream<PointerPageHit>.Continuation) { self.pins = pins }
 
   func enabledFor(tool: InteractionTool) -> Bool { tool.enables.contains("pin") }
 
-  // Runs on the viewer's kernel thread, so hand the point over and return.
   // `true` takes the gesture, so no other handler sees it.
   func onDown(sample: PointerSample) -> Bool {
-    guard let hit = sample.page else { return false }
-    pins.yield(hit)
-    return true
+    start = sample.page == nil ? nil : sample
+    return start != nil
   }
+
+  // A drag places no pin.
+  func onMove(sample: PointerSample) {
+    if let start, !isNear(start.viewport, sample.viewport) { self.start = nil }
+  }
+
+  // Wait for the up, because a pinch starts with a down too and is then cancelled.
+  func onUp(sample: PointerSample) {
+    defer { start = nil }
+    guard let start, let hit = start.page, isNear(start.viewport, sample.viewport) else { return }
+    // The reader can deliver one quick tap twice.
+    let now = ContinuousClock.now
+    if let last, isNear(last.at, start.viewport), now - last.when < .milliseconds(500) { return }
+    last = (start.viewport, now)
+    pins.yield(hit)
+  }
+
+  // Left out, a cancel would count as an up.
+  func onCancel(sample: PointerSample) { start = nil }
+
+  private func isNear(_ a: Point, _ b: Point) -> Bool { hypot(a.x - b.x, a.y - b.y) < 8 }
 }
 
 // snippet.hide
@@ -36,10 +59,12 @@ try await interaction.activateTool("pin")
 
 // snippet.hide
 let page = try await viewer.pages(of: document)[0].page
-interaction.dispatchPointer(
-  PointerSample(
-    phase: .down, viewport: Point(x: 10, y: 10),
-    page: PointerPageHit(page: page, point: Point(x: 100, y: 145)), modifiers: Modifiers()))
+for phase in [PointerPhase.down, .up] {
+  interaction.dispatchPointer(
+    PointerSample(
+      phase: phase, viewport: Point(x: 10, y: 10),
+      page: PointerPageHit(page: page, point: Point(x: 100, y: 145)), modifiers: Modifiers()))
+}
 // snippet.show
 for await pin in pins {
   // `point` is in page points, from the top left of the unrotated page.

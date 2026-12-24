@@ -114,9 +114,10 @@ the selection's geometry and text. ``SelectionCapability/select(_:)-(SearchHit)`
 search hit's characters, as the snippet above does.
 
 ``SelectionCapability/rects(on:)`` gives the selection's boxes on one page, in page space, to
-draw a highlight. The boxes need the page's text to be loaded. On a page nobody has shown, `rects(on:)`,
-`segments(on:)` and `anchor()` give nothing right after a select, so call
-``SelectionCapability/ensureLoaded(_:)`` first. ``SelectionCapability/readText()`` doesn't need that. It reads the selected text, pages joined with
+draw a highlight. The boxes need the page's text to be loaded, and
+showing the page doesn't load it. Until then `rects(on:)`, `segments(on:)`, `anchor()` and the ends in
+`snapshot()` can be empty right after a select, so call ``SelectionCapability/ensureLoaded(_:)`` for the
+page first. ``SelectionCapability/readText()`` doesn't need that. It reads the selected text, pages joined with
 a newline. Reading text needs `doc.text.copy`; selecting needs `doc.text.select`.
 
 Indices are PDFium character indices, the space search hits use, not offsets into a Swift

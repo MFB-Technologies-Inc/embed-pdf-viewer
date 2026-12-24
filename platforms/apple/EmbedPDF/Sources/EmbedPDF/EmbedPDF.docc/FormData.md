@@ -34,9 +34,14 @@ them, convert it to and from this JSON.
 > Warning: A checkbox field can have several boxes, such as "Yes" and "No". Every call that moves values
 > knows only that one is checked, not which, and importing that checks the first. So a "No" arrives as a
 > "Yes", and nothing reports it. That goes for `exportValues()`, for a bundle, for
-> ``FormCapability/value(of:)`` written back, and for a duplicate that keeps its values. A saved PDF is right.
+> ``FormCapability/value(of:)`` written back, and for a duplicate that keeps its values. A saved PDF keeps
+> the box that's checked.
 
-When your forms have such a field, put the checked box's export value in the JSON, here and before you send
+The form layer has the same trouble with a tap: a tap on "No" checks "Yes". So people can't fill in such a
+field in a `PDFReaderView`, and nothing below can repair an answer that was wrong from the start. Use a radio
+group for a question with several answers, or draw the field yourself: <doc:FormsAndSignatures>.
+
+When your code or another app fills in such a field, put the checked box's export value in the JSON, here and before you send
 values to a server. After importing a bundle, import these values too:
 
 @Snippet(path: "EmbedPDF/Snippets/FormData/MoveFormData", slice: "boxes")
@@ -125,8 +130,10 @@ The scope is what makes it a kiosk: without `doc.forms.modify`, `doc.annotate.mo
 nobody can redesign the form, draw on it or save it. The reader has no search, links or tools,
 because `features` names only `.forms`.
 
-`exportValues()` can't tell which of several boxes is checked: see "Checkboxes with several boxes" above
-when the form has such a field. Two steps in `send` are easy to miss. `commitDrafts()` writes the text that's still in an open
+Don't use this with a form that has a checkbox field with several boxes, such as "Yes" and "No": a visitor who
+taps "No" submits "Yes". See "Checkboxes with several boxes" above. A radio group works.
+
+Two steps in `send` are easy to miss. `commitDrafts()` writes the text that's still in an open
 editor, but it doesn't throw. Text that didn't land goes back into its box while the page is loaded, and is
 gone on a page that has scrolled away. So the kiosk keeps a list of refused answers itself and asks before
 it submits without them. Then the form opens again instead of
