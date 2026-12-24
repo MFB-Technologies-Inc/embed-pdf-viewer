@@ -228,8 +228,11 @@ There's no `ASK`. Leave the row on `ADAPTER` and ask in your handler, which can 
 
 The rows don't cover the scripts of form fields, which check, format and calculate values. With
 JavaScript on, those run even when `javascript` is `BLOCK`, and a `print()` in one of them reaches your
-handler even when `print` is `BLOCK`. A form it sends does follow the `submitForm` row. To stop field
-scripts, leave JavaScript off.
+handler even when `print` is `BLOCK`. A form it sends does follow the `submitForm` row. To stop them
+when a value is written, set `validation` to `FormValidation.NONE` in the
+[form settings](forms-and-signatures.md#change-how-fields-look-and-what-can-be-filled-in). Totals then aren't
+calculated and dates aren't checked, and `validateValues()` still runs the scripts. To stop field scripts
+altogether, leave JavaScript off.
 
 ### Handle web links, alerts and print
 

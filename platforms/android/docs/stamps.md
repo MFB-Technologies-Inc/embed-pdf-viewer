@@ -31,6 +31,10 @@ its pixels upright first. A stamp too large for the page is shrunk to
 fit, and one that would hang over an edge is moved in. The same picture placed many times is stored
 in the file once.
 
+`center` is for the page before its own rotation. On a page that's turned, as scans often are, the picture lands
+in another place and lies on its side, unless you turn it back: give the placement a
+`rotation` of minus the page's own. A stamp the user places with a tap is turned upright for you.
+
 To let the user choose the spot, call `drafts.armStamp(source, targetWidth)` instead. Each tap on
 an empty part of the page then places the picture until you call `drafts.disarmStamp()`. A tap on an
 annotation selects that instead, so nothing lands on top of a highlight or an earlier stamp.

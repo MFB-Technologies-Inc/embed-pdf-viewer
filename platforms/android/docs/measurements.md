@@ -253,7 +253,8 @@ label's first part. For an area, `perimeter` is the label for the length around 
 ## Measure from code
 
 `createMeasurement` draws one in the style of its tool, at the page's scale. A distance takes
-exactly two points.
+exactly two points. Unlike a drawn one, an area that crosses itself is saved, without a value. Check the
+corners with `measureArea` first, or delete the area when its readout says `INVALID_GEOMETRY`.
 
 <!-- sample: Measurements.kt#create -->
 ```kotlin

@@ -321,7 +321,9 @@ JavaScriptSandboxEngineFactory(context).use { scripts ->
 > twice, and every text field with a date or time format has one. So is a field with both a `validate`
 > and a `format` script, and a form with two or more calculated fields. `setValues` and `importValues` don't throw for it: they
 > list the field in `failed`. A larger budget doesn't help. Leave JavaScript off for forms like
-> these. Totals then aren't calculated, but dates are still checked.
+> these. Totals then aren't calculated, but dates are still checked. If you need JavaScript for something else, set the
+> form's [`validation`](forms-and-signatures.md#change-how-fields-look-and-what-can-be-filled-in) to `NONE`
+> instead, which also stops the date checks on a write.
 
 > Important: A script that runs past its time budget, 50 ms by default, is abandoned. On a WebView
 > whose sandbox can't stop a running script, that script runs on, and the viewer reports

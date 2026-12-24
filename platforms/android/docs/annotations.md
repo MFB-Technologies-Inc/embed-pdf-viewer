@@ -540,8 +540,8 @@ A tool starts with its own style and decides what a touch makes. Activate one wi
 | `LINK` | Drags the area. The link leads nowhere until you set its target: on `AnnotationEventCreated`, ask for one and [update it](#create-read-and-update-annotations) with a `LinkAnnotationPatch` |
 
 `DISTANCE`, `PERIMETER`, `AREA` and `CALIBRATE` are for [measuring](measurements.md), and `REDACT`
-for [redaction](redaction.md). On a turned page, new text, stamps, notes and shapes are placed so
-they read upright.
+for [redaction](redaction.md). On a turned page, the text, stamps, notes and shapes that people place with
+these tools read upright. What you create from code follows the page before its rotation.
 
 A finished shape is selected, a new text box opens for typing, and the tool stays active. You can
 [change that](#change-the-settings).
