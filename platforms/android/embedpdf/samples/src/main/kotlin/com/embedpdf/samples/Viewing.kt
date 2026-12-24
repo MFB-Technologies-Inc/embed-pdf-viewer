@@ -75,6 +75,7 @@ import com.embedpdf.ZoomSpecMode
 import com.embedpdf.annotations
 import com.embedpdf.compose.PdfReader
 import com.embedpdf.compose.StageReader
+import com.embedpdf.geometry
 import com.embedpdf.interaction
 import com.embedpdf.models.PdfReaderModel
 import com.embedpdf.models.localRect
@@ -256,10 +257,17 @@ fun calmReaderModel(): PdfReaderModel {
 /** Writes a page as a PNG at 144 DPI, without its annotations. */
 suspend fun exportPage(viewer: PdfViewer, document: DocumentInfo, page: PageRef, out: OutputStream) {
     // region export-page
+    val info = viewer.page(page, document) ?: return
     val rendered = viewer.render(document).renderPage(
         page,
-        // 2 pixels a point is 144 DPI. No annotations also leaves the form fields out, so ask for them.
-        RenderPageOptions(scale = 2.0, includeAnnotations = false, includeFormFields = true),
+        RenderPageOptions(
+            scale = 2.0, // 2 pixels a point is 144 DPI
+            // Without this, a page the file stores turned, as many scans are, comes out sideways.
+            rotation = info.geometry.turn,
+            // No annotations also leaves the form fields out, so ask for them.
+            includeAnnotations = false,
+            includeFormFields = true,
+        ),
     )
     withContext(Dispatchers.IO) {
         rendered.image.toBitmap().compress(Bitmap.CompressFormat.PNG, 100, out)
@@ -282,10 +290,11 @@ suspend fun renderPart(viewer: PdfViewer, document: DocumentInfo, page: PageRef)
 /** Small pictures of several pages, with the ones that failed left out. */
 suspend fun renderPreviews(viewer: PdfViewer, document: DocumentInfo): Map<PageRef, Bitmap> {
     // region render-batch
-    val pages = viewer.pages(document).take(12).map { it.page }
-    val batch = viewer.render(document).renderPages(pages, RenderPageOptions(width = 300.0))
+    val pages = viewer.pages(document).take(12).associateBy { it.page }
+    val batch = viewer.render(document).renderPages(pages.keys.toList(), RenderPageOptions(width = 300.0))
     for (failure in batch.failed) Log.w("Previews", "${failure.page}: ${failure.error.message}")
-    return batch.applied.associate { it.page to it.rendered.image.toBitmap() }
+    // The options are the same for every page, so turn each picture as its page is turned.
+    return batch.applied.associate { it.page to pages.getValue(it.page).geometry.toDisplay(it.rendered.image.toBitmap()) }
     // endregion
 }
 
@@ -295,7 +304,7 @@ suspend fun coverPicture(viewer: PdfViewer, document: DocumentInfo): Bitmap? {
     val render = viewer.render(document)
     if (!render.canRenderThumbnail()) return null
     val first = viewer.pages(document).firstOrNull() ?: return null
-    return render.renderThumbnail(first.page).image.toBitmap()
+    return first.geometry.toDisplay(render.renderThumbnail(first.page).image.toBitmap())
     // endregion
 }
 

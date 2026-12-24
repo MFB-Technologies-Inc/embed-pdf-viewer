@@ -149,7 +149,8 @@ suspend fun addMissingValidationData(viewer: PdfViewer, document: DocumentInfo):
     signatures.refresh()
     val wantsTimestamp = signatures.settings().documentTimestamp
     var tried = false
-    for (verdict in signatures.validate()) {
+    // Newest first: a later signature can vouch for an earlier one once its own data is stored.
+    for (verdict in signatures.validate().sortedByDescending { it.signature.revisionIndex }) {
         if (verdict.signature.kind != SignatureKind.SIGNATURE) continue
         val longTerm = verdict.longTerm
         if (longTerm.enabled && (longTerm.documentTimestampedAt != null || !wantsTimestamp)) continue

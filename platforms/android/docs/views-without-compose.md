@@ -121,7 +121,9 @@ as `view`. The example uses the view's width, or 1080 pixels before layout.
 val first = viewer.pages(document).firstOrNull() ?: return
 // Fits the page to the view's width; `scale = 1.0` would be one pixel per point.
 val width = view.width.takeIf { it > 0 } ?: 1080
-val rendered = viewer.render(document).renderPage(first.page, RenderPageOptions(width = width.toDouble()))
+// The rotation keeps a page the file stores turned from coming out sideways.
+val options = RenderPageOptions(width = width.toDouble(), rotation = first.geometry.turn)
+val rendered = viewer.render(document).renderPage(first.page, options)
 view.setImageBitmap(rendered.image.toBitmap())
 ```
 

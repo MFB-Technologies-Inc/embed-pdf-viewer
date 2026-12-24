@@ -439,10 +439,17 @@ another, picks another tool, or you call `clearSnapshot()`.
 
 <!-- sample: Viewing.kt#export-page -->
 ```kotlin
+val info = viewer.page(page, document) ?: return
 val rendered = viewer.render(document).renderPage(
     page,
-    // 2 pixels a point is 144 DPI. No annotations also leaves the form fields out, so ask for them.
-    RenderPageOptions(scale = 2.0, includeAnnotations = false, includeFormFields = true),
+    RenderPageOptions(
+        scale = 2.0, // 2 pixels a point is 144 DPI
+        // Without this, a page the file stores turned, as many scans are, comes out sideways.
+        rotation = info.geometry.turn,
+        // No annotations also leaves the form fields out, so ask for them.
+        includeAnnotations = false,
+        includeFormFields = true,
+    ),
 )
 withContext(Dispatchers.IO) {
     rendered.image.toBitmap().compress(Bitmap.CompressFormat.PNG, 100, out)
@@ -453,6 +460,9 @@ A page is measured in points, 72 to the inch. `scale` is pixels per point, so 1 
 is `300.0 / 72.0`. Or give `width` in pixels, which wins over `scale`. A bitmap takes 4 bytes a
 pixel: a Letter page at 300 DPI is 2550 by 3300 pixels, about 34 MB. A `RenderedPage` stays valid
 after the document closes.
+
+`renderPage` ignores the page's own rotation unless you pass it as `rotation`, as here. That goes for a
+printed page and a part of a page, too.
 
 The result is pixels, not a file. Use `Bitmap.compress` for PNG, JPEG or WebP. The `format` and
 `quality` settings have no effect on Android.
@@ -481,10 +491,11 @@ return part.image.toBitmap()
 
 <!-- sample: Viewing.kt#render-batch -->
 ```kotlin
-val pages = viewer.pages(document).take(12).map { it.page }
-val batch = viewer.render(document).renderPages(pages, RenderPageOptions(width = 300.0))
+val pages = viewer.pages(document).take(12).associateBy { it.page }
+val batch = viewer.render(document).renderPages(pages.keys.toList(), RenderPageOptions(width = 300.0))
 for (failure in batch.failed) Log.w("Previews", "${failure.page}: ${failure.error.message}")
-return batch.applied.associate { it.page to it.rendered.image.toBitmap() }
+// The options are the same for every page, so turn each picture as its page is turned.
+return batch.applied.associate { it.page to pages.getValue(it.page).geometry.toDisplay(it.rendered.image.toBitmap()) }
 ```
 
 `renderPages` works on four pages at a time unless you change `concurrency`. One bad page doesn't
@@ -498,10 +509,10 @@ long document in parts.
 val render = viewer.render(document)
 if (!render.canRenderThumbnail()) return null
 val first = viewer.pages(document).firstOrNull() ?: return null
-return render.renderThumbnail(first.page).image.toBitmap()
+return first.geometry.toDisplay(render.renderThumbnail(first.page).image.toBitmap())
 ```
 
-A thumbnail is 512 pixels on its long side and isn't turned with the page. For a scrolling strip use
+A thumbnail is 512 pixels on its long side and isn't turned with the page, so the sample turns it. For a scrolling strip use
 [`ThumbnailModel`], which turns them, and keeps the last 128 in memory, up to about 128 MB.
 
 [`ThumbnailModel`]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/models/com.embedpdf.models/-thumbnail-model/index.html

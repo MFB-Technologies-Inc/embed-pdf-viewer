@@ -28,6 +28,7 @@ import com.embedpdf.RenderPageOptions
 import com.embedpdf.SearchConfig
 import com.embedpdf.ViewerConfig
 import com.embedpdf.compose.PdfReader
+import com.embedpdf.geometry
 import com.embedpdf.history
 import com.embedpdf.models.HistoryModel
 import com.embedpdf.models.PdfReaderModel
@@ -106,7 +107,9 @@ suspend fun showFirstPage(viewer: PdfViewer, document: DocumentInfo, view: Image
     val first = viewer.pages(document).firstOrNull() ?: return
     // Fits the page to the view's width; `scale = 1.0` would be one pixel per point.
     val width = view.width.takeIf { it > 0 } ?: 1080
-    val rendered = viewer.render(document).renderPage(first.page, RenderPageOptions(width = width.toDouble()))
+    // The rotation keeps a page the file stores turned from coming out sideways.
+    val options = RenderPageOptions(width = width.toDouble(), rotation = first.geometry.turn)
+    val rendered = viewer.render(document).renderPage(first.page, options)
     view.setImageBitmap(rendered.image.toBitmap())
     // endregion
 }

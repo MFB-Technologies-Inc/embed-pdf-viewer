@@ -293,8 +293,8 @@ class FieldEditor(private val viewer: PdfViewer, private val document: DocumentI
         var known = control.value
         if (control.password) editor.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         editor.setText(known)
-        editor.hint = item.placeholder
-        editor.contentDescription = item.label
+        // TalkBack reads the hint as the name. A contentDescription would hide the typed text from it.
+        editor.hint = listOfNotNull(item.label, item.placeholder).joinToString(", ")
         editor.isEnabled = !item.disabled
 
         suspend fun reread() {

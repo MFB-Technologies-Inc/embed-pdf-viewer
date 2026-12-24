@@ -172,12 +172,18 @@ of kind throws `invalid-input`. So does changing a strikeout made by `REPLACE_TE
 intent: clear that first, in a call of its own, with
 `annotations.update(ref, StrikeoutAnnotationPatch(intent = Nullable.Clear))`. That makes two undo steps.
 
-`delete` takes everything that hangs on an annotation: replies and their replies, and the popup. A
-group made here hangs on its backmost member, so deleting that one takes the whole group, and deleting another
-takes only that one. To delete a group whichever member you have, call `selection.clear()`, select
-the member and call `selection.delete()`. Without the `clear()`, a member that can't be selected, such as
-a read-only one, leaves the user's own selection in place, and that is what goes. It's one undo step. If the user may not delete one of those, a colleague's
-reply for instance, nothing is deleted. `canDelete(ref)` has checked all of it.
+`delete` takes everything that hangs on an annotation: replies and their replies, and the popup. If the
+user may not delete one of those, a colleague's reply for instance, nothing is deleted. `canDelete(ref)`
+has checked all of it.
+
+A group made here hangs on its backmost member, so deleting that one takes the whole group, and deleting
+another takes only that one. To delete a group whichever member you have, call `selection.clear()`, select
+the member and call `selection.delete()`, which makes one undo step. Without the `clear()`, a member that
+can't be selected, such as a read-only one, leaves the user's own selection in place, and that is what goes.
+
+`selection.delete()` isn't all or nothing: a member that's locked, or that the user may not delete, stays,
+and the others go. To delete the group only as a whole, first ask `canDelete` for each of
+`annotations.selected()`.
 
 ## Copy and reorder
 

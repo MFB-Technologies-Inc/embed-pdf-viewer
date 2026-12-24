@@ -281,7 +281,8 @@ class AppDocumentFetcher(
 
 Answer the completion once. Pass every HTTP status to `finish` with its body, because the viewer
 decides what each one means: a 404 becomes `not-found`, a 401 or 403 `permission-denied`, and any
-other failure `operation-failed`, each with a `FAILED` tab. Use `failWith` when no
+other failure `operation-failed`, each with a `FAILED` tab.
+A successful response that isn't a PDF, such as a sign-in page, fails with `invalid-input`. Use `failWith` when no
 response arrived. The viewer calls `cancel()` when the loading tab closes. Give the fetcher a
 `scope` that lives as long as the viewer does.
 

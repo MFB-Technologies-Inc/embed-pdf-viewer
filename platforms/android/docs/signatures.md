@@ -196,7 +196,8 @@ val signatures = viewer.signatures(document)
 signatures.refresh()
 val wantsTimestamp = signatures.settings().documentTimestamp
 var tried = false
-for (verdict in signatures.validate()) {
+// Newest first: a later signature can vouch for an earlier one once its own data is stored.
+for (verdict in signatures.validate().sortedByDescending { it.signature.revisionIndex }) {
     if (verdict.signature.kind != SignatureKind.SIGNATURE) continue
     val longTerm = verdict.longTerm
     if (longTerm.enabled && (longTerm.documentTimestampedAt != null || !wantsTimestamp)) continue
@@ -217,7 +218,7 @@ return if (tried) viewer.save(document, SaveMode.INCREMENTAL) else null
 `addValidationInfo` needs the `revocation` setting, trust anchors and `doc.sign`, which
 `canAddValidationInfo()` checks, and a timestamp you trust that covers the signature: its own, or a later document timestamp.
 The timestamp of a later signature counts only once that signature's validation data is in the file, so add
-the data for the later one first, by its `field`. The call stores every answer
+the data for the later one first, by its `field`, as the sample does. The call stores every answer
 the signature needs or none. With `documentTimestamp` on, the timestamp is asked for after that, so
 the call can also throw with the answers already in the document. Save then too, and call it again
 for the timestamp. Without a `field` it covers every signature, and one that can't be

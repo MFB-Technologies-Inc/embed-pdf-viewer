@@ -131,7 +131,11 @@ suspend fun jumpToAComment(viewer: PdfViewer, document: DocumentInfo, thread: An
 suspend fun threadOfTheSelection(viewer: PdfViewer, document: DocumentInfo): AnnotationCommentThread? {
     // region selected
     val annotations = viewer.annotations(document)
-    val thread = annotations.selection.refs().singleOrNull()?.let { annotations.threads.thread(it) }
+    // A group is selected as a whole and has one thread, so look for one thread, not one annotation.
+    val thread = annotations.selection.refs()
+        .mapNotNull { annotations.threads.thread(it) }
+        .distinctBy { it.root.annotationRef }
+        .singleOrNull()
     // endregion
     return thread
 }
