@@ -154,8 +154,8 @@ and the earlier ones are locked.
 
 Each signature seals the file as it was, and the next signer's work reads as `.permitted` for the
 earlier ones, so all of them stay `.valid`. To check that on your side, validate the file as
-<doc:Signatures> describes. When ``SignatureCapability/unsignedFields()`` is empty, everyone has
-signed.
+<doc:Signatures> describes. When ``SignatureCapability/unsignedFields()`` is empty after a
+``SignatureCapability/refresh()``, everyone has signed.
 
 If the first signer certifies the document, use level `2`. Level `1` allows no other signature.
 

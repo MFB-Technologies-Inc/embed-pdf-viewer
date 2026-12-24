@@ -1126,7 +1126,8 @@ public struct AnnotationDraftsCapability: Sendable {
   }
 
   /// Mark the current text selection (needs `ViewerConfig.selection`) with
-  /// a markup tool, one annotation per page. Empty when nothing is
+  /// a markup tool, one annotation per page (`.insertText` makes one caret
+  /// after the whole selection). Empty when nothing is
   /// selected. Pages whose text isn't loaded are skipped without an error, so
   /// call ``SelectionCapability/ensureLoaded(_:)`` for each page before you
   /// mark a selection made in code. With dozens of pages the result can leave

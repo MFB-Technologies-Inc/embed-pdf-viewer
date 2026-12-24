@@ -9,6 +9,10 @@ you apply the marks, which removes the content under them.
 > still hold what you removed, whichever way you save it. Hand out a copy made as the sample below does:
 > delete the annotations under the marks, apply, extract every page and clear the title.
 >
+> Even that copy can keep a redacted picture or drawing that several pages share, and the invisible text of some
+> scans. When what you remove is in a picture, a drawing or a scan, or a leak would do real harm, hand out
+> pictures of the pages instead: "Share pictures of the pages" below.
+>
 > The default incremental save is the worst choice. It keeps the original file, byte for byte, at the
 > start of the new one. The file you opened, on disk or on your server, still has everything too.
 
@@ -44,7 +48,9 @@ marks an area. From code:
 > let marks = try await redaction.pending()
 > ```
 
-`markMatches` runs through the search plugin, so it replaces the search the user has open. Cancelling
+`markMatches` runs through the search plugin, so it replaces the search the user has open. If another search
+starts before it returns, it can mark some of the matches or none, without an error, so keep the search field disabled
+meanwhile. Cancelling
 its task aborts the search, or stops between marks and keeps the ones already made. Search finds only
 text: a name inside a scanned picture needs an area mark.
 
@@ -125,12 +131,23 @@ one is running, and a save waits for it.
 
 | Under a mark | What happens |
 |---|---|
-| Text | the characters whose place is marked, not their neighbours. Invisible text, such as the text layer of a scan, goes too |
-| Images | the pixels inside the mark are erased, and the rest of the picture stays. For a slanted mark that's the box around it |
+| Text | the characters whose place is marked, not their neighbours. Invisible text, such as the text layer of a scan, goes too, unless its font has no shapes: see below |
+| Images | the pixels inside the mark are erased on that page, and the rest of the picture stays. For a slanted mark that's the box around it |
 | Drawings | the parts of lines, shapes and fills inside the mark |
 | Annotations and form fields | the whole annotation or field box, even where only a part overlaps, with its popup. Replies outside the mark stay, and so does an annotation or a field whose box has no width or height, such as a level line from another app |
 
 Text or a logo that several pages share, such as a letterhead, is removed only on the pages you marked.
+
+> Warning: Two things can stay in the file though the page no longer shows them, and the call reports success:
+>
+> - The original of a picture or drawing, when another page lists it among its resources. That page doesn't have
+>   to show it, so you can't see it coming. An extract that includes the other page has it too.
+> - The invisible text of a scan, when its font has no shapes. A mark from `markMatches` or `markSelection()`
+>   then misses some or all of the word, and people can still search and copy it.
+>
+> Search the copy for the words you removed to find the second. A mark a point larger on each side, made with
+> ``RedactionCapability/markArea(_:on:)``, removes it, and sometimes a neighbouring letter too. Nothing in the package finds
+> the first, so share pictures of the pages.
 
 > Important: Redaction works on pages. It leaves the title and other metadata, the outline, and
 > attached files as they are, and saving the document keeps them. Check those for the same words, with
@@ -155,7 +172,7 @@ both.
 > ``AttachmentCapability/files()`` and remove the ones that shouldn't, before you extract. A PDF can also
 > tie a file to a page without an annotation (`/AF`). The package doesn't list those, and they stay.
 
-It also works on a signed document, where a rewrite throws `permission-denied`. A signature copied along
+Extracting also works on a signed document, where a rewrite throws `permission-denied`. A signature copied along
 with its page is no longer valid.
 
 If you need the outline or the attached files, save the document itself with `.rewrite`. These then
@@ -171,6 +188,17 @@ keep their text in the file, whether or not the page still shows them:
 The first two keep their text in an extract as well, and so does the field without a width or height. The
 sample deletes the first two. It doesn't look at fields. <doc:OpeningAndSaving>
 explains the two save modes.
+
+### Share pictures of the pages
+
+The surest copy holds a picture of each page and nothing else. It needs the render plugin:
+
+@Snippet(path: "EmbedPDF/Snippets/Redaction/ShareAsPictures")
+
+What a page doesn't show can't be in it: no hidden text, layers, attachments, title or shared originals. The cost is
+that people can't search, select or fill in anything, VoiceOver has nothing to read, and the file is large, often
+several megabytes. Raise `pixelsPerPoint` for print and lower it for size. Look at every page before you send it:
+whatever you didn't mark is still there to read.
 
 ## Permissions
 

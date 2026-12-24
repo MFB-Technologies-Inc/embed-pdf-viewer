@@ -154,7 +154,7 @@ Some form changes send no event at all: <doc:FormsAndSignatures> lists them. An 
 the event the edit sent, either. Undoing an annotation's deletion sends `.resynced` and no `.created`, and undoing
 a page's scale sends `.pagesChanged` on the document and no `.scaleChanged`. History's `.undone` arrives for every undo or
 redo that goes through, so read what you keep again on that and on `.resynced`: after a page edit is undone, the
-annotations and the form are read again a moment after `.undone`.
+annotations and the form are read again a moment after `.undone`, and <doc:UndoAndRedo> says how to wait for them.
 
 | Capability | Document changes | Everything else |
 |---|---|---|

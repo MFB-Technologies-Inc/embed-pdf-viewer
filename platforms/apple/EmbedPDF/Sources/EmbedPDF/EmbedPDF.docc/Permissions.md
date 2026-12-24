@@ -73,7 +73,7 @@ the document's signatures too. `DocumentPermission` has a constant for each name
 | `doc.outline.modify` | Editing the outline | ``OutlineCapability/canEdit()`` |
 | `doc.redact` | Applying redactions, with `doc.pages.modify` and `doc.annotate.modify`. The apply doesn't check, so ask first | ``RedactionCapability/canApply()`` |
 | `doc.sign` | Signing | ``SignatureCapability/canSign(_:)`` |
-| `doc.sign.certify` | Certifying | ``SignatureCapability/canCertify()`` |
+| `doc.sign.certify` | Certifying | ``SignatureCapability/canCertify()``, which also needs `allowCertify` in ``SignatureConfig`` and doesn't look at the signatures already there: <doc:Signatures> |
 
 No PDF flag grants `doc.download`, `doc.download.flattened`, `doc.annotate.import`,
 `doc.forms.import`, `doc.forms.script`, `doc.forms.submit` or `doc.sign.certify`, and no other name
@@ -181,7 +181,7 @@ signature changes the answer.
 | The same at level 2 (forms and signing) | Those, and creating, changing or importing annotations |
 | The same at level 1 (no changes) | Those, and filling, importing fields, metadata and signing |
 
-A refusal is ``PDFError/Code/permissionDenied``, and the checks above already answer `false`. Applying
+A refusal is ``PDFError/Code/permissionDenied``, and the checks above already answer `false`, except ``SignatureCapability/canCertify()``. Applying
 redactions is the exception again: it goes through, so ask ``RedactionCapability/canApply()``. A
 field locked by a signature can't be filled or signed, also when `enforced` is `nil`. An approval
 signature allows other edits, but that doesn't mean they leave it valid: <doc:Signatures> covers how

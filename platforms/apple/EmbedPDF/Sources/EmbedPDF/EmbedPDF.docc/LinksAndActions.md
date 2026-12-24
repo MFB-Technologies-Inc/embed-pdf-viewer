@@ -54,11 +54,12 @@ to land on. Lay buttons over the pages from the same data to fix both:
 
 @Snippet(path: "EmbedPDF/Snippets/LinksAndActions/LinkButtons")
 
-A tap on a button reaches the reader too, which is why the snippet passes no `onLinkActivation`: with
-one, a tap would open the address twice.
+A tap on a button reaches the reader too. With the `.links` feature the reader would follow the link as well, and
+the address would open twice, or a Submit link would submit twice. So the snippet leaves `.links` out of `features` and
+adds the link plugin by itself. When you list `features`, add `.forms` if you show forms.
 
-`label` is the address, the name of the action, or "Go to destination". It's in English, so give a
-better one when you know it.
+`label` is the address, the name of the action, "Go to destination", or "Link" for another file, a program or
+a script. It's in English, so give a better one when you know it.
 
 ## Make a link
 

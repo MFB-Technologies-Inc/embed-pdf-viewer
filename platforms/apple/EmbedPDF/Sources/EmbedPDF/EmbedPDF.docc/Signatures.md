@@ -5,7 +5,8 @@ which ones hold.
 
 The signature plugin needs the form plugin, which needs interaction. ``PDFViewer/signatures(for:)``
 gives you a ``SignatureCapability`` over one document. Call ``SignatureCapability/refresh()`` before
-you read it: until the first read lands, its lists are empty.
+you read it: until the first read lands, its lists are empty. Call it again after you
+insert pages, and after an undo or redo of that or of a form import: the lists don't follow those.
 
 For a document that several people sign in turn, start with <doc:SigningFlow>.
 

@@ -742,7 +742,8 @@ public struct FormCapability: Sendable {
   /// Each field's own keystroke and validation scripts don't run, as when
   /// a script sets a field's value. An entry for a field the form doesn't
   /// have, one the session may not fill in, or a value its field can't
-  /// take fails on its own, in `failed`; the rest are written together.
+  /// take fails on its own, in `failed`; the rest are written together. A
+  /// field the PDF stores inside another object fails every entry.
   /// When the form hasn't been read yet, it waits for the read first.
   ///
   /// - Parameter entries: The fields and their values, in the order to

@@ -51,7 +51,8 @@ func annotationsUnder(
   return estimated + missed.map(\.annotationRef)
 }
 
-/// Applies `marks`, which can't be undone, and returns a new PDF without what was under them.
+/// Applies `marks`, which can't be undone, and returns a new PDF without what was under them. It can still
+/// hold a picture several pages share, or a scan's invisible text: share `picturesOnly` when that matters.
 /// The viewer needs the redaction, page edit and metadata plugins.
 func redact(_ marks: [AnnotationRef], in document: DocumentInfo, of viewer: PDFViewer) async throws -> Data {
   // Everything that could stop this comes before the step that can't be undone.

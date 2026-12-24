@@ -128,7 +128,7 @@ public final class HistoryModel {
 
   /// Undoes the last step, and returns once the undo is submitted.
   ///
-  /// The document shows it undone at once. With nothing to undo, the engine
+  /// The document shows most changes undone at once. With nothing to undo, the engine
   /// does nothing. A refusal arrives later as a history event and lands in
   /// ``error``.
   public func undo() async { await submit { try await self.history.undo() } }

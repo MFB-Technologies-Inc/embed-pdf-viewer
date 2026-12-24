@@ -4,7 +4,8 @@ Show commands and your own strings in the user's language, and translate the tex
 draw.
 
 Text comes from two places, and each has its own way in. Command labels and your own strings go
-through the i18n plugin. The SwiftUI views' words are looked up in your app's string catalog.
+through the i18n plugin. The SwiftUI views' words are looked up in your app's string catalog, except a few on
+form fields, which come from the i18n plugin too.
 
 ## Install the languages
 
@@ -86,6 +87,13 @@ Until its file has loaded, ``I18nCapability/locales()`` gives a lazy language it
 picker needs `Locale.current.localizedString(forIdentifier:)` or names of your own.
 `setLocale` waits for the load, and ``I18nCapability/loadingLocale()`` names the one on its way. If it
 fails, the old language stays and the call throws.
+
+## Words on form fields
+
+A field with a known purpose shows its name as the placeholder, such as "Email", and VoiceOver reads a hint on
+the day of signing. A field for anyone has a label too. These come from the i18n plugin, in the same eight
+languages as the command labels. Without the plugin they're in English, whatever your string catalog says. To
+reword them, add `form.purposes.email` and the like, `form.hints.date-signed` and `form.anyone` to a pack.
 
 ## The SwiftUI views
 

@@ -10,9 +10,10 @@ documents, and run a form for one person after another.
 ``FormCapability/exportValues()`` gives one JSON object with the full field names as keys. Text,
 dropdowns and radio groups are strings, checkboxes are `true` or `false`, and lists are arrays.
 Fields that never had a value aren't in it, and neither are buttons and signatures. A radio group that was
-emptied again is `null`. An emptied dropdown or list isn't in it, so an import leaves the choice the other
-copy has. To clear it there, add the name yourself, with `null` for a dropdown and `[]` for a list. Pictures in
-image fields don't come along.
+emptied again is `null`. An emptied dropdown or list isn't in it, and neither is a text
+field that a reset emptied, so an import leaves what the other copy has. To clear it there, add the name
+yourself, with `null` for a dropdown or a text field and `[]` for a list. Pictures in image fields don't come
+along.
 
 ``FormCapability/importValues(_:)`` takes the same shape, so it's also the way to fill in a form from
 your database: build an object with the names you know. It's one step to undo. Read the result,

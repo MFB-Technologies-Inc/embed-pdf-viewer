@@ -12,12 +12,14 @@ document land in that document's one history.
 ## Undo a step
 
 ``HistoryCapability/undo()`` and ``HistoryCapability/redo()`` return once the step is submitted, not
-once it's applied. The document shows most changes at once, but the annotations of an import go, or come
-back, only when the engine has applied the step. So wait for the event before you read a list.
+once it's applied. The document shows most changes at once. What an import, or an insert, copy or deletion of
+pages, brought or took along comes later: the annotations and form fields, and the pages of a whole PDF you inserted.
 ``HistoryCapability/events`` delivers `.undone` when the engine applies it, or `.undoFailed` when it refuses.
-With nothing to undo,
-``HistoryCapability/undo()`` does nothing and no event arrives, so check
+With nothing to undo, ``HistoryCapability/undo()`` does nothing and no event arrives, so check
 ``HistoryCapability/canUndo()`` before you wait for one.
+
+A list can still be behind when `.undone` arrives, most of all with many annotations. Before you read one, wait for
+``AnnotationCapability/whenSynced()``, call ``FormCapability/refresh()`` for the form's fields, and ``SignatureCapability/refresh()`` for signatures.
 
 `.undone` has a `skipped` count. An undo puts back only what still shows what the step set. A part that
 someone changed since, through sync or a later change that isn't a step, is left as it is and counted.
@@ -37,7 +39,7 @@ A few calls make several steps:
 
 | Call | Steps |
 |---|---|
-| ``AnnotationDraftsCapability/createFromSelection(tool:clear:)``, ``RedactionCapability/markSelection()`` | one for each page |
+| ``AnnotationDraftsCapability/createFromSelection(tool:clear:)``, ``RedactionCapability/markSelection()`` | one for each page. `.insertText` makes one caret, so one step |
 | ``RedactionCapability/markMatches(_:on:)`` | one for each match |
 | ``RedactionCapability/unmark(_:)``, ``RedactionCapability/clearPending()`` | one for each mark |
 | ``StampCapability/place(_:in:onPages:center:targetWidth:rotation:)`` | one for each page |

@@ -6,7 +6,9 @@ import SwiftUI
 
 struct AccessibleLinksScreen: View {
   let url: URL
-  @State private var model = PDFReaderModel()
+  // Without `.links` the reader doesn't follow taps on links itself, so each link is followed once.
+  @State private var model = PDFReaderModel(
+    features: [.search, .selection, .tools], configure: { $0.link() })
   @State private var links: [PageRef: [LinkItem]] = [:]
   @State private var labels: [String: String] = [:]
   @Environment(\.openURL) private var openURL

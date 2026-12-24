@@ -54,7 +54,7 @@ is 612 by 792, A4 is 595 by 842.
 ### When an edit is refused
 
 A refused edit changes nothing and isn't an undo step. An empty list, a page listed twice in a
-rotate, move, delete or extract, a blank page count outside 1 to 100, or deleting every page throws
+rotate, move, delete, extract or an insert from another document, a blank page count outside 1 to 100, or deleting every page throws
 ``PDFError/Code/invalidInput``. A page the document doesn't have throws ``PDFError/Code/notFound``.
 
 Rotations, moves, deletions, blank pages and duplicates show before the engine confirms them. If it

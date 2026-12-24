@@ -310,8 +310,9 @@ signature. A certified document can also refuse design changes while its fields 
 ## A field that reads but won't change
 
 A few PDFs store a field inside another object. You can read it, but a write throws
-``PDFError/Code/notFound``, and it makes a whole ``FormCapability/importValues(_:)`` or
-``FormCapability/reset(_:)`` that includes it fail. ``FormCapability/repair(bakeAppearances:)`` can't fix
+``PDFError/Code/notFound``, and it makes a whole ``FormCapability/setValues(_:)``,
+``FormCapability/importValues(_:)`` or ``FormCapability/reset(_:)`` that includes it fail. `setValues` doesn't
+throw then: it lists every entry in `failed`. ``FormCapability/repair(bakeAppearances:)`` can't fix
 it. Name the other fields in the call instead.
 
 ## Sign and validate

@@ -31,6 +31,10 @@ tap or a drag does with each. A measurement is a line, polyline or polygon with 
 
 ## Read
 
+> Important: Listing gets slow with thousands of annotations: about a second for 1,000 and 19 for 4,000, spread over
+> 100 pages on a Mac. List only the pages you show, with ``AnnotationFilter``. When you need them all, read the
+> JSON of ``AnnotationCapability/export(refs:pages:)``, which took 0.2 seconds for 4,000.
+
 ``AnnotationCapability/get(_:)``,
 ``AnnotationCapability/list(_:)``,
 ``AnnotationCapability/selected()`` and
@@ -210,7 +214,7 @@ For the text the user has selected, one call does it:
 let marks = try await annotations.drafts.createFromSelection(tool: .highlight)
 ```
 
-It makes one annotation on each page the selection covers, with the tool's style, and returns an empty
+It makes one annotation on each page the selection covers (`.insertText`, below, makes one in all), with the tool's style, and returns an empty
 list when nothing is selected. It skips pages whose text isn't loaded, without an error, so call
 ``SelectionCapability/ensureLoaded(_:)`` for each page before you mark a selection made in code, such as after
 `selectAll()`. With dozens of pages, the returned list can leave out some of the new annotations, so read
@@ -223,7 +227,8 @@ when you create it. PDF apps then show them as the mark's comment.
 
 A caret marks a spot where text should go, with the new text in its `contents`. With text selected,
 `createFromSelection(tool: .insertText)` puts one after it. `.replaceText` also strikes the selected text
-out, groups the two, and returns the caret. Then write the suggestion into the caret:
+out, groups the two, and returns the caret. A selection over several pages gives one caret for each page, and
+this writes the suggestion into the first, so the others only strike text out:
 
 ```swift
 if let caret = try await annotations.drafts.createFromSelection(tool: .replaceText).first {
