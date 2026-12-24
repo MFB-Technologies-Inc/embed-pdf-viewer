@@ -169,12 +169,12 @@ await annotations.CreateAsync(
     page);
 ```
 
-Every shape shares `Color` for the line, `InteriorColor` for the fill, `Opacity`, `StrokeWidth`,
-`BorderStyle` and `DashArray`. A color has no transparency of its own; use `Opacity`. Set `Color` to
-`JsonNullable<AnnotationColor>.Null` for a shape with no line. `CloudyIntensity` takes a number
-above 0, usually 1 or 2, on rectangles, ellipses and polygons, and `JsonNullable<double>.Null` for
-no clouds. Of the line endings, the arrows drawn as triangles, the square, the circle and the
-diamond are filled with `InteriorColor`.
+Every shape shares `Color` for the line, `InteriorColor` for the fill (ink has none), `Opacity`,
+`StrokeWidth`, `BorderStyle` and `DashArray`. A color has no transparency of its own; use `Opacity`.
+Set `Color` to `JsonNullable<AnnotationColor>.Null` for a shape with no line. `CloudyIntensity`
+takes a number above 0, usually 1 or 2, on rectangles, ellipses and polygons, and
+`JsonNullable<double>.Null` for no clouds. Of the line endings, the arrows drawn as triangles, the
+square, the circle and the diamond are filled with `InteriorColor`.
 
 `Rotation` is in degrees, clockwise as the user sees it. `Box` is the shape before the turn, and
 `Rect` on the created annotation is the upright rectangle that holds the result.
@@ -214,8 +214,10 @@ subtype's own fields. Leave the filter out to list every annotation in the docum
 drawing order.
 
 Replies, review statuses and check marks are in the list too, as annotations of the subtype `Text`,
-most of them without text. Their `InReplyTo` names the annotation they belong to, and a note your
-user placed has none, so skip the ones that have it when you list or count notes.
+most of them without text. Their `InReplyTo` names the annotation they belong to. To list or count
+the notes your user placed, skip those, but not every annotation with an `InReplyTo`: the members of
+a [group](/docs/native/dotnet/articles/annotations#tools-selection-and-comments) have one too. In `FieldsJson`, `reply.type` is `group` for
+a group's member and `reply` for the others.
 
 An annotation of a kind the engine doesn't model is listed as `AnnotationSubtype.Unsupported`, with
 its position and common fields. You can't create one. Form fields aren't in the list; read them
@@ -316,10 +318,11 @@ carry. `CanDuplicateAsync` answers `false` for a locked annotation or one that w
 none: when one is somebody else's and the user may not delete it, the call throws. `CanDeleteAsync`
 takes the replies into account.
 
-A [group](/docs/native/dotnet/articles/annotations#tools-selection-and-comments) hangs off the member furthest back in the drawing order.
-Deleting that one deletes the whole group, and with a suggested replacement, deleting the caret
-takes the strikeout along. Deleting another member removes only that one. To keep the rest, call
-`UngroupAsync` on the selection first.
+A [group](/docs/native/dotnet/articles/annotations#tools-selection-and-comments) hangs off the member that was furthest back in the drawing
+order when it was grouped. Reordering doesn't change that: it's the member whose `InReplyTo` is
+`null`. Deleting that one deletes the whole group, and with a suggested replacement, deleting the
+caret takes the strikeout along. Deleting another member removes only that one. To keep the rest,
+call `UngroupAsync` on the selection first.
 
 ### Flags
 
@@ -353,11 +356,12 @@ locked text box for typing, unless `LockedContents` is on too. The capability's 
 a hidden annotation again for example: call `UpdateAsync` without asking.
 
 > \[!IMPORTANT]
-> The calls on the selection skip an annotation that's locked, or that the user may not change, and
-> still list it in `Applied`. Nothing lands in `Failed`. Before you tell the user that it worked,
-> ask `CanUpdateAsync` or `CanDeleteAsync` for each selected ref. Kinds you left out of the
-> [`editable` setting](/docs/native/dotnet/articles/drawing-tools#what-happens-after-drawing) are skipped the same way, and
-> those two calls don't tell you.
+> On the selection, the calls that update, turn, delete or link skip an annotation that's locked, or
+> that the user may not change, and still list it in `Applied`. Nothing lands in `Failed`. Before
+> you tell the user that it worked, ask `CanUpdateAsync` or `CanDeleteAsync` for each selected ref.
+> Kinds you left out of the [`editable` setting](/docs/native/dotnet/articles/drawing-tools#what-happens-after-drawing) are
+> skipped the same way, and those two calls don't tell you. `DuplicateAsync` and `GroupAsync` skip
+> nothing: they copy and group locked annotations too.
 
 ### Permissions
 
@@ -416,23 +420,24 @@ await foreach (var change in annotations.ObserveEvents(stop))
 
 > \[!IMPORTANT]
 > The plugin can show a change before the engine has written it to the document. When that write
-> fails, the failure arrives as [AnnotationEvent.WriteFailed](/docs/native/dotnet/reference/embedpdf-viewer#api-8a1207e1e12d76ff44c1cc91), not as an exception
-> from your call, so watch the stream if your app relies on every edit landing.
+> fails, [AnnotationEvent.WriteFailed](/docs/native/dotnet/reference/embedpdf-viewer#api-8a1207e1e12d76ff44c1cc91) comes. A call you await also throws, or lists
+> the annotation in `Failed` when it's one on the selection, so don't show the same failure twice.
+> For what the user draws or drags there's no call to throw, and the event is the only sign.
 
 While a change is on screen and not yet written, `IsPendingAsync` answers `true`. A failed write
 puts the annotation back as it was. To store each change as it happens, see [Keep annotations in your
 own database](/docs/native/dotnet/articles/import-export#keep-annotations-in-your-own-database), and to send changes to other
 people, [Sync](/docs/native/dotnet/articles/sync).
 
-| Event                                        | When                                                                                                                                   |
-| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `Created`, `Updated`, `Deleted`, `Reordered` | An annotation changed                                                                                                                  |
-| `Resynced`                                   | Many may have changed at once: list them again                                                                                         |
-| `ThreadChanged`                              | A call on the threads changed a reply, a status or a check mark. An undo, or an `UpdateAsync` on the capability, raises only `Updated` |
-| `SelectionChanged`, `HoverChanged`           | The user pointed at something else                                                                                                     |
-| `EditingChanged`                             | Typing in a text box started or ended                                                                                                  |
-| `DraftChanged`                               | A shape the user is drawing gained or lost a point, or ended                                                                           |
-| `WriteFailed`                                | The engine refused a change that was already on screen                                                                                 |
+| Event                                        | When                                                                                                                                                                              |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Created`, `Updated`, `Deleted`, `Reordered` | An annotation changed                                                                                                                                                             |
+| `Resynced`                                   | Many may have changed at once: list them again                                                                                                                                    |
+| `ThreadChanged`                              | A call on the threads changed a reply, a status or a check mark. An `UpdateAsync` on the capability raises only `Updated`, and an undo or redo `Updated`, `Deleted` or `Resynced` |
+| `SelectionChanged`, `HoverChanged`           | The user pointed at something else                                                                                                                                                |
+| `EditingChanged`                             | Typing in a text box started or ended                                                                                                                                             |
+| `DraftChanged`                               | A shape the user is drawing gained or lost a point, or ended                                                                                                                      |
+| `WriteFailed`                                | The engine refused a change that was already on screen                                                                                                                            |
 
 ## Comments
 

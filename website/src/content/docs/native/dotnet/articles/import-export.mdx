@@ -167,8 +167,8 @@ foreach (var entry in dropped.RootElement.EnumerateArray())
 
 `name-conflict` is why restoring the same bundle twice doesn't duplicate annotations the viewer
 made: they have a name, and the second import leaves them out. It also means an import never updates
-an annotation that's already there. A stamping import gives out new names, so doing that twice makes
-two copies.
+an annotation that's already there, and a new reply to one is left out with it, as `parent-dropped`.
+A stamping import gives out new names, so doing that twice makes two copies.
 
 An import redraws each annotation from its data, and only stamps keep their original drawing. A
 highlight or a text box another app drew can look a little different afterwards.
@@ -209,9 +209,11 @@ await store(await annotations.ExportAsync());
 
 The cost is that a bundle only adds. An annotation that came with the PDF is in it too, and imports
 as a `name-conflict` when it has a name and as a duplicate when it doesn't. A user's change to it,
-or its deletion, isn't restored. And if the PDF came with one the engine can't make, such as a text
-box that names no font, the whole import throws and nothing you stored loads. For a PDF that already
-has annotations, save the PDF or [a layer](/docs/native/dotnet/articles/opening-and-saving#save), or use sync.
+or its deletion, isn't restored, and neither is a reply your user added to one with a name: it's in
+`DroppedJson` as `parent-dropped`, with no error. And if the PDF came with one the engine can't
+make, such as a text box that names no font, the whole import throws and nothing you stored loads.
+For a PDF that already has annotations, save the PDF or [a layer](/docs/native/dotnet/articles/opening-and-saving#save), or
+use sync.
 
 Store each annotation as it changes when your database needs rows to query. Listen to
 [the annotation events](/docs/native/dotnet/articles/annotations#follow-changes) and write each one:

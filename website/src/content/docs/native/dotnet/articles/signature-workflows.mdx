@@ -212,6 +212,10 @@ the PDF keeps that one, and naming a different one is refused.
 > error or warning. Name the ordinary fields with `Include`, or name every other signature field in
 > `Exclude`. The lock `FinishAsync` makes by itself is safe.
 
+With JavaScript on, a locked total also holds the fields it's calculated from: changing one of them
+throws `permission-denied` when the total would change. Leave totals out of the lock if a later
+signer still fills in their numbers.
+
 A lock can also limit the whole document. Set `Permission` on the
 [SignatureFieldLock](/docs/native/dotnet/reference/embedpdf-viewer#api-52b38fad4e16a495bda55370) to 1, 2 or 3, with the same meaning as the levels in
 [Certify a document](/docs/native/dotnet/articles/signature-workflows#certify-a-document). The engine then refuses what that level forbids, although
@@ -535,6 +539,10 @@ A refusal throws `permission-denied`. The engine lets the other breaking changes
 `SignatureEvent.InvalidationPredicted`, once for each signature it would break, but not for a lock
 on another signature field. Warn there, and keep the warning up while the verdict's
 `InvalidationPredicted` is `true`. This protection can't be turned off on .NET.
+
+An undo doesn't always repair the signature. It does after a new or changed field or a redaction
+mark. After a bookmark, an attachment or a turned page, the saved file is still invalid although the
+change is gone. Close the document without saving then, and open the last saved file again.
 
 Redact before anyone signs. A signed document refuses the save that drops old content, so what you
 removed stays in the file: see [Signed documents](/docs/native/dotnet/articles/redaction#signed-documents).

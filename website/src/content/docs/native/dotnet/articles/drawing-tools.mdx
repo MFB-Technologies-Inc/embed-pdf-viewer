@@ -53,6 +53,9 @@ started on top of one. A shape with no fill counts only on its line, until it's 
 exceptions are `InkEraser`, `Calibrate`, `Zoom` and `Snapshot`, and the later clicks of a shape
 that's already begun.
 
+A link drawn with the `Link` tool leads nowhere yet: its `Target` is `null`. Ask your user for the
+target when `Created` comes, and set it with `UpdateLinkAsync` on the selection.
+
 Activating a tool that marks text, such as `Underline`, marks the text that's selected at that
 moment, and clears the selection. The button then changes the document as it's pressed.
 
@@ -250,8 +253,9 @@ await annotations.UpdateSettingsAsync("""
 
 The rest of `chrome` is colors and sizes for an app that draws its own handles.
 
-`editable` holds back the user and the calls on the selection, not the capability's own `UpdateAsync`
-and `DeleteAsync`. A selection call skips a kind that isn't editable and still lists it in `Applied`.
+`editable` holds back the user and the calls on the selection, not the capability's own
+`UpdateAsync` and `DeleteAsync`. A selection call that updates, turns, deletes or links skips a kind
+that isn't editable and still lists it in `Applied`; duplicating and grouping skip nothing.
 `CanUpdateAsync` and `CanDeleteAsync` don't look at the setting, so check it yourself.
 
 ### Join and straighten ink
