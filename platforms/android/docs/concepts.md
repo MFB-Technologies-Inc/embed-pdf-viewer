@@ -394,7 +394,8 @@ search.resetSettings() // back to what the config gave
 
 Many can also be given when you build the viewer, in the plugin's config. These can't, so patch them once the
 capability is there: everything of `interaction`, `selection`, `history` and `commands`, all of `form`
-except its validation, the search colors, and the tiles and snapshot of `render`.
+except its validation, the search colors, the identity scripts see, and everything of `render` except
+`fullPage` and `debug`.
 
 The other plugins have none. `viewer.settings()` holds an accent, a page background and a page shadow
 for an interface of your own to read. The ready-made reader doesn't use them.

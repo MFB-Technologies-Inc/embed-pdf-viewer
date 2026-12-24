@@ -185,7 +185,7 @@ pass them to [`create` or `update` as JSON](#change-a-field).
 | `family` | Its own settings | JSON only |
 | --- | --- | --- |
 | `TEXT` | `format`, `defaultValue`, `maxLength` | `multiline`, `password`, `comb` |
-| `CHECKBOX` | `exportValue` of each box, `Yes` when left out | |
+| `CHECKBOX` | `exportValue` of each box. Left out, it's `Yes` from `create`, and the first box's value from `addWidget`. | |
 | `RADIO` | `exportValue` of each button | `noToggleToOff`, `radiosInUnison` |
 | `COMBOBOX` | `options`, `format`, `defaultValue` | `edit` |
 | `LISTBOX` | `options` | `multiSelect`, `defaultValue` as a list |
@@ -518,7 +518,8 @@ println("${report.getInt("fieldsUnrepairable")} fields can't be repaired")
 
 `bakeAppearances` also draws each box that has no appearance of its own in the file, and redraws them
 all when the form's snapshot has `needsAppearances`. It leaves buttons and signature fields alone.
-Running a repair again changes nothing. You can't undo a repair.
+Running a repair again changes nothing in the form. You can't undo a repair, or any change made before
+it, so repair before the user starts editing.
 
 ## Undo, events and permissions
 

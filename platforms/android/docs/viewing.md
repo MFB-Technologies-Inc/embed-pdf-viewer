@@ -103,7 +103,7 @@ stage.updateSettings(
 | `gap` | Space between pages | 16 |
 | `pageFrame` | Space around each page for things you draw, one inset per side | 0 |
 | `viewRotation` | The whole view, turned | 0 |
-| `scrollBehavior` | `SMOOTH` animates calls, `INSTANT` jumps | `SMOOTH` |
+| `scrollBehavior` | `SMOOTH` animates going to a page or a spot, and a zoom box. `INSTANT` jumps. Other zoom calls always jump, and so do `scrollTo` and `scrollBy` unless you pass a `behavior`. | `SMOOTH` |
 
 Each document has its own copy of these settings, unlike the settings of other plugins. The ones you
 [pass to the config](#fit-the-layout-to-the-window) are what every document starts with, and

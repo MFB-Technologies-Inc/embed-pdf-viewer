@@ -653,8 +653,9 @@ public class AnnotationCapability internal constructor(
     public suspend fun canUpdate(ref: AnnotationRef): Boolean = viewer.call { handle.canUpdate(ref) }
 
     /**
-     * Whether [delete] would go through now: nothing keeps the annotation, or what goes with it,
-     * from being deleted. `false` for an annotation the document doesn't have.
+     * Whether a person may delete the annotation now: the permission and the flags of it, and the
+     * permission and lock of every reply and popup that goes with it. [delete] doesn't look at flags,
+     * so it still works on a locked one. `false` for an annotation the document doesn't have.
      *
      * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
      *   the viewer is destroyed.

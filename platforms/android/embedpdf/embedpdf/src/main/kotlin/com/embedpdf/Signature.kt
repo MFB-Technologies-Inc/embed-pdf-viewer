@@ -10,13 +10,13 @@ import uniffi.epdf_plugin_signature.SignatureHandle
  * timestamp authority and a revocation route are set, and whether a document timestamp follows the
  * validation data.
  *
- * The authority and the route themselves aren't read back: only whether each is set.
+ * The authority and the routes themselves aren't read back: only whether each is set.
  */
 public typealias SignatureSettings = uniffi.epdf_plugin_signature.SignatureSettings
 /**
  * A partial [SignatureSettings] for [SignatureCapability.updateSettings]. A `null` member leaves
- * that setting as it is, and each `clear` flag removes the mode, the timestamp authority or the
- * revocation route.
+ * that setting as it is, and each `clear` flag removes the mode, the timestamp authority, the
+ * revocation route used after signing, or the one used when checking.
  */
 public typealias SignatureSettingsPatch = uniffi.epdf_plugin_signature.SignatureSettingsPatch
 /**
@@ -26,7 +26,8 @@ public typealias SignatureSettingsPatch = uniffi.epdf_plugin_signature.Signature
  * Every member is optional: the mode (`null` is `SIGN`, whether or not a signer is set yet),
  * whether the UI may offer a certification (`null` is `false`), a timestamp authority for every
  * signature, a revocation route whose answers are stored right after every seal (it needs trust
- * anchors), and whether a document timestamp follows them. The signer and the trust anchors aren't
+ * anchors), whether a document timestamp follows them, and a route asked for missing answers whenever
+ * signatures are checked, also on opening (`validationRevocation`; `null` asks nothing). The signer and the trust anchors aren't
  * here: set them with [PdfViewer.setSigner] and [PdfViewer.setTrust]. Signing with no signer set,
  * and none passed to the call, throws [PdfException.Code.INVALID_INPUT].
  */

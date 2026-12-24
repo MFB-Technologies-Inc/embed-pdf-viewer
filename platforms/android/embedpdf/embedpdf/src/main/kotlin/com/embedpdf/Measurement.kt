@@ -395,7 +395,8 @@ public class MeasurementCapability internal constructor(
      * @param options whether to re-measure the pages' annotations.
      * @return one report per page, in the order you gave the pages, or in page order for all of them.
      * @throws PdfException with [PdfException.Code.NOT_READY] when a page has no rectilinear scale
-     *   yet, and the other errors [setScale] throws. With more than one page, or
+     *   yet, [PdfException.Code.OPERATION_FAILED] when its scale's base unit isn't one of [units]
+     *   (calibrate the page first), and the other errors [setScale] throws. With more than one page, or
      *   [MeasurementPageTargetAll], a page that fails is reported as [ScaleChangeReportScaleFailed]
      *   instead.
      */
@@ -414,7 +415,8 @@ public class MeasurementCapability internal constructor(
      * @param options whether to re-measure the pages' annotations.
      * @return one report per page, in the order you gave the pages, or in page order for all of them.
      * @throws PdfException with [PdfException.Code.NOT_READY] when a page has no rectilinear scale
-     *   yet, and the other errors [setScale] throws. With more than one page, or
+     *   yet, [PdfException.Code.OPERATION_FAILED] when its scale's base unit isn't one of [units]
+     *   (calibrate the page first), and the other errors [setScale] throws. With more than one page, or
      *   [MeasurementPageTargetAll], a page that fails is reported as [ScaleChangeReportScaleFailed]
      *   instead.
      */

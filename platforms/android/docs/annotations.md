@@ -465,6 +465,11 @@ control needs:
 | `textFormat` | `format`: `bold`, `italic` or `underline` | `true` or `false` |
 | `link` | nothing | the link target, or `null` |
 
+Write a value back with `selection.update`, under the property's `key`. Two controls have a call of
+their own: `selection.toggle(format)` for `textFormat`, and `selection.updateLink(target)` for `link`.
+`selection.update` ignores those keys on a whole annotation and reports no failure, and
+`tools.updateDefaults` can't set them for a tool.
+
 A value that's none is `null`, and one that isn't set is `{"$undefined":true}`. `valuesJson` can hold
 companion fields no property lists: `dashArray` and `cloudyIntensity` beside `borderStyle`.
 

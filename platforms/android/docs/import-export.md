@@ -96,7 +96,11 @@ doesn't have throws `not-found`.
 | `attribution` | Author, dates and names | Needs |
 |---|---|---|
 | `"restore"`, the default | as they were | `doc.annotate.modify`, `doc.annotate.import` and `annotations:create` |
-| `"stamp"` | the viewer's own user, now, with new names | `annotations:create` |
+| `"stamp"` | the viewer's own user, now, with new names | `annotations:create`, and the right to use the group of an annotation that's in one |
+
+A stamped annotation stays in the group it was exported from. When that isn't the user's own group, the
+import needs a [right for that group](permissions.md#groups), and without it the whole call throws
+`permission-denied`.
 
 Use `restore` to load what you stored, and `stamp` when a user copies annotations into another
 document. Otherwise their paste is signed by somebody else. A user without the rights for `restore`

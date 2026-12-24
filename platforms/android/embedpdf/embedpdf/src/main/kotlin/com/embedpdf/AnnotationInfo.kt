@@ -84,8 +84,8 @@ public class AnnotationInfo(
     public val canUpdate: Boolean get() = record.canUpdate
 
     /**
-     * Whether a delete would go through right now, as the annotation plugin decided it when the
-     * record was read. A delete takes the annotation's replies and popup with it, so this is
+     * Whether a person may delete it right now, as the annotation plugin decided it when the
+     * record was read. [AnnotationCapability.delete] doesn't look at locks. A delete takes the annotation's replies and popup with it, so this is
      * `false` when any of them is locked or isn't the session's to delete.
      * [AnnotationCapability.canDelete] asks again.
      */

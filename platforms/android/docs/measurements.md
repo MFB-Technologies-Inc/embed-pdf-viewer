@@ -334,6 +334,9 @@ Map software writes scales in geographic coordinates. Those are kept when you sa
 be measured with them here: the readout is unavailable with `FOREIGN_MEASURE`, and `setUnit` or
 `setPrecision` on such a page throws `not-ready`. Setting a scale of your own works.
 
+A scale from another app can also be in a unit that `units()` doesn't list. On such a page `setUnit` and
+`setAreaUnit` throw `operation-failed` until you calibrate it or set a scale.
+
 ## Check permissions and progress
 
 | Check | True when |

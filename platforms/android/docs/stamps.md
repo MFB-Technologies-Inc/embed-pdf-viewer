@@ -229,7 +229,9 @@ often are, the stamp lands in another corner and lies on its side, so place thos
 their own.
 
 The stamp goes on one page after another, and a page that fails doesn't stop the rest. Each is an
-annotation, and a step to undo, of its own. If you cancel halfway, the ones already placed stay.
+annotation, and a step to undo, of its own. Cancelling doesn't
+stop a call that has started: every page still gets its stamp, and you don't get the result. To let the user
+stop halfway, place the stamp on one page at a time.
 
 ## Fill in names and dates
 
