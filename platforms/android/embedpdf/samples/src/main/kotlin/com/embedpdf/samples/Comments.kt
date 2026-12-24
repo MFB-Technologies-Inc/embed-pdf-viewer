@@ -12,6 +12,7 @@ import com.embedpdf.AnnotationRef
 import com.embedpdf.AnnotationRichText
 import com.embedpdf.AnnotationSubtype
 import com.embedpdf.AnnotationThreadStatus
+import com.embedpdf.DocumentEventPagesChanged
 import com.embedpdf.DocumentInfo
 import com.embedpdf.NoteAnnotationDraft
 import com.embedpdf.NoteAnnotationPatch
@@ -34,6 +35,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
@@ -101,18 +104,17 @@ suspend fun loadComments(viewer: PdfViewer, document: DocumentInfo): List<Annota
 fun CoroutineScope.followComments(viewer: PdfViewer, document: DocumentInfo, reload: suspend () -> Unit): Job =
     // region follow
     launch(start = CoroutineStart.UNDISPATCHED) {
-        viewer.annotations(document).observeEvents().collect { event ->
-            when (event) {
-                // ThreadChanged is only for this viewer's own calls on `threads`.
-                is AnnotationEventThreadChanged,
-                is AnnotationEventCreated,
-                is AnnotationEventUpdated,
-                is AnnotationEventDeleted,
-                is AnnotationEventResynced,
-                -> reload()
-                else -> Unit
-            }
+        val annotations = viewer.annotations(document).observeEvents().filter { event ->
+            // ThreadChanged is only for this viewer's own calls on `threads`.
+            event is AnnotationEventThreadChanged || event is AnnotationEventCreated ||
+                event is AnnotationEventUpdated || event is AnnotationEventDeleted ||
+                event is AnnotationEventResynced
         }
+        // Deleting a page takes its comments along, without an annotation event.
+        val pages = viewer.observeDocumentEvents().filter { event ->
+            event is DocumentEventPagesChanged && event.documentId == document.id
+        }
+        merge(annotations, pages).collect { reload() }
     }
     // endregion
 

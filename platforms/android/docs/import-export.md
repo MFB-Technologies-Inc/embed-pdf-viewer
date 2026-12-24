@@ -184,7 +184,8 @@ find the thread's first annotation with `threads.thread(ref)` and store `export(
 to another annotation has that one in `inReplyTo`: store the thread of that one again, because its export has
 the link in it. Skip a `POPUP`, which comes with its comment. Keep a note of which row holds which refs. On
 a deleted event, drop the row or store the thread again. On a resynced event, export everything
-again. Don't store a reply by itself: its export brings the comment it answers, and importing that a
+again. Deleting a page sends no deleted event for its annotations, so also check your rows on a
+`DocumentEventPagesChanged` from `viewer.observeDocumentEvents()`. Don't store a reply by itself: its export brings the comment it answers, and importing that a
 second time leaves both out. This design writes far more often, and two people editing one
 annotation still overwrite each other.
 

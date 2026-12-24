@@ -59,12 +59,14 @@ import com.embedpdf.ResolvedCommand
 import com.embedpdf.ShellSnapshot
 import com.embedpdf.ShellSnapshotSurface
 import com.embedpdf.ShellSurface
+import com.embedpdf.StageVisiblePage
 import com.embedpdf.ToolId
 import com.embedpdf.commands
 import com.embedpdf.compose.ToolPicker
 import com.embedpdf.compose.toolLabel
 import com.embedpdf.interaction
 import com.embedpdf.models.PdfReaderModel
+import com.embedpdf.selection
 import com.embedpdf.shell
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -466,6 +468,20 @@ fun HoldSpaceToPan(interaction: InteractionCapability, reader: @Composable () ->
     ) { reader() }
     // endregion
 }
+
+// region warm-text
+/** Reads a page's text once it's on screen, for the tools that need it. Call it from `pageOverlay`. */
+@Composable
+fun ReadTextForTools(visiblePage: StageVisiblePage, session: PdfReaderModel.Session) {
+    LaunchedEffect(session, visiblePage.page) {
+        try {
+            session.viewer.selection(session.document).ensureLoaded(visiblePage.page)
+        } catch (e: PdfException) {
+            Log.w("Reader", e.detail) // the document closed, say
+        }
+    }
+}
+// endregion
 
 /** Opens documents in the pan tool. */
 suspend fun startWithPan(viewer: PdfViewer, document: DocumentInfo) {

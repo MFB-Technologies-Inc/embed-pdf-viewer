@@ -125,7 +125,7 @@ Each call is its own undo step. You can't combine several creates or updates int
 | Event | When |
 |---|---|
 | `AnnotationEventCreated`, `AnnotationEventUpdated` | The engine confirmed a new annotation or a change |
-| `AnnotationEventDeleted` | Annotations on one page are gone |
+| `AnnotationEventDeleted` | Annotations on one page are gone. Not sent when the page itself is deleted: `viewer.observeDocumentEvents()` reports that as `DocumentEventPagesChanged`. |
 | `AnnotationEventReordered` | A page's drawing order changed. `order` lists it from back to front. |
 | `AnnotationEventResynced` | The list was read again, for all pages or some. Read yours again too. |
 | `AnnotationEventWriteFailed` | A change was refused and taken back. It carries the refs and the error. |
@@ -527,7 +527,7 @@ A tool starts with its own style and decides what a touch makes. Activate one wi
 
 | Tool | What the user does |
 |---|---|
-| `HIGHLIGHT`, `UNDERLINE`, `STRIKEOUT`, `SQUIGGLY`, `INSERT_TEXT`, `REPLACE_TEXT` | Drags over text |
+| `HIGHLIGHT`, `UNDERLINE`, `STRIKEOUT`, `SQUIGGLY`, `INSERT_TEXT`, `REPLACE_TEXT` | Drags over text. In the readers, [read the page's text first](commands-and-tools.md#get-the-text-ready-for-a-tool), or the first drag makes nothing. |
 | `SQUARE`, `CIRCLE` | Drags a box, or taps for one of 80 by 60 points |
 | `LINE` | Drags from end to end, or taps for one of 80 points |
 | `POLYGON`, `POLYLINE` | Taps each corner, then your Done button |

@@ -476,7 +476,7 @@ own:
 
 | Tool | A drag | Also |
 |---|---|---|
-| `ToolId.POINTER` | selects text | selects annotations, fills forms, follows links |
+| `ToolId.POINTER` | selects text, once [it's read](#get-the-text-ready-for-a-tool) | selects annotations, fills forms, follows links |
 | `ToolId.PAN` | scrolls | moves annotations, fills forms, follows links |
 | `ToolId.ZOOM` | nothing: [drive it yourself](viewing.md#zoom-to-an-area) | none of these |
 | `ToolId.SNAPSHOT` | takes a picture of an area | comes with the render plugin |
@@ -521,6 +521,32 @@ if (tools != null && annotating) {
 ```
 
 `PdfReader` takes such a list as its `tools` parameter and follows it when it changes.
+
+### Get the text ready for a tool
+
+A tool that works on text, such as `HIGHLIGHT`, `REDACT` or a `POINTER` that isn't the default, needs the page's
+text in memory when the drag starts. The readers don't read it for you. Until it's there, the first drag with
+`HIGHLIGHT` on a page makes nothing, `REDACT` always draws a box, and `POINTER` doesn't select. So read the
+text of each page that comes on screen, with this in the reader's
+[`pageOverlay`](compose-reader.md#draw-over-a-page-and-take-its-touches):
+
+<!-- sample: CommandsAndTools.kt#warm-text -->
+```kotlin
+/** Reads a page's text once it's on screen, for the tools that need it. Call it from `pageOverlay`. */
+@Composable
+fun ReadTextForTools(visiblePage: StageVisiblePage, session: PdfReaderModel.Session) {
+    LaunchedEffect(session, visiblePage.page) {
+        try {
+            session.viewer.selection(session.document).ensureLoaded(visiblePage.page)
+        } catch (e: PdfException) {
+            Log.w("Reader", e.detail) // the document closed, say
+        }
+    }
+}
+```
+
+It needs the `selection` plugin, which the reader's `SELECTION` feature installs, and costs one read per page. A
+long press under the default tool reads the text by itself.
 
 ### Hold a tool for a moment
 
@@ -572,7 +598,7 @@ second call. `resetSettings()` goes back to `POINTER`.
 
 The readers scroll with a drag under the default tool, whichever it is, and send it to any other tool.
 So with `PAN` as the default, `PAN` no longer moves or resizes annotations, and a drag under `POINTER`
-selects text instead of scrolling.
+selects text instead of scrolling, once [the page's text is read](#get-the-text-ready-for-a-tool).
 
 ### Make a tool of your own
 

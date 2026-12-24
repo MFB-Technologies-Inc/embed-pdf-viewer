@@ -48,7 +48,8 @@ of the document, and it can't be undone. Save afterwards, incrementally.
 > Important: A signature field in the PDF can ask for a certification itself. Signing it then certifies the
 > document at the field's level, even without `certify` and without `doc.sign.certify`, and level 1 allows no
 > more changes and no more signatures. `viewer.signatures(document).signature(field)?.seedValue?.mdp` is `1` to `3`
-> for such a field. Check it before you sign a PDF you didn't make.
+> for such a field. A lock the field already has can set the same levels without certifying:
+> `signature(field)?.lock?.permission` is then `1` to `3`. Check both before you sign a PDF you didn't make.
 
 You can't set the signing time: the engine writes the device's clock. The hash isn't an option of
 `sign` either. It's the signer's, and `AndroidKeyStoreSigner` always uses SHA-256.
@@ -228,7 +229,7 @@ the signature needs or none. With `documentTimestamp` on, the timestamp is asked
 the call can also throw with the answers already in the document. Save then too, and call it again
 for the timestamp. Without a `field` it covers every signature, and one that can't be
 covered fails the whole call. The reason is only in the exception's `detail`, as text; read
-`longTerm.missing` for a value to branch on. After a level 1 certification it's refused.
+`longTerm.missing` for a value to branch on. Once a certification or a field's lock has set level 1, it's refused.
 
 With `documentTimestamp = true`, a timestamp over the whole file follows the answers and proves they
 were there by then, which stricter validators ask for. It sits in an invisible signature field named

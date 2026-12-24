@@ -82,6 +82,9 @@ PdfReader(
 )
 ```
 
+With `HIGHLIGHT` or another tool for text in the list, also
+[read each page's text](commands-and-tools.md#get-the-text-ready-for-a-tool) in the overlay, or the first drag on a page makes nothing.
+
 A PDF can hold any address, so `openLink` checks it first. [Open links
 safely](links-and-actions.md#open-links-safely) has the function, and says what else a link can do.
 

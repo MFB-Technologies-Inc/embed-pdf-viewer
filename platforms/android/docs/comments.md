@@ -96,23 +96,22 @@ Threads come in reading order: by page, then from the top. Each `AnnotationComme
   show names, look the ids up in your own user list.
 
 Read the list again when something changes, whether this user did it or it came in through
-[sync](sync.md):
+[sync](sync.md). Deleting or moving a page changes the list too, and only the document's own event says so:
 
 <!-- sample: Comments.kt#follow -->
 ```kotlin
 launch(start = CoroutineStart.UNDISPATCHED) {
-    viewer.annotations(document).observeEvents().collect { event ->
-        when (event) {
-            // ThreadChanged is only for this viewer's own calls on `threads`.
-            is AnnotationEventThreadChanged,
-            is AnnotationEventCreated,
-            is AnnotationEventUpdated,
-            is AnnotationEventDeleted,
-            is AnnotationEventResynced,
-            -> reload()
-            else -> Unit
-        }
+    val annotations = viewer.annotations(document).observeEvents().filter { event ->
+        // ThreadChanged is only for this viewer's own calls on `threads`.
+        event is AnnotationEventThreadChanged || event is AnnotationEventCreated ||
+            event is AnnotationEventUpdated || event is AnnotationEventDeleted ||
+            event is AnnotationEventResynced
     }
+    // Deleting a page takes its comments along, without an annotation event.
+    val pages = viewer.observeDocumentEvents().filter { event ->
+        event is DocumentEventPagesChanged && event.documentId == document.id
+    }
+    merge(annotations, pages).collect { reload() }
 }
 ```
 

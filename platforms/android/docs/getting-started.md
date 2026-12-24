@@ -332,6 +332,9 @@ PdfReader(
 )
 ```
 
+`HIGHLIGHT` needs a page's text before the first drag on it works:
+[read it when the page appears](commands-and-tools.md#get-the-text-ready-for-a-tool).
+
 The picker has translated labels for those five tools. Any other tool reads as its id unless you
 pass `toolLabel`. A tool the session doesn't register, such as a form tool without `FORMS`,
 shows a disabled chip. `ToolId.builtIn` lists every tool id the SDK names, which is more than

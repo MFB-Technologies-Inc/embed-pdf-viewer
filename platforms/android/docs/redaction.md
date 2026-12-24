@@ -22,7 +22,8 @@ The redact tool and marking the selection also need `selection`, and marking sea
 ## Mark by hand
 
 Turn on the redact tool and let the user select text or drag a box over an area. The tool stays on
-until another one is activated.
+until another one is activated. In the readers, [read each page's text first](commands-and-tools.md#get-the-text-ready-for-a-tool), or a drag over
+text always draws a box.
 
 <!-- sample: Redaction.kt#tool -->
 ```kotlin
@@ -83,7 +84,9 @@ if (redaction.canUnmark(mark.annotationRef)) {
 ```
 
 To keep the list current, read it once and again on each event. `RedactionEventPendingChanged` can
-also arrive when some other annotation on the page was deleted.
+also arrive when some other annotation on the page was deleted. Deleting a page takes its marks along without an
+event here, so if your app edits pages, read the list again on a `DocumentEventPagesChanged` from
+`viewer.observeDocumentEvents()` too.
 
 <!-- sample: Redaction.kt#events -->
 ```kotlin
@@ -145,7 +148,7 @@ val redaction = viewer.redaction(document)
 if (!redaction.canApply()) return null
 // apply() skips a mark that's no longer pending, so stop if one went away since the review.
 if (!redaction.pending().map { it.annotationRef }.containsAll(confirmed)) return null
-// The highlights, notes, form fields and other annotations that would go too.
+// The highlights, notes and other annotations that would go too. Form fields and popups aren't counted.
 val alsoRemoved = redaction.estimateCollateral(confirmed).count.toInt()
 if (!confirm(confirmed.size, alsoRemoved)) return null
 

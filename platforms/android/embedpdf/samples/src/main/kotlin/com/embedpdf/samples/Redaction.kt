@@ -99,7 +99,7 @@ suspend fun applyAndExport(
     if (!redaction.canApply()) return null
     // apply() skips a mark that's no longer pending, so stop if one went away since the review.
     if (!redaction.pending().map { it.annotationRef }.containsAll(confirmed)) return null
-    // The highlights, notes, form fields and other annotations that would go too.
+    // The highlights, notes and other annotations that would go too. Form fields and popups aren't counted.
     val alsoRemoved = redaction.estimateCollateral(confirmed).count.toInt()
     if (!confirm(confirmed.size, alsoRemoved)) return null
 
