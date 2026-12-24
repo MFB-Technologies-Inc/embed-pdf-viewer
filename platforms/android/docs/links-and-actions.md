@@ -476,7 +476,7 @@ app adds [`INTERNET`](getting-started.md#package-your-app) if it needs any of th
 | Request | When | Goes to |
 |---|---|---|
 | Download a document (`GET`) | you call `open(url)`, or retry it | the URL you pass, and wherever it redirects. Replace the client with [a fetcher of your own](opening-and-saving.md#fetch-documents-yourself) |
-| Timestamp (`POST`) | a signing or a document timestamp, with `timestampAuthority` set | the address in your `SignatureConfig` |
+| Timestamp (`POST`) | a signing or a document timestamp, with `timestampAuthority` set | the authority's address, from your `SignatureConfig` or from the `timestampAuthority` of one signing |
 | Revocation answers to store in the file (`POST`) | after a signing and in `addValidationInfo`, with `revocation` set | your route |
 | Revocation answers for a check (`POST`) | signatures are checked, also when a signed document opens, with `validationRevocation` set | your route |
 

@@ -162,7 +162,7 @@ showing those controls. Use each plugin's `can*` methods for its own actions.
 <!-- sample: Concepts.kt#permissions -->
 ```kotlin
 // Whether this session may do it on this document. Use it to choose which controls to show;
-// calls outside the scope are refused anyway, except the ones that apply redactions.
+// calls outside the scope are refused anyway, but for the exceptions in permissions.md.
 val canPrint = viewer.allows(DocumentPermission.PRINT, document)
 val canCopy = viewer.allows(DocumentPermission.TEXT_COPY, document)
 ```
@@ -272,23 +272,24 @@ If the engine refuses, the edit disappears again and you get an `AnnotationEvent
 refs and the error. "In the engine" isn't "in your file": that takes a
 [save](opening-and-saving.md).
 
-### Who made a change
+### Tell an edit from an undo
 
-Attachment and outline changes say where they came from, in `origin`:
+Attachment and outline changes say how they came about, in `origin`:
 
 <!-- sample: Concepts.kt#origin -->
 ```kotlin
 viewer.attachments(document).observeEvents().collect { event ->
-    // LOCAL is a change made through this open document, by the user or by your code.
-    if (event is AttachmentEventChanged && event.origin.kind == DocumentEventOriginKind.REMOTE) {
-        println("${event.kind}: ${event.files.size} files")
+    if (event is AttachmentEventChanged) {
+        val how = if (event.origin.undoOf == null) "by an edit" else "by an undo or a redo"
+        println("${event.kind} $how: ${event.files.size} files")
     }
 }
 ```
 
-`origin` also has the user and the time where they're known. One action can fire several events:
+`origin` also has the time. Its `kind` is always `LOCAL` in these events, because [sync](sync.md) carries only
+annotations. One action can fire several events:
 `origin.transaction` gives them the same `id`, with each one's place and the count. For an undo,
-`origin.undoOf` is the `id` of the change it took back. Form events hold the same data as JSON, in
+`origin.undoOf` is the `id` of the change it took back, and for a redo the `id` of the undo. Form events hold the same data as JSON, in
 `originJson`. Annotation and metadata events have no origin. For annotations in a shared document,
 see [Check whose change it is](sync.md#check-whose-change-it-is).
 

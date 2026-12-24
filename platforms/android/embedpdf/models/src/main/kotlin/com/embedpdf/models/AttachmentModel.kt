@@ -74,7 +74,10 @@ public class AttachmentModel(
     /** Whether something is selected and every selected file may be removed. */
     public val canRemoveSelection: StateFlow<Boolean> = _canRemoveSelection.asStateFlow()
 
-    /** The ids of the files whose bytes are still loading. */
+    /**
+     * The ids of the files that are still being added, or whose page annotation has a change
+     * waiting for confirmation. It doesn't follow downloads.
+     */
     public val pendingIds: StateFlow<Set<String>> = _pendingIds.asStateFlow()
     /** Whether an attachment action or file operation is in progress. */
     public val performing: StateFlow<Boolean> = _performing.asStateFlow()

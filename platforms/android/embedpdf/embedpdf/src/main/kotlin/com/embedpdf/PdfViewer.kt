@@ -501,6 +501,8 @@ public class PdfViewer(
      * grants through `pdf.permissions`. Use it to enable or hide controls.
      * A call the user may not make is refused as well, except the ones that
      * apply redactions: ask [RedactionCapability.canApply] before those.
+     * Signing a field that asks for a certification certifies the document
+     * even when `doc.sign.certify` isn't allowed.
      *
      * @param document the document to ask about, or `null` for the active one.
      * @return `false` when the document isn't open, is locked, or failed.

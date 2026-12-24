@@ -221,7 +221,9 @@ At most 1,000 submissions can wait, or 50 MiB of them with their files and pictu
 then throws `pending-full`, so tell the user they're offline before that.
 
 `pending()` needs `doc.annotate.read` and `doc.download`. `answer` needs `doc.annotate.modify` and
-`doc.annotate.import`.
+`doc.annotate.import`. Every edit needs all four. Without one of them, creating, changing or deleting an
+annotation throws `permission-denied` in a document opened with `OpenSync.SERVER`, also for a user who may
+edit it otherwise.
 
 > Note: While submissions wait, a page edit, a signing or applying redactions throws
 > `pending-submissions`. Closing the
@@ -256,8 +258,9 @@ return viewer
 ```
 
 Storage is only for people who may edit. An open with it fails for a user without the sync permissions, and
-for a PDF whose signature forbids changing annotations, even when nothing is stored. A wrong password is
-`permission-denied` as well.
+for a PDF whose signature forbids changing annotations, even when nothing is stored. `viewer.unlock` throws
+`permission-denied` for a wrong password too. A wrong password given to `open` doesn't throw: the document
+opens `LOCKED`.
 
 You implement two interfaces. `SyncStorage.acquire(scope)` reserves the slot for one file and one
 user, and returns `null` when another writer holds it, which fails the open with `storage-busy`. The
@@ -296,7 +299,7 @@ An open, or the unlock, that can't use the storage throws one of these:
 
 | Code | Why | What to do |
 |---|---|---|
-| `permission-denied` | The user lacks `doc.annotate.read`, `doc.download`, `doc.annotate.modify` or `doc.annotate.import`, or a signature forbids changing annotations | Open again without `syncStorage` |
+| `permission-denied` | The user lacks `doc.annotate.read`, `doc.download`, `doc.annotate.modify` or `doc.annotate.import`, or a signature forbids changing annotations | Open again without `syncStorage`, to read only. To let the user edit, grant all four or open without `OpenSync.SERVER` |
 | `storage-busy` | Another writer holds the slot | Close the document in the other window or process |
 | `storage-unavailable` | Your storage threw, or answered the claim with `ABORTED` | Fix the cause and open again |
 | `storage-timeout` | Your storage was too slow | Try again, or raise `storageTimeoutMs` |

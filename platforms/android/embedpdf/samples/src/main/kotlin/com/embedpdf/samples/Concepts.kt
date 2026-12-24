@@ -8,7 +8,6 @@ import com.embedpdf.DocumentEventClosed
 import com.embedpdf.DocumentEventLocked
 import com.embedpdf.DocumentEventOpenFailed
 import com.embedpdf.DocumentEventOpened
-import com.embedpdf.DocumentEventOriginKind
 import com.embedpdf.DocumentEventPagesChanged
 import com.embedpdf.DocumentInfo
 import com.embedpdf.DocumentPermission
@@ -94,7 +93,7 @@ suspend fun limitedScope(bytes: ByteArray) {
 suspend fun checkPermissions(viewer: PdfViewer, document: DocumentInfo) {
     // region permissions
     // Whether this session may do it on this document. Use it to choose which controls to show;
-    // calls outside the scope are refused anyway, except the ones that apply redactions.
+    // calls outside the scope are refused anyway, but for the exceptions in permissions.md.
     val canPrint = viewer.allows(DocumentPermission.PRINT, document)
     val canCopy = viewer.allows(DocumentPermission.TEXT_COPY, document)
     // endregion
@@ -197,13 +196,13 @@ fun toFileCoordinates(point: Point, cropLeft: Double, cropTop: Double): Point {
     return Point(x, y)
 }
 
-/** Reports the attachment changes other people make. */
-suspend fun followOthersFiles(viewer: PdfViewer, document: DocumentInfo) {
+/** Reports each attachment change, and whether an undo or a redo made it. */
+suspend fun followAttachmentChanges(viewer: PdfViewer, document: DocumentInfo) {
     // region origin
     viewer.attachments(document).observeEvents().collect { event ->
-        // LOCAL is a change made through this open document, by the user or by your code.
-        if (event is AttachmentEventChanged && event.origin.kind == DocumentEventOriginKind.REMOTE) {
-            println("${event.kind}: ${event.files.size} files")
+        if (event is AttachmentEventChanged) {
+            val how = if (event.origin.undoOf == null) "by an edit" else "by an undo or a redo"
+            println("${event.kind} $how: ${event.files.size} files")
         }
     }
     // endregion

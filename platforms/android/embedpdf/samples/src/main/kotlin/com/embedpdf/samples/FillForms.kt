@@ -339,7 +339,7 @@ class FieldEditor(private val viewer: PdfViewer, private val document: DocumentI
                 }
             },
         )
-        // An undo, a reset, a calculation or another person can change the value too.
+        // An undo, a reset or a calculation can change the value too.
         val changes = scope.launch {
             try {
                 form.observeEvents().collect { event ->

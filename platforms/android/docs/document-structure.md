@@ -115,6 +115,9 @@ code has to look for the new name if it fills that field. Undoing the
 insert removes those fields too. The same happens in `duplicate`, so a copied form page has fields
 of its own and doesn't repeat what the user types on the first one.
 
+If the document has any of the standard [metadata](#update-metadata), both calls also set its `producer` to `PDFium`, and an undo doesn't put the old
+value back. Read it first and write it again if your app needs it.
+
 Protected bytes throw `permission-denied`, and `insert` takes no password, which is why the example
 opens that PDF first. [`closeTab`](opening-and-saving.md#unlock-a-pdf) is in the opening guide.
 

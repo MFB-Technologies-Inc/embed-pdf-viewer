@@ -190,7 +190,8 @@ public typealias SaveMode = uniffi.epdf_viewer_host.SaveMode
  * outline's and the attachments'.
  *
  * `kind` is `LOCAL` for a change made through this open document and `REMOTE`
- * for one from another session. `sessionId` names the session that made it,
+ * for one from another session. Sync carries only annotations, whose events have
+ * no origin, so the outline's and the attachments' are always `LOCAL`. `sessionId` names the session that made it,
  * `subject` its authenticated user (`null` locally), and `at` when, as an
  * ISO 8601 string. `serverSequence` is the server's sequence number for the
  * change, `null` until it has one. `transaction` is set when several changes

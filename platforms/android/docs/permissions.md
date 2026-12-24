@@ -1,9 +1,10 @@
 # Permissions
 
 A viewer's scope is the list of things its user may do. A call outside it is refused with
-`permission-denied`, with one exception: nothing checks the calls that [apply
+`permission-denied`, with two exceptions. Nothing checks the calls that [apply
 redactions](redaction.md#check-permissions), so ask `redaction.canApply()` yourself before you make
-one. This page has the full list, the scopes for some common roles, and what to do about buttons
+one. And signing a field that asks for a certification
+[certifies the document](signatures.md#choose-what-a-signing-does), even without `doc.sign.certify`. This page has the full list, the scopes for some common roles, and what to do about buttons
 that would be refused.
 
 You set the scope once, on the config, and it holds for every document that viewer opens:
@@ -66,7 +67,7 @@ question, ask `viewer.allows(permission, document)`.
 | `doc.redact` | Apply redactions, with `doc.pages.modify` and `doc.annotate.modify`. Your app has to check it | `redaction.canApply()` |
 | `doc.annotate.read` | See annotations | `annotations.canRead()` |
 | `doc.annotate.modify` | Create, change and delete anyone's annotations | `annotations.canCreate()`, `canUpdate(ref)`, `canDelete(ref)` |
-| `doc.annotate.import` | Import annotations under their original authors | `allows` |
+| `doc.annotate.import` | Import annotations under their original authors, and [edit in server order](sync.md#let-a-server-order-the-edits) | `allows` |
 | `doc.forms.read` | See form fields and their values | `form.canRead()` |
 | `doc.forms.fill` | Fill in fields | `form.canFill(ref)` |
 | `doc.forms.modify` | Create, change and delete fields | `form.canDesign()` |
@@ -77,7 +78,7 @@ question, ask `viewer.allows(permission, document)`.
 | `doc.attachments.modify` | Add and remove attached files | `attachments.canAdd()`, `canRemove(file)` |
 | `doc.outline.modify` | Change the outline | `outline.canEdit()` |
 | `doc.sign` | Sign any field | `signatures.canSign(field)` |
-| `doc.sign.certify` | Certify | `signatures.canCertify()` |
+| `doc.sign.certify` | Certify with `certify`. A field that [asks for it](signatures.md#choose-what-a-signing-does) certifies without this | `signatures.canCertify()` |
 
 `*` grants everything, and `pdf.permissions` whatever [the PDF allows](#what-the-pdf-allows). A
 misspelled `doc.` entry isn't skipped: every open fails with `invalid-input`. So does a single word, such as

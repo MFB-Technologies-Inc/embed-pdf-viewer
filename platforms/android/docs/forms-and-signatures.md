@@ -220,12 +220,15 @@ keep those.
 
 | Event | When |
 | --- | --- |
-| `FormEventValueChanged` | A field's value changed: the user, your code, a script, undo or another person |
+| `FormEventValueChanged` | A field's value changed: the user, your code, a script or an undo |
 | `FormEventValidationRejected` | The form [refused a value](#calculations-formats-and-refused-values) |
 | `FormEventFocusChanged` | The cursor went to another field, or left the form |
 | `FormEventFieldCreated`, `FormEventFieldUpdated`, `FormEventFieldDeleted` | A field was added, changed or removed |
 | `FormEventGroupsChanged`, `FormEventDesignGroupChanged` | The named groups, or who the next placed field is for |
 | `FormEventResynced` | The fields were read again: read what you show again too |
+
+These are changes to this open document only. [Sync](sync.md) doesn't carry form fields, so pass answers on
+yourself: send `exportValues()` and read them with `importValues()` in the other copy.
 
 ## Calculations, formats and refused values
 
@@ -564,7 +567,7 @@ class FieldEditor(private val viewer: PdfViewer, private val document: DocumentI
                 }
             },
         )
-        // An undo, a reset, a calculation or another person can change the value too.
+        // An undo, a reset or a calculation can change the value too.
         val changes = scope.launch {
             try {
                 form.observeEvents().collect { event ->

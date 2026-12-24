@@ -501,7 +501,7 @@ public typealias FormSubmissionValueNameOnly = uniffi.epdf_plugin_actions.FormSu
 public typealias DocumentVerb = uniffi.epdf_plugin_actions.DocumentVerb
 
 /**
- * Wraps a tree in the engine's JSON shape (`{root, incomplete, warningFlags, warnings}`).
+ * Wraps a tree in the engine's JSON shape (`{root, incomplete, warnings}`).
  * Throws `invalid-input` for malformed JSON. Decoding checks JSON syntax only.
  */
 public fun uniffi.epdf_plugin_actions.PdfActionTree.Companion.decode(json: String): PdfActionTree =

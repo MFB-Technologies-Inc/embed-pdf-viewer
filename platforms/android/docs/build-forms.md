@@ -530,8 +530,8 @@ it, so repair before the user starts editing.
 ## Undo, events and permissions
 
 Each call is one undo step, an import or a repeat over many pages included. `observeEvents()` reports
-`FormEventFieldCreated`, `FormEventFieldUpdated` and `FormEventFieldDeleted` for your own changes, for
-undo, and for other people's. Four changes have no form event: undoing a delete or redoing a create, `updateWidget`,
+`FormEventFieldCreated`, `FormEventFieldUpdated` and `FormEventFieldDeleted` for your own changes and for
+undo. Four changes have no form event: undoing a delete or redoing a create, `updateWidget`,
 `reorderCalculations`, and changing which box is on top. Moving, resizing, turning or restyling a box by
 touch or through the annotation selection counts as `updateWidget`. For the first, collect `HistoryEventUndone` from the history plugin, which covers redo too. `FormEventDesignGroupChanged` and `FormEventGroupsChanged` tell a signer
 picker to update.

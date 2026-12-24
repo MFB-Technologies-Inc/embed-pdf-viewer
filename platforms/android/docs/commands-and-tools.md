@@ -477,7 +477,7 @@ own:
 | Tool | A drag | Also |
 |---|---|---|
 | `ToolId.POINTER` | selects text | selects annotations, fills forms, follows links |
-| `ToolId.PAN` | scrolls | moves annotations, follows links |
+| `ToolId.PAN` | scrolls | moves annotations, fills forms, follows links |
 | `ToolId.ZOOM` | nothing: [drive it yourself](viewing.md#zoom-to-an-area) | none of these |
 | `ToolId.SNAPSHOT` | takes a picture of an area | comes with the render plugin |
 

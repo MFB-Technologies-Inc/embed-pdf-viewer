@@ -79,9 +79,10 @@ import java.io.IOException
  * of the selected file or remove it.
  *
  * Tapping a row selects its file; TalkBack reads the row's name, its
- * description and size, and whether it is selected. A file whose bytes are
- * still loading shows a progress indicator, and a file that lives in a page
- * annotation has a button that shows it on its page.
+ * description and size, and whether it is selected. A file that is still being
+ * added, or whose page annotation has an unconfirmed change, shows a progress
+ * indicator. A file that lives in a page annotation has a button that shows it
+ * on its page.
  *
  * Import opens the system's document picker for any number of files and
  * attaches them through [AttachmentModel.importFiles]. "Save copy…"
