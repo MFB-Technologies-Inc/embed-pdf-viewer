@@ -323,7 +323,8 @@ suspend fun usePersonalMark(viewer: PdfViewer, document: DocumentInfo, assetId: 
         // Signs, draws or asks, by the signature mode.
         viewer.signatures(document).place(SignatureMarkAsset(assetId), SignaturePlaceTargetField(field))
     } else {
-        // The next tap decides: into the signature or image field under it, or else a stamp on the page.
+        // A tap decides: into the signature or image field under it, or else a stamp on the page. It stays
+        // armed until a field takes it, and a signing that fails after a tap reports nothing.
         viewer.stamps().arm(assetId, document)
     }
     // endregion

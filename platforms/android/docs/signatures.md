@@ -604,7 +604,8 @@ if (field != null) {
     // Signs, draws or asks, by the signature mode.
     viewer.signatures(document).place(SignatureMarkAsset(assetId), SignaturePlaceTargetField(field))
 } else {
-    // The next tap decides: into the signature or image field under it, or else a stamp on the page.
+    // A tap decides: into the signature or image field under it, or else a stamp on the page. It stays
+    // armed until a field takes it, and a signing that fails after a tap reports nothing.
     viewer.stamps().arm(assetId, document)
 }
 ```
@@ -612,8 +613,14 @@ if (field != null) {
 With an armed mark, a tap on a signature field signs, draws or asks, by the
 [signature mode](forms-and-signatures.md#draw-a-signature-without-a-certificate), and the mark is put
 away. A tap on an image field puts it in as the picture. A tap on a field that's signed or isn't the
-user's does nothing. Anywhere else it becomes a stamp. Arming needs the right to create annotations,
+user's does nothing. Anywhere else it becomes a stamp, and the mark stays armed for the next tap until you call
+`stamps().disarm(document)`. Arming needs the right to create annotations,
 which a signer with only their own fields doesn't have; `place` into a field doesn't need it.
+
+> Important: Your app isn't told when a tap with an armed mark fails to sign, for instance because the key
+> needs the user to authenticate or the timestamp authority doesn't answer. The mark is put away, and no
+> exception or event arrives. To sign with a certificate, let the user choose the field and call `place`, which
+> throws.
 
 Tapping a signed field doesn't show its details in the reader. If the user may sign the field and
 nothing locks it, the tap makes it the target, as for an empty one, so check

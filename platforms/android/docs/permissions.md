@@ -301,8 +301,8 @@ commands off for reasons of your own:
 <!-- sample: Permissions.kt#turn-off-commands -->
 ```kotlin
 val commands = viewer.commands()
-commands.setDisabledCommands(listOf("document:download"))
-commands.setDisabledCategories(listOf("snapshot"))
+commands.setDisabledCommands(listOf("document:download", "tool:snapshot"))
+commands.setDisabledCategories(listOf("snapshot")) // copy, save and clear, not the tool
 // A command the session isn't allowed to run is hidden by default. Show it disabled instead.
 commands.updateSettings(CommandsSettingsPatch(notAllowed = NotAllowedMode.DISABLE))
 

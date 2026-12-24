@@ -150,7 +150,7 @@ suspend fun turnFeaturesOff(viewer: PdfViewer) {
     commands.updateSettings(
         CommandsSettingsPatch(
             disabledCategories = listOf("history", "snapshot"),
-            disabledCommands = listOf("document:print"),
+            disabledCommands = listOf("document:print", "tool:snapshot"),
             notAllowed = NotAllowedMode.DISABLE, // show what the PDF forbids as disabled, with the reason
         ),
     )

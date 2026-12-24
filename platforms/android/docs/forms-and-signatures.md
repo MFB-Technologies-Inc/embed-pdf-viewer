@@ -221,7 +221,7 @@ keep those.
 | Event | When |
 | --- | --- |
 | `FormEventValueChanged` | A field's value changed: the user, your code, a script, undo or another person |
-| `FormEventValidationRejected` | The form refused a value, with its `messages` |
+| `FormEventValidationRejected` | The form [refused a value](#calculations-formats-and-refused-values) |
 | `FormEventFocusChanged` | The cursor went to another field, or left the form |
 | `FormEventFieldCreated`, `FormEventFieldUpdated`, `FormEventFieldDeleted` | A field was added, changed or removed |
 | `FormEventGroupsChanged`, `FormEventDesignGroupChanged` | The named groups, or who the next placed field is for |
@@ -239,16 +239,25 @@ field with a date or time format is one of those, and `validateValues()` throws 
 A `reset` that fails this way changes nothing and returns an empty list. It doesn't throw.
 
 The reader keeps a refused text in its box for the user to correct, until its page scrolls out of
-view. It doesn't show why, so show the form's message yourself:
+view. It doesn't show why, so tell the user yourself:
 
 <!-- sample: FillForms.kt#refusals -->
 ```kotlin
 viewer.form(document).observeEvents().collect { event ->
     if (event is FormEventValidationRejected) {
-        show(event.messages.firstOrNull() ?: "${event.field.name} doesn't take that value")
+        // Not event.messages: those are English, and can be a script's warnings for developers.
+        val format = event.field.format
+        show(
+            if (format is FormFieldFormatDate) "Enter a date as ${format.pattern}"
+            else "${event.field.name} doesn't take that value",
+        )
     }
 }
 ```
+
+With PDF JavaScript on, a script that refuses a value can explain why in an alert. That text goes to the
+`alert` of your [`ActionUiHandler`](links-and-actions.md#handle-web-links-alerts-and-print), never to the
+event's `messages`. They hold a reason only for the viewer's own check of dates and times.
 
 ## Move between fields
 

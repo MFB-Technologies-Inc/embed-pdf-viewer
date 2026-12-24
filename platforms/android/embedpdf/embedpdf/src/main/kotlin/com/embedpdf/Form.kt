@@ -446,8 +446,8 @@ public typealias FormSetValueStatus = uniffi.epdf_plugin_form.FormSetValueStatus
  * What [FormCapability.setValue] resolves: the field as it is now, and what the write did.
  *
  * A refused value is a result, not an error: `status` is `REJECTED`, the field keeps its old value,
- * and [FormCapability.observeEvents] sends [FormEventValidationRejected] with the script's
- * messages.
+ * and [FormCapability.observeEvents] sends [FormEventValidationRejected]. The alert of a script
+ * that refused goes to [ActionUiHandler].
  */
 public typealias FormSetValueResult = uniffi.epdf_plugin_form.FormSetValueResult
 /**
@@ -569,7 +569,7 @@ public typealias FormActivationResultDispatched = uniffi.epdf_plugin_form.FormAc
  * [FormField]. [FormEventFieldDeleted] carries the removed field's `fieldRef`. All four carry
  * who made the change (`originJson`, as JSON).
  * [FormEventFocusChanged] says which field and box the cursor is in now, `null` when it left the
- * form. [FormEventValidationRejected] carries the messages of the rule that refused a value.
+ * form. [FormEventValidationRejected] says that a value was refused.
  * [FormEventResynced] says the whole form was read again. [FormEventDesignGroupChanged] and
  * [FormEventGroupsChanged] follow [FormCapability.setDesignGroup],
  * [FormCapability.setDesignAssignment] and [FormCapability.setGroups].
@@ -596,7 +596,9 @@ public typealias FormEventFieldUpdated = uniffi.epdf_plugin_form.FormEvent.Field
  */
 public typealias FormEventFieldDeleted = uniffi.epdf_plugin_form.FormEvent.FieldDeleted
 /**
- * A [FormEvent]: a rule refused a value for `field`, with the rule's messages.
+ * A [FormEvent]: a value for `field` was refused. `messages` has the reason when the viewer's own
+ * check of a date or time refused it. When a PDF script did, it holds only the script's warnings for
+ * developers, if any, and the script's alert goes to [ActionUiHandler].
  */
 public typealias FormEventValidationRejected = uniffi.epdf_plugin_form.FormEvent.ValidationRejected
 /**

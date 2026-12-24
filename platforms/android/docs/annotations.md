@@ -385,9 +385,9 @@ private fun FreeTextEditor(
 }
 ```
 
-An edit starts when the user places a box with `ToolId.FREE_TEXT`, or when your app calls
-`drafts.beginTextEdit(ref)`, from a button for the selected annotation, say. If you offer that
-tool, you need an editor: without one the user gets an empty box and nowhere to type. A double tap
+An edit starts when the user places a box with `ToolId.FREE_TEXT` or finishes a callout with
+`ToolId.FREE_TEXT_CALLOUT`, or when your app calls `drafts.beginTextEdit(ref)`, from a button for the
+selected annotation, say. If you offer either tool, you need an editor: without one the user gets an empty box and nowhere to type. A double tap
 zooms the page and never starts an edit.
 
 Send the whole text to `drafts.draftContents` on each change. The annotation takes it at once, and
@@ -506,7 +506,7 @@ A tool starts with its own style and decides what a touch makes. Activate one wi
 | `INK`, `INK_HIGHLIGHT` | Draws |
 | `INK_ERASER` | Rubs over ink |
 | `FREE_TEXT` | Drags a box, or taps for one of 180 by 40 points, then types |
-| `FREE_TEXT_CALLOUT` | Points at the spot, then places the bend and the box |
+| `FREE_TEXT_CALLOUT` | Points at the spot, places the bend and the box, then types |
 | `NOTE`, `ATTACHMENT` | Taps to place a 20 by 20 point icon. The note is empty until you [ask for its comment](comments.md#run-a-review) |
 | `STAMP` | Taps to place a picture |
 | `LINK` | Drags the area. The link leads nowhere until you set its target: on `AnnotationEventCreated`, ask for one and [update it](#create-read-and-update-annotations) with a `LinkAnnotationPatch` |

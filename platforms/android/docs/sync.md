@@ -293,7 +293,7 @@ An open, or the unlock, that can't use the storage throws one of these:
 |---|---|---|
 | `permission-denied` | The user lacks `doc.annotate.read`, `doc.download`, `doc.annotate.modify` or `doc.annotate.import`, or a signature forbids changing annotations | Open again without `syncStorage` |
 | `storage-busy` | Another writer holds the slot | Close the document in the other window or process |
-| `storage-unavailable` | Your storage threw | Fix the cause and open again |
+| `storage-unavailable` | Your storage threw, or answered the claim with `ABORTED` | Fix the cause and open again |
 | `storage-timeout` | Your storage was too slow | Try again, or raise `storageTimeoutMs` |
 | `restore-timeout` | The restore was too slow | Try again, or raise `workerTimeoutMs` |
 | `missing-checkpoint` | The slot is empty, with `requireExisting` | The edits are gone from this device. Open without it. |

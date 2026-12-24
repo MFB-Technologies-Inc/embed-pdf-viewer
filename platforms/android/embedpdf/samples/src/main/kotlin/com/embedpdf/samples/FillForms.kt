@@ -94,12 +94,17 @@ suspend fun fillEveryKind(viewer: PdfViewer, document: DocumentInfo) {
     // endregion
 }
 
-/** Shows what the form says when it refuses a value. */
+/** Tells the user when the form refuses a value. */
 suspend fun showRefusals(viewer: PdfViewer, document: DocumentInfo, show: (String) -> Unit) {
     // region refusals
     viewer.form(document).observeEvents().collect { event ->
         if (event is FormEventValidationRejected) {
-            show(event.messages.firstOrNull() ?: "${event.field.name} doesn't take that value")
+            // Not event.messages: those are English, and can be a script's warnings for developers.
+            val format = event.field.format
+            show(
+                if (format is FormFieldFormatDate) "Enter a date as ${format.pattern}"
+                else "${event.field.name} doesn't take that value",
+            )
         }
     }
     // endregion

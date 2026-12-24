@@ -139,7 +139,8 @@ document".
 
 A category covers a group of commands. The standard ones are `zoom`, `page`, `view`, `tool`,
 `selection`, `annotation`, `history`, `snapshot` and `document`. You can nest your own with dots:
-turning off `app` also turns off `app.reading`.
+turning off `app` also turns off `app.reading`. `snapshot` covers copying, saving and clearing a picture
+that's been taken. The tool that takes one is in `tool`, so turn off `tool:snapshot` by its id too.
 
 <!-- sample: CommandsAndTools.kt#turn-off -->
 ```kotlin
@@ -147,7 +148,7 @@ val commands = viewer.commands()
 commands.updateSettings(
     CommandsSettingsPatch(
         disabledCategories = listOf("history", "snapshot"),
-        disabledCommands = listOf("document:print"),
+        disabledCommands = listOf("document:print", "tool:snapshot"),
         notAllowed = NotAllowedMode.DISABLE, // show what the PDF forbids as disabled, with the reason
     ),
 )

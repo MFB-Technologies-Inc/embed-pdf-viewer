@@ -159,6 +159,10 @@ if (activation is LinkActivationUri) openLink(context, activation.uri)
 `openLink` opens web, mail and phone links and refuses anything else. It's in
 [Open links safely](links-and-actions.md#open-links-safely), with the reasons.
 
+With the `actions` plugin installed, that plugin runs a bookmark's action instead. `activate` returns
+`LinkActivationDispatched`, and a web address goes to your
+[UI handler](links-and-actions.md#handle-web-links-alerts-and-print).
+
 In the recursive helper, `outline` is the loaded capability, `parent` is `null` at the root
 or the parent item's ref, and `depth` determines the indentation.
 
