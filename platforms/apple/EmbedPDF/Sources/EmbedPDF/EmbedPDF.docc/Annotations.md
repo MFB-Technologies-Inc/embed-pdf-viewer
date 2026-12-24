@@ -212,7 +212,8 @@ let marks = try await annotations.drafts.createFromSelection(tool: .highlight)
 It makes one annotation on each page the selection covers, with the tool's style, and returns an empty
 list when nothing is selected. It skips pages whose text isn't loaded, without an error, so call
 ``SelectionCapability/ensureLoaded(_:)`` for each page before you mark a selection made in code, such as after
-`selectAll()`. It needs the selection plugin.
+`selectAll()`. With dozens of pages, the returned list can leave out some of the new annotations, so read
+``AnnotationCapability/list(_:)`` to find them all. It needs the selection plugin.
 
 A mark stores where the text is, not what it says. If you want the words later, put them in `contents`
 when you create it. PDF apps then show them as the mark's comment.

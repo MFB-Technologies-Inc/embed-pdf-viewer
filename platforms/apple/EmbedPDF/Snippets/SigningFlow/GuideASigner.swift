@@ -94,6 +94,7 @@ struct SigningBar: View {
     for await event in form.events {
       switch event {
       case let .validationRejected(field, messages):
+        // With JavaScript on, `messages` isn't a reason to show: use only a text of your own.
         let reason = messages.first ?? "That value doesn't fit."
         refused[field.name] = "“\(field.alternateName ?? field.name)”: \(reason)"
         message = refused[field.name]

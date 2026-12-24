@@ -137,14 +137,17 @@ actions plugin and a JavaScript engine (see <doc:LinksAndActions>), and with
 | `validation: .none` | Takes every value |
 
 A refused value comes back with the status `.rejected`. The old value stands, and
-`.validationRejected` names the field. Its `messages` has the reason when a date or time doesn't fit its format, and
-is empty when a script refused the value. A script shows its own message through the `alert` of your
-``ActionUiHandler`` (<doc:LinksAndActions>), so keep a default text ready.
+`.validationRejected` names the field. Without JavaScript, its `messages` has a reason to show: the date or time doesn't
+fit its format. With JavaScript on, don't show `messages`. It's usually empty, and otherwise holds technical notes, such
+as `app.beep is not supported in v1`. The script's own message goes to the `alert` of your ``ActionUiHandler``
+(<doc:LinksAndActions>), so show a text of your own.
 
-A script with an error in it doesn't stop the write. A broken rule accepts any value, here and in
-``FormCapability/validateValues()``, and a broken calculation leaves the old total. The error arrives only as
-`.scriptDiagnosticReported` on the `events` of ``ActionsCapability``. A script that runs out of time does throw, and
-then nothing is written.
+A script with an error in it doesn't stop the write. A broken rule accepts any value, and a broken calculation leaves
+the old total. The error arrives only as `.scriptDiagnosticReported` on the `events` of ``ActionsCapability``.
+``FormCapability/validateValues()`` also takes a broken rule as passed, and reports nothing at all.
+
+When a script runs out of time, nothing is written. `setValue` and `validateValues()` throw, `setValues` and
+`importValues` list the field in `failed`, and `reset` returns no fields.
 
 > Warning: With JavaScript on, a write that has to run more than one script currently throws
 > `operation-failed` with the message `ScriptBudget.maxExecutionMs must be a positive safe integer`.
@@ -268,7 +271,7 @@ A write that throws sends no event. When the form layer made it, the error is in
 | `FormEvent` | When |
 |---|---|
 | `.valueChanged` | A field has a new value, calculated ones included |
-| `.validationRejected` | A rule refused a value. `messages` is empty when the rule was a script |
+| `.validationRejected` | A rule refused a value. With JavaScript on, `messages` isn't a reason to show |
 | `.focusChanged` | The cursor moved to another box, or left the form |
 | `.fieldCreated`, `.fieldUpdated`, `.fieldDeleted` | A field was made, changed or deleted |
 | `.groupsChanged`, `.designGroupChanged` | The signers, or whom new fields are for, changed |

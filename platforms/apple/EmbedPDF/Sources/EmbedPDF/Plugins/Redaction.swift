@@ -169,7 +169,8 @@ public struct RedactionCapability: Sendable {
   /// page before you mark a selection made in code.
   ///
   /// - Returns: The new marks; empty when nothing is selected, or when no
-  ///   selected page's text is loaded.
+  ///   selected page's text is loaded. With dozens of pages it can leave out
+  ///   marks that were made, so read ``pending(on:)`` for all of them.
   /// - Throws: ``PDFError/Code/permissionDenied`` without
   ///   `annotations:create`; ``PDFError/Code/unsupported`` when the viewer
   ///   has no selection plugin; ``PDFError/Code/operationCancelled`` when

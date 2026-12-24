@@ -73,6 +73,7 @@ struct FormKiosk: View {
         await count(form)
       case .resynced: await count(form)
       case let .validationRejected(field, messages):
+        // With JavaScript on, `messages` isn't a reason to show: use only a text of your own.
         let reason = messages.first ?? "That value doesn't fit."
         refused[field.name] = "“\(field.alternateName ?? field.name)”: \(reason)"
         problem = refused[field.name]

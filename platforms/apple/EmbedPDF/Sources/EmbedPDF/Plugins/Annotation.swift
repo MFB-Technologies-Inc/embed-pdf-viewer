@@ -1129,7 +1129,8 @@ public struct AnnotationDraftsCapability: Sendable {
   /// a markup tool, one annotation per page. Empty when nothing is
   /// selected. Pages whose text isn't loaded are skipped without an error, so
   /// call ``SelectionCapability/ensureLoaded(_:)`` for each page before you
-  /// mark a selection made in code. `clear` drops the text selection afterwards; leaving it out
+  /// mark a selection made in code. With dozens of pages the result can leave
+  /// out annotations that were made. `clear` drops the text selection afterwards; leaving it out
   /// is `true`, as in the engine (`AnnotationDraftsHandle::create_from_selection`
   /// in `crates/plugins/annotation/src/ffi/drafts.rs`).
   public func createFromSelection(tool toolID: ToolID, clear: Bool = true)

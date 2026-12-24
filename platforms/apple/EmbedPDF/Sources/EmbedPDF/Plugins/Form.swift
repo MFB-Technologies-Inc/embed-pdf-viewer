@@ -240,8 +240,8 @@ public typealias FormSetValueStatus = EmbedPDFBindings.FormSetValueStatus
 ///
 /// A refused value is a result, not an error: `status` is `.rejected`, the
 /// field keeps its old value, and the form's events stream sends
-/// `.validationRejected`. Its messages are empty when a script refused the
-/// value: a script shows its own through `ActionUiHandler`.
+/// `.validationRejected`. With JavaScript on, its messages are technical
+/// notes, if any: a script shows its own through `ActionUiHandler`.
 public typealias FormSetValueResult = EmbedPDFBindings.FormSetValueResult
 /// What a batch write did, field by field: the fields it wrote
 /// (`applied`), the names it passed over (`skipped`, from
@@ -323,8 +323,8 @@ public typealias FormActivationResult = EmbedPDFBindings.FormActivationResult
 /// carry the field and who made the change (`originJson`, as JSON).
 /// `.focusChanged` says which field and box the cursor is in now, `nil`
 /// when it left the form. `.validationRejected` names the field
-/// whose value was refused; its messages say why for a date or time format,
-/// and are empty when a script refused it. `.resynced` says the whole form was read
+/// whose value was refused; without JavaScript its messages say why, and
+/// with it they hold technical notes, if any. `.resynced` says the whole form was read
 /// again. `.designGroupChanged` and `.groupsChanged` follow
 /// `FormCapability.setDesignGroup(_:)`,
 /// `FormCapability.setDesignAssignment(_:)` and

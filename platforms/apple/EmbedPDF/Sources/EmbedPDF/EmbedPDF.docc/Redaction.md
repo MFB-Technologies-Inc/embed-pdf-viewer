@@ -30,15 +30,18 @@ marks an area. From code:
 | ``RedactionCapability/markMatches(_:on:)`` | every search match, one mark each |
 
 > Warning: `markSelection()` marks only the pages whose text is loaded, and skips the rest without an error. After
-> `selectAll()`, or any selection you make in code, that can be no page at all. Load every page first, then
-> compare the pages of the marks you get back with the ones you expect:
+> `selectAll()`, or any selection you make in code, that can be no page at all. Load every page first. Don't
+> rely on the list you get back either: with dozens of pages it can leave out marks that were made. Read
+> ``RedactionCapability/pending(on:)`` instead, compare its pages with the ones you expect, and apply those marks:
 >
 > ```swift
 > for info in try await viewer.pages(of: document) {
 >   try await selection.ensureLoaded(info.page)
 > }
 > try await selection.selectAll()
-> let marks = try await redaction.markSelection()
+> _ = try await redaction.markSelection()
+> // Marks made earlier, or that came with the file, are in here too.
+> let marks = try await redaction.pending()
 > ```
 
 `markMatches` runs through the search plugin, so it replaces the search the user has open. Cancelling
