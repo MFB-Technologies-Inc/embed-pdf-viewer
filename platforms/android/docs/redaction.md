@@ -7,8 +7,9 @@ still be selected, copied and searched. Use `viewer.redaction(document)` to get 
 
 Enable `interaction`, `annotation` and `redaction` in the
 [viewer config](plugins.md#build-a-viewer-config).
-Marking the selection also needs `selection`, and marking search matches needs `search`. Without
-the one it needs, the call throws `unsupported`.
+The redact tool and marking the selection also need `selection`, and marking search matches needs
+`search`. Without `selection` there is no redact tool, and activating it throws `not-found`, although
+`canMark()` is `true`. The two calls throw `unsupported` without the plugin they need.
 
 [`RedactionCapability`]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-redaction-capability/index.html
 

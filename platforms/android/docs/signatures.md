@@ -425,8 +425,9 @@ every certificate. `missing` lists what stands in the way: `NO_TIMESTAMP`, `UNTR
 or `REVOKED`, with the certificate's name. `expiresAt` is the day the last timestamp's certificate
 expires. After that the timestamp is no longer trusted, and once the signer's certificate has expired
 too, the signature drops to `VALID_UNTRUSTED`. `addValidationInfo` doesn't renew it: it adds another
-document timestamp only when it stored new answers, or when a signature has none over it.
-`documentTimestampedAt` is the last document timestamp over it, or `null`.
+document timestamp only when it stored new answers, or when a signature has none
+over it that you trust. `documentTimestampedAt` is the last document timestamp over it that you trust, or
+`null`.
 
 ### Warn before a save breaks a signature
 

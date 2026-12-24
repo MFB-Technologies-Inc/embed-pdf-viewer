@@ -431,7 +431,7 @@ form.updateSettings(
 form.refresh() // without it, fields on screen can still be filled in
 ```
 
-The settings apply to every open document. A form that's on screen keeps its old ones, and its fields can
+The settings apply to every open document. A form that's on screen keeps its old tints, and its fields can
 still be filled in, until `refresh()` is called for its document. `resetSettings()` brings back the ones the plugin started
 with. These colors are drawn over the page and never saved in the PDF.
 

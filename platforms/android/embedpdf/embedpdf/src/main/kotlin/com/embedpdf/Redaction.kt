@@ -118,7 +118,9 @@ public typealias RedactionEventPendingChanged = uniffi.epdf_plugin_redaction.Red
  * `instance-closed` after it closes. [observeEvents] completes.
  *
  * [markSelection] also needs the selection plugin and [markMatches] the
- * search plugin; without it each throws `unsupported`.
+ * search plugin; without it each throws `unsupported`. The redact tool
+ * ([ToolId.REDACT]) needs the selection plugin too, and isn't registered
+ * without it.
  *
  * A mark, unmark, label change or apply that started lands even when the
  * caller is cancelled, and the caller then sees its cancellation rather than

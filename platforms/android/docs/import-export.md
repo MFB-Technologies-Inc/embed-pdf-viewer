@@ -135,11 +135,13 @@ annotations, rather than to add what's new.
 ### Annotations that stop an import
 
 Some annotations made in other apps export fine but can't be created again. One of them makes the whole
-import throw `invalid-input`, with nothing added and nothing in `droppedJson`:
+import throw `invalid-input`, with nothing added and nothing in `droppedJson`. For example:
 
 - a text box in a font other than the [standard ones](annotation-types.md#fonts), such as Calibri, or without a font
 - a stamp without a picture, or an attached file without the file
 - a mark on text, such as a highlight, without `quadPoints`
+- a text box with a callout line that isn't marked as a callout, or a note with a `state` of its own and no
+  `stateModel`
 
 `duplicate` fails on them too. Leave them out with the `refs` of `export`, together with their replies, the
 members of their group and their popup, because each of those brings the annotation back into the text. If you

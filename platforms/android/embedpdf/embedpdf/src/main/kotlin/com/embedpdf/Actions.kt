@@ -35,8 +35,8 @@ public typealias ActionsSettingsPatch = uniffi.epdf_plugin_actions.ActionsSettin
 public typealias ActionsJavaScriptSettings = uniffi.epdf_plugin_actions.ActionsJavaScriptSettings
 /**
  * A change to the JavaScript settings. `enabled` reaches documents opened after it, since a
- * document's script realm starts when it opens. `identity` replaces the identity whole, and
- * `clearIdentity` goes back to the document's user.
+ * document's script realm starts when it opens. `identity` changes the fields it names and
+ * keeps the others as they were set. `clearIdentity` goes back to the document's user.
  */
 public typealias ActionsJavaScriptSettingsPatch = uniffi.epdf_plugin_actions.ActionsJavaScriptSettingsPatch
 /**
@@ -57,7 +57,8 @@ public typealias ActionsScriptIdentitySettingRegisteredProvider =
     uniffi.epdf_plugin_actions.ActionsScriptIdentitySetting.RegisteredProvider
 /**
  * Who scripts think the user is (`identity.name` and its siblings in PDF JavaScript's `identity`):
- * name, login name, corporation and email. A `null` field keeps what the document's user says.
+ * name, login name, corporation and email. In a change, a `null` field keeps
+ * what was set before, or else what the document's user says.
  */
 public typealias ActionsScriptIdentity = uniffi.epdf_plugin_actions.ActionsScriptIdentity
 /**

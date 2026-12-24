@@ -428,7 +428,8 @@ email are empty unless you set them here. Replace the name and id if a document 
 viewer.actions(document).updateSettings(
     ActionsSettingsPatch(
         javascript = ActionsJavaScriptSettingsPatch(
-            // Empty text gives a script nothing. A field left out falls back to the document's user.
+            // Empty text gives a script nothing. A field left out keeps what you set before,
+            // or else what the document's user says.
             identity = ActionsScriptIdentity(name = "Reader", loginName = "", corporation = "", email = ""),
         ),
     ),

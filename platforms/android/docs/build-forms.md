@@ -488,7 +488,7 @@ println("left out: ${result.droppedJson}")
 | Option | Values |
 | --- | --- |
 | `pages` | `"same"` (default) matches the document's own page refs, for the file the design came from. `"by-position"` matches first page to first page. A list of `{"from":…,"to":…}` page refs maps them yourself. |
-| `attribution` | `"restore"` (default) keeps who created each field and needs `doc.forms.import`. `"stamp"` records the current user. |
+| `attribution` | `"restore"` (default) keeps who created each field and needs `doc.forms.import`. `"stamp"` records the current user, and needs the [right to give fields](#undo-events-and-permissions) to the groups they're in, or to anyone. Without it the import throws `permission-denied`. |
 | `values` | `false` leaves the fields empty |
 
 Every page the fields use must map to a page, or the import throws before it changes anything. These

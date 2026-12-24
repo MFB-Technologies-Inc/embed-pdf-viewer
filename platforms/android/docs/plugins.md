@@ -101,7 +101,7 @@ call it the hub.
 | `outline` | none | `OutlineCapability`, `OutlineModel`, `OutlinePanel` | `outline = true` |
 | `attachment` | none | `AttachmentCapability`, `AttachmentModel`, `AttachmentPanel` | `attachment = true` |
 | `form` | `FORMS` | `FormCapability`, `FormLayerModel`, `FormLayer` | `interaction = true, form = FormConfig()` |
-| `redaction` | none | `RedactionCapability` | `interaction = true, annotation = "", redaction = RedactionConfig()` |
+| `redaction` | none | `RedactionCapability` | `interaction = true, annotation = "", redaction = RedactionConfig()` (with `selection = true` for the redact tool) |
 | `measurement` | none | `MeasurementCapability` | `interaction = true, annotation = "", measurement = MeasurementConfig()` |
 | `stamp` | none | `StampCapability`, `FileStampLibraryStore` | `stamp = StampConfig()` (with `interaction = true, annotation = ""` to place) |
 | `page-edit` | none | `PageEditCapability` | `pageEdit = true` |
@@ -142,6 +142,9 @@ package ships:
 > Note: The facade targets Kotlin callers. Its API can surface generated `uniffi.*` types
 > through typealiases. The supported API is `com.embedpdf.*`. An engine change can rename a
 > generated type without notice.
+
+The annotation tools that work on text, such as `HIGHLIGHT`, `UNDERLINE` and `REDACT`, need `selection`.
+Without it they aren't registered, and activating one throws `NOT_FOUND`.
 
 Some calls need a second plugin and throw `UNSUPPORTED` when it is absent.
 `RedactionCapability.markSelection()` needs `selection` and `markMatches()` needs `search`.

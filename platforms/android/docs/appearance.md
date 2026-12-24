@@ -53,8 +53,9 @@ Marks over the page have settings of their own, which the theme doesn't touch:
 | Text while you type in a field | `FormFieldSettingsPatch.color` | `#1f2a44` |
 | Placeholder of an empty field | `FormFieldSettingsPatch.placeholder` | `rgb(31 42 68 / 0.55)` |
 
-Set them when a document is ready, and again whenever they should change. Each applies at once, to
-every open document. In this reader, your app says with `darkPages` whether the document has dark
+Set them when a document is ready, and again whenever they should change. They apply to
+every open document, and at once, except the three tints: a form that's on screen keeps its old ones until
+you call `refresh()` on its form. In this reader, your app says with `darkPages` whether the document has dark
 pages:
 
 <!-- sample: Appearance.kt#change-colors -->

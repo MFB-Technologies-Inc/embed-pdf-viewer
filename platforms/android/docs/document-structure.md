@@ -104,7 +104,9 @@ try {
 ```
 
 The pages bring their annotations and form fields. A field whose name is taken gets a number:
-`name` becomes `name_2`. Your code has to look for the new name if it fills that field. Undoing the
+`name` becomes `name_2`. In a name with dots the first part gets it, so `address.city` becomes
+`address_2.city`, and every other `address` field of the inserted pages becomes an `address_2` one too. Your
+code has to look for the new name if it fills that field. Undoing the
 insert removes those fields too. The same happens in `duplicate`, so a copied form page has fields
 of its own and doesn't repeat what the user types on the first one.
 
