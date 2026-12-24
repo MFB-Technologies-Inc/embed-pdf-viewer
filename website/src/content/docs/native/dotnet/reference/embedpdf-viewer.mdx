@@ -28487,8 +28487,9 @@ Public MustInherit Class DocumentSync
 A document's annotation sync. Get the one that matches how it was opened
 with [GetSyncAsync(DocumentInfo, CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-109eb663a8de5abc21cc5475), or name the order
 with [GetClientSync(DocumentInfo)](/docs/native/dotnet/reference/embedpdf-viewer#api-98a78371d94d284b22c50a31) or
-[GetServerSync(DocumentInfo)](/docs/native/dotnet/reference/embedpdf-viewer#api-0bd64db4cb7ae86037cbbbad), whose calls throw
-[WrongSyncOrder](/docs/native/dotnet/reference/embedpdf-viewer#api-8f8a5e8c447dc284658f7ec1) for a document of the other order.
+[GetServerSync(DocumentInfo)](/docs/native/dotnet/reference/embedpdf-viewer#api-0bd64db4cb7ae86037cbbbad). The calls that send
+changes or settle submissions throw [WrongSyncOrder](/docs/native/dotnet/reference/embedpdf-viewer#api-8f8a5e8c447dc284658f7ec1)
+for a document of the other order. The calls declared here work in both.
 
 #### Remarks
 
@@ -28557,7 +28558,8 @@ Public NotInheritable Class DocumentSync.Client Inherits DocumentSync
 ```
 
 Client order: the records each local write makes, to send to other
-copies of the same file, and the records they send back. Its calls throw
+copies of the same file, and the records they send back. [ObserveChangesAsync(CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-d9df37961e3dee432eae0982)
+and [OnChangeAsync(Func\<SyncChange, Task>, CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-dc9b77b5107e29dca24db886) throw
 [WrongSyncOrder](/docs/native/dotnet/reference/embedpdf-viewer#api-8f8a5e8c447dc284658f7ec1) on a server-ordered document.
 
 ### Inheritance
@@ -28892,8 +28894,8 @@ Public NotInheritable Class DocumentSync.Server Inherits DocumentSync
 Server order: each local change waits as a [SyncSubmission](/docs/native/dotnet/reference/embedpdf-viewer#api-7a91e7afc40228c385dc7561)
 until the server's [SyncAnswer](/docs/native/dotnet/reference/embedpdf-viewer#api-05ab6288bba17ce9a82c0fda) settles it. Send what
 [PendingAsync(CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-2375efb3f66df99d53c31be2) lists, and pass each answer to
-[AnswerAsync(SyncAnswer, CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-d950f7aca76583a584d8a677). Its calls throw
-[WrongSyncOrder](/docs/native/dotnet/reference/embedpdf-viewer#api-8f8a5e8c447dc284658f7ec1) on a client-ordered document.
+[AnswerAsync(SyncAnswer, CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-d950f7aca76583a584d8a677). Those two and [ObservePendingAsync(CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-28a424a6d863b20e6d9170c9)
+throw [WrongSyncOrder](/docs/native/dotnet/reference/embedpdf-viewer#api-8f8a5e8c447dc284658f7ec1) on a client-ordered document.
 
 #### Remarks
 
@@ -67149,9 +67151,10 @@ Public Function GetClientSync(document As DocumentInfo) As DocumentSync.Client
 ```
 
 The client-order sync of <code class="paramref">document</code>, without asking the
-viewer. Its calls throw [WrongSyncOrder](/docs/native/dotnet/reference/embedpdf-viewer#api-8f8a5e8c447dc284658f7ec1) for a
-server-ordered document and [SyncDisabled](/docs/native/dotnet/reference/embedpdf-viewer#api-cdab222d61956b59d58e57ba) for
-one without sync.
+viewer. [ObserveChangesAsync(CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-d9df37961e3dee432eae0982) and
+[OnChangeAsync(Func\<SyncChange, Task>, CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-dc9b77b5107e29dca24db886) throw
+[WrongSyncOrder](/docs/native/dotnet/reference/embedpdf-viewer#api-8f8a5e8c447dc284658f7ec1) for a server-ordered document, and
+every call throws [SyncDisabled](/docs/native/dotnet/reference/embedpdf-viewer#api-cdab222d61956b59d58e57ba) for one without sync.
 
 <a id="api-ad245c16cd98654ab43f0582" />
 
@@ -67598,9 +67601,11 @@ Public Function GetServerSync(document As DocumentInfo) As DocumentSync.Server
 ```
 
 The server-order sync of <code class="paramref">document</code>, without asking the
-viewer. Its calls throw [WrongSyncOrder](/docs/native/dotnet/reference/embedpdf-viewer#api-8f8a5e8c447dc284658f7ec1) for a
-client-ordered document and [SyncDisabled](/docs/native/dotnet/reference/embedpdf-viewer#api-cdab222d61956b59d58e57ba) for
-one without sync.
+viewer. [PendingAsync(CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-2375efb3f66df99d53c31be2),
+[AnswerAsync(SyncAnswer, CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-d950f7aca76583a584d8a677) and
+[ObservePendingAsync(CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-28a424a6d863b20e6d9170c9) throw
+[WrongSyncOrder](/docs/native/dotnet/reference/embedpdf-viewer#api-8f8a5e8c447dc284658f7ec1) for a client-ordered document, and
+every call but [GetRecoveryAsync(CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-6094cf5d552b10f9dcf1943d), which returns <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>, throws [SyncDisabled](/docs/native/dotnet/reference/embedpdf-viewer#api-cdab222d61956b59d58e57ba) for one without sync.
 
 <a id="api-f7af65e622dea03895fe706f" />
 
@@ -68470,8 +68475,8 @@ public SyncIdentity? Identity { get; init; }
 Public Property Identity As SyncIdentity
 ```
 
-Who opens every document: what annotations are attributed to, what <code>:self</code> and <code>:group=</code> scopes and collaboration rights are
-checked against, and the account a server-ordered document's
+Who opens every document: what annotations are attributed to, what <code>:self</code> scopes and collaboration rights are checked against, and the
+account a server-ordered document's
 [SyncStorage](/docs/native/dotnet/reference/embedpdf-viewer#api-fdd3c92e395189fc89f829a0) belongs to. <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> opens as nobody.
 
 <a id="api-cfefe64a24d17b53c9e5adda" />

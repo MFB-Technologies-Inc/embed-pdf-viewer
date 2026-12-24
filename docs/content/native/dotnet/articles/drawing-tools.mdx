@@ -290,7 +290,8 @@ foreach (var failure in result.Failed)
 ```
 
 `Mixed` names the properties on which the selected annotations differ. `Label` is English; look
-`LabelKey` up in your own translations.
+`LabelKey` up in your own translations. `UpdateAsync` [skips a locked
+annotation](/docs/native/dotnet/articles/annotations#flags) without listing it in `Failed`.
 
 | `Control`    | In `PropertyJson`                                 | Value                                                         |
 | ------------ | ------------------------------------------------- | ------------------------------------------------------------- |

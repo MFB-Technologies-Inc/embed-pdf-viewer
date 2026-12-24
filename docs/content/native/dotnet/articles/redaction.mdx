@@ -153,6 +153,15 @@ it. Pass the same [RedactionConfig](/docs/native/dotnet/reference/embedpdf-viewe
 them. In a [RedactionLabelPatch](/docs/native/dotnet/reference/embedpdf-viewer#api-7993268a1e42a833a9d850f2), `Repeat` fills the area with the label over and
 over, and `ClearOverlayText` removes it.
 
+`FontFamily` takes the [14 standard fonts](/docs/native/dotnet/articles/drawing-tools#fonts), in lowercase as listed there, and
+the colors only the form `#rrggbb`. A wrong value isn't refused when you set it: every mark made
+after it throws `invalid-input`, in every document.
+
+> \[!IMPORTANT]
+> The fonts cover Western European text. A label in another script, such as Cyrillic or Chinese,
+> throws nothing and doesn't draw as letters, and an applied label can't be changed. Try your labels
+> on a copy first.
+
 ## Apply the marks
 
 > \[!IMPORTANT]

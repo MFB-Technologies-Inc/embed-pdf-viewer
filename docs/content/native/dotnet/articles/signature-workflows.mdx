@@ -255,8 +255,8 @@ person. `SignatureFinishOptions.Lock` chooses something else.
 `FinishAsync` throws before it writes anything when it can't start: `not-found` with no field left
 to sign, `permission-denied` for a field that isn't the user's, and `conflict` for a signed field or
 while another finish or a two-step signing is open. A missing signer shows only once the form is
-complete, as `invalid-input`. When the key or the authority fails, nothing is signed, but the date
-it wrote stays.
+complete, as `invalid-input`. When the result is `Incomplete`, or the key or the authority fails,
+nothing is signed, but the date it wrote stays. The next `FinishAsync` writes it again.
 
 > \[!TIP]
 > Ask for consent before you call it. What the signer agrees to is your app's text, and the viewer

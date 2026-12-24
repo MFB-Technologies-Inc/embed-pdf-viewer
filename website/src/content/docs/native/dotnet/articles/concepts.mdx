@@ -406,13 +406,14 @@ Your callbacks run on one of two threads, and each interface's remarks say which
 * On the kernel thread, synchronously: [IInteractionHandler](/docs/native/dotnet/reference/embedpdf-viewer#api-b6c7e4c6480ee1f4730b3108),
   [IPlatformFeedback](/docs/native/dotnet/reference/embedpdf-viewer#api-863f43744d0fdb51c18047ac), [IStageInitialViewProvider](/docs/native/dotnet/reference/embedpdf-viewer#api-ef2bdfae20b6ddb76fa2f8f3),
   [IStampLibraryStore](/docs/native/dotnet/reference/embedpdf-viewer#api-1a480434a85a0bb35c6e602a), [IFormFocusTarget](/docs/native/dotnet/reference/embedpdf-viewer#api-2126ee7d65bde0bba496ca0a), script engines, the
-  action UI and submit handlers, a command's state hooks,
-  `IStandardCommandsPlatform.SaveFile`, and the signing members that answer at once, such as
+  action UI and submit handlers, a command's state hooks, a tool's permission check,
+  `IStandardCommandsPlatform.SaveFile`, `ISyncStorageSession.Release`, and the signing members that answer at once, such as
   [ISignatureTrust](/docs/native/dotnet/reference/embedpdf-viewer#api-384df90648151296c27bf3db). Return quickly, and never wait for the viewer
   there: the viewer's next call needs the thread you're holding.
 * On the thread pool: [IDocumentFetcher](/docs/native/dotnet/reference/embedpdf-viewer#api-8592a33fa2faa82388b49ef8), [ILocaleLoader](/docs/native/dotnet/reference/embedpdf-viewer#api-f91d9e3e67e5566f99bdc200),
   [IActionExecutor](/docs/native/dotnet/reference/embedpdf-viewer#api-7fe8d52eafc006486a1e8e3b), [IAnnotationFilePicker](/docs/native/dotnet/reference/embedpdf-viewer#api-80c0478fb37124ccd3a22ee7),
-  [ISyncStorage](/docs/native/dotnet/reference/embedpdf-viewer#api-eff5856d02902bf3e6cc3821), [ISyncConnector](/docs/native/dotnet/reference/embedpdf-viewer#api-d47e31b3f32d92d2c4500cf7), a command's run, the copy members of
+  [ISyncStorage](/docs/native/dotnet/reference/embedpdf-viewer#api-eff5856d02902bf3e6cc3821) and its sessions except for `Release`,
+  [ISyncConnector](/docs/native/dotnet/reference/embedpdf-viewer#api-d47e31b3f32d92d2c4500cf7), a command's run, the copy members of
   [IStandardCommandsPlatform](/docs/native/dotnet/reference/embedpdf-viewer#api-618986ecf2152cfdae467719), and the signing members that do slow work:
   `ISignatureSigner.SignAsync`, `ISignatureTransport.PostAsync` and
   `ISignatureTrustProvider.TrustAnchorsAsync`. These may take their time.
