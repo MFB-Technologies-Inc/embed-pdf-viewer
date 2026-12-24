@@ -265,7 +265,8 @@ looking at the page doesn't show what's left.
 > drawing that's stored like a picture, with the text in it. The apply doesn't tell you.
 
 What's safe to share is an [`extract`](document-structure.md#split-a-pdf) of only the pages where you applied
-a redaction. With any other page in it, the original can come along. No call here cleans the
+a redaction. With any other page in it, the original can come along. Pictures of the pages you left out
+[can come along too](document-structure.md#split-a-pdf), so check it as well if those are confidential. No call here cleans the
 whole document, so if you have to share all of it, check the saved file with a tool that lists every
 picture inside a PDF.
 

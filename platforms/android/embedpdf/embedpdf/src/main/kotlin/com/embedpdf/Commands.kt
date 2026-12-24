@@ -36,7 +36,7 @@ public typealias NotAllowedMode = uniffi.epdf_plugin_commands.NotAllowedMode
  * `categories`.
  *
  * A command either runs, through its `runner`, or routes: it opens its
- * `menu`, toggles its `panel`, or opens its `modal`. `hooks` must list
+ * `menu`, `panel` or `modal`, or closes it when it's open already. `hooks` must list
  * exactly the hooks `runner` implements, and be empty when there's no
  * runner. The `CommandDefinition(..., handler = ...)` function builds both
  * from a [CommandHandler].

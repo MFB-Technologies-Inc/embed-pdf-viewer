@@ -1,7 +1,7 @@
 # Comments and reviews
 
-Almost every annotation can carry a comment, and people can reply to it. Links, form boxes and popups
-can't: `thread(ref)` is `null` for them, and a reply throws `operation-failed`. A comment with its replies and
+Almost every annotation can carry a comment, and people can reply to it. Links, form boxes, popups and
+annotations of a kind the library doesn't know (`AnnotationSubtype.UNSUPPORTED`) can't: `thread(ref)` is `null` for them, and a reply throws `operation-failed`. A comment with its replies and
 its review state is a thread. Use `viewer.annotations(document).threads`, an
 [`AnnotationThreadsCapability`], to read and change them. You need the `interaction` and `annotation`
 plugins.

@@ -393,8 +393,8 @@ angle, but may straighten the box when somebody edits it there.
 
 ## Links
 
-A link annotation is an area people can tap. To make an existing highlight or shape act as a link
-instead, see [Attach a link](annotations.md#attach-a-link).
+A link annotation is an area people can tap. To put a link on an existing highlight or shape
+instead, which a tap doesn't follow under the default tool, see [Attach a link](annotations.md#attach-a-link).
 
 <!-- sample: AnnotationTypes.kt#links -->
 ```kotlin

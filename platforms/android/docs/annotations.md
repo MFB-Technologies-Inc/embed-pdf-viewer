@@ -268,7 +268,8 @@ An import keeps the names it finds, unless you
 
 ## Attach a link
 
-Any annotation except a link can act as one. In a suspend function, pass its `ref` and the `page`
+Any annotation except a link can carry one. A tap follows it only
+[under some tools](links-and-actions.md#know-when-a-tap-follows-a-link), and not under the default one. In a suspend function, pass its `ref` and the `page`
 it should go to. The `threads` part of the capability reads and writes the target.
 
 <!-- sample: Annotations.kt#link -->

@@ -404,7 +404,8 @@ public class LinkCapability internal constructor(
 
     /**
      * Whether the active tool lets taps follow links: it enables `link-nav`,
-     * as [ToolId.POINTER], [ToolId.PAN] and [ToolId.FORM_FILL] do.
+     * as [ToolId.POINTER], [ToolId.PAN] and [ToolId.FORM_FILL] do. A link attached to another
+     * annotation is not followed while the tool also enables `annotation-edit`, as the first two do.
      *
      * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the
      *   document closes or the viewer is destroyed.
@@ -415,6 +416,8 @@ public class LinkCapability internal constructor(
      * Lets taps on the interaction hub follow links: under a `link-nav` tool,
      * a tap that goes down and up on one link activates it, and the outcome
      * arrives on [observeEvents] (a [LinkActivationUri] is the app's to open).
+     * A link attached to another annotation is passed over while the tool also
+     * enables `annotation-edit`.
      * A reader that forwards its pointer samples with
      * [InteractionCapability.dispatchPointer] calls this once per document. A
      * drag that starts on a link still scrolls.

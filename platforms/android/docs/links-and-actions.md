@@ -117,6 +117,11 @@ the tool. `isNavigationEngaged()` says which it is now. A
 [tool of your own](commands-and-tools.md#make-a-tool-of-your-own) keeps links live when its `enables`
 list has `link-nav`.
 
+A link attached to another annotation, such as one made with [`setLink`](annotations.md#attach-a-link), is an
+exception: its `LinkItem` has `attached` set. A tap doesn't follow it under `POINTER` or `PAN`, and no event
+arrives, although `isNavigationEngaged()` is `true`. Under `FORM_FILL` it does. Otherwise pass the
+item to `activate` from a button of your own.
+
 ### Make links visible and reachable
 
 The reader draws nothing over a link, and gives TalkBack nothing to land on. Most PDFs show their

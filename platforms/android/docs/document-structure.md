@@ -58,8 +58,8 @@ page takes its annotations with it. A bookmark to it stays in the outline and
 
 > Important: A deleted page can still be in the saved file. An incremental save keeps the original bytes, and
 > `SaveMode.REWRITE` keeps the page too when a bookmark, a link or a tag for screen readers still points at it.
-> The viewer doesn't tell you. To share a PDF without some of its pages, [`extract`](#split-a-pdf) the ones to
-> keep.
+> Its pictures can stay even when nothing points at the page. The viewer doesn't tell you. To share a PDF without
+> some of its pages, [`extract`](#split-a-pdf) the ones to keep, and read there which pictures can still come along.
 
 This suspend function arranges the pages picked in a page organizer:
 
@@ -143,6 +143,11 @@ Each file has the fields and annotations of its own pages, and the original's ti
 > Important: The copy shows layers that are hidden in the original, such as an answer key or an old version
 > of a drawing. The setting that hides them isn't copied. The same goes for pages you `insert`. The viewer has
 > no call that tells you about layers, so look at the copy before you share it.
+
+> Important: An extract can hold pictures from pages you left out. It happens when the pages of the PDF share one
+> list of their pictures, which many PDF writers do. The same goes for a drawing that's stored like a picture, with the
+> text in it. No page shows them, but someone who takes the file apart can get them out. If the other pages are
+> confidential, check the file with a tool that lists every picture inside a PDF before you share it.
 
 > Important: The files have no password, even when `document` needs one to open. `extract` asks only
 > for `doc.download`, and no permission flag in a PDF withholds that. Under the
