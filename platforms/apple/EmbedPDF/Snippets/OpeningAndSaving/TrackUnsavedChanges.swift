@@ -20,6 +20,7 @@ final class UnsavedChanges {
     let (annotations, form) = await plugins(of: session)
     let (annotationEvents, formEvents) = (annotations?.events, form?.events)
     let documentEvents = session.viewer.documentEvents
+    let historyEvents = try? await session.viewer.history(for: session.document).events
     try await annotations?.refresh()
     try await form?.refresh()
     saved = try await contents(of: session)
@@ -38,7 +39,11 @@ final class UnsavedChanges {
     async let pageChanges: Void = watch(documentEvents) { event in
       if case .pagesChanged(id) = event { true } else { false }
     }
-    _ = await (annotationChanges, formChanges, pageChanges)
+    // An undo or redo doesn't always send the event the edit sent.
+    async let undoneChanges: Void = watch(historyEvents) { event in
+      if case .undone = event { true } else { false }
+    }
+    _ = await (annotationChanges, formChanges, pageChanges, undoneChanges)
   }
 
   private func watch<Event: Sendable>(
@@ -61,8 +66,9 @@ final class UnsavedChanges {
     _ = try await session.viewer.save(session.document)
     if try await isUnfinished(session) { return true }
     let isSame = try await contents(of: session) == saved
-    // Read again: what the save waited for can have reported a change by now.
-    return hasChanges || !isSame
+    // What the save waited for can have set the flag by now, so answer with that.
+    if !isSame { hasChanges = true }
+    return hasChanges
   }
 
   /// `false` when the file is written without something: form text that didn't get in, or a callout or
@@ -96,8 +102,8 @@ final class UnsavedChanges {
     return try await plugins(of: session).annotations?.drafts.hasCreationAwaitingClick() ?? false
   }
 
-  /// The whole form, not only its events: moving or restyling a field's box, changing the calculation order
-  /// and undoing a field's deletion send no change event.
+  /// The whole form, not only its events: a change to a field's box or the calculation order, and an undo or
+  /// redo that brings a field back, send no change event.
   private func contents(of session: PDFReaderModel.Session) async throws -> [String] {
     let (annotations, form) = await plugins(of: session)
     let snapshot = try await form?.snapshot()

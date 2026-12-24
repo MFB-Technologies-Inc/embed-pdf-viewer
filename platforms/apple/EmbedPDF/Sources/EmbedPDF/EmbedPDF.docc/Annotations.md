@@ -154,7 +154,8 @@ file and link, but its own ref and name, you as its author, and today's dates.
 
 Replies and verdicts don't come along, unless you name them. A member of a group copied alone stands
 alone. `droppedJson` in the ``AnnotationDuplicateResult`` lists what the engine had to leave out, as
-`"[]"` when that's nothing. A single file over 50 MB can't be copied, and neither can more than 10,000
+`"[]"` when that's nothing. A stamp without a picture, a file attachment without its file and a text box that names no
+font, all from other apps, make the whole call throw ``PDFError/Code/invalidInput`` instead. A single file over 50 MB can't be copied, and neither can more than 10,000
 annotations or 50 MB in one call.
 
 ``AnnotationSelectionCapability/duplicate(offset:)`` copies what's selected, 10 points down and to the

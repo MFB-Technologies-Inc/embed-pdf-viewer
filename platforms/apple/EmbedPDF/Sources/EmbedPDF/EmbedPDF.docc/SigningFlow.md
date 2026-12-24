@@ -21,7 +21,7 @@ long as the open document, so keep the list on your server and set it again on e
 
 The `purpose` of a text field says what goes in it. `prefill()` writes the signer's name and the
 date from it, and `finish` writes the day of signing into each `date-signed` field the signer
-may fill, over any date already in it. It leaves an `.anyone` field alone. The purposes are `name`, `email`, `organization`, `organization-title`, `date-signed`, `signature` and
+may fill, over any date already in it. The purposes are `name`, `email`, `organization`, `organization-title`, `date-signed`, `signature` and
 `initials`. To let the sender place fields by hand, set the group new ones get with
 ``FormCapability/setDesignGroup(_:)`` and activate a tool such as ``ToolID/signerSignature``.
 <doc:BuildingForms> covers the tools and the field options.
@@ -37,7 +37,7 @@ certified the document.
 | Assignment | Who may fill it in |
 |---|---|
 | `.group(groupId:)` | The signer of that group. |
-| `.anyone` | Every signer, until one fills it in and signs. A signature field can't have it. |
+| `.anyone` | Every signer, until one fills it in and signs. A signature field can't have it, and neither can one whose purpose is `date-signed`: both belong to one signer. |
 | `.unassigned` | Only someone whose scope reaches every field, such as the sender. |
 
 ``FormCapability/assign(_:to:)`` changes it, and ``FormCapability/moveToGroup(_:groupID:)`` moves
@@ -72,7 +72,9 @@ with `setValue(_:for:)`.
 ### What a signer can't do
 
 Filling in someone else's field throws `permission-denied`. ``FormCapability/setValues(_:)`` writes
-the fields it may and lists the others in `failed`, and `reset()` clears only the signer's own.
+the fields it may and lists the others in `failed`, and `reset()` clears every field
+this signer may fill in. That includes `.anyone` fields that no signature has locked, whoever filled them in, so
+pass the signer's own fields to spare those.
 
 There's no call that sums up a person's rights. Ask per field, as your interface needs it:
 ``FormCapability/canFill(_:)`` for a value, ``SignatureCapability/canSign(_:)`` for a signature and
@@ -81,8 +83,8 @@ signer can't fill in inert.
 
 ## Guide them to what's left
 
-``FormCapability/validate()`` returns the signer's own required fields and the ones still `missing`,
-which makes a counter. A required signature field counts as missing until a mark is drawn in it. This
+``FormCapability/validate()`` returns the `required` fields this signer may fill in or sign, those for
+`.anyone` included, and the ones still `missing`, which makes a counter. A required signature field counts as missing until a mark is drawn in it. This
 puts the reader over a bar with Next and Finish:
 
 @Snippet(path: "EmbedPDF/Snippets/SigningFlow/GuideASigner")

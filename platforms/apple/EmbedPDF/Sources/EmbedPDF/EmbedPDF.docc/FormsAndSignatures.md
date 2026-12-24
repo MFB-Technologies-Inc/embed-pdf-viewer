@@ -248,7 +248,7 @@ the form a target for each control on screen:
 
 ## Events
 
-`form.events` reports changes to values and fields, from your code, the user and undo alike. This saves the values each
+`form.events` reports changes to values and fields, from your code, the user and undo alike. The exceptions are below the table. This saves the values each
 time one changes:
 
 @Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/FollowAForm", slice: "autosave")
@@ -265,8 +265,8 @@ A write that throws sends no event. When the form layer made it, the error is in
 | `.groupsChanged`, `.designGroupChanged` | The signers, or whom new fields are for, changed |
 | `.resynced` | The whole form was read again, so read what you keep again too |
 
-> Important: Moving, turning, restyling or restacking a field's box sends no event, and neither does
-> undoing a field's deletion or ``FormCapability/reorderCalculations(_:to:)``. When you sync or save a form's
+> Important: A change to a field's box sends no event: its place, look, caption, actions or stacking. Neither
+> does an undo or redo that brings a field back, or ``FormCapability/reorderCalculations(_:to:)``. When you sync or save a form's
 > design, compare ``FormCapability/snapshot()`` with the last one you kept.
 
 ## Permissions

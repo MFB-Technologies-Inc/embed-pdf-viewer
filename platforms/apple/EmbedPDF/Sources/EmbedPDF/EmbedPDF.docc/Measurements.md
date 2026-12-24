@@ -138,6 +138,7 @@ and nothing says when that's the wrong one. No call lists the viewports.
 ## Follow changes
 
 ``MeasurementCapability/events`` delivers `.scaleChanged` for each page rewritten, and the calibration events.
+An undo or redo of a scale doesn't send it, so read the scale again on history's `.undone` too.
 ``MeasurementCapability/isBusy()`` is `true` while a change runs, and
 ``MeasurementCapability/lastReports()`` has the latest reports.
 

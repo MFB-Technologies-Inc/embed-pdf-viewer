@@ -82,6 +82,11 @@ all three members of ``AnnotationImportResult``:
 | `unsupported-kind`, `widget` | A kind the engine doesn't write, or a form field |
 | `unsupported-action`, `unsupported-value`, `unknown-measure`, `geospatial` | A link action, a value or a measurement scale this engine can't write |
 
+> Important: Three annotations from other apps aren't left out like that. One of them makes the whole import throw
+> ``PDFError/Code/invalidInput``: a stamp without a picture (its appearance), a file attachment without its file,
+> and a text box that names no font. `detail` gives the item's position in the bundle, counted from 0, and what
+> it needs. Export again, and pass the refs you want without that annotation.
+
 Names are why a second import does no harm. Every annotation made here has one, so importing the same
 bundle twice adds nothing the second time, and `droppedJson` lists each as `name-conflict`. With
 `"stamp"` they get new names, and a second import adds a second copy.
@@ -129,7 +134,8 @@ gone otherwise. The last writer wins: two people with the same document overwrit
 
 One row per annotation fits when you query them on the server. Write from the events: `.created` and
 `.updated` carry the annotation, and `.deleted` its refs. An event means the engine applied the
-change. When `.resynced` arrives, after a load, a flatten or applied redactions, read
+change. When `.resynced` arrives, after a load, a flatten, applied redactions, or an undo or redo that
+brings an annotation back, read
 ``AnnotationCapability/list(_:)`` again. Events don't say who made a change: one that sync applied
 looks like the user's own.
 

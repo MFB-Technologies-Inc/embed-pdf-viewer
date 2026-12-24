@@ -150,7 +150,10 @@ changed come after the engine applied it, so an event is a confirmation. Reads a
 shows an edit at once, while ``AnnotationCapability/isPending(_:)`` is still `true`. If the engine then
 refuses, the edit is taken back and `.writeFailed` arrives.
 
-Some form changes send no event at all: <doc:FormsAndSignatures> lists them.
+Some form changes send no event at all: <doc:FormsAndSignatures> lists them. An undo or redo doesn't always send
+the event the edit sent, either. Undoing an annotation's deletion sends `.resynced` and no `.created`, and undoing
+a page's scale sends `.pagesChanged` on the document and no `.scaleChanged`. History's `.undone` always arrives, so
+read what you keep again on that.
 
 | Capability | Document changes | Everything else |
 |---|---|---|
@@ -171,7 +174,8 @@ Some form changes send no event at all: <doc:FormsAndSignatures> lists them.
 | actions | | `.executed`, `.openSequenceCompleted`, `.diagnosticReported`, `.scriptDiagnosticReported`, `.scriptFailed` |
 | shell | | `.surfaceOpened`, `.surfaceClosed`, `.menuOpened`, `.menuClosed` |
 
-`.resynced` means "read it all again": the first load, or a change too broad to list. Stamps, commands,
+`.resynced` means "read it all again": the first load, a change too broad to list, or an undo or redo that brought
+something back. Stamps, commands,
 translations and panes have streams for the whole viewer, which finish with it and not with a document.
 
 ### Who made a change

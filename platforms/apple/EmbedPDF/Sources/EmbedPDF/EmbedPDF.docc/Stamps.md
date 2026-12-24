@@ -30,7 +30,8 @@ You can't create a stamp with a draft and `create(_:on:)`, because it needs its 
 replace the picture of a stamp that's placed: delete it and place another in its `box`.
 
 ``AnnotationCapability/duplicate(_:options:)`` copies a stamp, onto another page too, and that works for a
-stamp from another app.
+stamp from another app, as long as the file holds the stamp's picture. A PDF can name a standard stamp without one, and
+then the copy throws ``PDFError/Code/invalidInput``.
 
 ## Libraries
 
@@ -47,7 +48,8 @@ and list in `except` a library you ship with the app, so it isn't stored twice.
 
 ``StampCapability/importLibrary(_:options:)`` takes any PDF. One made as a stamp library keeps its names, and
 in any other PDF each page becomes a stamp called `Stamp1`, `Stamp2` and so on. An imported id that's
-taken gets a new one, so importing the same file at every launch makes copies.
+taken gets a new one, so importing the same file at every launch makes copies of a library you also persist. List
+its id in `except` to avoid that.
 ``StampCapability/exportLibrary(_:)`` gives the PDF back.
 
 ### Kinds of library
@@ -76,7 +78,7 @@ Core Text and pass the image or PDF.
 
 ``StampCapability/createAsset(from:in:on:input:)`` turns annotations on one page into a stamp as they look.
 It needs the `doc.download` permission, which ``StampCapability/canCreateFromAnnotations(in:)`` checks. It's
-also how you get the drawing of a stamp that's already placed: make an asset from it, then read
+also how you get the drawing of a stamp that's already placed, if the file holds one: make an asset from it, then read
 ``StampCapability/assetBytes(_:)``, a one-page PDF. Without a `libraryId` in the input, each call makes a new
 library for its asset.
 

@@ -35,7 +35,7 @@ Each ``AnnotationCommentThread`` has a `root`, its `replies` from oldest to newe
 `markedBy`. The root and the replies are ``AnnotationComment`` values: a ref, an author, the text and
 when it last changed, as an ISO 8601 string.
 
-``AnnotationThreadsCapability/threads()`` returns all of them, page by page in drawing order. Every
+``AnnotationThreadsCapability/threads()`` returns all of them, page by page and from the top of each page down. Every
 annotation starts a thread, with or without text. Only links, popups, form fields and kinds the engine
 can't read don't. So a list of comments has to filter: keep a thread when its root has `contents` or it
 has replies.
