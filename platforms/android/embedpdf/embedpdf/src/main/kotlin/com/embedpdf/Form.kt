@@ -21,8 +21,8 @@ public typealias FormSettings = uniffi.epdf_plugin_form.FormSettings
  */
 public typealias FormSettingsPatch = uniffi.epdf_plugin_form.FormSettingsPatch
 /**
- * The color of the ring around the field the cursor is in, a CSS color. `null` uses the viewer's
- * accent.
+ * The color of the ring around the field the cursor is in, a CSS color, or `null` when none is
+ * set. It's for controls of your own: the ready-made form layer doesn't draw it.
  */
 public typealias FormFocusSettings = uniffi.epdf_plugin_form.FormFocusSettings
 /**

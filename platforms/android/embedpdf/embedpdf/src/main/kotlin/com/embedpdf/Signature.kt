@@ -262,8 +262,9 @@ public typealias SignatureMarkAsset = uniffi.epdf_plugin_signature.SignatureMark
 public typealias SignatureMarkSource = uniffi.epdf_plugin_signature.SignatureMark.Source
 /**
  * What the signature dictionary says about the signer: name, reason, location and contact. Every
- * member is optional, and `name` defaults to the certificate's common name. Readers see it as the
- * signer's claim.
+ * member is optional. In `sign` and `finish`, `name` defaults to the certificate's common name.
+ * `prepareSignature` doesn't know the certificate, so without a `name` it writes none. Readers see it
+ * as the signer's claim.
  */
 public typealias SignatureSignerInput = uniffi.epdf_plugin_signature.SignatureSignerInput
 /**

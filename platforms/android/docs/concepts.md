@@ -259,8 +259,9 @@ with `is`, such as `AnnotationEventCreated`.
 | `i18n` | `LocaleChanged`, `LocaleLoadFailed` |
 | `viewManager` | `PaneCreated`, `PaneRemoved`, `FocusChanged`, `DocumentMoved` |
 
-`Resynced` means a lot changed at once, so read everything again. There's no event for a change to
-the settings, except from `stage` and `history`.
+`Resynced` means a lot changed at once, so read everything again. Only `stage` and `history`
+send an event for a change to their settings. A patch to `i18n` that switches the language sends its
+`LocaleChanged`.
 
 ### When an edit is done
 

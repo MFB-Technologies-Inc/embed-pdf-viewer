@@ -115,7 +115,8 @@ public typealias SyncConnectAbortListener = uniffi.epdf_viewer_host.SyncConnectA
  *
  * A completed signature moves the document to the signed file, and sync starts
  * over there: records of the file before it are refused with
- * [PdfException.Code.OTHER_VERSION].
+ * [PdfException.Code.OTHER_VERSION]. A document opened with a [SyncStorage]
+ * pauses the exchange instead, as a page change does.
  */
 public sealed class DocumentSync(
     internal val documentId: String,

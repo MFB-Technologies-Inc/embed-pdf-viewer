@@ -217,6 +217,9 @@ so check these yourself:
   repeats the content.
 - Bookmark titles and attached files. See [Document structure](document-structure.md).
 - The document's title, author and other properties.
+- The titles of accessibility tags, in a PDF made for screen readers. A tag's title can repeat a heading or
+  a name. Applying removes the tags' alternative text for what it takes out, and leaves their titles. No call
+  here reads or changes them.
 - A form field's value, when the field also has a box outside the mark.
 - A calculated field's value, even when all its boxes are removed and also when it has only one. The list
   of calculations can keep the field, and its value, in the file. Clear the field before you apply.

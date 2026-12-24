@@ -148,7 +148,8 @@ public typealias ScaleChangeReportScaleFailed = uniffi.epdf_plugin_measurement.S
 /**
  * One page's re-measurement after its scale changed.
  *
- * `scale` is the scale the page now measures in: the one written, or the default after a clear.
+ * `scale` is the scale that was written, or the default after a clear. A cleared page can measure in
+ * another app's scale from the file instead: [MeasurementCapability.pageScale] has the one in use.
  * `updatedJson` is the `AnnotationRef` records of
  * the annotations re-measured, and `skipped` and `failed` are the ones that weren't. `error` is set,
  * and nothing is re-measured, when the document's annotations aren't loaded.

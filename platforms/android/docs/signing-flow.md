@@ -166,7 +166,8 @@ field. Or leave it out, and add the data once at the end with a viewer that has 
 
 > Important: Either way, give every signer's `SignatureConfig` a
 > [`timestampAuthority`](signatures.md#add-a-timestamp). The configuration above has none. Validation data
-> can only be added to a signature with a timestamp you trust, and you can't add one after signing.
+> needs a timestamp you trust, on the signature or on a later one that covers it, and you can't add one to a
+> signature afterwards.
 
 ## Fill in the signer's part
 
@@ -284,8 +285,8 @@ server does, by giving the next person their scope when the one before is done. 
 file, see the finished part locked, and do the same for theirs.
 
 When the last one is done, [check the signatures](signatures.md#check-the-signatures) and, if you
-left it for the end, call `addValidationInfo()` for all of them. One signature without a timestamp you
-trust fails that call for all.
+left it for the end, call `addValidationInfo()` for all of them. One signature that no timestamp you
+trust covers fails that call for all.
 
 One person who fills in a form and signs it needs none of the groups. Use `FINISH` mode, a mark and
 `finish` with the default scope. Without a certificate, use `VISUAL` mode and check the form with

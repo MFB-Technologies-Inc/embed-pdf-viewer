@@ -108,7 +108,8 @@ public class PdfException(
 
             /**
              * `needs-new-base`: pages were added, deleted, restored, reordered or rotated,
-             * or redactions were applied since the document was opened.
+             * or redactions were applied since the document was opened, or a signature was completed
+             * in a document with a [SyncStorage].
              * [DocumentSync.Client.apply] and [DocumentSync.snapshot] throw it until the document is
              * saved and opened again, also after an undo. [DocumentSync.Client.observeChanges]
              * doesn't throw it: its flow goes silent.

@@ -215,7 +215,7 @@ return if (tried) viewer.save(document, SaveMode.INCREMENTAL) else null
 ```
 
 `addValidationInfo` needs the `revocation` setting, trust anchors and `doc.sign`, which
-`canAddValidationInfo()` checks, and a timestamp you trust on the signature. It stores every answer
+`canAddValidationInfo()` checks, and a timestamp you trust, on the signature itself or on a later one that covers it. It stores every answer
 the signature needs or none. With `documentTimestamp` on, the timestamp is asked for after that, so
 the call can also throw with the answers already in the document. Save then too, and call it again
 for the timestamp. Without a `field` it covers every signature, and one that can't be
@@ -290,7 +290,8 @@ Send the service `digest`, `algorithm` and `subFilter`. It answers with a detach
 over that digest. For the default `subFilter`, `ETSI.CAdES.detached`, the CMS must hold the
 signing-certificate-v2 attribute and no signing time; pass `adbe.pkcs7.detached` for a service that
 can't do that. `prepareSignature` can't measure the service's signatures. It reserves 8 KiB, or
-16 KiB with a timestamp authority, so say how much you need. If the service timestamps its
+16 KiB with a timestamp authority, so say how much you need. It doesn't know the certificate either, so
+pass the signer's name in `signer`, or the signature has none. If the service timestamps its
 signatures itself, pass `timestampAuthority = SignatureCallAuthorityWithout` to `prepareSignature`:
 with an authority set, a CMS that already has a timestamp is refused.
 

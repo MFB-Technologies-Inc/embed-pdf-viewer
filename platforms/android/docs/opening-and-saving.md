@@ -527,7 +527,9 @@ Merge in a flow for each other plugin that edits: outline, attachments, metadata
 measurement and signatures each have an `observeEvents()` of their own. From measurement, keep only
 `MeasurementEventScaleChanged`. Call `ensureLoaded()` on the outline and the
 attachments first, or they report nothing, and keep only their `Changed` events: loading sends a
-`Resynced` one. Some form changes send
+`Resynced` one. Metadata and signatures send events for things that aren't edits, too. From metadata, keep only
+`MetadataEventUpdated` and `MetadataEventCustomUpdated`. From signatures, keep only `SignatureEventSigned`,
+`SignatureEventFilled` and `SignatureEventCleared`, and set the flag yourself after `addValidationInfo`. Some form changes send
 no event this class listens for. Set the flag yourself after `repair`, `updateWidget`,
 `reorderCalculations`, and an annotation `reorder` of form boxes. Moving, resizing, turning or
 restyling a form box in design mode is silent too, by touch or through the annotation selection, and a

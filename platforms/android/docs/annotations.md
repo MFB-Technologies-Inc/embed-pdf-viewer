@@ -465,10 +465,19 @@ control needs:
 | `textFormat` | `format`: `bold`, `italic` or `underline` | `true` or `false` |
 | `link` | nothing | the link target, or `null` |
 
-A value that's none is `null`, and one that isn't set is `{"$undefined":true}`. The `borderStyle`
-property also has a `cloudy` member, `true` when its options include the cloudy border.
-`valuesJson` can hold a companion field no property lists, such as `dashArray` beside
-`borderStyle`.
+A value that's none is `null`, and one that isn't set is `{"$undefined":true}`. `valuesJson` can hold
+companion fields no property lists: `dashArray` and `cloudyIntensity` beside `borderStyle`.
+
+Those three make one border, so write all three when the user picks an option. `borderStyle` offers
+`cloudy`, when its `cloudy` member is `true`, but never has that value, and writing it is refused:
+
+| Option | Write | It's the current one when |
+|---|---|---|
+| `solid` | `{"borderStyle":"solid","dashArray":null,"cloudyIntensity":null}` | neither of the others is |
+| `dashed` | `{"borderStyle":"dashed","dashArray":[3,3],"cloudyIntensity":null}` | `borderStyle` is `dashed` and there's no cloud |
+| `cloudy` | `{"borderStyle":"solid","dashArray":null,"cloudyIntensity":1}` | `cloudyIntensity` is above 0 |
+
+Leave `cloudyIntensity` out for a kind whose `cloudy` member is `false`.
 
 > Important: This JSON is the engine's, so a release can add a control or a member. Skip a
 > `control` you don't know instead of failing on it.
@@ -675,8 +684,9 @@ work on a locked annotation. Gestures respect the lock, and so do `update`, `del
 before the first, and `canUpdate(ref)` for each selected annotation before the other two. To unlock one, patch it with
 `AnnotationCommonFields(locked = false)`.
 
-The `editable` setting limits by kind what people can change by hand, and `canUpdate` doesn't know
-about it.
+The `editable` setting limits by kind what people can change by hand. `update`, `delete` and `rotate` on
+`selection` follow it too, and skip the kinds it leaves out without an error. `canUpdate` and `canDelete`
+don't know about it.
 
 ## Change the settings
 
