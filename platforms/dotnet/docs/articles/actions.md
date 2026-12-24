@@ -260,6 +260,9 @@ XFA scripts never run.
 >   a `format` script, and for a field with either of them when the form has a calculated field.
 > - `SetValuesAsync`, `ImportValuesAsync` and `PrefillAsync` skip the scripts of the field itself, so
 >   they can still write dates. In such a form they fail too, and list the fields in `Failed`.
+> - `ResetAsync` hides it. In such a form it doesn't throw, returns an empty list and leaves every
+>   answer in place. `MoveInGroupAsync` answers `true` without a change, and a button's script or
+>   reset changes nothing either. Only `ScriptFailed` in the [events](#watch-what-runs) tells you.
 >
 > `ValidateValuesAsync` and [`FinishAsync`](signature-workflows.md#finish-a-signers-part) fail the
 > same way as soon as one filled-in text field has a `keystroke` script, which every date and time
@@ -268,8 +271,8 @@ XFA scripts never run.
 > also fails in a form whose calculations need more than one script, even when the check passes.
 >
 > For forms like these, leave JavaScript off: dates are still checked without it, and totals aren't
-> calculated. `FormValidation.None` also lets the values and the signing date be written, but the
-> check of a field with a `keystroke` script still fails.
+> calculated. `FormValidation.None` also lets the values and the signing date be written, and a reset
+> work, but the check of a field with a `keystroke` script still fails.
 
 ### Limits
 

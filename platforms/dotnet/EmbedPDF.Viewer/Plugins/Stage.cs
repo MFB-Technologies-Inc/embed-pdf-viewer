@@ -66,11 +66,11 @@ public sealed class StageCapability : IDisposable
     public async Task<StageScrollMetrics> GetScrollMetricsAsync(CancellationToken cancellationToken = default) =>
         Ffi.ToPublic(await viewer.Run(() => handle.ScrollMetrics(), cancellationToken).ConfigureAwait(false));
 
-    /// <summary>The pages to draw, in order: those at least partly in the viewport and, in a scrolling column or row, up to two pages, or two spreads, on each side of them. One off screen has an empty <see cref="StageVisiblePage.VisibleRect"/>.</summary>
+    /// <summary>The pages to draw, in order: those at least partly in the viewport and, in a scrolling column or row, up to two pages, or two spreads, on each side of them. A grid can add the column just beside the view, and a spread its other page. One off screen has an empty <see cref="StageVisiblePage.VisibleRect"/>.</summary>
     public async Task<IReadOnlyList<StageVisiblePage>> GetVisiblePagesAsync(CancellationToken cancellationToken = default) =>
         [.. (await viewer.Run(() => handle.VisiblePages(), cancellationToken).ConfigureAwait(false)).Select(Ffi.ToPublic)];
 
-    /// <summary>Whether <paramref name="page"/> is one of <see cref="GetVisiblePagesAsync"/>, which in a scrolling column or row includes neighbours just off screen.</summary>
+    /// <summary>Whether <paramref name="page"/> is one of <see cref="GetVisiblePagesAsync"/>, which can include neighbours just off screen: check <see cref="StageVisiblePage.VisibleRect"/> for those.</summary>
     public Task<bool> IsPageVisibleAsync(PageRef page, CancellationToken cancellationToken = default) =>
         viewer.Run(() => handle.IsPageVisible(Ffi.ToFfi(page)), cancellationToken);
 

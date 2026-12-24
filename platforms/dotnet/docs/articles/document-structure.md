@@ -132,10 +132,12 @@ goes past 50,000 items or 128 levels.
 > [!IMPORTANT]
 > Reading an item whose target the engine can't follow throws `invalid-state`, and so does any list
 > that contains one. Files nobody edited can have such a bookmark: one that runs JavaScript, submits
-> or resets a form, hides a field or switches a layer, one whose destination has no page, or one
-> with a go-to action whose name the file doesn't define. Deleting a page makes one of each of its
-> bookmarks, so point them elsewhere or remove them first. It's a defect in the .NET package. Catch
-> it and show the outline as unavailable.
+> or resets a form, hides a field, switches a layer, opens a PDF attached to this one, or plays
+> sound or video, one whose destination has no page, one with a go-to action whose name the file
+> doesn't define, and one with any other action the viewer doesn't know or that lacks a part, such
+> as a web link without an address. Deleting a page makes one of each of its bookmarks, so point
+> them elsewhere or remove them first. It's a defect in the .NET package. Catch it and show the
+> outline as unavailable.
 
 ### Show it as a tree
 
@@ -335,7 +337,8 @@ person has lost the permission the edit needs. A refused step stays in the histo
 The history belongs to the open document. It survives a save and ends with the close. It keeps 100
 steps; change that with `UpdateSettingsAsync`, for every document in the viewer at once. The engine
 also keeps at most 64 MB of what your changes replaced, and past that the oldest steps fail with
-`Unavailable`. `ClearAsync` forgets every step.
+`Unavailable`. What an undo replaces counts too, so a run of large undos can stop after about half
+of that: of twelve removed files of 5 MB, six came back. `ClearAsync` forgets every step.
 
 Edits always apply to the document as it is now. No option makes one conditional on what the person
 last saw, so in one viewer the last edit wins. Between [synced

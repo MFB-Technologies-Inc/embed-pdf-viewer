@@ -183,10 +183,12 @@ Here `form` is the <xref:EmbedPDF.FormCapability> from above:
 `ExportValuesAsync` writes every exportable value as JSON, and `ImportValuesAsync` takes the same
 JSON back, so you can keep a user's answers apart from the PDF and fill a fresh copy later.
 `ResetAsync` returns every field in this person's scope to its default, or only the fields you name.
-It clears `ReadOnly` fields and the ones `Fillable` leaves out too, so name the fields when your app
-filled some in itself. Another signer's fields and locked ones keep their values, and naming one
-throws `permission-denied`. You set the default of a text field or a drop-down with `DefaultValue`
-in a <xref:EmbedPDF.FormFieldPatch>, and of a list with the JSON `{"defaultValue":["b"]}` in
+It returns the fields it reset. With JavaScript on, an empty list can mean that [the scripts failed
+and every answer is still there](actions.md#run-document-javascript). It clears `ReadOnly` fields
+and the ones `Fillable` leaves out too, so name the fields when your app filled some in itself.
+Another signer's fields and locked ones keep their values, and naming one throws
+`permission-denied`. You set the default of a text field or a drop-down with `DefaultValue` in a
+<xref:EmbedPDF.FormFieldPatch>, and of a list with the JSON `{"defaultValue":["b"]}` in
 `UpdateAsync`. A check box or a radio group can't be given one. The reset skips image fields and
 signature fields, even when you name them, so a photo or a drawn signature stays. Clear a picture
 with `SetFieldImageAsync(field, null)`, and a drawn mark with
@@ -214,7 +216,7 @@ Here `save` stores the JSON wherever you keep it:
 | <xref:EmbedPDF.FormEvent> | When |
 |---|---|
 | `ValueChanged` | A field's value was set, even to the value it had. Don't set a value from this event without comparing first |
-| `ValidationRejected` | The form refused a value, with its messages |
+| `ValidationRejected` | The form refused a value. `Messages` says why, but it's empty when a script of the document refused: that text goes to [your UI handler's](actions.md#handle-web-links-alerts-and-printing) `Alert`, and `ValidateValuesAsync` returns it |
 | `FocusChanged` | The cursor moved to another field, or out of the fields |
 | `Resynced` | The whole form was read again |
 | `FieldCreated`, `FieldUpdated`, `FieldDeleted` | The [design](designing-forms.md) changed. `FieldUpdated` also comes when a picture is put in an image field or taken out |
