@@ -284,7 +284,9 @@ record you saved for this file:
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#restore-place)]
 
 Call it before you report the first viewport size and the document opens there, with no jump from
-page 1. The position is a fraction of the page, so it suits a window of any size.
+page 1. The position is a fraction of the page as it's turned on screen, so it suits a window of any
+size but only the same turn. If your user can turn the view, save `GetViewRotationAsync` too, and set
+it with `SetViewRotationAsync` before you restore the place.
 
 `GetViewStateAsync` and `ApplyViewStateAsync` carry every setting as well, to move a view within
 one run of your app. For a rule that applies to every file, such as opening at the last page,

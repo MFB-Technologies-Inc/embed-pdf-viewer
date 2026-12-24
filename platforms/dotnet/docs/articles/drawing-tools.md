@@ -173,7 +173,8 @@ The selection tells you which controls fit it and what they show:
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DrawingTools.cs#style-panel)]
 
 `Mixed` names the properties on which the selected annotations differ. `Label` is English; look
-`LabelKey` up in your own translations.
+`LabelKey` up in your own translations. `UpdateAsync` [skips a locked
+annotation](annotations.md#flags) without listing it in `Failed`.
 
 | `Control` | In `PropertyJson` | Value |
 |---|---|---|

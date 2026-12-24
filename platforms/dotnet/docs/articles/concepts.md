@@ -275,13 +275,14 @@ Your callbacks run on one of two threads, and each interface's remarks say which
 - On the kernel thread, synchronously: <xref:EmbedPDF.IInteractionHandler>,
   <xref:EmbedPDF.IPlatformFeedback>, <xref:EmbedPDF.IStageInitialViewProvider>,
   <xref:EmbedPDF.IStampLibraryStore>, <xref:EmbedPDF.IFormFocusTarget>, script engines, the
-  action UI and submit handlers, a command's state hooks,
-  `IStandardCommandsPlatform.SaveFile`, and the signing members that answer at once, such as
+  action UI and submit handlers, a command's state hooks, a tool's permission check,
+  `IStandardCommandsPlatform.SaveFile`, `ISyncStorageSession.Release`, and the signing members that answer at once, such as
   <xref:EmbedPDF.ISignatureTrust>. Return quickly, and never wait for the viewer
   there: the viewer's next call needs the thread you're holding.
 - On the thread pool: <xref:EmbedPDF.IDocumentFetcher>, <xref:EmbedPDF.ILocaleLoader>,
   <xref:EmbedPDF.IActionExecutor>, <xref:EmbedPDF.IAnnotationFilePicker>,
-  <xref:EmbedPDF.ISyncStorage>, <xref:EmbedPDF.ISyncConnector>, a command's run, the copy members of
+  <xref:EmbedPDF.ISyncStorage> and its sessions except for `Release`,
+  <xref:EmbedPDF.ISyncConnector>, a command's run, the copy members of
   <xref:EmbedPDF.IStandardCommandsPlatform>, and the signing members that do slow work:
   `ISignatureSigner.SignAsync`, `ISignatureTransport.PostAsync` and
   `ISignatureTrustProvider.TrustAnchorsAsync`. These may take their time.

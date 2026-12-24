@@ -61,13 +61,18 @@ A field's settings and its look are apart. The look belongs to a widget, one box
 | Key | Value |
 |---|---|
 | `color`, `interiorColor` | The border and the background, as `#rrggbb`, or `null` for none |
-| `strokeWidth`, `borderStyle`, `dashArray` | The border's width and style |
-| `fontFamily`, `fontSize`, `fontColor`, `textAlign` | The text |
-| `checkStyle` | The mark of a check box or a radio button |
-| `caption`, `layout` | A push button's text, and where it sits |
+| `strokeWidth`, `dashArray` | The border's width and dashes |
+| `borderStyle` | `solid`, `dashed`, `beveled`, `inset` or `underline` |
+| `fontFamily`, `fontSize`, `fontColor` | The text. `fontFamily` is one of the [14 standard fonts](drawing-tools.md#fonts) |
+| `textAlign` | `left`, `center` or `right` |
+| `checkStyle` | The mark of a check box or a radio button: `check`, `cross`, `star`, `circle`, `square` or `diamond` |
+| `caption` | A push button's text |
+| `layout` | Where a push button's text sits: `caption`, `image`, `caption-below`, `caption-above`, `caption-right`, `caption-left` or `caption-over` |
 | `rect` | Where the widget stands: `x`, `y`, `width`, `height` |
 | `rotation` | A quarter turn clockwise: 0, 90, 180 or 270 |
 | `actions` | What it does when it's used: see [Widget actions](#widget-actions) |
+
+Any other word throws `invalid-input`. `GetWidgetAsync` reads the look a widget has now.
 
 A field turns by quarter turns only, since that's all a PDF field can hold. If a page is stored
 sideways, turn the page with the page editor before you place fields.
@@ -114,7 +119,8 @@ pattern of these letters:
 
 Lowercase `mm` is the month and uppercase `MM` the minutes. Separate the parts with a space, `/`,
 `-`, `.` or `,`, and the parts of a time with `:`. A pattern has up to 64 characters and each part
-once. `Date` needs a date and may add a time; `Time` holds a time only. `Other` is what you read
+once. A time is the hour, then `:MM`, then `:ss` and `tt` if you want them; `HH` alone is refused.
+`Date` needs a date and may add a time; `Time` holds a time only. `Other` is what you read
 for a format the viewer doesn't recognize, and you can't write it. The packages have no call that
 formats or parses a date with a pattern.
 
@@ -167,7 +173,8 @@ every field, and `next` on any action holds a list of actions to run after it:
 The page's `objectNumber` is its `PageRef.PageObjectNumber`.
 
 The events are `activate`, `cursorEnter`, `cursorExit`, `mouseDown`, `mouseUp`, `focus`, `blur`,
-`pageOpen`, `pageClose`, `pageVisible` and `pageInvisible`. On a widget with an `activate` action,
+`pageOpen`, `pageClose`, `pageVisible` and `pageInvisible`. The four page events come from the
+[`Stage` plugin](actions.md#opening-and-closing-actions). On a widget with an `activate` action,
 `mouseUp` never runs. The types are `javascript`, `goto`, `uri`, `named`, `hide`, `reset-form` and
 `submit-form`. A script, a submission or a web address needs `doc.forms.script`. The [action
 policy](actions.md#what-a-pdf-may-do-by-default) decides what runs.

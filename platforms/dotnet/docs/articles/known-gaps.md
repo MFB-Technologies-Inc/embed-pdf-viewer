@@ -12,6 +12,10 @@ mention a limit where you'd meet it; this page has the ones that decide what you
   refers to it, and `ExtractAsync` does when something on its pages does. A rewrite also keeps tag
   titles and other text that no page shows.
   [When a rewrite isn't enough](redaction.md#when-a-rewrite-isnt-enough) says what to share instead.
+- Copied pages lose their links and show hidden layers. Links from page to page stop working in
+  inserted, duplicated and extracted pages, except links to a named destination in a duplicate, and
+  a layer the source hides is visible. [Insert and copy
+  pages](document-structure.md#insert-and-copy-pages) has the details.
 - One bad bookmark hides the outline. When the engine can't follow a bookmark, such as one that runs
   a script or whose page was deleted, every read that includes it throws `invalid-state`.
   [Outline](document-structure.md#outline) lists the cases.
@@ -22,8 +26,8 @@ mention a limit where you'd meet it; this page has the ones that decide what you
 ## Fonts
 
 The viewer has no way to register a font, set a fallback font or list the fonts it can draw with.
-New text in a text box or a form field uses the 14 fonts every PDF reader has, and any other
-`FontFamily` on a text box throws `invalid-input`.
+New text in a text box, a form field or a redaction label uses the 14 fonts every PDF reader has,
+and any other `FontFamily` throws `invalid-input`.
 
 > [!IMPORTANT]
 > Those fonts cover Western European text only. Hebrew, Arabic, Chinese, Japanese, Korean, Greek,

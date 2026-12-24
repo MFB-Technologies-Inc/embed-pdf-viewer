@@ -312,7 +312,13 @@ that still leaves [the scripts no policy stops](#run-document-javascript):
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#no-lifecycle)]
 
-`Document` covers saving, printing and closing, and `Page` covers turning pages. `Annotation`
+`Document` covers saving, printing and closing, and `Page` covers turning pages. Only the `Stage`
+plugin reports those, so without it a page's own actions never run and no diagnostic says so. If your
+app draws the pages itself, send them: call <xref:EmbedPDF.ActionsCapability.DispatchAsync*> with a
+`new ActionTrigger.Page(PageEventKind.Open, page)` when a page opens, and the same with `Close`,
+`Visible` and `Invisible`.
+
+`Annotation`
 covers the pointer entering, leaving, pressing and releasing a button, and a field gaining or losing
 focus. The click action of a link or a button always runs. Many buttons keep their action on the
 release instead, so turning `Annotation` off stops those.
@@ -323,7 +329,9 @@ release instead, so turning `Annotation` off stops those.
 
 `SaveAsync` runs the document's before and after save actions by itself. Around your own printing,
 `RunDocumentVerbAsync` with `DocumentVerb.Print` runs the print ones and calls your operation in
-between.
+between. Use it for a print your app starts. When the document asks for one, the viewer has already
+run the action before printing by the time it calls your handler's `Print`, and runs the one after it
+once `Print` returns. Print directly there, or both run twice.
 
 > [!WARNING]
 > Never call `SaveAsync`, or run another action, inside that operation. Each waits for the other,

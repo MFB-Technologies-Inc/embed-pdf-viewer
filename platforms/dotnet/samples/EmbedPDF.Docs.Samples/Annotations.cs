@@ -275,7 +275,8 @@ public static class Annotations
         var result = await threads.DeleteThreadAsync(comment);
         foreach (var failure in result.Failed)
         {
-            Console.WriteLine($"{failure.AnnotationRef}: {failure.Error.Message}");
+            // Message can be empty, so show a text of your own.
+            Console.WriteLine($"{failure.AnnotationRef} can't be deleted: {failure.Error.Code}");
         }
         #endregion
     }
@@ -398,7 +399,8 @@ public static class Annotations
             await selection.DuplicateAsync(); // the copies become the selection
         }
 
-        // Each annotation takes the change or lands in Failed. This doesn't throw for one that can't.
+        // This doesn't throw for an annotation the engine refuses to delete: that one is in Failed.
+        // One that's locked, or that the user may not delete, is skipped and is in Applied all the same.
         var deleted = await selection.DeleteAsync();
         foreach (var failure in deleted.Failed)
         {

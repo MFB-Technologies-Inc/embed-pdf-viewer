@@ -15,11 +15,15 @@ The examples take `viewer`, a started <xref:EmbedPDF.PdfViewer>, `document`, an 
 
 A stamp takes a PNG, a JPEG or a PDF of one page, and the bytes decide, not the name. A PDF stays
 sharp at any zoom. Anything else throws `invalid-input`, a PDF with two pages too. The point is the
-stamp's middle, and the height follows the width.
+stamp's middle. For a PNG or a JPEG the height follows the width. A PDF gets a square box with the
+drawing in its middle, so set its `Box` to the right shape afterwards, or place it from a
+[library](#offer-a-library), which keeps its proportions.
 
 On a turned page, a stamp you place from code lies on its side, while one the user places with the
 tool stands upright. Set `Rotation` on the placement to 360 minus the page's rotation, so 270 on a
 page turned by 90.
+
+To change a stamp that's on a page, where `stamp` is its ref:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Stamps.cs#change-stamp)]
 
@@ -86,6 +90,11 @@ page.
 `drawing` is a one-page PDF of what they look like, which is also the way to export an annotation's
 picture. This needs `doc.download`, because it copies content out of the document.
 
+Without a `LibraryId` in the <xref:EmbedPDF.StampAddAssetInput>, each call makes a library of its own,
+which shows in your picker and is stored when you keep libraries. Name one of yours to add the stamp
+there. After an export, remove the library again: `GetAssetAsync` gives the asset's `LibraryId` for
+`DeleteLibraryAsync`.
+
 ### Keep libraries between sessions
 
 Libraries live in memory. `directory` is a folder your app owns:
@@ -136,11 +145,11 @@ bytes can't be replaced: delete the annotation and attach the new file.
 > open the file without asking.
 
 A PDF can also hold files that sit on no page. [Attachments](document-structure.md#attachments) lists
-both kinds together. A file on a page follows the annotation permissions, though, not the ones for
-attachments.
+both kinds together. Adding and deleting a file on a page follows the annotation permissions, though,
+not the ones for attachments. Reading its bytes needs `doc.download`.
 
 ## Permissions
 
-`CanPlaceAsync` answers whether the user may add a stamp, which takes the right to create annotations.
-`CanCreateFromAnnotationsAsync` needs `doc.download`. Libraries belong to your app, so changing one
-needs no permission from any document.
+`CanPlaceAsync` answers whether the user may add a stamp, which takes the right to create
+annotations. `CanCreateFromAnnotationsAsync` and `ReadAttachmentAsync` need `doc.download`.
+Libraries belong to your app, so changing one needs no permission from any document.

@@ -172,7 +172,8 @@ public static class DesigningForms
     {
         #region custom-tool
         // The settings hold for documents opened after this one.
-        using (var form = await viewer.GetFormAsync(await viewer.OpenAsync(bytes)))
+        var first = await viewer.OpenAsync(bytes);
+        using (var form = await viewer.GetFormAsync(first))
         {
             await form.UpdateSettingsAsync(new FormSettingsPatch
             {
@@ -185,6 +186,7 @@ public static class DesigningForms
                     """,
             });
         }
+        await viewer.CloseAsync(first);
 
         var document = await viewer.OpenAsync(bytes);
         using var interaction = await viewer.GetInteractionAsync(document);
@@ -201,7 +203,8 @@ public static class DesigningForms
             new FormGroupInput("seller") { Label = "Ari Cole" },
         ]);
 
-        // Fields placed with a tool from now on are the seller's.
+        // Fields placed with a tool from now on are the seller's. For fields anyone may fill, call
+        // SetDesignAssignmentAsync(new FormFieldAssignment.Anyone()) instead. CreateAsync ignores both.
         if (await form.CanSetGroupAsync("seller")) await form.SetDesignGroupAsync("seller");
 
         // Give fields that exist to a signer, or to whoever signs first.

@@ -27,8 +27,8 @@ public sealed record PdfViewerOptions
 
     /// <summary>
     /// Who opens every document: what annotations are attributed to, what
-    /// <c>:self</c> and <c>:group=</c> scopes and collaboration rights are
-    /// checked against, and the account a server-ordered document's
+    /// <c>:self</c> scopes and collaboration rights are checked against, and the
+    /// account a server-ordered document's
     /// <see cref="OpenDocumentOptions.SyncStorage"/> belongs to.
     /// <see langword="null"/> opens as nobody.
     /// </summary>

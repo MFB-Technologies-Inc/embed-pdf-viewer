@@ -326,7 +326,9 @@ one, call `SetActiveDocumentAsync` with it and the pane `GetPaneOfDocumentAsync`
 
 While a document opens it's in its pane under a temporary id, such as `pending:2`, and
 `DocumentMoved` comes for that id and again for the real one. Rebuild your tabs from
-`ListPanesAsync` instead of keeping them by the ids in the events.
+`ListPanesAsync` instead of keeping them by the ids in the events. An open that
+[fails](opening-and-saving.md#open-a-document) keeps its tab under the temporary id, and stays the
+viewer's active document, until you close it with `CloseAsync`.
 
 > [!IMPORTANT]
 > A pane's active document and the viewer's own are separate. When your user moves to another pane or

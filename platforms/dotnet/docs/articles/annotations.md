@@ -189,10 +189,14 @@ unique on its page. An `UpdateAsync` patch ignores it without an error.
 
 `CanUpdateAsync` and `CanDeleteAsync` answer `false` for an annotation that's `Locked`, `ReadOnly`,
 `Hidden` or `NoView`, and the tools don't move, restyle or erase it. A double click still opens a
-locked text box for typing, unless `LockedContents` is on too. Your own `UpdateAsync` and
-`DeleteAsync` calls go through all the same, as do the ones on the selection, so ask first. The
-exception is clearing such a flag, to show a hidden annotation again for example: call `UpdateAsync`
-without asking.
+locked text box for typing, unless `LockedContents` is on too. The capability's own `UpdateAsync` and
+`DeleteAsync` go through all the same, so ask first. The exception is clearing such a flag, to show
+a hidden annotation again for example: call `UpdateAsync` without asking.
+
+> [!IMPORTANT]
+> The calls on the selection skip an annotation that's locked, or that the user may not change, and
+> still list it in `Applied`. Nothing lands in `Failed`. Before you tell the user that it worked, ask
+> `CanUpdateAsync` or `CanDeleteAsync` for each selected ref.
 
 ### Permissions
 
@@ -206,10 +210,11 @@ annotations a user may touch. With these, `userId` adds annotations and changes 
 
 `:self` compares the `UserId` stored in the annotation with the viewer's, `:group=` followed by a
 name compares the group, and `:all` matches everyone. This user can still reply to other people's
-annotations and set a review status, because both create something. They can't save the file or
-export the annotations: both need `doc.download`, so add it if they should. See [Let people change
-only their own annotations](permissions.md#let-people-change-only-their-own-annotations) for the
-other forms, and [Permissions](concepts.md#permissions) for what a scope doesn't protect.
+annotations and set a review status, because both create something. They can't save the file, export
+the annotations or read an attached file back, not even their own: all three need `doc.download`, so
+add it if they should. See [Let people change only their own
+annotations](permissions.md#let-people-change-only-their-own-annotations) for the other forms, and
+[Permissions](concepts.md#permissions) for what a scope doesn't protect.
 
 ## Follow changes
 
