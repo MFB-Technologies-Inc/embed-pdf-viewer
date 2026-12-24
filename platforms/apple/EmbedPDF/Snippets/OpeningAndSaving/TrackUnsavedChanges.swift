@@ -11,7 +11,7 @@ final class UnsavedChanges {
   /// Whether a change was reported since the last save, for a dot in the title bar. Before closing,
   /// ask `needsSaving(_:)`.
   private(set) var hasChanges = false
-  /// The annotations and form values at the last save.
+  /// The pages, annotations and form values at the last save.
   private var saved: [String] = []
 
   // Run it in one task for as long as the document is open.
@@ -53,10 +53,13 @@ final class UnsavedChanges {
   func needsSaving(_ session: PDFReaderModel.Session) async throws -> Bool {
     if hasChanges { return true }
     await session.form?.commitDrafts()
-    // The bytes aren't used. A save waits for the last pen stroke and the text of a text box.
+    // The bytes aren't used. A save waits for an edit that's still running, the last pen stroke and the
+    // text of a text box.
     _ = try await session.viewer.save(session.document)
     if try await isUnfinished(session) { return true }
-    return try await contents(of: session) != saved
+    let isSame = try await contents(of: session) == saved
+    // Read again: what the save waited for can have reported a change by now.
+    return hasChanges || !isSame
   }
 
   /// `false` when the file is written without something: form text that didn't get in, or a callout or
@@ -91,7 +94,8 @@ final class UnsavedChanges {
   private func contents(of session: PDFReaderModel.Session) async throws -> [String] {
     let (annotations, form) = await plugins(of: session)
     let values = try await form?.exportValues()
-    return try await (annotations?.list() ?? []).map(\.fieldsJSON) + [values ?? ""]
+    let pages = try await session.viewer.pages(of: session.document).map { "\($0)" }
+    return try await pages + (annotations?.list() ?? []).map(\.fieldsJSON) + [values ?? ""]
   }
 
   /// `nil` for a plugin that isn't installed.

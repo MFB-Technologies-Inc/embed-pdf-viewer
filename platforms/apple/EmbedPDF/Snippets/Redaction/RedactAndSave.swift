@@ -17,16 +17,30 @@ func annotationsUnder(
   try await annotations.refresh()
   let estimated = try await redaction.estimateCollateral(marks).refs
   // It also misses a box without a width or height, or with its corners stored the wrong way round.
+  func isOdd(_ rect: Rect) -> Bool { rect.width <= 0 || rect.height <= 0 }
   func box(_ rect: Rect) -> CGRect {
     CGRect(x: rect.x, y: rect.y, width: rect.width, height: rect.height).standardized
   }
-  func isOdd(_ rect: Rect) -> Bool { rect.width <= 0 || rect.height <= 0 }
-  let chosen = try await redaction.pending().filter { marks.contains($0.annotationRef) }
-  let missed = try await annotations.list().filter { annotation in
+  // A mark over text covers its lines, not the whole box around them.
+  func regions(of mark: AnnotationInfo) -> [CGRect] {
+    let lines = (mark.redaction?.quadPoints ?? []).map { quad in
+      let corners = [quad.upperLeft, quad.upperRight, quad.lowerLeft, quad.lowerRight]
+      let (xs, ys) = (corners.map(\.x).sorted(), corners.map(\.y).sorted())
+      return CGRect(x: xs[0], y: ys[0], width: xs[3] - xs[0], height: ys[3] - ys[0])
+    }
+    return lines.isEmpty ? [box(mark.rect)] : lines
+  }
+  // `CGRect.intersects` leaves out the right and bottom edges, where an empty box often is.
+  func touches(_ a: CGRect, _ b: CGRect) -> Bool {
+    a.minX <= b.maxX && b.minX <= a.maxX && a.minY <= b.maxY && b.minY <= a.maxY
+  }
+  let all = try await annotations.list()
+  let chosen = all.filter { marks.contains($0.annotationRef) }
+  let missed = all.filter { annotation in
     annotation.subtype != .redact && !estimated.contains(annotation.annotationRef)
       && chosen.contains { mark in
-        mark.page == annotation.page && (isOdd(mark.bounds) || isOdd(annotation.rect))
-          && box(mark.bounds).intersects(box(annotation.rect))
+        mark.page == annotation.page && (isOdd(mark.rect) || isOdd(annotation.rect))
+          && regions(of: mark).contains { touches($0, box(annotation.rect)) }
       }
   }
   return estimated + missed.map(\.annotationRef)

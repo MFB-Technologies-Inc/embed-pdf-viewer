@@ -104,8 +104,9 @@ To take people to a problem, bring the box into view and then ask for the cursor
 
 @Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/FollowAForm", slice: "goToMissing")
 
-`.answerLost` means that an answer didn't get in and its page has scrolled away, so its text is gone and there's
-no box to go to. Ask the person to look through the form. It stays until the form takes another value.
+Don't submit the form just because this answers `false`. Text that a rule refused, or that couldn't be written,
+is gone once its page has scrolled away, and the layer remembers only the last such problem, until something
+else is written or pressed. Keep a record as they happen, as the kiosk in <doc:FormData> does, and ask before you submit.
 
 ## Move between fields
 

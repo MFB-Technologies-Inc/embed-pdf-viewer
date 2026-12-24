@@ -45,7 +45,8 @@ so prefer the call that takes a list.
 | completing a signature | ends it |
 | ``FormCapability/repair(bakeAppearances:)`` | ends it |
 
-The last three take content out of the document or seal it, so there's nothing to go back to. Warn
+After the last three there's nothing to go back to: redaction takes content out of the document, a signature
+seals it and a repair rewrites the form's structure. Warn
 before you apply redactions. ``HistoryCapability/canUndo()`` is `false` right after, and changes you
 make later can be undone as usual.
 

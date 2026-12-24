@@ -20,10 +20,9 @@ func autosave(_ form: FormCapability, store: @Sendable (String) async -> Void) a
 // snippet.end
 
 // snippet.goToMissing
-enum FormProblem { case none, shown, answerLost }
-
+/// `false` when there was no box to go to. That doesn't mean every answer got in.
 @MainActor
-func goToFirstProblem(in session: PDFReaderModel.Session) async throws -> FormProblem {
+func goToFirstMissing(in session: PDFReaderModel.Session) async throws -> Bool {
   let form = try await session.viewer.form(for: session.document)
   if let layer = session.form {
     await layer.commitDrafts()
@@ -31,13 +30,10 @@ func goToFirstProblem(in session: PDFReaderModel.Session) async throws -> FormPr
     let boxes = session.pages.flatMap { layer.items(on: $0.page) }
     if let box = boxes.first(where: { layer.draft(for: $0) != nil }) {
       _ = try await form.focus(box.fieldRef)
-      return .shown
+      return true
     }
   }
-  guard let field = try await form.validate().missing.first else {
-    let isLost = session.form?.lastRejection != nil || session.form?.error != nil
-    return isLost ? .answerLost : .none
-  }
+  guard let field = try await form.validate().missing.first else { return false }
   // A checkbox or a list takes no cursor in the built-in layer, so bring the box into view first.
   if let widget = field.widgets.first?.annotationRef,
     let anchor = try await form.widgetAnchor(widget)
@@ -46,6 +42,6 @@ func goToFirstProblem(in session: PDFReaderModel.Session) async throws -> FormPr
     try await stage.reveal(anchor.page, options: StageRevealOptions(rect: anchor.bounds))
   }
   _ = try await form.focus(field.fieldRef)
-  return .shown
+  return true
 }
 // snippet.end

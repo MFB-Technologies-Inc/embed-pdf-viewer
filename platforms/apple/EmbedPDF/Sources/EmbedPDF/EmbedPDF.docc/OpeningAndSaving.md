@@ -163,17 +163,19 @@ save. Keep a flag of your own from the change events of the plugins you install:
 @Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/TrackUnsavedChanges")
 
 Add a stream for each other plugin that edits: outline, attachments, metadata, redaction and
-signatures each have their own `events`. The annotation and form plugins count when they're installed.
+signatures each have their own `events`. Changes to those count once their event has arrived, so await your
+own calls before you ask. The annotation and form plugins count when they're installed.
 
 What's still being typed or drawn hasn't sent an event, so ask `needsSaving(_:)` before you close, not
-the flag alone. It finishes that input and compares, at the cost of a save, so it needs the
+the flag alone. It finishes that input, waits for edits that are still running and compares, at the cost of a save, so it needs the
 ``DocumentPermission/download`` permission: where ``PDFViewer/canDownload(_:)`` is `false`, go by the flag.
 Text in an editor of your own is yours to send first.
 
 When `save(_:to:)` answers `false`, something couldn't be finished and isn't in the file. Say so before you
 close, because closing drops it. Of the form values that were refused or whose write failed, only the last
-is remembered, and only until the form takes another. A failed one is also forgotten when a button's action
-runs or a signature box is chosen for signing. So one from a page that has scrolled away can be missed. The sample also asks after a form error that lost nothing, such as a failed cursor move.
+is remembered, and only until the form takes another. A failed one is also forgotten when any box's action
+runs, or when a signature or image box is chosen. So one from a page that has scrolled away can be missed.
+The sample also asks after a form error that lost nothing, such as a failed cursor move.
 
 For what has been reported, the flag errs on the side of asking. A drawing or text the save itself
 finishes can send its event after the flag was cleared, and an undo back to the saved state still counts as

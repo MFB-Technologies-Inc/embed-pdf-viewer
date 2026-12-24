@@ -49,7 +49,7 @@ two steps, takes them all:
 |---|---|---|
 | `field` | The signature field. It can't be signed yet. | |
 | `mark` | The picture its box shows. | The box as it is |
-| `signer` | `name`, `reason`, `location` and `contactInfo`, written into the file. | The certificate's name |
+| `signer` | `name`, `reason`, `location` and `contactInfo`, written into the file. | The certificate's name. With `SignaturePrepareInput` no name, so pass one |
 | `certify` | `1`, `2` or `3`: certify the document. | Not certified |
 | `lock` | The fields this signature locks. | The rest of its group, see <doc:SigningFlow> |
 | `timestampAuthority` | `.http(authority:)` for this call, or `.without` for no timestamp. | The setting |
@@ -81,8 +81,8 @@ The first signature can certify the document, which says what may change afterwa
 | `certify` | What may still change |
 |---|---|
 | `1` | Nothing, not even another signature or a timestamp. |
-| `2` | Filling in the form and signing. |
-| `3` | Filling in the form, signing and comments. |
+| `2` | Filling in the form, signing, and the title and other metadata. |
+| `3` | Filling in the form, signing, comments, and the title and other metadata. |
 
 Every level refuses page changes, new or changed fields and attachments. Applying a redaction is the
 exception: it goes through and leaves the certification `.invalid`, so ask
@@ -162,7 +162,8 @@ certificates, so a list's authorities don't stamp your seals.
 Nothing is signed without the timestamp you asked for. `sign` throws `operation-failed` when the
 authority doesn't answer, refuses, or isn't one you trust, and the field stays unsigned. The code is
 the same for all three and ``PDFError`` carries no machine-readable reason, so show `detail` and let
-the person try again. To sign without a timestamp, call again with `timestampAuthority: .without`.
+the person try again. Without `setTrust(_:)` or ``PDFViewer/setTimestampTrust(_:)`` any authority is accepted, and
+its timestamp then reads as untrusted. To sign without a timestamp, call again with `timestampAuthority: .without`.
 
 ## Keep a signature checkable for years
 
@@ -487,8 +488,8 @@ everyone to. Only a certification or the first signature's lock `permission` set
 
 | Level | What may still happen |
 |---|---|
-| `.annotate` | Filling in, signing and comments. |
-| `.fill` | Filling in and signing. |
+| `.annotate` | Filling in, signing, comments and metadata. |
+| `.fill` | Filling in, signing and metadata. |
 | `.lta` | Nothing. |
 
 A call that goes past `enforced` throws `permission-denied`, whatever the user's scope, except applying

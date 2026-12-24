@@ -54,6 +54,10 @@ replies too. The estimate sees only annotations that are loaded, so call
 > Important: The estimate also misses an annotation, and everything under a mark, whose box another app saved
 > without a width or height or with its corners the wrong way round. A missed comment can keep its text in the
 > file. Use `annotationsUnder` from the first sample, which finds those too.
+>
+> Neither finds a form field without a width or height, and applying leaves it with its value. An app can hide a
+> field that way, so go through ``FormCapability/fields(_:)`` and delete what shouldn't stay with
+> ``FormCapability/delete(_:)`` before you apply. That takes the form plugin.
 
 The view applies the marks the user confirmed, not ones that arrived since. Its two closures call the
 functions from the first sample, and `redact` also shares the copy it gets back.
@@ -98,7 +102,7 @@ one is running, and a save waits for it.
 | Text | the characters whose place is marked, not their neighbours. Invisible text, such as the text layer of a scan, goes too |
 | Images | the pixels inside the mark are erased, and the rest of the picture stays. For a slanted mark that's the box around it |
 | Drawings | the parts of lines, shapes and fills inside the mark |
-| Annotations and form fields | the whole annotation or field box, even where only a part overlaps, with its popup. Replies outside the mark stay, and so does an annotation whose box has no width or height, such as a level line from another app |
+| Annotations and form fields | the whole annotation or field box, even where only a part overlaps, with its popup. Replies outside the mark stay, and so does an annotation or a field whose box has no width or height, such as a level line from another app |
 
 Text or a logo that several pages share, such as a letterhead, is removed only on the pages you marked.
 
@@ -106,7 +110,7 @@ Text or a logo that several pages share, such as a letterhead, is removed only o
 > attached files as they are, and saving the document keeps them. Check those for the same words, with
 > <doc:AttachmentsAndMetadata> and <doc:Outline>. Search doesn't look inside annotations, so
 > `markMatches` misses comments and text boxes. Read their `contents` from
-> ``AnnotationCapability/list(_:)``, and form values from ``FormCapability/exportValues()``.
+> ``AnnotationCapability/list(_:)``, and form values from ``FormCapability/fields(_:)``.
 
 ## Make a copy that's safe to share
 
@@ -115,7 +119,8 @@ behind. It has a cost: the copy has no outline, metadata or accessibility tags, 
 attached to the document. It also has no password and no restrictions, even when the original did. The
 title is the exception. It comes along and often repeats a name you just redacted, which is why the sample opens
 the copy, clears it and saves with `.rewrite`. Open the result and search it before you send it,
-and read the `contents` of the annotations that are left, since search skips those.
+and read the `contents` of the annotations and the values of the form fields that are left, since search skips
+both.
 
 > Important: Layers that the PDF hides are visible in the copy, on every page: an answer layer, or an older
 > revision of a drawing. Look through the copy before you send it.
@@ -127,17 +132,18 @@ and read the `contents` of the annotations that are left, since search skips tho
 It also works on a signed document, where a rewrite throws `permission-denied`. A signature copied along
 with its page is no longer valid.
 
-If you need the outline or the attached files, save the document itself with `.rewrite`. Four things then
-keep their text in the file, though the page no longer shows them:
+If you need the outline or the attached files, save the document itself with `.rewrite`. These then
+keep their text in the file, whether or not the page still shows them:
 
 | What keeps its text | How to get it out |
 |---|---|
 | An annotation with a reply, or one whose box has no width or height | Delete it before you apply |
 | The comment on a mark that has a reply or a verdict of its own | Delete the replies and verdicts before you apply |
-| A form field with a calculate script | Delete it with ``FormCapability/delete(_:)`` before you apply |
+| A form field with a calculate script, or one whose box has no width or height | Delete it with ``FormCapability/delete(_:)`` before you apply |
 | An annotation in a tagged PDF | Only the copy leaves it out |
 
-The first two keep their text in an extract as well, so the sample always deletes. <doc:OpeningAndSaving>
+The first two keep their text in an extract as well, and so does the field without a width or height. The
+sample deletes the first two. It doesn't look at fields. <doc:OpeningAndSaving>
 explains the two save modes.
 
 ## Permissions

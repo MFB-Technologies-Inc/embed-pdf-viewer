@@ -47,8 +47,9 @@ and undo history. Switch tabs and come back, and they're where the reader left t
 the document closes. To restore a position in a later launch, store it yourself, as `EmbedPDFUI`'s
 reader guide shows.
 
-Plugin settings, such as the history's limit, belong to the viewer, so every tab shares them. So do the
-permission scope and the identity (<doc:OpeningAndSaving>).
+Plugin settings, such as the history's limit, belong to the viewer, so every tab shares them, as
+they do the permission scope and the identity (<doc:OpeningAndSaving>). The stage's settings are the exception:
+each document keeps its own, such as its layout.
 
 ## Side by side
 
