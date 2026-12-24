@@ -61,8 +61,8 @@ public class AttachmentCapability internal constructor(
     internal val viewer: PdfViewer,
 ) {
     /**
-     * The document's attachments by name, followed by files from page annotations when the
-     * annotation plugin is installed. Pending adds and removes are visible. Document attachments
+     * The document's attachments in the order the PDF lists them, followed by files from page
+     * annotations when the annotation plugin is installed. Pending adds and removes are visible. Document attachments
      * appear after [ensureLoaded] reads them.
      *
      * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or

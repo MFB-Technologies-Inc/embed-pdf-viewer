@@ -263,8 +263,10 @@ To let people type on the page, see
 | Courier | `courier`, `courier-bold`, `courier-oblique`, `courier-bold-oblique` |
 | Symbols | `symbol`, `zapf-dingbats` |
 
-The same names go for redaction labels and form fields. For a font picker, offer this list: no call
-returns it.
+The same names go for redaction labels and form fields. For a font picker, take the names
+and their labels from `tools.properties(ToolId.FREE_TEXT)`: they're the `options` in the `propertyJson` of
+its `fontFamily` property. [Set tool defaults and build a style
+panel](annotations.md#set-tool-defaults-and-build-a-style-panel) shows how to read them.
 
 > Important: You can't add a font of your own, and there's no fallback font. A character the font
 > doesn't have is drawn as an empty box. These fonts have no Hebrew, Arabic, Chinese, Japanese or

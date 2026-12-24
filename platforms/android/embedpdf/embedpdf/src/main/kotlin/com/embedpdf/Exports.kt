@@ -48,8 +48,10 @@ public typealias PageInfo = uniffi.epdf_ffi.PageInfo
  * A page's identity: its object number inside the PDF file, not its position.
  *
  * A page ref stays valid when pages move, and a deleted page's number is never
- * given to another page, so it's safe to store. You don't build one; pass back
- * the `page` of a [PageInfo] the viewer gave you.
+ * given to another page. Usually you pass back the `page` of a [PageInfo] the
+ * viewer gave you. To keep one, store its `pageObjectNumber`, and build the ref
+ * from that number after you open the file again. After a save with
+ * [SaveMode.REWRITE], read the pages again instead.
  */
 public typealias PageRef = uniffi.epdf_ffi.PageRef
 /**
