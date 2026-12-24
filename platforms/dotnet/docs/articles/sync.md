@@ -10,8 +10,8 @@ order of annotations don't travel with it, and neither do page edits, which
 copies in step, [export and import them](import-export.md).
 
 Enable `Interaction` and `Annotation` in the [viewer options](plugins.md). Sync is off until you
-choose an order, and a document's order is fixed when it opens. Give each viewer an `Identity` too,
-or the annotations people exchange have [no author](annotations.md#author).
+choose an order, and a document's order is fixed when it opens. Give each viewer an `Identity` with
+a `DisplayName` too, or the annotations people exchange have [no author](annotations.md#author).
 
 | | Client order | Server order |
 |---|---|---|
@@ -156,7 +156,8 @@ waiting, or 50 MiB with their files and images, the next edit throws `pending-fu
 
 Pass an <xref:EmbedPDF.ISyncStorage> of your own to the open. The open restores what's stored before
 it returns, and from then on each edit finishes only once it's stored. Here `bytes` is the PDF,
-`userId` the signed-in user and `storage` your storage. The caller owns the viewer this returns.
+`userId` and `displayName` the signed-in user and `storage` your storage. The caller owns the viewer
+this returns.
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Sync.cs#storage)]
 
@@ -245,7 +246,8 @@ it. `IRoom` stands for your transport:
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Sync.cs#connector)]
 
 The connector gets a document id and not a viewer, so hand it the viewer once that exists. Here
-`joinRoom` opens your transport's room for a file, and `userId` is the signed-in user:
+`joinRoom` opens your transport's room for a file, and `userId` and `displayName` are the signed-in
+user:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Sync.cs#connect)]
 
@@ -289,6 +291,10 @@ that isn't stored until you save the document and open the new file.
 > <xref:EmbedPDF.PdfViewer.ObserveDocumentEvents*> and <xref:EmbedPDF.RedactionEvent.Applied> on
 > <xref:EmbedPDF.RedactionCapability.ObserveEvents*>, then call `SnapshotAsync` to see whether it
 > throws `needs-new-base`.
+>
+> A page move or rotation that changes nothing, such as a thumbnail dropped where it was, pauses the
+> exchange too and raises no event. Skip such calls, or call `SnapshotAsync` after every page edit
+> your app makes.
 
 ## Permissions
 

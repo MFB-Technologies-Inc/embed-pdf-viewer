@@ -16,7 +16,10 @@ public enum ActionPolicyDecision
 {
     /// <summary>Run it.</summary>
     Allow,
-    /// <summary>Hand it to the UI handler.</summary>
+    /// <summary>
+    /// Hand a web address, a print or a submission to the app's handler. Any other
+    /// action runs, as with <see cref="Allow"/>.
+    /// </summary>
     Adapter,
     /// <summary>Report it without running it.</summary>
     Report,

@@ -102,6 +102,25 @@ public static class Stamps
         #endregion
     }
 
+    public static async Task Manage(StampCapability stamps, string library, string archive, StampAsset asset)
+    {
+        #region manage-library
+        foreach (var item in await stamps.GetLibrariesAsync())
+        {
+            Console.WriteLine($"{item.Name}: {item.AssetIds.Count} stamps");
+        }
+        await stamps.UpdateLibraryAsync(library, new StampLibraryPatch { Name = "Review stamps" });
+
+        await stamps.UpdateAssetAsync(asset.Id, new StampAssetPatch { Label = "Checked" });
+        var copy = await stamps.DuplicateAssetAsync(asset.Id, "Checked twice");
+        var moved = await stamps.MoveAssetAsync(asset.Id, archive); // asset.Id is gone now
+
+        await stamps.DeleteAssetAsync(copy);
+        await stamps.DeleteLibraryAsync(archive); // and every stamp in it, the moved one too
+        #endregion
+        Console.WriteLine(moved);
+    }
+
     public static async Task<ReadOnlyMemory<byte>?> FromAnnotations(
         StampCapability stamps, DocumentInfo document, PageRef page, IReadOnlyList<AnnotationRef> refs)
     {

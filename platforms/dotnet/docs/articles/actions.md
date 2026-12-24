@@ -7,9 +7,9 @@ of the other instructions run, and hands the ones that leave the viewer to your 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#options)]
 
 `Link` needs `Interaction`. `Actions` needs no other plugin, but submitting or resetting a form and
-showing or hiding fields need `Form`, going to a place in the document needs `Stage`, and a script
-that changes annotations needs `Annotation`. The rest of the examples take `links` from
-<xref:EmbedPDF.PdfViewer.GetLinkAsync*> and `actions` from
+showing or hiding fields need `Form`, going to a place in the document needs `Stage`, and showing or
+hiding annotations, or a script that changes them, needs `Annotation`. The rest of the examples take
+`links` from <xref:EmbedPDF.PdfViewer.GetLinkAsync*> and `actions` from
 <xref:EmbedPDF.PdfViewer.GetActionsAsync*>, both for one open document.
 
 ## Open web links safely
@@ -101,7 +101,7 @@ a page.
 |---|---|---|---|
 | Go to a place in the document | runs, with `Stage` installed | the same | the same |
 | Next page and the other named commands | runs, with `Stage` installed | the same | the same |
-| Show or hide fields | runs, with `Form` installed | the same | the same |
+| Show or hide fields or annotations | runs, with `Form` installed for fields and `Annotation` for annotations | the same | the same |
 | Reset the form | runs, with `Form` installed | the same | the same |
 | JavaScript actions | off until you [turn it on](#run-document-javascript), then runs | the same | the same |
 | Open a web address | your UI handler | reported, not opened | reported, not opened |
@@ -166,11 +166,13 @@ start with it. Settings are shared by every document in the viewer.
 | <xref:EmbedPDF.ActionPolicyDecision> | Effect |
 |---|---|
 | `Allow` | Runs. For a web address, a print or a submission it still goes to your handler |
-| `Adapter` | Goes to your handler, which decides |
+| `Adapter` | A web address, a print or a submission goes to your handler, which decides. Every other action runs, as with `Allow` |
 | `Report` | Doesn't run, and a diagnostic says so |
 | `Block` | Doesn't run, quietly |
 
-There's no "ask first" decision. Ask in the handler, as `confirm` does above.
+There's no "ask first" decision. For a web address, a print or a submission, ask in the handler, as
+`confirm` does above. The other actions have no handler to ask in, so set `Block` or `Report` to stop
+them.
 
 ## Run or replace an action
 
@@ -344,14 +346,15 @@ button does nothing:
 | `OpenSequenceCompleted` | The opening actions finished |
 
 Actions have no permission of their own. What they do keeps its usual one: printing needs
-`doc.print`, and setting, resetting or hiding fields needs `doc.forms.fill`. Writing scripts into a
-form needs `doc.forms.script`: see [Designing forms](designing-forms.md#scripts-and-calculations).
+`doc.print`, setting, resetting or hiding fields needs `doc.forms.fill`, and hiding an annotation
+needs `doc.annotate.modify`. Writing scripts into a form needs `doc.forms.script`: see [Designing
+forms](designing-forms.md#scripts-and-calculations).
 
 ## A PDF you can't trust
 
-With the defaults, an untrusted PDF can move the reader to a page, hide a field or reset the form.
-It can't run a script, open a site, print, start a program or send data. What you add is what it
-gains, so before you open files from strangers:
+With the defaults, an untrusted PDF can move the reader to a page, hide a field or a
+comment, or reset the form. It can't run a script, open a site, print, start a program or send data.
+What you add is what it gains, so before you open files from strangers:
 
 1. Leave JavaScript off, or accept that Jint runs in your process.
 2. Send every address through [one check](#open-web-links-safely) and show it before opening it.

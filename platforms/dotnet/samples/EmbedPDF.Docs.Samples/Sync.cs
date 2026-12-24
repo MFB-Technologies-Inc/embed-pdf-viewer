@@ -87,14 +87,14 @@ public static class Sync
     }
 
     #region storage
-    public static async Task<PdfViewer> OpenWithStorage(byte[] bytes, string userId, ISyncStorage storage)
+    public static async Task<PdfViewer> OpenWithStorage(byte[] bytes, string userId, string displayName, ISyncStorage storage)
     {
         var viewer = await PdfViewer.CreateAsync(new PdfViewerOptions
         {
             Interaction = true,
             Annotation = "",
             // The storage slot belongs to this user, so a missing or blank user id fails the open.
-            Identity = new SyncIdentity(userId),
+            Identity = new SyncIdentity(userId) { DisplayName = displayName },
         });
         try
         {
@@ -216,7 +216,8 @@ public static class Sync
     }
     #endregion
 
-    public static async Task<PdfViewer> Connect(Func<string, CancellationToken, Task<IRoom>> joinRoom, string userId)
+    public static async Task<PdfViewer> Connect(
+        Func<string, CancellationToken, Task<IRoom>> joinRoom, string userId, string displayName)
     {
         #region connect
         var connector = new RoomConnector(joinRoom);
@@ -224,7 +225,7 @@ public static class Sync
         {
             Interaction = true,
             Annotation = "",
-            Identity = new SyncIdentity(userId),
+            Identity = new SyncIdentity(userId) { DisplayName = displayName },
             Sync = new ViewerSyncOptions(SyncOrder.Client) { Connector = connector },
         });
         connector.Viewer = viewer;

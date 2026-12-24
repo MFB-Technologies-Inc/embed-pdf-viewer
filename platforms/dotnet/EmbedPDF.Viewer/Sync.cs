@@ -454,6 +454,8 @@ public abstract class DocumentSync
         /// <see cref="RedactionCapability.ObserveEvents"/>, then call
         /// <see cref="SnapshotAsync"/>: it throws
         /// <see cref="PdfErrorCode.NeedsNewBase"/> while the exchange is paused.
+        /// A page move or rotation that changes nothing pauses the exchange too and
+        /// raises no event, so check after each page edit your app makes.
         /// </remarks>
         public Task<IAsyncEnumerable<SyncChange>> ObserveChangesAsync(CancellationToken cancellationToken = default)
         {

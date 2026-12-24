@@ -244,10 +244,14 @@ text box's ref:
 | `family`, `size`, `color` | A font name, points, `"#rrggbb"` |
 | `decoration` | A list of `"underline"` and `"line-through"` |
 | `letterSpacing`, `horizontalScale` | Extra points between letters; 1 is normal width |
+| `script` | `"sub"`, `"super"` or `"normal"` |
 | `align`, `dir` | On `Body` and a paragraph's `Properties` only |
+| `lineHeight`, `textIndent` | Points, on a paragraph's `Properties` only |
+| `margins` | An object with `top`, `right`, `bottom` and `left` in points, on a paragraph's `Properties` only |
 
-`family` takes the fonts `FontFamily` does. Another name isn't refused here: it's stored, and the
-text draws as Helvetica.
+`family` takes the fonts `FontFamily` does. Another name isn't refused here: it's stored. `Times New
+Roman` and `serif` draw as Times, `Courier New` and `monospace` as Courier, and a name the engine
+doesn't know as Helvetica.
 
 > [!NOTE]
 > The keys aren't CSS. `font-weight` and other names the engine doesn't know are dropped without an
@@ -306,10 +310,13 @@ A page has a scale: how long a length on paper is in reality. Without one the me
 
 `GetPresetsAsync` lists the presets: `metric-1` to `metric-200`, `imperial-quarter` and
 `imperial-eighth`, or your own from <xref:EmbedPDF.MeasurementConfig>. `GetUnitsAsync` and
-`GetAreaUnitsAsync` list the units. `ClearScaleAsync` takes a scale away.
+`GetAreaUnitsAsync` list the units. `ClearScaleAsync` takes a scale away. `GetPageScaleAsync` reads
+the one a page has, for a label in your toolbar, and `SetScaleAsync` writes a
+<xref:EmbedPDF.PdfMeasurement> to other pages, such as the `Measure` it read.
 
 The scale is saved in the PDF, where other readers find it. A new scale recalculates the page's
-measurements in the same undo step, and the report lists those it skipped.
+measurements in the same undo step, and the report lists those it skipped. To leave them as they
+are, pass options with `Recalculate = false`.
 
 To let your user draw the known length, start the calibration tool. `askLength` shows your dialog and
 returns `null` when they cancel:

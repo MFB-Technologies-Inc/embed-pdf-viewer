@@ -17,6 +17,10 @@ A stamp takes a PNG, a JPEG or a PDF of one page, and the bytes decide, not the 
 sharp at any zoom. Anything else throws `invalid-input`, a PDF with two pages too. The point is the
 stamp's middle, and the height follows the width.
 
+On a turned page, a stamp you place from code lies on its side, while one the user places with the
+tool stands upright. Set `Rotation` on the placement to 360 minus the page's rotation, so 270 on a
+page turned by 90.
+
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Stamps.cs#change-stamp)]
 
 `Fit` says how the picture fills a box of another shape: `Contain` shows all of it, `Cover` fills the
@@ -47,6 +51,9 @@ ghost](drawing-tools.md#what-the-packages-dont-draw) of it under the pointer. To
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Stamps.cs#place-asset)]
 
+<xref:EmbedPDF.StampPlacementOptions> has the same `Rotation` for turned pages.
+`PlaceOnPagesAsync` uses one for all its pages, so call it once for each way the pages are turned.
+
 Refresh the picker from the events, which cover changes your own code makes too:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Stamps.cs#events)]
@@ -60,6 +67,15 @@ A mark becomes a stamp: typed text, strokes, an image, or a page of a PDF.
 `StampMark.Text` takes the [14 standard fonts](drawing-tools.md#fonts) and no others, so there's no
 handwriting font for typed initials. `Kind` on a library keeps signatures apart from stamps;
 [Keep a person's signature](signature-workflows.md#keep-a-persons-signature) uses that.
+
+### Rename, move and delete
+
+`library` and `archive` are the ids of two libraries, and `asset` is a stamp in the first:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Stamps.cs#manage-library)]
+
+A moved stamp gets a new id, so drop the one you had. None of this touches stamps already placed on a
+page.
 
 ### Make a stamp from annotations
 
