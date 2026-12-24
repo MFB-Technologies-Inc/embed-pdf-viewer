@@ -114,7 +114,7 @@ that differ.
 first ``ActionsCapability/setUIHandler(_:support:)`` or the first click, and runs them before a save,
 a print or ``ActionsCapability/prepareClose()`` if neither has happened. `.headless` runs them at open,
 and `.off` never does. `triggers` turns off the document, page or annotation events as a group; a click
-still works.
+still works. `document: false` doesn't stop the open actions: only an `openSequence` of `.off` does.
 
 For the actions a document attaches to closing or saving, call ``ActionsCapability/prepareClose()``
 before you close it. ``PDFViewer/save(_:mode:)`` runs the save actions itself, before and after.

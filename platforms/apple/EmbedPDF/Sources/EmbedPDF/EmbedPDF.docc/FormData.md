@@ -51,7 +51,8 @@ values to a server. After importing a bundle, import these values too:
 @Snippet(path: "EmbedPDF/Snippets/FormData/MoveFormData", slice: "reset")
 
 ``FormCapability/reset(_:)`` puts back each field's default, or empties a field without one, and
-returns the fields it wrote. Without an argument it resets every field this user may fill in.
+returns the fields whose value changed. Without an argument it resets every field this user may fill in,
+read-only ones included.
 Locked fields, signatures and the pictures in image fields stay as they are.
 
 ## Fill in what you know

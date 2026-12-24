@@ -109,7 +109,8 @@ button.
 
 Before the sender places fields for a signer, pass the signer to
 ``FormCapability/setDesignAssignment(_:)``: `.group(groupId: "buyer")`, `.anyone` or `.unassigned`.
-Every field placed after that goes to them. For fields already on the page,
+Every field placed after that goes to them. While it's `.anyone`, the tools for signatures, initials and the signing
+date place nothing and report no error, because those fields belong to one signer: set a group first. For fields already on the page,
 ``FormCapability/assign(_:to:)`` takes the fields and the new assignment, as in
 `form.assign(selected.map(\.fieldRef), to: .group(groupId: "seller"))`.
 ``FormCapability/canAssign(_:)`` says whether this user may. <doc:SigningFlow> builds the whole flow.

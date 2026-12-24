@@ -118,8 +118,12 @@ four, and <doc:AnnotationTools> covers the rest:
 |---|---|---|
 | ``ToolID/pointer`` | selects text, where the reader sends it drags | edits annotations, fills forms, follows links |
 | ``ToolID/pan`` | scrolls | edits annotations, fills forms, follows links |
-| ``ToolID/zoom`` | draws a box and zooms to it | a click zooms in one step, and out with Option held in a view of yours that sends modifiers, which the package's reader doesn't |
+| ``ToolID/zoom`` | nothing, until you add a handler | see the note below |
 | ``ToolID/snapshot`` | takes that part of the page as an image | a click takes the whole page (<doc:Rendering>) |
+
+> Important: The package doesn't connect the zoom tool to anything. ``ToolID/zoom``, the `tool:zoom` command and its
+> `Z` key make it the active tool, and then a drag neither zooms nor scrolls. Leave it out of your toolbar, or
+> connect it yourself: <doc:ViewingPages>.
 
 ``InteractionCapability/activateTool(_:)`` switches, and
 ``InteractionCapability/activateDefaultTool()`` goes back. ``InteractionCapability/canUseTool(_:)``

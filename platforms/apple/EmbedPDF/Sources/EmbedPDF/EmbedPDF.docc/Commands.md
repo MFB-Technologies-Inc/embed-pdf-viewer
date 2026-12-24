@@ -138,6 +138,8 @@ them, such as `ArrowRight`, `Escape` and `Enter`. An unknown modifier makes `reg
 | `Mod+S`, `Mod+P` | `document:download`, `document:print` |
 | `Escape` | `snapshot:clear` |
 
+`tool:zoom` and its `Z` key turn on a tool that does nothing until you add a handler: <doc:PanelsAndToolbars>.
+
 The two `Numpad` shortcuts match only a ``CommandKeyStroke`` with its `code` set. SwiftUI's `KeyPress`
 doesn't have one, so the sample can't zoom in with the keypad's plus key.
 

@@ -39,8 +39,9 @@ public struct ToolID: RawRepresentable, Hashable, Sendable, Codable,
   /// `pan`: a drag scrolls, like a hand tool. It still edits annotations, fills
   /// forms and follows links, but doesn't select text.
   public static let pan = ToolID("pan")
-  /// `zoom`: a drag draws a box and zooms to it. On a touch screen one finger
-  /// draws the box.
+  /// `zoom`: for a drag that draws a box and zooms to it. The package has no
+  /// handler for it, so it does nothing until you register one for tools that
+  /// enable `zoom-box`.
   public static let zoom = ToolID("zoom")
   // The render plugin's.
   /// `snapshot`: a box dragged on a page, or a click for the whole page, takes

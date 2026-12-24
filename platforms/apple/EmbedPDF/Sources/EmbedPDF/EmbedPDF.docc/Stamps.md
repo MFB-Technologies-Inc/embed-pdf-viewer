@@ -108,7 +108,8 @@ one by the user's locale, and import it.
 
 A stamp page can carry form fields that a script fills in, such as the user's name and today's date. That
 happens as it's placed when the actions plugin runs with JavaScript on; see <doc:LinksAndActions>. Without
-it, the stamp is placed as drawn. `StampConfig(dynamic: false)` turns the filling off.
+it, or with `StampConfig(dynamic: false)`, nothing is filled in and the placed stamp loses its fields, with any
+text drawn in them. The preview still shows that text, so draw what must always appear on the page itself.
 
 ## Follow changes
 

@@ -96,7 +96,9 @@ steps over it.
 ``FormCapability/validate()`` looks for empty required fields. Only fields this user may fill in or
 sign count, in page order, so `missing` and `required` make a "2 of 5" counter. A field that is both
 required and read-only counts too, though nobody can type in it. While it's empty a form can't be
-finished, so make such a field one or the other.
+finished, so make such a field one or the other. A `date-signed` field never counts, even when it's required and
+empty. ``FormCapability/prefill()`` and finishing a signature write it, so check it yourself if your app submits
+without either.
 ``FormCapability/validateValues()`` also runs each field's own rules against the value it holds and
 lists the ones that fail, with the message the rule gives.
 

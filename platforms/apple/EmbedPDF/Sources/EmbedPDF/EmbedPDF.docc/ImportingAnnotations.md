@@ -82,10 +82,12 @@ all three members of ``AnnotationImportResult``:
 | `unsupported-kind`, `widget` | A kind the engine doesn't write, or a form field |
 | `unsupported-action`, `unsupported-value`, `unknown-measure`, `geospatial` | A link action, a value or a measurement scale this engine can't write |
 
-> Important: Three annotations from other apps aren't left out like that. One of them makes the whole import throw
-> ``PDFError/Code/invalidInput``: a stamp without a picture (its appearance), a file attachment without its file,
-> and a text box that names no font. `detail` gives the item's position in the bundle, counted from 0, and what
-> it needs. Export again, and pass the refs you want without that annotation.
+> Important: An annotation from another app that the engine can't make again isn't left out like that. One of them
+> makes the whole import throw ``PDFError/Code/invalidInput``. The usual ones are a text box in a font outside the
+> standard set, such as Calibri or Verdana, or that names none (<doc:FreeText>), a stamp without a picture (its
+> appearance), a file attachment without its file, and a highlight or underline without its lines. `detail` gives
+> the item's position in the bundle, counted from 0, and what's wrong with it. Export again, and pass the refs you
+> want without that annotation and its replies, because a reply brings it back.
 
 Names are why a second import does no harm. Every annotation made here has one, so importing the same
 bundle twice adds nothing the second time, and `droppedJson` lists each as `name-conflict`. With

@@ -88,10 +88,16 @@ to 1 for one view point per PDF point. For a page as large as it prints, set it 
 view points per inch divided by 72. The package doesn't know the display's physical size, so you
 supply that.
 
-The zoom tool (``ToolID/zoom``) zooms into a dragged box, and a click zooms one step. No view draws
-the box: read it with ``StageCapability/zoomBox()``, in view points, and draw it over the reader.
-From a gesture of your own, call ``StageCapability/beginZoomDrag(at:)``,
-``StageCapability/moveZoomDrag(to:)`` and ``StageCapability/endZoomDrag(zoomOut:)``.
+To zoom into a box the user drags, call ``StageCapability/beginZoomDrag(at:)``,
+``StageCapability/moveZoomDrag(to:)`` and ``StageCapability/endZoomDrag(zoomOut:)`` from a gesture of your own, with
+points in the reader's view, and ``StageCapability/cancelZoomDrag()`` when it's interrupted. A drag that didn't move
+zooms one step. No view draws the box: read it with ``StageCapability/zoomBox()``, in view points, and draw it over
+the reader.
+
+The zoom tool (``ToolID/zoom``) doesn't make those calls by itself, so it does nothing as it comes. To make it work,
+register a handler for tools that enable `zoom-box`, as the pin tool in <doc:PanelsAndToolbars> does for `pin`.
+Send each sample's `viewport` point through one stream and make the calls from the task that reads it, so they stay
+in order.
 
 ### Turn gestures off
 

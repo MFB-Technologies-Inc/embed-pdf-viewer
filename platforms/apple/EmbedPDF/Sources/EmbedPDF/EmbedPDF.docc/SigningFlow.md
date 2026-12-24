@@ -72,9 +72,10 @@ with `setValue(_:for:)`.
 ### What a signer can't do
 
 Filling in someone else's field throws `permission-denied`. ``FormCapability/setValues(_:)`` writes
-the fields it may and lists the others in `failed`, and `reset()` clears every field
-this signer may fill in. That includes `.anyone` fields that no signature has locked, whoever filled them in, so
-pass the signer's own fields to spare those.
+the fields it may and lists the others in `failed`, and `reset()` puts every field
+this signer may fill in back to its default, or empties it. That includes read-only fields in the signer's group,
+such as terms you filled in for them, and `.anyone` fields that no signature has locked, whoever filled them in.
+To spare those, pass only the fields the signer types in.
 
 There's no call that sums up a person's rights. Ask per field, as your interface needs it:
 ``FormCapability/canFill(_:)`` for a value, ``SignatureCapability/canSign(_:)`` for a signature and
@@ -84,7 +85,8 @@ signer can't fill in inert.
 ## Guide them to what's left
 
 ``FormCapability/validate()`` returns the `required` fields this signer may fill in or sign, those for
-`.anyone` included, and the ones still `missing`, which makes a counter. A required signature field counts as missing until a mark is drawn in it. This
+`.anyone` included, and the ones still `missing`, which makes a counter. A `date-signed` field is in neither list,
+because `finish` fills it in. A required signature field counts as missing until a mark is drawn in it. This
 puts the reader over a bar with Next and Finish:
 
 @Snippet(path: "EmbedPDF/Snippets/SigningFlow/GuideASigner")

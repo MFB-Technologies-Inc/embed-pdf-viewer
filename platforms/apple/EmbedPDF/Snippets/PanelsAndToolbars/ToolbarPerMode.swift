@@ -12,7 +12,7 @@ struct ModesReaderScreen: View {
 
     var tools: [ToolID] {
       switch self {
-      case .read: [.pointer, .pan, .zoom]
+      case .read: [.pointer, .pan]
       case .annotate: [.pointer, .pan, .highlight, .ink, .freeText, .note]
       case .fields: [.pointer, .formEdit, .formText, .formCheckbox, .formSignature]
       }
@@ -45,7 +45,6 @@ struct ModesReaderScreen: View {
     switch tool {
     case .pointer, .formEdit: "cursorarrow"
     case .pan: "hand.raised"
-    case .zoom: "plus.magnifyingglass"
     case .highlight: "highlighter"
     case .ink: "scribble"
     case .freeText, .formText: "textbox"

@@ -35,6 +35,8 @@ bottom-up coordinates (<doc:Concepts>). A document has one stage, so it can't sh
 views. The reader has no scrollbars, no dark pages and no lock for a view setting: <doc:ViewingPages> and
 <doc:Theming> say what you can change.
 
+The zoom tool does nothing until you add a handler for it: <doc:ViewingPages>.
+
 `SearchModel` searches with the default options. Use ``SearchCapability`` for the others: <doc:Text>.
 
 ## Editing
