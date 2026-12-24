@@ -123,7 +123,8 @@ same as leaving it alone, so a member the engine can set to nothing is a
 `JsonNullable<T>.Null` to remove the value, or assign a value, which converts implicitly. A patch
 of another subtype's fields throws `invalid-input`.
 
-Each call is one undo step, and there's no way to join several into one. Pass `new
+Each call is one undo step, and there's no way to join several into one. Marking selected text is
+the exception: it takes one step for each page the selection covers. Pass `new
 AnnotationWriteOptions { History = false }` for a change that undo should skip. It can cost you
 earlier steps: an undo [leaves alone what changed since](document-structure.md#what-an-undo-covers),
 so a step on the same annotation may no longer put anything back.
@@ -239,7 +240,7 @@ people, [Sync](sync.md).
 |---|---|
 | `Created`, `Updated`, `Deleted`, `Reordered` | An annotation changed |
 | `Resynced` | Many may have changed at once: list them again |
-| `ThreadChanged` | A reply, a status or a check mark changed |
+| `ThreadChanged` | A call on the threads changed a reply, a status or a check mark. An undo, or an `UpdateAsync` on the capability, raises only `Updated` |
 | `SelectionChanged`, `HoverChanged` | The user pointed at something else |
 | `EditingChanged` | Typing in a text box started or ended |
 | `DraftChanged` | A shape the user is drawing gained or lost a point, or ended |
@@ -256,8 +257,8 @@ reads what one shows:
 Every annotation but a link or a popup starts a thread, whether it has a comment or not, which is
 why the loop skips the silent ones. A group has one thread, on the member the others hang off, so
 read the other members' `Contents` from the annotations themselves. Read the threads again on
-`ThreadChanged`, `Created` and `Deleted`. Replies other people make reach you through
-[sync](sync.md). To jump to a comment, scroll to its annotation's `Rect` with [the
+`ThreadChanged`, `Created`, `Updated`, `Deleted` and `Resynced`. Replies other people make reach you
+through [sync](sync.md). To jump to a comment, scroll to its annotation's `Rect` with [the
 stage](viewing.md#move-through-the-pages) and select it.
 
 `comment` is the ref of any annotation in the thread:
@@ -267,7 +268,8 @@ stage](viewing.md#move-through-the-pages) and select it.
 A reply always hangs off the thread's root, also when you answer a reply. It's drawn on the page, as
 a small comment icon at the annotation's top left, and a click there selects the annotation. The
 status is `Accepted`, `Rejected`, `Cancelled`, `Completed` or `None`, and the latest one counts. The
-mark is a personal check: `MarkedBy` lists who set theirs. Hide the buttons that
+mark is a personal check: `MarkedBy` lists the `UserId` of everyone who set theirs. Without an
+`Identity` in the viewer options, setting it succeeds and nobody is listed. Hide the buttons that
 <xref:EmbedPDF.AnnotationCommentPermissions> answers `false` for.
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#delete-thread)]

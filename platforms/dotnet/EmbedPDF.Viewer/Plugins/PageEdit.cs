@@ -138,7 +138,7 @@ public sealed class PageEditCapability : IDisposable
         }, cancellationToken);
     }
 
-    /// <summary>Moves pages to <paramref name="placement"/>; several pages keep their order as one block.</summary>
+    /// <summary>Moves pages to <paramref name="placement"/>; several pages land as one block, in the order you name them.</summary>
     public Task<PageEditLayout> MovePagesAsync(IEnumerable<PageRef> pages, PageEditPlacement placement, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(pages);

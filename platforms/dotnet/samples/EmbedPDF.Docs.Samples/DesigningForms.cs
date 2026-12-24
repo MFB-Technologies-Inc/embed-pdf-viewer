@@ -223,7 +223,7 @@ public static class DesigningForms
         // A new field, email_2, on another page.
         FormDuplicateResult copy = await form.DuplicateAsync([email], new FormDuplicateOptions { Page = next });
 
-        // The same initials on every page.
+        // An empty box for initials on every page.
         if (await form.CanRepeatAsync(initials))
         {
             await form.RepeatAsync(initials, new FormRepeatOptions(new FormRepeatPages.All()));

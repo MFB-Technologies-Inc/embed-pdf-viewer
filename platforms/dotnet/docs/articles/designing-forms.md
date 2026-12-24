@@ -170,7 +170,9 @@ every field, and `next` on any action holds a list of actions to run after it:
 > [submit handler](actions.md#receive-form-submissions) instead, once the answers arrived. If a
 > script, a hide or a reset fails, the actions that waited are `Skipped`.
 
-The page's `objectNumber` is its `PageRef.PageObjectNumber`.
+The page's `objectNumber` is its `PageRef.PageObjectNumber`. The names that do something in a `named`
+action are `NextPage`, `PrevPage`, `FirstPage`, `LastPage` and `Print`. Any other is stored without
+an error, and [a click on it does nothing](actions.md#what-a-pdf-may-do-by-default).
 
 The events are `activate`, `cursorEnter`, `cursorExit`, `mouseDown`, `mouseUp`, `focus`, `blur`,
 `pageOpen`, `pageClose`, `pageVisible` and `pageInvisible`. The four page events come from the
@@ -266,7 +268,8 @@ value.
 They start empty unless you set `Values`. `DuplicateWidgetsAsync` copies single widgets: a radio
 button joins its group as another choice, and any other widget becomes a new field. A copied or
 imported field keeps the group it's assigned to, or stays open to anyone, and needs the permission to
-assign that.
+assign that. Copying a field's scripts needs `doc.forms.script`: without it the copy has none, and
+the result's `DroppedJson` says so.
 
 `RepeatAsync` puts a field at the same place on other pages. A text box, a check box or a
 drop-down gets another widget per page, so filling in one fills in all. An image field becomes a

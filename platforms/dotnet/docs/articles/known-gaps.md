@@ -78,8 +78,8 @@ search, select or redact by search.
 ## Editing
 
 - Several edits as one undo step. A call that takes a list, such as deleting or copying many
-  annotations, is one step, except that each redaction mark is its own. Separate calls are separate
-  steps, and you can't group them.
+  annotations, is one step, with [three exceptions](document-structure.md#what-an-undo-covers).
+  Separate calls are separate steps, and you can't group them.
 - Undo for everything. Metadata edits aren't recorded, and applying redactions, signing or
   repairing a form [clears the history](document-structure.md#what-an-undo-covers).
 - Sync past annotations. [Sync](sync.md) doesn't carry form values, metadata or the outline, and

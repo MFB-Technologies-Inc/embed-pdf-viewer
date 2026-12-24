@@ -57,6 +57,7 @@ ghost](drawing-tools.md#what-the-packages-dont-draw) of it under the pointer. To
 
 <xref:EmbedPDF.StampPlacementOptions> has the same `Rotation` for turned pages.
 `PlaceOnPagesAsync` uses one for all its pages, so call it once for each way the pages are turned.
+Each page it stamps is an undo step of its own.
 
 Refresh the picker from the events, which cover changes your own code makes too:
 

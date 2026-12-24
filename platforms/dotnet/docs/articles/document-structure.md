@@ -109,7 +109,8 @@ from page to page stop working, also when both pages are in the file.
 > [!WARNING]
 > An extract can hold more than its pages show. When a button, a link or a signature on them refers
 > to a field or an annotation on another page, that one is in the file too, with its value. An
-> extract also shows every layer, including text the source hides on one that's off. Before you split a document so that people see only their part, read [When a rewrite isn't
+> extract also shows every layer, including text the source hides on one that's off. Before you
+> split a document so that people see only their part, read [When a rewrite isn't
 > enough](redaction.md#when-a-rewrite-isnt-enough).
 
 There's no call that flattens pages, painting annotations and form fields into them. For a copy
@@ -130,10 +131,10 @@ goes past 50,000 items or 128 levels.
 > [!IMPORTANT]
 > Reading an item whose target the engine can't follow throws `invalid-state`, and so does any list
 > that contains one. Files nobody edited can have such a bookmark: one that runs JavaScript, submits
-> or resets a form, hides a field or switches a layer, one whose destination has no page, or one with
-> a go-to action whose name the file doesn't define. Deleting a page makes one of each of its bookmarks, so point them
-> elsewhere or remove them first. It's a defect in the .NET package. Catch it and show the outline
-> as unavailable.
+> or resets a form, hides a field or switches a layer, one whose destination has no page, or one
+> with a go-to action whose name the file doesn't define. Deleting a page makes one of each of its
+> bookmarks, so point them elsewhere or remove them first. It's a defect in the .NET package. Catch
+> it and show the outline as unavailable.
 
 ### Show it as a tree
 
@@ -315,9 +316,10 @@ does nothing and no event comes.
 
 Page, outline, attachment, annotation and form edits are recorded, and so is a change to a page's
 measuring scale, but only what this viewer changed. Each call is one step, however many pages or
-items it names, except with [redaction marks](redaction.md#review-the-marks), where each mark is a
-step. You can't join several calls into one step, or make them succeed or fail together: when the
-third of five fails, the first two stay.
+items it names, with three exceptions. Each [redaction mark](redaction.md#review-the-marks) is a
+step, and so is each page when you mark selected text or place a stamp on several pages. You can't
+join several calls into one step, or make them succeed or fail together: when the third of five
+fails, the first two stay.
 
 Some changes can't be undone. Metadata edits aren't recorded at all. Applying redactions, signing and
 [repairing a form](designing-forms.md) clear the whole history, because what came before can't be put
@@ -334,4 +336,6 @@ also keeps at most 64 MB of what your changes replaced, and past that the oldest
 `Unavailable`. `ClearAsync` forgets every step.
 
 Edits always apply to the document as it is now. No option makes one conditional on what the person
-last saw, so with [several people in one document](sync.md) the last edit wins.
+last saw, so in one viewer the last edit wins. Between [synced
+copies](sync.md#exchange-changes-in-client-order), one person's whole version of an annotation wins,
+and it may not be the last one made.

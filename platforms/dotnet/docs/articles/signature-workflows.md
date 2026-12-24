@@ -11,6 +11,11 @@ plugins; `document`, an open <xref:EmbedPDF.DocumentInfo>; `signatures`, the doc
 <xref:EmbedPDF.SignatureCapability>; `field`, the <xref:EmbedPDF.FormFieldRef> of an unsigned
 signature field; and `signer`, an <xref:EmbedPDF.ISignatureSigner>.
 
+> [!IMPORTANT]
+> The signatures load in the background after the document opens. Until they have, a signed file reads
+> as unsigned and unprotected: the lists are empty, `GetProtectionAsync` returns `null` and
+> `CanFillAsync` can answer `false`. Await `RefreshAsync` once after the open, before you ask.
+
 ## Prepare a signature field
 
 A signature lives in a form field. Many files already have one, and `GetUnsignedFieldsAsync` lists

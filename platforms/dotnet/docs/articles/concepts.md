@@ -274,11 +274,11 @@ Your callbacks run on one of two threads, and each interface's remarks say which
 
 - On the kernel thread, synchronously: <xref:EmbedPDF.IInteractionHandler>,
   <xref:EmbedPDF.IPlatformFeedback>, <xref:EmbedPDF.IStageInitialViewProvider>,
-  <xref:EmbedPDF.IStampLibraryStore>, <xref:EmbedPDF.IFormFocusTarget>, script engines, the
-  action UI and submit handlers, a command's state hooks, a tool's permission check,
-  `IStandardCommandsPlatform.SaveFile`, `ISyncStorageSession.Release`, and the signing members that answer at once, such as
-  <xref:EmbedPDF.ISignatureTrust>. Return quickly, and never wait for the viewer
-  there: the viewer's next call needs the thread you're holding.
+  <xref:EmbedPDF.IStampLibraryStore>, <xref:EmbedPDF.IFormFocusTarget>, script engines, the action
+  UI and submit handlers, a command's state hooks, a tool's permission check,
+  `IStandardCommandsPlatform.SaveFile`, `ISyncStorageSession.Release`, and the signing members that
+  answer at once, such as <xref:EmbedPDF.ISignatureTrust>. Return quickly, and never wait for the
+  viewer there: the viewer's next call needs the thread you're holding.
 - On the thread pool: <xref:EmbedPDF.IDocumentFetcher>, <xref:EmbedPDF.ILocaleLoader>,
   <xref:EmbedPDF.IActionExecutor>, <xref:EmbedPDF.IAnnotationFilePicker>,
   <xref:EmbedPDF.ISyncStorage> and its sessions except for `Release`,

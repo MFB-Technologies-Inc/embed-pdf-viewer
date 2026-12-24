@@ -100,13 +100,17 @@ a page.
 | Action | Clicked (`User`) | `Hover` | By itself (`Lifecycle`) |
 |---|---|---|---|
 | Go to a place in the document | runs, with `Stage` installed | the same | the same |
-| Next page and the other named commands | runs, with `Stage` installed | the same | the same |
+| The named commands `NextPage`, `PrevPage`, `FirstPage` and `LastPage` | runs, with `Stage` installed | the same | the same |
 | Show or hide fields or annotations | runs, with `Form` installed for fields and `Annotation` for annotations | the same | the same |
 | Reset the form | runs, with `Form` installed | the same | the same |
 | JavaScript actions | off until you [turn it on](#run-document-javascript), then runs | the same | the same |
 | Open a web address | your UI handler | reported, not opened | reported, not opened |
 | Print | your UI handler | blocked | blocked |
 | Submit the form | your submit handler | blocked | blocked |
+
+Any other named command, such as `GoBack`, `Find` or `SaveAs`, does nothing, although
+`CanExecuteNamedAsync` answers `true` for it. To handle those, register [an
+executor](#run-or-replace-an-action) for `named`, which then answers the four above too.
 
 Launching a program, opening another PDF, importing data, and playing a sound or a movie never
 run, and no setting turns them on. 3D views, renditions, article threads, layer switches and page

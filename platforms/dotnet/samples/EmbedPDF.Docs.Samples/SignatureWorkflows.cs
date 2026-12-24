@@ -104,6 +104,7 @@ public static class SignatureWorkflows
     public static async Task Certify(SignatureCapability signatures, FormFieldRef field, ISignatureSigner signer)
     {
         #region certify
+        await signatures.RefreshAsync(); // until the signatures have loaded, the count below is 0
         await signatures.UpdateSettingsAsync(new SignatureSettingsPatch { AllowCertify = true });
 
         // Only the first signature can certify. CanCertifyAsync doesn't check that part.
@@ -292,6 +293,7 @@ public static class SignatureWorkflows
     public static async Task Protection(SignatureCapability signatures, FormCapability form)
     {
         #region protection
+        await signatures.RefreshAsync();
         if (await signatures.GetProtectionAsync() is { Enforced: { } level } protection)
         {
             var source = protection.Certification is { } certification ? $"Certified at level {certification.Permission}" : "Limited by a signature's lock";
@@ -359,6 +361,7 @@ public static class SignatureWorkflows
     public static async Task WhatChanged(SignatureCapability signatures)
     {
         #region what-changed
+        await signatures.RefreshAsync();
         foreach (var signature in await signatures.GetSignaturesAsync())
         {
             var changes = await signatures.AnalyzeChangesAsync(signature.Index);

@@ -336,6 +336,8 @@ instead. `HasValidationFailedAsync` is `true` when a check broke off with no ver
 
 ### See what changed after signing
 
+As with the form, the signatures load in the background, so the sample waits for them first:
+
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/SignatureWorkflows.cs#what-changed)]
 
 `Unchanged` and `Permitted` keep the signature valid, `Forbidden` breaks it, and `Indeterminate`
