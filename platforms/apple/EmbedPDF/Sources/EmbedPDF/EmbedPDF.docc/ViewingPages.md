@@ -97,7 +97,7 @@ the reader.
 The zoom tool (``ToolID/zoom``) doesn't make those calls by itself, so it does nothing as it comes. To make it work,
 register a handler for tools that enable `zoom-box`, as the pin tool in <doc:PanelsAndToolbars> does for `pin`.
 Send each sample's `viewport` point through one stream and make the calls from the task that reads it, so they stay
-in order.
+in order. Skip a repeated tap, as that sample does, or one quick tap can zoom two steps.
 
 ### Turn gestures off
 
@@ -156,7 +156,8 @@ the rest:
 
 @Snippet(path: "EmbedPDF/Snippets/ViewingPages/PageControls", slice: "controls")
 
-The current page is the one that fills most of the view, or the first page of its spread.
+The current page is the one that fills most of the view, or the first page of its spread. After a jump, to a page, link or search match, it's the page you went to, even when that's
+the second of its spread.
 ``StageCapability/currentPages()`` lists the pages navigation steps past together.
 
 | Event | Arrives when |

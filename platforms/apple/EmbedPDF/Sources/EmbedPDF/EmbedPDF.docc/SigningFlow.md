@@ -59,7 +59,8 @@ fields and signs:
 | `doc.sign` | Sign any field, and store validation data, which the group scope doesn't cover. |
 
 If you set `revocation` in ``SignatureConfig`` so signatures stay checkable for years, a signer
-without `doc.sign` can't store the answers. Store them where you hold that permission, with
+without `doc.sign` can't store the answers, and the result doesn't say so: its `validationInfo` and
+`validationInfoError` are both `nil`. Store them where you hold that permission, with
 ``SignatureCapability/addValidationInfo(_:)``.
 
 > Important: Groups decide who writes a field, not who reads it. Every signer sees every value. The

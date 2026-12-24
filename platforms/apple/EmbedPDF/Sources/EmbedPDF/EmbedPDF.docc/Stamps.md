@@ -12,7 +12,7 @@ user picks and you can keep between launches.
 
 The bytes are a PNG, a JPEG or a one-page PDF. Anything else throws `invalid-input`, a PDF of several
 pages included. Without `targetWidth` the stamp takes the picture's own size, so pass one for a photo.
-It's kept inside the page's edges.
+It's kept inside the page's edges. Annotations and form fields on the PDF's page don't come along.
 
 | On the stamp | What it is |
 |---|---|
@@ -49,7 +49,7 @@ and list in `except` a library you ship with the app, so it isn't stored twice.
 ``StampCapability/importLibrary(_:options:)`` takes any PDF. One made as a stamp library keeps its names, and
 in any other PDF each page becomes a stamp called `Stamp1`, `Stamp2` and so on. An imported id that's
 taken gets a new one, so importing the same file at every launch makes copies of a library you also persist. List
-its id in `except` to avoid that.
+its id in `except` to avoid that. Annotations on a page show in the preview but not on the placed stamp.
 ``StampCapability/exportLibrary(_:)`` gives the PDF back.
 
 ### Kinds of library
@@ -107,9 +107,11 @@ one by the user's locale, and import it.
 ## Dynamic stamps
 
 A stamp page can carry form fields that a script fills in, such as the user's name and today's date. That
-happens as it's placed when the actions plugin runs with JavaScript on; see <doc:LinksAndActions>. Without
+happens as it's armed, or placed from code, when the actions plugin runs with JavaScript on; see <doc:LinksAndActions>. Without
 it, or with `StampConfig(dynamic: false)`, nothing is filled in and the placed stamp loses its fields, with any
 text drawn in them. The preview still shows that text, so draw what must always appear on the page itself.
+
+One arming fills the fields once. Every stamp placed with it shows the same time, so arm again for a new one.
 
 ## Follow changes
 

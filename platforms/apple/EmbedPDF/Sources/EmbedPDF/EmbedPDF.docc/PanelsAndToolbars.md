@@ -116,10 +116,15 @@ four, and <doc:AnnotationTools> covers the rest:
 
 | Tool | A drag | Also does |
 |---|---|---|
-| ``ToolID/pointer`` | selects text, where the reader sends it drags | edits annotations, fills forms, follows links |
-| ``ToolID/pan`` | scrolls | edits annotations, fills forms, follows links |
+| ``ToolID/pointer`` | selects text, where the reader sends it drags | selects annotations, follows links |
+| ``ToolID/pan`` | scrolls, or moves the annotation it starts on | selects annotations, follows links |
 | ``ToolID/zoom`` | nothing, until you add a handler | see the note below |
 | ``ToolID/snapshot`` | takes that part of the page as an image | a click takes the whole page (<doc:Rendering>) |
+
+In the package's reader, form fields take taps only while the default tool is active, whichever tool that is. Under
+``ToolID/pan``, or even ``ToolID/formFill``, a tap on a field does nothing unless you made that tool the default. In
+a `StageReaderView` you build yourself, the pan tool scrolls only after you call
+``StageCapability/registerScrollHandler(panFallback:)``. A `PDFReaderModel` with `.tools` calls it for you.
 
 > Important: The package doesn't connect the zoom tool to anything. ``ToolID/zoom``, the `tool:zoom` command and its
 > `Z` key make it the active tool, and then a drag neither zooms nor scrolls. Leave it out of your toolbar, or
@@ -127,8 +132,9 @@ four, and <doc:AnnotationTools> covers the rest:
 
 ``InteractionCapability/activateTool(_:)`` switches, and
 ``InteractionCapability/activateDefaultTool()`` goes back. ``InteractionCapability/canUseTool(_:)``
-says whether the document allows a tool, and `ToolModel` already grays out a button for you. To start
-in the pan tool, change the default:
+says whether the document allows a tool, and `ToolModel` already grays out a button for you.
+
+To start in the pan tool, call `activateTool(.pan)` once the document is open. Or change the default:
 
 ```swift
 try await interaction.updateSettings(InteractionSettingsPatch(defaultTool: "pan"))
@@ -136,6 +142,11 @@ try await interaction.updateSettings(InteractionSettingsPatch(defaultTool: "pan"
 
 It holds for the whole viewer, and documents you open later start in it. One that's already open keeps
 its tool until you call ``InteractionCapability/activateDefaultTool()``.
+
+In the package's reader, a new default also swaps what the two tools do, because every drag under the default tool
+scrolls. With `pan` as the default, form fields take taps under it, but a drag no longer moves an annotation. The
+pointer tool then gets the drags: it moves annotations, and selects text once you've loaded the page's text with
+``SelectionCapability/ensureLoaded(_:)``. Form fields take no taps under it.
 
 ### Hold a tool for a moment
 

@@ -124,6 +124,9 @@ returns to the default one. `ToolModel.isSelected(_:)` and
 `isDisabled(_:)` give a picker of your own the same rules, and `buttonTapped(_:)` runs the same
 toggle from your own buttons.
 
+The pan tool scrolls a reader you put together yourself only after `registerScrollHandler()` on the document's
+`StageCapability`. A `PDFReaderModel` with `.tools` makes that call for you.
+
 A tool's annotation appears in the page image once its gesture commits. ``StageReaderView`` draws
 nothing before that. To show a stroke or shape while it's drawn, lay an ``AnnotationOverlay`` over
 each page and run its model's `start()`. ``PDFReaderView`` does both with `.tools`.

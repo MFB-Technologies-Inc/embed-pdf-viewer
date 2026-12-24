@@ -174,7 +174,11 @@ the answers, which is the strongest form a signed PDF has.
 
 The signature lands first. When an answer is missing, `sign` still returns, with
 `validationInfoError` in its result, and ``SignatureCapability/addValidationInfo(_:)`` tries again
-later. It's all or nothing: one missing answer stores none. It needs `doc.sign`, trust anchors, the
+later. It's all or nothing: one missing answer stores none. When only the document timestamp failed, the answers are
+stored, and `validationInfo` is set beside the error. When this person may not store answers, or `certify: 1` rules
+them out, nothing is asked and nothing is reported: `validationInfo` and `validationInfoError` are both `nil`.
+
+`addValidationInfo` needs `doc.sign`, trust anchors, the
 `revocation` setting, and a timestamp you trust on the signature.
 ``SignatureCapability/canAddValidationInfo()`` checks the first three.
 

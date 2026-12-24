@@ -45,12 +45,16 @@ _ = try await signatures.refresh()
 if let field = try await signatures.unsignedFields().first?.field {
   do {
     let result = try await signatures.sign(SignatureSignInput(field: field))
-    if let failure = result.validationInfoError {
-      // Signed and timestamped, but the answers aren't in the file yet. Ask again later with
-      // `addValidationInfo(_:)`.
-      print("not checkable for years yet:", failure.detail)
-    } else if let info = result.validationInfo {
+    // Signed and timestamped by now. The rest can be added later with `addValidationInfo(_:)`.
+    switch (result.validationInfo, result.validationInfoError) {
+    case (let info?, nil):
       print("stored \(info.added.ocspResponses) OCSP responses and \(info.added.crls) CRLs")
+    case (.some, let failure?):
+      print("answers stored, but the document timestamp failed:", failure.detail)
+    case (nil, let failure?):
+      print("answers not stored yet:", failure.detail)
+    case (nil, nil):
+      print("answers not stored: this person may not add them")
     }
   } catch {
     // Nothing was signed: a signature you asked a timestamp for is never made without one.

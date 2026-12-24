@@ -75,8 +75,9 @@ viewer. There's no read-only switch: write a scope without the edit permissions 
 thrown ``PDFError`` has no field for the permission that was missing: only its `detail` mentions it.
 
 Sync needs a transport, a server and a ``SyncStorage`` of your own, and it covers annotations, not form
-fields or stacking order. A locked or moved text box whose PDF names no font for it can't be applied, nor
-can a snapshot that holds one: <doc:SyncingAnnotations>.
+fields or stacking order. A change to some odd annotations from other apps, such as a text box that names no
+font or a highlight without its lines, can't be applied, nor can a snapshot that holds one:
+<doc:SyncingAnnotations>.
 
 ## Interface
 
