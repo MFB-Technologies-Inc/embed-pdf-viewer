@@ -36,7 +36,7 @@ started `viewer` and open `document` to switch.
 ```kotlin
 val hub = viewer.interaction(document)
 if (on) {
-    // Each tap now places a text field and selects it.
+    // Each tap on an empty spot now places a text field and selects it.
     hub.activateTool(ToolId.FORM_TEXT)
 } else {
     // Back to the pointer, which fills forms in.
@@ -54,8 +54,9 @@ one throws `not-found`. `PdfReader` needs its `TOOLS` feature to place fields, a
 
 ## Place fields with a tool
 
-A tap places a field of the size below, and a drag draws its box. The new field is selected and
-the tool stays active, so the next tap places another. To go back to `FORM_EDIT` after each field, set
+A tap on an empty part of the page places a field of the size below, and a drag draws its box. A press
+on a field or an annotation selects or moves that instead. The new field is selected and the tool stays
+active, so the next tap on an empty part places another. To go back to `FORM_EDIT` after each field, set
 `"afterCreate": {"tool": "default"}` in the [annotation settings](annotations.md#change-the-settings). Fields are named after their kind: `text_1`, `text_2`.
 
 | Tool | Field | Size of a tap, in points |

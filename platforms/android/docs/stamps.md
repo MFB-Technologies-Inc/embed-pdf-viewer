@@ -32,7 +32,8 @@ fit, and one that would hang over an edge is moved in. The same picture placed m
 in the file once.
 
 To let the user choose the spot, call `drafts.armStamp(source, targetWidth)` instead. Each tap on
-the page then places the picture until you call `drafts.disarmStamp()`.
+an empty part of the page then places the picture until you call `drafts.disarmStamp()`. A tap on an
+annotation selects that instead, so nothing lands on top of a highlight or an earlier stamp.
 
 `armStamp` checks the format but not a PDF's pages. With a PDF that has several, or that can't be opened,
 a tap places nothing. No call throws then: `observeEvents()` on the annotations delivers
@@ -129,7 +130,7 @@ val stamps = viewer.stamps()
 if (stamps.armedAsset(document)?.id == asset.id) {
     stamps.disarm(document)
 } else if (stamps.canPlace(document)) {
-    // Every tap places one until you disarm it or the user picks another tool.
+    // Every tap on an empty spot places one until you disarm it or the user picks another tool.
     stamps.arm(asset.id, document, targetWidth = 120.0)
 }
 ```

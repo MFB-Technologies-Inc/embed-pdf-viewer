@@ -332,7 +332,10 @@ public class StampCapability internal constructor(
     public suspend fun duplicateAsset(id: String, label: String? = null): String =
         viewer.callCancellable { token -> handle.duplicateAsset(id, label, token) }
 
-    /** Arms the asset: each tap in [document] places it, until [disarm] or another tool. */
+    /**
+     * Arms the asset: each tap on an empty spot in [document] places it, until [disarm] or another
+     * tool. A tap on an annotation selects that.
+     */
     public suspend fun arm(assetId: String, document: DocumentInfo, targetWidth: Double? = null) {
         viewer.callCancellable { token -> handle.armAsset(document.id, assetId, targetWidth, token) }
     }

@@ -103,7 +103,7 @@ fun CoroutineScope.followComments(viewer: PdfViewer, document: DocumentInfo, rel
     launch(start = CoroutineStart.UNDISPATCHED) {
         viewer.annotations(document).observeEvents().collect { event ->
             when (event) {
-                // ThreadChanged is only for this viewer's own changes to a thread.
+                // ThreadChanged is only for this viewer's own calls on `threads`.
                 is AnnotationEventThreadChanged,
                 is AnnotationEventCreated,
                 is AnnotationEventUpdated,

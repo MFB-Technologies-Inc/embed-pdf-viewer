@@ -207,7 +207,7 @@ suspend fun distanceSoFar(viewer: PdfViewer, document: DocumentInfo, page: PageR
     return label
 }
 
-/** Moves a distance's label above the line, away from what it measures. */
+/** Moves a distance's label off the line, and the line off what it measures. */
 suspend fun moveTheCaption(viewer: PdfViewer, document: DocumentInfo, distance: AnnotationRef) {
     // region caption
     viewer.annotations(document).update(

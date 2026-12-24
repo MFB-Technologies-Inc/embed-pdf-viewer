@@ -213,8 +213,8 @@ anything. Offer `ToolId.PAN` for that. While it's active, a drag that starts on 
 it, a drag from an edge or corner of a selected one resizes it, and a drag on an empty part of the
 page pans.
 
-Most tools that draw or place annotations do the same with a drag that starts on an annotation:
-it moves that annotation, and nothing is drawn. The ink eraser is an exception. `PAN` is the tool
+Most tools that draw or place annotations do the same with a press that starts on an annotation: a tap
+selects it, a drag moves it, and nothing is drawn or placed. The ink eraser is an exception. `PAN` is the tool
 for editing because it never draws.
 
 `PdfReader` draws nothing around a selected annotation, so without an outline of your own the user

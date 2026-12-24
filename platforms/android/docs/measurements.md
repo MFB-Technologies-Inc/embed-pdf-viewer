@@ -304,7 +304,7 @@ viewer.annotations(document).update(
 | Field | On | What it does |
 | --- | --- | --- |
 | `captionEnabled` | All | Shows the label |
-| `captionPosition` | Distance | `INLINE`, in a gap in the line, or `TOP`, above it |
+| `captionPosition` | Distance | `INLINE`, in a gap in the line, or `TOP`, beside it: above a line drawn from left to right, below one drawn from right to left |
 | `captionOffset` | Distance | Moves the label along the line and away from it, in points |
 | `leader` | Distance | The lines from the measured points: their `length`, how far they run past the line (`extension`) and the gap at the points (`offset`) |
 | `captionCenter` | Perimeter, area | Puts the label's middle at a point, or back to `Automatic` |

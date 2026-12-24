@@ -133,7 +133,7 @@ Each call is its own undo step. You can't combine several creates or updates int
 | `AnnotationEventDraftChanged` | A polygon or polyline the user is drawing got a point, was finished or was dropped |
 | `AnnotationEventEditingChanged` | A text box opened for typing, or closed |
 | `AnnotationEventHoverChanged` | A mouse or stylus moved onto an annotation, or off it |
-| `AnnotationEventThreadChanged` | This viewer changed the thread of `rootRef`: a reply, a comment's text, a review state, a mark or a deletion |
+| `AnnotationEventThreadChanged` | This viewer changed the thread of `rootRef` with a call on `threads`: a reply, a comment's text, a review state, a mark or a deletion. The same change through `update` or `delete` sends only the updated or deleted event. |
 
 Other people's edits arrive as the same created, updated and deleted events when you use
 [sync](sync.md), but never as `AnnotationEventThreadChanged`. An event doesn't say

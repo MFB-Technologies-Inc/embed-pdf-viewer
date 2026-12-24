@@ -15,7 +15,7 @@ There's no ready-made comments panel. This page has the calls to build one.
 ## Add a note
 
 A note is an icon on the page with a comment. With `ToolId.NOTE` active, a tap places an
-empty one, and [your app asks for the comment](#run-a-review). From code:
+empty one, unless it lands on an annotation, which it selects, and [your app asks for the comment](#run-a-review). From code:
 
 <!-- sample: Comments.kt#note -->
 ```kotlin
@@ -102,7 +102,7 @@ Read the list again when something changes, whether this user did it or it came 
 launch(start = CoroutineStart.UNDISPATCHED) {
     viewer.annotations(document).observeEvents().collect { event ->
         when (event) {
-            // ThreadChanged is only for this viewer's own changes to a thread.
+            // ThreadChanged is only for this viewer's own calls on `threads`.
             is AnnotationEventThreadChanged,
             is AnnotationEventCreated,
             is AnnotationEventUpdated,

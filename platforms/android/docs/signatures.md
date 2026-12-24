@@ -79,7 +79,7 @@ if (signatures.canCertify() && signatures.signatures().isEmpty()) {
 | Level | Still allowed afterwards |
 |---|---|
 | `1u` | Nothing, not even another signature or a document timestamp |
-| `2u` | Filling in fields and signing |
+| `2u` | Filling in fields, signing, and changing the metadata |
 | `3u` | The same, and annotations |
 
 At every level the viewer then refuses page changes, attachments, the outline and form design with
@@ -430,9 +430,9 @@ document timestamp only when it stored new answers, or when a signature has none
 
 ### Warn before a save breaks a signature
 
-After an ordinary signature, filling in, signing and commenting keep it valid. Other edits, such as
-rotating a page or adding a field that isn't a signature field, are possible and break it once saved. The viewer checks a moment
-after each edit:
+After an ordinary signature, filling in, signing, commenting and changing the metadata keep it valid.
+Most other edits, such as rotating a page or adding a field that isn't a signature field, are possible
+and break it once saved. The viewer checks a moment after each edit:
 
 <!-- sample: Signatures.kt#before-save -->
 ```kotlin
@@ -617,7 +617,7 @@ if (field != null) {
 With an armed mark, a tap on a signature field signs, draws or asks, by the
 [signature mode](forms-and-signatures.md#draw-a-signature-without-a-certificate), and the mark is put
 away. A tap on an image field puts it in as the picture. A tap on a field that's signed or isn't the
-user's does nothing. Anywhere else it becomes a stamp, and the mark stays armed for the next tap until you call
+user's does nothing. A tap on an annotation selects it. Anywhere else it becomes a stamp, and the mark stays armed for the next tap until you call
 `stamps().disarm(document)`. Arming needs the right to create annotations,
 which a signer with only their own fields doesn't have; `place` into a field doesn't need it.
 

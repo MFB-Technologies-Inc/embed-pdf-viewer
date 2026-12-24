@@ -1216,7 +1216,10 @@ public class AnnotationDraftsCapability internal constructor(
     public suspend fun createFromSelection(tool: ToolId, clear: Boolean = true): List<AnnotationRef> =
         viewer.callCancellable { token -> handle.createFromSelection(tool.value, clear, token) }
 
-    /** Arms a stamp: each tap on a page places it, until [disarmStamp]. */
+    /**
+     * Arms a stamp: each tap on an empty spot of a page places it, until [disarmStamp]. A tap on an
+     * annotation selects that.
+     */
     public suspend fun armStamp(source: AnnotationStampSource, targetWidth: Double? = null) {
         viewer.callCancellable { token -> handle.armStamp(source, targetWidth, token) }
     }

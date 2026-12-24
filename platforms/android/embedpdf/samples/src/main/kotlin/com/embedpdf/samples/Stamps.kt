@@ -117,7 +117,7 @@ suspend fun toggleAStamp(viewer: PdfViewer, document: DocumentInfo, asset: Stamp
     if (stamps.armedAsset(document)?.id == asset.id) {
         stamps.disarm(document)
     } else if (stamps.canPlace(document)) {
-        // Every tap places one until you disarm it or the user picks another tool.
+        // Every tap on an empty spot places one until you disarm it or the user picks another tool.
         stamps.arm(asset.id, document, targetWidth = 120.0)
     }
     // endregion
