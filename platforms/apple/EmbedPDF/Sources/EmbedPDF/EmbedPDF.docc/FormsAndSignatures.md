@@ -137,7 +137,14 @@ actions plugin and a JavaScript engine (see <doc:LinksAndActions>), and with
 | `validation: .none` | Takes every value |
 
 A refused value comes back with the status `.rejected`. The old value stands, and
-`.validationRejected` carries the message to show. A script that fails throws, and nothing is written.
+`.validationRejected` names the field. Its `messages` has the reason when a date or time doesn't fit its format, and
+is empty when a script refused the value. A script shows its own message through the `alert` of your
+``ActionUiHandler`` (<doc:LinksAndActions>), so keep a default text ready.
+
+A script with an error in it doesn't stop the write. A broken rule accepts any value, here and in
+``FormCapability/validateValues()``, and a broken calculation leaves the old total. The error arrives only as
+`.scriptDiagnosticReported` on the `events` of ``ActionsCapability``. A script that runs out of time does throw, and
+then nothing is written.
 
 > Warning: With JavaScript on, a write that has to run more than one script currently throws
 > `operation-failed` with the message `ScriptBudget.maxExecutionMs must be a positive safe integer`.
@@ -261,7 +268,7 @@ A write that throws sends no event. When the form layer made it, the error is in
 | `FormEvent` | When |
 |---|---|
 | `.valueChanged` | A field has a new value, calculated ones included |
-| `.validationRejected` | A rule refused a value; carries its messages |
+| `.validationRejected` | A rule refused a value. `messages` is empty when the rule was a script |
 | `.focusChanged` | The cursor moved to another box, or left the form |
 | `.fieldCreated`, `.fieldUpdated`, `.fieldDeleted` | A field was made, changed or deleted |
 | `.groupsChanged`, `.designGroupChanged` | The signers, or whom new fields are for, changed |

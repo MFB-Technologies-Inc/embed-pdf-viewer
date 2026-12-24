@@ -80,7 +80,8 @@ I18nConfig(
 }
 ```
 
-Nested objects become dotted keys, here `review.approve`. The optional `dir` is `ltr` or `rtl`.
+Nested objects become dotted keys, here `review.approve`. The optional `direction` is `ltr` or `rtl`, and
+any other spelling of that key is ignored.
 Until its file has loaded, ``I18nCapability/locales()`` gives a lazy language its code as the name, so a
 picker needs `Locale.current.localizedString(forIdentifier:)` or names of your own.
 `setLocale` waits for the load, and ``I18nCapability/loadingLocale()`` names the one on its way. If it
@@ -106,7 +107,7 @@ from its `code`.
 
 ## Right-to-left languages
 
-``I18nCapability/direction()`` is `.rtl` when the pack's `dir` says so, and nothing in the package acts
+``I18nCapability/direction()`` is `.rtl` when the pack's `dir`, or a file's `direction`, says so, and nothing in the package acts
 on it. SwiftUI mirrors the controls from the app's language by itself. If the user picks a language in
 your app instead, set the `layoutDirection` environment value from it.
 

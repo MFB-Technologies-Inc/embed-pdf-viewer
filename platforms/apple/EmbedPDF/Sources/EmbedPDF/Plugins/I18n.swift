@@ -39,7 +39,7 @@ public typealias LocaleLoader = EmbedPDFBindings.LocaleLoader
 public typealias LocaleLoadCompletion = EmbedPDFBindings.LocaleLoadCompletion
 
 extension LocalePack {
-  /// A locale file in the web's shape (`{code, name, dir?, translations}`).
+  /// A locale file in the web's shape (`{code, name, direction?, translations}`).
   public static func decode(json: String) throws(PDFError) -> LocalePack {
     do {
       return try localePackFromJson(json: json)

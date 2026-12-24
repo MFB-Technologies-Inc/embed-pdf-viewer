@@ -163,7 +163,8 @@ page's fonts and runs.
 A selection or a search match is only drawn on screen. To write it into the PDF, make it an
 annotation, with the annotation plugin installed.
 ``AnnotationDraftsCapability/createFromSelection(tool:clear:)`` marks the selection, as the menu
-above does, with one annotation per page. It takes the other text markup tools too, such as
+above does, with one annotation per page. It skips pages whose text isn't loaded, so after `selectAll()` or another
+select in code, call ``SelectionCapability/ensureLoaded(_:)`` for each page first. It takes the other text markup tools too, such as
 ``ToolID/underline``. For search matches, build the highlight from the segments:
 
 @Snippet(path: "EmbedPDF/Snippets/Text/ReadPageText", slice: "highlight")

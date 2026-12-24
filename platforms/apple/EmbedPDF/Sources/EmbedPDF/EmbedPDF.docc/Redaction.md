@@ -29,6 +29,18 @@ marks an area. From code:
 | ``RedactionCapability/markSelection()`` | the selected text, one mark per page. It clears the selection |
 | ``RedactionCapability/markMatches(_:on:)`` | every search match, one mark each |
 
+> Warning: `markSelection()` marks only the pages whose text is loaded, and skips the rest without an error. After
+> `selectAll()`, or any selection you make in code, that can be no page at all. Load every page first, then
+> compare the pages of the marks you get back with the ones you expect:
+>
+> ```swift
+> for info in try await viewer.pages(of: document) {
+>   try await selection.ensureLoaded(info.page)
+> }
+> try await selection.selectAll()
+> let marks = try await redaction.markSelection()
+> ```
+
 `markMatches` runs through the search plugin, so it replaces the search the user has open. Cancelling
 its task aborts the search, or stops between marks and keeps the ones already made. Search finds only
 text: a name inside a scanned picture needs an area mark.

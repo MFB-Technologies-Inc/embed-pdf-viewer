@@ -164,7 +164,12 @@ public struct RedactionCapability: Sendable {
   /// what an apply removes. Each mark takes its look from the redact tool's
   /// defaults.
   ///
-  /// - Returns: The new marks; empty when nothing is selected.
+  /// It marks only the pages whose text is loaded, and skips the others
+  /// without an error. Call ``SelectionCapability/ensureLoaded(_:)`` for each
+  /// page before you mark a selection made in code.
+  ///
+  /// - Returns: The new marks; empty when nothing is selected, or when no
+  ///   selected page's text is loaded.
   /// - Throws: ``PDFError/Code/permissionDenied`` without
   ///   `annotations:create`; ``PDFError/Code/unsupported`` when the viewer
   ///   has no selection plugin; ``PDFError/Code/operationCancelled`` when

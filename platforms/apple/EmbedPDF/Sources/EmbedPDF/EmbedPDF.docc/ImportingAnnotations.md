@@ -129,7 +129,8 @@ plain save keeps what was removed.
 
 An edit to an odd annotation from another app can make a snapshot that no longer applies, with everyone's edits in
 it. <doc:SyncingAnnotations> gives examples. In a file you didn't make, have `store` apply each snapshot to a second
-copy of the file before it replaces the last good one. If that throws, throw `NeedsNewFile` from `store`, so that
+copy of the file before it replaces the last good one. Open that copy with `sync: .client` and `activate: false`, and
+close it afterwards. If that throws, throw `NeedsNewFile` from `store`, so that
 closing stores the whole file and no edits are lost.
 
 Each store writes the whole snapshot, so with many annotations wait for a pause in the edits. Always store

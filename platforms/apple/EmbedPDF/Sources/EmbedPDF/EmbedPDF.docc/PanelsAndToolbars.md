@@ -146,9 +146,10 @@ its tool until you call ``InteractionCapability/activateDefaultTool()``.
 
 In the package's reader, a new default also swaps what the two tools do, because every drag under the default tool
 scrolls. With `pan` as the default, form fields take taps under it, but a drag no longer moves an annotation. The
-pointer tool then gets the drags and moves annotations, and form fields take no taps under it. Long-press selection
-is off under it too, and the reader draws no selected text. So if people need to select text, leave `pointer` as the
-default and call `activateTool(.pan)`.
+pointer tool then gets the drags and moves annotations, and form fields take no taps under it.
+Long-press selection works only under the default tool too, and the reader draws selected text only then. With `pan` as
+the default, people select text under `pan`, and a tap no longer clears the selection. With `activateTool(.pan)`, they
+have to go back to `pointer` to select text or fill in a field.
 
 ### Hold a tool for a moment
 
@@ -166,8 +167,8 @@ the pointer while such a tool is active:
 
 @Snippet(path: "EmbedPDF/Snippets/PanelsAndToolbars/AddAPinTool")
 
-`enables` can name built-in behaviors too, such as `link-nav`, `annotation-edit` or `form-fill`, to keep links, editing
-and form fields working under your tool. A tool on the reader gets its drags and taps like any other. Pass a
+`enables` can name built-in behaviors too, such as `link-nav` or `annotation-edit`, to keep links and editing
+working under your tool. A tool on the reader gets its drags and taps like any other. Pass a
 ``ToolPermission`` to `registerTool` when only some users may use it.
 
 Don't act on the down alone. A drag and a pinch to zoom start with one too, and the reader can deliver a quick

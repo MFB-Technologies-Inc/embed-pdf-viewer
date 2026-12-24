@@ -54,7 +54,8 @@ rather than keeping one.
 
 On a ready document, a drag pans, a pinch zooms and a double tap zooms.
 
-- With `.selection`, a long press and then a drag selects text, and a tap clears the selection.
+- With `.selection`, a long press and then a drag selects text, and a tap clears the selection under
+  the `pointer` tool.
 - With `.links`, a tap on a link activates it, and the outcome reaches `onLinkActivation`. The
   reader moves to a link inside the document itself; opening a `.uri` is your app's job, once you've
   checked its scheme: the address is exactly what the PDF says. `.links`

@@ -157,6 +157,9 @@ the rest:
 
 @Snippet(path: "EmbedPDF/Snippets/ViewingPages/PageControls", slice: "controls")
 
+If your app adds or removes pages while the reader is open, these controls need two more things: the count from
+``StageCapability/pageCount()``, and another read when `viewer.documentEvents` sends `.pagesChanged`. See <doc:Pages>.
+
 The current page is the one that fills most of the view, or the first page of its spread. After a jump to a page, link
 or search match, it's the page you went to, even when that's the second of its spread.
 ``StageCapability/currentPages()`` lists the pages navigation steps past together.
@@ -164,10 +167,10 @@ or search match, it's the page you went to, even when that's the second of its s
 | Event | Arrives when |
 | --- | --- |
 | `.pageChanged` | The current page changes |
-| `.zoomChanged` | The level or the mode changes |
+| `.zoomChanged` | The level changes |
 | `.cameraChanged` | The view moves at all, many times a second in a scroll |
 | `.motionEnded` | An animated move or a fling stops. ``StageCapability/isMoving()`` asks at any time |
-| `.settingsChanged` | A setting changes, from code or a responsive rule |
+| `.settingsChanged` | A setting changes, from code or a responsive rule, or the zoom mode does. Read ``StageCapability/zoomMode()`` then, not the mode in `.zoomChanged` |
 | `.viewportChanged` | The view's size changes |
 
 The readers draw no scrollbar. Build one from ``StageCapability/scrollMetrics()``, which has the
@@ -176,7 +179,7 @@ offset, the content size and the view size, reading it on `.cameraChanged` and m
 
 ## Keyboard
 
-The package binds no keys. Handle them in SwiftUI:
+The readers bind no keys. Handle them in SwiftUI:
 
 @Snippet(path: "EmbedPDF/Snippets/ViewingPages/PageControls", slice: "keys")
 

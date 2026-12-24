@@ -106,7 +106,8 @@ document's calculation order, in the order they had.
 ``FormCapability/importValues(_:)`` doesn't take a bundle. It would read the bundle's own keys as
 field names and skip them all, so export values for that.
 
-A bundle holds at most 10,000 fields and boxes together, 2,000 pages and 50 MB.
+A bundle holds at most 10,000 fields and boxes together, 2,000 pages, 2,000 pictures, 16 MB of JSON and 50 MB in all.
+A very large form can reach the 16 MB first. Past a limit, the call throws ``PDFError/Code/invalidInput``.
 
 ### Permissions
 

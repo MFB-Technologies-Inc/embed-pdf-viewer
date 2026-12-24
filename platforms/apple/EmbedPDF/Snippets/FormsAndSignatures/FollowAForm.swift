@@ -12,7 +12,8 @@ func autosave(_ form: FormCapability, store: @Sendable (String) async -> Void) a
       // Doesn't say which box is checked in a checkbox field with several.
       if let values = try? await form.exportValues() { await store(values) }
     case let .validationRejected(field, messages):
-      print(field.name, messages.joined(separator: "\n"))
+      // A script's own message goes to `ActionUiHandler.alert`, so there may be none here.
+      print(field.name, messages.first ?? "That value doesn't fit.")
     default: break
     }
   }
