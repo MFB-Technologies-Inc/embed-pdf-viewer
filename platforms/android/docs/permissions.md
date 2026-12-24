@@ -293,6 +293,7 @@ The answers can change while a document is open, when it's unlocked or signed. A
 
 In a toolbar you build from commands, the download command and the snapshot tool are hidden when the
 scope refuses them, and the print command always is for an open document. You can show them disabled instead, with the reason.
+For the snapshot tool that takes the `RENDER` list: with `INTERACTION` alone, its button stays enabled.
 Other commands don't say what they need: a tool the user may not use is just disabled, and so are
 `snapshot:copy`, `snapshot:save` and `snapshot:clear` while there's no snapshot. You can also turn
 commands off for reasons of your own:

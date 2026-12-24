@@ -427,7 +427,7 @@ document timestamp only when it stored new answers, or when a signature has none
 ### Warn before a save breaks a signature
 
 After an ordinary signature, filling in, signing and commenting keep it valid. Other edits, such as
-rotating a page or adding a field, are possible and break it once saved. The viewer checks a moment
+rotating a page or adding a field that isn't a signature field, are possible and break it once saved. The viewer checks a moment
 after each edit:
 
 <!-- sample: Signatures.kt#before-save -->

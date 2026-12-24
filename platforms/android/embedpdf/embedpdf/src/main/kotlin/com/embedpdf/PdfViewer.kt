@@ -211,7 +211,10 @@ public class PdfViewer(
      * survive a restart (see [SyncStorage]), used as [syncStorageOptions] say. It
      * needs `sync = OpenSync.SERVER` and a viewer [identity][ViewerConfigBuilder.identity]
      * whose `userId` isn't blank, else the open throws `invalid-input`; a storage
-     * that fails or answers [PdfException.Code.STORAGE_BUSY] fails the open.
+     * that fails or answers [PdfException.Code.STORAGE_BUSY] fails the open. Without
+     * `doc.annotate.read`, `doc.download`, `doc.annotate.modify` and `doc.annotate.import`,
+     * or when a signature forbids changing annotations, the open throws
+     * [PdfException.Code.PERMISSION_DENIED].
      *
      * Where a copy can receive an edit before the annotation it edits, give
      * each author a prefix of their own, such as `alice:`, that doesn't start

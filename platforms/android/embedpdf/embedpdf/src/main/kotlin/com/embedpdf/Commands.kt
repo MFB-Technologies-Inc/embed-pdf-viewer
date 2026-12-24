@@ -323,7 +323,7 @@ public class CommandsCapability internal constructor(
     /** Current settings shared by every document using this plugin registration. */
     public suspend fun settings(): CommandsSettings = viewer.call { handle.settings() }
 
-    /** Merges the supplied fields. Clear flags remove nullable values; omission preserves them. */
+    /** Merges the supplied fields. A `null` field leaves that setting as it is. */
     public suspend fun updateSettings(patch: CommandsSettingsPatch) {
         viewer.call { handle.updateSettings(patch) }
     }

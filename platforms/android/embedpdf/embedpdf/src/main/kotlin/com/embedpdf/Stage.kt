@@ -881,7 +881,7 @@ public class StageCapability internal constructor(
         viewer.call { handle.resetSettings() }
     }
 
-    /** Merges the supplied fields. Clear flags remove nullable values; omission preserves them. */
+    /** Merges the supplied fields. A `null` field leaves that setting as it is. */
     public suspend fun updateSettings(patch: StageSettingsPatch) {
         viewer.call { handle.updateSettings(patch) }
     }

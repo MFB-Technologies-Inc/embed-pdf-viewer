@@ -250,6 +250,10 @@ try {
 return viewer
 ```
 
+Storage is only for people who may edit. An open with it fails for a user without the sync permissions, and
+for a PDF whose signature forbids changing annotations, even when nothing is stored. A wrong password is
+`permission-denied` as well.
+
 You implement two interfaces. `SyncStorage.acquire(scope)` reserves the slot for one file and one
 user, and returns `null` when another writer holds it, which fails the open with `storage-busy`. The
 [`SyncStorageSession`] it returns has three methods:
@@ -287,6 +291,7 @@ An open, or the unlock, that can't use the storage throws one of these:
 
 | Code | Why | What to do |
 |---|---|---|
+| `permission-denied` | The user lacks `doc.annotate.read`, `doc.download`, `doc.annotate.modify` or `doc.annotate.import`, or a signature forbids changing annotations | Open again without `syncStorage` |
 | `storage-busy` | Another writer holds the slot | Close the document in the other window or process |
 | `storage-unavailable` | Your storage threw | Fix the cause and open again |
 | `storage-timeout` | Your storage was too slow | Try again, or raise `storageTimeoutMs` |
@@ -385,6 +390,9 @@ val config = ViewerConfigBuilder().interaction().annotation().sync(SyncOrder.CLI
 }
 val viewer = PdfViewer(config)
 ```
+
+A document opened after the others started has missed their edits. Unless your room replays them, bring it
+up to date first, as in [Bring a late copy up to date](#bring-a-late-copy-up-to-date).
 
 A change you answer with `failed` isn't sent again. When the connection is back, send the other
 copies a `snapshot()`, and catch up on theirs: receive again but hold what comes in, apply a snapshot

@@ -233,7 +233,10 @@ public typealias LinkActivationNone = uniffi.epdf_plugin_link.LinkActivation.Non
 public typealias LinkEvent = uniffi.epdf_plugin_link.LinkEvent
 /** A link or target was activated. Its `event` is a [LinkActivatedEvent]. */
 public typealias LinkEventActivated = uniffi.epdf_plugin_link.LinkEvent.Activated
-/** A page's links were read. Its `event` is a [LinkLoadedEvent]. */
+/**
+ * A page's links were read. Its `event` is a [LinkLoadedEvent]. Never sent with the annotation plugin
+ * installed, which holds the links then.
+ */
 public typealias LinkEventLoaded = uniffi.epdf_plugin_link.LinkEvent.Loaded
 /**
  * A link or target was activated: the target, `targetJson`, as
@@ -242,7 +245,8 @@ public typealias LinkEventLoaded = uniffi.epdf_plugin_link.LinkEvent.Loaded
 public typealias LinkActivatedEvent = uniffi.epdf_plugin_link.LinkActivatedEvent
 /**
  * A page's links were read, `page`, the first time or again after an
- * annotation on the page changed. A failed read sends none.
+ * annotation on the page changed. A failed read sends none, and neither does any
+ * read with the annotation plugin installed.
  */
 public typealias LinkLoadedEvent = uniffi.epdf_plugin_link.LinkLoadedEvent
 

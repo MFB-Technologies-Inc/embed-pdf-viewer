@@ -224,7 +224,10 @@ suspend fun placeSelectionControls(viewer: PdfViewer, document: DocumentInfo) {
     // The page where the selection ends, and the box around its text there.
     val anchor = selection.anchor() ?: return
     val menuAt = stage.pageRectToViewport(anchor.page, anchor.bounds)
+    // The two ends are in page space as well. A page that isn't laid out gives null.
     val ends = selection.snapshot()
-    println("menu at $menuAt, handles at ${ends.start?.rect} and ${ends.end?.rect}")
+    val startAt = ends.start?.let { stage.pageRectToViewport(it.page, it.rect) }
+    val endAt = ends.end?.let { stage.pageRectToViewport(it.page, it.rect) }
+    println("menu at $menuAt, handles at $startAt and $endAt")
     // endregion
 }

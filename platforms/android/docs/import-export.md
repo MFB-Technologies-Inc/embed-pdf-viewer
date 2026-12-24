@@ -154,8 +154,10 @@ on the PDF without annotations. Each save writes everything, and when two people
 last one to save wins.
 
 One row per thread is finer. Collect `observeEvents()`, and on a created, updated or thread event,
-find the thread's first annotation with `threads.thread(ref)` and store `export(listOf(first))`. A link
-annotation is in no thread, so `thread(ref)` is `null`: store `export(listOf(ref))` for it. On
+find the thread's first annotation with `threads.thread(ref)` and store `export(listOf(first))`. For a link,
+`thread(ref)` is `null`. If its `inReplyTo` is `null` too, store `export(listOf(ref))` for it. A link attached
+to another annotation has that one in `inReplyTo`: store the thread of that one again, because its export has
+the link in it. Skip a `POPUP`, which comes with its comment. Keep a note of which row holds which refs. On
 a deleted event, drop the row or store the thread again. On a resynced event, export everything
 again. Don't store a reply by itself: its export brings the comment it answers, and importing that a
 second time leaves both out. This design writes far more often, and two people editing one

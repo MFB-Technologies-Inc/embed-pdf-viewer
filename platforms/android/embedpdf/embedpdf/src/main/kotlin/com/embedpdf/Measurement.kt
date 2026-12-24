@@ -21,8 +21,8 @@ public typealias MeasurementSettings = uniffi.epdf_plugin_measurement.Measuremen
  */
 public typealias MeasurementConfig = uniffi.epdf_plugin_measurement.MeasurementConfig
 /**
- * The scale a page with no viewport of its own measures in: [MeasurementDefaultScaleMetric],
- * [MeasurementDefaultScaleImperial], or [MeasurementDefaultScaleMeasure] with a scale of your own.
+ * The scale a page measures in when none is set on it and no viewport in the file covers its middle:
+ * [MeasurementDefaultScaleMetric], [MeasurementDefaultScaleImperial], or [MeasurementDefaultScaleMeasure] with a scale of your own.
  */
 public typealias MeasurementDefaultScale = uniffi.epdf_plugin_measurement.MeasurementDefaultScale
 /** The built-in metric default scale. */
@@ -67,7 +67,8 @@ public typealias MeasurementPageTargetAll = uniffi.epdf_plugin_measurement.Measu
 public typealias MeasurementPageScale = uniffi.epdf_plugin_measurement.MeasurementPageScale
 /**
  * Whose scale a page measures in: `OWNED` (a viewport EmbedPDF wrote), `FOREIGN` (another
- * producer's viewport), or `DEFAULT` (no viewport, so the configured default scale).
+ * producer's viewport), or `DEFAULT` (none set here, and no viewport covers the middle of the page, so
+ * the configured default scale).
  */
 public typealias MeasurementScaleSource = uniffi.epdf_plugin_measurement.MeasurementScaleSource
 /**
@@ -210,7 +211,7 @@ public class MeasurementCapability internal constructor(
     /** Current settings shared by every document using this plugin registration. */
     public suspend fun settings(): MeasurementSettings = viewer.call { handle.settings() }
 
-    /** Merges the supplied fields. Clear flags remove nullable values; omission preserves them. */
+    /** Merges the supplied fields. A `null` field leaves that setting as it is. */
     public suspend fun updateSettings(patch: MeasurementConfig) {
         viewer.call { handle.updateSettings(patch) }
     }
@@ -246,8 +247,8 @@ public class MeasurementCapability internal constructor(
     public suspend fun isBusy(): Boolean = viewer.call { handle.isBusy() }
 
     /**
-     * The reports the last scale change returned, one per page, in page order; empty before the
-     * first. A change that throws leaves them as they were.
+     * The reports the last scale change returned, one per page, in the order it returned them; empty
+     * before the first. A change that throws leaves them as they were.
      *
      * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
      *   the viewer is destroyed.
@@ -370,7 +371,7 @@ public class MeasurementCapability internal constructor(
      *
      * @param input the two page points and the real length between them.
      * @param options whether to re-measure, and which pages take the scale.
-     * @return one report per page, in page order.
+     * @return one report per page, in the order you gave the pages, or in page order for all of them.
      * @throws PdfException with [PdfException.Code.INVALID_INPUT] for points that coincide or a
      *   length that isn't positive, [PdfException.Code.NOT_FOUND] for a page that isn't in the
      *   document, [PdfException.Code.PERMISSION_DENIED] without `doc.annotate.modify`,
@@ -391,7 +392,7 @@ public class MeasurementCapability internal constructor(
      *   [PdfException.Code.NOT_FOUND] before any page is written, even in a list.
      * @param unit one of [units].
      * @param options whether to re-measure the pages' annotations.
-     * @return one report per page, in page order.
+     * @return one report per page, in the order you gave the pages, or in page order for all of them.
      * @throws PdfException with [PdfException.Code.NOT_READY] when a page has no rectilinear scale
      *   yet, and the other errors [setScale] throws. With more than one page, or
      *   [MeasurementPageTargetAll], a page that fails is reported as [ScaleChangeReportScaleFailed]
@@ -410,7 +411,7 @@ public class MeasurementCapability internal constructor(
      *   [PdfException.Code.NOT_FOUND] before any page is written, even in a list.
      * @param unit one of [areaUnits].
      * @param options whether to re-measure the pages' annotations.
-     * @return one report per page, in page order.
+     * @return one report per page, in the order you gave the pages, or in page order for all of them.
      * @throws PdfException with [PdfException.Code.NOT_READY] when a page has no rectilinear scale
      *   yet, and the other errors [setScale] throws. With more than one page, or
      *   [MeasurementPageTargetAll], a page that fails is reported as [ScaleChangeReportScaleFailed]
@@ -431,7 +432,7 @@ public class MeasurementCapability internal constructor(
      *   [PdfException.Code.NOT_FOUND] before any page is written, even in a list.
      * @param precision a power of ten from 1 to 1e9: 100 shows two decimals.
      * @param options whether to re-measure the pages' annotations.
-     * @return one report per page, in page order.
+     * @return one report per page, in the order you gave the pages, or in page order for all of them.
      * @throws PdfException with [PdfException.Code.NOT_READY] when a page has no rectilinear scale
      *   yet, [PdfException.Code.OPERATION_FAILED] for a precision that isn't a power of ten in range,
      *   and the other errors [setScale] throws. With more than one page, or
@@ -451,7 +452,7 @@ public class MeasurementCapability internal constructor(
      *   [PdfException.Code.NOT_FOUND] before any page is written, even in a list.
      * @param presetId a [ScalePreset]'s `id`, such as `metric-100`.
      * @param options whether to re-measure the pages' annotations.
-     * @return one report per page, in page order.
+     * @return one report per page, in the order you gave the pages, or in page order for all of them.
      * @throws PdfException with [PdfException.Code.NOT_FOUND] for an unknown preset id, and the
      *   errors [setScale] throws.
      */

@@ -14,7 +14,8 @@ There's no ready-made comments panel. This page has the calls to build one.
 
 ## Add a note
 
-A note is an icon on the page with a comment. With `ToolId.NOTE` active, a tap places one. From code:
+A note is an icon on the page with a comment. With `ToolId.NOTE` active, a tap places an
+empty one, and [your app asks for the comment](#run-a-review). From code:
 
 <!-- sample: Comments.kt#note -->
 ```kotlin
@@ -216,7 +217,35 @@ annotations.tools.updateDefaults(NoteAnnotationPatch(color = AnnotationColor("#2
 viewer.toolSwitcher(document).activateTool(ToolId.NOTE)
 ```
 
-From there, the user adds notes, and your panel lists, answers and resolves them with the calls above.
+A tap places a note without a comment, and nothing opens to type one. The panel's list leaves it out, so
+ask for the comment as soon as it's there. `displayName` is the reviewer's, as above, and `askForComment`
+shows a text field of yours:
+
+<!-- sample: Comments.kt#review-notes -->
+```kotlin
+launch(start = CoroutineStart.UNDISPATCHED) {
+    val annotations = viewer.annotations(document)
+    annotations.observeEvents().filterIsInstance<AnnotationEventCreated>().collect { created ->
+        val note = created.event.annotationInfo
+        // The event doesn't say who placed it, and with sync it can be somebody else.
+        if (note.subtype != AnnotationSubtype.TEXT || note.author != displayName) return@collect
+        // Replies and review states are notes too, and a state never has a text.
+        if (note.inReplyTo != null || !note.contents.isNullOrEmpty()) return@collect
+        val comment = askForComment()
+        try {
+            if (comment.isNullOrBlank()) {
+                annotations.delete(note.annotationRef)
+            } else {
+                annotations.threads.setText(comment, note.annotationRef)
+            }
+        } catch (e: PdfException) {
+            println("the note stays empty: ${e.detail}") // somebody deleted it, or the document closed
+        }
+    }
+}
+```
+
+From there, your panel lists, answers and resolves the notes with the calls above.
 When every thread in the list has a state, save the file and send it back:
 
 <!-- sample: Comments.kt#review-finish -->

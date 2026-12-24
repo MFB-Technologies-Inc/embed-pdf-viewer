@@ -107,7 +107,7 @@ return refusal?.message // "Download isn't allowed", say. null when it may run, 
 A [`ResolvedCommand`](#build-a-toolbar) carries the same sentence as `disabledReason` while it's
 shown disabled for one of the last two reasons.
 
-Only `document:download`, `document:print` and `tool:snapshot` report `NOT_ALLOWED`, and
+Only `document:download`, `document:print` and, from the `RENDER` list, `tool:snapshot` report `NOT_ALLOWED`, and
 `document:print` always does for an open document, unless you replace it. The others are just disabled. A command of
 yours can't declare the permission it needs either. Read it with [`viewer.allows`](permissions.md)
 when the document opens, keep the answer, and return it from `enabled`. Use `locked` when you want a

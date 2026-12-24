@@ -507,7 +507,7 @@ A tool starts with its own style and decides what a touch makes. Activate one wi
 | `INK_ERASER` | Rubs over ink |
 | `FREE_TEXT` | Drags a box, or taps for one of 180 by 40 points, then types |
 | `FREE_TEXT_CALLOUT` | Points at the spot, then places the bend and the box |
-| `NOTE`, `ATTACHMENT` | Taps to place a 20 by 20 point icon |
+| `NOTE`, `ATTACHMENT` | Taps to place a 20 by 20 point icon. The note is empty until you [ask for its comment](comments.md#run-a-review) |
 | `STAMP` | Taps to place a picture |
 | `LINK` | Drags the area. The link leads nowhere until you set its target: on `AnnotationEventCreated`, ask for one and [update it](#create-read-and-update-annotations) with a `LinkAnnotationPatch` |
 

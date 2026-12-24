@@ -17,6 +17,7 @@ import com.embedpdf.NoteAnnotationDraft
 import com.embedpdf.NoteAnnotationPatch
 import com.embedpdf.Nullable
 import com.embedpdf.PageRef
+import com.embedpdf.PdfException
 import com.embedpdf.PdfViewer
 import com.embedpdf.Rect
 import com.embedpdf.SaveMode
@@ -25,12 +26,14 @@ import com.embedpdf.StageRevealOptions
 import com.embedpdf.SyncIdentity
 import com.embedpdf.ToolId
 import com.embedpdf.ViewerConfigBuilder
+import com.embedpdf.annotationInfo
 import com.embedpdf.annotations
 import com.embedpdf.stage
 import com.embedpdf.toolSwitcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
@@ -193,6 +196,39 @@ suspend fun startAReview(viewer: PdfViewer, document: DocumentInfo) {
     viewer.toolSwitcher(document).activateTool(ToolId.NOTE)
     // endregion
 }
+
+/**
+ * Asks for the comment of each note the user places. [askForComment] shows your text field, and
+ * returns null when the user cancels.
+ */
+fun CoroutineScope.commentNewNotes(
+    viewer: PdfViewer,
+    document: DocumentInfo,
+    displayName: String,
+    askForComment: suspend () -> String?,
+): Job =
+    // region review-notes
+    launch(start = CoroutineStart.UNDISPATCHED) {
+        val annotations = viewer.annotations(document)
+        annotations.observeEvents().filterIsInstance<AnnotationEventCreated>().collect { created ->
+            val note = created.event.annotationInfo
+            // The event doesn't say who placed it, and with sync it can be somebody else.
+            if (note.subtype != AnnotationSubtype.TEXT || note.author != displayName) return@collect
+            // Replies and review states are notes too, and a state never has a text.
+            if (note.inReplyTo != null || !note.contents.isNullOrEmpty()) return@collect
+            val comment = askForComment()
+            try {
+                if (comment.isNullOrBlank()) {
+                    annotations.delete(note.annotationRef)
+                } else {
+                    annotations.threads.setText(comment, note.annotationRef)
+                }
+            } catch (e: PdfException) {
+                println("the note stays empty: ${e.detail}") // somebody deleted it, or the document closed
+            }
+        }
+    }
+    // endregion
 
 /** Finishes a review: returns the file, or null while a thread is still open. */
 suspend fun finishAReview(viewer: PdfViewer, document: DocumentInfo): ByteArray? {
