@@ -97,6 +97,7 @@ For the reader, install the plugin with `PDFReaderModel(configure: { $0.stamp(St
 ``StampCapability/place(_:in:on:center:targetWidth:rotation:)`` puts an asset on a page.
 ``StampCapability/place(_:in:onPages:center:targetWidth:rotation:)`` puts it on the pages you list, or on
 every page for `nil`, and answers which were applied, skipped and failed instead of throwing for one page.
+Each page is its own undo step: <doc:UndoAndRedo>.
 
 ## Standard stamps
 

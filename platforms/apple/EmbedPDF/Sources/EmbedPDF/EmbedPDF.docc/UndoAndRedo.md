@@ -12,8 +12,10 @@ document land in that document's one history.
 ## Undo a step
 
 ``HistoryCapability/undo()`` and ``HistoryCapability/redo()`` return once the step is submitted, not
-once it's applied. The document shows the change at once, and ``HistoryCapability/events`` delivers
-`.undone` when the engine applies it, or `.undoFailed` when it refuses. With nothing to undo,
+once it's applied. The document shows most changes at once, but the annotations of an import go, or come
+back, only when the engine has applied the step. So wait for the event before you read a list.
+``HistoryCapability/events`` delivers `.undone` when the engine applies it, or `.undoFailed` when it refuses.
+With nothing to undo,
 ``HistoryCapability/undo()`` does nothing and no event arrives, so check
 ``HistoryCapability/canUndo()`` before you wait for one.
 
@@ -31,8 +33,20 @@ One call is one step. A call that takes a list, such as deleting five pages or a
 is one step for all of them. Typing in one place joins into one step. Scrolling, zooming and selecting
 aren't changes, so they aren't steps.
 
+A few calls make several steps:
+
+| Call | Steps |
+|---|---|
+| ``AnnotationDraftsCapability/createFromSelection(tool:clear:)``, ``RedactionCapability/markSelection()`` | one for each page |
+| ``RedactionCapability/markMatches(_:on:)`` | one for each match |
+| ``RedactionCapability/unmark(_:)``, ``RedactionCapability/clearPending()`` | one for each mark |
+| ``StampCapability/place(_:in:onPages:center:targetWidth:rotation:)`` | one for each page |
+
+So a highlight over three pages takes three undos. A call that makes 100 steps or more also pushes every
+earlier step out of a history with the default limit.
+
 You can't group calls into one step. When an edit of yours takes several calls, it takes as many undos,
-so prefer the call that takes a list.
+so prefer a call that does it in one step.
 
 ## What can't be undone
 

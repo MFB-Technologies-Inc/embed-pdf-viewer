@@ -24,7 +24,7 @@ and light or dark by themselves, and each thing drawn over a page has a setting:
 > Important: `.tint(_:)` reaches the controls but not selected text or the thumbnail outline. Those
 > draw SwiftUI's `Color.accentColor`, which comes from the `AccentColor` in your asset catalog. Set
 > your brand color there and both follow, except on a Mac whose user has picked an accent color in System
-Settings: theirs wins.
+> Settings: theirs wins.
 
 Fonts are the system's text styles, such as `.headline` and `.caption`, and follow Dynamic Type.
 

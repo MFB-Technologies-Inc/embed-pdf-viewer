@@ -134,7 +134,11 @@ actions plugin and a JavaScript engine (see <doc:LinksAndActions>), and with
 |---|---|
 | Scripts on | Runs the field's keystroke, validate and format scripts, then recalculates the form |
 | No JavaScript | Checks date and time formats only. Totals don't update |
-| `validation: .none` | Takes every value |
+| `validation: FormValidation.none` | Takes every value |
+
+> Note: Write `FormValidation.none` and `FormFillable.none` in full. Both settings are optional, so a bare
+> `.none` is Swift's `Optional.none`: it means the default in a `FormConfig` and no change in a
+> `FormSettingsPatch`. The compiler only warns.
 
 A refused value comes back with the status `.rejected`. The old value stands, and
 `.validationRejected` names the field. Without JavaScript, its `messages` has a reason to show: the date or time doesn't
@@ -158,7 +162,7 @@ When a script runs out of time, nothing is written. `setValue` and `validateValu
 > ``FormCapability/reset(_:)`` says nothing at all, returns no fields and leaves the values as they
 > were. Raising the script budget doesn't help.
 >
-> `.none` takes the values without any scripts, but ``FormCapability/validateValues()`` and
+> `FormValidation.none` takes the values without any scripts, but ``FormCapability/validateValues()`` and
 > ``SignatureCapability/finish(_:with:)`` still run them, and throw while such a field holds a value. Only
 > a field that takes the day of signing is spared. So leave JavaScript out when your forms have
 > them: dates and times are still checked, but totals don't update.
@@ -190,7 +194,7 @@ leaves the box, so call `FormLayerModel.commitDrafts()` before you save, export 
 | `FormSettingsPatch` | Default | What it changes |
 |---|---|---|
 | `validation` | `.scripts` | Whether scripts and formats run |
-| `fillable` | `.all` | Which kinds of field take input: `.none` for a form to look at, `.kinds(families:)` for some |
+| `fillable` | `.all` | Which kinds of field take input: `FormFillable.none` for a form to look at, `.kinds(families:)` for some |
 | `fields.tint` | `0.16` | How strong the fill is |
 | `fields.tintColor` | `nil` | The fill of fields in no group. `nil` leaves them without one |
 | `fields.anyoneTintColor` | `#0891b2` | The fill of fields anyone fills in |
@@ -201,7 +205,7 @@ leaves the box, so call `FormLayerModel.commitDrafts()` before you save, export 
 | `fields.background`, `focus.color` | | For controls you draw. `FormLayer` ignores both |
 
 > Important: A form that's already on screen keeps its old `fillable`, `tint`, `tintColor` and
-> `anyoneTintColor`, so its boxes still take input after `.none`. Call ``FormCapability/refresh()`` after the
+> `anyoneTintColor`, so its boxes still take input after `FormFillable.none`. Call ``FormCapability/refresh()`` after the
 > change, for each document on screen.
 
 `fillable` is about the interface, not security: your code can still write, and

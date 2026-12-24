@@ -24,8 +24,8 @@ import SwiftUI
 /// Touch on a ready document divides this way. A drag pans, a pinch zooms
 /// and a double tap zooms. With `.selection`, a long press and then a drag
 /// selects text. A tap follows a link with `.links`, and clears the text
-/// selection with `.selection`. While a tool other than the default is
-/// active (`.tools`), a drag goes to that tool instead of the pan and text
+/// selection with `.selection` under the `pointer` tool. While a tool other
+/// than the default is active (`.tools`), a drag goes to that tool instead of the pan and text
 /// selection is off. With `.forms` a tap or a double tap in a field's tap
 /// area goes to the field alone: it follows no link, clears no selection and
 /// doesn't zoom. A long press there belongs to the field too and starts no

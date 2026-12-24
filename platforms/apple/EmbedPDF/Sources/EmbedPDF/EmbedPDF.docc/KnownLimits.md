@@ -16,6 +16,7 @@ Each row names the article with the details, and the workaround when there is on
 | No call adds, changes or removes a password | None: <doc:OpeningAndSaving> |
 | A signed document refuses a `.rewrite` save | Extract the pages: <doc:Pages> |
 | A redacted document can still hold some of what was removed, also after a rewrite | Delete the annotations and replies under the marks before you apply, then share an extracted copy: <doc:Redaction> |
+| Marking a selection for redaction skips pages whose text isn't loaded, and on a long document returns only some of the marks | Load the text of every selected page first, then apply what ``RedactionCapability/pending(on:)`` returns: <doc:Redaction> |
 | Applying redactions doesn't check the person's permissions | Ask ``RedactionCapability/canApply()`` first: <doc:Redaction> |
 | Pages copied into another file show the layers their PDF hides | Look through the result: <doc:Pages> |
 | A rewrite keeps a deleted page that an outline item, link, form field or tag still points to | Extract the pages you keep: <doc:Pages> |

@@ -245,7 +245,7 @@ draw, so only the sizes and switches below change how the plugin behaves. The co
 | `chrome.handles.size`, `chrome.handles.hitSize` | `8`, `24` | a resize handle's size, and the area that grabs it, in points on screen |
 | `chrome.rotationHandle.enabled` | `true` | whether a drag from the rotation handle turns the annotation |
 | `chrome.rotationHandle.offset`, `chrome.rotationHandle.hitSize` | `32`, `24` | how far out it sits, and the area that grabs it |
-| `snap.alignment`, `snap.alignmentThresholdPx` | `true`, `6` | line up with other annotations while moving, and from how close |
+| `snap.alignment`, `snap.alignmentThresholdPx` | `true`, `6` | line up with other annotations and the page's edges and middle while moving, and from how close |
 | `snap.rotation`, `snap.rotationAngles`, `snap.rotationThresholdDeg` | `true`, `[0,90,180,270]`, `4` | stop at these angles while turning, and from how close |
 
 ```swift
@@ -253,7 +253,8 @@ try await annotations.updateSettings(
   #"{"chrome":{"rotationHandle":{"enabled":false}},"snap":{"rotationAngles":[0,45,90,135,180,225,270,315]}}"#)
 ```
 
-Holding Shift moves and turns freely, in a view that sends modifiers. Swift has no call that returns the
+Holding Shift moves and turns freely, in a view that sends modifiers. For a move, press it after the drag
+has started: pressed before, it takes a selected annotation out of the selection, and nothing moves. Swift has no call that returns the
 guide lines or the angle while something snaps, so the user feels the snap but sees no line.
 
 ## The keyboard

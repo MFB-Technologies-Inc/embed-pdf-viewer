@@ -55,6 +55,7 @@ can still be read, searched and copied.
 
 ``RedactionCapability/pending(on:)`` lists the marks, for one page or all.
 ``RedactionCapability/unmark(_:)`` removes some and ``RedactionCapability/clearPending()`` every one.
+Each mark made or removed is its own undo step, so a long list takes as many undos: <doc:UndoAndRedo>.
 
 > Important: ``RedactionCapability/applyAll()`` also applies marks that were in the file when you
 > opened it, whichever app made them, and marks on pages nobody has looked at. Show the whole list first.

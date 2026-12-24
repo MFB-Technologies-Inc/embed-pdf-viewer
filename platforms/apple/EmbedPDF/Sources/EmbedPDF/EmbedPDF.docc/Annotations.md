@@ -175,7 +175,8 @@ and ``AnnotationCapability/isPending(_:)`` says whether one is still on its way.
 the change is taken back, the call throws, and `.writeFailed` arrives on
 ``AnnotationCapability/events``, which also covers what your user did by hand.
 
-Each call is its own step in <doc:UndoAndRedo>, or none with `history: false`. No call makes several
+Each call is its own step in <doc:UndoAndRedo>, or none with `history: false`. Marking selected text is one step
+for each page. No call makes several
 different edits one step. ``AnnotationSelectionCapability/update(_:)-(AnnotationPatch)``, which gives
 everything selected the same change, comes closest.
 

@@ -38,6 +38,9 @@ public typealias FormFieldSettingsPatch = EmbedPDFBindings.FormFieldSettingsPatc
 /// `.kinds(families:)`. It's for the people using your app: a field it
 /// leaves out draws as a read-only field does and takes no input, but your
 /// code can still fill it in with `FormCapability.setValue(_:for:)`.
+///
+/// > Note: Write `FormFillable.none` in full. In a ``FormSettingsPatch`` a
+/// > bare `.none` is `Optional.none`, which changes nothing.
 public typealias FormFillable = EmbedPDFBindings.FormFillable
 
 /// A field's settings panel, as `FormCapability.fieldSettings(_:)` gives
@@ -79,6 +82,10 @@ public typealias FormConfig = EmbedPDFBindings.FormConfig
 ///
 /// > Note: `.scripts` needs the actions plugin with JavaScript on. Without
 /// > it, only date and time formats are checked.
+///
+/// > Note: Write `FormValidation.none` in full. In a ``FormConfig`` or a
+/// > ``FormSettingsPatch`` a bare `.none` is `Optional.none`, which means
+/// > the default or no change.
 public typealias FormValidation = EmbedPDFBindings.FormValidation
 /// The kind of form a document holds: `.none`, `.acroform`, or `.xfa`.
 public typealias FormKind = EmbedPDFBindings.FormKind
