@@ -27,7 +27,9 @@ val config = ViewerConfigBuilder()
 ```
 
 Design mode is on while `ToolId.FORM_EDIT` or a field tool is active. The pointer, `PAN` and
-`FORM_FILL` fill the form in, and any other tool only shows it. In a suspend function, use the
+`FORM_FILL` fill the form in, and any other tool only shows it. In `PdfReader` only the default tool, which is
+the pointer unless you change it, does: under `PAN` or `FORM_FILL` a tap on a field does nothing. Call
+`activateDefaultTool()` to go back to filling in. In a suspend function, use the
 started `viewer` and open `document` to switch.
 
 <!-- sample: BuildForms.kt#design-mode -->
@@ -172,9 +174,10 @@ form.addWidget(
 ```
 
 `addWidget` works for every kind. For a text field it adds a second box that shows the same value.
-For a checkbox, give each box its own `exportValue` to make the boxes a choice. If you store the
-values, use a radio group for that: [exported values](forms-and-signatures.md#store-values-and-fill-them-in-later)
-don't say which box of a checkbox is checked. Leave out the bounds
+For a choice between boxes, use a radio group. A checkbox whose boxes each have their own `exportValue` is
+one too, but only from code: in `PdfReader` a tap on any of its boxes checks the first, or clears the field
+when one is checked. And [exported values](forms-and-signatures.md#store-values-and-fill-them-in-later) don't
+say which box is checked. Leave out the bounds
 and the new box goes next in line after the last one, with the same size and look. A radio button
 without an `exportValue` gets the next free `Choice1`, `Choice2`.
 

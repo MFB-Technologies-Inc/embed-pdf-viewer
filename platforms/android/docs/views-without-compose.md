@@ -43,17 +43,28 @@ and await `holder.startedViewer()` before an open.
 
 Add `androidx.activity:activity:1.10.1` to your app for the activity example. Put `report.pdf`
 in your app's assets. `SearchActivity` owns a viewer in `holder` and uses the render and
-binding helpers below. The [compiled sample] has the complete activity, helpers, and imports.
+binding helpers below. The open runs in `ReportViewModel`, because a rotation cancels the activity's own
+coroutines. Don't look for the document with `activeDocument()` instead: that can give one that's still
+loading, or whose open failed. The [compiled sample] has the complete activity, helpers, and imports.
 
 [compiled sample]: https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/research/multi-platform-rust-core-impl-plugins/platforms/android/embedpdf/samples/src/main/kotlin/com/embedpdf/samples/Models.kt
 
 <!-- sample: Models.kt#activity -->
 ```kotlin
+/** Keeps the open across rotations, so the next activity waits for the same one. */
+class ReportViewModel : ViewModel() {
+    private var opening: Deferred<DocumentInfo>? = null
+
+    fun open(start: suspend () -> DocumentInfo): Deferred<DocumentInfo> =
+        opening ?: viewModelScope.async { start() }.also { opening = it }
+}
+
 class SearchActivity : ComponentActivity() {
     // Holds one viewer across configuration changes, started when it's made and destroyed when it's cleared.
     private val holder: PdfViewerViewModel by viewModels {
         PdfViewerViewModel.factory(ViewerConfig(render = RenderConfig(), search = SearchConfig(), history = true))
     }
+    private val report: ReportViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -71,20 +82,27 @@ class SearchActivity : ComponentActivity() {
         lifecycleScope.launch {
             try {
                 val viewer = holder.startedViewer()
-                // After a rotation the viewer still has the document open.
-                val document = viewer.activeDocument() ?: viewer.open(readReport(), name = "report.pdf")
+                // Runs once. It outlives this activity, so it uses the application's assets.
+                val assets = applicationContext.assets
+                val document = report.open { viewer.open(readReport(assets), name = "report.pdf") }.await()
+                if (document.status != DocumentStatus.READY) {
+                    summary.text = "This PDF needs a password." // see "Open and save documents"
+                    return@launch
+                }
                 showFirstPage(viewer, document, page)
                 bindSearch(this@SearchActivity, SearchModel(viewer.search(document)), field, submit, summary)
                 bindUndo(this@SearchActivity, HistoryModel(viewer, viewer.history(document)), undo)
             } catch (e: PdfException) {
+                // Thrown again after a rotation, when the open failed.
+                summary.text = "The PDF can't be shown."
                 Log.w("Search", e.detail)
             }
         }
     }
-
-    private suspend fun readReport(): ByteArray =
-        withContext(Dispatchers.IO) { assets.open("report.pdf").use { it.readBytes() } }
 }
+
+private suspend fun readReport(assets: AssetManager): ByteArray =
+    withContext(Dispatchers.IO) { assets.open("report.pdf").use { it.readBytes() } }
 ```
 
 The example opens PDF bytes. To open a URL use `viewer.open(URL(url))`, or pass a
@@ -99,7 +117,8 @@ as `view`. The example uses the view's width, or 1080 pixels before layout.
 
 <!-- sample: Models.kt#page-image -->
 ```kotlin
-val first = viewer.pages(document).first()
+// Empty while the document is loading, locked or failed.
+val first = viewer.pages(document).firstOrNull() ?: return
 // Fits the page to the view's width; `scale = 1.0` would be one pixel per point.
 val width = view.width.takeIf { it > 0 } ?: 1080
 val rendered = viewer.render(document).renderPage(first.page, RenderPageOptions(width = width.toDouble()))

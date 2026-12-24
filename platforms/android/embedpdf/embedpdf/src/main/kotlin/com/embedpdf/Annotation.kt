@@ -495,6 +495,8 @@ public class AnnotationCapability internal constructor(
     /**
      * The topmost annotation the user can select under a page-space point (`getAt`). Hidden, `noView`
      * and read-only ones are passed over, and marks on text and redaction marks lie below the rest.
+     * A point on a handle of the selected annotation, or on its rotation handle, gives that annotation,
+     * whatever else lies there.
      */
     public suspend fun hitTest(point: Point, page: PageRef): AnnotationInfo? =
         viewer.call { handle.hitTestAt(page, point) }?.let(::AnnotationInfo)

@@ -42,7 +42,8 @@ annotations.create(
 
 To find the annotation at a point, such as a tap's, `annotations.hitTest(point, page)` returns the
 topmost one the user can select, or `null`. The point is in page space. It passes over hidden, `noView` and
-read-only annotations, and finds marks on text and redaction marks only where nothing else lies.
+read-only annotations, and finds marks on text and redaction marks only where nothing else lies. A selected annotation wins near its
+corners, edges and rotation handle, even where another one lies or the page is empty.
 
 Enable `selection` to mark text from a selection. In a suspend function, use the started
 `viewer`, open `document`, and its `page` ref to highlight a page's selection with the

@@ -385,7 +385,8 @@ public typealias FormFillControl = uniffi.epdf_plugin_form.FormFillControl
  */
 public typealias FormFillControlText = uniffi.epdf_plugin_form.FormFillControl.Text
 /**
- * A [FormFillControl]: a checkbox or a radio button (`radio`), whether it's checked, its export
+ * A [FormFillControl]: a checkbox or a radio button (`radio`), whether it's checked (for a
+ * checkbox with several boxes, whether any of them is), its export
  * value, and a radio button's place in its group.
  */
 public typealias FormFillControlToggle = uniffi.epdf_plugin_form.FormFillControl.Toggle

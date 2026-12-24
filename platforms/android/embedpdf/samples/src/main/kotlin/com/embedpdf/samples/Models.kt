@@ -1,5 +1,6 @@
 package com.embedpdf.samples
 
+import android.content.res.AssetManager
 import android.os.Bundle
 import android.util.Log
 import android.widget.Button
@@ -14,9 +15,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.viewModelScope
 import com.embedpdf.DocumentInfo
+import com.embedpdf.DocumentStatus
 import com.embedpdf.PdfException
 import com.embedpdf.PdfViewer
 import com.embedpdf.RenderConfig
@@ -31,7 +35,9 @@ import com.embedpdf.models.PdfViewerViewModel
 import com.embedpdf.models.SearchModel
 import com.embedpdf.render
 import com.embedpdf.search
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -39,11 +45,20 @@ import kotlinx.coroutines.withContext
 // driving plain Android Views.
 
 // region activity
+/** Keeps the open across rotations, so the next activity waits for the same one. */
+class ReportViewModel : ViewModel() {
+    private var opening: Deferred<DocumentInfo>? = null
+
+    fun open(start: suspend () -> DocumentInfo): Deferred<DocumentInfo> =
+        opening ?: viewModelScope.async { start() }.also { opening = it }
+}
+
 class SearchActivity : ComponentActivity() {
     // Holds one viewer across configuration changes, started when it's made and destroyed when it's cleared.
     private val holder: PdfViewerViewModel by viewModels {
         PdfViewerViewModel.factory(ViewerConfig(render = RenderConfig(), search = SearchConfig(), history = true))
     }
+    private val report: ReportViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -61,26 +76,34 @@ class SearchActivity : ComponentActivity() {
         lifecycleScope.launch {
             try {
                 val viewer = holder.startedViewer()
-                // After a rotation the viewer still has the document open.
-                val document = viewer.activeDocument() ?: viewer.open(readReport(), name = "report.pdf")
+                // Runs once. It outlives this activity, so it uses the application's assets.
+                val assets = applicationContext.assets
+                val document = report.open { viewer.open(readReport(assets), name = "report.pdf") }.await()
+                if (document.status != DocumentStatus.READY) {
+                    summary.text = "This PDF needs a password." // see "Open and save documents"
+                    return@launch
+                }
                 showFirstPage(viewer, document, page)
                 bindSearch(this@SearchActivity, SearchModel(viewer.search(document)), field, submit, summary)
                 bindUndo(this@SearchActivity, HistoryModel(viewer, viewer.history(document)), undo)
             } catch (e: PdfException) {
+                // Thrown again after a rotation, when the open failed.
+                summary.text = "The PDF can't be shown."
                 Log.w("Search", e.detail)
             }
         }
     }
-
-    private suspend fun readReport(): ByteArray =
-        withContext(Dispatchers.IO) { assets.open("report.pdf").use { it.readBytes() } }
 }
+
+private suspend fun readReport(assets: AssetManager): ByteArray =
+    withContext(Dispatchers.IO) { assets.open("report.pdf").use { it.readBytes() } }
 // endregion
 
 /** Renders a page into an ImageView, with no model in between. */
 suspend fun showFirstPage(viewer: PdfViewer, document: DocumentInfo, view: ImageView) {
     // region page-image
-    val first = viewer.pages(document).first()
+    // Empty while the document is loading, locked or failed.
+    val first = viewer.pages(document).firstOrNull() ?: return
     // Fits the page to the view's width; `scale = 1.0` would be one pixel per point.
     val width = view.width.takeIf { it > 0 } ?: 1080
     val rendered = viewer.render(document).renderPage(first.page, RenderPageOptions(width = width.toDouble()))

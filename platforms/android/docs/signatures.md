@@ -215,7 +215,9 @@ return if (tried) viewer.save(document, SaveMode.INCREMENTAL) else null
 ```
 
 `addValidationInfo` needs the `revocation` setting, trust anchors and `doc.sign`, which
-`canAddValidationInfo()` checks, and a timestamp you trust, on the signature itself or on a later one that covers it. It stores every answer
+`canAddValidationInfo()` checks, and a timestamp you trust that covers the signature: its own, or a later document timestamp.
+The timestamp of a later signature counts only once that signature's validation data is in the file, so add
+the data for the later one first, by its `field`. The call stores every answer
 the signature needs or none. With `documentTimestamp` on, the timestamp is asked for after that, so
 the call can also throw with the answers already in the document. Save then too, and call it again
 for the timestamp. Without a `field` it covers every signature, and one that can't be
@@ -393,7 +395,7 @@ timestamp doesn't change the signature's `summary`.
 ### The time a signature is judged at
 
 Certificates are judged at the earliest trusted timestamp that covers the signature, or now without
-one. So a signature stays `VALID` after its certificate expires if it has a timestamp you trust, and
+one. A later signature's timestamp covers it only once that signature's validation data is in the file. So a signature stays `VALID` after its certificate expires if it has a timestamp you trust, and
 turns `VALID_UNTRUSTED` if it doesn't. `validationTime` in the verdict says which time was used. To
 judge as of today, pass `SignatureValidateRequest(validationTime = SignatureRequestedTimeNow)`.
 

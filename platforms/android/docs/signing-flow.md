@@ -166,8 +166,8 @@ field. Or leave it out, and add the data once at the end with a viewer that has 
 
 > Important: Either way, give every signer's `SignatureConfig` a
 > [`timestampAuthority`](signatures.md#add-a-timestamp). The configuration above has none. Validation data
-> needs a timestamp you trust, on the signature or on a later one that covers it, and you can't add one to a
-> signature afterwards.
+> needs a timestamp you trust, and you can't add one to a signature afterwards. A later one can stand in for it,
+> [with conditions](signatures.md#keep-a-signature-checkable-for-years).
 
 ## Fill in the signer's part
 

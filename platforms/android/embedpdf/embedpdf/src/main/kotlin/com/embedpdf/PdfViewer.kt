@@ -460,7 +460,8 @@ public class PdfViewer(
     // ── pages ──
 
     /**
-     * Throws `not-found` for a document the viewer doesn't have.
+     * The document's pages, in order. The list is empty while the document is loading, locked or
+     * failed. Throws `not-found` for a document the viewer doesn't have.
      *
      * @sample com.embedpdf.samples.listPages
      */

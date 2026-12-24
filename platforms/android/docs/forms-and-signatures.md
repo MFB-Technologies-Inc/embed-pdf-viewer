@@ -492,7 +492,7 @@ the same items without the reader, so this works with Android views too.
 | --- | --- |
 | `bounds` | Where the box stands on the page |
 | `frame`, `rotation` | The box before its turn, and the turn: lay your control out in `frame`, then turn it `rotation` degrees clockwise about its middle |
-| `control` | What to draw: text, toggle, choice, button, signature or image, with its value |
+| `control` | What to draw: text, toggle, choice, button, signature or image, with its value. For a checkbox, `checked` is the whole field's. When its boxes have different values, set one with `FormValueInputValue(exportValue)`. |
 | `label`, `hint` | What a screen reader should say |
 | `disabled` | The user can't fill it in by hand |
 | `yours`, `required`, `empty` | Whether it's waiting for this user |
