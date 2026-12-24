@@ -164,8 +164,8 @@ save. Keep a flag of your own from the change events of the plugins you install:
 
 Add a stream for each other plugin that edits: outline, attachments, metadata, redaction and
 signatures each have their own `events`. Changes to those count once their event has arrived, so await your
-own calls before you ask. The annotation and form plugins count when they're installed, except
-for ``FormCapability/repair(bakeAppearances:)``: it only sends `.resynced`, as a refresh does, so call
+own calls before you ask. The annotation and form plugins count when they're installed, though the
+flag misses changes to a field's box until you ask `needsSaving(_:)`, because they send no event. The one it never sees is ``FormCapability/repair(bakeAppearances:)``. That only sends `.resynced`, as a refresh does, so call
 `noteChange()` after it.
 
 What's still being typed or drawn hasn't sent an event, so ask `needsSaving(_:)` before you close, not
@@ -179,9 +179,8 @@ is remembered, and only until the form takes another. A failed one is also forgo
 runs, or when a signature or image box is chosen. So one from a page that has scrolled away can be missed.
 The sample also asks after a form error that lost nothing, such as a failed cursor move.
 
-For what has been reported, the flag errs on the side of asking. A drawing or text the save itself
-finishes can send its event after the flag was cleared, and an undo back to the saved state still counts as
-a change.
+The sample errs on the side of asking. A drawing or text that the save itself finishes, or anything that changes
+while it runs, still counts as unsaved afterwards, and so does an undo back to the saved state.
 
 ### Send the bytes back
 

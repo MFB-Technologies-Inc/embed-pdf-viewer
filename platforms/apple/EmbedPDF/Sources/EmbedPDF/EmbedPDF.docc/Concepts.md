@@ -150,10 +150,12 @@ changed come after the engine applied it, so an event is a confirmation. Reads a
 shows an edit at once, while ``AnnotationCapability/isPending(_:)`` is still `true`. If the engine then
 refuses, the edit is taken back and `.writeFailed` arrives.
 
+Some form changes send no event at all: <doc:FormsAndSignatures> lists them.
+
 | Capability | Document changes | Everything else |
 |---|---|---|
 | annotations | `.created`, `.updated`, `.deleted`, `.reordered`, `.resynced`, `.writeFailed` | `.selectionChanged`, `.editingChanged`, `.draftChanged`, `.hoverChanged`, `.threadChanged` |
-| form | `.valueChanged`, `.fieldCreated`, `.fieldUpdated`, `.fieldDeleted`, `.groupsChanged`, `.resynced` | `.focusChanged`, `.validationRejected`, `.designGroupChanged` |
+| form | `.valueChanged`, `.fieldCreated`, `.fieldUpdated`, `.fieldDeleted`, `.resynced` | `.focusChanged`, `.validationRejected`, `.groupsChanged`, `.designGroupChanged` |
 | signatures | `.signed`, `.filled`, `.cleared`, `.protectionChanged` | `.validated`, `.targetChanged`, `.signRequested`, `.inspectionRequested`, `.invalidationPredicted` |
 | redaction | `.applied`, `.pendingChanged` | |
 | metadata | `.updated`, `.customUpdated`, `.resynced`, `.customResynced` | |

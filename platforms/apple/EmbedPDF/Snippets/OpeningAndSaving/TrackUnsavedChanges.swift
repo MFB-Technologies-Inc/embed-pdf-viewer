@@ -11,7 +11,7 @@ final class UnsavedChanges {
   /// Whether a change was reported since the last save, for a dot in the title bar. Before closing,
   /// ask `needsSaving(_:)`.
   private(set) var hasChanges = false
-  /// The pages, annotations, form values and calculation order at the last save.
+  /// The pages, annotations and form at the last save.
   private var saved: [String] = []
 
   // Run it in one task for as long as the document is open.
@@ -31,7 +31,7 @@ final class UnsavedChanges {
     }
     async let formChanges: Void = watch(formEvents) { event in
       switch event {
-      case .valueChanged, .fieldCreated, .fieldUpdated, .fieldDeleted, .groupsChanged: true
+      case .valueChanged, .fieldCreated, .fieldUpdated, .fieldDeleted: true
       default: false
       }
     }
@@ -75,8 +75,10 @@ final class UnsavedChanges {
     // Cleared first, so a change made while the save runs sets it again.
     hasChanges = false
     do {
+      // Read first too: a change that lands during the save may not be in the file.
+      let current = try await contents(of: session)
       try await session.viewer.save(session.document).write(to: url, options: .atomic)
-      saved = try await contents(of: session)
+      saved = current
     } catch {
       hasChanges = hasChanges || hadChanges
       throw error
@@ -94,13 +96,16 @@ final class UnsavedChanges {
     return try await plugins(of: session).annotations?.drafts.hasCreationAwaitingClick() ?? false
   }
 
+  /// The whole form, not only its events: moving or restyling a field's box, changing the calculation order
+  /// and undoing a field's deletion send no change event.
   private func contents(of session: PDFReaderModel.Session) async throws -> [String] {
     let (annotations, form) = await plugins(of: session)
-    let values = try await form?.exportValues()
-    // Changing the order sends no event.
-    let order = try await form?.snapshot()?.calculationOrder.map { String(describing: $0) } ?? []
+    let snapshot = try await form?.snapshot()
+    let fields = (snapshot?.fields.map(\.fieldsJson) ?? []) + [snapshot?.widgetsJson ?? ""]
+    let order = snapshot?.calculationOrder.map { String(describing: $0) } ?? []
     let pages = try await session.viewer.pages(of: session.document).map { "\($0)" }
-    return try await pages + (annotations?.list() ?? []).map(\.fieldsJSON) + [values ?? ""] + order
+    return try await pages + (annotations?.list() ?? []).map(\.fieldsJSON) + fields + order
+      + [form?.exportValues() ?? ""]
   }
 
   /// `nil` for a plugin that isn't installed.

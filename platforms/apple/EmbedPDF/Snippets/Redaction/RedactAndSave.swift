@@ -13,7 +13,8 @@ private func box(_ rect: Rect) -> CGRect {
 }
 
 /// What a mark covers, as `apply` sees it: the lines of a mark over text, or the mark's box when there are
-/// none or one of them is empty. A mark whose box is empty too covers nothing.
+/// none or one of them is empty. A mark whose box is empty too covers nothing. For a slanted line this is
+/// the upright box around it, as in the estimate, which is more than `apply` clears.
 private func regions(of mark: AnnotationInfo) -> [CGRect] {
   let lines = (mark.redaction?.quadPoints ?? []).map { quad in
     let corners = [quad.upperLeft, quad.upperRight, quad.lowerLeft, quad.lowerRight]

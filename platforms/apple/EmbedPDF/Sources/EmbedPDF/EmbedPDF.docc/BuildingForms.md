@@ -304,7 +304,8 @@ own. It answers what it did as JSON:
 
 With `history()` on, each change here except a repair is one step to undo, however many fields it
 touches.
-`FormEvent` reports `.fieldCreated`, `.fieldUpdated` and `.fieldDeleted`.
+`FormEvent` reports `.fieldCreated`, `.fieldUpdated` and `.fieldDeleted`, but nothing for a change to a box or
+to the calculation order: see <doc:FormsAndSignatures>.
 
 | Permission | What it allows |
 |---|---|

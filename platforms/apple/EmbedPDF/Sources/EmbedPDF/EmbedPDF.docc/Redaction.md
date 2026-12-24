@@ -64,6 +64,11 @@ replies too. The estimate sees only annotations that are loaded, so call
 > field that way, so go through ``FormCapability/fields(_:)`` and delete what shouldn't stay with
 > ``FormCapability/delete(_:)`` before you apply. That takes the form plugin.
 
+For slanted text, such as a diagonal watermark, the estimate and `annotationsUnder` take the upright box around
+each line. The sample deletes every annotation in that box, though applying alone would leave the ones in its empty
+corners. Nothing leaks that way, but on a page with a large watermark it can cost most of the comments. Tell the
+user before you apply.
+
 The view applies the marks the user confirmed, not ones that arrived since. Its two closures call the
 functions from the first sample, and `redact` also shares the copy it gets back.
 
