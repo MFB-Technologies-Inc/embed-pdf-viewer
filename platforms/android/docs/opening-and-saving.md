@@ -339,8 +339,9 @@ writes the document as it stands then. A second incremental save holds the first
 it appends everything changed since the open to the bytes you opened, not to the file you saved
 last.
 
-An incremental save of a document nobody changed gives you the bytes you opened, exactly.
-`REWRITE` never does. It drops the earlier versions, but it can still hold a page, comment or attached file
+An incremental save of a document nobody changed normally gives you the bytes you opened. A few files
+come back different, such as one with stray bytes before its PDF header, so don't compare bytes to find
+out whether something changed. `REWRITE` never gives you the same bytes. It drops the earlier versions, but it can still hold a page, comment or attached file
 you removed: see [Read and edit pages](document-structure.md#read-and-edit-pages). It can also hold the
 original of [a picture you redacted](redaction.md#pictures-that-stay-in-the-file).
 

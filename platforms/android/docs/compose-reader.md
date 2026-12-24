@@ -415,8 +415,9 @@ after a page edit make a new `ThumbnailModel` from the new list. The strip's cel
 layout of your own, such as a grid, run the `ThumbnailModel` with `run()`, call `load(page)` when a
 cell appears and again when its entry in `pageRevisions` changes, and draw the bitmaps in `images`.
 
-`PAN` scrolls only after the stage's `registerScrollHandler()` is called, and until you call
-`unregister()` on what it returns. You don't need to keep that object. `PdfReaderModel` makes the
+When `PAN` isn't the default tool, it scrolls only after the stage's `registerScrollHandler()` is called, and
+until you call `unregister()` on what it returns. The same goes for a drag between the pages under any
+other tool that isn't the default. You don't need to keep that object. `PdfReaderModel` makes the
 call for you with `TOOLS`. Make it yourself for a `StageReaderModel` you build.
 
 `ToolPicker` shows one toggle per tool you name over a `ToolModel`, which `session.tools` holds.

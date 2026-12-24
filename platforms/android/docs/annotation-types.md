@@ -279,9 +279,13 @@ it as text.
 
 The library also can't list the fonts a document has or say whether their license allows editing. A
 run of [rich text](#style-part-of-the-text) can name a TrueType or OpenType font that's embedded in
-the document, and it's used if it has every character of all the text in the box that asks for that font
-in the same weight and slant. If one is missing, all of that text is drawn in another font, usually
-Helvetica.
+the document. It's used only if:
+
+- its license flags allow editing
+- it still has its Unicode character table, which many PDFs leave out of the fonts they embed
+- it has every character of all the text in the box that asks for that font in the same weight and slant
+
+Otherwise all of that text is drawn in another font, usually Helvetica, and no call tells you.
 
 Text that's already on the page is another matter. An embedded font draws as it should. For one the
 PDF only names, the viewer uses a built-in font for the standard names, and otherwise a device font

@@ -525,7 +525,7 @@ if (tools != null && annotating) {
 ### Hold a tool for a moment
 
 `pushTool` switches and remembers the tool from before, and `popTool` goes back to it. Hold Space to
-pan:
+pan, in a reader with `TOOLS` or your own [scroll handler](compose-reader.md#compose-the-pieces):
 
 <!-- sample: CommandsAndTools.kt#hold-tool -->
 ```kotlin
@@ -613,7 +613,8 @@ suspend fun addPinTool(viewer: PdfViewer, document: DocumentInfo, onPin: (PageRe
 `enables` names what else stays live: `text-select`, `scroll`, `annotation-edit`, `form-fill` and
 `link-nav` are the ones the built-in tools use most. An empty list gives your handler the touch with
 nothing in the way. While the tool is active one finger scrolls only from the space between pages, and a drag
-that starts on a page drops the pin where it lifts. Unregistering a tool that's still active leaves its id
+that starts on a page drops the pin where it lifts. Without `TOOLS` in the reader, even that needs the stage's
+[scroll handler](compose-reader.md#compose-the-pieces). Unregistering a tool that's still active leaves its id
 active with nothing behind it, so taps and drags on a page do nothing until you activate another tool. The Android readers ignore a tool's `touch`. A higher `priority` is asked first. The handler
 runs on the viewer's thread, so return quickly, don't wait for a viewer call in it, and
 [let no exception out](concepts.md#errors). Pass a
