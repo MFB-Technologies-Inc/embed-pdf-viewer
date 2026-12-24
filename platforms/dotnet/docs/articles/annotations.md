@@ -107,6 +107,10 @@ Each <xref:EmbedPDF.AnnotationInfo> carries the subtype, the rectangle in page s
 subtype's own fields. Leave the filter out to list every annotation in the document. They come in
 drawing order.
 
+Replies, review statuses and check marks are in the list too, as annotations of the subtype `Text`,
+most of them without text. Their `InReplyTo` names the annotation they belong to, and a note your
+user placed has none, so skip the ones that have it when you list or count notes.
+
 An annotation of a kind the engine doesn't model is listed as `AnnotationSubtype.Unsupported`, with
 its position and common fields. You can't create one. Form fields aren't in the list; read them
 through [the form](forms-and-signatures.md).
@@ -196,8 +200,10 @@ a hidden annotation again for example: call `UpdateAsync` without asking.
 
 > [!IMPORTANT]
 > The calls on the selection skip an annotation that's locked, or that the user may not change, and
-> still list it in `Applied`. Nothing lands in `Failed`. Before you tell the user that it worked, ask
-> `CanUpdateAsync` or `CanDeleteAsync` for each selected ref.
+> still list it in `Applied`. Nothing lands in `Failed`. Before you tell the user that it worked,
+> ask `CanUpdateAsync` or `CanDeleteAsync` for each selected ref. Kinds you left out of the
+> [`editable` setting](drawing-tools.md#what-happens-after-drawing) are skipped the same way, and
+> those two calls don't tell you.
 
 ### Permissions
 

@@ -211,6 +211,7 @@ public static class DocumentStructure
 
         // File systems take about 255 bytes. The end of the name has the extension, so keep that.
         if (safe.Length > 80) safe = safe[^80..];
+        if (safe.Length > 0 && char.IsLowSurrogate(safe[0])) safe = safe[1..]; // half an emoji
         return safe.Length == 0 ? "attachment" : safe;
     }
     #endregion

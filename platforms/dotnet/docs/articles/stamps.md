@@ -107,6 +107,9 @@ that was there before isn't stored until it changes. Keep `saving` and call `Unr
 stop. The files hold your users' signatures as they are, unencrypted, when a library has any. For
 another place to store them, implement <xref:EmbedPDF.IStampLibraryStore>.
 
+Create a library together with its first stamp. One that's empty when it's stored or exported comes
+back with a blank stamp named `Stamp1`.
+
 ### Stamps that fill themselves in
 
 A stamp from another PDF app can carry form fields and a script that writes the user's name and the

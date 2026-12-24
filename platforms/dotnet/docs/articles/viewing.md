@@ -148,9 +148,10 @@ means your accent color.
 
 An index past the end goes to the last page, and a negative one throws `invalid-input`. With a
 spread, next and previous move a whole spread while it fits in the viewport, and one page when
-you're zoomed in further. Moves are animated unless you pass
-`StageScrollBehavior.Instant` or set `ScrollBehavior`; honor the system's reduced-motion setting
-there.
+you're zoomed in further. Moves are animated unless you pass `StageScrollBehavior.Instant` or set
+`ScrollBehavior`; honor the system's reduced-motion setting there. Two moves don't follow it:
+`DoubleTapZoomAsync` always animates, and going to a search hit follows the `Reveal` setting of
+<xref:EmbedPDF.SearchCapability.UpdateSettingsAsync*>.
 
 To show one place on a page, such as a comment, reveal it. `area` is a rectangle in page space:
 

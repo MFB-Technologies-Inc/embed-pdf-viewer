@@ -142,7 +142,8 @@ For a click on a check box or a radio button, set the value yourself with `SetVa
 for any button, call `ActivateAsync`, which runs the widget's click action and never changes the
 value by itself. Actions need the [`Actions` plugin](actions.md); without it the call does nothing.
 A widget can also have actions for the press and the release, which `ActivateAsync` doesn't run.
-Send those with `NotifyWidgetEventAsync` as `MouseDown` and `MouseUp`.
+Send those with `NotifyWidgetEventAsync` as `MouseDown` and `MouseUp`, and the pointer entering and
+leaving the widget as `CursorEnter` and `CursorExit`.
 
 ### Settings
 

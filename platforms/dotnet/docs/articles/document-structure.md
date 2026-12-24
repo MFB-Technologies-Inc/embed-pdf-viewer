@@ -15,7 +15,8 @@ The examples take `viewer`, a started <xref:EmbedPDF.PdfViewer>, and `document`,
 | Metadata | `doc.metadata.modify` |
 
 Reading any of them needs only `doc.open`, except a file pinned to a page, which also needs
-`doc.annotate.read`. Each capability has `Can...Async` methods that ask, and a call without the
+`doc.annotate.read`. Removing a pinned file takes the right to delete that annotation too, such as
+`doc.annotate.modify`. Each capability has `Can...Async` methods that ask, and a call without the
 permission throws `permission-denied`. [Permissions](permissions.md) has the rest.
 
 ## Pages
@@ -321,9 +322,10 @@ step, and so is each page when you mark selected text or place a stamp on severa
 join several calls into one step, or make them succeed or fail together: when the third of five
 fails, the first two stay.
 
-Some changes can't be undone. Metadata edits aren't recorded at all. Applying redactions, signing and
-[repairing a form](designing-forms.md) clear the whole history, because what came before can't be put
-back.
+Some changes can't be undone. Metadata edits and
+[a button's picture](designing-forms.md) aren't recorded at all, so an undo after one takes back the
+change before it. Applying redactions, signing and [repairing a form](designing-forms.md) clear the
+whole history, because what came before can't be put back.
 
 An undo puts back only what still is as the change left it. What someone changed since stays, and
 `Skipped` counts the parts that were left alone. `UndoFailed` has a `Reason`: `Unavailable` when the

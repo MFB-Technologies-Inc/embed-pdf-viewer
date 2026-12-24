@@ -137,7 +137,7 @@ A field with a new `calculate` script goes last in the calculation order.
 doesn't. `FormSnapshot.CalculationOrder` reads the order. Writing a script needs
 `doc.forms.script`. To see it run, turn on
 [document JavaScript](actions.md#run-document-javascript), and read the note there first: this
-version can't run two calculations in one change.
+version can't run two calculations in one change, or a calculation and the total's `format` script.
 
 ### Widget actions
 

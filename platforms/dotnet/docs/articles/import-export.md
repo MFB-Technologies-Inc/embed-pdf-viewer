@@ -169,8 +169,9 @@ Store each annotation as it changes when your database needs rows to query. List
 | `Resynced` | Compare your rows with `ListAsync` for its `Pages`, or for all of them when it's `null`. It comes after a load, a redaction, or an undo or redo that brings annotations back, instead of an event per annotation. |
 
 Deleting a page takes its annotations with it and raises no annotation event. Listen for
-<xref:EmbedPDF.DocumentEvent.PagesChanged> on <xref:EmbedPDF.PdfViewer.ObserveDocumentEvents*> too,
-and compare your rows with `ListAsync` when it comes.
+<xref:EmbedPDF.DocumentEvent.PagesChanged> on <xref:EmbedPDF.PdfViewer.ObserveDocumentEvents*> too.
+When it comes, call `GetPagesAsync` and remove the rows whose page isn't in the list. Don't compare
+with `ListAsync` there: for a moment after the event it still has the deleted page's annotations.
 
 Use the <xref:EmbedPDF.AnnotationRef> as the key. An `ObjectNumber` ref stays valid when the
 document is saved and opened again. An `Index` ref, which only a file from another program has,

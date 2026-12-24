@@ -323,7 +323,8 @@ manage.
 recently, up to about 128 MiB, for as long as you hold the model. Disposing it doesn't empty the
 cache: drop your reference to the model to free them.
 
-<xref:EmbedPDF.FileStampLibraryStore> writes one PDF per stamp library into the directory you give
-it, and the files stay across runs. While the stamp capability's `PersistAsync` registration is
+<xref:EmbedPDF.FileStampLibraryStore> writes one file per stamp library into the directory you give
+it, and the files stay across runs. They're in a format of its own: for a PDF, call
+`ExportLibraryAsync`. While the stamp capability's `PersistAsync` registration is
 running, `DeleteLibraryAsync` removes the library's file too. Anything else in that directory,
 the directory included, is the app's to remove.

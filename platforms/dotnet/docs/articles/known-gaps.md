@@ -80,8 +80,9 @@ search, select or redact by search.
 - Several edits as one undo step. A call that takes a list, such as deleting or copying many
   annotations, is one step, with [three exceptions](document-structure.md#what-an-undo-covers).
   Separate calls are separate steps, and you can't group them.
-- Undo for everything. Metadata edits aren't recorded, and applying redactions, signing or
-  repairing a form [clears the history](document-structure.md#what-an-undo-covers).
+- Undo for everything. Metadata edits and a button's picture aren't recorded, and applying
+  redactions, signing or repairing a form [clears the
+  history](document-structure.md#what-an-undo-covers).
 - Sync past annotations. [Sync](sync.md) doesn't carry form values, metadata or the outline, and
   changing the pages pauses it until everyone opens the saved file. The transport is yours to write,
   and so is any storage.
