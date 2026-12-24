@@ -124,7 +124,7 @@ that's still locked allows nothing, `doc.open` included, so ask again after
 | `doc.forms.script`       | Writing scripts, submit buttons and web links into fields. It doesn't decide whether scripts run                                                       | `FormCapability.CanWriteScriptsAsync`                                                             |
 | `doc.forms.submit`       | Submitting a form. It doesn't stop your own [submit handler](/docs/native/dotnet/articles/actions#receive-form-submissions), so check it there         | `AllowsAsync`                                                                                     |
 | `doc.metadata.modify`    | Changing the title, the author and other metadata                                                                                                      | `MetadataCapability.CanUpdateAsync`                                                               |
-| `doc.attachments.modify` | Adding and removing attached files                                                                                                                     | `AttachmentCapability.CanAddAsync`, `CanRemoveAsync`                                              |
+| `doc.attachments.modify` | Adding and removing attached files. Removing one pinned to a page also takes the right to delete its annotation                                        | `AttachmentCapability.CanAddAsync`, `CanRemoveAsync`                                              |
 | `doc.outline.modify`     | Editing the outline                                                                                                                                    | `OutlineCapability.CanEditAsync`                                                                  |
 | `doc.redact`             | Applying redactions, with `doc.pages.modify` and `doc.annotate.modify`                                                                                 | `RedactionCapability.CanApplyAsync`                                                               |
 | `doc.sign`               | Signing, and drawing into a signature field. Add `doc.forms.read`, or there are no fields to choose from                                               | `SignatureCapability.CanSignAsync`                                                                |
@@ -135,7 +135,8 @@ the right to create one. [DocumentPermission](/docs/native/dotnet/reference/embe
 
 No other permission includes `doc.annotate.import`, `doc.forms.import`, `doc.forms.script` or
 `doc.sign.certify`. A list has to name them, or be `["*"]`. Give the first one with care: it lets the
-holder add annotations in someone else's name.
+holder add annotations in someone else's name. The right to put an annotation or a field in another
+group isn't included either: see `set-group` [below](/docs/native/dotnet/articles/permissions#let-people-change-only-their-own-annotations).
 
 ### Applying redactions isn't checked
 
@@ -198,6 +199,11 @@ An action you spell out this way replaces `doc.annotate.modify` for that action 
 only the person's own. `group=legal` covers the annotations in that group. To update or delete
 those, the person doesn't have to be a member. To create one, the `GroupId` of their `Identity` has
 to be `legal`. To cover several groups, add one entry for each.
+
+`set-group` is the right to put an annotation in a group other than the person's own, and
+`doc.annotate.modify` doesn't include it. Without `annotations:set-group:group=tax` or
+`annotations:set-group:all`, creating one with the group `tax` throws `permission-denied`. Assigning
+a form field to a group needs `fields:set-group` the same way, next to `doc.forms.modify`.
 
 > \[!IMPORTANT]
 > `:self` matches nothing without an `Identity`. The document opens without an error, and every

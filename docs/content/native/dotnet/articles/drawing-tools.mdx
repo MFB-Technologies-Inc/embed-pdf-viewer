@@ -246,8 +246,11 @@ await annotations.UpdateSettingsAsync("""
 | `chrome.handles.hitSize` | `24`            | How large the area around a handle is that grabs it                      |
 | `chrome.rotationHandle`  | on, `offset` 32 | The handle that turns the selection                                      |
 
-The rest of `chrome` is colors and sizes for an app that draws its own handles. `editable` holds back
-the user, not your own calls.
+The rest of `chrome` is colors and sizes for an app that draws its own handles.
+
+`editable` holds back the user and the calls on the selection, not the capability's own `UpdateAsync`
+and `DeleteAsync`. A selection call skips a kind that isn't editable and still lists it in `Applied`.
+`CanUpdateAsync` and `CanDeleteAsync` don't look at the setting, so check it yourself.
 
 ### Join and straighten ink
 

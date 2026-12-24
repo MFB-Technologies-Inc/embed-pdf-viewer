@@ -19,7 +19,8 @@ The examples take `viewer`, a started [PdfViewer](/docs/native/dotnet/reference/
 | Metadata    | `doc.metadata.modify`                                                  |
 
 Reading any of them needs only `doc.open`, except a file pinned to a page, which also needs
-`doc.annotate.read`. Each capability has `Can...Async` methods that ask, and a call without the
+`doc.annotate.read`. Removing a pinned file takes the right to delete that annotation too, such as
+`doc.annotate.modify`. Each capability has `Can...Async` methods that ask, and a call without the
 permission throws `permission-denied`. [Permissions](/docs/native/dotnet/articles/permissions) has the rest.
 
 ## Pages
@@ -360,6 +361,7 @@ static string SafeFileName(string name)
 
     // File systems take about 255 bytes. The end of the name has the extension, so keep that.
     if (safe.Length > 80) safe = safe[^80..];
+    if (safe.Length > 0 && char.IsLowSurrogate(safe[0])) safe = safe[1..]; // half an emoji
     return safe.Length == 0 ? "attachment" : safe;
 }
 ```
@@ -598,9 +600,10 @@ step, and so is each page when you mark selected text or place a stamp on severa
 join several calls into one step, or make them succeed or fail together: when the third of five
 fails, the first two stay.
 
-Some changes can't be undone. Metadata edits aren't recorded at all. Applying redactions, signing and
-[repairing a form](/docs/native/dotnet/articles/designing-forms) clear the whole history, because what came before can't be put
-back.
+Some changes can't be undone. Metadata edits and
+[a button's picture](/docs/native/dotnet/articles/designing-forms) aren't recorded at all, so an undo after one takes back the
+change before it. Applying redactions, signing and [repairing a form](/docs/native/dotnet/articles/designing-forms) clear the
+whole history, because what came before can't be put back.
 
 An undo puts back only what still is as the change left it. What someone changed since stays, and
 `Skipped` counts the parts that were left alone. `UndoFailed` has a `Reason`: `Unavailable` when the

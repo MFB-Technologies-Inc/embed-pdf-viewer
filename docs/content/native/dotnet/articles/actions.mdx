@@ -409,20 +409,25 @@ XFA scripts never run.
 > `ScriptBudget.maxExecutionMs must be a positive safe integer`, and the value isn't set. A larger
 > budget doesn't help.
 >
-> * `SetValueAsync` throws it as `operation-failed` for a text field with a `keystroke` script, which
->   every date and time format adds, for a field with both a `validate` and a `format` script, and in
->   a form with two or more calculated fields.
-> * `SetValuesAsync` and `ImportValuesAsync` skip the scripts that check a value, so they can still
->   write dates. With two or more calculated fields they fail too, and list the fields in `Failed`.
+> A form whose calculations need more than one script fails for every field, a check box that has
+> nothing to do with them included. That's a form with two or more calculated fields, or with one
+> that has a `format` script too, such as a total shown as a currency.
+>
+> * `SetValueAsync` throws `operation-failed` in such a form. It also does for a text field with a
+>   `keystroke` script, which every date and time format adds, for a field with both a `validate` and
+>   a `format` script, and for a field with either of them when the form has a calculated field.
+> * `SetValuesAsync`, `ImportValuesAsync` and `PrefillAsync` skip the scripts of the field itself, so
+>   they can still write dates. In such a form they fail too, and list the fields in `Failed`.
 >
 > `ValidateValuesAsync` and [`FinishAsync`](/docs/native/dotnet/articles/signature-workflows#finish-a-signers-part) fail the
 > same way as soon as one filled-in text field has a `keystroke` script, which every date and time
-> format adds. One such field is enough, and the signer can't finish. Fields with the `date-signed`
-> purpose are skipped and don't count.
+> format adds. One such field is enough, and the signer can't finish. The check skips fields with the
+> `date-signed` purpose. `FinishAsync` writes the date into them, though, so with one of those it
+> also fails in a form whose calculations need more than one script, even when the check passes.
 >
 > For forms like these, leave JavaScript off: dates are still checked without it, and totals aren't
-> calculated. `FormValidation.None` also lets the values be set, but doesn't help the two calls that
-> check.
+> calculated. `FormValidation.None` also lets the values and the signing date be written, but the
+> check of a field with a `keystroke` script still fails.
 
 ### Limits
 

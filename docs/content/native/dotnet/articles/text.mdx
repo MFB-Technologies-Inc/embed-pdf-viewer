@@ -69,7 +69,9 @@ foreach (var hit in hits)
 
 ### Search options
 
-With nothing set, a search forgives the differences a reader wouldn't type. These are the members
+With nothing set, a search ignores letter case, accents and how words are spaced. Punctuation has to
+match exactly. Many PDFs have a curly apostrophe where people type a straight one, so `don't` doesn't
+find `don’t`, and a hyphen doesn't find a dash. Search for both forms if that matters. These are the members
 of [SearchQuery](/docs/native/dotnet/reference/embedpdf-viewer#api-8c9d42119fb5735e842d9b34), all off by default:
 
 | Option             | Off                                                  | On                                                           |
@@ -81,7 +83,9 @@ of [SearchQuery](/docs/native/dotnet/reference/embedpdf-viewer#api-8c9d42119fb57
 | `Regex`            | The text is what to find                             | The text is a pattern                                        |
 
 Because a line break counts as a space, a phrase is found when it wraps onto the next line. The
-search also looks past soft hyphens and zero-width characters.
+search also looks past soft hyphens and zero-width characters, and finds a word split by a hyphen at
+the end of a line. A word with a hyphen of its own that breaks there, such as `well-known`, is found
+only as `wellknown`.
 
 ### Search with a pattern
 
