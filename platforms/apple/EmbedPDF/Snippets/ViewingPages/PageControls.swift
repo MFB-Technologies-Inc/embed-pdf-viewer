@@ -8,15 +8,17 @@ import SwiftUI
 struct PageControls: View {
   let session: PDFReaderModel.Session
   @State private var zoom: Double?
+  @State private var canGoBack = false
+  @State private var canGoOn = false
 
   var body: some View {
     let stage = session.reader.stage
     HStack {
       Button("Previous", systemImage: "chevron.left") { Task { try? await stage.previousPage() } }
-        .disabled(session.reader.pageIndex == 0)
+        .disabled(!canGoBack)
       Text("Page \(session.reader.pageIndex + 1) of \(session.pages.count)")
       Button("Next", systemImage: "chevron.right") { Task { try? await stage.nextPage() } }
-        .disabled(session.reader.pageIndex + 1 >= session.pages.count)
+        .disabled(!canGoOn)
       Button("Zoom out", systemImage: "minus") { Task { try? await stage.zoomOut() } }
         .keyboardShortcut("-")
       if let zoom { Text(zoom, format: .percent.precision(.fractionLength(0))) }
@@ -27,11 +29,21 @@ struct PageControls: View {
     .labelStyle(.iconOnly)
     .task {
       let events = stage.events
-      zoom = try? await stage.zoomLevel()
+      await read(stage)
       for await event in events {
-        if case let .zoomChanged(change) = event { zoom = change.level }
+        switch event {
+        case .pageChanged, .zoomChanged, .settingsChanged, .viewportChanged: await read(stage)
+        default: break
+        }
       }
     }
+  }
+
+  /// Side by side, the last page isn't the only one without a next, so ask instead of counting.
+  private func read(_ stage: StageCapability) async {
+    zoom = try? await stage.zoomLevel()
+    canGoBack = await (try? stage.canGoPrevious()) ?? false
+    canGoOn = await (try? stage.canGoNext()) ?? false
   }
 }
 // snippet.end

@@ -204,11 +204,12 @@ of annotations. Two changes to annotations don't arrive as you made them, and no
   edited.
 - Deleting an annotation of a kind the package doesn't support, such as a watermark, isn't sent.
 
-> Warning: Changes to some annotations can't be applied at all. Edit, lock or move one, and applying the change or a
+> Warning: Changes to some annotations can't be applied. Edit, lock or move one, and applying the change or a
 > snapshot that holds it throws ``PDFError/Code/invalidInput``. Nothing in that snapshot is applied. They're rare and
-> come from other software: a text box whose PDF names no font, a highlight or underline without its lines, ink
-> without strokes, a polygon or polyline with too few points, and a square with a negative border width. For the
-> text box, `detail` has `fontFamily`, and an edit that sets its `contents` works, as does locking it after that.
+> come from other software, and hold a value the engine wouldn't accept in a new annotation. Examples are a text box
+> whose PDF names no font, a highlight, underline, squiggly or strikeout without its lines, ink without strokes, a
+> polygon or polyline with too few points, and a negative border width. For the text box, `detail` has `fontFamily`,
+> and an edit that sets its `contents` works, as does locking it after that. For a border, set a valid `strokeWidth`.
 > Leave the others alone, or delete them: a deletion applies, even after such an edit.
 
 Adding, deleting, restoring, reordering or rotating pages pauses the exchange, and so do flattening

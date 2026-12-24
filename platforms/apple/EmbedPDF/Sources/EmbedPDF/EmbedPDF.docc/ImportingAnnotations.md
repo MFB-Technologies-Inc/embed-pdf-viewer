@@ -87,8 +87,9 @@ all three members of ``AnnotationImportResult``:
 > standard set, such as Calibri or Verdana, or that names none (<doc:FreeText>), a stamp without a picture (its
 > appearance), a file attachment without its file, and a highlight or underline without its lines. `detail` gives
 > the item's position in the bundle, counted from 0, and what's wrong with it. Export again
-> with `refs`, and leave out that annotation, everything in the same thread or group, and every popup. Any of those
-> can bring it back. The popups of the annotations you do export come along anyway.
+> with `refs`, and leave out that annotation, every popup, and everything joined to it through `inReplyTo`, in
+> either direction: replies, review states, group members, and the link on it. Any of those can bring it back. The
+> popups of the annotations you do export come along anyway.
 
 Names are why a second import does no harm. Every annotation made here has one, so importing the same
 bundle twice adds nothing the second time, and `droppedJson` lists each as `name-conflict`. With
@@ -127,8 +128,9 @@ document open for you to pick the new file. After a redaction that's the copy <d
 plain save keeps what was removed.
 
 An edit to an odd annotation from another app can make a snapshot that no longer applies, with everyone's edits in
-it. <doc:SyncingAnnotations> says which ones. In a file you didn't make, apply each snapshot to a second copy before
-you replace the last good one.
+it. <doc:SyncingAnnotations> gives examples. In a file you didn't make, have `store` apply each snapshot to a second
+copy of the file before it replaces the last good one. If that throws, throw `NeedsNewFile` from `store`, so that
+closing stores the whole file and no edits are lost.
 
 Each store writes the whole snapshot, so with many annotations wait for a pause in the edits. Always store
 once more before you close, as the sample's `close()` does: an edit whose store hasn't finished is

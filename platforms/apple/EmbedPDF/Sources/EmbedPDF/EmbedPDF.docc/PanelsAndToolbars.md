@@ -121,8 +121,9 @@ four, and <doc:AnnotationTools> covers the rest:
 | ``ToolID/zoom`` | nothing, until you add a handler | see the note below |
 | ``ToolID/snapshot`` | takes that part of the page as an image | a click takes the whole page (<doc:Rendering>) |
 
-In the package's reader, form fields take taps only while the default tool is active, whichever tool that is. Under
-``ToolID/pan``, or even ``ToolID/formFill``, a tap on a field does nothing unless you made that tool the default. In
+In the package's reader, form fields take taps only while the default tool is active, and only if that tool enables
+`form-fill`, as `pointer`, `pan` and `form-fill` do. Under ``ToolID/pan``, or even ``ToolID/formFill``, a tap on a
+field does nothing unless you made that tool the default. In
 a `StageReaderView` you build yourself, the pan tool scrolls only after you call
 ``StageCapability/registerScrollHandler(panFallback:)``. A `PDFReaderModel` with `.tools` calls it for you.
 
@@ -145,8 +146,9 @@ its tool until you call ``InteractionCapability/activateDefaultTool()``.
 
 In the package's reader, a new default also swaps what the two tools do, because every drag under the default tool
 scrolls. With `pan` as the default, form fields take taps under it, but a drag no longer moves an annotation. The
-pointer tool then gets the drags: it moves annotations, and selects text once you've loaded the page's text with
-``SelectionCapability/ensureLoaded(_:)``. Form fields take no taps under it.
+pointer tool then gets the drags and moves annotations, and form fields take no taps under it. Long-press selection
+is off under it too, and the reader draws no selected text. So if people need to select text, leave `pointer` as the
+default and call `activateTool(.pan)`.
 
 ### Hold a tool for a moment
 
@@ -164,8 +166,8 @@ the pointer while such a tool is active:
 
 @Snippet(path: "EmbedPDF/Snippets/PanelsAndToolbars/AddAPinTool")
 
-`enables` can name built-in behaviors too, such as `link-nav` or `annotation-edit`, to keep links and
-editing working under your tool. A tool on the reader gets its drags and taps like any other. Pass a
+`enables` can name built-in behaviors too, such as `link-nav`, `annotation-edit` or `form-fill`, to keep links, editing
+and form fields working under your tool. A tool on the reader gets its drags and taps like any other. Pass a
 ``ToolPermission`` to `registerTool` when only some users may use it.
 
 Don't act on the down alone. A drag and a pinch to zoom start with one too, and the reader can deliver a quick

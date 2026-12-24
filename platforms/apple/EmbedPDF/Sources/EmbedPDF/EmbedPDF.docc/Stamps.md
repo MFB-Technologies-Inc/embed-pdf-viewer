@@ -49,7 +49,8 @@ and list in `except` a library you ship with the app, so it isn't stored twice.
 ``StampCapability/importLibrary(_:options:)`` takes any PDF. One made as a stamp library keeps its names, and
 in any other PDF each page becomes a stamp called `Stamp1`, `Stamp2` and so on. An imported id that's
 taken gets a new one, so importing the same file at every launch makes copies of a library you also persist. List
-its id in `except` to avoid that. Annotations on a page show in the preview but not on the placed stamp.
+its id in `except` to avoid that. Annotations on a page show in the preview but not on the placed stamp,
+unless the page also has form fields that are filled in as it's placed (see the dynamic stamps below).
 ``StampCapability/exportLibrary(_:)`` gives the PDF back.
 
 ### Kinds of library
