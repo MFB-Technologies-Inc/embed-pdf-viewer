@@ -108,7 +108,11 @@ public value class DocumentPermission(public val value: String) {
          */
         public val SIGN_CERTIFY: DocumentPermission = DocumentPermission("doc.sign.certify")
 
-        /** `annotations:create`: whether this caller may create annotations of their own. */
+        /**
+         * `annotations:create`: whether this caller may create annotations of
+         * their own. A question only: a scope entry needs a third part, such
+         * as `annotations:create:self`.
+         */
         public val ANNOTATIONS_CREATE: DocumentPermission = DocumentPermission("annotations:create")
 
         /**

@@ -28,7 +28,6 @@ import com.embedpdf.stage
 import com.embedpdf.viewManager
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 
 // Several open documents: a tab bar, renaming and reordering, and panes.
@@ -56,7 +55,7 @@ fun TabbedReader(viewer: PdfViewer) {
                 // Opens, closes, renames, moves and switches are all state revisions. So is a scroll.
                 // Subscribe first, so a change made during the first read still arrives.
                 launch(start = CoroutineStart.UNDISPATCHED) {
-                    viewer.observeStateRevisions().conflate().collect { reread() }
+                    viewer.observeStateRevisions().collect { reread() }
                 }
                 reread()
             }

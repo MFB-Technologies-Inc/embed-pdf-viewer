@@ -21,7 +21,10 @@ import com.embedpdf.ViewerConfigBuilder
 import com.embedpdf.form
 import com.embedpdf.signatures
 import com.embedpdf.stage
-import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 
 // A signing flow: the sender names the signers and places their fields, and each signer fills
 // in and signs their own part.
@@ -133,10 +136,21 @@ suspend fun followProgress(viewer: PdfViewer, document: DocumentInfo, show: (don
         val check = form.validate()
         show(check.required.size - check.missing.size, check.required.size)
     }
-    form.refresh()
-    count()
-    // Marks arrive as signature events, everything else as form events.
-    merge(form.observeEvents(), viewer.signatures(document).observeEvents()).collect { count() }
+    coroutineScope {
+        val changed = Channel<Unit>(Channel.CONFLATED)
+        // UNDISPATCHED subscribes before the first count, so a change made during it still arrives.
+        launch(start = CoroutineStart.UNDISPATCHED) {
+            form.observeEvents().collect { changed.trySend(Unit) }
+            changed.close() // the document closed
+        }
+        // Marks arrive as signature events, everything else as form events.
+        launch(start = CoroutineStart.UNDISPATCHED) {
+            viewer.signatures(document).observeEvents().collect { changed.trySend(Unit) }
+        }
+        form.refresh()
+        count()
+        for (change in changed) count()
+    }
     // endregion
 }
 

@@ -202,10 +202,21 @@ suspend fun count() {
     val check = form.validate()
     show(check.required.size - check.missing.size, check.required.size)
 }
-form.refresh()
-count()
-// Marks arrive as signature events, everything else as form events.
-merge(form.observeEvents(), viewer.signatures(document).observeEvents()).collect { count() }
+coroutineScope {
+    val changed = Channel<Unit>(Channel.CONFLATED)
+    // UNDISPATCHED subscribes before the first count, so a change made during it still arrives.
+    launch(start = CoroutineStart.UNDISPATCHED) {
+        form.observeEvents().collect { changed.trySend(Unit) }
+        changed.close() // the document closed
+    }
+    // Marks arrive as signature events, everything else as form events.
+    launch(start = CoroutineStart.UNDISPATCHED) {
+        viewer.signatures(document).observeEvents().collect { changed.trySend(Unit) }
+    }
+    form.refresh()
+    count()
+    for (change in changed) count()
+}
 ```
 
 `validate()` counts this signer's required fields. A signature field counts once it holds a mark, and

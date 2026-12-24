@@ -35,7 +35,7 @@ fun TabbedReader(viewer: PdfViewer) {
                 // Opens, closes, renames, moves and switches are all state revisions. So is a scroll.
                 // Subscribe first, so a change made during the first read still arrives.
                 launch(start = CoroutineStart.UNDISPATCHED) {
-                    viewer.observeStateRevisions().conflate().collect { reread() }
+                    viewer.observeStateRevisions().collect { reread() }
                 }
                 reread()
             }

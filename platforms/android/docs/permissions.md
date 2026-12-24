@@ -45,7 +45,9 @@ rights no PDF can grant, such as saving, importing and certifying.
 
 ## Every permission
 
-Each constant is on [`DocumentPermission`]. A scope takes strings, so pass its `value`. The last
+Each constant is on [`DocumentPermission`]. A scope takes strings, so pass its `value`. `ANNOTATIONS_CREATE`
+is the exception: it's a question for `allows` only. In a scope, write `annotations:create:all` or
+`annotations:create:self`. The last
 column is how you ask whether the user has it for the document at hand. Where there's no better
 question, ask `viewer.allows(permission, document)`.
 

@@ -111,7 +111,14 @@ launch(start = CoroutineStart.UNDISPATCHED) {
     val pages = viewer.observeDocumentEvents().filter { event ->
         event is DocumentEventPagesChanged && event.documentId == document.id
     }
-    merge(annotations, pages).collect { reload() }
+    // Both are subscribed when the outer launch returns, and one reload runs at a time.
+    val changed = Channel<Unit>(Channel.CONFLATED)
+    launch(start = CoroutineStart.UNDISPATCHED) {
+        annotations.collect { changed.trySend(Unit) }
+        changed.close() // the document closed
+    }
+    launch(start = CoroutineStart.UNDISPATCHED) { pages.collect { changed.trySend(Unit) } }
+    for (change in changed) reload()
 }
 ```
 
