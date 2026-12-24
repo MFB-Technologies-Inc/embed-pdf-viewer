@@ -104,7 +104,7 @@ stage.updateSettings(
 | `padding` | Space around the pages, dp | 24, or 4 up to 600 dp wide |
 | `gap` | Space between pages | 16 |
 | `pageFrame` | Space around each page for things you draw, one inset per side | 0 |
-| `viewRotation` | The whole view, turned | 0 |
+| `viewRotation` | The whole view, turned, [except the pictures of the pages](#turn-the-view) | 0 |
 | `scrollBehavior` | `SMOOTH` animates going to a page or a spot, and a zoom box. `INSTANT` jumps. A double tap always animates. Other zoom calls always jump, and so do `scrollTo` and `scrollBy` unless you pass a `behavior`. | `SMOOTH` |
 
 Each document has its own copy of these settings, unlike the settings of other plugins. The ones you
@@ -161,6 +161,12 @@ them.
 `stage.rotateViewBy(90.0)` turns what the user sees, clockwise. It isn't saved, and other people don't see it.
 To turn a page in the file, use the [page editor](document-structure.md#read-and-edit-pages), which
 needs `doc.pages.assemble`.
+
+> Important: `PdfReader` and `StageReader` don't turn a page's picture. They turn its frame, and what's drawn
+> over it, such as highlights and form fields, so those no longer line up. That goes for `rotateViewBy`, for a
+> page you turn in the file, and for a page the file already stores turned, as many scans are. So don't offer
+> to turn the view with these readers. To show turned pages right, draw them yourself with
+> [`renderPage` and its `rotation`](#render-a-page-yourself).
 
 ### Show pages at their real size
 
@@ -545,7 +551,8 @@ reader does this for its own pages. If your app changes something the library ca
 
 In the reader each page shows a spinner until its first image is ready, and a short message if it
 can't be rendered. You can't replace either one. Use `pageOverlay` to cover them, or build the page
-from the pieces: `PageImageView` calls `onPresented` when an image is up and `onError` when it fails,
+from the pieces: `PageImageView` draws the page unturned, so give it the page's unturned shape and turn the
+view yourself. It calls `onPresented` when an image is up and `onError` when it fails,
 and `TiledPageImage` reports its progress through `onPhase`. The `slowAfterMs`
 setting is stored and has no effect on Android: nothing tells you a page is slow. Start a timer when
 the page appears and stop it in `onPresented` if you want a message for that.

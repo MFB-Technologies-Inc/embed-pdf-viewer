@@ -239,7 +239,8 @@ so check these yourself:
 
 ## Save without the original
 
-`SaveMode.REWRITE` writes a file with only the current document in it. The default save,
+`SaveMode.REWRITE` writes a file without the earlier versions of the document. It can still hold a deleted
+page, comment or attached file that [something else points at](#what-gets-removed). The default save,
 `SaveMode.INCREMENTAL`, keeps the original bytes and appends the changes: the redacted text is gone
 from the page, but anyone who cuts the appended part off has it back. `saveLayer` holds only the
 changes and has to be opened over the original file, so it's no way to share a redacted document

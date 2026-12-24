@@ -45,6 +45,11 @@ of the document, and it can't be undone. Save afterwards, incrementally.
 | `timestampAuthority` | `SignatureCallAuthorityHttp` for another authority, or `SignatureCallAuthorityWithout`. | The one in the settings |
 | `contentsSizeBytes` | The room the file reserves for the signature. | Worked out from the key |
 
+> Important: A signature field in the PDF can ask for a certification itself. Signing it then certifies the
+> document at the field's level, even without `certify` and without `doc.sign.certify`, and level 1 allows no
+> more changes and no more signatures. `viewer.signatures(document).signature(field)?.seedValue?.mdp` is `1` to `3`
+> for such a field. Check it before you sign a PDF you didn't make.
+
 You can't set the signing time: the engine writes the device's clock. The hash isn't an option of
 `sign` either. It's the signer's, and `AndroidKeyStoreSigner` always uses SHA-256.
 `prepareSignature` takes a `digest` and a `subFilter`.
@@ -658,7 +663,7 @@ headers.
 | Setting | What it does |
 |---|---|
 | `mode` | [What a mark does in a field](forms-and-signatures.md#draw-a-signature-without-a-certificate). |
-| `allowCertify` | Whether your UI offers certifying: `canCertify()` needs it, and in `SIGN` mode `place` asks your app before the first signature. Off by default. It doesn't stop `sign` with `certify`; leaving out `doc.sign.certify` does. |
+| `allowCertify` | Whether your UI offers certifying: `canCertify()` needs it, and in `SIGN` mode `place` asks your app before the first signature. Off by default. It doesn't stop `sign` with `certify`; leaving out `doc.sign.certify` does. Neither stops a [field that asks for a certification](#choose-what-a-signing-does). |
 | `timestampAuthority` | Timestamps every signature. |
 | `revocation` | Stores validation data after each signing. |
 | `documentTimestamp` | Timestamps the document after that. Needs `timestampAuthority`. |

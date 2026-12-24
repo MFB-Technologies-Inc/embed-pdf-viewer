@@ -338,7 +338,8 @@ it appends everything changed since the open to the bytes you opened, not to the
 last.
 
 An incremental save of a document nobody changed gives you the bytes you opened, exactly.
-`REWRITE` never does.
+`REWRITE` never does. It drops the earlier versions, but it can still hold a page, comment or attached file
+you removed: see [Read and edit pages](document-structure.md#read-and-edit-pages).
 
 Use `saveLayer` if your app stores edits and the base PDF separately. In a suspend function, keep
 the byte-for-byte `original` PDF from before any edits, then use the started `viewer` and the edited

@@ -222,7 +222,7 @@ viewer.setCommandsPlatform(platform)
 
 | List | Commands |
 |---|---|
-| `STAGE` | `zoom:in`, `zoom:out`, `zoom:fit-width`, `zoom:fit-page`, `page:next`, `page:previous`, `page:first`, `page:last`, `view:rotate-clockwise`, `view:rotate-counterclockwise` |
+| `STAGE` | `zoom:in`, `zoom:out`, `zoom:fit-width`, `zoom:fit-page`, `page:next`, `page:previous`, `page:first`, `page:last`, `view:rotate-clockwise`, `view:rotate-counterclockwise`. The Compose readers [don't turn the pictures of the pages](viewing.md#turn-the-view) |
 | `INTERACTION` | `tool:pointer`, `tool:pan`, `tool:zoom`, and `tool:<id>` for every other registered tool |
 | `SELECTION` | `selection:copy` |
 | `ANNOTATION` | `annotation:delete` |

@@ -93,7 +93,8 @@ public typealias SignatureSeedValue = uniffi.epdf_plugin_signature.SignatureSeed
 /**
  * A field lock: a FieldMDP transform or a field's `/Lock`. It freezes every field (`ALL`), the
  * named ones (`INCLUDE`), or every field but those (`EXCLUDE`); a name covers the fields under it.
- * `permission`, 1 to 3, tightens the document's DocMDP level too.
+ * `permission`, 1 to 3, tightens the document's DocMDP level too, but only for the first signature or
+ * from a `/Lock` the field already has: on a later signature it has no effect.
  */
 public typealias SignatureFieldLock = uniffi.epdf_plugin_signature.SignatureFieldLock
 /**
@@ -277,7 +278,7 @@ public typealias SignatureSignerInput = uniffi.epdf_plugin_signature.SignatureSi
  * in the document. The `allowCertify` setting doesn't stop it: that decides what
  * [SignatureCapability.canCertify] answers, and whether [SignatureCapability.place] asks your app
  * before it makes the first signature. `lock` is a field lock for this signature, also written as the
- * field's `/Lock`. `timestampAuthority` overrides the setting for this call; `null` uses it.
+ * field's `/Lock` while nothing in the document is signed yet. `timestampAuthority` overrides the setting for this call; `null` uses it.
  *
  * `contentsSizeBytes` is the room the file reserves for the signature, 256 bytes to 4 MiB; `null`
  * works it out from the key and the authority. A room the key's signature can't fit, or one out of

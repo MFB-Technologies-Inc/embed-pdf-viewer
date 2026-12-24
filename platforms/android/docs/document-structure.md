@@ -56,6 +56,11 @@ then, see [Change the pages of an open document](compose-reader.md#change-the-pa
 page takes its annotations with it. A bookmark to it stays in the outline and
 [goes nowhere](#read-the-outlines-items).
 
+> Important: A deleted page can still be in the saved file. An incremental save keeps the original bytes, and
+> `SaveMode.REWRITE` keeps the page too when a bookmark, a link or a tag for screen readers still points at it.
+> The viewer doesn't tell you. To share a PDF without some of its pages, [`extract`](#split-a-pdf) the ones to
+> keep.
+
 This suspend function arranges the pages picked in a page organizer:
 
 <!-- sample: DocumentStructure.kt#arrange-pages -->
@@ -340,8 +345,11 @@ if (attachments.canRemove(file)) attachments.remove(file)
 
 Adding is one step to undo, for all the files in the call, and so is a removal.
 
-> Important: A removed file is still inside an incremental save, where someone can recover it. If it
-> has to be gone, save with `SaveMode.REWRITE`. A signed document refuses that.
+> Important: A removed file is still inside an incremental save, where someone can recover it. `SaveMode.REWRITE`
+> drops it, unless something else in the PDF points at it: an e-invoice or a PDF/A-3 file can list it a
+> second time, and a PDF tagged for screen readers can keep a file that was on a page. To be sure, share an
+> [`extract`](#split-a-pdf) of all the pages, which leaves out the document's own files and the bookmarks. A
+> signed document refuses a rewrite.
 
 ## Update metadata
 
@@ -370,7 +378,7 @@ A metadata change, custom keys included, isn't in the undo history: `undo()` tak
 it. Keep the old values if you want to offer an undo.
 
 If the PDF also keeps this data in an XMP packet, an update changes both, so they don't disagree. A
-PDF without a packet doesn't get one.
+PDF without a packet doesn't get one, and a damaged packet is left as it is, without an error.
 
 > Important: The old values stay readable in an incremental save. To remove an author's name for
 > good, clear it and save with `SaveMode.REWRITE`.

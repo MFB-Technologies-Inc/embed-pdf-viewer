@@ -36,6 +36,9 @@ import kotlinx.coroutines.withContext
 /**
  * Renders one PDF page as an image, with loading and error states.
  *
+ * The page is drawn without its rotation. Give the view the page's unrotated
+ * shape, and turn the whole view when the page is shown turned.
+ *
  * The render restarts when [page], [scale], [isOnScreen] or [revision]
  * changes, and a cancelled render's result is dropped. The previous image
  * stays while a new scale or revision renders. A failure shows a localized

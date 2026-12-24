@@ -383,7 +383,9 @@ Column(Modifier.fillMaxSize()) {
 `StageReader` renders each page and redraws it when the engine invalidates it, so edits, undo and
 redo show. It caps each page image at `StageReaderModel.MAX_PAGE_PIXELS`, the pixels of a 4096 by
 4096 image, and draws no detail tiles, so a page goes soft at deep zoom. The same goes for
-`PdfReader`. `PageImageView` renders one page straight from a `RenderCapability`, with no model.
+`PdfReader`. Neither [turns the picture of a turned page](viewing.md#turn-the-view), such as a scan the file
+stores sideways. `PageImageView` renders one page straight from a `RenderCapability`, with no model, and
+unturned.
 `TiledPageImage` composes a page from a base image and detail tiles over a `TiledPageModel`, for a
 surface of your own that zooms deep. Make one `RenderViewDemand` for the surface with
 `render.viewDemand(viewId)`, share it between the page models, and dispose of it with the surface. For a user
@@ -569,7 +571,8 @@ before exporting a document with form input.
 ## Change the pages of an open document
 
 The reader follows a [page edit](document-structure.md#read-and-edit-pages) by itself: its pages
-move, turn, appear and disappear. `session.pages` doesn't. It's the list from when the document
+move, appear and disappear. A page you turn gets a turned frame, but
+[its picture stays as it was](viewing.md#turn-the-view). `session.pages` doesn't. It's the list from when the document
 opened, so `session.pageInfo(visiblePage)` is `null` for an added page, and `PdfReader` draws no
 search highlight, text selection, form field or live drawing over it. Its image still shows. In an
 overlay of your own, read a page's info with `viewer.page(page, document)` instead.
@@ -635,5 +638,5 @@ Column {
 }
 ```
 
-The strip has no drag to reorder, and marks one page at a time. Both need a list of your own over
+The strip shows a turned page turned, although the reader doesn't. It has no drag to reorder, and marks one page at a time. Both need a list of your own over
 `ThumbnailModel`. Moving and deleting take several pages in one call.

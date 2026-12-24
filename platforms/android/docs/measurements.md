@@ -330,6 +330,10 @@ After that the page's own scale applies everywhere on it, enlarged details inclu
 returns one of them: the one set here, or else another app's that covers the middle of the page.
 There's no call that lists the regions.
 
+One case is different. When another app adds a region after you set the page's scale, new measurements in it
+keep using that region's scale, whatever you set later. To put yours on top again, call `clearScale` with
+`recalculate = false`, and then set the page's scale.
+
 Map software writes scales in geographic coordinates. Those are kept when you save, but nothing can
 be measured with them here: the readout is unavailable with `FOREIGN_MEASURE`, and `setUnit` or
 `setPrecision` on such a page throws `not-ready`. Setting a scale of your own works.

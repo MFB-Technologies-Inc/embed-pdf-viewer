@@ -125,10 +125,10 @@ public class PdfException(
             /** `recovery-required`: the document's storage failed. Every call but [SyncRecovery] and closing throws it until the document is closed and opened again. */
             public val RECOVERY_REQUIRED: Code = Code("recovery-required")
 
-            /** `storage-unavailable`: a [SyncStorage] call failed, so the open or the edit did. */
+            /** `storage-unavailable`: a [SyncStorage] call failed, so opening or unlocking the document did. An edit that can't be stored throws [RECOVERY_REQUIRED]. */
             public val STORAGE_UNAVAILABLE: Code = Code("storage-unavailable")
 
-            /** `storage-timeout`: a [SyncStorage] call outlasted `storageTimeoutMs`. */
+            /** `storage-timeout`: a [SyncStorage] call outlasted `storageTimeoutMs` while the document opened or unlocked. An edit throws [RECOVERY_REQUIRED] instead. */
             public val STORAGE_TIMEOUT: Code = Code("storage-timeout")
 
             /** `storage-busy`: another writer holds the storage slot ([SyncStorage.acquire] answered `null`). */
