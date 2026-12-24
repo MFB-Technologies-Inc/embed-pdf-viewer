@@ -164,8 +164,10 @@ annotations.update(highlight, """{"subtype": "underline", "color": "#d0021b"}"""
 
 JSON also takes `{"rect": {"x": 72, "y": 72, "width": 100, "height": 50}}` for any of them. The same
 size moves the drawing and another size stretches it. A turned drawing can only be moved that way,
-unless it's a box at a quarter turn: resize its `box` instead. A `rect` together with new points or
-a new `box`, or one without a width or height, throws `invalid-input`.
+unless it's a box at a quarter turn: resize its `box` instead. For a drawing, a `rect` together
+with new points or a new `box`, or one that shrinks its width or height to nothing, throws
+`invalid-input`. A note, a link or an attached file takes any `rect`, an empty one too, so check the
+size yourself.
 
 The four marks on text turn into each other, and so do a rectangle and an ellipse. Any other change
 of kind throws `invalid-input`. So does changing a strikeout made by `REPLACE_TEXT` while it has its

@@ -322,7 +322,8 @@ included. Those can make `gpj.exe` read as something else, so clean a name befor
 | `sizeBytes`, `md5` | What the PDF claims, or `null` |
 | `createdAt`, `modifiedAt` | [ISO 8601 text](#dates), or `null` |
 
-The document's own files come first, sorted by name, then the files on pages. A file on a page is a
+The document's own files come first, in the order the PDF lists them, then the files on pages. Sort them
+yourself to show them by name, and expect names to repeat in a PDF another app made. A file on a page is a
 file attachment annotation, with an icon where it sits. [Annotation types](annotation-types.md)
 covers adding one.
 
@@ -347,9 +348,11 @@ Adding is one step to undo, for all the files in the call, and so is a removal.
 
 > Important: A removed file is still inside an incremental save, where someone can recover it. `SaveMode.REWRITE`
 > drops it, unless something else in the PDF points at it: an e-invoice or a PDF/A-3 file can list it a
-> second time, and a PDF tagged for screen readers can keep a file that was on a page. To be sure, share an
+> second time, and a PDF tagged for screen readers can keep a file that was on a page. It's safer to share an
 > [`extract`](#split-a-pdf) of all the pages, which leaves out the document's own files and the bookmarks. A
-> signed document refuses a rewrite.
+> file that a page, an annotation or a picture lists itself, as PDF/A-3 allows, still comes along, and no call
+> here shows it. Check the copy with another tool if the file was confidential. A signed document refuses a
+> rewrite.
 
 ## Update metadata
 

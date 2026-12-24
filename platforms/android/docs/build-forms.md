@@ -182,8 +182,10 @@ say which box is checked. Leave out the bounds
 and the new box goes next in line after the last one, with the same size and look. A radio button
 without an `exportValue` gets the next free `Choice1`, `Choice2`.
 
-`update` throws `invalid-input` for a member that doesn't belong to the kind. `create` with JSON doesn't
-check the on and off settings, so a wrong one is ignored without an error. The ones marked JSON have no typed member:
+`update` throws `invalid-input` for a member that doesn't belong to the kind. `create` with JSON checks
+less: an on or off setting of another kind, or a `defaultValue` on a kind that has none, is ignored without an
+error. `edit` on a list box, or `multiSelect` on a dropdown, also loses every other on or off setting in the
+call, `required` and `readOnly` included. The ones marked JSON have no typed member:
 pass them to [`create` or `update` as JSON](#change-a-field).
 
 | `family` | Its own settings | JSON only |
@@ -432,7 +434,7 @@ return copy.fields.single()
 ```
 
 `duplicateWidgets` copies boxes: a radio button becomes one more button of its group, and any other
-box becomes a new field.
+box becomes a new field. Boxes of one field that you copy together become one new field.
 
 `repeat` puts a field at the same place on more pages. Initials are the usual case.
 
