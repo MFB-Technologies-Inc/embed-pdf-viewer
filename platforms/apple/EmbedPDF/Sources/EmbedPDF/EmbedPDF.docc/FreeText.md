@@ -45,7 +45,8 @@ the box again.
 ### Turned boxes
 
 Give `box` as it is before the turn, with `rotation`. To move or resize a turned box, change `box`.
-On a callout only the text box turns. The line's `from` end and its knee stay, and `to` follows the box.
+On a callout only the text box turns. The line's `from` end and its knee stay. When you turn or move a callout
+that exists, `to` follows the box. In a draft, give `to` where the turned box is.
 
 ## Fonts
 

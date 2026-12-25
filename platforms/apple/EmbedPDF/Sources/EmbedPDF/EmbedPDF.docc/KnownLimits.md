@@ -21,7 +21,7 @@ Each row names the article with the details, and the workaround when there is on
 | Marking a selection for redaction skips pages whose text isn't loaded, and on a long document returns only some of the marks | Load the text of every selected page first, then apply what ``RedactionCapability/pending(on:)`` returns: <doc:Redaction> |
 | Applying redactions doesn't check the person's permissions | Ask ``RedactionCapability/canApply()`` first: <doc:Redaction> |
 | Copied pages show the layers their PDF hides | Look through the result: <doc:Pages> |
-| A rewrite keeps a deleted page that an outline item, link, form field or tag still points to, and an extract can keep pictures and drawings of pages you left out | Share pictures of the pages you keep: <doc:Pages> |
+| A rewrite keeps a deleted page that an outline item, link, form field or tag still points to, and an extract or an insert can bring along pictures, drawings and words from pages you left out | Share pictures of the pages you keep: <doc:Pages> |
 | A rewrite keeps some removed attachments | Extract the pages: <doc:AttachmentsAndMetadata> |
 
 ## Fonts

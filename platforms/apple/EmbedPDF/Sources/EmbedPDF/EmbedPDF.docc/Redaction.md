@@ -143,7 +143,7 @@ Text or a logo that several pages share, such as a letterhead, is removed only o
 > - Text, a picture or a drawing that the page draws through a pattern or a soft mask, when the mark covers only part
 >   of it.
 > - The replacement text a PDF can store for accessibility, when another page lists it too.
-> - The original of a picture or drawing, when another page lists it among its resources. That page doesn't have
+> - The original of a picture or drawing, with any text in it, when another page lists it among its resources. That page doesn't have
 >   to show it, so you can't see it coming. An extract that includes the other page has it too.
 > - The invisible text of a scan, when its font has no shapes. A mark from `markMatches` or `markSelection()`
 >   then misses some or all of the word, and people can still search and copy it.
@@ -164,8 +164,8 @@ Text or a logo that several pages share, such as a letterhead, is removed only o
 behind. It has a cost: the copy has no outline, metadata or accessibility tags, and none of the files
 attached to the document. It also has no password and no restrictions, even when the original did. The
 title is the exception. It comes along and often repeats a name you just redacted, which is why the sample opens
-the copy, clears it and saves with `.rewrite`. Open the result and search it before you send it,
-and read the `contents` of the annotations and the values of the form fields that are left, since search skips
+the copy, clears it and saves with `.rewrite`. Search the result for places you forgot to mark, which doesn't
+show the hidden cases above, and read the `contents` of the annotations and the values of the form fields that are left, since search skips
 both.
 
 > Important: Layers that the PDF hides are visible in the copy, on every page: an answer layer, or an older

@@ -11,8 +11,8 @@ and keys of your own.
 > A rewrite still keeps two kinds of removed attachment: one the PDF also lists as an associated file
 > (`/AF`), as electronic invoices do, and one pinned to a page of a PDF with accessibility tags.
 > ``AttachmentCapability/files()`` no longer shows it, but its bytes are there. An extract of every page
-> leaves both out, also for a signed document, at the cost <doc:Pages> describes. Only an associated file
-> that belongs to a page, not to the document, stays even then.
+> leaves both out, also for a signed document, at the cost <doc:Pages> describes. Only a file
+> that a page, or something on it, also points to stays even then.
 
 ## Attachments
 

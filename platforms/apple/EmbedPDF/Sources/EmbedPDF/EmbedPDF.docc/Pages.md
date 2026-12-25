@@ -85,8 +85,8 @@ with no password on them.
 > source PDF hides: an answer layer, an older revision of a drawing, a hidden watermark. The setting that
 > hides them doesn't come along. Look at the result before you share it.
 >
-> An extract can also hold pictures and drawings of pages you left out, which no page of it shows. When those
-> pages are confidential, share pictures of the pages you keep: <doc:Redaction>.
+> An extract or an insert can also bring along pictures, drawings and words from pages you left out, though no page
+> of the result shows them. When those pages are confidential, share pictures of the pages you keep: <doc:Redaction>.
 
 ## What goes with a page
 
@@ -106,8 +106,8 @@ stay as well, and stop working (<doc:Outline>).
 > it back. A `.rewrite` save isn't enough either: it keeps the page's content when anything still points
 > to the page, such as an outline item, a link, a named destination, a form field on it, or the
 > accessibility tags. When a page has to be gone, hand out pictures of the pages you keep, which <doc:Redaction>
-> shows how to make. An ``PageEditCapability/extract(_:)`` of those pages drops the deleted page's text, but can
-> keep its pictures and drawings. It keeps the document's title, and nothing else of the metadata. If the title
+> shows how to make. An ``PageEditCapability/extract(_:)`` of those pages leaves the deleted page out, but can
+> keep pictures, drawings and words from it. It keeps the document's title, and nothing else of the metadata. If the title
 > has to go too, open the extract, clear it with ``MetadataCapability/update(_:)`` and
 > `MetadataPatch(clear: [.title])`, and save with `.rewrite`. The cost of an extract is that it has no
 > outline, and none of the files attached to the document. Files attached to the pages you keep come along,

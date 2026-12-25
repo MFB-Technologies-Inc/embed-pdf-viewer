@@ -21,9 +21,10 @@ let attached = try await annotations.drafts.createAttachment(
 try await annotations.update(attached, FileAttachmentAnnotationPatch(icon: .graph))
 
 for info in try await annotations.list() {
-  // Another app can save an attachment without a file, and reading that one throws.
-  guard let file = info.fileAttachment?.file else { continue }
-  let bytes = try await annotations.drafts.readAttachment(info.annotationRef)
+  // Another app can save an attachment without its file, and reading that one throws.
+  guard let file = info.fileAttachment?.file,
+    let bytes = try? await annotations.drafts.readAttachment(info.annotationRef)
+  else { continue }
   print(file.name, bytes.count, "bytes")
 }
 

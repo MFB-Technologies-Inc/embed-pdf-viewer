@@ -145,7 +145,7 @@ re-export, so a client that imports only `EmbedPDF` sees the generated types bel
 
 * Most resolve, through the same-name `public typealias X = EmbedPDFBindings.X` lines in
   `Sources/EmbedPDF/Exports.swift` and `Sources/EmbedPDF/Plugins/*.swift`. `RenderSnapshot`
-  also resolves, but to the handwritten `EmbedPDF.RenderSnapshot` (`Plugins/Render.swift:58`),
+  also resolves, but to the handwritten `EmbedPDF.RenderSnapshot` (`Plugins/Render.swift`),
   not the generated type.
 * The rest don't: `ViewerHost`, `CancelToken`, `Subscription` and `PdfError`, the `*Handle`,
   `*HandleProtocol`, `*EventListener` and `*Impl` types, most other `*Protocol` types, and some

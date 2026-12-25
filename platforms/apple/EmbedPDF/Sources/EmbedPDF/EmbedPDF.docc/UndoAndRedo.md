@@ -92,7 +92,8 @@ here, so nobody undoes someone else's work.
 
 ``HistoryCapability/undoLabel()`` and ``HistoryCapability/redoLabel()`` name the next step, for a
 tooltip. A ``HistoryChangeLabel`` is a translation key with values, not text to show. Pass the
-i18n capability as `translator:` and `EmbedPDFModels`' `HistoryModel` translates it. The model puts skipped parts
+i18n capability as `translator:` and `EmbedPDFModels`' `HistoryModel` translates it, once you add a string for each
+label's `key`, such as `annotation.create`, to your language packs: the package ships none, and shows "Undo change" instead. The model puts skipped parts
 in its `notice` and failures in its `error`. `EmbedPDFUI`'s `HistoryControls` are the two buttons, with Command-Z and
 Shift-Command-Z. <doc:GettingStarted> adds them to a reader.
 

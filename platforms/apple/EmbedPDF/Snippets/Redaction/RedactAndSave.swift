@@ -1,4 +1,4 @@
-// Mark a name and an area, check the marks, and make a copy without the content.
+// Mark a name and an area, check the marks, apply them and make a copy of the pages.
 
 // snippet.hide
 import EmbedPDF
@@ -124,6 +124,6 @@ print("Marks:", try await redaction.pendingCount(), "of which found by search:",
 // Ask the user before this. It's for good.
 let marks = try await redaction.pending().map(\.annotationRef)
 let clean = try await redact(marks, in: document, of: viewer)
-print("Clean copy:", clean.count, "bytes")
+print("Copy:", clean.count, "bytes")
 
 try await viewer.destroy()

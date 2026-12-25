@@ -163,7 +163,7 @@ When a script runs out of time, nothing is written. `setValue` and `validateValu
 > were. Raising the script budget doesn't help.
 >
 > `FormValidation.none` takes the values without any scripts, but ``FormCapability/validateValues()`` and
-> ``SignatureCapability/finish(_:with:)`` still run keystroke scripts, and throw while a field that has one holds a value. Only
+> ``SignatureCapability/finish(_:with:)`` still run keystroke and validate scripts, and throw while a field with a keystroke script holds a value. Only
 > a field that takes the day of signing is spared. So leave JavaScript out when your forms have
 > them: dates and times are still checked, but totals don't update.
 
