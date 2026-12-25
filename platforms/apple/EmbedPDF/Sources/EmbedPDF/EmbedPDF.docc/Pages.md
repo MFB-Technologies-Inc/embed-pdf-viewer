@@ -87,7 +87,7 @@ with no password on them.
 >
 > An extract or an insert can also bring along pictures, drawings and words from pages you left out, though no page
 > of the result shows them. When those pages are confidential, share pictures of the pages you keep: <doc:Redaction>.
-> The function there draws every page, so delete the ones you leave out first.
+> The function there draws every page, so have its loop skip the ones you leave out.
 
 ## What goes with a page
 

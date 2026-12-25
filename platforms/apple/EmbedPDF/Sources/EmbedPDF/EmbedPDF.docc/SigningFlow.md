@@ -162,7 +162,8 @@ another app one person can sign every field.
 An empty ``SignatureCapability/unsignedFields()`` doesn't show that everyone has signed: it also leaves out broken
 signatures and fields somebody deleted.
 
-If the first signer certifies the document, use level `2`. Level `1` allows no other signature.
+If the first signer certifies the document, use level `2`, and add `.certification` to your trust
+anchor's `uses` when you check the file. Level `1` allows no other signature.
 
 ### A form with no groups
 
