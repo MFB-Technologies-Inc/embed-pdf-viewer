@@ -49,7 +49,8 @@ func exchange(
       // Trusts what it's given: `incoming` holds changes your server already checked.
       for await text in incoming { _ = try await sync.apply(DocumentSync.parseChange(text)) }
     }
-    try await group.waitForAll()
+    // Not `waitForAll()`, which would keep receiving after a send has failed.
+    while try await group.next() != nil {}
   }
 }
 ```
@@ -214,13 +215,15 @@ cancels the task of a call it gives up on. [`SyncStorageOptions`](/docs/native/a
 
 When the storage stops an open, the code says why:
 
-| Code                                                                                                                                                                                                                                                                                                                 | What to do                                                                                         |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| [`PDFError/Code/storageBusy`](/docs/native/apple/reference/embedpdf#api-409fd2dbd9c633a6201827de)                                                                                                                                                                                                                    | Close the document's other window, or wait for it                                                  |
-| [`PDFError/Code/storageUnavailable`](/docs/native/apple/reference/embedpdf#api-9c43f07371a468d60696f58f), [`PDFError/Code/storageTimeout`](/docs/native/apple/reference/embedpdf#api-673c5c7ab88208ee824d5a80), [`PDFError/Code/restoreTimeout`](/docs/native/apple/reference/embedpdf#api-dc93e7680ebff389910890d0) | Try again                                                                                          |
-| [`PDFError/Code/missingCheckpoint`](/docs/native/apple/reference/embedpdf#api-57b0277a8e50f16c30d98b0e)                                                                                                                                                                                                              | You set `requireExisting` and there's no slot. Open without it to start empty                      |
-| [`PDFError/Code/invalidCheckpoint`](/docs/native/apple/reference/embedpdf#api-2d237c017c5e2b00549a9388)                                                                                                                                                                                                              | The stored data is damaged or belongs to another file or user. Keep it for support, then remove it |
-| [`PDFError/Code/staleCheckpoint`](/docs/native/apple/reference/embedpdf#api-08419daca590ff6e2ee3cbf0)                                                                                                                                                                                                                | Another writer took the slot. Open again                                                           |
+| Code                                                                                                                                                                                                                                                                                                                 | What to do                                                                    |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| [`PDFError/Code/storageBusy`](/docs/native/apple/reference/embedpdf#api-409fd2dbd9c633a6201827de)                                                                                                                                                                                                                    | Close the document's other window, or wait for it                             |
+| [`PDFError/Code/storageUnavailable`](/docs/native/apple/reference/embedpdf#api-9c43f07371a468d60696f58f), [`PDFError/Code/storageTimeout`](/docs/native/apple/reference/embedpdf#api-673c5c7ab88208ee824d5a80), [`PDFError/Code/restoreTimeout`](/docs/native/apple/reference/embedpdf#api-dc93e7680ebff389910890d0) | Try again                                                                     |
+| [`PDFError/Code/missingCheckpoint`](/docs/native/apple/reference/embedpdf#api-57b0277a8e50f16c30d98b0e)                                                                                                                                                                                                              | You set `requireExisting` and there's no slot. Open without it to start empty |
+| [`PDFError/Code/invalidCheckpoint`](/docs/native/apple/reference/embedpdf#api-2d237c017c5e2b00549a9388)                                                                                                                                                                                                              | The stored data is damaged. Keep it for support, then remove it               |
+| [`PDFError/Code/permissionDenied`](/docs/native/apple/reference/embedpdf#api-a5df2646f917e64f6d8d0991)                                                                                                                                                                                                               | It belongs to another user. Use a slot for each user                          |
+| [`PDFError/Code/otherVersion`](/docs/native/apple/reference/embedpdf#api-fcdb5881537252c2226ba9b0)                                                                                                                                                                                                                   | It belongs to another file. Use a slot for each file                          |
+| [`PDFError/Code/staleCheckpoint`](/docs/native/apple/reference/embedpdf#api-08419daca590ff6e2ee3cbf0)                                                                                                                                                                                                                | Another writer took the slot. Open again                                      |
 
 A locked PDF opens without its storage, so there these come from
 [`PDFViewer/unlock(_:password:)`](/docs/native/apple/reference/embedpdf#api-659dc166df04f078c15b9919).
@@ -275,6 +278,9 @@ import EmbedPDF
 
 /// Your transport.
 protocol Room: Sendable {
+  /// The snapshot your server keeps, in its stored parts, or none for a new room.
+  func snapshot() async throws -> [String]
+  /// Changes your server has checked, from the moment you joined.
   var incoming: AsyncStream<String> { get }
   func send(_ text: String) async throws
   func leave() async
@@ -286,6 +292,10 @@ func makeViewer(joinRoom: @escaping @Sendable (String) async throws -> any Room)
     let sends = try await sync.observeSends()
     // The document id is this viewer's own. The file's hash is the same on every copy.
     let room = try await joinRoom(sync.snapshot().base.sha256)
+    // What the others did before this copy joined.
+    for part in try await room.snapshot() {
+      _ = try await sync.apply(DocumentSync.parseSnapshot(part))
+    }
     let sending = Task {
       for await send in sends {
         do {
@@ -299,6 +309,7 @@ func makeViewer(joinRoom: @escaping @Sendable (String) async throws -> any Room)
     let receiving = Task {
       for await text in room.incoming {
         do {
+          // Trusts what it's given. To check a change here, pass the sender as `author:`.
           _ = try await sync.apply(DocumentSync.parseChange(text))
         } catch {
           print("a change wasn't applied: \(error)")
@@ -328,7 +339,19 @@ connected either, and nothing reports it, so wire that one yourself.
 ## What isn't synced, and what pauses it
 
 Only annotations are exchanged. Form fields and their values aren't, and neither is the stacking order
-of annotations.
+of annotations. Two changes to annotations don't arrive as you made them, and nothing reports it:
+
+* A link that runs a script or another action loses the action on the other copies once it's moved or
+  edited.
+* Deleting an annotation of a kind the package doesn't support, such as a watermark, isn't sent.
+
+> Warning: Changes to some annotations can't be applied. Edit, lock or move one, and applying the change or a
+> snapshot that holds it throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc). Nothing in that snapshot is applied. They're rare and
+> come from other software, and hold a value the engine wouldn't accept in a new annotation. Examples are a text box
+> whose PDF names no font, a highlight, underline, squiggly or strikeout without its lines, ink without strokes, a
+> polygon or polyline with too few points, and a negative border width. For the text box, `detail` has `fontFamily`,
+> and an edit that sets its `contents` works, as does locking it after that. For a border, set a valid `strokeWidth`.
+> Leave the others alone, or delete them: a deletion applies, even after such an edit.
 
 Adding, deleting, restoring, reordering or rotating pages pauses the exchange, and so do flattening
 and applying redactions. Undo doesn't lift the pause. Editing goes on, but `apply` and `snapshot()`

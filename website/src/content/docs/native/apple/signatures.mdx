@@ -11,7 +11,9 @@ which ones hold.
 
 The signature plugin needs the form plugin, which needs interaction. [`PDFViewer/signatures(for:)`](/docs/native/apple/reference/embedpdf#api-5d36f133a1d5ac43e5be4fa6)
 gives you a [`SignatureCapability`](/docs/native/apple/reference/embedpdf#api-a0822e943fa4d9e1e4990214) over one document. Call [`SignatureCapability/refresh()`](/docs/native/apple/reference/embedpdf#api-69d44a781a800dd3e358965e) before
-you read it: until the first read lands, its lists are empty.
+you read it: until the first read lands, its lists are empty. Call it again before
+you rely on them: they miss renamed fields, and fields that arrive with inserted or duplicated pages
+or come back with an undo or redo.
 
 For a document that several people sign in turn, start with [Signing with several people](/docs/native/apple/signing-flow).
 
@@ -71,15 +73,26 @@ func signer(pkcs12: Data, password: String) throws -> KeychainSigner {
 
   var items: CFArray?
   let status = SecPKCS12Import(pkcs12 as CFData, options as CFDictionary, &items)
-  guard status == errSecSuccess,
-    let first = (items as? [[CFString: Any]])?.first,
-    let identity = first[kSecImportItemIdentity]
-  else {
+  guard status == errSecSuccess else {
     // A wrong password is `errSecAuthFailed`.
     throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
   }
+  guard let first = (items as? [[CFString: Any]])?.first,
+    let item = first[kSecImportItemIdentity]
+  else {
+    // The file opened, but it holds no certificate with its private key.
+    throw NSError(domain: NSOSStatusErrorDomain, code: Int(errSecItemNotFound))
+  }
   // The array holds a `SecIdentity` under this key, which Core Foundation can't tell Swift.
-  return try KeychainSigner(identity: identity as! SecIdentity)
+  let identity = item as! SecIdentity
+
+  // Sign with the file's own chain, leaf first. `KeychainSigner(identity:)` looks the chain up on
+  // the device, and misses intermediate certificates that are only in the file.
+  var key: SecKey?
+  guard let chain = first[kSecImportItemCertChain] as? [SecCertificate], !chain.isEmpty,
+    SecIdentityCopyPrivateKey(identity, &key) == errSecSuccess, let key
+  else { return try KeychainSigner(identity: identity) }
+  return try KeychainSigner(privateKey: key, certificates: chain)
 }
 ```
 
@@ -104,8 +117,8 @@ two steps, takes them all:
 | -------------------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | `field`              | The signature field. It can't be signed yet.                           |                                                                                           |
 | `mark`               | The picture its box shows.                                             | The box as it is                                                                          |
-| `signer`             | `name`, `reason`, `location` and `contactInfo`, written into the file. | The certificate's name                                                                    |
-| `certify`            | `1`, `2` or `3`: certify the document.                                 | Not certified                                                                             |
+| `signer`             | `name`, `reason`, `location` and `contactInfo`, written into the file. | The certificate's name. With `SignaturePrepareInput` no name, so pass one                 |
+| `certify`            | `1`, `2` or `3`: certify the document.                                 | Not certified, unless the field asks for it                                               |
 | `lock`               | The fields this signature locks.                                       | The rest of its group, see [Signing with several people](/docs/native/apple/signing-flow) |
 | `timestampAuthority` | `.http(authority:)` for this call, or `.without` for no timestamp.     | The setting                                                                               |
 | `contentsSizeBytes`  | The room reserved for the signature.                                   | Worked out                                                                                |
@@ -119,11 +132,11 @@ timestamp proves it.
 
 The file reserves room for the signature before the key signs. `sign` measures it from the signer's
 certificates and key: at least 8 KB, or 16 KB with a timestamp authority. When your own
-`contentsSizeBytes` is too small, `sign` throws `operation-failed` before the key is used, and the
+`contentsSizeBytes` can't hold the key's signature, `sign` throws `operation-failed` before the key is used, and the
 message names the size to pass.
 
-`prepareSignature` doesn't know who will sign, so it reserves 8 KB unless you say otherwise. Pass
-more when your service returns large signatures, with timestamps or a long chain in them. The range
+`prepareSignature` doesn't know who will sign, so it reserves 8 KB, or 16 KB with a timestamp authority, unless you say
+otherwise. Pass more when your service returns large signatures, with timestamps or a long chain in them. The range
 is 256 bytes to 4 MiB, and the file grows by two bytes for each one, used or not: 16 KB of room
 adds 32 KB.
 
@@ -143,7 +156,10 @@ let signatures = try await viewer.signatures(for: document)
 _ = try await signatures.refresh()
 
 if let field = try await signatures.unsignedFields().first?.field,
-  try await signatures.canCertify()
+  try await signatures.canSign(field),
+  try await signatures.canCertify(),
+  // Only the first signature can certify.
+  try await signatures.signatures().isEmpty
 {
   let result = try await signatures.sign(
     SignatureSignInput(
@@ -161,23 +177,28 @@ print("may add fields:", try await viewer.allows(.formsModify, in: document))
 try await viewer.destroy()
 ```
 
-| `certify` | What may still change                               |
-| --------- | --------------------------------------------------- |
-| `1`       | Nothing, not even another signature or a timestamp. |
-| `2`       | Filling in the form and signing.                    |
-| `3`       | Filling in the form, signing and comments.          |
+| `certify` | What may still change                                                     |
+| --------- | ------------------------------------------------------------------------- |
+| `1`       | Nothing, not even another signature or a timestamp.                       |
+| `2`       | Filling in the form, signing, and the title and other metadata.           |
+| `3`       | Filling in the form, signing, comments, and the title and other metadata. |
 
-Every level refuses page changes, new or changed fields, attachments and redaction. Choose `2` over
+Every level refuses page changes, new or changed fields and attachments. Applying a redaction is the
+exception: it goes through and leaves the certification `.invalid`, so ask
+[`RedactionCapability/canApply()`](/docs/native/apple/reference/embedpdf#api-042f6c2df80802c59db45ee8) first, which is `false` here. Choose `2` over
 `1` for a document that has to stay checkable for years: `1` also refuses the validation data and
 document timestamps that need. The cost is that fields stay open, so lock the ones that matter.
 
 Certifying after someone has signed throws `operation-failed`.
-[`SignatureCapability/canCertify()`](/docs/native/apple/reference/embedpdf#api-91465da0cddd20aa39e4844e) answers whether to offer it, and needs `allowCertify` in
-[`SignatureConfig`](/docs/native/apple/reference/embedpdf#api-39e1e6b386ba29330042cc2e) and the `doc.sign.certify` permission.
+[`SignatureCapability/canCertify()`](/docs/native/apple/reference/embedpdf#api-91465da0cddd20aa39e4844e) checks `allowCertify` in [`SignatureConfig`](/docs/native/apple/reference/embedpdf#api-39e1e6b386ba29330042cc2e) and the
+`doc.sign.certify` permission, but not whether the person may sign or
+someone already has. Offer it only while [`SignatureCapability/canSign(_:)`](/docs/native/apple/reference/embedpdf#api-b51ca2356eada278a5b0c6ca) is `true` for the field and
+[`SignatureCapability/signatures()`](/docs/native/apple/reference/embedpdf#api-4a359a25fe6032cae2d61424) is empty.
 
 > Important: `allowCertify` guards your interface, not the call. `sign` with a `certify` level
 > checks only the permission. To keep a user from certifying, leave `doc.sign.certify` out of the
-> viewer's scope.
+> viewer's scope. A field in the PDF can still ask for it: when its `seedValue?.mdp` is 1 to 3,
+> signing it certifies the document whatever the scope says, so check that before you sign.
 
 ## Lock fields
 
@@ -209,8 +230,13 @@ let configuration = SignatureConfig(
 let viewer = try PDFViewer(
   ViewerConfigBuilder().interaction().form(FormConfig()).signature(configuration))
 viewer.setSigner(try KeychainSigner(privateKey: privateKey, certificates: certificates))
-// The stored answers are for the certificates between the signer and one you trust.
-viewer.setTrust(TrustAnchors(der: [rootCertificateDER]))
+// The stored answers are for the certificates between the signer and one you trust. The authority
+// needs a root here too: a timestamp from one you don't trust fails the signing.
+viewer.setTrust(
+  combineTrust([
+    try TrustAnchors(der: [rootCertificateDER]).port(),
+    try TrustAnchors(pem: [timestampRootPEM], uses: [.timestamps]).port(),
+  ]))
 // Without a transport, nothing goes out and the signing fails.
 viewer.setSignatureTransport(URLSessionSignatureTransport())
 try await viewer.start()
@@ -222,12 +248,16 @@ _ = try await signatures.refresh()
 if let field = try await signatures.unsignedFields().first?.field {
   do {
     let result = try await signatures.sign(SignatureSignInput(field: field))
-    if let failure = result.validationInfoError {
-      // Signed and timestamped, but the answers aren't in the file yet. Ask again later with
-      // `addValidationInfo(_:)`.
-      print("not checkable for years yet:", failure.detail)
-    } else if let info = result.validationInfo {
+    // Signed and timestamped by now. The rest can be added later with `addValidationInfo(_:)`.
+    switch (result.validationInfo, result.validationInfoError) {
+    case (let info?, nil):
       print("stored \(info.added.ocspResponses) OCSP responses and \(info.added.crls) CRLs")
+    case (.some, let failure?):
+      print("answers stored, but the document timestamp failed:", failure.detail)
+    case (nil, let failure?):
+      print("answers not stored yet:", failure.detail)
+    case (nil, nil):
+      print("answers not stored: this person may not add them")
     }
   } catch {
     // Nothing was signed: a signature you asked a timestamp for is never made without one.
@@ -258,7 +288,8 @@ signatures are checked.
 `timeoutMs` (10000 by default), and `retries` (1) more follow when no answer came, or a 5xx or 429
 status. `hash` and `policy` go into the request. `maxCmsBytes` reserves room for a token over 10 KB.
 A key in `headers` ships inside your app, and `URLSession` sends it along when the authority redirects
-to another host. Prefer a route of your own that adds it.
+to another host. An `Authorization` header is the exception: any redirect drops it, so the authority may answer
+as if you sent no key. Prefer a route of your own that adds it.
 
 The RFC 3161 query, retries and what a status means stay in the engine. The transport only posts:
 
@@ -280,7 +311,8 @@ certificates, so a list's authorities don't stamp your seals.
 Nothing is signed without the timestamp you asked for. `sign` throws `operation-failed` when the
 authority doesn't answer, refuses, or isn't one you trust, and the field stays unsigned. The code is
 the same for all three and [`PDFError`](/docs/native/apple/reference/embedpdf#api-566cd64b967966a468a8a4b5) carries no machine-readable reason, so show `detail` and let
-the person try again. To sign without a timestamp, call again with `timestampAuthority: .without`.
+the person try again. Without `setTrust(_:)` or [`PDFViewer/setTimestampTrust(_:)`](/docs/native/apple/reference/embedpdf#api-44e220a310eb3c98725dca9e) any authority is accepted, and
+its timestamp then reads as untrusted. To sign without a timestamp, call again with `timestampAuthority: .without`.
 
 ## Keep a signature checkable for years
 
@@ -290,7 +322,11 @@ the answers, which is the strongest form a signed PDF has.
 
 The signature lands first. When an answer is missing, `sign` still returns, with
 `validationInfoError` in its result, and [`SignatureCapability/addValidationInfo(_:)`](/docs/native/apple/reference/embedpdf#api-f63585600b390f0365f61ee0) tries again
-later. It's all or nothing: one missing answer stores none. It needs `doc.sign`, trust anchors, the
+later. It's all or nothing: one missing answer stores none. When only the document timestamp failed, the answers are
+stored, and `validationInfo` is set beside the error. When this person may not store answers, or `certify: 1` rules
+them out, nothing is asked and nothing is reported: `validationInfo` and `validationInfoError` are both `nil`.
+
+`addValidationInfo` needs `doc.sign`, trust anchors, the
 `revocation` setting, and a timestamp you trust on the signature.
 [`SignatureCapability/canAddValidationInfo()`](/docs/native/apple/reference/embedpdf#api-4cab635a201fa91851d4d1ed) checks the first three.
 
@@ -340,7 +376,9 @@ func sign(
     let cms = try await service.sign(digest: prepared.digest, algorithm: prepared.algorithm)
     return try await signatures.completeSignature(prepared.signingId, cms: cms)
   } catch {
-    try await signatures.cancelPending()
+    // In a task of its own, since a cancelled one can't cancel the signing either, and the document
+    // would stay read-only.
+    try? await Task { try await signatures.cancelPending() }.value
     throw error
   }
 }
@@ -357,8 +395,8 @@ document.
 | `operation-failed`, the CMS is refused                                                                                       | The same CMS is refused again. Get another, or cancel. |
 | `not-found`                                                                                                                  | The signing was completed or cancelled.                |
 
-The default format, `ETSI.CAdES.detached`, refuses a CMS that carries the signing-time attribute.
-For a service that always adds it, pass `subFilter: "adbe.pkcs7.detached"`.
+The default format, `ETSI.CAdES.detached`, refuses a CMS that carries the signing-time attribute
+or lacks `signing-certificate-v2`. For a service that always sends one like that, pass `subFilter: "adbe.pkcs7.detached"`.
 
 This is also how to run a last check before the key signs. `sign` has no hook for one, so prepare,
 read what you need from the document, then complete or cancel.
@@ -562,8 +600,8 @@ in memory until you persist it with a [`FileStampLibraryStore`](/docs/native/app
 
 An armed mark follows the person's next tap. On an empty signature or image field they may fill, it
 goes in as the mode says and is disarmed. On a signed field, or one that isn't theirs, nothing
-happens and it stays armed. Anywhere else on a page it becomes a stamp. Call `disarm(in:)` when they
-change their mind.
+happens and it stays armed. Anywhere else on a page it becomes a stamp, and it stays armed there too, so
+every further tap adds one. Call `disarm(in:)` after the first, or when they change their mind.
 
 ## Read the signatures
 
@@ -643,7 +681,8 @@ question each:
 | `longTerm`                                                  | Can the file prove it alone?                                                               |
 | `persistedSummary`, `invalidationPredicted`, `shownSummary` | What will a save do to it?                                                                 |
 
-This turns one into words a person can rely on:
+This turns one into words a person can rely on. Pass it the verdicts whose `signature.kind` is
+`.signature`: a document timestamp has a verdict too, and its authority isn't a signer.
 
 ```swift
 import EmbedPDF
@@ -871,13 +910,14 @@ everyone to. Only a certification or the first signature's lock `permission` set
 `judged` is what keeps the signatures valid in other apps, `.annotate` after a plain signature.
 `fieldLocks` lists what each signature locked, which the engine refuses too.
 
-| Level       | What may still happen             |
-| ----------- | --------------------------------- |
-| `.annotate` | Filling in, signing and comments. |
-| `.fill`     | Filling in and signing.           |
-| `.lta`      | Nothing.                          |
+| Level       | What may still happen                       |
+| ----------- | ------------------------------------------- |
+| `.annotate` | Filling in, signing, comments and metadata. |
+| `.fill`     | Filling in, signing and metadata.           |
+| `.lta`      | Nothing.                                    |
 
-A call that goes past `enforced` throws `permission-denied`, whatever the user's scope, and
+A call that goes past `enforced` throws `permission-denied`, whatever the user's scope, except applying
+redactions ([Redaction](/docs/native/apple/redaction)). For all of them
 [`PDFViewer/allows(_:in:)`](/docs/native/apple/reference/embedpdf#api-d2cc4555bacd6f6cf75e57b9) answers `false`. The gap between the two levels is yours to handle: hide
 the page tools once something is signed, or warn.
 
@@ -910,26 +950,26 @@ every open document follows.
 
 ## Permissions
 
-| To                              | The scope needs                            | Ask first                                                                                                                                                                                                        |
-| ------------------------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Sign, or draw a mark in a field | `doc.sign`, or `fields:sign` for the field | [`SignatureCapability/canSign(_:)`](/docs/native/apple/reference/embedpdf#api-b51ca2356eada278a5b0c6ca), [`SignatureCapability/canFill(_:)`](/docs/native/apple/reference/embedpdf#api-bec66d2b7aa75c383205704c) |
-| Certify                         | `doc.sign.certify` as well                 | [`SignatureCapability/canCertify()`](/docs/native/apple/reference/embedpdf#api-91465da0cddd20aa39e4844e)                                                                                                         |
-| Store validation data           | `doc.sign`                                 | [`SignatureCapability/canAddValidationInfo()`](/docs/native/apple/reference/embedpdf#api-4cab635a201fa91851d4d1ed)                                                                                               |
-| Read a signed revision          | `doc.download`                             | [`SignatureCapability/canReadRevision()`](/docs/native/apple/reference/embedpdf#api-0fda613ad92d42103cf7fbf6)                                                                                                    |
+| To                              | The scope needs                            | Ask first                                                                                                                                                                                                            |
+| ------------------------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sign, or draw a mark in a field | `doc.sign`, or `fields:sign` for the field | [`SignatureCapability/canSign(_:)`](/docs/native/apple/reference/embedpdf#api-b51ca2356eada278a5b0c6ca), [`SignatureCapability/canFill(_:)`](/docs/native/apple/reference/embedpdf#api-bec66d2b7aa75c383205704c)     |
+| Certify                         | `doc.sign.certify` as well                 | [`SignatureCapability/canCertify()`](/docs/native/apple/reference/embedpdf#api-91465da0cddd20aa39e4844e) and [`SignatureCapability/canSign(_:)`](/docs/native/apple/reference/embedpdf#api-b51ca2356eada278a5b0c6ca) |
+| Store validation data           | `doc.sign`                                 | [`SignatureCapability/canAddValidationInfo()`](/docs/native/apple/reference/embedpdf#api-4cab635a201fa91851d4d1ed)                                                                                                   |
+| Read a signed revision          | `doc.download`                             | [`SignatureCapability/canReadRevision()`](/docs/native/apple/reference/embedpdf#api-0fda613ad92d42103cf7fbf6)                                                                                                        |
 
 Without a scope, the viewer may do all of it, unless the PDF's own flags refuse `doc.sign`.
 [Permissions](/docs/native/apple/permissions) has the rest.
 
 ## When signing fails
 
-| Code                  | What happened                                                                              |
-| --------------------- | ------------------------------------------------------------------------------------------ |
-| `invalid-input`       | No signer is set, the mark isn't a PNG, a JPEG or a one-page PDF, or a setting is missing. |
-| `permission-denied`   | The scope, a certification or a lock refuses it.                                           |
-| `conflict`            | A two-step signing waits, another `finish` runs, or the field you fill or clear is signed. |
-| `not-found`           | There's no such field, nothing left to finish, or the signing already ended.               |
-| `operation-failed`    | The field is already signed, the room is too small, or the authority or the key failed.    |
-| `operation-cancelled` | The task was cancelled.                                                                    |
+| Code                  | What happened                                                                                                                                          |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `invalid-input`       | No signer is set, the form refuses text still in an editor, the mark isn't a PNG, a JPEG or a one-page PDF, or a setting is missing.                   |
+| `permission-denied`   | The scope, a certification or a lock refuses it.                                                                                                       |
+| `conflict`            | A two-step signing waits, another `finish` runs, or the field you fill or clear is signed.                                                             |
+| `not-found`           | There's no such field, nothing left to finish, or the signing already ended. From `FormLayerModel`, also typed text for a field that can't be changed. |
+| `operation-failed`    | The field is already signed, the room is too small, or the authority or the key failed.                                                                |
+| `operation-cancelled` | The task was cancelled.                                                                                                                                |
 
 None of these leaves a half-signed document behind. [Concepts](/docs/native/apple/concepts) explains [`PDFError`](/docs/native/apple/reference/embedpdf#api-566cd64b967966a468a8a4b5).
 

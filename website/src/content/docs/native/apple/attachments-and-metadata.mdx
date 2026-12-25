@@ -14,8 +14,11 @@ and keys of your own.
 > back. When it has to be gone, save with `.rewrite` ([Opening and saving documents](/docs/native/apple/opening-and-saving)). A signed document
 > refuses a rewrite.
 >
-> A rewrite still keeps a removed attachment that the PDF also lists as an associated file (`/AF`), as
-> electronic invoices do. [`AttachmentCapability/files()`](/docs/native/apple/reference/embedpdf#api-0178ae815b66629c0146ad81) no longer shows it, but its bytes are there.
+> A rewrite still keeps two kinds of removed attachment: one the PDF also lists as an associated file
+> (`/AF`), as electronic invoices do, and one pinned to a page of a PDF with accessibility tags.
+> [`AttachmentCapability/files()`](/docs/native/apple/reference/embedpdf#api-0178ae815b66629c0146ad81) no longer shows it, but its bytes are there. An extract of every page
+> leaves both out, also for a signed document, at the cost [Pages](/docs/native/apple/pages) describes. Only a file
+> that a page, or something on it, also points to stays even then.
 
 ## Attachments
 
@@ -108,12 +111,12 @@ Adding and removing are undo steps, one for each call however many files it take
 
 ### Permissions and events
 
-| Call                                                                                                      | Needs                                                                           | Ask with                                                                                                   |
-| --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| [`AttachmentCapability/files()`](/docs/native/apple/reference/embedpdf#api-0178ae815b66629c0146ad81)      | `doc.open`; `doc.annotate.read` for the pages' files                            | [`AttachmentCapability/status()`](/docs/native/apple/reference/embedpdf#api-d06ba5169a7f381c45d43ffb)      |
-| [`AttachmentCapability/download(_:)`](/docs/native/apple/reference/embedpdf#api-652b4f4f43e50d28bd8b67ff) | `doc.download`                                                                  | [`AttachmentCapability/canDownload()`](/docs/native/apple/reference/embedpdf#api-cd35e5c9687d7b0651c3ef12) |
-| [`AttachmentCapability/add(_:)`](/docs/native/apple/reference/embedpdf#api-fb4ddfdbcad857b68021fdf3)      | `doc.attachments.modify`                                                        | [`AttachmentCapability/canAdd()`](/docs/native/apple/reference/embedpdf#api-bd4cc2f82b0bab2b11da3909)      |
-| [`AttachmentCapability/remove(_:)`](/docs/native/apple/reference/embedpdf#api-fe4f251add9e550caa42e16d)   | `doc.attachments.modify`; for a page's file, the right to delete the annotation | [`AttachmentCapability/canRemove(_:)`](/docs/native/apple/reference/embedpdf#api-96d460acf5865d588b03cfc2) |
+| Call                                                                                                      | Needs                                                                               | Ask with                                                                                                                    |
+| --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| [`AttachmentCapability/files()`](/docs/native/apple/reference/embedpdf#api-0178ae815b66629c0146ad81)      | `doc.open`; `doc.annotate.read` for the pages' files, which are left out without it | [`AnnotationCapability/canRead()`](/docs/native/apple/reference/embedpdf#api-b16a70e8d0d22ff3774feef2) for the pages' files |
+| [`AttachmentCapability/download(_:)`](/docs/native/apple/reference/embedpdf#api-652b4f4f43e50d28bd8b67ff) | `doc.download`                                                                      | [`AttachmentCapability/canDownload()`](/docs/native/apple/reference/embedpdf#api-cd35e5c9687d7b0651c3ef12)                  |
+| [`AttachmentCapability/add(_:)`](/docs/native/apple/reference/embedpdf#api-fb4ddfdbcad857b68021fdf3)      | `doc.attachments.modify`                                                            | [`AttachmentCapability/canAdd()`](/docs/native/apple/reference/embedpdf#api-bd4cc2f82b0bab2b11da3909)                       |
+| [`AttachmentCapability/remove(_:)`](/docs/native/apple/reference/embedpdf#api-fe4f251add9e550caa42e16d)   | `doc.attachments.modify`; for a page's file, the right to delete the annotation     | [`AttachmentCapability/canRemove(_:)`](/docs/native/apple/reference/embedpdf#api-96d460acf5865d588b03cfc2)                  |
 
 A refused call throws [`PDFError/Code/permissionDenied`](/docs/native/apple/reference/embedpdf#api-a5df2646f917e64f6d8d0991).
 

@@ -52,10 +52,17 @@ if let item = try await link.allLinks().last {
 try await viewer.destroy()
 ```
 
-A [`LinkItem`](/docs/native/apple/reference/embedpdf#api-209e29db75bbdd9b62110b7a) has its page, its `bounds` in page points and its target. Links load a page at a time,
-so call [`LinkCapability/ensureLoaded(_:)`](/docs/native/apple/reference/embedpdf#api-d0ba9a89565e7ae5af21f910) first; [`LinkCapability/allLinks()`](/docs/native/apple/reference/embedpdf#api-0b6fe8aac1a327a9d28690eb) returns only what's
-loaded. [`LinkCapability/link(at:on:)`](/docs/native/apple/reference/embedpdf#api-3a21b5b5e9831897d546a390) finds the one at a point. `status(for:)` reads `forbidden` when
-the scope doesn't let you read annotations.
+A [`LinkItem`](/docs/native/apple/reference/embedpdf#api-209e29db75bbdd9b62110b7a) has its page, its `bounds` in page points and its target, which `targetJson` holds as JSON. Links load a page at a time,
+so call [`LinkCapability/ensureLoaded(_:)`](/docs/native/apple/reference/embedpdf#api-d0ba9a89565e7ae5af21f910) before [`LinkCapability/links(on:)`](/docs/native/apple/reference/embedpdf#api-d70fc5c783a765cd252c01fd) or
+[`LinkCapability/link(at:on:)`](/docs/native/apple/reference/embedpdf#api-3a21b5b5e9831897d546a390), which finds the one at a point. [`LinkCapability/allLinks()`](/docs/native/apple/reference/embedpdf#api-0b6fe8aac1a327a9d28690eb) loads
+every page itself, which takes a while in a long document.
+
+With the annotation plugin in the viewer, which `PDFReaderModel` adds unless you pass `features` without
+`.tools`, the links come from its list instead, and neither call waits for it. Wait for
+[`AnnotationCapability/whenSynced()`](/docs/native/apple/reference/embedpdf#api-821b68a7b097ee2031570510) there, or a page can read as having no links just after opening.
+
+A scope without `doc.annotate.read` doesn't hide the links: without the annotation plugin they load all
+the same.
 
 ## Follow a link
 
@@ -112,7 +119,9 @@ import SwiftUI
 
 struct AccessibleLinksScreen: View {
   let url: URL
-  @State private var model = PDFReaderModel()
+  // Without `.links` the reader doesn't follow taps on links itself, so each link is followed once.
+  @State private var model = PDFReaderModel(
+    features: [.search, .selection, .tools], configure: { $0.link() })
   @State private var links: [PageRef: [LinkItem]] = [:]
   @State private var labels: [String: String] = [:]
   @Environment(\.openURL) private var openURL
@@ -144,6 +153,10 @@ struct AccessibleLinksScreen: View {
   }
 
   private func load(_ page: PageRef, in session: PDFReaderModel.Session) async {
+    // The reader's annotation plugin holds the links, and they aren't there until it has read the file.
+    if let annotations = try? await session.viewer.annotations(for: session.document) {
+      try? await annotations.whenSynced()
+    }
     guard links[page] == nil, let link = try? await session.viewer.link(for: session.document),
       (try? await link.ensureLoaded(page)) != nil
     else { return }
@@ -163,11 +176,12 @@ struct AccessibleLinksScreen: View {
 }
 ```
 
-A tap on a button reaches the reader too, which is why the snippet passes no `onLinkActivation`: with
-one, a tap would open the address twice.
+A tap on a button reaches the reader too. With the `.links` feature the reader would follow the link as well, and
+the address would open twice, or a Submit link would submit twice. So the snippet leaves `.links` out of `features` and
+adds the link plugin by itself. When you list `features`, add `.forms` if you show forms.
 
-`label` is the address, the name of the action, or "Go to destination". It's in English, so give a
-better one when you know it.
+`label` is the address, the name of the action, "Go to destination", or "Link" for another file, a program or
+a script. It's in English, so give a better one when you know it.
 
 ## Make a link
 
@@ -225,7 +239,11 @@ final class ActionUI: ActionUiHandler {
   func openUri(uri: String, options: ActionUriOptions) {
     // Checked against http, https, mailto and tel already, except that an address
     // with no scheme, such as `example.com/page`, comes through as it is.
-    let address = uri.contains(":") ? uri : "https://\(uri)"
+    let schemes = ["http", "https", "mailto", "tel"]
+    var address = uri
+    if !schemes.contains(where: { uri.lowercased().hasPrefix("\($0):") }) {
+      address = uri.hasPrefix("//") ? "https:\(uri)" : "https://\(uri)"
+    }
     guard let url = URL(string: address) else { return }
     Task { @MainActor in ask("Open \(url)?") }
   }
@@ -253,12 +271,13 @@ let events = actions.events
 let link = try await viewer.link(for: document)
 let page = try await viewer.pages(of: document)[0].page
 try await link.ensureLoaded(page)
-if let item = try await link.links(on: page).last { _ = try await link.activate(item) }
-
-for await event in events {
-  if case let .executed(event) = event {
-    for node in event.result.nodes { print(node.nodeType, node.status) }
-    break
+if let item = try await link.links(on: page).last, case .dispatched = try await link.activate(item) {
+  // Only a link that ran actions reports them. Any other is done when `activate` returns.
+  for await event in events {
+    if case let .executed(event) = event {
+      for node in event.result.nodes { print(node.nodeType, node.status) }
+      break
+    }
   }
 }
 
@@ -285,8 +304,8 @@ something (`hover`), or a page or the document opening, closing or saving (`life
 | `print`, `submitForm`                              | `.adapter` | `.block`  | `.block`    |
 
 `.allow` runs it, `.adapter` hands it to your app, `.report` only says so in a diagnostic, and
-`.block` does nothing, silently. JavaScript is allowed here but still off, because
-[Scripts](https://mfb-technologies-inc.github.io/embed-pdf-viewer/swift/documentation/embedpdf/linksandactions#Scripts) need an engine first.
+`.block` does nothing, silently. JavaScript is allowed here but still off: scripts need an
+engine first, as "Scripts" below explains.
 
 Some never run, and no policy changes that: starting a program, opening another PDF or an embedded
 one, playing a sound or a movie, and importing data. They come back `.blocked`.
@@ -298,12 +317,17 @@ that differ.
 ### Actions that run by themselves
 
 `openSequence` decides when the document's own open actions run. `.auto`, the default, waits for your
-first [`ActionsCapability/setUIHandler(_:support:)`](/docs/native/apple/reference/embedpdf#api-39e3f74492f5f7b645528839) or the first click. `.headless` runs them at open,
+first [`ActionsCapability/setUIHandler(_:support:)`](/docs/native/apple/reference/embedpdf#api-39e3f74492f5f7b645528839) or the first click, and runs them before a save,
+a print or [`ActionsCapability/prepareClose()`](/docs/native/apple/reference/embedpdf#api-3292069039d9f73031b23966) if neither has happened. `.headless` runs them at open,
 and `.off` never does. `triggers` turns off the document, page or annotation events as a group; a click
-still works.
+still works. `document: false` doesn't stop the open actions: only an `openSequence` of `.off` does.
 
 For the actions a document attaches to closing or saving, call [`ActionsCapability/prepareClose()`](/docs/native/apple/reference/embedpdf#api-3292069039d9f73031b23966)
-before you close it, and wrap your save in [`ActionsCapability/runDocumentVerb(_:operation:)`](/docs/native/apple/reference/embedpdf#api-a650343f25a7f0d18f5c965d).
+before you close it. [`PDFViewer/save(_:mode:)`](/docs/native/apple/reference/embedpdf#api-eb9730979cc0ddfa094930f6) runs the save actions itself, before and after.
+
+> Warning: Don't call `save` inside [`ActionsCapability/runDocumentVerb(_:operation:)`](/docs/native/apple/reference/embedpdf#api-a650343f25a7f0d18f5c965d). Each waits for
+> the other, and neither returns. That call is for work of your own that the viewer doesn't know is a
+> save or a print, such as printing with the system.
 
 ### Submit
 
@@ -357,8 +381,8 @@ that format is part of your request.
 
 ### Print
 
-The package doesn't print. A print action, once allowed, calls your handler's `print` and does nothing
-else. [Opening and saving documents](/docs/native/apple/opening-and-saving) shows how to hand the saved PDF to the system.
+The package doesn't print. A print action, once allowed, calls your handler's `print`, and runs the
+document's own print actions before and after it. [Opening and saving documents](/docs/native/apple/opening-and-saving) shows how to hand the saved PDF to the system.
 
 ### Run, preview or replace an action
 
@@ -366,7 +390,8 @@ else. [Opening and saving documents](/docs/native/apple/opening-and-saving) show
 the document without running them, and [`ActionsCapability/execute(_:context:)`](/docs/native/apple/reference/embedpdf#api-3ec050872e1a3b91d9c46d71) runs a tree and
 returns each step's outcome. [`ActionsCapability/executeNamed(_:context:)`](/docs/native/apple/reference/embedpdf#api-448b2667351ed83beeaa676a) runs one by name.
 
-[`ActionsCapability/registerExecutor(for:_:)`](/docs/native/apple/reference/embedpdf#api-b410df517ad96d2de2d9410b) puts your own code behind an action type. The last one
+[`ActionsCapability/registerExecutor(for:_:)`](/docs/native/apple/reference/embedpdf#api-b410df517ad96d2de2d9410b) puts your own code behind `goto`, `named`, `reset-form` or
+`javascript` actions. It isn't called for the others, nor for the named `Print`. The last one
 registered wins, and the policy still applies. Unregistering it doesn't bring a built-in executor
 back, so replace `goto` or `reset-form` only for the life of the document.
 
@@ -389,7 +414,7 @@ to capture the device's current UTC offset for script dates. You can pass `polic
 
 The package ships a script engine on JavaScriptCore. Pass
 `ActionsJavaScriptConfig(enabled: true, engine: JavaScriptCoreEngineFactory())` as `javascript`.
-Without `javascript` every script is skipped with a `noExecutor` diagnostic, and
+Without `javascript` every script is skipped, and one attached to an action gives a `noExecutor` diagnostic.
 [`ActionsCapability/isScriptingEnabled()`](/docs/native/apple/reference/embedpdf#api-29ff84ccc9b49633ade91edb) is `false`. With `enabled: true` and no `engine` it's `true`,
 and every script fails: writing a form field that has one throws [`PDFError/Code/operationFailed`](/docs/native/apple/reference/embedpdf#api-f7d25e74a74d770ebd672d15).
 
@@ -399,8 +424,13 @@ and every script fails: writing a form field that has one throws [`PDFError/Code
 > enforced. JavaScript on a real document also needs the form and annotation plugins, whose
 > engine paths the script world reads.
 
-A script gets 50 ms unless you set another `budget`, and one action runs 16 scripts at most. To allow
-form calculations but nothing on open, block the lifecycle column:
-`ActionPolicyPatch(javascript: PartialActionPolicyRow(lifecycle: .block))`.
+A script gets 50 ms unless you set another `budget`, and one action runs 16 scripts at most. To keep
+form calculations but not the scripts that opening, turning a page or closing sets off, block the
+lifecycle column: `ActionPolicyPatch(javascript: PartialActionPolicyRow(lifecycle: .block))`.
+
+> Warning: That doesn't stop the scripts a PDF keeps for the whole document. They run just
+> before the first script that does, such as a field's own script at a form write, or the script of a link
+> or button at a click, and they can show an alert and change other fields. No policy stops them when a
+> form's fields have scripts. For a file you don't trust, leave `javascript` out.
 
 Scripts are a reason to be careful with files you don't know. [Security](/docs/native/apple/security) has the settings for those.

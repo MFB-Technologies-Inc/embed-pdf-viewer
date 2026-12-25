@@ -27,17 +27,23 @@ the edited document:
 ```swift
 import CoreTransferable
 import EmbedPDF
+import EmbedPDFModels
 import EmbedPDFUI
 import SwiftUI
 
-/// The document as a PDF, saved when the user picks where it goes, so it has every edit.
+/// The document as a PDF, saved only when the user picks where it goes.
 struct SharedPDF: Transferable {
   let viewer: PDFViewer
   let document: DocumentInfo
+  let form: FormLayerModel?
 
   static var transferRepresentation: some TransferRepresentation {
-    DataRepresentation(exportedContentType: .pdf) { try await $0.viewer.save($0.document) }
-      .suggestedFileName("Shared.pdf")
+    DataRepresentation(exportedContentType: .pdf) { pdf in
+      // Text in an open form field isn't in the document yet.
+      await pdf.form?.commitDrafts()
+      return try await pdf.viewer.save(pdf.document)
+    }
+    .suggestedFileName("Shared.pdf")
   }
 }
 
@@ -56,7 +62,8 @@ struct ToolbarReaderScreen: View {
           Button("Zoom in", systemImage: "plus.magnifyingglass") { zoom { try await $0.zoomIn() } }
           if let session {
             ShareLink(
-              item: SharedPDF(viewer: session.viewer, document: session.document),
+              item: SharedPDF(
+                viewer: session.viewer, document: session.document, form: session.form),
               preview: SharePreview("Shared.pdf")
             )
             .disabled(!canShare)
@@ -109,9 +116,9 @@ struct ModesReaderScreen: View {
 
     var tools: [ToolID] {
       switch self {
-      case .read: [.pointer, .pan, .zoom]
-      case .annotate: [.pan, .highlight, .ink, .freeText, .note]
-      case .fields: [.formEdit, .formText, .formCheckbox, .formSignature]
+      case .read: [.pointer, .pan]
+      case .annotate: [.pointer, .pan, .highlight, .ink, .freeText, .note]
+      case .fields: [.pointer, .formEdit, .formText, .formCheckbox, .formSignature]
       }
     }
   }
@@ -142,7 +149,6 @@ struct ModesReaderScreen: View {
     switch tool {
     case .pointer, .formEdit: "cursorarrow"
     case .pan: "hand.raised"
-    case .zoom: "plus.magnifyingglass"
     case .highlight: "highlighter"
     case .ink: "scribble"
     case .freeText, .formText: "textbox"
@@ -251,7 +257,7 @@ replace each other, so one side holds one panel. Without a tag they open indepen
 [`ShellCapability/closeAll()`](/docs/native/apple/reference/embedpdf#api-1e40303f9ea7af1e565a2f74) closes every one. The state belongs to one document, and a new document
 starts with nothing open, so open your default panel in the same place you start following events.
 
-[`ShellCapability/open(_:exclusive:props:)`](/docs/native/apple/reference/embedpdf#api-17793396a34a628b55209ab3) hands the panel something to show, as a `Codable` value,
+[`ShellCapability/open(_:exclusive:props:)`](/docs/native/apple/reference/embedpdf#api-17793396a34a628b55209ab3) hands the panel something to show, as a `Codable` struct,
 and [`ShellCapability/updateProps(of:props:)`](/docs/native/apple/reference/embedpdf#api-129c39d9883695590c2d501b) changes it while it's open. The panel reads it back with
 `props(as:)` on its [`ShellSurface`](/docs/native/apple/reference/embedpdf#api-cd4d6c4a7642c3008fe38d11).
 
@@ -266,8 +272,8 @@ CommandDefinition(
   panel: CommandPanel(id: "search", exclusive: "side", focus: true))
 ```
 
-With `focus: true`, `focusRequest` on the [`ShellSurface`](/docs/native/apple/reference/embedpdf#api-cd4d6c4a7642c3008fe38d11) goes up by one each time the command opens
-the panel. Watch it and set your `@FocusState`. [`ShellCapability/open(_:exclusive:props:)`](/docs/native/apple/reference/embedpdf#api-17793396a34a628b55209ab3) has no
+With `focus: true`, `focusRequest` on the [`ShellSurface`](/docs/native/apple/reference/embedpdf#api-cd4d6c4a7642c3008fe38d11) is 1 once the command has opened the panel, and 0
+again after it closes. Read it when the panel appears, and set your `@FocusState`. [`ShellCapability/open(_:exclusive:props:)`](/docs/native/apple/reference/embedpdf#api-17793396a34a628b55209ab3) has no
 such option: only a command asks for focus. A command like this needs the shell plugin; without it the
 command runs and nothing opens.
 
@@ -353,15 +359,26 @@ four, and [Annotation tools and editing](/docs/native/apple/annotation-tools) co
 
 | Tool                                                                                    | A drag                                        | Also does                                                                |
 | --------------------------------------------------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------ |
-| [`ToolID/pointer`](/docs/native/apple/reference/embedpdf#api-c90b5cf22705b3cd463a0e36)  | selects text, where the reader sends it drags | edits annotations, fills forms, follows links                            |
-| [`ToolID/pan`](/docs/native/apple/reference/embedpdf#api-034130816ebe14fb12f1e791)      | scrolls                                       | edits annotations, fills forms, follows links                            |
-| [`ToolID/zoom`](/docs/native/apple/reference/embedpdf#api-694e8d3ebdd82bd74fd8cc1a)     | draws a box and zooms to it                   | nothing else                                                             |
+| [`ToolID/pointer`](/docs/native/apple/reference/embedpdf#api-c90b5cf22705b3cd463a0e36)  | selects text, where the reader sends it drags | selects annotations, follows links                                       |
+| [`ToolID/pan`](/docs/native/apple/reference/embedpdf#api-034130816ebe14fb12f1e791)      | scrolls, or moves the annotation it starts on | selects annotations, follows links                                       |
+| [`ToolID/zoom`](/docs/native/apple/reference/embedpdf#api-694e8d3ebdd82bd74fd8cc1a)     | nothing, until you add a handler              | see the note below                                                       |
 | [`ToolID/snapshot`](/docs/native/apple/reference/embedpdf#api-bc4826a41a039b78939c3aaa) | takes that part of the page as an image       | a click takes the whole page ([Rendering](/docs/native/apple/rendering)) |
+
+In the package's reader, form fields take taps only while the default tool is active, and only if that tool enables
+`form-fill`, as `pointer`, `pan` and `form-fill` do. Under [`ToolID/pan`](/docs/native/apple/reference/embedpdf#api-034130816ebe14fb12f1e791), or even [`ToolID/formFill`](/docs/native/apple/reference/embedpdf#api-b002ce441a7545ed41e619ac), a tap on a
+field does nothing unless you made that tool the default. In
+a `StageReaderView` you build yourself, the pan tool scrolls only after you call
+[`StageCapability/registerScrollHandler(panFallback:)`](/docs/native/apple/reference/embedpdf#api-9851988def8d455502e1cce7). A `PDFReaderModel` with `.tools` calls it for you.
+
+> Important: The package doesn't connect the zoom tool to anything. [`ToolID/zoom`](/docs/native/apple/reference/embedpdf#api-694e8d3ebdd82bd74fd8cc1a), the `tool:zoom` command and its
+> `Z` key make it the active tool, and then a drag neither zooms nor scrolls. Leave it out of your toolbar, or
+> connect it yourself: [Viewing pages](/docs/native/apple/viewing-pages).
 
 [`InteractionCapability/activateTool(_:)`](/docs/native/apple/reference/embedpdf#api-ab4dc1384894fec2ae100bb1) switches, and
 [`InteractionCapability/activateDefaultTool()`](/docs/native/apple/reference/embedpdf#api-2fd5ea4162e0d82be21f8332) goes back. [`InteractionCapability/canUseTool(_:)`](/docs/native/apple/reference/embedpdf#api-a654847f05c5e6d532765dad)
-says whether the document allows a tool, and `ToolModel` already grays out a button for you. To start
-in the pan tool, change the default:
+says whether the document allows a tool, and `ToolModel` already grays out a button for you.
+
+To start in the pan tool, call `activateTool(.pan)` once the document is open. Or change the default:
 
 ```swift
 try await interaction.updateSettings(InteractionSettingsPatch(defaultTool: "pan"))
@@ -369,6 +386,13 @@ try await interaction.updateSettings(InteractionSettingsPatch(defaultTool: "pan"
 
 It holds for the whole viewer, and documents you open later start in it. One that's already open keeps
 its tool until you call [`InteractionCapability/activateDefaultTool()`](/docs/native/apple/reference/embedpdf#api-2fd5ea4162e0d82be21f8332).
+
+In the package's reader, a new default also swaps what the two tools do, because every drag under the default tool
+scrolls. With `pan` as the default, form fields take taps under it, but a drag no longer moves an annotation. The
+pointer tool then gets the drags and moves annotations, and form fields take no taps under it.
+Long-press selection works only under the default tool too, and the reader draws selected text only then. With `pan` as
+the default, people select text under `pan`, and a tap no longer clears the selection. With `activateTool(.pan)`, they
+have to go back to `pointer` to select text or fill in a field.
 
 ### Hold a tool for a moment
 
@@ -389,8 +413,10 @@ struct SpaceToPanScreen: View {
     PDFReaderView(model: model)
       .focusable()
       .focused($focused)
-      .onKeyPress(.space, phases: [.down, .up]) { press in
+      .onKeyPress(.space, phases: .all) { press in
         guard let session else { return .ignored }
+        // Holding the key repeats it. A repeat nobody takes beeps on the Mac.
+        guard press.phase != .repeat else { return .handled }
         let released = press.phase == .up
         Task {
           let tools = try? await session.viewer.toolSwitcher(for: session.document)
@@ -420,19 +446,42 @@ import EmbedPDF
 import Foundation
 
 /// Gets every pointer sample while a tool that enables `pin` is active.
-final class PinHandler: InteractionHandler {
-  let pins: AsyncStream<PointerPageHit>.Continuation
+///
+/// The hub calls it on the viewer's kernel thread only, which is what makes `@unchecked` safe here.
+final class PinHandler: InteractionHandler, @unchecked Sendable {
+  private let pins: AsyncStream<PointerPageHit>.Continuation
+  private var start: PointerSample?
+  private var last: (at: Point, when: ContinuousClock.Instant)?
   init(pins: AsyncStream<PointerPageHit>.Continuation) { self.pins = pins }
 
   func enabledFor(tool: InteractionTool) -> Bool { tool.enables.contains("pin") }
 
-  // Runs on the viewer's kernel thread, so hand the point over and return.
   // `true` takes the gesture, so no other handler sees it.
   func onDown(sample: PointerSample) -> Bool {
-    guard let hit = sample.page else { return false }
-    pins.yield(hit)
-    return true
+    start = sample.page == nil ? nil : sample
+    return start != nil
   }
+
+  // A drag places no pin.
+  func onMove(sample: PointerSample) {
+    if let start, !isNear(start.viewport, sample.viewport) { self.start = nil }
+  }
+
+  // Wait for the up, because a pinch starts with a down too and is then cancelled.
+  func onUp(sample: PointerSample) {
+    defer { start = nil }
+    guard let start, let hit = start.page, isNear(start.viewport, sample.viewport) else { return }
+    // The reader can deliver one quick tap twice.
+    let now = ContinuousClock.now
+    if let last, isNear(last.at, start.viewport), now - last.when < .milliseconds(500) { return }
+    last = (start.viewport, now)
+    pins.yield(hit)
+  }
+
+  // Left out, a cancel would count as an up.
+  func onCancel(sample: PointerSample) { start = nil }
+
+  private func isNear(_ a: Point, _ b: Point) -> Bool { hypot(a.x - b.x, a.y - b.y) < 8 }
 }
 
 let viewer = try PDFViewer(ViewerConfigBuilder().interaction())
@@ -457,9 +506,13 @@ handler.unregister()
 tool.unregister()
 ```
 
-`enables` can name built-in behaviors too, such as `link-nav` or `annotation-edit`, to keep links and
-editing working under your tool. A tool on the reader gets its drags and taps like any other. Pass a
-[`ToolPermission`](/docs/native/apple/reference/embedpdf#api-248a0b26c5cd6011f0e125ff) to `registerTool` when only some users may use it.
+`enables` can name built-in behaviors too, such as `link-nav` or `annotation-edit`, to keep links and editing
+working under your tool. A tool on the reader gets its drags and taps like any other. Pass a
+[`ToolPermission`](/docs/native/apple/reference/embedpdf#api-248a0b26c5cd6011f0e125ff) to `registerTool` to turn its button and command off for some users. [`InteractionCapability/activateTool(_:)`](/docs/native/apple/reference/embedpdf#api-ab4dc1384894fec2ae100bb1)
+doesn't ask it, so check in your handler too.
+
+Don't act on the down alone. A drag and a pinch to zoom start with one too, and the reader can deliver a quick
+tap twice, so the handler above waits for the up and skips a repeat.
 
 > Important: [`InteractionHandler`](/docs/native/apple/reference/embedpdf#api-bbedb8e51742514d32dc3bdb) methods run on the viewer's kernel thread for every sample. Return
 > quickly, and never wait for the viewer or the main actor.
@@ -472,11 +525,11 @@ No view in the package applies it, so on the Mac the pointer stays as it is unti
 
 ### Tool events
 
-| [`InteractionEvent`](/docs/native/apple/reference/embedpdf#api-78b2ba5b375e85d770b99da5) | When                                     |
-| ---------------------------------------------------------------------------------------- | ---------------------------------------- |
-| `.toolChanged`                                                                           | another tool became active               |
-| `.gestureStarted`, `.gestureEnded`, `.gestureCancelled`                                  | a handler took a press, and how it ended |
-| `.cursorChanged`                                                                         | the cursor's name changed                |
+| [`InteractionEvent`](/docs/native/apple/reference/embedpdf#api-78b2ba5b375e85d770b99da5) | When                                             |
+| ---------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| `.toolChanged`                                                                           | a tool was made active, also when it already was |
+| `.gestureStarted`, `.gestureEnded`, `.gestureCancelled`                                  | a handler took a press, and how it ended         |
+| `.cursorChanged`                                                                         | the cursor's name changed                        |
 
 ## iPhone, iPad and Mac
 

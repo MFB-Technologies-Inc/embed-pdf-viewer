@@ -10,7 +10,8 @@ Show commands and your own strings in the user's language, and translate the tex
 draw.
 
 Text comes from two places, and each has its own way in. Command labels and your own strings go
-through the i18n plugin. The SwiftUI views' words are looked up in your app's string catalog.
+through the i18n plugin. The SwiftUI views' words are looked up in your app's string catalog, except a few on
+form fields, which come from the i18n plugin too.
 
 ## Install the languages
 
@@ -63,7 +64,11 @@ try await viewer.destroy()
 
 The package brings its command labels in English, Dutch, German, French, Spanish, Simplified Chinese,
 Swedish and Japanese (`en`, `nl`, `de`, `fr`, `es`, `zh-CN`, `sv`, `ja`). A code matches its language,
-so `nl-BE` reads the Dutch ones.
+so `nl-BE` reads the Dutch ones. Traditional Chinese (`zh-TW`, `zh-Hant`) doesn't match `zh-CN`, and needs
+strings of its own.
+
+Two tools have no label in any of them and show their id: add `commands.tool.ink-eraser` and
+`commands.tool.form-button` to your packs. A tool of your own needs one too, under its id.
 
 > Important: A language has to be registered before you can switch to it, even one of those eight.
 > [`I18nCapability/setLocale(_:)`](/docs/native/apple/reference/embedpdf#api-85b65de99734ca4a0022ed44) throws [`PDFError/Code/notFound`](/docs/native/apple/reference/embedpdf#api-70d46cb113d01922c92d46a3) otherwise. A pack with an empty
@@ -140,9 +145,22 @@ I18nConfig(
 }
 ```
 
-Nested objects become dotted keys, here `review.approve`. The optional `dir` is `ltr` or `rtl`.
+Nested objects become dotted keys, here `review.approve`. The optional `direction` is `ltr` or `rtl`, and
+any other spelling of that key is ignored.
+Until its file has loaded, [`I18nCapability/locales()`](/docs/native/apple/reference/embedpdf#api-7a390b83a0baf65403114869) gives a lazy language its code as the name, so a
+picker needs `Locale.current.localizedString(forIdentifier:)` or names of your own.
 `setLocale` waits for the load, and [`I18nCapability/loadingLocale()`](/docs/native/apple/reference/embedpdf#api-42440005bfae0ddf8c3cf590) names the one on its way. If it
 fails, the old language stays and the call throws.
+
+> Important: The `code` in the file must be the one you listed. With `es-ES` in the file for `es`, `setLocale`
+> never returns and the language doesn't change.
+
+## Words on form fields
+
+A field with a known purpose shows its name as the placeholder, such as "Email", and VoiceOver reads a hint on
+the day of signing. A field for anyone has a label too. These come from the i18n plugin, in the same eight
+languages as the command labels. Without the plugin they're in English, whatever your string catalog says. To
+reword them, add `form.purposes.email` and the like, `form.hints.date-signed` and `form.anyone` to a pack.
 
 ## The SwiftUI views
 
@@ -152,7 +170,7 @@ in your app translates them, with the English text as the key:
 
 ```text
 "Search" = "Suchen";
-"Undo" = "Zurück";
+"Undo" = "Widerrufen";
 ```
 
 These follow the app's language, not `setLocale`. The package has no list of the strings and Xcode
@@ -164,7 +182,7 @@ from its `code`.
 
 ## Right-to-left languages
 
-[`I18nCapability/direction()`](/docs/native/apple/reference/embedpdf#api-306dfa1c32eddf68434642e3) is `.rtl` when the pack's `dir` says so, and nothing in the package acts
+[`I18nCapability/direction()`](/docs/native/apple/reference/embedpdf#api-306dfa1c32eddf68434642e3) is `.rtl` when the pack's `dir`, or a file's `direction`, says so, and nothing in the package acts
 on it. SwiftUI mirrors the controls from the app's language by itself. If the user picks a language in
 your app instead, set the `layoutDirection` environment value from it.
 

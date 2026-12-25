@@ -22,7 +22,7 @@ struct ThemedReaderScreen: View {
 
   var body: some View {
     PDFReaderView(model: model)
-      .background(Color(white: 0.2))
+      .background(.quaternary)
       .tint(.purple)
       .task { await model.open(url) }
       .task(id: session?.document.id) {
@@ -35,8 +35,11 @@ struct ThemedReaderScreen: View {
   private func recolor(_ session: PDFReaderModel.Session) async throws {
     try await session.viewer.search(for: session.document).updateSettings(
       SearchSettingsPatch(highlight: SearchHighlightPatch(color: "#c4b5fd", activeColor: "#7c3aed")))
-    try await session.viewer.form(for: session.document).updateSettings(
+    let form = try await session.viewer.form(for: session.document)
+    try await form.updateSettings(
       FormSettingsPatch(fields: FormFieldSettingsPatch(tint: 0.3, tintColor: "#7c3aed", required: "#dc2626")))
+    // The fields on screen take the new tint when the form is read again.
+    try await form.refresh()
   }
 
   private var session: PDFReaderModel.Session? {
@@ -47,21 +50,22 @@ struct ThemedReaderScreen: View {
 
 ## Every color
 
-| What                                      | Default                                                                 | Change it with                                                                                                                                                                                  |
-| ----------------------------------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Buttons, toggles and progress             | the accent color                                                        | `.tint(_:)`, or the app's accent color                                                                                                                                                          |
-| Selected text                             | the accent color at 30%                                                 | the app's accent color; `tint:` on a `TextSelectionOverlay` of your own                                                                                                                         |
-| Search hits                               | `#ffd500`, and `#ff9632` for the active one, multiplied with the page   | `highlight` in [`SearchSettingsPatch`](/docs/native/apple/reference/embedpdf#api-b74c2d8bf27aad1ba85727c3); `color:`, `activeColor:` and `blendMode:` on a `SearchHighlightOverlay` of your own |
-| Behind the pages                          | nothing: what's under the reader shows                                  | `.background(_:)` on the reader                                                                                                                                                                 |
-| Under a page while it renders             | a spinner                                                               | `pageBackground(_:)` on a `StageReaderView` of your own                                                                                                                                         |
-| The current thumbnail's outline           | the accent color                                                        | the app's accent color; `outline:` on a `ThumbnailCell`                                                                                                                                         |
-| A form field's tint, edge and placeholder | no tint color for the user's own fields, `#0891b2` for one anyone fills | `fields` in [`FormSettingsPatch`](/docs/native/apple/reference/embedpdf#api-510358ee45921f1ff70ca6ad)                                                                                           |
-| The box of a field being edited           | white                                                                   | nothing                                                                                                                                                                                         |
-| Errors                                    | red                                                                     | nothing                                                                                                                                                                                         |
+| What                                                  | Default                                                                                                                       | Change it with                                                                                                                                                                                                                   |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Buttons, toggles and progress                         | the accent color                                                                                                              | `.tint(_:)`, or the app's accent color                                                                                                                                                                                           |
+| Selected text                                         | the accent color at 30%                                                                                                       | the app's accent color; `tint:` on a `TextSelectionOverlay` of your own                                                                                                                                                          |
+| Search hits                                           | `#ffd500`, and `#ff9632` for the active one, multiplied with the page                                                         | `highlight` in [`SearchSettingsPatch`](/docs/native/apple/reference/embedpdf#api-b74c2d8bf27aad1ba85727c3); `color:`, `activeColor:` and `blendMode:` on a `SearchHighlightOverlay` of your own                                  |
+| Behind the pages                                      | nothing: what's under the reader shows                                                                                        | `.background(_:)` on the reader, which is also behind the search bar, the password prompt and messages                                                                                                                           |
+| Under a page while it renders                         | a spinner                                                                                                                     | `pageBackground(_:)` on a `StageReaderView` of your own                                                                                                                                                                          |
+| The current thumbnail's outline                       | the accent color                                                                                                              | the app's accent color; `outline:` on a `ThumbnailCell`                                                                                                                                                                          |
+| A form field's tint, edge, placeholder and typed text | no tint color for the user's own fields, `#0891b2` for one anyone fills, a color for each group, and `#1f2a44` for typed text | `fields` in [`FormSettingsPatch`](/docs/native/apple/reference/embedpdf#api-510358ee45921f1ff70ca6ad); a group's color with [`FormCapability/setGroups(_:)`](/docs/native/apple/reference/embedpdf#api-c0274347490e9bf9a1b8400e) |
+| The box of a field being edited                       | white                                                                                                                         | nothing                                                                                                                                                                                                                          |
+| Errors                                                | red. The messages for a PDF that can't be opened and a page that can't be drawn are in the text colors                        | nothing                                                                                                                                                                                                                          |
 
 > Important: `.tint(_:)` reaches the controls but not selected text or the thumbnail outline. Those
 > draw SwiftUI's `Color.accentColor`, which comes from the `AccentColor` in your asset catalog. Set
-> your brand color there and both follow.
+> your brand color there and both follow, except on a Mac whose user has picked an accent color in System
+> Settings: theirs wins.
 
 Fonts are the system's text styles, such as `.headline` and `.caption`, and follow Dynamic Type.
 
@@ -73,7 +77,7 @@ how. The cost is that you then run the models yourself.
 
 [`SearchCapability/updateSettings(_:)`](/docs/native/apple/reference/embedpdf#api-1e1a59ffcd43a16f58321a30) and [`FormCapability/updateSettings(_:)`](/docs/native/apple/reference/embedpdf#api-35500bb0657afb3a07b01991) apply at once, to
 every document in the viewer, and `resetSettings()` on the same capability goes back to what the
-viewer started with. The colors are CSS strings: `#7c3aed`, or `rgb(124 58 237 / 0.5)`.
+viewer started with. A form on screen needs a [`FormCapability/refresh()`](/docs/native/apple/reference/embedpdf#api-22049d64604b2fd49331e6d4) before it shows a new tint. The colors are CSS strings: `#7c3aed`, or `rgb(124 58 237 / 0.5)`.
 
 [`PDFViewer/updateSettings(_:)`](/docs/native/apple/reference/embedpdf#api-05f683aaf431eee08b385bca) has an `accent`, a `pageBackground` and a `pageShadow`. They're hints
 for an interface you draw yourself, and no view in the package reads them.
@@ -84,8 +88,9 @@ The controls follow the system. The pages don't: a page is drawn with the colors
 white paper stays white, and there's no setting that inverts it. The search colors stay the same too,
 because they're drawn on that paper. Form fields open a white editor in both modes.
 
-A dark background behind the pages is yours to set, as in the snippet. Use a color from your asset
-catalog to have it switch.
+A background behind the pages is yours to set, as in the snippet. Use one that switches with the
+appearance, such as a color from your asset catalog: the search bar and messages have it behind them too,
+and their text is dark in light mode.
 
 ## Colors saved in the PDF
 

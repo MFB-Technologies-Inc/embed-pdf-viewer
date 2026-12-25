@@ -44,7 +44,7 @@ parent `billing`.
 | Family        | Its own settings                                                                  |
 | ------------- | --------------------------------------------------------------------------------- |
 | `.text`       | `maxLength`, `defaultValue`, `format`; JSON only: `multiline`, `password`, `comb` |
-| `.checkbox`   | `exportValue`, "Yes" unless you say                                               |
+| `.checkbox`   | `exportValue`, "Yes" unless you say. For a choice between answers use `.radio`    |
 | `.radio`      | An `exportValue` for each button; JSON only: `noToggleToOff`, `radiosInUnison`    |
 | `.combobox`   | `options`, `defaultValue`, `format`; JSON only: `edit`                            |
 | `.listbox`    | `options`; JSON only: `multiSelect`, and `defaultValue` as an array               |
@@ -146,14 +146,19 @@ taking input, and [`ToolID/pointer`](/docs/native/apple/reference/embedpdf#api-c
 [`FormCapability/layerMode()`](/docs/native/apple/reference/embedpdf#api-bc62f3f51842c86c42844859) say which it is. [`FormCapability/selectedField()`](/docs/native/apple/reference/embedpdf#api-9f714f30322e510441fa0b28) is the field whose
 box is selected, `nil` for a mixed selection, and [`FormCapability/selectedFields()`](/docs/native/apple/reference/embedpdf#api-8cde8b2fd30b5f1005ccf7a5) has them all.
 
-Design mode needs `doc.forms.modify`, so ask [`FormCapability/canDesign()`](/docs/native/apple/reference/embedpdf#api-aa924a74c2ad65d55e5dd74a) before you show its
-button.
+Design mode needs `doc.forms.modify`, and `doc.annotate.modify` to move, resize, turn or restyle a
+box. Without the second, a drag does nothing and reports nothing. Ask [`FormCapability/canDesign()`](/docs/native/apple/reference/embedpdf#api-aa924a74c2ad65d55e5dd74a)
+before you show the button for it: it answers for the first permission only.
 
 ### Say who new fields are for
 
 Before the sender places fields for a signer, pass the signer to
 [`FormCapability/setDesignAssignment(_:)`](/docs/native/apple/reference/embedpdf#api-01539b4cdb6d5cc9a1c16efc): `.group(groupId: "buyer")`, `.anyone` or `.unassigned`.
-Every field placed after that goes to them. For fields already on the page,
+Every field placed after that goes to them. While it's `.anyone`, the tools for signatures and the signing date
+place nothing and report no error, because those fields belong to one signer. The initials tool does place a field,
+and the first signer's initials then fill it for everyone. Set a group before you use any of them.
+
+For fields already on the page,
 [`FormCapability/assign(_:to:)`](/docs/native/apple/reference/embedpdf#api-9f0e99b1a41f26da34a17ee5) takes the fields and the new assignment, as in
 `form.assign(selected.map(\.fieldRef), to: .group(groupId: "seller"))`.
 [`FormCapability/canAssign(_:)`](/docs/native/apple/reference/embedpdf#api-2bde21c1425d645b0dd5012b) says whether this user may. [Signing with several people](/docs/native/apple/signing-flow) builds the whole flow.
@@ -201,8 +206,8 @@ Setting and clearing the same one throws [`PDFError/Code/invalidInput`](/docs/na
 
 * `name` renames the last part only: `"contact"` turns `billing.name` into `billing.contact`, and
   a name with a dot is refused.
-* `options` replaces the whole list. A chosen value that's no longer in it stays until someone
-  picks again.
+* `options` replaces the whole list. A chosen value that's no longer in it is lost, and the field reads
+  empty, unless it's a dropdown people can type in. Read the value first if you need it.
 * `maxLength` can't go below the length of the text already there.
 
 The settings marked "JSON only" above go through [`FormCapability/update(_:patchJSON:)`](/docs/native/apple/reference/embedpdf#api-d90033a32cf92ec7fba9ecaa), as
@@ -222,6 +227,16 @@ import SwiftUI
 struct FieldSettingsPanel: View {
   let form: FormCapability
   let field: FormFieldRef
+
+  var body: some View {
+    // A new view for each field, so nothing typed for one can end up in another.
+    FieldSettings(form: form, field: field).id(field)
+  }
+}
+
+private struct FieldSettings: View {
+  let form: FormCapability
+  let field: FormFieldRef
   @State private var properties: [FormSettingProperty] = []
   @State private var values: [String: Any] = [:]
   @State private var problem: String?
@@ -235,14 +250,12 @@ struct FieldSettingsPanel: View {
             property.label,
             isOn: Binding(
               get: { values[property.key] as? Bool ?? false },
-              set: { on in Task { await write(property.key, on) } }))
+              set: { on in Task { problem = await write(property.key, on) } }))
         case .text:
-          TextField(
-            property.label,
-            text: Binding(
-              get: { values[property.key] as? String ?? "" },
-              set: { values[property.key] = $0 }))
-            .onSubmit { Task { await write(property.key, values[property.key]) } }
+          TextSetting(label: property.label, stored: values[property.key] as? String ?? "") { text in
+            // An empty text clears the setting. A field keeps its name, which comes back in the box.
+            await write(property.key, text.isEmpty ? NSNull() : text)
+          }
         default:
           // `.number`, `.options`, `.choice`, `.choices`, `.assignment` and `.format`.
           LabeledContent(property.label, value: "Not shown here")
@@ -250,7 +263,7 @@ struct FieldSettingsPanel: View {
       }
       if let problem { Text(problem).foregroundStyle(.red) }
     }
-    .task(id: field) { await load() }
+    .task { await load() }
   }
 
   private func load() async {
@@ -260,19 +273,49 @@ struct FieldSettingsPanel: View {
     properties = settings.properties
   }
 
-  private func write(_ key: String, _ value: Any?) async {
-    // An empty text clears the setting; a name can't be cleared, so the form refuses that one.
-    let member: Any = (value as? String)?.isEmpty == true ? NSNull() : value ?? NSNull()
+  /// Why the form refused the value, or `nil` once it's written.
+  private func write(_ key: String, _ value: Any) async -> String? {
     do {
-      let patch = try JSONSerialization.data(withJSONObject: [key: member])
+      let patch = try JSONSerialization.data(withJSONObject: [key: value])
       _ = try await form.update(field, patchJSON: String(decoding: patch, as: UTF8.self))
-      problem = nil
-    } catch let error as PDFError {
-      problem = error.detail
+      await load()
+      return nil
     } catch {
-      problem = error.localizedDescription
+      return (error as? PDFError)?.detail ?? error.localizedDescription
     }
-    await load()
+  }
+}
+
+/// Writes what's typed when the cursor leaves the box, and when the panel closes or changes fields.
+private struct TextSetting: View {
+  let label: String
+  let stored: String
+  let write: (String) async -> String?
+  /// What's typed and not written yet. Refused text stays here to be corrected, until the panel closes.
+  @State private var typed: String?
+  @State private var problem: String?
+  @FocusState private var isFocused: Bool
+
+  var body: some View {
+    TextField(
+      label,
+      text: Binding(
+        get: { typed ?? stored },
+        // SwiftUI also sets the text it already shows, when the cursor enters the box.
+        set: { if typed != nil || $0 != stored { typed = $0 } }))
+      .focused($isFocused)
+      .onSubmit(commit)
+      .onChange(of: isFocused) { if !isFocused { commit() } }
+      .onDisappear(perform: commit)
+    if let problem { Text(problem).foregroundStyle(.red) }
+  }
+
+  private func commit() {
+    guard let text = typed else { return }
+    Task {
+      problem = await write(text)
+      if problem == nil, typed == text { typed = nil }
+    }
   }
 }
 ```
@@ -290,7 +333,8 @@ It's never the field's value, and it doesn't print.
 
 ## Dates and times
 
-Give a text field or a dropdown a format, and only dates in that pattern get in:
+Give a text field or a dropdown a format, and it refuses text that can't be read as a date in that
+pattern. It's lenient: with `yyyy-mm-dd` it takes `3 March` and `2025-3-4` too, and stores them as typed.
 
 ```swift
 _ = try await form.create(
@@ -315,7 +359,7 @@ offer in a menu. A field with a format some other app wrote reads as `.other`, w
 but not set.
 
 A format needs no script permission. [Forms](/docs/native/apple/forms-and-signatures) shows how to turn a `Date` into a
-field's text, and what goes wrong with date fields while JavaScript is on.
+field's text, and what goes wrong with date and time fields while JavaScript is on.
 
 ## The look of a box
 
@@ -334,16 +378,16 @@ if let widget = field.widgets.first?.annotationRef {
 }
 ```
 
-| Key                                                | Value                                                                                        |
-| -------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `rect`                                             | Where it stands: `x`, `y`, `width`, `height` in page points                                  |
-| `color`, `interiorColor`, `strokeWidth`            | Border color, background, border width. `null` removes a color                               |
-| `borderStyle`, `dashArray`                         | `solid`, `dashed`, `beveled`, `inset` or `underline`; the dashes, such as `[3, 2]`           |
-| `fontFamily`, `fontSize`, `fontColor`, `textAlign` | Text; `left`, `center` or `right`                                                            |
-| `checkStyle`                                       | A checkbox's or radio button's mark: `check`, `cross`, `star`, `circle`, `square`, `diamond` |
-| `caption`, `layout`                                | Push buttons only                                                                            |
-| `rotation`                                         | 0, 90, 180 or 270                                                                            |
-| `actions`                                          | What it does, see below                                                                      |
+| Key                                                | Value                                                                                                                                  |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `rect`                                             | Where it stands: `x`, `y`, `width`, `height` in page points                                                                            |
+| `color`, `interiorColor`, `strokeWidth`            | Border color, background, border width. `null` removes a color                                                                         |
+| `borderStyle`, `dashArray`                         | `solid`, `dashed`, `beveled`, `inset` or `underline`; the dashes, such as `[3, 2]`                                                     |
+| `fontFamily`, `fontSize`, `fontColor`, `textAlign` | Text; `left`, `center` or `right`                                                                                                      |
+| `checkStyle`                                       | A checkbox's or radio button's mark: `check`, `cross`, `star`, `circle`, `square`, `diamond`                                           |
+| `caption`, `layout`                                | Push buttons only. `layout` is `caption`, `image`, `caption-below`, `caption-above`, `caption-right`, `caption-left` or `caption-over` |
+| `rotation`                                         | 0, 90, 180 or 270                                                                                                                      |
+| `actions`                                          | What it does, see below                                                                                                                |
 
 A key that doesn't fit the family throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc).
 
@@ -495,13 +539,16 @@ own. It answers what it did as JSON:
 
 With `history()` on, each change here except a repair is one step to undo, however many fields it
 touches.
-`FormEvent` reports `.fieldCreated`, `.fieldUpdated` and `.fieldDeleted`.
+`FormEvent` reports `.fieldCreated`, `.fieldUpdated` and `.fieldDeleted`, but nothing for a change to a box or
+to the calculation order: see [Forms](/docs/native/apple/forms-and-signatures).
 
-| Permission                     | What it allows                                                       |
-| ------------------------------ | -------------------------------------------------------------------- |
-| `doc.forms.modify`             | Everything on this page except scripts                               |
-| `doc.forms.script`             | Writing scripts, submit actions and links, beside `doc.forms.modify` |
-| `fields:set-group:group=buyer` | Putting existing fields in the group `buyer`                         |
+| Permission                     | What it allows                                                                                           |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| `doc.forms.modify`             | Everything on this page except scripts, assigning fields to signers and changing boxes                   |
+| `doc.annotate.modify`          | Moving, resizing, turning and restyling boxes, and their captions and actions, beside `doc.forms.modify` |
+| `doc.forms.script`             | Writing scripts, submit actions and links, beside `doc.forms.modify`                                     |
+| `fields:set-group:group=buyer` | Putting new, copied and existing fields in the group `buyer`, beside `doc.forms.modify`                  |
+| `fields:set-group:all`         | The same for every group, and for `.anyone`                                                              |
 
 A certified document can refuse design changes: [`FormCapability/canDesign()`](/docs/native/apple/reference/embedpdf#api-aa924a74c2ad65d55e5dd74a) is `false` and `create`
 throws [`PDFError/Code/permissionDenied`](/docs/native/apple/reference/embedpdf#api-a5df2646f917e64f6d8d0991).

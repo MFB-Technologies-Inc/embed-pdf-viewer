@@ -73,8 +73,8 @@ layer tints their fields with. The PDF stores only each field's `groupId`. Label
 long as the open document, so keep the list on your server and set it again on every device.
 
 The `purpose` of a text field says what goes in it. `prefill()` writes the signer's name and the
-date from it, and `finish` writes the day of signing into every empty `date-signed` field. The
-purposes are `name`, `email`, `organization`, `organization-title`, `date-signed`, `signature` and
+date from it, and `finish` writes the day of signing into each `date-signed` field the signer
+may fill, over any date already in it. The purposes are `name`, `email`, `organization`, `organization-title`, `date-signed`, `signature` and
 `initials`. To let the sender place fields by hand, set the group new ones get with
 [`FormCapability/setDesignGroup(_:)`](/docs/native/apple/reference/embedpdf#api-15c0f77be355b1fb732b787a) and activate a tool such as [`ToolID/signerSignature`](/docs/native/apple/reference/embedpdf#api-cda41a2d00d08c95a476167c).
 [Building forms](/docs/native/apple/building-forms) covers the tools and the field options.
@@ -87,11 +87,11 @@ certified the document.
 
 `FormField.assignment` is one of three:
 
-| Assignment         | Who may fill it in                                                              |
-| ------------------ | ------------------------------------------------------------------------------- |
-| `.group(groupId:)` | The signer of that group.                                                       |
-| `.anyone`          | Every signer, until one fills it in and signs. A signature field can't have it. |
-| `.unassigned`      | Only someone whose scope reaches every field, such as the sender.               |
+| Assignment         | Who may fill it in                                                                                                                                             |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.group(groupId:)` | The signer of that group.                                                                                                                                      |
+| `.anyone`          | Every signer, until one fills it in and signs. A signature field can't have it, and neither can one whose purpose is `date-signed`: both belong to one signer. |
+| `.unassigned`      | Only someone whose scope reaches every field, such as the sender.                                                                                              |
 
 [`FormCapability/assign(_:to:)`](/docs/native/apple/reference/embedpdf#api-9f0e99b1a41f26da34a17ee5) changes it, and [`FormCapability/moveToGroup(_:groupID:)`](/docs/native/apple/reference/embedpdf#api-f870f9123082d3e2a3012543) moves
 fields to a group. When you create a field, pass `groupId` or `assignment`, not both.
@@ -146,16 +146,17 @@ print("more to sign:", try await signatures.canFinish())
 try await viewer.destroy()
 ```
 
-| The scope holds                                       | So this person can                                                              |
-| ----------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `fields:fill:group=buyer`                             | Fill in the buyer's fields, and those for anyone.                               |
-| `fields:sign:group=buyer`                             | Draw in and sign the buyer's signature fields.                                  |
-| `doc.forms.modify` and `fields:set-group:group=buyer` | Place fields and assign them to the buyer. For a sender.                        |
-| `doc.download`                                        | Save the signed file.                                                           |
-| `doc.sign`                                            | Sign any field, and store validation data, which the group scope doesn't cover. |
+| The scope holds                                       | So this person can                                                                                         |
+| ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `fields:fill:group=buyer`                             | Fill in the buyer's fields, and those for anyone.                                                          |
+| `fields:sign:group=buyer`                             | Draw in and sign the buyer's signature fields.                                                             |
+| `doc.forms.modify` and `fields:set-group:group=buyer` | Place fields and assign them to the buyer. For a sender, who needs `doc.annotate.modify` too to move them. |
+| `doc.download`                                        | Save the signed file.                                                                                      |
+| `doc.sign`                                            | Sign any field, and store validation data, which the group scope doesn't cover.                            |
 
 If you set `revocation` in [`SignatureConfig`](/docs/native/apple/reference/embedpdf#api-39e1e6b386ba29330042cc2e) so signatures stay checkable for years, a signer
-without `doc.sign` can't store the answers. Store them where you hold that permission, with
+without `doc.sign` can't store the answers, and the result doesn't say so: its `validationInfo` and
+`validationInfoError` are both `nil`. Store them where you hold that permission, with
 [`SignatureCapability/addValidationInfo(_:)`](/docs/native/apple/reference/embedpdf#api-f63585600b390f0365f61ee0).
 
 > Important: Groups decide who writes a field, not who reads it. Every signer sees every value. The
@@ -168,7 +169,10 @@ with `setValue(_:for:)`.
 ### What a signer can't do
 
 Filling in someone else's field throws `permission-denied`. [`FormCapability/setValues(_:)`](/docs/native/apple/reference/embedpdf#api-c2756e4d6c13b34897f508d5) writes
-the fields it may and lists the others in `failed`, and `reset()` clears only the signer's own.
+the fields it may and lists the others in `failed`, and `reset()` puts every field
+this signer may fill in back to its default, or empties it, except pictures and drawn signatures. That includes read-only fields in the signer's group,
+such as terms you filled in for them, and `.anyone` fields that no signature has locked, whoever filled them in.
+To spare those, pass only the fields the signer types in.
 
 There's no call that sums up a person's rights. Ask per field, as your interface needs it:
 [`FormCapability/canFill(_:)`](/docs/native/apple/reference/embedpdf#api-b1585b436e2034a1486a15ce) for a value, [`SignatureCapability/canSign(_:)`](/docs/native/apple/reference/embedpdf#api-b51ca2356eada278a5b0c6ca) for a signature and
@@ -177,12 +181,14 @@ signer can't fill in inert.
 
 ## Guide them to what's left
 
-[`FormCapability/validate()`](/docs/native/apple/reference/embedpdf#api-e0f013f9ef387b6ccf1ea454) returns the signer's own required fields and the ones still `missing`,
-which makes a counter. A required signature field counts as missing until a mark is drawn in it. This
+[`FormCapability/validate()`](/docs/native/apple/reference/embedpdf#api-e0f013f9ef387b6ccf1ea454) returns the `required` fields this signer may fill in or sign, those for
+`.anyone` included, and the ones still `missing`, which makes a counter. A `date-signed` field is in neither list,
+because `finish` fills it in. A required signature field counts as missing until a mark is drawn in it. This
 puts the reader over a bar with Next and Finish:
 
 ```swift
 import EmbedPDF
+import EmbedPDFModels
 import EmbedPDFUI
 import SwiftUI
 
@@ -217,24 +223,39 @@ struct SigningBar: View {
   @State private var isAsking = false
   @State private var isFinishing = false
   @State private var message: String?
+  /// The answers the form refused, by field name, each until its field takes another one.
+  @State private var refused: [String: String] = [:]
+  /// Whether a write ever failed. The model's `error` forgets it when a later write lands.
+  @State private var writeFailed = false
 
   var body: some View {
     HStack {
       if let progress {
         Text("\(progress.required.count - progress.missing.count) of \(progress.required.count)")
-        Button("Next") { Task { await goToNext(progress.missing) } }
+        Button("Next") { Task { await goToNext() } }
           .disabled(progress.missing.isEmpty)
       }
       if canFinish {
-        Button("Finish") { isAsking = true }
+        Button("Finish") { Task { await askToFinish() } }
           .disabled(isFinishing)
       }
       if let message { Text(message) }
     }
     .confirmationDialog("Sign this contract?", isPresented: $isAsking, titleVisibility: .visible) {
       Button("I agree, sign it") { Task { await finish() } }
+    } message: {
+      // Signing can't be undone. What didn't land is gone from a box whose page has scrolled away, and
+      // nothing else says so.
+      if !refused.isEmpty || writeFailed {
+        Text(
+          ((refused.isEmpty ? [] : ["The contract doesn't have these answers:"]) + refused.values.sorted()
+            + (writeFailed ? ["Something couldn't be saved earlier. Check your answers."] : []))
+            .joined(separator: "\n"))
+      }
     }
+    .onChange(of: session.form?.error) { if session.form?.error != nil { writeFailed = true } }
     .task(id: session.document.id) { await follow() }
+    .task(id: session.document.id) { await followAnswers() }
   }
 
   private func follow() async {
@@ -255,8 +276,42 @@ struct SigningBar: View {
     }
   }
 
-  private func goToNext(_ missing: [FormField]) async {
-    guard let field = missing.first else { return }
+  private func followAnswers() async {
+    guard let form = try? await session.viewer.form(for: session.document) else { return }
+    for await event in form.events {
+      switch event {
+      case let .validationRejected(field, messages):
+        // With JavaScript on, `messages` isn't a reason to show: use only a text of your own.
+        let reason = messages.first ?? "That value doesn't fit."
+        refused[field.name] = "“\(field.alternateName ?? field.name)”: \(reason)"
+        message = refused[field.name]
+      case let .valueChanged(field, _): refused[field.name] = nil
+      default: break
+      }
+    }
+  }
+
+  private func askToFinish() async {
+    // Text in an open editor first, so the question can name what the form refuses.
+    await session.form?.commitDrafts()
+    message = nil
+    isAsking = true
+  }
+
+  private func goToNext() async {
+    guard let layer = session.form else { return }
+    message = nil
+    // Text in an open editor isn't in the form yet, so its field would still count as missing.
+    await layer.commitDrafts()
+    do {
+      let form = try await session.viewer.form(for: session.document)
+      if let field = try await form.validate().missing.first { await go(to: field) }
+    } catch {
+      message = error.localizedDescription
+    }
+  }
+
+  private func go(to field: FormField) async {
     let viewer = session.viewer
     do {
       if field.family == .text {
@@ -283,13 +338,20 @@ struct SigningBar: View {
     isFinishing = true
     defer { isFinishing = false }
     do {
-      // Through the form model, so text still in an open editor is part of what is signed.
-      switch try await form.finish(with: signer) {
+      // Through the form model, so text still in an open editor is part of what is signed. It refuses
+      // while a box holds text that didn't land. The signer has seen that and agreed, so then sign
+      // what the contract does hold.
+      let agreedWithout = !refused.isEmpty || writeFailed
+      let result =
+        agreedWithout
+        ? try await session.viewer.signatures(for: session.document).finish(with: signer)
+        : try await form.finish(with: signer)
+      switch result {
       case .signed:
         message = "Signed. Save the document to keep it."
       case .incomplete(let missing, let invalid):
         message = "\(missing.count) missing, \(invalid.count) to correct"
-        await goToNext(missing + invalid.map(\.field))
+        if let field = missing.first ?? invalid.first?.field { await go(to: field) }
       }
     } catch PDFError.Code.operationCancelled {
       message = "Not signed"
@@ -299,6 +361,9 @@ struct SigningBar: View {
   }
 }
 ```
+
+Don't send people a contract with a checkbox field that has several boxes, such as "Yes" and "No". A tap on
+"No" checks "Yes", and they'd sign that. Use a radio group: [Forms](/docs/native/apple/forms-and-signatures).
 
 Two things to know about Next. The cursor only goes into a text box, so for a signature, a checkbox
 or a choice the bar scrolls the field into view instead. And
@@ -329,17 +394,21 @@ person to those fields. `.signed` carries the result. Save the document then.
 Finishing locks the signer's part, so later signers can't change it: every other field in the group
 except its signature fields, and every `.anyone` field that holds a value. In a form without groups it
 locks the fields that belong to no group and hold a value. Pass `lock: .fields(lock:)` in
-`SignatureFinishOptions` to choose others, or `.without` for none. An empty `.anyone` field stays
+`SignatureFinishOptions` to choose others. `.without` doesn't unlock anything in a form with groups: it
+leaves the choice to `sign`, which locks the rest of the group and every filled `.anyone` field too. An empty `.anyone` field stays
 open for the next signer.
 
-| `finish` throws       | What happened                                                                   |
-| --------------------- | ------------------------------------------------------------------------------- |
-| `not-found`           | There's no field left that this person may sign.                                |
-| `permission-denied`   | The field you named isn't theirs to sign.                                       |
-| `conflict`            | Another `finish` or a two-step signing is under way, or the form kept changing. |
-| `invalid-input`       | No signer is set.                                                               |
-| `operation-failed`    | The key or the timestamp authority failed.                                      |
-| `operation-cancelled` | The task was cancelled.                                                         |
+| `finish` throws       | What happened                                                                                                          |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `not-found`           | There's no field left that this person may sign.                                                                       |
+| `permission-denied`   | The field you named isn't theirs to sign.                                                                              |
+| `conflict`            | The field you named is already signed, another `finish` or a two-step signing is under way, or the form kept changing. |
+| `invalid-input`       | No signer is set, or the form refuses text that was still in an editor.                                                |
+| `operation-failed`    | The key or the timestamp authority failed.                                                                             |
+| `operation-cancelled` | The task was cancelled.                                                                                                |
+
+`FormLayerModel`'s `finish` first writes the text still in an editor. When that write fails, it throws the
+write's error instead, such as `not-found` for a field that can't be changed.
 
 The marks and values stay in the document after any of these, so the person can try again.
 
@@ -355,10 +424,16 @@ and the earlier ones are locked.
 
 Each signature seals the file as it was, and the next signer's work reads as `.permitted` for the
 earlier ones, so all of them stay `.valid`. To check that on your side, validate the file as
-[Signatures](/docs/native/apple/signatures) describes. When [`SignatureCapability/unsignedFields()`](/docs/native/apple/reference/embedpdf#api-dfbe77613e4887b694092e45) is empty, everyone has
-signed.
+[Signatures](/docs/native/apple/signatures) describes. Everyone has signed when each signature field you placed
+has a verdict that is `.valid` and was made with that signer's own certificate: compare the first entry of its
+`path` with the certificate you know for them. `signerName` isn't enough, since two people can share a name, and in
+another app one person can sign every field.
 
-If the first signer certifies the document, use level `2`. Level `1` allows no other signature.
+An empty [`SignatureCapability/unsignedFields()`](/docs/native/apple/reference/embedpdf#api-dfbe77613e4887b694092e45) doesn't show that everyone has signed: it also leaves out broken
+signatures and fields somebody deleted.
+
+If the first signer certifies the document, use level `2`, and add `.certification` to your trust
+anchor's `uses` when you check the file. Level `1` allows no other signature.
 
 ### A form with no groups
 

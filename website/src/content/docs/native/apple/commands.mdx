@@ -115,7 +115,8 @@ no document, or one that's still loading, locked or failed, it can still show. L
 menus by its id.
 
 > Important: Without [`PDFViewer/setCommandsPlatform(_:)`](/docs/native/apple/reference/embedpdf#api-cc3998fbe30fd0455d1f2896), a copy throws
-> [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc), but `document:download` reports `.executed` and saves nothing.
+> [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc), but `document:download` and `snapshot:save` report `.executed` and
+> save nothing.
 
 ## Show a command
 
@@ -198,15 +199,15 @@ struct CommandReaderScreen: View {
 
 A scroll is a revision too, so the read runs often. Compare before you redraw, as the snippet does.
 
-| Member                      | Use it for                                                        |
-| --------------------------- | ----------------------------------------------------------------- |
-| `label`                     | the button's title, already translated                            |
-| `enabled`, `disabledReason` | graying it out, and the sentence that says why, when there is one |
-| `visible`                   | leaving it out                                                    |
-| `active`, `pressable`       | a pressed look; `pressable` says the command is a toggle at all   |
-| `icon`, `iconAccent`        | your own artwork                                                  |
-| `shortcuts`                 | a hint in the menu                                                |
-| `menu`                      | the menu it opens, when it opens one                              |
+| Member                      | Use it for                                                                                                                                                                                             |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `label`                     | the button's title, already translated. A `tool:` command's is the tool's id, such as `free-text-callout`, unless the translation plugin is installed: [Translations](/docs/native/apple/translations) |
+| `enabled`, `disabledReason` | graying it out, and the sentence that says why, when there is one                                                                                                                                      |
+| `visible`                   | leaving it out                                                                                                                                                                                         |
+| `active`, `pressable`       | a pressed look; `pressable` says the command is a toggle at all                                                                                                                                        |
+| `icon`, `iconAccent`        | your own artwork                                                                                                                                                                                       |
+| `shortcuts`                 | a hint in the menu                                                                                                                                                                                     |
+| `menu`                      | the menu it opens, when it opens one                                                                                                                                                                   |
 
 `icon` is only a name, such as `zoom-in`. The package ships no artwork for it, so map the names you
 use to SF Symbols or images of your own.
@@ -226,7 +227,7 @@ let approve = CommandDefinition(
   categories: ["review"],
   handler: CommandHandler(
     run: { context in
-      // Your work goes here. A throw fails the command with that error.
+      // Your work goes here. A throw fails the command, and `execute` throws a `PDFError`.
       print("Approved", context.documentId ?? "nothing")
     },
     enabled: { $0.documentId != nil }))
@@ -241,12 +242,13 @@ case let .rejected(reason): print("Refused:", reason)
 
 [`CommandsCapability/execute(_:document:args:)`](/docs/native/apple/reference/embedpdf#api-8739cf2aaa64786eda35c1ce) returns `.executed`, or `.rejected` with
 `.notFound`, `.disabled` or `.hidden`. It asks the hooks again when it's called, so a button that's a
-moment out of date can't run a disabled command. If `run` throws, `execute` throws the same error and
-[`CommandsCapability/events`](/docs/native/apple/reference/embedpdf#api-1c74f6f0a07fa5d01491444d) reports `.executionFailed`. The bytes you pass as `args` reach `run` as
+moment out of date can't run a disabled command. If `run` throws, [`CommandsCapability/events`](/docs/native/apple/reference/embedpdf#api-1c74f6f0a07fa5d01491444d)
+reports `.executionFailed` and `execute` throws a [`PDFError`](/docs/native/apple/reference/embedpdf#api-566cd64b967966a468a8a4b5): yours if `run` threw one, `operation-cancelled`
+for a `CancellationError`, otherwise `operation-failed`. The bytes you pass as `args` reach `run` as
 `argsJson`.
 
 > Important: `enabled`, `active`, `visible`, `iconAccent` and `locked` run on the viewer's kernel
-> thread, at most once per change in the viewer. Answer from state you already have. A hook that
+> thread. Answer from state you already have. A hook that
 > waits for the main actor stalls the engine.
 
 State the hooks need from your app goes in with [`CommandsCapability/setAppState(_:)`](/docs/native/apple/reference/embedpdf#api-2d6e484a016ec462f0e0eaa0), as JSON. Each
@@ -261,7 +263,9 @@ A command can also open a panel, a menu or a sheet instead of running code. That
 
 ### Replace a standard command
 
-Registering an id that's taken throws [`PDFError/Code/conflict`](/docs/native/apple/reference/embedpdf#api-4d8d25472942dc18b78a57d7), unless you pass `replace: true`.
+Registering an id that's taken throws [`PDFError/Code/conflict`](/docs/native/apple/reference/embedpdf#api-4d8d25472942dc18b78a57d7), unless you pass `replace: true`. The
+`tool:<id>` commands are different: yours replaces one without an
+error, apart from `tool:pointer`, `tool:pan`, `tool:zoom` and, with the `.render` list, `tool:snapshot`.
 The replacement is a whole new command: nothing carries over, its shortcuts included.
 [`Registration/unregister()`](/docs/native/apple/reference/embedpdf#api-1e1d770682f43f3e1fa9f9b2) brings a standard command back.
 
@@ -278,7 +282,8 @@ replacement.unregister()
 
 ## Keyboard shortcuts
 
-The package binds no keys. Pass each key press to
+The package binds none of these keys. Two views in `EmbedPDFUI` bind their own: `HistoryControls` takes
+Command-Z and Shift-Command-Z, and `AttachmentPanel` Shift-Command-O. Pass each key press to
 [`CommandsCapability/matchStroke(_:isMac:inTextField:)`](/docs/native/apple/reference/embedpdf#api-10f81f243950bc6ef1473d10), which finds the command for the active
 document, and run what it returns:
 
@@ -300,7 +305,7 @@ struct KeyboardReaderScreen: View {
     PDFReaderView(model: model)
       .focusable()
       .focused($focused)
-      .onKeyPress(phases: .down) { press in
+      .onKeyPress(phases: [.down, .repeat]) { press in
         guard let commands, let session else { return .ignored }
         let stroke = CommandKeyStroke(press)
         // SwiftUI wants its answer now, so the match runs after the key is taken.
@@ -329,7 +334,8 @@ extension CommandKeyStroke {
     let names: [KeyEquivalent: String] = [
       .leftArrow: "ArrowLeft", .rightArrow: "ArrowRight", .upArrow: "ArrowUp",
       .downArrow: "ArrowDown", .home: "Home", .end: "End", .escape: "Escape",
-      .delete: "Backspace", .deleteForward: "Delete", .return: "Enter",
+      // The Mac's Delete key sends U+007F, not the character of `.delete`.
+      .delete: "Backspace", KeyEquivalent("\u{7F}"): "Backspace", .deleteForward: "Delete", .return: "Enter",
     ]
     self.init(
       key: names[press.key] ?? String(press.key.character),
@@ -340,18 +346,19 @@ extension CommandKeyStroke {
 
 struct ShortcutsSheet: View {
   let commands: CommandsCapability
-  @State private var rows: [(label: String, keys: String)] = []
+  @State private var rows: [(id: String, label: String, keys: String)] = []
 
   var body: some View {
-    List(rows, id: \.keys) { LabeledContent($0.label, value: $0.keys) }
+    List(rows, id: \.id) { LabeledContent($0.label, value: $0.keys) }
       .task {
-        var rows: [(label: String, keys: String)] = []
+        var rows: [(id: String, label: String, keys: String)] = []
         for binding in (try? await commands.shortcuts()) ?? [] {
           guard let command = try? await commands.resolve(binding.commandId) else { continue }
           // "Mod+=" is Command on an Apple device. There's no formatter in the package.
           let keys = binding.shortcut.replacingOccurrences(of: "Mod+", with: "⌘")
             .replacingOccurrences(of: "Shift+", with: "⇧")
-          rows.append((command.label, keys))
+          // Two commands can share a shortcut, and one can have several.
+          rows.append(("\(binding.commandId) \(binding.shortcut)", command.label, keys))
         }
         self.rows = rows
       }
@@ -369,17 +376,22 @@ A shortcut is modifiers and a key joined with `+`, such as `Mod+Shift+A`. The mo
 `isMac` is `true`, which suits a hardware keyboard on an iPad too. Keys have the names the web gives
 them, such as `ArrowRight`, `Escape` and `Enter`. An unknown modifier makes `register` throw.
 
-| Shortcut                                 | Command                                                               |
-| ---------------------------------------- | --------------------------------------------------------------------- |
-| `Mod+=`, `Mod+-`                         | `zoom:in`, `zoom:out`                                                 |
-| `ArrowRight`, `ArrowLeft`, `Home`, `End` | `page:next`, `page:previous`, `page:first`, `page:last`               |
-| `V`, `H`, `Z`                            | `tool:pointer`, `tool:pan`, `tool:zoom`                               |
-| `Mod+C`                                  | `selection:copy`, or `snapshot:copy` when that's the one that can run |
-| `Delete`, `Backspace`                    | `annotation:delete`                                                   |
-| `Mod+Z`                                  | `history:undo`                                                        |
-| `Mod+Shift+Z`, `Mod+Y`                   | `history:redo`                                                        |
-| `Mod+S`, `Mod+P`                         | `document:download`, `document:print`                                 |
-| `Escape`                                 | `snapshot:clear`                                                      |
+| Shortcut                                                    | Command                                                               |
+| ----------------------------------------------------------- | --------------------------------------------------------------------- |
+| `Mod+=`, `Mod+-`, and `Mod+NumpadAdd`, `Mod+NumpadSubtract` | `zoom:in`, `zoom:out`                                                 |
+| `ArrowRight`, `ArrowLeft`, `Home`, `End`                    | `page:next`, `page:previous`, `page:first`, `page:last`               |
+| `V`, `H`, `Z`                                               | `tool:pointer`, `tool:pan`, `tool:zoom`                               |
+| `Mod+C`                                                     | `selection:copy`, or `snapshot:copy` when that's the one that can run |
+| `Delete`, `Backspace`                                       | `annotation:delete`                                                   |
+| `Mod+Z`                                                     | `history:undo`                                                        |
+| `Mod+Shift+Z`, `Mod+Y`                                      | `history:redo`                                                        |
+| `Mod+S`, `Mod+P`                                            | `document:download`, `document:print`                                 |
+| `Escape`                                                    | `snapshot:clear`                                                      |
+
+`tool:zoom` and its `Z` key turn on a tool that does nothing until you add a handler: [Panels and toolbars](/docs/native/apple/panels-and-toolbars).
+
+The two `Numpad` shortcuts match only a [`CommandKeyStroke`](/docs/native/apple/reference/embedpdf#api-58b1d38e38ace44100e34482) with its `code` set. SwiftUI's `KeyPress`
+doesn't have one, so the sample can't zoom in with the keypad's plus key.
 
 When several commands share a stroke, one that can run wins. A match can carry a `refusal`, for a
 command that's turned off, not allowed or locked: show its `message` instead of running it.
@@ -395,18 +407,19 @@ wrote them, `Mod+=` and all, and the package has no formatter for them:
 ```swift
 struct ShortcutsSheet: View {
   let commands: CommandsCapability
-  @State private var rows: [(label: String, keys: String)] = []
+  @State private var rows: [(id: String, label: String, keys: String)] = []
 
   var body: some View {
-    List(rows, id: \.keys) { LabeledContent($0.label, value: $0.keys) }
+    List(rows, id: \.id) { LabeledContent($0.label, value: $0.keys) }
       .task {
-        var rows: [(label: String, keys: String)] = []
+        var rows: [(id: String, label: String, keys: String)] = []
         for binding in (try? await commands.shortcuts()) ?? [] {
           guard let command = try? await commands.resolve(binding.commandId) else { continue }
           // "Mod+=" is Command on an Apple device. There's no formatter in the package.
           let keys = binding.shortcut.replacingOccurrences(of: "Mod+", with: "⌘")
             .replacingOccurrences(of: "Shift+", with: "⇧")
-          rows.append((command.label, keys))
+          // Two commands can share a shortcut, and one can have several.
+          rows.append(("\(binding.commandId) \(binding.shortcut)", command.label, keys))
         }
         self.rows = rows
       }

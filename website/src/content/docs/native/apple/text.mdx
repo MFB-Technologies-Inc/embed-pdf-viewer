@@ -96,7 +96,7 @@ progress.cancel()
 ```
 
 A regular expression uses JavaScript's syntax in Unicode mode, without lookaround and
-backreferences. `\d`, `\w` and `\b` know only ASCII. `matchCase` and `wholeWord` work with it;
+backreferences, in at most 512 characters. `\d`, `\w` and `\b` know only ASCII. `matchCase` and `wholeWord` work with it;
 `matchDiacritics` and `ignoreWhitespace` don't. Any of these that search can't run, and a pattern
 with a mistake in it, throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc) with the reason in `detail`. There's
 no call that checks a pattern first, so run the search and show the error.
@@ -217,7 +217,10 @@ the selection's geometry and text. [`SelectionCapability/select(_:)-(SearchHit)`
 search hit's characters, as the snippet above does.
 
 [`SelectionCapability/rects(on:)`](/docs/native/apple/reference/embedpdf#api-8d76227418d8217f3978b8ed) gives the selection's boxes on one page, in page space, to
-draw a highlight. [`SelectionCapability/readText()`](/docs/native/apple/reference/embedpdf#api-ef8e33c34339364eaa7d8783) reads the selected text, pages joined with
+draw a highlight. The boxes need the page's text to be loaded, and
+showing the page doesn't load it. Until then `rects(on:)`, `segments(on:)`, `anchor()` and the ends in
+`snapshot()` can be empty right after a select, so call [`SelectionCapability/ensureLoaded(_:)`](/docs/native/apple/reference/embedpdf#api-cfd2835343a439512173a986) for the
+page first. [`SelectionCapability/readText()`](/docs/native/apple/reference/embedpdf#api-ef8e33c34339364eaa7d8783) doesn't need that. It reads the selected text, pages joined with
 a newline. Reading text needs `doc.text.copy`; selecting needs `doc.text.select`.
 
 Indices are PDFium character indices, the space search hits use, not offsets into a Swift
@@ -322,7 +325,9 @@ struct SelectionMenu: View {
 A selection or a search match is only drawn on screen. To write it into the PDF, make it an
 annotation, with the annotation plugin installed.
 [`AnnotationDraftsCapability/createFromSelection(tool:clear:)`](/docs/native/apple/reference/embedpdf#api-450c257aa71bcaff09aa4e56) marks the selection, as the menu
-above does, with one annotation per page. It takes the other text markup tools too, such as
+above does, with one annotation per page. It skips pages whose text isn't loaded, so after `selectAll()` or another
+select in code, call [`SelectionCapability/ensureLoaded(_:)`](/docs/native/apple/reference/embedpdf#api-cfd2835343a439512173a986) for each page first. On a long document, the list it
+returns can miss some of the new annotations ([Annotations](/docs/native/apple/annotations)). It takes the other text markup tools too, such as
 [`ToolID/underline`](/docs/native/apple/reference/embedpdf#api-df59fde99da8ccfe94376344). For search matches, build the highlight from the segments:
 
 ```swift
@@ -355,7 +360,9 @@ For a find bar or a drag-to-select overlay in your own interface, `EmbedPDFModel
 
 The overlay draws no handles at the ends of a selection. To add them, take the ends from
 [`SelectionCapability/snapshot()`](/docs/native/apple/reference/embedpdf#api-bbfeebaa894e23e61d0ed570), whose `start` and `end` each have a `rect`, and call
-[`SelectionCapability/extend(to:on:)`](/docs/native/apple/reference/embedpdf#api-5ce85985e5f9777c83be1fb0) as the end handle is dragged.
+[`SelectionCapability/extend(to:on:)`](/docs/native/apple/reference/embedpdf#api-5ce85985e5f9777c83be1fb0) as the end handle is dragged. That moves the end the selecting
+finished at, which is the `start` after a drag backward. When the snapshot's `direction` isn't
+`.forward`, select its range again with [`SelectionCapability/select(_:)-(SelectionInput)`](/docs/native/apple/reference/embedpdf#api-af25d52048c03b521d01489e) first.
 
 The overlay also takes its color as `tint`, and ignores the `color` and `handles` in
 `SelectionSettings`; those are for a view of your own. The third setting, `dragThresholdPx`, is how

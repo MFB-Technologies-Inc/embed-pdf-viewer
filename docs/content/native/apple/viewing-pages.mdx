@@ -126,12 +126,17 @@ struct ArrangedReader: View {
         Picker("Layout", selection: $arrangement) {
           ForEach(PageArrangement.allCases) { Text($0.rawValue).tag($0) }
         }
+        .disabled(!isReady)
       }
       .onChange(of: arrangement) { _, arrangement in
         guard case let .ready(session) = model.phase else { return }
         Task { try? await session.reader.stage.updateSettings(arrangement.settings) }
       }
       .task { await model.open(url) }
+  }
+
+  private var isReady: Bool {
+    if case .ready = model.phase { true } else { false }
   }
 }
 ```
@@ -174,10 +179,17 @@ to 1 for one view point per PDF point. For a page as large as it prints, set it 
 view points per inch divided by 72. The package doesn't know the display's physical size, so you
 supply that.
 
-The zoom tool ([`ToolID/zoom`](/docs/native/apple/reference/embedpdf#api-694e8d3ebdd82bd74fd8cc1a)) zooms into a dragged box, and a click zooms one step. No view draws
-the box: read it with [`StageCapability/zoomBox()`](/docs/native/apple/reference/embedpdf#api-f1c0bdb5bef6a62edb9686f4), in view points, and draw it over the reader.
-From a gesture of your own, call [`StageCapability/beginZoomDrag(at:)`](/docs/native/apple/reference/embedpdf#api-bd4dcf124f2c4294171ca99d),
-[`StageCapability/moveZoomDrag(to:)`](/docs/native/apple/reference/embedpdf#api-48f351b104bb92830b6b8dcf) and [`StageCapability/endZoomDrag(zoomOut:)`](/docs/native/apple/reference/embedpdf#api-c731c0d2f3caf878f3afabcf).
+To zoom into a box the user drags, call [`StageCapability/beginZoomDrag(at:)`](/docs/native/apple/reference/embedpdf#api-bd4dcf124f2c4294171ca99d),
+[`StageCapability/moveZoomDrag(to:)`](/docs/native/apple/reference/embedpdf#api-48f351b104bb92830b6b8dcf) and [`StageCapability/endZoomDrag(zoomOut:)`](/docs/native/apple/reference/embedpdf#api-c731c0d2f3caf878f3afabcf) from a gesture of your own, with
+points in the reader's view, and [`StageCapability/cancelZoomDrag()`](/docs/native/apple/reference/embedpdf#api-2836e7f0a887f65844a76ca1) when it's interrupted. A drag that didn't move
+zooms one step. No view draws the box: read it with [`StageCapability/zoomBox()`](/docs/native/apple/reference/embedpdf#api-f1c0bdb5bef6a62edb9686f4), in view points, and draw it over
+the reader.
+
+The zoom tool ([`ToolID/zoom`](/docs/native/apple/reference/embedpdf#api-694e8d3ebdd82bd74fd8cc1a)) doesn't make those calls by itself, so it does nothing as it comes. To make it work,
+register a handler for tools that enable `zoom-box`, as the pin tool in [Panels and toolbars](/docs/native/apple/panels-and-toolbars) does for `pin`.
+Send each sample's `viewport` point through one stream and make the calls from the task that reads it, so they stay
+in order. Skip a repeated tap, as that sample does, or one quick tap can zoom two steps. Also set the model's
+`doubleTapZoom` to `.off` while the tool is active, or two quick taps run the reader's own double-tap zoom as well.
 
 ### Turn gestures off
 
@@ -202,7 +214,7 @@ to `.instant` for all of them.
 ```swift
 let stage = try await viewer.stage(for: document)
 
-// Fit a paragraph to the view's width, its top a third of the way down.
+// Fit a paragraph to the view's width, its middle a third of the way down.
 try await stage.reveal(
   page,
   options: StageRevealOptions(
@@ -256,15 +268,17 @@ the rest:
 struct PageControls: View {
   let session: PDFReaderModel.Session
   @State private var zoom: Double?
+  @State private var canGoBack = false
+  @State private var canGoOn = false
 
   var body: some View {
     let stage = session.reader.stage
     HStack {
       Button("Previous", systemImage: "chevron.left") { Task { try? await stage.previousPage() } }
-        .disabled(session.reader.pageIndex == 0)
+        .disabled(!canGoBack)
       Text("Page \(session.reader.pageIndex + 1) of \(session.pages.count)")
       Button("Next", systemImage: "chevron.right") { Task { try? await stage.nextPage() } }
-        .disabled(session.reader.pageIndex + 1 >= session.pages.count)
+        .disabled(!canGoOn)
       Button("Zoom out", systemImage: "minus") { Task { try? await stage.zoomOut() } }
         .keyboardShortcut("-")
       if let zoom { Text(zoom, format: .percent.precision(.fractionLength(0))) }
@@ -275,26 +289,40 @@ struct PageControls: View {
     .labelStyle(.iconOnly)
     .task {
       let events = stage.events
-      zoom = try? await stage.zoomLevel()
+      await read(stage)
       for await event in events {
-        if case let .zoomChanged(change) = event { zoom = change.level }
+        switch event {
+        case .pageChanged, .zoomChanged, .settingsChanged, .viewportChanged: await read(stage)
+        default: break
+        }
       }
     }
+  }
+
+  /// Side by side, the last page isn't the only one without a next, so ask instead of counting.
+  private func read(_ stage: StageCapability) async {
+    zoom = try? await stage.zoomLevel()
+    canGoBack = await (try? stage.canGoPrevious()) ?? false
+    canGoOn = await (try? stage.canGoNext()) ?? false
   }
 }
 ```
 
-The current page is the one that fills most of the view, or the first page of its spread.
+If your app adds or removes pages while the reader is open, these controls need two more things: the count from
+[`StageCapability/pageCount()`](/docs/native/apple/reference/embedpdf#api-8d9553e9feeb00112b7c3f8b), and another read when `viewer.documentEvents` sends `.pagesChanged`. See [Pages](/docs/native/apple/pages).
+
+The current page is the one that fills most of the view, or the first page of its spread. After a jump to a page, link
+or search match, it's the page you went to, even when that's the second of its spread.
 [`StageCapability/currentPages()`](/docs/native/apple/reference/embedpdf#api-79e18bcc206d25106d0c7c47) lists the pages navigation steps past together.
 
-| Event              | Arrives when                                                                                                                                           |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `.pageChanged`     | The current page changes                                                                                                                               |
-| `.zoomChanged`     | The level or the mode changes                                                                                                                          |
-| `.cameraChanged`   | The view moves at all, many times a second in a scroll                                                                                                 |
-| `.motionEnded`     | An animated move or a fling stops. [`StageCapability/isMoving()`](/docs/native/apple/reference/embedpdf#api-eb6faa15caf2609ccf89ba49) asks at any time |
-| `.settingsChanged` | A setting changes, from code or a responsive rule                                                                                                      |
-| `.viewportChanged` | The view's size changes                                                                                                                                |
+| Event              | Arrives when                                                                                                                                                                                                           |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.pageChanged`     | The current page changes                                                                                                                                                                                               |
+| `.zoomChanged`     | The level changes                                                                                                                                                                                                      |
+| `.cameraChanged`   | The view moves at all, many times a second in a scroll                                                                                                                                                                 |
+| `.motionEnded`     | An animated move or a fling stops. [`StageCapability/isMoving()`](/docs/native/apple/reference/embedpdf#api-eb6faa15caf2609ccf89ba49) asks at any time                                                                 |
+| `.settingsChanged` | A setting changes, from code or a responsive rule, or the zoom mode does. Read [`StageCapability/zoomMode()`](/docs/native/apple/reference/embedpdf#api-7a53ba67fb36c8e89ae086bd) then, not the mode in `.zoomChanged` |
+| `.viewportChanged` | The view's size changes                                                                                                                                                                                                |
 
 The readers draw no scrollbar. Build one from [`StageCapability/scrollMetrics()`](/docs/native/apple/reference/embedpdf#api-3fcdaa242ac613175b28a169), which has the
 offset, the content size and the view size, reading it on `.cameraChanged` and moving with
@@ -302,7 +330,7 @@ offset, the content size and the view size, reading it on `.cameraChanged` and m
 
 ## Keyboard
 
-The package binds no keys. Handle them in SwiftUI:
+The readers bind no keys. Handle them in SwiftUI:
 
 ```swift
 struct KeyboardReader: View {

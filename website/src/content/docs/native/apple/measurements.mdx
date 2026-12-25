@@ -8,8 +8,8 @@ title: "Measurements"
 
 Measure distances, perimeters and areas on a page, in the real units of the drawing.
 
-A measurement is an annotation: a line, a polyline or a polygon that carries a scale, with its value as
-its text. [`MeasurementCapability`](/docs/native/apple/reference/embedpdf#api-f46788986feeb9e6cc0be6c7) keeps each page's scale and works out the values. Its plugin needs
+A measurement is an annotation: a line, a polyline or a polygon that carries a scale and a dimension
+`intent`, with its value as its text. [`MeasurementCapability`](/docs/native/apple/reference/embedpdf#api-f46788986feeb9e6cc0be6c7) keeps each page's scale and works out the values. Its plugin needs
 interaction and annotation.
 
 ```swift
@@ -77,8 +77,14 @@ try await measurement.updateSettings(
 A new scale recalculates the measurements already on those pages, and undoes together with them as one
 step. Pass `recalculate: false` to keep their values, at the cost of a page that mixes two scales. The
 call returns a [`ScaleChangeReport`](/docs/native/apple/reference/embedpdf#api-7fb8eb7b0d644998471c6e84) per page. Read `skipped` in it: a locked measurement, or one
-the user may not change, keeps its old value. With one page a failure throws, and with several it comes
-back as `.scaleFailed`.
+the user may not change, keeps its old value. When you name one page a failure throws. With several, or
+`.all`, it comes back as `.scaleFailed`.
+
+> Warning: `clearScale` doesn't bring back the values another app's scale gave. That scale returns, but the
+> measurements on the page are recalculated with your `defaultScale`, or with `recalculate: false` keep the
+> values they have now. To go back, undo the change that set your scale instead of clearing it. When it's too
+> late for that, write the `measure` of [`MeasurementCapability/pageScale(_:)`](/docs/native/apple/reference/embedpdf#api-60020024cb134872c0257275) to each measurement after the
+> clear, with the `measure` of its patch. On a page with several scales that's only the one in the middle.
 
 ## Calibrate from a known length
 
@@ -153,9 +159,10 @@ The unit has to be one of [`MeasurementCapability/units()`](/docs/native/apple/r
 
 [`MeasurementCapability/setUnit(_:unit:options:)`](/docs/native/apple/reference/embedpdf#api-e6fd734f4859bb9d33b798ee) changes the length unit and
 [`MeasurementCapability/setAreaUnit(_:unit:options:)`](/docs/native/apple/reference/embedpdf#api-ded8c0a69eb408858e6f285d) the area unit, one of
-[`MeasurementCapability/areaUnits()`](/docs/native/apple/reference/embedpdf#api-857dd1ac2a91d6c906b268ea): a length unit with a `2`, such as `m2`, or `ha` or `acre`.
+[`MeasurementCapability/areaUnits()`](/docs/native/apple/reference/embedpdf#api-857dd1ac2a91d6c906b268ea): a length unit with a `2`, such as `m2`, or `ha` or
+`acre`. Set the length unit first: it sets the area unit to match.
 [`MeasurementCapability/setPrecision(_:precision:options:)`](/docs/native/apple/reference/embedpdf#api-af788c49ced4b3dcc6ab69d9) takes a power of ten: `100` writes two decimals. An
-area in `acre` needs more decimals than one in `ft2`, or a room reads `0.0 acre`.
+area in `acre` needs more decimals than one in `ft2`, or a room reads `0.00 acre`.
 
 Feet and inches need a [`PdfMeasurement`](/docs/native/apple/reference/embedpdf#api-169b20c2caefd63125e4d7d3) of your own, with two distance formats:
 
@@ -222,18 +229,31 @@ A distance without a caption reads `false`. A perimeter or an area that never ha
 The scale is saved in the PDF as a viewport on the page, the standard form, so other apps can read it and you
 read theirs. [`MeasurementCapability/pageScale(_:)`](/docs/native/apple/reference/embedpdf#api-60020024cb134872c0257275) says whose it is:
 
-| `source`   | Whose scale                                              |
-| ---------- | -------------------------------------------------------- |
-| `.owned`   | one set here. Clearing it uncovers what was there before |
-| `.foreign` | one another app wrote                                    |
-| `.default` | none on the page, so your `defaultScale`                 |
+| `source`   | Whose scale                                                                        |
+| ---------- | ---------------------------------------------------------------------------------- |
+| `.owned`   | one set here. Clearing it uncovers what was there before                           |
+| `.foreign` | one another app wrote, whose viewport covers the middle of the page                |
+| `.default` | none of these, so your `defaultScale`. The page can still have viewports elsewhere |
 
-Each measurement also carries a copy of its scale, so it keeps its value in another file. Swift answers one
-scale per page: it has no call that lists the viewports of a page that holds several.
+Each measurement also carries a copy of its scale, so it keeps its value in another file.
+
+### A sheet with several scales
+
+A drawing can hold details at different scales, each in its own viewport. The tools handle that: a
+measurement drawn by hand uses the viewport under its first point, or your `defaultScale` where there is
+none. Calls from code don't. `pageScale(_:)`,
+`measureDistance`, `measureArea` and `createMeasurement` use one scale for the whole page, the one in the table,
+and nothing says when that's the wrong one. No call lists the viewports.
+
+> Important: Don't set a scale on a page whose viewports are right. Yours covers the whole page, for the tools
+> too, and recalculates the measurements already there. `setUnit`, `setAreaUnit` and `setPrecision` do the same
+> with the scale at the middle of the page. When you have to, because the sheet has no viewports
+> or you measure from code, set the scale of one detail at a time and pass `recalculate: false`.
 
 ## Follow changes
 
 [`MeasurementCapability/events`](/docs/native/apple/reference/embedpdf#api-f657b3d0f7f2085206c86dfd) delivers `.scaleChanged` for each page rewritten, and the calibration events.
+An undo or redo of a scale doesn't send it, so read the scale again on history's `.undone` too.
 [`MeasurementCapability/isBusy()`](/docs/native/apple/reference/embedpdf#api-738770fff871eae788249f2c) is `true` while a change runs, and
 [`MeasurementCapability/lastReports()`](/docs/native/apple/reference/embedpdf#api-00ef2bc3cc2964e99dbfd332) has the latest reports.
 

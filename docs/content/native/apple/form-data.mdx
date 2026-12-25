@@ -21,18 +21,21 @@ for failure in result.failed { print(failure.name ?? "?", failure.error.message)
 
 [`FormCapability/exportValues()`](/docs/native/apple/reference/embedpdf#api-6a391fe93108aee0176b8ff3) gives one JSON object with the full field names as keys. Text,
 dropdowns and radio groups are strings, checkboxes are `true` or `false`, and lists are arrays.
-Fields that never had a value aren't in it, and neither are buttons and signatures. Pictures in
-image fields don't come along.
+Fields that never had a value aren't in it, and neither are buttons and signatures. A radio group that was
+emptied again is `null`. An emptied dropdown or list isn't in it, and neither is a text
+field that a reset emptied, so an import leaves what the other copy has. To clear it there, add the name
+yourself, with `null` for a dropdown or a text field and `[]` for a list. Pictures in image fields don't come
+along.
 
 [`FormCapability/importValues(_:)`](/docs/native/apple/reference/embedpdf#api-872d762cad5b13072692575d) takes the same shape, so it's also the way to fill in a form from
 your database: build an object with the names you know. It's one step to undo. Read the result,
 since a problem with one name isn't thrown:
 
-| Result    | What it holds                                                                         |
-| --------- | ------------------------------------------------------------------------------------- |
-| `applied` | The fields that were written                                                          |
-| `skipped` | Names the form doesn't have, and fields this user may not fill in, each with a reason |
-| `failed`  | Entries that couldn't be written, with the error                                      |
+| Result    | What it holds                                                                                                                |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `applied` | The fields that were written                                                                                                 |
+| `skipped` | Names the form doesn't have, fields this user may not fill in, and values of a kind the field can't take, each with a reason |
+| `failed`  | Entries that couldn't be written, with the error                                                                             |
 
 Two things to watch. The import doesn't run the fields' own checks, so follow it with
 [`FormCapability/validateValues()`](/docs/native/apple/reference/embedpdf#api-7edb5bfa17fd7249a891a22c). And if the document itself refuses one entry, the whole import
@@ -40,6 +43,37 @@ fails and nothing is written; [Forms](/docs/native/apple/forms-and-signatures) s
 
 The package doesn't read or write FDF or XFDF. To exchange values with a tool that speaks one of
 them, convert it to and from this JSON.
+
+### Checkboxes with several boxes
+
+> Warning: A checkbox field can have several boxes, such as "Yes" and "No". Every call that moves values
+> knows only that one is checked, not which, and importing that checks the first. So a "No" arrives as a
+> "Yes", and nothing reports it. That goes for `exportValues()`, for a bundle, for
+> [`FormCapability/value(of:)`](/docs/native/apple/reference/embedpdf#api-23114c6c9ffe81338a2c6e4c) written back, and for a duplicate that keeps its values. A saved PDF keeps
+> the box that's checked.
+
+The form layer has the same trouble with a tap: a tap on "No" checks "Yes". So people can't fill in such a
+field in a `PDFReaderView`, and nothing below can repair an answer that was wrong from the start. Use a radio
+group for a question with several answers, or draw the field yourself: [Forms](/docs/native/apple/forms-and-signatures).
+
+When your code or another app fills in such a field, put the checked box's export value in the JSON, here and before you send
+values to a server. After importing a bundle, import these values too:
+
+```swift
+/// The form's values, with the checked box of a checkbox field that has several, such as "Yes" and "No".
+func values(of form: FormCapability) async throws -> String {
+  let json = try await form.exportValues()
+  var values = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] ?? [:]
+  for field in try await form.fields() where field.family == .checkbox && field.widgets.count > 1 {
+    if let box = field.widgets.compactMap(\.toggle).first(where: \.checked) {
+      values[field.name] = box.exportValue
+    }
+  }
+  return String(decoding: try JSONSerialization.data(withJSONObject: values), as: UTF8.self)
+}
+
+_ = try await target.importValues(try await values(of: source))
+```
 
 ## Reset
 
@@ -49,7 +83,8 @@ print(changed.map(\.name))
 ```
 
 [`FormCapability/reset(_:)`](/docs/native/apple/reference/embedpdf#api-fd119782be0f5d427bf63c56) puts back each field's default, or empties a field without one, and
-returns the fields it wrote. Without an argument it resets every field this user may fill in.
+returns the fields whose value changed. Without an argument it resets every field this user may fill in,
+read-only ones included.
 Locked fields, signatures and the pictures in image fields stay as they are.
 
 ## Fill in what you know
@@ -92,7 +127,7 @@ fields for anyone (`.forAnyone`).
 ## Copy the form itself
 
 A bundle holds fields with their settings, scripts, boxes and values, as one JSON text you can
-store in a file or a database:
+store in a file or a database. The value of a `noExport` field stays behind, and nothing reports it:
 
 ```swift
 let bundle = try await source.export([customer.fieldRef])  // or `export()` for the whole form
@@ -106,12 +141,12 @@ print("left out:", imported.droppedJson)
 [`FormCapability/import(_:optionsJSON:)`](/docs/native/apple/reference/embedpdf#api-398b71ae6d20d281f375fd4f) adds them to another document as one step to undo. The
 options are JSON:
 
-| Option        | Values                                                                                                                                                                          |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pages`       | `"same"` (default) needs the very same pages, as in two copies of one file. `"by-position"` puts page 3 on page 3. A list of `{"from": page, "to": page}` pairs says it exactly |
-| `attribution` | `"restore"` (default) keeps who created each field. `"stamp"` makes them yours                                                                                                  |
-| `values`      | `false` leaves the values out. Default `true`                                                                                                                                   |
-| `history`     | `false` keeps the import out of undo                                                                                                                                            |
+| Option        | Values                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pages`       | `"same"` (default) needs the very same pages, as in two copies of one file. `"by-position"` puts page 3 on page 3. A list of `{"from": page, "to": page}` pairs says it exactly. Each page is `{"kind": "objectNumber", "objectNumber": 2}`, with the `pageObjectNumber` of a [`PageRef`](/docs/native/apple/reference/embedpdf#api-b959cf245b5f2f3f2086ed2b): the bundle's own page in `from`, this document's in `to` |
+| `attribution` | `"restore"` (default) keeps who created each field. `"stamp"` makes them yours                                                                                                                                                                                                                                                                                                                                          |
+| `values`      | `false` leaves the values out. Default `true`                                                                                                                                                                                                                                                                                                                                                                           |
+| `history`     | `false` keeps the import out of undo                                                                                                                                                                                                                                                                                                                                                                                    |
 
 If a page of the bundle has no counterpart, the import throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc) and
 adds nothing. A bundle carries only the fields' pages when you export some fields, but a repeated
@@ -133,16 +168,17 @@ document's calculation order, in the order they had.
 [`FormCapability/importValues(_:)`](/docs/native/apple/reference/embedpdf#api-872d762cad5b13072692575d) doesn't take a bundle. It would read the bundle's own keys as
 field names and skip them all, so export values for that.
 
-A bundle holds at most 10,000 fields and boxes together, 2,000 pages and 50 MB.
+A bundle holds at most 10,000 fields and boxes together, 2,000 pages, 2,000 pictures, 16 MB of JSON and 50 MB in all.
+A very large form can reach the 16 MB first. Past a limit, the call throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc).
 
 ### Permissions
 
-| Call                                                                                                                                                                                                                                                                                                        | Needs                                                                                                        |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| [`FormCapability/exportValues()`](/docs/native/apple/reference/embedpdf#api-6a391fe93108aee0176b8ff3)                                                                                                                                                                                                       | `doc.forms.read`                                                                                             |
-| [`FormCapability/importValues(_:)`](/docs/native/apple/reference/embedpdf#api-872d762cad5b13072692575d), [`FormCapability/reset(_:)`](/docs/native/apple/reference/embedpdf#api-fd119782be0f5d427bf63c56), [`FormCapability/prefill()`](/docs/native/apple/reference/embedpdf#api-e589e0322fb12c8e477c5c64) | `doc.forms.fill`, or `fields:fill` for a group                                                               |
-| [`FormCapability/export(_:)`](/docs/native/apple/reference/embedpdf#api-9fda06d097c55337dc73c011)                                                                                                                                                                                                           | `doc.forms.read` and `doc.download`                                                                          |
-| [`FormCapability/import(_:optionsJSON:)`](/docs/native/apple/reference/embedpdf#api-398b71ae6d20d281f375fd4f)                                                                                                                                                                                               | `doc.forms.modify`; `doc.forms.import` to restore who created the fields; `doc.forms.script` to keep scripts |
+| Call                                                                                                                                                                                                                                                                                                        | Needs                                                                                                                                                                                                                                           |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`FormCapability/exportValues()`](/docs/native/apple/reference/embedpdf#api-6a391fe93108aee0176b8ff3)                                                                                                                                                                                                       | `doc.forms.read`                                                                                                                                                                                                                                |
+| [`FormCapability/importValues(_:)`](/docs/native/apple/reference/embedpdf#api-872d762cad5b13072692575d), [`FormCapability/reset(_:)`](/docs/native/apple/reference/embedpdf#api-fd119782be0f5d427bf63c56), [`FormCapability/prefill()`](/docs/native/apple/reference/embedpdf#api-e589e0322fb12c8e477c5c64) | `doc.forms.fill`, or `fields:fill` for a group                                                                                                                                                                                                  |
+| [`FormCapability/export(_:)`](/docs/native/apple/reference/embedpdf#api-9fda06d097c55337dc73c011)                                                                                                                                                                                                           | `doc.forms.read` and `doc.download`                                                                                                                                                                                                             |
+| [`FormCapability/import(_:optionsJSON:)`](/docs/native/apple/reference/embedpdf#api-398b71ae6d20d281f375fd4f)                                                                                                                                                                                               | `doc.forms.modify`; `doc.forms.import` to restore who created the fields; `doc.forms.script` to keep scripts; with `"attribution": "stamp"`, `fields:set-group` for the groups of its fields, and `fields:set-group:all` for an `.anyone` field |
 
 A viewer without a scope has them all, unless the PDF's own flags forbid filling in or changing its
 form ([Permissions](/docs/native/apple/permissions)).
@@ -169,6 +205,11 @@ struct FormKiosk: View {
   @State private var progress = ""
   @State private var problem: String?
   @State private var busy = false
+  /// The answers the form refused, by field name, each until its field takes another one.
+  @State private var refused: [String: String] = [:]
+  /// Whether a write ever failed. The model's `error` forgets it when a later write lands.
+  @State private var writeFailed = false
+  @State private var isAsking = false
   /// Goes up for each person; a new one opens the blank form again.
   @State private var visitor = 0
 
@@ -186,11 +227,26 @@ struct FormKiosk: View {
         .padding()
         .background(.bar)
       }
+      .confirmationDialog("Submit it as it is?", isPresented: $isAsking, titleVisibility: .visible) {
+        Button("Submit anyway") { act { try await submitAnswers($0, $1) } }
+        Button("Go back", role: .cancel) {}
+      } message: {
+        Text(
+          ((refused.isEmpty ? [] : ["The form doesn't have these answers:"]) + refused.values.sorted()
+            + (writeFailed ? ["Something couldn't be saved earlier. Check your answers."] : []))
+            .joined(separator: "\n"))
+      }
+      .onChange(of: writeError) { if writeError != nil { writeFailed = true } }
       .task(id: visitor) { await run() }
+  }
+
+  private var writeError: PDFError? {
+    if case let .ready(session) = reader.phase { session.form?.error } else { nil }
   }
 
   /// Opens the form and keeps the count of required fields right.
   private func run() async {
+    (refused, writeFailed, isAsking, problem) = ([:], false, false, nil)
     await reader.open(blankForm, name: "Registration")
     guard case let .ready(session) = reader.phase,
       let form = try? await session.viewer.form(for: session.document)
@@ -200,8 +256,16 @@ struct FormKiosk: View {
     await count(form)
     for await event in events {
       switch event {
-      case .valueChanged, .resynced: await count(form)
-      case let .validationRejected(_, messages): problem = messages.first
+      case let .valueChanged(field, _):
+        refused[field.name] = nil
+        problem = nil
+        await count(form)
+      case .resynced: await count(form)
+      case let .validationRejected(field, messages):
+        // With JavaScript on, `messages` isn't a reason to show: use only a text of your own.
+        let reason = messages.first ?? "That value doesn't fit."
+        refused[field.name] = "“\(field.alternateName ?? field.name)”: \(reason)"
+        problem = refused[field.name]
       default: break
       }
     }
@@ -214,15 +278,23 @@ struct FormKiosk: View {
   }
 
   private func nextEmptyField(_ session: PDFReaderModel.Session, _ form: FormCapability) async throws {
+    // Text in an open editor isn't in the form yet, so its field would still count as empty.
     await session.form?.commitDrafts()
     _ = try await form.focusNext(FormFocusNextOptions(empty: true, wrap: true))
   }
 
   private func send(_ session: PDFReaderModel.Session, _ form: FormCapability) async throws {
-    // Text in an open editor isn't in the form yet.
     await session.form?.commitDrafts()
-    if session.form?.lastRejection != nil { return }
+    // What didn't land is gone from a box whose page has scrolled away, and nothing else says so.
+    if !refused.isEmpty || writeFailed || writeError != nil || session.form?.lastRejection != nil {
+      writeFailed = writeFailed || writeError != nil
+      isAsking = true
+      return
+    }
+    try await submitAnswers(session, form)
+  }
 
+  private func submitAnswers(_ session: PDFReaderModel.Session, _ form: FormCapability) async throws {
     let check = try await form.validateValues()
     guard check.valid else {
       let field = check.missing.first ?? check.invalid.first?.field
@@ -230,6 +302,7 @@ struct FormKiosk: View {
       if let field { try await show(field, session, form) }
       return
     }
+    // Doesn't say which box is checked in a checkbox field with several.
     try await submit(try await form.exportValues())
     // Opening the blank form again leaves nothing of this person's behind.
     visitor += 1
@@ -267,13 +340,22 @@ The scope is what makes it a kiosk: without `doc.forms.modify`, `doc.annotate.mo
 nobody can redesign the form, draw on it or save it. The reader has no search, links or tools,
 because `features` names only `.forms`.
 
+Don't use this with a form that has a checkbox field with several boxes, such as "Yes" and "No": a visitor who
+taps "No" submits "Yes". See "Checkboxes with several boxes" above. A radio group works.
+
 Two steps in `send` are easy to miss. `commitDrafts()` writes the text that's still in an open
-editor, and `lastRejection` tells you a rule refused it. Then the form opens again instead of
+editor, but it doesn't throw. Text that didn't land goes back into its box while the page is loaded, and is
+gone on a page that has scrolled away. So the kiosk keeps a list of refused answers itself and asks before
+it submits without them. Then the form opens again instead of
 resetting. That costs a moment, but [`FormCapability/reset(_:)`](/docs/native/apple/reference/embedpdf#api-fd119782be0f5d427bf63c56) would leave pictures in image fields and
 keep the page and zoom of the last visitor.
 
 "Next empty field" goes to text boxes only, since the layer's checkboxes and lists take no cursor.
 "Submit" reaches the others, because it scrolls to the first field that needs an answer.
+
+The kiosk can't fill in an image field, because a tap on one only asks your app for a picture, so leave
+required ones out of its form. [Signatures](/docs/native/apple/signatures) shows how to answer that tap, and the values you
+submit don't include pictures.
 
 A kiosk also needs things this package doesn't do: Guided Access or a managed single-app mode to
 keep people in your app, and a timer that raises `visitor` when somebody walks away.

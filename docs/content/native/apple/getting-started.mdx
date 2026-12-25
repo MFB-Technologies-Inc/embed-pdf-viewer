@@ -75,8 +75,8 @@ machine.
 
 > Important: The package needs Xcode 27.1 or later.
 
-> Note: The engine archive is about 332 MiB, with four slices: `ios-arm64`, `ios-sim-arm64`,
-> `darwin-static-arm64` and `darwin-static-x64`. There's no x86\_64 simulator slice, so an iOS
+> Note: The engine archive is a download of about 124 MiB, with three slices: `ios-arm64`,
+> `ios-arm64-simulator` and `macos-arm64_x86_64`. There's no x86\_64 simulator slice, so an iOS
 > simulator on an Intel Mac can't run it.
 
 ## Let a macOS app read the file
@@ -159,7 +159,9 @@ struct AnnotatingReaderScreen: View {
 yourself.
 
 `ToolPicker` shows one button per tool you name, with the label you give it. A tool that isn't
-registered, such as a form tool without `.forms`, shows a disabled button. [`ToolID/builtIn`](/docs/native/apple/reference/embedpdf#api-250528ba565422ebb6cbd8c5)
+registered, such as a form tool without `.forms`, shows a disabled button. If you make your own
+buttons over the `ToolModel` instead, run its `task()` in a `.task` of the view. Until it has run,
+`isDisabled(_:)` is `true` for every tool. [`ToolID/builtIn`](/docs/native/apple/reference/embedpdf#api-250528ba565422ebb6cbd8c5)
 lists every tool id the package names, which is more than any one reader registers, so name
 the tools you want to offer.
 
@@ -171,17 +173,23 @@ The session's viewer has the rest. [`PDFViewer/pageZoom(for:)`](/docs/native/app
 ```swift
 import CoreTransferable
 import EmbedPDF
+import EmbedPDFModels
 import EmbedPDFUI
 import SwiftUI
 
-/// The document as a PDF, saved when the user picks where it goes, so it has every edit.
+/// The document as a PDF, saved only when the user picks where it goes.
 struct SharedPDF: Transferable {
   let viewer: PDFViewer
   let document: DocumentInfo
+  let form: FormLayerModel?
 
   static var transferRepresentation: some TransferRepresentation {
-    DataRepresentation(exportedContentType: .pdf) { try await $0.viewer.save($0.document) }
-      .suggestedFileName("Shared.pdf")
+    DataRepresentation(exportedContentType: .pdf) { pdf in
+      // Text in an open form field isn't in the document yet.
+      await pdf.form?.commitDrafts()
+      return try await pdf.viewer.save(pdf.document)
+    }
+    .suggestedFileName("Shared.pdf")
   }
 }
 
@@ -200,7 +208,8 @@ struct ToolbarReaderScreen: View {
           Button("Zoom in", systemImage: "plus.magnifyingglass") { zoom { try await $0.zoomIn() } }
           if let session {
             ShareLink(
-              item: SharedPDF(viewer: session.viewer, document: session.document),
+              item: SharedPDF(
+                viewer: session.viewer, document: session.document, form: session.form),
               preview: SharePreview("Shared.pdf")
             )
             .disabled(!canShare)

@@ -34,6 +34,9 @@ next corner.
 | `.distance`, `.perimeter`, `.area`, `.calibrate`                               | a measurement; see [Measurements](/docs/native/apple/measurements)                                      | one corner of a `.perimeter` or an `.area`, otherwise nothing |
 | `.redact`                                                                      | a redaction mark, over text or an area; see [Redaction](/docs/native/apple/redaction)                   | nothing                                                       |
 
+In JSON, and wherever a tool is a string, write its id with hyphens: `ink-highlight`, `free-text`,
+`free-text-callout`, `insert-text`. [`ToolID`](/docs/native/apple/reference/embedpdf#api-3a5aafbe7e4ff830a537c798)'s `rawValue` has it.
+
 [`AnnotationToolsCapability/tools()`](/docs/native/apple/reference/embedpdf#api-c545ef561464955b03b4b1ae) lists the registered ones at run time with their subtype, cursor
 and defaults. `.pointer`, `.pan` and `.zoom` come from the interaction plugin and make nothing.
 
@@ -284,11 +287,12 @@ A `nil` answer places nothing, and so does a file that arrives after the user sw
 
 ## Preview before placing
 
-With a pointer that hovers, the `.stamp`, `.note` and `.attachment` tools can show what a tap will
-place, at half opacity. [`AnnotationDraftsCapability/hoverGhost(tool:at:on:displayRotation:zoom:)`](/docs/native/apple/reference/embedpdf#api-d4167abc62ce647c9dd117a3) puts
-it at a point, and it comes back from [`AnnotationDraftsCapability/overlayItems(on:view:)`](/docs/native/apple/reference/embedpdf#api-197d93b8e50b0b8174c8e112) with the
+With a pointer that hovers, the `.note` and `.attachment` tools can show what a tap will place, at half
+opacity. [`AnnotationDraftsCapability/hoverGhost(tool:at:on:displayRotation:zoom:)`](/docs/native/apple/reference/embedpdf#api-d4167abc62ce647c9dd117a3) puts it at a point, and it comes back from [`AnnotationDraftsCapability/overlayItems(on:view:)`](/docs/native/apple/reference/embedpdf#api-197d93b8e50b0b8174c8e112) with the
 source `.ghost`. [`AnnotationDraftsCapability/clearGhost()`](/docs/native/apple/reference/embedpdf#api-901f4a72219f37430001452c) takes it away. The reader sends no hover, so
-this is for a view of your own. Give any other tool a preview with `"ghost":true`.
+this is for a view of your own. With `"ghost":true`, `.square`, `.circle`, `.line` and `.freeText` show one
+too. The other tools place nothing with one tap, so they have none. The preview of a `.stamp` isn't
+exposed: draw your own from [`StampCapability/assetPreview(_:)`](/docs/native/apple/reference/embedpdf#api-9238a3bfdc412ee81777cee8) or the picture you armed.
 
 ## The cursor
 
@@ -340,7 +344,7 @@ try await selection.select([square])
 try await selection.select([circle], adding: true)
 if try await selection.canGroup() { try await selection.group() }
 
-// Ask first: the result doesn't list an annotation the user may not change.
+// Ask first: the result counts an annotation the user may not change as applied.
 let changeable = try await annotations.selected().filter(\.canUpdate).count
 let result = try await selection.update(##"{"color":"#1f6feb","strokeWidth":3}"##)
 print("Changeable: \(changeable), failed: \(result.failed.count)")
@@ -361,9 +365,12 @@ loaded ones can be selected.
 
 `update` and `delete` change what they may and answer an [`AnnotationBatchResult`](/docs/native/apple/reference/embedpdf#api-b41efc9ec4096cbd100cf072).
 
-> Important: An annotation that's locked, or that `editable` leaves out, is passed over without an
-> entry in `failed`, and still appears in `applied`. Check [`AnnotationInfo/canUpdate`](/docs/native/apple/reference/embedpdf#api-5dced00367d0f3679f74ab53) or
+> Important: An annotation that's locked, that `editable` leaves out or that the user may not change is passed
+> over without an entry in `failed`, and still appears in `applied`. Check [`AnnotationInfo/canUpdate`](/docs/native/apple/reference/embedpdf#api-5dced00367d0f3679f74ab53) or
 > [`AnnotationInfo/canDelete`](/docs/native/apple/reference/embedpdf#api-e09365c4fb85deaf0e2068a8) before you tell the user it worked.
+>
+> `delete` still removes a locked reply or a locked member of a group along with what it belongs to. To keep
+> those, call [`AnnotationCapability/canDelete(_:)`](/docs/native/apple/reference/embedpdf#api-482daca3695e0d200089e6f6) for every selected annotation first: it's `false` then.
 
 ### Group, turn and duplicate
 
@@ -371,8 +378,8 @@ loaded ones can be selected.
 [`AnnotationSelectionCapability/canGroup()`](/docs/native/apple/reference/embedpdf#api-b2a1c73d8a2f93baba499f81) says whether it would work. The group is saved in the PDF.
 [`AnnotationSelectionCapability/rotate(by:)`](/docs/native/apple/reference/embedpdf#api-d0a09ce03413c205ce0974df) turns the selection clockwise by the degrees you pass, and
 [`AnnotationSelectionCapability/resetRotation()`](/docs/native/apple/reference/embedpdf#api-cc5f88a775af06255c4e1414) puts it upright.
-[`AnnotationSelectionCapability/duplicate(offset:)`](/docs/native/apple/reference/embedpdf#api-1a98b8eae782dc67fada03e4) copies it 10 points right and down, selects the
-copies, and undoes in one step.
+[`AnnotationSelectionCapability/duplicate(offset:)`](/docs/native/apple/reference/embedpdf#api-1a98b8eae782dc67fada03e4) copies it 10 points right and down, or the other
+way where the page ends, selects the copies, and undoes in one step.
 
 ## Show the selection, and a menu
 
@@ -487,6 +494,16 @@ keys whose values differ. Each [`AnnotationProperty`](/docs/native/apple/referen
 include the cloudy border. `valuesJson` can hold a companion field no property lists, such as `dashArray`
 beside `borderStyle`.
 
+To write a value back, pass `{key: value}` as the patch of
+[`AnnotationSelectionCapability/update(_:)-(String)`](/docs/native/apple/reference/embedpdf#api-b01f73f41ed56f6881437eaf), except for these:
+
+* `textFormat`: call [`AnnotationSelectionCapability/toggle(_:)`](/docs/native/apple/reference/embedpdf#api-2592c804c41e8fed792a32c4). The patch reports success and changes nothing.
+* `link`: call [`AnnotationSelectionCapability/updateLink(_:)`](/docs/native/apple/reference/embedpdf#api-4288331a3888ca3c2e23e3cb), for the same reason.
+* The `cloudy` option of `borderStyle`: write `{"borderStyle":"solid","cloudyIntensity":2}`. A cloudy shape
+  reads that way too, so look at `cloudyIntensity` before you show it as solid. Add
+  `"cloudyIntensity":null` to every other style you write, or the cloud stays.
+* `orientation`, which a form box selected in design mode has: the patch reports success and changes nothing.
+
 > Important: This JSON is the engine's, so a release can add a control or a member. Skip a `control`
 > you don't know instead of failing on it.
 
@@ -503,20 +520,21 @@ Both are annotation settings, shared by every open document. The plugin does the
 draw, so only the sizes and switches below change how the plugin behaves. The colors and shapes under
 `chrome` are for your own drawing to read.
 
-| Setting                                                             | Default                       | What it does                                                            |
-| ------------------------------------------------------------------- | ----------------------------- | ----------------------------------------------------------------------- |
-| `chrome.handles.size`, `chrome.handles.hitSize`                     | `8`, `24`                     | a resize handle's size, and the area that grabs it, in points on screen |
-| `chrome.rotationHandle.enabled`                                     | `true`                        | whether a drag from the rotation handle turns the annotation            |
-| `chrome.rotationHandle.offset`, `chrome.rotationHandle.hitSize`     | `32`, `24`                    | how far out it sits, and the area that grabs it                         |
-| `snap.alignment`, `snap.alignmentThresholdPx`                       | `true`, `6`                   | line up with other annotations while moving, and from how close         |
-| `snap.rotation`, `snap.rotationAngles`, `snap.rotationThresholdDeg` | `true`, `[0,90,180,270]`, `4` | stop at these angles while turning, and from how close                  |
+| Setting                                                             | Default                       | What it does                                                                                    |
+| ------------------------------------------------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------- |
+| `chrome.handles.size`, `chrome.handles.hitSize`                     | `8`, `24`                     | a resize handle's size, and the area that grabs it, in points on screen                         |
+| `chrome.rotationHandle.enabled`                                     | `true`                        | whether a drag from the rotation handle turns the annotation                                    |
+| `chrome.rotationHandle.offset`, `chrome.rotationHandle.hitSize`     | `32`, `24`                    | how far out it sits, and the area that grabs it                                                 |
+| `snap.alignment`, `snap.alignmentThresholdPx`                       | `true`, `6`                   | line up with other annotations and the page's edges and middle while moving, and from how close |
+| `snap.rotation`, `snap.rotationAngles`, `snap.rotationThresholdDeg` | `true`, `[0,90,180,270]`, `4` | stop at these angles while turning, and from how close                                          |
 
 ```swift
 try await annotations.updateSettings(
   #"{"chrome":{"rotationHandle":{"enabled":false}},"snap":{"rotationAngles":[0,45,90,135,180,225,270,315]}}"#)
 ```
 
-Holding Shift moves and turns freely, in a view that sends modifiers. Swift has no call that returns the
+Holding Shift moves and turns freely, in a view that sends modifiers. For a move, press it after the drag
+has started: pressed before, it takes a selected annotation out of the selection, and nothing moves. Swift has no call that returns the
 guide lines or the angle while something snaps, so the user feels the snap but sees no line.
 
 ## The keyboard
@@ -532,7 +550,9 @@ it from a key press. Nothing else here has a command. Call these from key handle
 
 ## What people may change
 
-`editable` names what may be changed by hand: `true`, `false`, or a list of kinds.
+`editable` names what may be changed by hand: `true`, `false`, or a list of kinds, spelled as the
+`rawValue` of [`AnnotationSubtype`](/docs/native/apple/reference/embedpdf#api-dd1481f34a936e483e82d94c), such as `free-text`. A name it doesn't know is ignored without an
+error, and that kind can't be changed.
 
 ```swift
 try await annotations.updateSettings(#"{"editable":["highlight","ink"]}"#)
@@ -561,5 +581,6 @@ A lock isn't protection. [`AnnotationInfo/canUpdate`](/docs/native/apple/referen
 
 ## Rotated pages
 
-On a page shown turned, a text box, a note or a stamp is placed so it reads level for the person placing
-it. Pass `displayRotation` to the `drafts` calls that take a point. The other tools draw along the page.
+On a page shown turned, a text box, a note, an attachment or a stamp is placed so it reads level for the
+person placing it. So is what a tap with the square, circle or line tool makes. Pass `displayRotation` to the `drafts`
+calls that take a point. Everything else, a drag with those three included, draws along the page.

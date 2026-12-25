@@ -166,10 +166,10 @@ your app keeps files. [`SaveMode`](/docs/native/apple/reference/embedpdf#api-339
 
 > Warning: An `.incremental` file still holds the document as you opened it. Redacted text, a deleted
 > page, a removed attachment and an old author name are all in there, and PDF tools can get them back.
-> After you take out something sensitive, save with `.rewrite`, and don't hand out the original or a
-> [`PDFViewer/saveLayer(_:)`](/docs/native/apple/reference/embedpdf#api-fb3aae6e7ecab472450542e3) pair, which includes it. A rewrite drops only what nothing in the file
-> points to any more, so a deleted page can survive it. [Pages](/docs/native/apple/pages) has the way around that, and
-> [Attachments and metadata](/docs/native/apple/attachments-and-metadata) the exception for attached files.
+> Don't hand out the original or a [`PDFViewer/saveLayer(_:)`](/docs/native/apple/reference/embedpdf#api-fb3aae6e7ecab472450542e3) pair either, which includes it. A
+> `.rewrite` drops only what nothing in the file points to any more, so a deleted page, a redacted comment
+> or an attached file can survive it. [Redaction](/docs/native/apple/redaction), [Pages](/docs/native/apple/pages) and [Attachments and metadata](/docs/native/apple/attachments-and-metadata) show
+> how to get each out.
 
 A document you haven't changed saves incrementally as the exact bytes you opened.
 
@@ -221,61 +221,152 @@ save. Keep a flag of your own from the change events of the plugins you install:
 
 ```swift
 import EmbedPDF
+import EmbedPDFModels
 import Foundation
 import Observation
 
 @MainActor
 @Observable
 final class UnsavedChanges {
+  /// Whether a change was reported since the last save, for a dot in the title bar. Before closing,
+  /// ask `needsSaving(_:)`.
   private(set) var hasChanges = false
+  /// The pages, annotations and form at the last save.
+  private var saved: [String] = []
 
   // Run it in one task for as long as the document is open.
-  func observe(_ document: DocumentInfo, in viewer: PDFViewer) async throws {
-    let annotations = try await viewer.annotations(for: document).events
-    let form = try await viewer.form(for: document).events
-    let documents = viewer.documentEvents
-    async let annotationChanges: Void = watch(annotations) { event in
+  func observe(_ session: PDFReaderModel.Session) async throws {
+    let id = session.document.id
+    let (annotations, form) = await plugins(of: session)
+    let (annotationEvents, formEvents) = (annotations?.events, form?.events)
+    let documentEvents = session.viewer.documentEvents
+    let historyEvents = try? await session.viewer.history(for: session.document).events
+    try await annotations?.refresh()
+    try await form?.refresh()
+    saved = try await contents(of: session)
+    async let annotationChanges: Void = watch(annotationEvents) { event in
       switch event {
       case .created, .updated, .deleted, .reordered: true
       default: false
       }
     }
-    async let formChanges: Void = watch(form) { event in
+    async let formChanges: Void = watch(formEvents) { event in
       switch event {
-      case .valueChanged, .fieldCreated, .fieldUpdated, .fieldDeleted, .groupsChanged: true
+      case .valueChanged, .fieldCreated, .fieldUpdated, .fieldDeleted: true
       default: false
       }
     }
-    async let pageChanges: Void = watch(documents) { event in
-      if case .pagesChanged(document.id) = event { true } else { false }
+    async let pageChanges: Void = watch(documentEvents) { event in
+      if case .pagesChanged(id) = event { true } else { false }
     }
-    _ = await (annotationChanges, formChanges, pageChanges)
+    // An undo or redo doesn't always send the event the edit sent.
+    async let undoneChanges: Void = watch(historyEvents) { event in
+      if case .undone = event { true } else { false }
+    }
+    _ = await (annotationChanges, formChanges, pageChanges, undoneChanges)
   }
 
   private func watch<Event: Sendable>(
-    _ events: AsyncStream<Event>, isChange: @Sendable (Event) -> Bool
+    _ events: AsyncStream<Event>?, isChange: @Sendable (Event) -> Bool
   ) async {
+    guard let events else { return }
     for await event in events where isChange(event) { hasChanges = true }
   }
 
-  func save(_ document: DocumentInfo, in viewer: PDFViewer, to url: URL) async throws {
+  /// Call it after a change that sends no change event, such as `FormCapability.repair()`.
+  func noteChange() { hasChanges = true }
+
+  /// Finishes what's still being typed or drawn, which no event has reported yet, and looks again.
+  /// Throws `permissionDenied` where the document can't be saved.
+  func needsSaving(_ session: PDFReaderModel.Session) async throws -> Bool {
+    if hasChanges { return true }
+    await session.form?.commitDrafts()
+    // The bytes aren't used. A save waits for an edit that's still running, the last pen stroke and the
+    // text of a text box.
+    _ = try await session.viewer.save(session.document)
+    if try await isUnfinished(session) { return true }
+    let isSame = try await contents(of: session) == saved
+    // What the save waited for can have set the flag by now, so answer with that.
+    if !isSame { hasChanges = true }
+    return hasChanges
+  }
+
+  /// `false` when the file is written without something: form text that didn't get in, or a callout or
+  /// distance line that waits for its next click. Tell the user before you close.
+  func save(_ session: PDFReaderModel.Session, to url: URL) async throws -> Bool {
+    // A save leaves out the text in an open form field and a polygon still being clicked.
+    await session.form?.commitDrafts()
+    _ = try? await plugins(of: session).annotations?.drafts.finishCreationDraft()
     let hadChanges = hasChanges
     // Cleared first, so a change made while the save runs sets it again.
     hasChanges = false
     do {
-      try await viewer.save(document).write(to: url, options: .atomic)
+      // Read first too: a change that lands during the save may not be in the file.
+      let current = try await contents(of: session)
+      try await session.viewer.save(session.document).write(to: url, options: .atomic)
+      saved = current
     } catch {
       hasChanges = hasChanges || hadChanges
       throw error
     }
+    return try await !isUnfinished(session)
+  }
+
+  private func isUnfinished(_ session: PDFReaderModel.Session) async throws -> Bool {
+    if let form = session.form {
+      // Text that was refused, or whose write failed, goes back in its box. It's dropped when its page
+      // has scrolled away, and then only these two still tell. `session.pages` lacks pages added since the open.
+      let pages = try await session.viewer.pages(of: session.document)
+      let drafts = pages.flatMap { form.items(on: $0.page) }.compactMap { form.draft(for: $0) }
+      if form.lastRejection != nil || form.error != nil || !drafts.isEmpty { return true }
+    }
+    return try await plugins(of: session).annotations?.drafts.hasCreationAwaitingClick() ?? false
+  }
+
+  /// The whole form, not only its events: a change to a field's box or the calculation order, and an undo or
+  /// redo that brings a field back, send no change event.
+  private func contents(of session: PDFReaderModel.Session) async throws -> [String] {
+    let (annotations, form) = await plugins(of: session)
+    let snapshot = try await form?.snapshot()
+    let fields = (snapshot?.fields.map(\.fieldsJson) ?? []) + [snapshot?.widgetsJson ?? ""]
+    let order = snapshot?.calculationOrder.map { String(describing: $0) } ?? []
+    let pages = try await session.viewer.pages(of: session.document).map { "\($0)" }
+    return try await pages + (annotations?.list() ?? []).map(\.fieldsJSON) + fields + order
+      + [form?.exportValues() ?? ""]
+  }
+
+  /// `nil` for a plugin that isn't installed.
+  private func plugins(
+    of session: PDFReaderModel.Session
+  ) async -> (annotations: AnnotationCapability?, form: FormCapability?) {
+    let annotations = try? await session.viewer.annotations(for: session.document)
+    let form = try? await session.viewer.form(for: session.document)
+    return (annotations, form)
   }
 }
 ```
 
 Add a stream for each other plugin that edits: outline, attachments, metadata, redaction and
-signatures each have their own `events`. The flag errs on the side of asking. A drawing the save
-itself finishes can report `.created` after the flag was cleared, and an undo back to the saved state
-still counts as a change.
+signatures each have their own `events`. Changes to those count once their event has arrived, so await your
+own calls before you ask. The annotation, form and history plugins count when they're installed.
+
+A few form changes send no event, such as moving a field's box: [Forms](/docs/native/apple/forms-and-signatures) lists them. The flag shows
+those only after you ask `needsSaving(_:)`, which compares. Call `noteChange()` after one to show it at once, and
+always after [`FormCapability/repair(bakeAppearances:)`](/docs/native/apple/reference/embedpdf#api-5cabab2c562de3bd9440d66b), which the comparison can miss.
+
+What's still being typed or drawn hasn't sent an event, so ask `needsSaving(_:)` before you close, not
+the flag alone. It finishes that input, waits for edits that are still running and compares, at the cost of a save, so it needs the
+[`DocumentPermission/download`](/docs/native/apple/reference/embedpdf#api-7c3cf3b5594e9ced4a1d28ee) permission: where [`PDFViewer/canDownload(_:)`](/docs/native/apple/reference/embedpdf#api-5e0eb565d1123ce7559586b5) is `false`, go by the flag.
+Text in an editor of your own is yours to send first.
+
+When `save(_:to:)` answers `false`, something couldn't be finished and isn't in the file. Say so before you
+close, because closing drops it. Of the form values that were refused or whose write failed, only the last
+is remembered, and only until the form takes another. A failed one is also forgotten when any box's action
+runs, or when a signature or image box is chosen. So one from a page that has scrolled away can be missed.
+The sample also asks after a form error that lost nothing, such as a failed cursor move.
+
+The sample errs on the side of asking. A drawing or text that the save itself finishes, or anything that changes
+while it runs, still counts as unsaved afterwards, and so does an undo back to the saved state.
 
 ### Send the bytes back
 
@@ -296,6 +387,7 @@ The bytes go through the system's own controls. `ShareLink` covers mail, AirDrop
 ```swift
 import CoreTransferable
 import EmbedPDF
+import EmbedPDFModels
 import EmbedPDFUI
 import SwiftUI
 import UniformTypeIdentifiers
@@ -304,11 +396,14 @@ import UniformTypeIdentifiers
 struct EditedPDF: Transferable {
   let viewer: PDFViewer
   let document: DocumentInfo
+  let form: FormLayerModel?
   let fileName: String
 
   static var transferRepresentation: some TransferRepresentation {
     DataRepresentation(exportedContentType: .pdf) { pdf in
-      try await pdf.viewer.save(pdf.document)
+      // Text in an open form field isn't in the document yet.
+      await pdf.form?.commitDrafts()
+      return try await pdf.viewer.save(pdf.document)
     }
     .suggestedFileName { $0.fileName }
   }
@@ -325,7 +420,8 @@ struct SaveButtons: View {
   var body: some View {
     HStack {
       ShareLink(
-        item: EditedPDF(viewer: session.viewer, document: session.document, fileName: fileName),
+        item: EditedPDF(
+          viewer: session.viewer, document: session.document, form: session.form, fileName: fileName),
         preview: SharePreview(fileName))
       Button("Export") { Task { await prepareExport() } }
       if let failure { Text(failure) }
@@ -342,7 +438,15 @@ struct SaveButtons: View {
 
   private func prepareExport() async {
     do {
+      await session.form?.commitDrafts()
       export = SavedFile(data: try await session.viewer.save(session.document))
+      // A value that isn't in the document goes back in its box, or is dropped when its page has scrolled away.
+      // `session.pages` lacks pages added since the open.
+      let isInBox = try await session.viewer.pages(of: session.document).contains { page in
+        session.form?.items(on: page.page).contains { session.form?.draft(for: $0) != nil } ?? false
+      }
+      let didFail = session.form?.lastRejection != nil || session.form?.error != nil
+      failure = isInBox || didFail ? "An answer may be missing from the file. Check the form." : nil
       isExporting = true
     } catch {
       failure = error.detail
@@ -370,12 +474,20 @@ struct SavedFile: FileDocument {
 You choose the file name. [`DocumentInfo`](/docs/native/apple/reference/embedpdf#api-546bfb524eb876d37625ccd6)'s `name` is a good start when you passed one to the open, but
 it can be `nil`, and nothing adds `.pdf` to it.
 
+Text the form refuses, or can't write, isn't in the copy. The export button says so, except for one from a
+page that has scrolled away that the form has since forgotten, as above. A share sheet has no place for a message, so check the
+form before you offer it if the answers matter.
+
 ### Print it
 
-The package doesn't print, so hand the saved bytes to the system:
+The package doesn't print, so hand the saved bytes to the system. A saved copy keeps its
+passwords and restrictions, and the system refuses one that is locked or forbids printing, also when you
+opened it with the owner password. The sample prints an extract of the pages then:
 
 ```swift
 import EmbedPDF
+import EmbedPDFModels
+import CoreGraphics
 import Foundation
 #if canImport(UIKit)
   import UIKit
@@ -387,12 +499,21 @@ import Foundation
 enum PrintFailure: Error { case notAllowed, notPrintable }
 
 @MainActor
-func printDocument(_ document: DocumentInfo, in viewer: PDFViewer, jobName: String) async throws {
-  // Saved bytes print at full quality and are a copy, so both permissions apply.
+func printDocument(in session: PDFReaderModel.Session, jobName: String) async throws {
+  let (viewer, document) = (session.viewer, session.document)
+  // The bytes print at full quality and are a copy, so both permissions apply.
   guard try await viewer.allows(.printHigh, in: document),
     try await viewer.canDownload(document)
   else { throw PrintFailure.notAllowed }
-  let bytes = try await viewer.save(document)
+  // Text in an open form field isn't in the document yet.
+  await session.form?.commitDrafts()
+  var bytes = try await viewer.save(document)
+  if CGDataProvider(data: bytes as CFData).flatMap(CGPDFDocument.init)?.allowsPrinting == false {
+    // A saved copy keeps the PDF's passwords and restrictions, so the system may refuse to print it. An
+    // extract has none, but it shows layers the PDF hides. It takes `PDFReaderModel(configure: { $0.pageEdit() })`.
+    let pages = try await viewer.pages(of: document).map(\.page)
+    bytes = try await viewer.pageEdit(for: document).extract(pages)
+  }
 
   #if canImport(UIKit)
     guard UIPrintInteractionController.canPrint(bytes) else { throw PrintFailure.notPrintable }
@@ -412,11 +533,14 @@ func printDocument(_ document: DocumentInfo, in viewer: PDFViewer, jobName: Stri
 }
 ```
 
-Check first, because the system doesn't know your scope or the PDF's restrictions.
+Check first: the system doesn't know your scope, and an extract no longer carries the PDF's restrictions.
 [`DocumentPermission/print`](/docs/native/apple/reference/embedpdf#api-6d4cb5b16dc30ba88096afc4) alone allows only pictures of the pages at 150 DPI.
 [`DocumentPermission/printHigh`](/docs/native/apple/reference/embedpdf#api-fcb4ed46d73f935af3062872) allows full quality, and printing the PDF itself takes
 [`DocumentPermission/download`](/docs/native/apple/reference/embedpdf#api-7c3cf3b5594e9ced4a1d28ee) as well. Where a document grants less than that, render the pages
 ([Rendering](/docs/native/apple/rendering)) and print the images.
+
+> Important: An extract shows layers the PDF hides, such as an answer layer or an older revision of a
+> drawing. If your protected documents have layers, print rendered pages instead.
 
 > Note: The system draws the page here, not this package's engine, so an annotation or a form field can
 > look slightly different on paper.

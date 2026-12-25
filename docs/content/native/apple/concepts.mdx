@@ -99,9 +99,8 @@ with [`PDFViewer/document(id:)`](/docs/native/apple/reference/embedpdf#api-3234c
 A page is a [`PageRef`](/docs/native/apple/reference/embedpdf#api-b959cf245b5f2f3f2086ed2b), the page's object number in the PDF. It stays the same when pages move,
 through saves and reopening. A deleted page's number isn't used again while the document is open, but
 after a `.rewrite` save a new page can get it, so drop the refs you stored for a page you delete.
-[`PageInfo`](/docs/native/apple/reference/embedpdf#api-7f3e18945c4521745d24fd52)
-carries both the `page` ref and the current zero-based `index`. Keep the ref; read the index when
-you show a page number.
+[`PageInfo`](/docs/native/apple/reference/embedpdf#api-7f3e18945c4521745d24fd52) carries both the `page` ref and the current zero-based `index`. Keep the ref; read the
+index when you show a page number.
 
 An annotation is an [`AnnotationRef`](/docs/native/apple/reference/embedpdf#api-7725ad7d37a475d52fef4814). Nearly all are `.objectNumber`, the annotation's object in the
 file, and that one holds through edits, saves and reopening. A file can also write an annotation
@@ -143,10 +142,10 @@ empty list for it, `allows` answers `false`, and every per-document accessor, su
 [`PDFViewer/annotations(for:)`](/docs/native/apple/reference/embedpdf#api-41136b5a53b9a039de0c6d80), throws [`PDFError/Code/notReady`](/docs/native/apple/reference/embedpdf#api-9b07a89bf42c7cf26b440561). Look at the [`DocumentInfo`](/docs/native/apple/reference/embedpdf#api-546bfb524eb876d37625ccd6)'s
 `status`, or wait for `.opened` on [`PDFViewer/documentEvents`](/docs/native/apple/reference/embedpdf#api-1d98601b36cfce1ca578bda6).
 
-One ready document at a time is the active one: the last one opened, unless you passed
-`activate: false` or called [`PDFViewer/setActive(_:)`](/docs/native/apple/reference/embedpdf#api-2ffc32eb870ec5865d4d2659). It matters only where you pass no document. A
-command run without one acts on it, and so does `allows`. With more than one document open, name the
-document.
+One document at a time is the active one: the last one opened, unless you passed `activate: false` or
+called [`PDFViewer/setActive(_:)`](/docs/native/apple/reference/embedpdf#api-2ffc32eb870ec5865d4d2659). It can be one that's loading, locked or failed. It matters only where you
+pass no document. A command run without one acts on it, and so does `allows`. With more than one document
+open, name the document.
 
 ## Events
 
@@ -187,24 +186,33 @@ changed come after the engine applied it, so an event is a confirmation. Reads a
 shows an edit at once, while [`AnnotationCapability/isPending(_:)`](/docs/native/apple/reference/embedpdf#api-0dc73ae067c523920afd2b5d) is still `true`. If the engine then
 refuses, the edit is taken back and `.writeFailed` arrives.
 
-| Capability           | Document changes                                                                                  | Everything else                                                                                          |
-| -------------------- | ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| annotations          | `.created`, `.updated`, `.deleted`, `.reordered`, `.resynced`, `.writeFailed`                     | `.selectionChanged`, `.editingChanged`, `.draftChanged`, `.hoverChanged`, `.threadChanged`               |
-| form                 | `.valueChanged`, `.fieldCreated`, `.fieldUpdated`, `.fieldDeleted`, `.groupsChanged`, `.resynced` | `.focusChanged`, `.validationRejected`, `.designGroupChanged`                                            |
-| signatures           | `.signed`, `.filled`, `.cleared`, `.protectionChanged`                                            | `.validated`, `.targetChanged`, `.signRequested`, `.inspectionRequested`, `.invalidationPredicted`       |
-| redaction            | `.applied`, `.pendingChanged`                                                                     |                                                                                                          |
-| metadata             | `.updated`, `.customUpdated`, `.resynced`, `.customResynced`                                      |                                                                                                          |
-| outline, attachments | `.changed`, `.resynced`                                                                           |                                                                                                          |
-| measurement          | `.scaleChanged`                                                                                   | `.calibrationRequested`, `.calibrationCompleted`, `.calibrationDismissed`                                |
-| history              | `.undone`, `.undoFailed`                                                                          | `.settingsChanged`                                                                                       |
-| search               |                                                                                                   | `.started`, `.progressChanged`, `.completed`, `.cancelled`, `.failed`, `.activeHitChanged`, `.cleared`   |
-| selection            |                                                                                                   | `.changed`, `.committed`, `.cleared`                                                                     |
-| stage                |                                                                                                   | `.pageChanged`, `.zoomChanged`, `.cameraChanged`, `.motionEnded`, `.viewportChanged`, `.settingsChanged` |
-| render               |                                                                                                   | `.invalidated`, `.completed`, `.failed`                                                                  |
-| interaction          |                                                                                                   | `.toolChanged`, `.cursorChanged`, `.gestureStarted`, `.gestureEnded`, `.gestureCancelled`                |
-| link                 |                                                                                                   | `.activated`, `.loaded`                                                                                  |
+Some form changes send no event at all: [Forms](/docs/native/apple/forms-and-signatures) lists them. An undo or redo doesn't always send
+the event the edit sent, either. Undoing an annotation's deletion sends `.resynced` and no `.created`, and undoing
+a page's scale sends `.pagesChanged` on the document and no `.scaleChanged`. History's `.undone` arrives for every undo or
+redo that goes through, so read what you keep again on that and on `.resynced`: after a page edit is undone, the
+annotations and the form are read again a moment after `.undone`, and [Undo and redo](/docs/native/apple/undo-and-redo) says how to wait for them.
 
-`.resynced` means "read it all again": the first load, or a change too broad to list. Stamps, commands,
+| Capability           | Document changes                                                                | Everything else                                                                                            |
+| -------------------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| annotations          | `.created`, `.updated`, `.deleted`, `.reordered`, `.resynced`, `.writeFailed`   | `.selectionChanged`, `.editingChanged`, `.draftChanged`, `.hoverChanged`, `.threadChanged`                 |
+| form                 | `.valueChanged`, `.fieldCreated`, `.fieldUpdated`, `.fieldDeleted`, `.resynced` | `.focusChanged`, `.validationRejected`, `.groupsChanged`, `.designGroupChanged`                            |
+| signatures           | `.signed`, `.filled`, `.cleared`, `.protectionChanged`                          | `.validated`, `.targetChanged`, `.signRequested`, `.inspectionRequested`, `.invalidationPredicted`         |
+| redaction            | `.applied`, `.pendingChanged`                                                   |                                                                                                            |
+| metadata             | `.updated`, `.customUpdated`, `.resynced`, `.customResynced`                    |                                                                                                            |
+| outline, attachments | `.changed`, `.resynced`                                                         |                                                                                                            |
+| measurement          | `.scaleChanged`                                                                 | `.calibrationRequested`, `.calibrationCompleted`, `.calibrationDismissed`                                  |
+| history              | `.undone`, `.undoFailed`                                                        | `.settingsChanged`                                                                                         |
+| search               |                                                                                 | `.started`, `.progressChanged`, `.completed`, `.cancelled`, `.failed`, `.activeHitChanged`, `.cleared`     |
+| selection            |                                                                                 | `.changed`, `.committed`, `.cleared`                                                                       |
+| stage                |                                                                                 | `.pageChanged`, `.zoomChanged`, `.cameraChanged`, `.motionEnded`, `.viewportChanged`, `.settingsChanged`   |
+| render               |                                                                                 | `.invalidated`, `.completed`, `.failed`                                                                    |
+| interaction          |                                                                                 | `.toolChanged`, `.cursorChanged`, `.gestureStarted`, `.gestureEnded`, `.gestureCancelled`                  |
+| link                 |                                                                                 | `.activated`, `.loaded`                                                                                    |
+| actions              |                                                                                 | `.executed`, `.openSequenceCompleted`, `.diagnosticReported`, `.scriptDiagnosticReported`, `.scriptFailed` |
+| shell                |                                                                                 | `.surfaceOpened`, `.surfaceClosed`, `.menuOpened`, `.menuClosed`                                           |
+
+`.resynced` means "read it all again": the first load, a change too broad to list, or an undo or redo that brought
+back an annotation or a page. Stamps, commands,
 translations and panes have streams for the whole viewer, which finish with it and not with a document.
 
 ### Who made a change
@@ -259,8 +267,8 @@ A synced document has codes of its own:
 
 [Syncing annotations](/docs/native/apple/syncing-annotations) has the storage codes that stop an open.
 
-A thrown error doesn't say which permission was missing. An error inside an event does, in its
-`permission`.
+A thrown error has no field for the permission that was missing. Its `detail` mentions it, in words that
+can change. An error inside an event has it in `permission`.
 
 ## Cancelling
 

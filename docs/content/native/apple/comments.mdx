@@ -72,7 +72,7 @@ Each [`AnnotationCommentThread`](/docs/native/apple/reference/embedpdf#api-59d42
 `markedBy`. The root and the replies are [`AnnotationComment`](/docs/native/apple/reference/embedpdf#api-e5cd4399e530890461acb2c6) values: a ref, an author, the text and
 when it last changed, as an ISO 8601 string.
 
-[`AnnotationThreadsCapability/threads()`](/docs/native/apple/reference/embedpdf#api-6d9f60fb9d7c11191c311fa2) returns all of them, page by page in drawing order. Every
+[`AnnotationThreadsCapability/threads()`](/docs/native/apple/reference/embedpdf#api-6d9f60fb9d7c11191c311fa2) returns all of them, page by page and from the top of each page down. Every
 annotation starts a thread, with or without text. Only links, popups, form fields and kinds the engine
 can't read don't. So a list of comments has to filter: keep a thread when its root has `contents` or it
 has replies.
@@ -83,7 +83,8 @@ card about the selected annotation. It returns `nil` when the annotation has no 
 A thread has no page or position. [`AnnotationCapability/get(_:)`](/docs/native/apple/reference/embedpdf#api-40450521c69ed8cb2b378fa2) on `root.annotationRef` gives both.
 
 Two shapes grouped as one are parts of one annotation, not replies. They make a single thread, and
-`replies` never lists the second part.
+`replies` never lists the second part. Text written on that part is only in its `contents`, from
+[`AnnotationCapability/list(_:)`](/docs/native/apple/reference/embedpdf#api-fa38b8b0c00555736ac01157), so read those too when no comment may be missed.
 
 ### Reply, edit and delete
 
@@ -142,7 +143,7 @@ struct ReviewScreen: View {
     HStack(spacing: 0) {
       PDFReaderView(model: model)
       List(comments) { comment in
-        CommentRow(comment: comment) { action in Task { await run(action, on: comment) } }
+        CommentRow(comment: comment) { await run($0, on: comment) }
       }
       .frame(width: 320)
       .overlay {
@@ -188,10 +189,11 @@ struct ReviewScreen: View {
     comments = loaded
   }
 
-  private func run(_ action: CommentAction, on comment: ReviewComment) async {
+  /// Whether it worked.
+  private func run(_ action: CommentAction, on comment: ReviewComment) async -> Bool {
     guard let session,
       let annotations = try? await session.viewer.annotations(for: session.document)
-    else { return }
+    else { return false }
     let root = comment.info.annotationRef
     do {
       switch action {
@@ -205,9 +207,12 @@ struct ReviewScreen: View {
       case .delete:
         let result = try await annotations.threads.deleteThread(root)
         if !result.failed.isEmpty { print("\(result.failed.count) comments can't be deleted") }
+        return result.failed.isEmpty
       }
+      return true
     } catch {
       print("The change was refused: \(error)")
+      return false
     }
   }
 
@@ -230,8 +235,9 @@ enum CommentAction {
 
 struct CommentRow: View {
   let comment: ReviewComment
-  let run: (CommentAction) -> Void
+  let run: (CommentAction) async -> Bool
   @State private var answer = ""
+  @State private var isSending = false
 
   var body: some View {
     VStack(alignment: .leading) {
@@ -242,16 +248,20 @@ struct CommentRow: View {
       }
       if let status = comment.thread.status, status != "none" { Text(status).font(.caption) }
       TextField("Reply", text: $answer)
-        .disabled(!comment.permissions.canReply)
+        .disabled(!comment.permissions.canReply || isSending)
         .onSubmit {
           guard !answer.isEmpty else { return }
-          run(.reply(answer))
-          answer = ""
+          isSending = true
+          Task {
+            // A refused reply stays in the box.
+            if await run(.reply(answer)) { answer = "" }
+            isSending = false
+          }
         }
       HStack {
-        Button("Show") { run(.show) }
-        Button("Accept") { run(.accept) }.disabled(!comment.permissions.canSetStatus)
-        Button("Delete", role: .destructive) { run(.delete) }
+        Button("Show") { Task { await run(.show) } }
+        Button("Accept") { Task { await run(.accept) } }.disabled(!comment.permissions.canSetStatus)
+        Button("Delete", role: .destructive) { Task { await run(.delete) } }
           .disabled(!comment.permissions.canDeleteThread)
       }
       .buttonStyle(.borderless)

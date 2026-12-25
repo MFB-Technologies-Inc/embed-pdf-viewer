@@ -220,7 +220,8 @@ want to say so.
 ## Redraw after a change
 
 An edit made through the package invalidates the pages it touches, and the reader views and
-thumbnails redraw them. For your own images, `RenderRevisions` in `EmbedPDFModels` counts each
+thumbnails redraw them. Rotating a page doesn't, so after you rotate, insert or delete pages, make a new
+`ThumbnailModel` from [`PDFViewer/pages(of:)`](/docs/native/apple/reference/embedpdf#api-e7b4c7db201e6c9de1096f1a). For your own images, `RenderRevisions` in `EmbedPDFModels` counts each
 page's invalidations, or follow `.invalidated` in [`RenderCapability/events`](/docs/native/apple/reference/embedpdf#api-08de490a33f761b323163dc6).
 [`RenderCapability/renderEpoch(_:includeAnnotations:includeFormFields:)`](/docs/native/apple/reference/embedpdf#api-658a967065112b2ec23aae86) is a number that rises
 when a page's pixels change, which makes it a good cache key.
@@ -243,6 +244,7 @@ import SwiftUI
 struct SnapshotReader: View {
   let model: PDFReaderModel
   @State private var picture: CGImage?
+  @State private var canSnapshot = false
 
   var body: some View {
     PDFReaderView(model: model) { page, session in
@@ -253,7 +255,9 @@ struct SnapshotReader: View {
         Button("Snapshot", systemImage: "camera.viewfinder") {
           Task { await tools.buttonTapped(.snapshot) }
         }
-        .disabled(tools.isDisabled(.snapshot))
+        .disabled(tools.isDisabled(.snapshot) || !canSnapshot)
+        // Your own button runs the model, as `ToolPicker` would. Until then every tool is disabled.
+        .task { await tools.task() }
         .task { await follow(session) }
       }
       if let picture {
@@ -266,6 +270,8 @@ struct SnapshotReader: View {
 
   private func follow(_ session: PDFReaderModel.Session) async {
     guard let render = try? await session.viewer.render(for: session.document) else { return }
+    // The model doesn't check this permission.
+    canSnapshot = (try? await render.canSnapshot()) ?? false
     for await snapshot in render.snapshotChanges {
       // `nil` arrives when the snapshot is cleared, as when the user picks another tool.
       picture = try? await snapshot?.image().image
@@ -304,8 +310,9 @@ struct SnapshotBox: View {
 
 Activate [`ToolID/snapshot`](/docs/native/apple/reference/embedpdf#api-bc4826a41a039b78939c3aaa), and [`RenderCapability/snapshotChanges`](/docs/native/apple/reference/embedpdf#api-d7c843262b71081592672d25) delivers a
 [`RenderSnapshot`](/docs/native/apple/reference/embedpdf#api-8076a265459148080d6f6d81) for each box, or `nil` when it's cleared. Picking another tool clears it.
-[`RenderSnapshot/image()`](/docs/native/apple/reference/embedpdf#api-b218bea63edf9e808a5f6cdb) renders on demand, turned as the page is shown, at 2 pixels per point
-unless you change the `snapshot.scale` setting. Get the image before the document closes.
+The picture starts rendering when the box is taken, whether you use it or not, and
+[`RenderSnapshot/image()`](/docs/native/apple/reference/embedpdf#api-b218bea63edf9e808a5f6cdb) waits for it. It's turned as the page is shown, at 2 pixels per point unless you
+change the `snapshot.scale` setting. Get the image before the document closes.
 
 No view draws the box, which is why the sample does. [`RenderCapability/snapshotBox(on:)`](/docs/native/apple/reference/embedpdf#api-a8e1a7ef093ac8d5a237c27d) has it
 in page points while it's dragged and after.
@@ -333,7 +340,8 @@ image (64 MB), and uses the tiles for detail past that.
 
 ## Draw pages on your own surface
 
-Most apps should use `StageReaderView`, or `TiledPageImage` for a single deeply zoomed page. When
+Most apps should use `StageReaderView`, or `TiledPageImage` for a single deeply zoomed page. Its model
+stays blank for a session without `doc.annotate.read` unless you pass `includeAnnotations: false`. When
 neither fits, [`RenderCapability/viewDemand(_:)`](/docs/native/apple/reference/embedpdf#api-b14b56d5bee7d3bc31251ac6) gives you the plan they work from. Tell the
 [`RenderViewDemand`](/docs/native/apple/reference/embedpdf#api-0d2bf764c3c19a4b141788ff) what's visible with
 [`RenderViewDemand/setDemand(_:_:includeAnnotations:includeFormFields:)`](/docs/native/apple/reference/embedpdf#api-2abd6e13f138efa44e674c47), ask

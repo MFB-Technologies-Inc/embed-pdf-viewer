@@ -43,7 +43,7 @@ try await viewer.destroy()
 
 The bytes are a PNG, a JPEG or a one-page PDF. Anything else throws `invalid-input`, a PDF of several
 pages included. Without `targetWidth` the stamp takes the picture's own size, so pass one for a photo.
-It's kept inside the page's edges.
+It's kept inside the page's edges. Annotations and form fields on the PDF's page don't come along.
 
 | On the stamp | What it is                                                                                                                                                              |
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -61,7 +61,8 @@ You can't create a stamp with a draft and `create(_:on:)`, because it needs its 
 replace the picture of a stamp that's placed: delete it and place another in its `box`.
 
 [`AnnotationCapability/duplicate(_:options:)`](/docs/native/apple/reference/embedpdf#api-bcd42dc60d2f37fd0a5351f8) copies a stamp, onto another page too, and that works for a
-stamp from another app.
+stamp from another app, as long as the file holds the stamp's picture. A PDF can name a standard stamp without one, and
+then the copy throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc).
 
 ## Libraries
 
@@ -108,9 +109,11 @@ try await viewer.destroy()
 library in a folder. Implement the protocol yourself to keep them elsewhere. Persist after the restore,
 and list in `except` a library you ship with the app, so it isn't stored twice.
 
-[`StampCapability/importLibrary(_:options:)`](/docs/native/apple/reference/embedpdf#api-9642f4bb1dbe973c9d1860cb) takes any PDF. One made as a stamp library keeps its names, and
+[`StampCapability/importLibrary(_:options:)`](/docs/native/apple/reference/embedpdf#api-9642f4bb1dbe973c9d1860cb) takes any PDF that opens without a password. One made as a stamp library keeps its names, and
 in any other PDF each page becomes a stamp called `Stamp1`, `Stamp2` and so on. An imported id that's
-taken gets a new one, so importing the same file at every launch makes copies.
+taken gets a new one, so importing the same file at every launch makes copies of a library you also persist. List
+its id in `except` to avoid that. Annotations on a page show in the preview but not on the placed stamp,
+unless the page also has form fields that are filled in as it's placed (see the dynamic stamps below).
 [`StampCapability/exportLibrary(_:)`](/docs/native/apple/reference/embedpdf#api-a58e970ad97d874d157346c4) gives the PDF back.
 
 ### Kinds of library
@@ -139,8 +142,9 @@ Core Text and pass the image or PDF.
 
 [`StampCapability/createAsset(from:in:on:input:)`](/docs/native/apple/reference/embedpdf#api-c3b089a101ebe5d5bb10e787) turns annotations on one page into a stamp as they look.
 It needs the `doc.download` permission, which [`StampCapability/canCreateFromAnnotations(in:)`](/docs/native/apple/reference/embedpdf#api-cc663e4035d54fd1e1ecaf49) checks. It's
-also how you get the drawing of a stamp that's already placed: make an asset from it, then read
-[`StampCapability/assetBytes(_:)`](/docs/native/apple/reference/embedpdf#api-ea6f1d69f1b14517d1fc87c5), a one-page PDF.
+also how you get the drawing of a stamp that's already placed, if the file holds one: make an asset from it, then read
+[`StampCapability/assetBytes(_:)`](/docs/native/apple/reference/embedpdf#api-ea6f1d69f1b14517d1fc87c5), a one-page PDF. Without a `libraryId` in the input, each call makes a new
+library for its asset.
 
 ## Show a picker
 
@@ -220,6 +224,8 @@ For the reader, install the plugin with `PDFReaderModel(configure: { $0.stamp(St
 [`StampCapability/place(_:in:on:center:targetWidth:rotation:)`](/docs/native/apple/reference/embedpdf#api-b3817dbb03821f048da9786e) puts an asset on a page.
 [`StampCapability/place(_:in:onPages:center:targetWidth:rotation:)`](/docs/native/apple/reference/embedpdf#api-6cf96b0fd8ec8d049e6927d7) puts it on the pages you list, or on
 every page for `nil`, and answers which were applied, skipped and failed instead of throwing for one page.
+A page that isn't in the document throws `not-found`, and nothing is placed.
+Each page is its own undo step: [Undo and redo](/docs/native/apple/undo-and-redo).
 
 ## Standard stamps
 
@@ -231,8 +237,11 @@ one by the user's locale, and import it.
 ## Dynamic stamps
 
 A stamp page can carry form fields that a script fills in, such as the user's name and today's date. That
-happens as it's placed when the actions plugin runs with JavaScript on; see [Links and actions](/docs/native/apple/links-and-actions). Without
-it, the stamp is placed as drawn. `StampConfig(dynamic: false)` turns the filling off.
+happens as it's armed, or placed from code, when the actions plugin runs with JavaScript on; see [Links and actions](/docs/native/apple/links-and-actions). Without
+it, or with `StampConfig(dynamic: false)`, nothing is filled in and the placed stamp loses its fields, with any
+text drawn in them. The preview still shows that text, so draw what must always appear on the page itself.
+
+One arming fills the fields once. Every stamp placed with it shows the same time, so arm again for a new one.
 
 ## Follow changes
 

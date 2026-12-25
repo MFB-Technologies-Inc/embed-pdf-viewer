@@ -79,13 +79,13 @@ A [`PageEditPlacement`](/docs/native/apple/reference/embedpdf#api-20ea3ba8acdfee
 it stays right when other pages move first. The page you place next to can't be one you're moving.
 Inserts go to the end when you don't say, and duplicates right after the last page you copied.
 
-A blank page takes the size of the page it goes next to unless you pass a `size`, in points: Letter
+A blank page takes the unrotated size of the page it goes next to unless you pass a `size`, in points: Letter
 is 612 by 792, A4 is 595 by 842.
 
 ### When an edit is refused
 
 A refused edit changes nothing and isn't an undo step. An empty list, a page listed twice in a
-rotate, move, delete or extract, a blank page count outside 1 to 100, or deleting every page throws
+rotate, move, delete, extract or an insert from another document, a blank page count outside 1 to 100, or deleting every page throws
 [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc). A page the document doesn't have throws [`PDFError/Code/notFound`](/docs/native/apple/reference/embedpdf#api-70d46cb113d01922c92d46a3).
 
 Rotations, moves, deletions, blank pages and duplicates show before the engine confirms them. If it
@@ -107,7 +107,8 @@ for (number, other) in others.enumerated() {
     print("Added \(insertion.inserted.count) pages")
   } catch PDFError.Code.permissionDenied {
     print("File \(number + 1) has a password, or this document can't be edited")
-  } catch PDFError.Code.invalidInput {
+  } catch where [.invalidInput, .operationFailed].contains(error.code) {
+    // With `pageIndexes`, a file that isn't a PDF is `operationFailed`.
     print("File \(number + 1) isn't a readable PDF")
   }
 }
@@ -148,6 +149,14 @@ An extract has the pages in the order you list them, with their annotations, and
 took them from doesn't change. It's a new file: pages from a password-protected document come out
 with no password on them.
 
+> Important: Copied pages, by an extract, an insert or a duplicate, show every layer, also the ones the
+> source PDF hides: an answer layer, an older revision of a drawing, a hidden watermark. The setting that
+> hides them doesn't come along. Look at the result before you share it.
+>
+> An extract or an insert can also bring along pictures, drawings and words from pages you left out, though no page
+> of the result shows them. When those pages are confidential, share pictures of the pages you keep: [Redaction](/docs/native/apple/redaction).
+> The function there draws every page, so have its loop skip the ones you leave out.
+
 ## What goes with a page
 
 Annotations go where their page goes. Copying a page copies them, deleting it deletes them, and
@@ -165,8 +174,13 @@ stay as well, and stop working ([Outline](/docs/native/apple/outline)).
 > Warning: A deleted page is still in the file after an `.incremental` save, and PDF tools can get
 > it back. A `.rewrite` save isn't enough either: it keeps the page's content when anything still points
 > to the page, such as an outline item, a link, a named destination, a form field on it, or the
-> accessibility tags. When a page has to be gone, [`PageEditCapability/extract(_:)`](/docs/native/apple/reference/embedpdf#api-e81f646c72814ff6e816d059) the pages you keep
-> and hand out that file. The cost is that an extract has no outline, metadata or attached files.
+> accessibility tags. When a page has to be gone, hand out pictures of the pages you keep, which [Redaction](/docs/native/apple/redaction)
+> shows how to make. An [`PageEditCapability/extract(_:)`](/docs/native/apple/reference/embedpdf#api-e81f646c72814ff6e816d059) of those pages leaves the deleted page out, but can
+> keep pictures, drawings and words from it. It keeps the document's title, and nothing else of the metadata. If the title
+> has to go too, open the extract, clear it with [`MetadataCapability/update(_:)`](/docs/native/apple/reference/embedpdf#api-a24844a440a8d7ead3f16344) and
+> `MetadataPatch(clear: [.title])`, and save with `.rewrite`. The cost of an extract is that it has no
+> outline, and none of the files attached to the document. Files attached to the pages you keep come along,
+> and hidden layers show.
 
 ## Select pages
 

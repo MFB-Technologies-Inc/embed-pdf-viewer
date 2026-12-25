@@ -87,7 +87,8 @@ the reader scrolls. It needs the stage plugin, and is `nil` without it or before
 [`OutlineCapability/select(_:)`](/docs/native/apple/reference/embedpdf#api-0b85f644b6df0727c2f00553) and [`OutlineCapability/selectedItems()`](/docs/native/apple/reference/embedpdf#api-bd01a4caae388dc8eb446dcf) keep a selection for you
 to show.
 
-`EmbedPDFUI`'s `OutlinePanel` does all of this, over an `OutlineModel`. [Getting started](/docs/native/apple/getting-started) adds one
+`EmbedPDFUI`'s `OutlinePanel` lists the items, opens and closes them, marks the current one and edits
+them, over an `OutlineModel`. [Getting started](/docs/native/apple/getting-started) adds one
 to a reader.
 
 ## Follow an item
@@ -123,7 +124,8 @@ func follow(
 ```
 
 With the stage plugin installed, a page target moves the view and answers `.revealed`. Without it you
-get `.destination`, and moving is up to you. Names such as `NextPage` are always yours to act on.
+get `.destination`, and moving is up to you. Names such as `NextPage` are yours to act on, unless the actions
+plugin is installed.
 
 With the actions plugin installed, an item that has an action answers `.dispatched`, web addresses and
 page targets included, and the plugin takes it from there ([Links and actions](/docs/native/apple/links-and-actions)).
@@ -160,8 +162,9 @@ can't go under itself, be listed twice, or be listed together with one under it.
 
 ## Bookmarks to deleted pages
 
-Deleting a page keeps the items that went to it. Their `target` reads `.unsupported` from then on, and
-goes back to the page if you undo the deletion. That's also what a target the engine can't
+Deleting a page keeps the items that went to it. Their `target` reads `.unsupported` once the outline
+has been read again, a moment after the deletion, so call [`OutlineCapability/refresh()`](/docs/native/apple/reference/embedpdf#api-656976f195987680275e9388) before you
+look for them. It goes back to the page if you undo the deletion. That's also what a target the engine can't
 interpret reads as, so treat these as broken, not as proof of a deleted page:
 
 ```swift

@@ -145,8 +145,8 @@ struct TabbedReader: View {
 | set the whole order                        | [`PDFViewer/setDocumentOrder(_:)`](/docs/native/apple/reference/embedpdf#api-5ea6cc400cb6a2c8e3997aa3), with every open document's id                                                               |
 
 Being active changes nothing about a document. It's the one you mean when a call takes an optional
-document and you pass `nil`. Every plugin's accessor takes the document, so you can work on one in the
-background.
+document and you pass `nil`. The accessor of a per-document plugin takes the document, so you can work on
+one in the background.
 
 [`PDFViewer/documentEvents`](/docs/native/apple/reference/embedpdf#api-1d98601b36cfce1ca578bda6) delivers `.activeChanged`, `.opened` and `.closed`. For renames and
 reorders, read again on [`PDFViewer/observeStateRevisions()`](/docs/native/apple/reference/embedpdf#api-13af5c5b8d5d86b1a9cea308), as the snippet does.
@@ -159,8 +159,9 @@ and undo history. Switch tabs and come back, and they're where the reader left t
 the document closes. To restore a position in a later launch, store it yourself, as `EmbedPDFUI`'s
 reader guide shows.
 
-Plugin settings, such as the history's limit, belong to the viewer, so every tab shares them. So do the
-permission scope and the identity ([Opening and saving documents](/docs/native/apple/opening-and-saving)).
+Plugin settings, such as the history's limit, belong to the viewer, so every tab shares them, as
+they do the permission scope and the identity ([Opening and saving documents](/docs/native/apple/opening-and-saving)). The stage's settings are the exception:
+each document keeps its own, such as its layout.
 
 ## Side by side
 
