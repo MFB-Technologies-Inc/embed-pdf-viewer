@@ -88,6 +88,9 @@ picker needs `Locale.current.localizedString(forIdentifier:)` or names of your o
 `setLocale` waits for the load, and ``I18nCapability/loadingLocale()`` names the one on its way. If it
 fails, the old language stays and the call throws.
 
+> Important: The `code` in the file must be the one you listed. With `es-ES` in the file for `es`, `setLocale`
+> never returns and the language doesn't change.
+
 ## Words on form fields
 
 A field with a known purpose shows its name as the placeholder, such as "Email", and VoiceOver reads a hint on

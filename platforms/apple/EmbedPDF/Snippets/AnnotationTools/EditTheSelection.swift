@@ -24,7 +24,7 @@ try await selection.select([square])
 try await selection.select([circle], adding: true)
 if try await selection.canGroup() { try await selection.group() }
 
-// Ask first: the result doesn't list an annotation the user may not change.
+// Ask first: the result counts an annotation the user may not change as applied.
 let changeable = try await annotations.selected().filter(\.canUpdate).count
 let result = try await selection.update(##"{"color":"#1f6feb","strokeWidth":3}"##)
 print("Changeable: \(changeable), failed: \(result.failed.count)")

@@ -56,7 +56,8 @@ struct SaveButtons: View {
       await session.form?.commitDrafts()
       export = SavedFile(data: try await session.viewer.save(session.document))
       // A value that isn't in the document goes back in its box, or is dropped when its page has scrolled away.
-      let isInBox = session.pages.contains { page in
+      // `session.pages` lacks pages added since the open.
+      let isInBox = try await session.viewer.pages(of: session.document).contains { page in
         session.form?.items(on: page.page).contains { session.form?.draft(for: $0) != nil } ?? false
       }
       let didFail = session.form?.lastRejection != nil || session.form?.error != nil

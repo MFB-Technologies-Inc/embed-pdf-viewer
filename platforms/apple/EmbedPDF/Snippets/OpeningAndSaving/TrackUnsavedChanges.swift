@@ -95,8 +95,9 @@ final class UnsavedChanges {
   private func isUnfinished(_ session: PDFReaderModel.Session) async throws -> Bool {
     if let form = session.form {
       // Text that was refused, or whose write failed, goes back in its box. It's dropped when its page
-      // has scrolled away, and then only these two still tell.
-      let drafts = session.pages.flatMap { form.items(on: $0.page) }.compactMap { form.draft(for: $0) }
+      // has scrolled away, and then only these two still tell. `session.pages` lacks pages added since the open.
+      let pages = try await session.viewer.pages(of: session.document)
+      let drafts = pages.flatMap { form.items(on: $0.page) }.compactMap { form.draft(for: $0) }
       if form.lastRejection != nil || form.error != nil || !drafts.isEmpty { return true }
     }
     return try await plugins(of: session).annotations?.drafts.hasCreationAwaitingClick() ?? false

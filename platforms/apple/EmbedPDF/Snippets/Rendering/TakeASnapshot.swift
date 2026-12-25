@@ -7,6 +7,7 @@ import SwiftUI
 struct SnapshotReader: View {
   let model: PDFReaderModel
   @State private var picture: CGImage?
+  @State private var canSnapshot = false
 
   var body: some View {
     PDFReaderView(model: model) { page, session in
@@ -17,7 +18,7 @@ struct SnapshotReader: View {
         Button("Snapshot", systemImage: "camera.viewfinder") {
           Task { await tools.buttonTapped(.snapshot) }
         }
-        .disabled(tools.isDisabled(.snapshot))
+        .disabled(tools.isDisabled(.snapshot) || !canSnapshot)
         // Your own button runs the model, as `ToolPicker` would. Until then every tool is disabled.
         .task { await tools.task() }
         .task { await follow(session) }
@@ -32,6 +33,8 @@ struct SnapshotReader: View {
 
   private func follow(_ session: PDFReaderModel.Session) async {
     guard let render = try? await session.viewer.render(for: session.document) else { return }
+    // The model doesn't check this permission.
+    canSnapshot = (try? await render.canSnapshot()) ?? false
     for await snapshot in render.snapshotChanges {
       // `nil` arrives when the snapshot is cleared, as when the user picks another tool.
       picture = try? await snapshot?.image().image

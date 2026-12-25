@@ -37,8 +37,8 @@ try await measurement.updateSettings(
 A new scale recalculates the measurements already on those pages, and undoes together with them as one
 step. Pass `recalculate: false` to keep their values, at the cost of a page that mixes two scales. The
 call returns a ``ScaleChangeReport`` per page. Read `skipped` in it: a locked measurement, or one
-the user may not change, keeps its old value. With one page a failure throws, and with several it comes
-back as `.scaleFailed`.
+the user may not change, keeps its old value. When you name one page a failure throws. With several, or
+`.all`, it comes back as `.scaleFailed`.
 
 > Warning: `clearScale` doesn't bring back the values another app's scale gave. That scale returns, but the
 > measurements on the page are recalculated with your `defaultScale`, or with `recalculate: false` keep the

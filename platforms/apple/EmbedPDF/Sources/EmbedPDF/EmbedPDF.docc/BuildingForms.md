@@ -102,8 +102,9 @@ taking input, and ``ToolID/pointer`` goes back to filling in. ``FormCapability/i
 ``FormCapability/layerMode()`` say which it is. ``FormCapability/selectedField()`` is the field whose
 box is selected, `nil` for a mixed selection, and ``FormCapability/selectedFields()`` has them all.
 
-Design mode needs `doc.forms.modify`, so ask ``FormCapability/canDesign()`` before you show its
-button.
+Design mode needs `doc.forms.modify`, and `doc.annotate.modify` to move, resize, turn or restyle a
+box. Without the second, a drag does nothing and reports nothing. Ask ``FormCapability/canDesign()``
+before you show the button for it: it answers for the first permission only.
 
 ### Say who new fields are for
 
@@ -313,7 +314,8 @@ to the calculation order: see <doc:FormsAndSignatures>.
 
 | Permission | What it allows |
 |---|---|
-| `doc.forms.modify` | Everything on this page except scripts and assigning fields to signers |
+| `doc.forms.modify` | Everything on this page except scripts, assigning fields to signers and changing boxes |
+| `doc.annotate.modify` | Moving, resizing, turning and restyling boxes, and their captions and actions, beside `doc.forms.modify` |
 | `doc.forms.script` | Writing scripts, submit actions and links, beside `doc.forms.modify` |
 | `fields:set-group:group=buyer` | Putting new, copied and existing fields in the group `buyer`, beside `doc.forms.modify` |
 | `fields:set-group:all` | The same for every group, and for `.anyone` |

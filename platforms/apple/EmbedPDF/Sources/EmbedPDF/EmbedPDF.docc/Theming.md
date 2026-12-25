@@ -17,7 +17,7 @@ and light or dark by themselves, and each thing drawn over a page has a setting:
 | Behind the pages | nothing: what's under the reader shows | `.background(_:)` on the reader, which is also behind the search bar, the password prompt and messages |
 | Under a page while it renders | a spinner | `pageBackground(_:)` on a `StageReaderView` of your own |
 | The current thumbnail's outline | the accent color | the app's accent color; `outline:` on a `ThumbnailCell` |
-| A form field's tint, edge and placeholder | no tint color for the user's own fields, `#0891b2` for one anyone fills, and a color for each group | `fields` in ``FormSettingsPatch``; a group's color with ``FormCapability/setGroups(_:)`` |
+| A form field's tint, edge, placeholder and typed text | no tint color for the user's own fields, `#0891b2` for one anyone fills, a color for each group, and `#1f2a44` for typed text | `fields` in ``FormSettingsPatch``; a group's color with ``FormCapability/setGroups(_:)`` |
 | The box of a field being edited | white | nothing |
 | Errors | red. The messages for a PDF that can't be opened and a page that can't be drawn are in the text colors | nothing |
 

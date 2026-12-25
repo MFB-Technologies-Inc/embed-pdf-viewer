@@ -6,12 +6,12 @@ Redaction has two steps. You mark regions, which changes nothing on the page and
 you apply the marks, which removes the content under them.
 
 > Warning: Applying can't be undone, and it isn't enough by itself. The document you applied to can
-> still hold what you removed, whichever way you save it. Hand out a copy made as the sample below does:
-> delete the annotations under the marks, apply, extract every page and clear the title.
+> still hold what you removed, whichever way you save it. When a leak would do harm, hand out pictures of
+> the pages: "Share pictures of the pages" below. Only those are sure to leave it out.
 >
-> Even that copy can keep a redacted picture or drawing that several pages share, and the invisible text of some
-> scans. When what you remove is in a picture, a drawing or a scan, or a leak would do real harm, hand out
-> pictures of the pages instead: "Share pictures of the pages" below.
+> For a file people can still search and fill in, hand out a copy made as the sample below does: delete the
+> annotations under the marks, apply, extract every page and clear the title. That copy leaves out much more than a
+> save does, but in some files it keeps redacted words, pictures or drawings that nobody can see on the page.
 >
 > The default incremental save is the worst choice. It keeps the original file, byte for byte, at the
 > start of the new one. The file you opened, on disk or on your server, still has everything too.
@@ -138,16 +138,19 @@ one is running, and a save waits for it.
 
 Text or a logo that several pages share, such as a letterhead, is removed only on the pages you marked.
 
-> Warning: Two things can stay in the file though the page no longer shows them, and the call reports success:
+> Warning: Some things can stay in the file though the page no longer shows them, and the call reports success:
 >
+> - Text, a picture or a drawing that the page draws through a pattern or a soft mask, when the mark covers only part
+>   of it.
+> - The replacement text a PDF can store for accessibility, when another page lists it too.
 > - The original of a picture or drawing, when another page lists it among its resources. That page doesn't have
 >   to show it, so you can't see it coming. An extract that includes the other page has it too.
 > - The invisible text of a scan, when its font has no shapes. A mark from `markMatches` or `markSelection()`
 >   then misses some or all of the word, and people can still search and copy it.
 >
-> Search the copy for the words you removed to find the second. A mark a point larger on each side, made with
-> ``RedactionCapability/markArea(_:on:)``, removes it, and sometimes a neighbouring letter too. Nothing in the package finds
-> the first, so share pictures of the pages.
+> For a scan, a mark a point larger on each side, made with ``RedactionCapability/markArea(_:on:)``, removes the word, and
+> sometimes a neighbouring letter too. Nothing in the package finds the others, and searching the copy proves
+> nothing: it skips them, and it misses a word that's only partly left. So share pictures of the pages.
 
 > Important: Redaction works on pages. It leaves the title and other metadata, the outline, and
 > attached files as they are, and saving the document keeps them. Check those for the same words, with
@@ -155,7 +158,7 @@ Text or a logo that several pages share, such as a letterhead, is removed only o
 > `markMatches` misses comments and text boxes. Read their `contents` from
 > ``AnnotationCapability/list(_:)``, and form values from ``FormCapability/fields(_:)``.
 
-## Make a copy that's safe to share
+## Make a copy of the pages
 
 ``PageEditCapability/extract(_:)`` copies the pages into a new PDF, and what the rest of the file held stays
 behind. It has a cost: the copy has no outline, metadata or accessibility tags, and none of the files
@@ -184,6 +187,7 @@ keep their text in the file, whether or not the page still shows them:
 | The comment on a mark that has a reply or a verdict of its own | Delete the replies and verdicts before you apply |
 | A form field with a calculate script, or one whose box has no width or height | Delete it with ``FormCapability/delete(_:)`` before you apply |
 | An annotation in a tagged PDF | Only the copy leaves it out |
+| A picture or drawing whose page inherits its resources, or shares them with other pages | Share pictures of the pages |
 
 The first two keep their text in an extract as well, and so does the field without a width or height. The
 sample deletes the first two. It doesn't look at fields. <doc:OpeningAndSaving>

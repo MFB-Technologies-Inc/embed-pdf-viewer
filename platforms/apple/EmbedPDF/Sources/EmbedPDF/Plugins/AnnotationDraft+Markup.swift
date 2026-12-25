@@ -391,8 +391,8 @@ public struct RedactionAnnotationDraft: AnnotationDraft, Hashable {
   public var overlayText: Nullable<String>?
   /// `/Repeat`: whether the overlay text tiles the area.
   public var `repeat`: Bool?
-  /// The overlay text's font: a standard font's name (`helvetica`) or a
-  /// registered font's key.
+  /// The overlay text's font: a standard font's name, such as
+  /// `helvetica`.
   public var fontFamily: String?
   /// Points, 0 or more; 0 fits the text to the area.
   public var fontSize: Double?
@@ -469,7 +469,7 @@ public struct RedactionAnnotationPatch: AnnotationPatch, Hashable {
   public var overlayText: Nullable<String>?
   /// Whether the overlay text tiles the area when you apply the redaction.
   public var `repeat`: Bool?
-  /// The overlay font. Pass a standard font name such as `helvetica` or a registered font key.
+  /// The overlay font. Pass a standard font name such as `helvetica`.
   public var fontFamily: String?
   /// The overlay text size in points. Use 0 to fit the text to the area.
   public var fontSize: Double?

@@ -665,8 +665,9 @@ public struct AnnotationSelectionCapability: Sendable {
   /// One annotation turns about its own middle; several turn together
   /// about the middle of the box around them. An annotation that can't
   /// turn by that angle is left as it is: a form widget turns only by
-  /// quarter turns, and one that's locked or read-only doesn't turn. What
-  /// turned is then moved the least that keeps it on its page.
+  /// quarter turns, and one that's locked, read-only or not yours to change
+  /// doesn't turn. What turned is then moved the least that keeps it on its
+  /// page.
   ///
   /// - Throws: The engine's refusal of the change, such as
   ///   ``PDFError/Code/permissionDenied``;
@@ -863,8 +864,8 @@ public struct AnnotationToolsCapability: Sendable {
   /// removing them in any order ends with the tool as it was before the first.
   /// Dropping the result keeps the registration.
   ///
-  /// - Throws: ``PDFError/Code/invalidInput`` when `toolJSON` isn't JSON or
-  ///   the engine refuses the entry.
+  /// - Throws: ``PDFError/Code/invalidInput`` when `toolJSON` isn't JSON, or
+  ///   ``PDFError/Code/operationFailed`` when the engine refuses the entry.
   @discardableResult
   public func register(toolJSON: String) async throws(PDFError) -> Registration {
     let handle = handle

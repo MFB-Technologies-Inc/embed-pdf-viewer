@@ -54,7 +54,7 @@ fields and signs:
 |---|---|
 | `fields:fill:group=buyer` | Fill in the buyer's fields, and those for anyone. |
 | `fields:sign:group=buyer` | Draw in and sign the buyer's signature fields. |
-| `doc.forms.modify` and `fields:set-group:group=buyer` | Place fields and assign them to the buyer. For a sender. |
+| `doc.forms.modify` and `fields:set-group:group=buyer` | Place fields and assign them to the buyer. For a sender, who needs `doc.annotate.modify` too to move them. |
 | `doc.download` | Save the signed file. |
 | `doc.sign` | Sign any field, and store validation data, which the group scope doesn't cover. |
 
@@ -74,7 +74,7 @@ with `setValue(_:for:)`.
 
 Filling in someone else's field throws `permission-denied`. ``FormCapability/setValues(_:)`` writes
 the fields it may and lists the others in `failed`, and `reset()` puts every field
-this signer may fill in back to its default, or empties it. That includes read-only fields in the signer's group,
+this signer may fill in back to its default, or empties it, except pictures and drawn signatures. That includes read-only fields in the signer's group,
 such as terms you filled in for them, and `.anyone` fields that no signature has locked, whoever filled them in.
 To spare those, pass only the fields the signer types in.
 
@@ -154,8 +154,9 @@ and the earlier ones are locked.
 
 Each signature seals the file as it was, and the next signer's work reads as `.permitted` for the
 earlier ones, so all of them stay `.valid`. To check that on your side, validate the file as
-<doc:Signatures> describes. When ``SignatureCapability/unsignedFields()`` is empty after a
-``SignatureCapability/refresh()``, everyone has signed.
+<doc:Signatures> describes. Everyone has signed when each signature field you placed
+has a verdict that is `.valid`. An empty ``SignatureCapability/unsignedFields()`` doesn't show that:
+it also leaves out broken signatures and fields somebody deleted.
 
 If the first signer certifies the document, use level `2`. Level `1` allows no other signature.
 

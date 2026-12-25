@@ -48,7 +48,7 @@ A ``PageEditPlacement`` is `.start`, `.end`, `.before(page:)` or `.after(page:)`
 it stays right when other pages move first. The page you place next to can't be one you're moving.
 Inserts go to the end when you don't say, and duplicates right after the last page you copied.
 
-A blank page takes the size of the page it goes next to unless you pass a `size`, in points: Letter
+A blank page takes the unrotated size of the page it goes next to unless you pass a `size`, in points: Letter
 is 612 by 792, A4 is 595 by 842.
 
 ### When an edit is refused
@@ -81,9 +81,12 @@ An extract has the pages in the order you list them, with their annotations, and
 took them from doesn't change. It's a new file: pages from a password-protected document come out
 with no password on them.
 
-> Important: Pages copied into another file, by an extract or an insert, show every layer, also the ones the
+> Important: Copied pages, by an extract, an insert or a duplicate, show every layer, also the ones the
 > source PDF hides: an answer layer, an older revision of a drawing, a hidden watermark. The setting that
-> hides them belongs to the document and doesn't come along. Look at the result before you share it.
+> hides them doesn't come along. Look at the result before you share it.
+>
+> An extract can also hold pictures and drawings of pages you left out, which no page of it shows. When those
+> pages are confidential, share pictures of the pages you keep: <doc:Redaction>.
 
 ## What goes with a page
 
@@ -102,8 +105,9 @@ stay as well, and stop working (<doc:Outline>).
 > Warning: A deleted page is still in the file after an `.incremental` save, and PDF tools can get
 > it back. A `.rewrite` save isn't enough either: it keeps the page's content when anything still points
 > to the page, such as an outline item, a link, a named destination, a form field on it, or the
-> accessibility tags. When a page has to be gone, ``PageEditCapability/extract(_:)`` the pages you keep
-> and hand out that file. It keeps the document's title, and nothing else of the metadata. If the title
+> accessibility tags. When a page has to be gone, hand out pictures of the pages you keep, which <doc:Redaction>
+> shows how to make. An ``PageEditCapability/extract(_:)`` of those pages drops the deleted page's text, but can
+> keep its pictures and drawings. It keeps the document's title, and nothing else of the metadata. If the title
 > has to go too, open the extract, clear it with ``MetadataCapability/update(_:)`` and
 > `MetadataPatch(clear: [.title])`, and save with `.rewrite`. The cost of an extract is that it has no
 > outline, and none of the files attached to the document. Files attached to the pages you keep come along,

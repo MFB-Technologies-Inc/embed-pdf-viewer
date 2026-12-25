@@ -60,7 +60,7 @@ the document's signatures too. `DocumentPermission` has a constant for each name
 | `doc.pages.assemble` | Adding, moving, rotating and deleting pages | ``PageEditCapability/canEdit()`` |
 | `doc.forms.read` | Fields and their values | ``FormCapability/canRead()`` |
 | `doc.forms.fill` | Filling fields. Includes `doc.forms.read` | ``FormCapability/canFill(_:)`` |
-| `doc.forms.modify` | Creating, changing and deleting fields. Includes `doc.forms.fill` | ``FormCapability/canDesign()`` |
+| `doc.forms.modify` | Creating, changing and deleting fields. Moving or restyling their boxes needs `doc.annotate.modify` too. Includes `doc.forms.fill` | ``FormCapability/canDesign()`` |
 | `doc.forms.import` | Creating fields that keep who made them and when | ``FormCapability/canRestoreAttribution()`` |
 | `doc.forms.script` | Writing scripts, submit buttons and links into fields. It doesn't govern running them | ``FormCapability/canWriteScripts()`` |
 | `doc.forms.submit` | Delivering a submission | ``PDFViewer/allows(_:in:)`` |
@@ -181,7 +181,8 @@ signature changes the answer.
 | The same at level 2 (forms and signing) | Those, and creating, changing or importing annotations |
 | The same at level 1 (no changes) | Those, and filling, importing fields, metadata and signing |
 
-A refusal is ``PDFError/Code/permissionDenied``, and the checks above already answer `false`, except ``SignatureCapability/canCertify()``. Applying
+A refusal is ``PDFError/Code/permissionDenied``, and the checks above already answer `false`, except ``SignatureCapability/canCertify()``, and
+``PDFViewer/canDownload(_:)`` for a save with `.rewrite`. Applying
 redactions is the exception again: it goes through, so ask ``RedactionCapability/canApply()``. A
 field locked by a signature can't be filled or signed, also when `enforced` is `nil`. An approval
 signature allows other edits, but that doesn't mean they leave it valid: <doc:Signatures> covers how
@@ -201,8 +202,9 @@ There are three switches, and only the scope is a rule:
 @Snippet(path: "EmbedPDF/Snippets/Permissions/TurnCommandsOff")
 
 ``CommandsCapability/setDisabledCategories(_:)`` takes whole groups out, and a parent category takes
-its children with it. By default a command the scope refuses is hidden. With `notAllowed` set to
-`.disable` it stays visible and disabled, and ``CommandsCapability/refusal(_:document:)`` has a
+its children with it. When the scope refuses `document:download`, `document:print` or
+`tool:snapshot`, that command is hidden, and other commands are only disabled. With `notAllowed` set to
+`.disable` those three stay visible and disabled, and ``CommandsCapability/refusal(_:document:)`` has a
 `message` for its tooltip. A command turned off is always hidden. <doc:Commands> has the rest.
 
 ### Read-only

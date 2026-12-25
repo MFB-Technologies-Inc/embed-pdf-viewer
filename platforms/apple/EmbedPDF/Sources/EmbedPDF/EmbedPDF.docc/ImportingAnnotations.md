@@ -138,7 +138,7 @@ once more before you close, as the sample's `close()` does: an edit whose store 
 gone otherwise. The last writer wins: two people with the same document overwrite each other.
 
 > Warning: Don't use an export bundle for this when the file has annotations of its own. An import
-> leaves out an annotation the document already has, so a change to one is dropped, a reply to one is
+> leaves out an annotation whose name the document already has, so a change to one is dropped, a reply to one is
 > dropped with it, and a deleted one is back. If you then export and store again, the edits are lost
 > for good.
 
@@ -155,5 +155,6 @@ them.
 ### Which id to store
 
 Store the annotation's name, `nm` in ``AnnotationInfo/fieldsJSON``, with your document's id. It's in the
-file, it survives every save, and it's the same in every copy. An ``AnnotationRef`` identifies the
+file, it survives every save, and it's the same in every copy. An annotation from another app may have
+none, and importing one of those again adds it twice. An ``AnnotationRef`` identifies the
 annotation in this file only: <doc:Concepts> says how long it holds.

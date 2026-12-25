@@ -137,8 +137,8 @@ that format is part of your request.
 
 ### Print
 
-The package doesn't print. A print action, once allowed, calls your handler's `print` and does nothing
-else. <doc:OpeningAndSaving> shows how to hand the saved PDF to the system.
+The package doesn't print. A print action, once allowed, calls your handler's `print`, and runs the
+document's own print actions before and after it. <doc:OpeningAndSaving> shows how to hand the saved PDF to the system.
 
 ### Run, preview or replace an action
 
@@ -146,7 +146,8 @@ else. <doc:OpeningAndSaving> shows how to hand the saved PDF to the system.
 the document without running them, and ``ActionsCapability/execute(_:context:)`` runs a tree and
 returns each step's outcome. ``ActionsCapability/executeNamed(_:context:)`` runs one by name.
 
-``ActionsCapability/registerExecutor(for:_:)`` puts your own code behind an action type. The last one
+``ActionsCapability/registerExecutor(for:_:)`` puts your own code behind `goto`, `named`, `reset-form` or
+`javascript` actions. It isn't called for the others, nor for the named `Print`. The last one
 registered wins, and the policy still applies. Unregistering it doesn't bring a built-in executor
 back, so replace `goto` or `reset-form` only for the life of the document.
 
@@ -169,7 +170,7 @@ to capture the device's current UTC offset for script dates. You can pass `polic
 
 The package ships a script engine on JavaScriptCore. Pass
 `ActionsJavaScriptConfig(enabled: true, engine: JavaScriptCoreEngineFactory())` as `javascript`.
-Without `javascript` every script is skipped with a `noExecutor` diagnostic, and
+Without `javascript` every script is skipped, and one attached to an action gives a `noExecutor` diagnostic.
 ``ActionsCapability/isScriptingEnabled()`` is `false`. With `enabled: true` and no `engine` it's `true`,
 and every script fails: writing a form field that has one throws ``PDFError/Code/operationFailed``.
 

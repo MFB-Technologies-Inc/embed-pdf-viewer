@@ -46,7 +46,7 @@ not to a document, so every open document can use them.
 library in a folder. Implement the protocol yourself to keep them elsewhere. Persist after the restore,
 and list in `except` a library you ship with the app, so it isn't stored twice.
 
-``StampCapability/importLibrary(_:options:)`` takes any PDF. One made as a stamp library keeps its names, and
+``StampCapability/importLibrary(_:options:)`` takes any PDF that opens without a password. One made as a stamp library keeps its names, and
 in any other PDF each page becomes a stamp called `Stamp1`, `Stamp2` and so on. An imported id that's
 taken gets a new one, so importing the same file at every launch makes copies of a library you also persist. List
 its id in `except` to avoid that. Annotations on a page show in the preview but not on the placed stamp,
@@ -97,6 +97,7 @@ For the reader, install the plugin with `PDFReaderModel(configure: { $0.stamp(St
 ``StampCapability/place(_:in:on:center:targetWidth:rotation:)`` puts an asset on a page.
 ``StampCapability/place(_:in:onPages:center:targetWidth:rotation:)`` puts it on the pages you list, or on
 every page for `nil`, and answers which were applied, skipped and failed instead of throwing for one page.
+A page that isn't in the document throws `not-found`, and nothing is placed.
 Each page is its own undo step: <doc:UndoAndRedo>.
 
 ## Standard stamps

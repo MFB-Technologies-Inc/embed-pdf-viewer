@@ -48,7 +48,8 @@ the reader scrolls. It needs the stage plugin, and is `nil` without it or before
 ``OutlineCapability/select(_:)`` and ``OutlineCapability/selectedItems()`` keep a selection for you
 to show.
 
-`EmbedPDFUI`'s `OutlinePanel` does all of this, over an `OutlineModel`. <doc:GettingStarted> adds one
+`EmbedPDFUI`'s `OutlinePanel` lists the items, opens and closes them, marks the current one and edits
+them, over an `OutlineModel`. <doc:GettingStarted> adds one
 to a reader.
 
 ## Follow an item
@@ -59,7 +60,8 @@ what happened, or what's left for you:
 @Snippet(path: "EmbedPDF/Snippets/Outline/FollowAnOutlineItem")
 
 With the stage plugin installed, a page target moves the view and answers `.revealed`. Without it you
-get `.destination`, and moving is up to you. Names such as `NextPage` are always yours to act on.
+get `.destination`, and moving is up to you. Names such as `NextPage` are yours to act on, unless the actions
+plugin is installed.
 
 With the actions plugin installed, an item that has an action answers `.dispatched`, web addresses and
 page targets included, and the plugin takes it from there (<doc:LinksAndActions>).

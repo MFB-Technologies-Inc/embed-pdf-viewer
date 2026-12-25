@@ -91,7 +91,8 @@ want to say so.
 ## Redraw after a change
 
 An edit made through the package invalidates the pages it touches, and the reader views and
-thumbnails redraw them. For your own images, `RenderRevisions` in `EmbedPDFModels` counts each
+thumbnails redraw them. Rotating a page doesn't, so after you rotate, insert or delete pages, make a new
+`ThumbnailModel` from ``PDFViewer/pages(of:)``. For your own images, `RenderRevisions` in `EmbedPDFModels` counts each
 page's invalidations, or follow `.invalidated` in ``RenderCapability/events``.
 ``RenderCapability/renderEpoch(_:includeAnnotations:includeFormFields:)`` is a number that rises
 when a page's pixels change, which makes it a good cache key.
@@ -140,7 +141,8 @@ image (64 MB), and uses the tiles for detail past that.
 
 ## Draw pages on your own surface
 
-Most apps should use `StageReaderView`, or `TiledPageImage` for a single deeply zoomed page. When
+Most apps should use `StageReaderView`, or `TiledPageImage` for a single deeply zoomed page. Its model
+stays blank for a session without `doc.annotate.read` unless you pass `includeAnnotations: false`. When
 neither fits, ``RenderCapability/viewDemand(_:)`` gives you the plan they work from. Tell the
 ``RenderViewDemand`` what's visible with
 ``RenderViewDemand/setDemand(_:_:includeAnnotations:includeFormFields:)``, ask

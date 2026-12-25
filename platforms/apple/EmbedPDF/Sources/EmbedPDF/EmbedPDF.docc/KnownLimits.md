@@ -9,19 +9,19 @@ Each row names the article with the details, and the workaround when there is on
 | Limit | What to do instead |
 |---|---|
 | No printing | Print a saved copy with the system's print API, or an extract when the PDF's password or restrictions stop that: <doc:OpeningAndSaving> |
-| No flattened copy | None. ``PageEditCapability/extract(_:)`` keeps annotations editable |
+| No flattened copy | None. ``PageEditCapability/extract(_:)`` keeps annotations editable: <doc:Pages> |
 | The whole file is in memory on open and on save, with no streaming | Close documents you aren't showing: <doc:SeveralDocuments> |
 | A render is pixels on opaque white, with no image encoder | Encode the `CGImage` with ImageIO: <doc:Rendering> |
 | No server engine | The engine runs on the device only: <doc:Security> |
 | No call adds, changes or removes a password | None: <doc:OpeningAndSaving> |
 | A signed document refuses a `.rewrite` save | Extract the pages: <doc:Pages> |
 | A redacted document can still hold some of what was removed, also after a rewrite | Delete the annotations and replies under the marks before you apply, then share an extracted copy: <doc:Redaction> |
-| Redacting can leave the original of a picture that several pages share, or the invisible text of some scans, also in an extracted copy | Share pictures of the pages: <doc:Redaction> |
+| In some files, redacted words, pictures or drawings stay where the page no longer shows them, also in an extracted copy | Share pictures of the pages: <doc:Redaction> |
 | Marking search matches can miss some when another search starts meanwhile | Don't let the user search until ``RedactionCapability/markMatches(_:on:)`` returns: <doc:Redaction> |
 | Marking a selection for redaction skips pages whose text isn't loaded, and on a long document returns only some of the marks | Load the text of every selected page first, then apply what ``RedactionCapability/pending(on:)`` returns: <doc:Redaction> |
 | Applying redactions doesn't check the person's permissions | Ask ``RedactionCapability/canApply()`` first: <doc:Redaction> |
-| Pages copied into another file show the layers their PDF hides | Look through the result: <doc:Pages> |
-| A rewrite keeps a deleted page that an outline item, link, form field or tag still points to | Extract the pages you keep: <doc:Pages> |
+| Copied pages show the layers their PDF hides | Look through the result: <doc:Pages> |
+| A rewrite keeps a deleted page that an outline item, link, form field or tag still points to, and an extract can keep pictures and drawings of pages you left out | Share pictures of the pages you keep: <doc:Pages> |
 | A rewrite keeps some removed attachments | Extract the pages: <doc:AttachmentsAndMetadata> |
 
 ## Fonts
@@ -48,7 +48,7 @@ The zoom tool does nothing until you add a handler for it: <doc:ViewingPages>.
 |---|---|
 | Separate calls can't be joined into one undo step | <doc:UndoAndRedo> |
 | Listing thousands of annotations takes seconds | List the pages you show, or read an export: <doc:Annotations> |
-| No check that a value is unchanged before a write, and no operation id for a safe retry | Read again before you write |
+| No check that a value is unchanged before a write, and no operation id for a safe retry | Read again before you write: <doc:UndoAndRedo> |
 | Metadata edits, a form repair and applied redactions can't be undone | <doc:UndoAndRedo> |
 | An attached file's bytes and a placed stamp's picture can't be replaced | Delete it and add another: <doc:Annotations>, <doc:Stamps> |
 | No way to draw an annotation yourself in place of the engine | Lay a view over the page: <doc:ViewingPages> |
@@ -93,4 +93,4 @@ each. Only `HistoryControls` and `AttachmentPanel` bind keys: <doc:Commands>.
 VoiceOver can't read a page's text, its drawn annotations or its links. Form fields have labels.
 
 You can't write a plugin of your own. Commands, tools, action executors and overlays are the places to
-add behavior: <doc:Plugins>.
+add behavior: <doc:Concepts>.

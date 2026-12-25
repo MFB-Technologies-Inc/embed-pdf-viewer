@@ -29,7 +29,8 @@ func goToFirstMissing(in session: PDFReaderModel.Session) async throws -> Bool {
   if let layer = session.form {
     await layer.commitDrafts()
     // Text a rule refused, or that couldn't be written, goes back into its box while its page is loaded.
-    let boxes = session.pages.flatMap { layer.items(on: $0.page) }
+    // `session.pages` lacks pages added since the open.
+    let boxes = try await session.viewer.pages(of: session.document).flatMap { layer.items(on: $0.page) }
     if let box = boxes.first(where: { layer.draft(for: $0) != nil }) {
       _ = try await form.focus(box.fieldRef)
       return true

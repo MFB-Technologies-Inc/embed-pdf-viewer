@@ -51,8 +51,8 @@ func annotationsUnder(
   return estimated + missed.map(\.annotationRef)
 }
 
-/// Applies `marks`, which can't be undone, and returns a new PDF without what was under them. It can still
-/// hold a picture several pages share, or a scan's invisible text: share `picturesOnly` when that matters.
+/// Applies `marks`, which can't be undone, and returns a new PDF of the pages. In some files it still holds
+/// redacted words or pictures that the pages don't show: share `picturesOnly` when a leak would do harm.
 /// The viewer needs the redaction, page edit and metadata plugins.
 func redact(_ marks: [AnnotationRef], in document: DocumentInfo, of viewer: PDFViewer) async throws -> Data {
   // Everything that could stop this comes before the step that can't be undone.
@@ -91,7 +91,7 @@ func redact(_ marks: [AnnotationRef], in document: DocumentInfo, of viewer: PDFV
 
   // Copying the pages out leaves behind what the rest of the file still held.
   let extracted = try await pageEdit.extract(viewer.pages(of: document).map(\.page))
-  // Only the title comes along, and it often repeats a name.
+  // Of the metadata only the title comes along, and it often repeats a name.
   let copy = try await viewer.open(extracted, activate: false, sync: .off)
   do {
     _ = try await viewer.metadata(for: copy).update(MetadataPatch(clear: [.title]))

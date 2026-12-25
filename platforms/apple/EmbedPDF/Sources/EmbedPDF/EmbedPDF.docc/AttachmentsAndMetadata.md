@@ -75,7 +75,7 @@ Adding and removing are undo steps, one for each call however many files it take
 
 | Call | Needs | Ask with |
 |---|---|---|
-| ``AttachmentCapability/files()`` | `doc.open`; `doc.annotate.read` for the pages' files | ``AttachmentCapability/status()`` |
+| ``AttachmentCapability/files()`` | `doc.open`; `doc.annotate.read` for the pages' files, which are left out without it | ``AnnotationCapability/canRead()`` for the pages' files |
 | ``AttachmentCapability/download(_:)`` | `doc.download` | ``AttachmentCapability/canDownload()`` |
 | ``AttachmentCapability/add(_:)`` | `doc.attachments.modify` | ``AttachmentCapability/canAdd()`` |
 | ``AttachmentCapability/remove(_:)`` | `doc.attachments.modify`; for a page's file, the right to delete the annotation | ``AttachmentCapability/canRemove(_:)`` |

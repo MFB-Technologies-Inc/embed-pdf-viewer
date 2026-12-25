@@ -45,7 +45,7 @@ the box again.
 ### Turned boxes
 
 Give `box` as it is before the turn, with `rotation`. To move or resize a turned box, change `box`.
-On a callout only the text box turns, and the line stays where it is.
+On a callout only the text box turns. The line's `from` end and its knee stay, and `to` follows the box.
 
 ## Fonts
 
@@ -221,4 +221,5 @@ and italic as fonts of their own.
 
 For readers who know PDF: `contents` is `/Contents`, `richText` is `/RC` and `/DS`, the border color
 is in `/DA`, the fill is `/C`, `calloutLine` is `/CL` and `intent` is `/IT`. `fontColor` is the color of
-the rich text's body. `rotation` is `/Rotate`, with the box before the turn in `/EMBD_Metadata`.
+the rich text's body. `rotation` and the box before the turn are in `/EMBD_Metadata`, and a quarter turn is in
+`/Rotate` too.

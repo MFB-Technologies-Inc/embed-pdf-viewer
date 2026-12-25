@@ -5,8 +5,9 @@ which ones hold.
 
 The signature plugin needs the form plugin, which needs interaction. ``PDFViewer/signatures(for:)``
 gives you a ``SignatureCapability`` over one document. Call ``SignatureCapability/refresh()`` before
-you read it: until the first read lands, its lists are empty. Call it again after you
-insert pages, and after an undo or redo of that or of a form import: the lists don't follow those.
+you read it: until the first read lands, its lists are empty. Call it again before
+you rely on them: they miss renamed fields, and fields that arrive with inserted or duplicated pages
+or come back with an undo or redo.
 
 For a document that several people sign in turn, start with <doc:SigningFlow>.
 
@@ -51,7 +52,7 @@ two steps, takes them all:
 | `field` | The signature field. It can't be signed yet. | |
 | `mark` | The picture its box shows. | The box as it is |
 | `signer` | `name`, `reason`, `location` and `contactInfo`, written into the file. | The certificate's name. With `SignaturePrepareInput` no name, so pass one |
-| `certify` | `1`, `2` or `3`: certify the document. | Not certified |
+| `certify` | `1`, `2` or `3`: certify the document. | Not certified, unless the field asks for it |
 | `lock` | The fields this signature locks. | The rest of its group, see <doc:SigningFlow> |
 | `timestampAuthority` | `.http(authority:)` for this call, or `.without` for no timestamp. | The setting |
 | `contentsSizeBytes` | The room reserved for the signature. | Worked out |
@@ -65,7 +66,7 @@ timestamp proves it.
 
 The file reserves room for the signature before the key signs. `sign` measures it from the signer's
 certificates and key: at least 8 KB, or 16 KB with a timestamp authority. When your own
-`contentsSizeBytes` is too small, `sign` throws `operation-failed` before the key is used, and the
+`contentsSizeBytes` can't hold the key's signature, `sign` throws `operation-failed` before the key is used, and the
 message names the size to pass.
 
 `prepareSignature` doesn't know who will sign, so it reserves 8 KB, or 16 KB with a timestamp authority, unless you say
@@ -99,7 +100,8 @@ someone already has. Offer it only while ``SignatureCapability/canSign(_:)`` is 
 
 > Important: `allowCertify` guards your interface, not the call. `sign` with a `certify` level
 > checks only the permission. To keep a user from certifying, leave `doc.sign.certify` out of the
-> viewer's scope.
+> viewer's scope. A field in the PDF can still ask for it: when its `seedValue?.mdp` is 1 to 3,
+> signing it certifies the document whatever the scope says, so check that before you sign.
 
 ## Lock fields
 
@@ -351,7 +353,8 @@ question each:
 | `longTerm` | Can the file prove it alone? |
 | `persistedSummary`, `invalidationPredicted`, `shownSummary` | What will a save do to it? |
 
-This turns one into words a person can rely on:
+This turns one into words a person can rely on. Pass it the verdicts whose `signature.kind` is
+`.signature`: a document timestamp has a verdict too, and its authority isn't a signer.
 
 @Snippet(path: "EmbedPDF/Snippets/Signatures/ReadAVerdict")
 

@@ -166,9 +166,12 @@ loaded ones can be selected.
 
 `update` and `delete` change what they may and answer an ``AnnotationBatchResult``.
 
-> Important: An annotation that's locked, or that `editable` leaves out, is passed over without an
-> entry in `failed`, and still appears in `applied`. Check ``AnnotationInfo/canUpdate`` or
+> Important: An annotation that's locked, that `editable` leaves out or that the user may not change is passed
+> over without an entry in `failed`, and still appears in `applied`. Check ``AnnotationInfo/canUpdate`` or
 > ``AnnotationInfo/canDelete`` before you tell the user it worked.
+>
+> `delete` still removes a locked reply or a locked member of a group along with what it belongs to. To keep
+> those, call ``AnnotationCapability/canDelete(_:)`` for every selected annotation first: it's `false` then.
 
 ### Group, turn and duplicate
 
@@ -223,6 +226,7 @@ To write a value back, pass `{key: value}` as the patch of
 - The `cloudy` option of `borderStyle`: write `{"borderStyle":"solid","cloudyIntensity":2}`. A cloudy shape
   reads that way too, so look at `cloudyIntensity` before you show it as solid. Add
   `"cloudyIntensity":null` to every other style you write, or the cloud stays.
+- `orientation`, which a form box selected in design mode has: the patch reports success and changes nothing.
 
 > Important: This JSON is the engine's, so a release can add a control or a member. Skip a `control`
 > you don't know instead of failing on it.

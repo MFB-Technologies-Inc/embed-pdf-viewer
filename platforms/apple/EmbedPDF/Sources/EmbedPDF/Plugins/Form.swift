@@ -728,8 +728,8 @@ public struct FormCapability: Sendable {
     try await bridged { try await handle.pageBox(page: page) }
   }
 
-  /// A text value (`.value`), a checkbox or radio (`.checked`, or `.value`
-  /// with a radio's export value) or a choice (`.selectedValues`).
+  /// A text value (`.value`), a checkbox (`.checked`), a radio's export
+  /// value (`.value`) or a choice (`.selectedValues`).
   public func setValue(_ value: FormValueInput, for ref: FormFieldRef) async throws(PDFError)
     -> FormSetValueResult
   {
@@ -1095,8 +1095,9 @@ public struct FormCapability: Sendable {
     try await bridged { try await handle.canFill(fieldRef: ref) }
   }
 
-  /// Whether the session has `doc.forms.modify`, which creating, changing,
-  /// moving and deleting fields needs.
+  /// Whether the session has `doc.forms.modify`, which creating, changing
+  /// and deleting fields needs. Moving or restyling a field's box needs
+  /// `doc.annotate.modify` too, which this doesn't check.
   ///
   /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func canDesign() async throws(PDFError) -> Bool {

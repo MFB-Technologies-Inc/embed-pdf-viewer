@@ -19,13 +19,16 @@ With nothing to undo, ``HistoryCapability/undo()`` does nothing and no event arr
 ``HistoryCapability/canUndo()`` before you wait for one.
 
 A list can still be behind when `.undone` arrives, most of all with many annotations. Before you read one, wait for
-``AnnotationCapability/whenSynced()``, call ``FormCapability/refresh()`` for the form's fields, and ``SignatureCapability/refresh()`` for signatures.
+``AnnotationCapability/whenSynced()``, call ``FormCapability/refresh()`` for the form's fields, ``SignatureCapability/refresh()`` for signatures,
+and ``OutlineCapability/refresh()`` for where bookmarks go.
 
 `.undone` has a `skipped` count. An undo puts back only what still shows what the step set. A part that
 someone changed since, through sync or a later change that isn't a step, is left as it is and counted.
 Tell the user when it isn't `0`.
 
 `.undoFailed` has a `reason`. After `.refused` the step is still there and you can try again.
+An undo needs the permission its change needs: someone who may add annotations but not delete them can't undo
+adding one, though ``HistoryCapability/canUndo()`` is `true`.
 `.unavailable` means the engine can't undo it any more, and the history has dropped it and every step
 before it.
 
@@ -88,9 +91,9 @@ here, so nobody undoes someone else's work.
 ## Show it
 
 ``HistoryCapability/undoLabel()`` and ``HistoryCapability/redoLabel()`` name the next step, for a
-tooltip. A ``HistoryChangeLabel`` is a translation key with values, not text to show. With the i18n
-plugin installed, `EmbedPDFModels`' `HistoryModel` translates it, and puts the skipped parts and
-failures in its `notice`. `EmbedPDFUI`'s `HistoryControls` are the two buttons, with Command-Z and
+tooltip. A ``HistoryChangeLabel`` is a translation key with values, not text to show. Pass the
+i18n capability as `translator:` and `EmbedPDFModels`' `HistoryModel` translates it. The model puts skipped parts
+in its `notice` and failures in its `error`. `EmbedPDFUI`'s `HistoryControls` are the two buttons, with Command-Z and
 Shift-Command-Z. <doc:GettingStarted> adds them to a reader.
 
 ## Conflicts and retries

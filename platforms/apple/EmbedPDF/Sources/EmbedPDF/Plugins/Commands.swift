@@ -42,12 +42,11 @@ public typealias CommandContext = EmbedPDFBindings.CommandContext
 /// closures.
 ///
 /// Every method is called on the viewer's kernel thread. `derive`,
-/// `iconAccent` and `locked` run when a command is resolved after a store
-/// change, at most once per change, so answer them from state you already
-/// have. A `derive` that throws answers `false`, an
-/// `iconAccent` that throws answers no accent, and a `locked` that throws
-/// counts as unlocked. `run` returns at once and answers through its
-/// ``CommandCompletion``, from any thread.
+/// `iconAccent` and `locked` run often, such as when a command is resolved
+/// after a store change, so answer them from state you already have. A
+/// `derive` that throws answers `false`, an `iconAccent` that throws answers
+/// no accent, and a `locked` that throws counts as unlocked. `run` returns at
+/// once and answers through its ``CommandCompletion``, from any thread.
 public typealias CommandRunner = EmbedPDFBindings.CommandRunner
 /// The answer to one `run`: call `finish()`, or `fail(_:)` with the error.
 ///
@@ -114,9 +113,8 @@ public typealias StandardCommandsPlatform = EmbedPDFBindings.StandardCommandsPla
 public typealias StandardCommandCompletion = EmbedPDFBindings.StandardCommandCompletion
 
 /// A `CommandRunner` from closures. `enabled`, `active`, `visible` and
-/// `iconAccent` run on the viewer's kernel thread, at most once per store
-/// change however often the command is resolved: answer from state you
-/// already have, and never wait on the main actor there.
+/// `iconAccent` run on the viewer's kernel thread, and often: answer from
+/// state you already have, and never wait on the main actor there.
 ///
 /// The viewer keeps a registered handler until you call `unregister()` or
 /// destroy the viewer; closing a document doesn't release it. A handler
@@ -326,7 +324,7 @@ public struct CommandsCapability: Sendable {
   }
 
   /// The command as a button shows it now, or `nil` for an unknown id.
-  /// Its hooks are asked at most once per store change; a call with nothing
+  /// Its hooks are asked at most once per store change by this call; a call with nothing
   /// changed returns what they last answered.
   ///
   /// - Parameters:

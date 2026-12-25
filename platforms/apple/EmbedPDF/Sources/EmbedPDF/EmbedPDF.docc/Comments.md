@@ -46,7 +46,8 @@ card about the selected annotation. It returns `nil` when the annotation has no 
 A thread has no page or position. ``AnnotationCapability/get(_:)`` on `root.annotationRef` gives both.
 
 Two shapes grouped as one are parts of one annotation, not replies. They make a single thread, and
-`replies` never lists the second part.
+`replies` never lists the second part. Text written on that part is only in its `contents`, from
+``AnnotationCapability/list(_:)``, so read those too when no comment may be missed.
 
 ### Reply, edit and delete
 

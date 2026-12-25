@@ -134,7 +134,7 @@ actions plugin and a JavaScript engine (see <doc:LinksAndActions>), and with
 |---|---|
 | Scripts on | Runs the field's keystroke, validate and format scripts, then recalculates the form |
 | No JavaScript | Checks date and time formats only. Totals don't update |
-| `validation: FormValidation.none` | Takes every value |
+| `validation: FormValidation.none` | Runs no scripts and checks no date or time formats |
 
 > Note: Write `FormValidation.none` and `FormFillable.none` in full. Both settings are optional, so a bare
 > `.none` is Swift's `Optional.none`: it means the default in a `FormConfig` and no change in a
@@ -151,19 +151,19 @@ the old total. The error arrives only as `.scriptDiagnosticReported` on the `eve
 ``FormCapability/validateValues()`` also takes a broken rule as passed, and reports nothing at all.
 
 When a script runs out of time, nothing is written. `setValue` and `validateValues()` throw, `setValues` and
-`importValues` list the field in `failed`, and `reset` returns no fields.
+`importValues` list every entry in `failed`, and `reset` returns no fields.
 
 > Warning: With JavaScript on, a write that has to run more than one script currently throws
 > `operation-failed` with the message `ScriptBudget.maxExecutionMs must be a positive safe integer`.
 > Two calculated fields are enough. So is one field with a keystroke script, which runs twice, and
 > that includes every text field with a date or time format. ``FormCapability/setValues(_:)`` and
 > ``FormCapability/importValues(_:)`` skip keystroke scripts, so dates get in. With two calculated fields
-> they don't throw either: they list the field in `failed`.
+> they don't throw either: they list every entry in `failed`.
 > ``FormCapability/reset(_:)`` says nothing at all, returns no fields and leaves the values as they
 > were. Raising the script budget doesn't help.
 >
 > `FormValidation.none` takes the values without any scripts, but ``FormCapability/validateValues()`` and
-> ``SignatureCapability/finish(_:with:)`` still run them, and throw while such a field holds a value. Only
+> ``SignatureCapability/finish(_:with:)`` still run keystroke scripts, and throw while a field that has one holds a value. Only
 > a field that takes the day of signing is spared. So leave JavaScript out when your forms have
 > them: dates and times are still checked, but totals don't update.
 
@@ -223,8 +223,7 @@ there's no focus ring. You have two ways around that: put views on top of the la
 field yourself.
 
 VoiceOver reads a field's `alternateName` or name, its group's label, its hint and its value. It
-doesn't say that a field is required, or which button of a radio group it's on. Say so in the
-field's `alternateName` when it matters.
+doesn't say that a field is required. Say so in the field's `alternateName` when it matters.
 
 ### Put your own views on a field
 
@@ -311,8 +310,8 @@ signature. A certified document can also refuse design changes while its fields 
 
 A few PDFs store a field inside another object. You can read it, but a write throws
 ``PDFError/Code/notFound``, and it makes a whole ``FormCapability/setValues(_:)``,
-``FormCapability/importValues(_:)`` or ``FormCapability/reset(_:)`` that includes it fail. `setValues` doesn't
-throw then: it lists every entry in `failed`. ``FormCapability/repair(bakeAppearances:)`` can't fix
+``FormCapability/importValues(_:)`` or ``FormCapability/reset(_:)`` that includes it fail. `setValues` and
+`importValues` don't throw then: they list every entry in `failed`. ``FormCapability/repair(bakeAppearances:)`` can't fix
 it. Name the other fields in the call instead.
 
 ## Sign and validate

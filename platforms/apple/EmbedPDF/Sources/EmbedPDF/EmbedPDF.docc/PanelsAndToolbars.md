@@ -50,7 +50,7 @@ replace each other, so one side holds one panel. Without a tag they open indepen
 ``ShellCapability/closeAll()`` closes every one. The state belongs to one document, and a new document
 starts with nothing open, so open your default panel in the same place you start following events.
 
-``ShellCapability/open(_:exclusive:props:)`` hands the panel something to show, as a `Codable` value,
+``ShellCapability/open(_:exclusive:props:)`` hands the panel something to show, as a `Codable` struct,
 and ``ShellCapability/updateProps(of:props:)`` changes it while it's open. The panel reads it back with
 `props(as:)` on its ``ShellSurface``.
 
@@ -169,7 +169,8 @@ the pointer while such a tool is active:
 
 `enables` can name built-in behaviors too, such as `link-nav` or `annotation-edit`, to keep links and editing
 working under your tool. A tool on the reader gets its drags and taps like any other. Pass a
-``ToolPermission`` to `registerTool` when only some users may use it.
+``ToolPermission`` to `registerTool` to turn its button and command off for some users. ``InteractionCapability/activateTool(_:)``
+doesn't ask it, so check in your handler too.
 
 Don't act on the down alone. A drag and a pinch to zoom start with one too, and the reader can deliver a quick
 tap twice, so the handler above waits for the up and skips a repeat.

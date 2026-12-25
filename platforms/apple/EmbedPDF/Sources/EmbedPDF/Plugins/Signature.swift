@@ -187,7 +187,7 @@ public typealias SignatureMark = EmbedPDFBindings.SignatureMark
 /// the signer's claim.
 public typealias SignatureSignerInput = EmbedPDFBindings.SignatureSignerInput
 /// What `SignatureCapability.sign(_:with:)` takes: the field, the mark
-/// drawn into it (`nil` signs with no appearance), what the signature
+/// drawn into it (`nil` keeps the box as it is), what the signature
 /// dictionary says about the signer, and the options below.
 ///
 /// `certify` is a DocMDP permission, 1 to 3: it needs
@@ -757,8 +757,9 @@ public struct SignatureCapability: Sendable {
   /// setting's route whether its certificates were good at its timestamp,
   /// and store the answers in the file; `nil` for every signature. With
   /// `documentTimestamp` set, a document timestamp follows. All or nothing
-  /// for the answers. Needs `doc.sign`, the `revocation` setting and trust
-  /// anchors; without them it throws `invalid-input`.
+  /// for the answers. Needs `doc.sign`, without which it throws
+  /// `permission-denied`, and the `revocation` setting and trust anchors,
+  /// without which it throws `invalid-input`.
   public func addValidationInfo(_ field: FormFieldRef? = nil) async throws(PDFError)
     -> SignatureValidationInfoAdded
   {

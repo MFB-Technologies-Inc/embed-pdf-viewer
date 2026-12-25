@@ -254,8 +254,8 @@ A polyline needs two points and a polygon three. A polygon closes itself.
 
 Closed endings fill with the line's `interiorColor`. Endings grow with `strokeWidth`.
 
-- No line: `color: .null` draws the fill alone. `strokeWidth: 0` isn't the same, because a line, polyline
-  or ink still draws as a hairline.
+- No line: `color: .null` draws the fill alone. `strokeWidth: 0` isn't the same, because a line or
+  polyline can still draw as a hairline.
 - Cloudy: `cloudyIntensity`, usually 1 or 2, on a square, circle or polygon. The bumps stick out past
   `box`, and `rect` makes room for them.
 - Turned: `rotation`, in degrees clockwise about the middle. Give the box or the points as they are
@@ -371,10 +371,12 @@ page's visible box with y pointing down. A link to a page the document doesn't h
 | ``PageDestination`` | What the reader shows |
 |---|---|
 | `.xyz(page:x:y:zoom:)` | That point at the top left, at that zoom. `nil` keeps what the reader has. |
-| `.fit(page:)`, `.fitB(page:)` | The whole page, or the box around its content |
-| `.fitH(page:y:)`, `.fitBh(page:y:)` | The page's width, or its content's, from `y` down |
-| `.fitV(page:x:)`, `.fitBv(page:x:)` | The page's height, or its content's, from `x` |
+| `.fit(page:)`, `.fitB(page:)` | The whole page |
+| `.fitH(page:y:)`, `.fitBh(page:y:)` | The page's width, from `y` down |
+| `.fitV(page:x:)`, `.fitBv(page:x:)` | The page's height, from `x` |
 | `.fitR(page:x:y:width:height:)` | That rectangle |
+
+Other apps can fit `.fitB`, `.fitBh` and `.fitBv` to the box around the page's content.
 
 `.named` runs `.nextPage`, `.previousPage`, `.firstPage` or `.lastPage`. A new link has no border.
 
@@ -443,8 +445,7 @@ panel for the style of what's selected.
 
 - ``AnnotationCapability/selection``, an ``AnnotationSelectionCapability``, selects and edits the
   selected annotations. The select calls return at once. `update`, `delete` and `updateLink`
-  answer an ``AnnotationBatchResult`` rather than throw for one that failed. The other calls that
-  change annotations, such as `rotate` and `group`, throw.
+  answer an ``AnnotationBatchResult`` rather than throw for one that failed.
 - ``AnnotationCapability/tools``, an ``AnnotationToolsCapability``, reads and writes each tool's
   defaults. Tools that share a preset share their defaults.
 - ``AnnotationCapability/drafts``, an ``AnnotationDraftsCapability``, drives the plugin's own
@@ -463,7 +464,7 @@ Three plugins build on annotations, each with a guide of its own: <doc:Measureme
 <doc:Redaction>.
 
 > Warning: Applying redactions doesn't make the file safe to share. What you removed can be recovered from
-> a plain save. <doc:Redaction> shows how to make a clean copy.
+> a plain save. <doc:Redaction> shows what to share instead.
 
 ## In your interface
 

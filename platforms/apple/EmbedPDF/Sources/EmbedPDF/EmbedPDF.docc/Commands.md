@@ -84,7 +84,7 @@ for a `CancellationError`, otherwise `operation-failed`. The bytes you pass as `
 `argsJson`.
 
 > Important: `enabled`, `active`, `visible`, `iconAccent` and `locked` run on the viewer's kernel
-> thread, at most once per change in the viewer. Answer from state you already have. A hook that
+> thread. Answer from state you already have. A hook that
 > waits for the main actor stalls the engine.
 
 State the hooks need from your app goes in with ``CommandsCapability/setAppState(_:)``, as JSON. Each
