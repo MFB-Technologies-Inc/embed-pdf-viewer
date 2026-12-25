@@ -887,6 +887,9 @@ fn authorize_update(
     current: &Map<String, Value>,
     patch_group: Option<&Value>,
 ) -> Result<Option<AnnotationActor>, EngineError> {
+    if current.get("subtype").and_then(Value::as_str) == Some("widget") {
+        return authorize_widget_write(ctx, patch_group);
+    }
     let identity = &ctx.authority.identity;
     let owner = |name: &str| {
         current.get(name).and_then(Value::as_str).filter(|v| !v.is_empty()).map(str::to_owned)
@@ -925,6 +928,32 @@ fn authorize_update(
     };
     let anyone =
         actor.user_id.is_some() || actor.group_id.is_some() || actor.display_name.is_some();
+    Ok(anyone.then_some(actor))
+}
+
+/// `authorizeWidgetWrite`: a widget belongs to a form field, so changing it
+/// is form design, `doc.forms.modify`, and the `annotations:…` scopes never
+/// apply. It has no group of its own, so a patch can't name one. Answers the
+/// editor the write stamps, with no group.
+fn authorize_widget_write(
+    ctx: &ChangeContext<'_>,
+    patch_group: Option<&Value>,
+) -> Result<Option<AnnotationActor>, EngineError> {
+    ctx.authority.require(DocCapability::DocFormsModify)?;
+    if patch_group.is_some_and(Value::is_string) {
+        return Err(EngineError::with_message(
+            EngineErrorCode::InvalidArg,
+            "a widget has no group of its own: a form field's group is the field's",
+        ));
+    }
+    let identity = &ctx.authority.identity;
+    let named = |value: Option<String>| value.filter(|v| !v.is_empty());
+    let actor = AnnotationActor {
+        display_name: named(identity.display_name.clone()),
+        user_id: named(identity.user_id.clone()),
+        group_id: None,
+    };
+    let anyone = actor.user_id.is_some() || actor.display_name.is_some();
     Ok(anyone.then_some(actor))
 }
 
