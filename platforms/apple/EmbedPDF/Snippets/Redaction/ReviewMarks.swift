@@ -8,7 +8,7 @@ struct RedactionReview: View {
   let session: PDFReaderModel.Session
   /// `annotationsUnder` from the first sample, for this session's document.
   let annotationsUnder: ([AnnotationRef]) async throws -> [AnnotationRef]
-  /// Applies these marks, for good, and shares the clean copy.
+  /// Applies these marks, for good, and shares the copy it makes.
   let redact: ([AnnotationRef]) async throws -> Void
   @State private var marks: [RedactionMark] = []
   /// What the user is asked about, which is what gets applied.

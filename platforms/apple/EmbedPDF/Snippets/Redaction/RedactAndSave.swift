@@ -95,9 +95,9 @@ func redact(_ marks: [AnnotationRef], in document: DocumentInfo, of viewer: PDFV
   let copy = try await viewer.open(extracted, activate: false, sync: .off)
   do {
     _ = try await viewer.metadata(for: copy).update(MetadataPatch(clear: [.title]))
-    let clean = try await viewer.save(copy, mode: .rewrite)
+    let shared = try await viewer.save(copy, mode: .rewrite)
     try await viewer.close(copy)
-    return clean
+    return shared
   } catch {
     try? await viewer.close(copy)
     throw error
@@ -123,7 +123,7 @@ print("Marks:", try await redaction.pendingCount(), "of which found by search:",
 
 // Ask the user before this. It's for good.
 let marks = try await redaction.pending().map(\.annotationRef)
-let clean = try await redact(marks, in: document, of: viewer)
-print("Copy:", clean.count, "bytes")
+let shared = try await redact(marks, in: document, of: viewer)
+print("Copy:", shared.count, "bytes")
 
 try await viewer.destroy()

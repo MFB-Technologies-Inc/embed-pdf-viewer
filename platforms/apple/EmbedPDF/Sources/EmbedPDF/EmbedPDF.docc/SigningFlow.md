@@ -155,9 +155,12 @@ and the earlier ones are locked.
 Each signature seals the file as it was, and the next signer's work reads as `.permitted` for the
 earlier ones, so all of them stay `.valid`. To check that on your side, validate the file as
 <doc:Signatures> describes. Everyone has signed when each signature field you placed
-has a verdict that is `.valid` and carries that signer's own certificate: compare its `signerName`. In another app,
-one person can sign every field. An empty ``SignatureCapability/unsignedFields()`` doesn't show that:
-it also leaves out broken signatures and fields somebody deleted.
+has a verdict that is `.valid` and was made with that signer's own certificate: compare the first entry of its
+`path` with the certificate you know for them. `signerName` isn't enough, since two people can share a name, and in
+another app one person can sign every field.
+
+An empty ``SignatureCapability/unsignedFields()`` doesn't show that everyone has signed: it also leaves out broken
+signatures and fields somebody deleted.
 
 If the first signer certifies the document, use level `2`. Level `1` allows no other signature.
 

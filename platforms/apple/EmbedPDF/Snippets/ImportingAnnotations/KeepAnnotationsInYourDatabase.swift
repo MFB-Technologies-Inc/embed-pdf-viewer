@@ -65,7 +65,7 @@ struct StoredAnnotations {
   }
 
   /// Stores `data` as the file from now on, then closes. That's `viewer.save(document)`, or after a
-  /// redaction the clean copy: a save still holds what was removed.
+  /// redaction the copy `redact` returns: a save still holds what was removed.
   func close(replacingFile data: Data) async throws {
     await stopStoring()
     try await replaceFile(data)
@@ -102,7 +102,7 @@ func finish(_ stored: StoredAnnotations) async throws {
   do {
     try await stored.close()
   } catch is NeedsNewFile {
-    // Not after a redaction: pass the clean copy then.
+    // Not after a redaction: pass the copy `redact` returns then.
     try await stored.close(replacingFile: stored.viewer.save(stored.document))
   }
 }
