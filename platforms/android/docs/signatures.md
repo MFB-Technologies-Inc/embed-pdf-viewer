@@ -115,7 +115,8 @@ covers the fields below it. A locked field has `lockedBy` set, `canFill` and `ca
 
 > Important: In a document that's already signed, don't lock another signature field, signed or not. The
 > earlier signatures become `INVALID`, and that can't be undone. `ALL` locks them all, and so does `EXCLUDE`
-> unless you name them. Use `INCLUDE` with the names of other fields.
+> unless you name them. Use `INCLUDE` with the names of other fields. A lock the field already has in the PDF does
+> this too, so look at `signature(field)?.lock` before you sign.
 
 A lock you name is exactly what is locked. Without one, a signature field in a
 [group](signing-flow.md#put-fields-in-groups) locks the rest of its group, except signature fields,

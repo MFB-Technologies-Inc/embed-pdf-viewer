@@ -271,7 +271,8 @@ looking at the page doesn't show what's left.
 > drawing that's stored like a picture, with the text in it. The apply doesn't tell you.
 
 An [`extract`](document-structure.md#split-a-pdf) of only the pages where you applied
-a redaction leaves this original out. With any other page in it, it can come along. Even that extract can hold
+a redaction often leaves this original out, but it can stay, such as when a footer or a stamp on the page lists the same
+picture. With any other page in it, it's more likely to come along. That extract can also hold other
 redacted content: something drawn through a pattern or a soft mask stays whole unless the mark covers all of it,
 replacement text for screen readers stays when several pages share it, and so does
 [what an apply doesn't look for](#what-gets-removed). Pictures of the pages you left out

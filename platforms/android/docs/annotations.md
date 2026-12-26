@@ -43,7 +43,7 @@ annotations.create(
 To find the annotation at a point, such as a tap's, `annotations.hitTest(point, page)` returns the
 topmost one the user can select, or `null`. The point is in page space. It passes over hidden, `noView` and
 read-only annotations, and finds marks on text and redaction marks only where nothing else lies. A shape
-without a fill is found only on its line. A selected annotation wins near its
+without a fill is found only on its line, unless it's selected. A selected annotation wins near its
 corners, edges and rotation handle, even where another one lies or the page is empty.
 
 Enable `selection` to mark text from a selection. In a suspend function, use the started
@@ -226,8 +226,9 @@ Three members repeat across the drafts and patches:
 - `richText` is an `AnnotationRichText` of styled runs, on every subtype but link and widget.
 - `measure` is a `PdfMeasurement`, the scale of a dimension, on lines, polygons and polylines.
 
-Rich text sets `contents` to its plain text, and the scale of a polygon, a polyline or a line whose `intent` is
-`LINE_DIMENSION` sets `contents` to the label the engine works out from it, such as `"18.00 ft"`.
+Rich text sets `contents` to its plain text, and the scale of a line, polyline or polygon whose `intent` is
+`LINE_DIMENSION`, `POLYLINE_DIMENSION` or `POLYGON_DIMENSION` sets `contents` to the label the engine works out from
+it, such as `"18.00 ft"`.
 
 > Important: Each write is checked against the engine's schema. A scale without its `x`,
 > `distance` and `area` formats throws `invalid-input`, and so does a `contents` beside

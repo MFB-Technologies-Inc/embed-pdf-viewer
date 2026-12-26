@@ -285,7 +285,8 @@ The signature makes the signer's part final, in this viewer and in other PDF app
 
 Name a lock to choose for yourself:
 `SignatureFinishOptions(lock = SignatureFinishLockFields(SignatureFieldLock(SignatureFieldLockAction.INCLUDE, fields = listOf("price", "currency"))))`.
-Don't lock another signature field: that [breaks the earlier signatures](signatures.md#lock-fields).
+Don't lock another signature field: that [breaks the earlier signatures](signatures.md#lock-fields), also when the lock
+was already in the PDF.
 `SignatureFinishLockWithout` adds no lock of `finish`'s own and leaves
 [the one `sign` uses](signatures.md#lock-fields).
 

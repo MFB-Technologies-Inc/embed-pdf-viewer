@@ -291,8 +291,8 @@ public typealias AnnotationThreadStatus = uniffi.epdf_plugin_annotation.Annotati
  */
 public typealias AnnotationThreadDeleteResult = uniffi.epdf_plugin_annotation.AnnotationThreadDeleteResult
 /**
- * A thread member (`annotationRef`) that kept its thread from being deleted, and the `error` that
- * says why.
+ * A thread member (`annotationRef`) that kept its thread from being deleted, and an `error` whose
+ * message can be empty.
  */
 public typealias AnnotationThreadDeleteFailure = uniffi.epdf_plugin_annotation.AnnotationThreadDeleteFailure
 /**
@@ -495,7 +495,7 @@ public class AnnotationCapability internal constructor(
     /**
      * The topmost annotation the user can select under a page-space point (`getAt`). Hidden, `noView`
      * and read-only ones are passed over, and marks on text and redaction marks lie below the rest.
-     * A shape without a fill is found only on its line.
+     * A shape without a fill is found only on its line, unless it's selected.
      * A point on a handle of the selected annotation, or on its rotation handle, gives that annotation,
      * whatever else lies there.
      */
