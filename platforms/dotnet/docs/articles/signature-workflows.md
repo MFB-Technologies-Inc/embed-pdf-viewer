@@ -15,7 +15,7 @@ signature field; and `signer`, an <xref:EmbedPDF.ISignatureSigner>.
 > The signatures load in the background after the document opens. Until they have, a signed file
 > reads as unsigned and unprotected: the lists are empty, `GetProtectionAsync` returns `null` and
 > `CanFillAsync` can answer `false`. Await `RefreshAsync` after the open, before you ask, and again
-> after you insert pages or redo a form import.
+> after you insert pages, undo or redo.
 
 ## Prepare a signature field
 
@@ -221,20 +221,34 @@ afterwards.
 > may not see another's answers, send separate documents.
 
 A viewer's scope guards the interface in your app. It doesn't protect a file someone can open
-elsewhere, so [check what comes back](#check-that-everyone-signed) on your server before you pass it
-on.
+elsewhere, so [check who signed](#check-that-everyone-signed) on your server before you pass it on.
 
 ### Check that everyone signed
 
 A valid document doesn't mean that everyone signed, or that the right people did. One person can
 sign every field, and two certificates can have the same name. With
-[trust](forms-and-signatures.md#trust-from-your-own-server) set, check all of this:
+[trust](forms-and-signatures.md#trust-from-your-own-server) set, check all of this to know who
+signed:
 
 - `GetUnsignedFieldsAsync` is empty, and every field you expect has a signature.
 - The document verdict's `Summary` and `PersistedSummary` are `Valid`.
 - Its `Coverage.Complete` is `true`: nothing was changed after the last signature.
 - For each field, `Path[0]` in its verdict is the certificate of the person you expect there.
   Compare the certificate itself, not its name. `Path` is `null` when you don't trust the signer.
+
+> [!IMPORTANT]
+> This doesn't tell you what they signed. The first signer can change any page before signing, and
+> between two signatures a comment or a new look for a field can cover the text. To prevent that,
+> [certify](#certify-a-document) the file yourself at level 2 before you send it, and check for your
+> own certificate on that field too. The value of a field you don't [lock](#lock-fields) can still
+> change.
+>
+> A withdrawn certificate passes while `Revocation` is `Unknown`. Set
+> [`ValidationRevocation`](forms-and-signatures.md#read-a-verdict), and require `Good` with
+> `RevocationAnswered`.
+>
+> None of this is complete protection against somebody who tampers with the file on purpose. When
+> much depends on it, have another validator check the file too.
 
 ## Sign with a key held elsewhere
 
@@ -385,7 +399,7 @@ is set, and they stay `true` for a field that is already signed, so look at
 | `conflict` | A two-step signing is open. For `FinishAsync` and `FillAsync` also a field that is already signed. |
 | `not-found` | No such field, or no prepared signing with that id. |
 | `operation-cancelled` | Your signer threw `OperationCanceledException`. |
-| `operation-failed` | The engine refused the signature or the timestamp, a `Certify`, `Permission` or `ContentsSizeBytes` is too large, `SignAsync` got a field that is already signed, the authority didn't answer, or the signer threw something else. A `Certify` or a `Permission` of 0 isn't refused: it signs without one. |
+| `operation-failed` | The engine refused the signature or the timestamp, a `Certify`, `Permission` or `ContentsSizeBytes` is too large, `SignAsync` got a field that is already signed, the authority didn't answer, or the signer threw something else. A `Certify` or a `Permission` of 0 isn't refused: it counts as left out. |
 
 An authority that is down and one that refuses both arrive as `operation-failed`. `Detail` tells
 them apart for a log, but it's text and may change, so don't parse it: offer to try again in both

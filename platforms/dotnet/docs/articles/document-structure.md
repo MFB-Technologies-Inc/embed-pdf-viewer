@@ -52,9 +52,10 @@ but shows nowhere.
 
 > [!WARNING]
 > Deleting a page doesn't reliably remove its content from the file, even with `SaveMode.Rewrite`:
-> the text and pictures stay when a bookmark, a link or a form field still refers to the page, and a
-> picture or drawing also when another page lists it. If nobody may read it again, share [pictures
-> of the pages you keep](redaction.md#when-a-rewrite-isnt-enough).
+> the text and pictures stay when anything else in the file still refers to the page, such as a
+> bookmark, a link, a form field or a tag, and a picture or drawing also when something else lists
+> it. If nobody may read it again, share [pictures of the pages you
+> keep](redaction.md#when-a-rewrite-isnt-enough).
 
 > [!NOTE]
 > Deleting every page throws and keeps them all.
@@ -113,12 +114,12 @@ the source did. The outline, the attached files and all metadata but the title s
 links from page to page stop working, also when both pages are in the file.
 
 > [!WARNING]
-> An extract can hold more than its pages show. A picture or drawing of a page you left out is in it
-> when one of its pages lists it too, shown there or not. When a button, a link or a signature
-> refers to a field or an annotation on another page, that one is in the file as well, with its
-> value. An extract also shows every layer, including text the source hides on one that's off. If
-> people may see only their part, give them [pictures of their pages](rendering.md#save-a-picture)
-> instead.
+> An extract can hold more than its pages show. Something a page you left out draws, such as a
+> picture, is in it when one of its pages lists it too, shown there or not. When a button, a link or
+> a signature refers to a field or an annotation on another page, that one is in the file as well,
+> with its value. An extract also shows every layer, including text the source hides on one that's
+> off. If people may see only their part, give them [pictures of their
+> pages](rendering.md#save-a-picture) instead.
 
 There's no call that flattens pages, painting annotations and form fields into them. For a copy
 nobody can edit, [render the pages](rendering.md) to pictures.

@@ -177,15 +177,16 @@ form fields, what comments and links say, or anything the file still holds that 
 
 These can stay:
 
-- A picture, a drawing or replacement text that another page lists too, even if that page doesn't
-  show it. The same goes for the pictures and drawings of a deleted page.
+- A picture, a drawing, a pattern, a soft mask or replacement text that anything else in the file
+  lists too, such as another page, the list all pages share, or a tag, even if no page shows it. The
+  same goes for those of a deleted page.
 - The covered part of a pattern or of content behind a soft mask, when the mark covers only some of
   it.
-- The hidden text of a scan, when its font has no outlines. A search still finds this one.
+- The hidden text of a scan, when its font has no outlines.
 - An annotation or a form field with no width or height.
 - Any annotation, form field, page or attached file you deleted or redacted, when something else in
-  the file still refers to it. A tagged PDF refers to its annotations and fields, a form to its
-  calculated fields, a bookmark or a link to its page, and a PDF/A-3 or e-invoice file to its
+  the file still refers to it. A tagged PDF refers to its pages, annotations and fields, a form to
+  its calculated fields, a bookmark or a link to its page, and a PDF/A-3 or e-invoice file to its
   attachments.
 - The second copy an XFA form keeps of every value.
 - [Tags and other text](#what-is-removed-and-what-isnt) that repeat what you removed.
@@ -206,7 +207,7 @@ A signature covers the exact bytes of the file, so a signed document refuses `Sa
 |---|---|---|
 | Not signed | Allowed | A `SaveMode.Rewrite` save, or [pictures](#when-a-rewrite-isnt-enough) |
 | Signed with an approval signature, also one that locks fields only | Allowed | Pictures. The rewrite is refused, and the incremental save still holds the removed content. |
-| Certified, or a [lock with a `Permission`](signature-workflows.md#lock-fields) | `CanApplyAsync` is `false`, but the apply still goes through: [ask first](#permissions). Marking is refused at levels 1 and 2. At level 3 it's allowed, and the mark alone breaks the certification | Pictures |
+| Certified, or limited by a [lock's `Permission`](signature-workflows.md#lock-fields) | `CanApplyAsync` is `false`, but the apply still goes through: [ask first](#permissions). Marking is refused at levels 1 and 2. At level 3 it's allowed, and the mark alone breaks the certification | Pictures |
 
 > [!IMPORTANT]
 > The middle row is the dangerous one. The redaction works, the document on screen looks right, and

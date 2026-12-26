@@ -312,7 +312,7 @@ A bundle holds whole fields: settings, widgets, looks, scripts and values. Here 
 
 > [!IMPORTANT]
 > A check box with several boxes that have different export values arrives with its first box
-> ticked, whatever the answer was. Set its value again with `SetValueAsync` and `new
+> ticked, whichever box was. Set its value again with `SetValueAsync` and `new
 > FormValueInput.Value("no")`, where `no` is the export value.
 
 The bundle is JSON text, so you can store it and use it later. Pass fields to `ExportAsync` to take
@@ -346,8 +346,9 @@ own format. FDF and XFDF aren't supported for forms.
 
 `form.ObserveEvents()` yields `FieldCreated`, `FieldUpdated` and `FieldDeleted` for most design
 changes, `GroupsChanged` and `DesignGroupChanged` for groups, and `Resynced` after a repair or a
-refresh. Undoing a delete, redoing a new field or a copy, changing a widget with `UpdateWidgetAsync`
-and reordering calculations raise none of these, so read `GetFieldsAsync` again after them.
+refresh. Undoing a delete, redoing a new field, a copy or an import, changing a widget with
+`UpdateWidgetAsync` and reordering calculations raise none of these, so read `GetFieldsAsync` again
+after them.
 
 | To | You need | Ask with |
 |---|---|---|

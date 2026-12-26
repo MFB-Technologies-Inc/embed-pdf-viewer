@@ -9,9 +9,9 @@ mention a limit where you'd meet it; this page has the ones that decide what you
   certified document too. [Ask `CanApplyAsync` first](permissions.md#applying-redactions-isnt-checked).
 - A saved file can keep what you removed. `SaveMode.Rewrite` still holds a deleted page or
   attachment, or a deleted or redacted annotation or form field, when something else in the file
-  refers to it, and a picture or drawing when another page lists it. `ExtractAsync` and a partial
-  insert can bring along content of the pages you left out. A rewrite also keeps tag titles and
-  other text that no page shows. [When a rewrite isn't
+  refers to it, and a picture or drawing when something else lists it, such as another page.
+  `ExtractAsync` and a partial insert can bring along content of the pages you left out. A rewrite
+  also keeps tag titles and other text that no page shows. [When a rewrite isn't
   enough](redaction.md#when-a-rewrite-isnt-enough) says what to share instead.
 - Copied pages lose most of their links and show hidden layers. Most links from page to page stop
   working in inserted, duplicated and extracted pages, and a layer the source hides is visible.

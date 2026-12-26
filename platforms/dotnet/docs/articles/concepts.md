@@ -256,10 +256,10 @@ forms, redaction, measurement, stamps and signatures. Cancel the token while one
 engine stops at its next check. The rest run to completion once posted, because the engine has no
 way to abandon them.
 
-A cancelled call throws `OperationCanceledException`. When the engine saw the cancel, its
-<xref:EmbedPDF.PdfException> with `operation-cancelled` is the inner exception. Three calls can
-return instead of throwing: `SearchAsync`, with the status `Cancelled` and the hits so far, search's
-`RefreshAsync`, and `MarkMatchesAsync`, with no marks when it was still searching.
+A call that stops early throws `OperationCanceledException`. When the engine saw the cancel, its
+<xref:EmbedPDF.PdfException> with `operation-cancelled` is the inner exception. Three calls return
+instead when they stop early: `SearchAsync`, with the status `Cancelled` and the hits so far,
+search's `RefreshAsync`, and `MarkMatchesAsync`, with no marks when it was still searching.
 
 > [!NOTE]
 > Work on the engine's thread sees a cancel only when it next yields. Marking every search match

@@ -229,7 +229,7 @@ public sealed record SignatureSignInput(FormFieldRef Field)
     public SignatureFieldLock? Lock { get; init; }
     /// <summary>This call's timestamp authority. <see langword="null"/> is the setting.</summary>
     public SignatureCallAuthority? TimestampAuthority { get; init; }
-    /// <summary>The room the file reserves for the signature, in bytes, from 256 to 4 MiB. <see langword="null"/> works it out from the key and the authority. A room the key's signature can't fit is refused before the key signs.</summary>
+    /// <summary>The room the file reserves for the signature, in bytes, from 256 to 1 MiB. <see langword="null"/> works it out from the key and the authority. A room the key's signature can't fit is refused before the key signs.</summary>
     public int? ContentsSizeBytes { get; init; }
 }
 
@@ -250,7 +250,7 @@ public sealed record SignatureFinishOptions
     public SignatureFinishLock? Lock { get; init; }
     /// <summary>This call's timestamp authority. <see langword="null"/> is the setting.</summary>
     public SignatureCallAuthority? TimestampAuthority { get; init; }
-    /// <summary>The room the file reserves for the signature, in bytes, from 256 to 4 MiB. <see langword="null"/> works it out from the key and the authority. A room the key's signature can't fit is refused before the key signs.</summary>
+    /// <summary>The room the file reserves for the signature, in bytes, from 256 to 1 MiB. <see langword="null"/> works it out from the key and the authority. A room the key's signature can't fit is refused before the key signs.</summary>
     public int? ContentsSizeBytes { get; init; }
 }
 

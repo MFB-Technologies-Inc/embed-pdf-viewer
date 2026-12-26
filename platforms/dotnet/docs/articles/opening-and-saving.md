@@ -190,9 +190,9 @@ Pick the <xref:EmbedPDF.SaveMode> by what the document carries and who gets the 
 >
 > In this version a rewrite isn't always enough. A deleted page, annotation, form field or
 > attachment stays in the file, unseen, when something else in it still refers to it, such as a
-> bookmark to the page. A picture or drawing stays when another page lists it too. No error tells
-> you. [When a rewrite isn't enough](redaction.md#when-a-rewrite-isnt-enough) says what to share
-> instead.
+> bookmark to the page. A picture or drawing stays when something else in the file lists it too,
+> such as another page. No error tells you. [When a rewrite isn't
+> enough](redaction.md#when-a-rewrite-isnt-enough) says what to share instead.
 
 > [!IMPORTANT]
 > Saving needs the `doc.download` permission in the document's scope. A scope without it throws

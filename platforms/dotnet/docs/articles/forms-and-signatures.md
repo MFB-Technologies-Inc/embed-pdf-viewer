@@ -219,7 +219,7 @@ Here `save` stores the JSON wherever you keep it:
 | `ValidationRejected` | The form refused a value. `Messages` says why, but it's empty when a script of the document refused: that text goes to [your UI handler's](actions.md#handle-web-links-alerts-and-printing) `Alert`, and `ValidateValuesAsync` returns it |
 | `FocusChanged` | The cursor moved to another field, or out of the fields |
 | `Resynced` | The whole form was read again |
-| `FieldCreated`, `FieldUpdated`, `FieldDeleted` | The [design](designing-forms.md) changed. `FieldUpdated` also comes when a picture is put in an image field or taken out, or a value is set in a field with a date or time format |
+| `FieldCreated`, `FieldUpdated`, `FieldDeleted` | The [design](designing-forms.md) changed. `FieldUpdated` also comes when a picture is put in an image field or taken out, or `SetValueAsync` sets a value in a field with a date or time format |
 
 The JSON holds no pictures. If your form has image fields, save the PDF as well, which needs `doc.download` in the scope.
 
