@@ -276,8 +276,9 @@ picture. With any other page in it, it's more likely to come along. That extract
 redacted content: something drawn through a pattern or a soft mask stays whole unless the mark covers all of it,
 replacement text for screen readers stays when several pages share it, and so does
 [what an apply doesn't look for](#what-gets-removed). Pictures of the pages you left out
-[can come along too](document-structure.md#split-a-pdf). No call here is sure to remove them all, so check the file you
-share, an extract too, with a tool that shows the contents of every object inside a PDF, not only its pictures.
+[can come along too](document-structure.md#split-a-pdf). No call here is sure to remove them all, and
+searching the file for the words doesn't prove they're gone: many PDFs store text as codes, or in pieces, that a search
+doesn't match.
 
 ## Save without the original
 
