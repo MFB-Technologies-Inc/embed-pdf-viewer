@@ -132,6 +132,7 @@ suspend fun startSigning(viewer: PdfViewer, document: DocumentInfo) {
 suspend fun followProgress(viewer: PdfViewer, document: DocumentInfo, show: (done: Int, total: Int) -> Unit) {
     // region progress
     val form = viewer.form(document)
+    val signatures = viewer.signatures(document)
     suspend fun count() {
         val check = form.validate()
         show(check.required.size - check.missing.size, check.required.size)
@@ -145,7 +146,7 @@ suspend fun followProgress(viewer: PdfViewer, document: DocumentInfo, show: (don
         }
         // Marks arrive as signature events, everything else as form events.
         launch(start = CoroutineStart.UNDISPATCHED) {
-            viewer.signatures(document).observeEvents().collect { changed.trySend(Unit) }
+            signatures.observeEvents().collect { changed.trySend(Unit) }
         }
         form.refresh()
         count()

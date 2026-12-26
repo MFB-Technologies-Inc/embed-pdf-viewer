@@ -42,7 +42,7 @@ once the page re-renders. A form-field tool's preview draws without the field's 
 placeholder.
 
 Leave out a feature you don't want instead of turning its plugin off in `configure`: that makes
-every open end in `Failed` with `unsupported`.
+every open end in `Failed`.
 
 Three panels need a plugin no feature installs. Add it in `configure`, and `PdfReader` shows
 its view: `outline()` adds a Bookmarks toggle, `attachment()` an Attachments toggle, and
@@ -192,7 +192,8 @@ anchor moves. If you scroll the reader yourself to show something, leave room fo
 
 ## Know what a touch does
 
-On a ready document, a drag pans, a pinch zooms and a double tap zooms. The features add to that:
+On a ready document, a drag pans, a pinch zooms and a double tap zooms. Touches hit what the user sees only
+while [the page fits in the reader](viewing.md#keep-pages-inside-the-reader). The features add to that:
 
 - With `SELECTION`, a long press and then a drag selects text, and a tap clears the selection.
 - With `LINKS`, a tap on a link activates it. The reader moves to a link inside the document
@@ -359,7 +360,7 @@ val thumbnails by produceState<ThumbnailModel?>(null, session) {
 Column(Modifier.fillMaxSize()) {
     // Each piece runs its model while it's composed.
     if (search != null) SearchBar(search)
-    StageReader(session.reader, Modifier.weight(1f)) { visiblePage ->
+    StageReader(session.reader, Modifier.weight(1f).fillMaxWidth()) { visiblePage ->
         val info = session.pageInfo(visiblePage) ?: return@StageReader
         // The overlays draw a model something else runs: here, the search bar.
         if (search != null) SearchHighlightOverlay(search, visiblePage, info, Modifier.fillMaxSize())
@@ -385,8 +386,8 @@ Column(Modifier.fillMaxSize()) {
 
 `StageReader` renders each page and redraws it when the engine invalidates it, so edits, undo and
 redo show. It caps each page image at `StageReaderModel.MAX_PAGE_PIXELS`, the pixels of a 4096 by
-4096 image, and draws no detail tiles, so a page goes soft at deep zoom. The same goes for
-`PdfReader`. Neither [turns the picture of a turned page](viewing.md#turn-the-view), such as a scan the file
+4096 image, and draws no detail tiles. Neither it nor `PdfReader` shows a page
+[larger than the reader](viewing.md#keep-pages-inside-the-reader), so zooming in doesn't enlarge it, and neither [turns the picture of a turned page](viewing.md#turn-the-view), such as a scan the file
 stores sideways. `PageImageView` renders one page straight from a `RenderCapability`, with no model, and
 unturned.
 `TiledPageImage` composes a page from a base image and detail tiles over a `TiledPageModel`, for a
@@ -449,7 +450,7 @@ The engine leaves search highlights to the UI. `SearchHighlightOverlay` draws ea
 each hit on the page, using `highlight.color`, `highlight.activeColor`, and the
 `highlight.blendMode` from `SearchModel.highlight`. By default a hit is yellow (`#ffd500`) and the
 active one orange (`#ff9632`), both multiplied with the page. The overlay maps page coordinates to the
-frame, so it follows zoom and rotation. `PdfReader` places it below the text selection.
+frame, so it follows zoom and rotation while [the page fits in the reader](viewing.md#keep-pages-inside-the-reader). `PdfReader` places it below the text selection.
 The overlay takes no touches and adds no semantics. Pass it `color`, `activeColor` or `blendMode` to
 override the settings.
 

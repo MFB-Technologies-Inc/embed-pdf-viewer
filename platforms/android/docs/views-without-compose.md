@@ -222,7 +222,7 @@ calls. Sizes, positions and velocities are in dp: divide a View's pixels by
 Under the default tool, use the drag calls, which pan. While `forwardsDrags` is true, send the touch
 to `pointerDown`, `pointerMoved` and `pointerUp` instead, so the active tool draws, and call
 `pointerCancelled` if the system takes the touch away. Don't also call `tapped` or `doubleTapped`
-for that touch: the tool already has its down and up, and a note tool would place two notes. Choose
+for that touch: the tool already has its down and up. Choose
 the route when the touch lands and keep it until the lift. A pinch still zooms under a tool:
 `magnifyChanged` cancels the drag its first finger opened, so that drag draws nothing.
 

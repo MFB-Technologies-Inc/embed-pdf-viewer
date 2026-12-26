@@ -131,7 +131,7 @@ public typealias RedactionEventPendingChanged = uniffi.epdf_plugin_redaction.Red
  * An apply can leave the original of a redacted picture in the file, where no
  * page shows it. The
  * [redaction guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/redaction.html#pictures-that-stay-in-the-file)
- * says when, and what is safe to share. A mark made from a scan's hidden text
+ * says when, and what else can stay. A mark made from a scan's hidden text
  * can leave that text in the file too, which the guide also covers.
  * @sample com.embedpdf.samples.redactAName
  */
@@ -200,7 +200,12 @@ public class RedactionCapability internal constructor(
     public suspend fun estimateCollateral(refs: List<AnnotationRef>? = null): RedactionCollateral =
         viewer.call { handle.estimateCollateral(refs) }
 
-    /** Marks the current text selection, one mark per page. Throws `unsupported` without the selection plugin. */
+    /**
+     * Marks the current text selection, one mark per page. Throws `unsupported` without the selection plugin.
+     *
+     * A selected page whose text isn't loaded is skipped without an error: call [SelectionCapability.ensureLoaded]
+     * for every page first. Over many pages the returned list can be short, so read the marks from [pending].
+     */
     public suspend fun markSelection(): List<RedactionMark> = viewer.callCancellable { token -> handle.markSelection(token) }
 
     /**

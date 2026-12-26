@@ -42,7 +42,8 @@ annotations.create(
 
 To find the annotation at a point, such as a tap's, `annotations.hitTest(point, page)` returns the
 topmost one the user can select, or `null`. The point is in page space. It passes over hidden, `noView` and
-read-only annotations, and finds marks on text and redaction marks only where nothing else lies. A selected annotation wins near its
+read-only annotations, and finds marks on text and redaction marks only where nothing else lies. A shape
+without a fill is found only on its line. A selected annotation wins near its
 corners, edges and rotation handle, even where another one lies or the page is empty.
 
 Enable `selection` to mark text from a selection. In a suspend function, use the started
@@ -170,7 +171,8 @@ with new points or a new `box`, or one that shrinks its width or height to nothi
 size yourself.
 
 The four marks on text turn into each other, and so do a rectangle and an ellipse. Any other change
-of kind throws `invalid-input`. So does changing a strikeout made by `REPLACE_TEXT` while it has its
+of kind throws `invalid-input`. Send another field along, such as the color: a patch with only `subtype` changes
+nothing and doesn't throw. Another change that throws is a strikeout made by `REPLACE_TEXT` while it has its
 intent: clear that first, in a call of its own, with
 `annotations.update(ref, StrikeoutAnnotationPatch(intent = Nullable.Clear))`. That makes two undo steps.
 
@@ -224,8 +226,8 @@ Three members repeat across the drafts and patches:
 - `richText` is an `AnnotationRichText` of styled runs, on every subtype but link and widget.
 - `measure` is a `PdfMeasurement`, the scale of a dimension, on lines, polygons and polylines.
 
-Rich text sets `contents` to its plain text, and a line's scale sets `contents` to the label the
-engine works out from it, such as `"18.00 ft"`.
+Rich text sets `contents` to its plain text, and the scale of a polygon, a polyline or a line whose `intent` is
+`LINE_DIMENSION` sets `contents` to the label the engine works out from it, such as `"18.00 ft"`.
 
 > Important: Each write is checked against the engine's schema. A scale without its `x`,
 > `distance` and `area` formats throws `invalid-input`, and so does a `contents` beside
@@ -256,7 +258,7 @@ val viewer = PdfViewer(
 
 The identity is fixed once the viewer exists, so another user needs a new viewer. You can't set the
 author per annotation: the drafts and patches have no member for it, and an `author` in the JSON, or
-in what you pass to `tools.updateDefaults`, is dropped without an error. Registering a tool with an
+in what you pass to `tools.updateDefaults`, is ignored without an error. Registering a tool with an
 `author` in its `defaults` is refused. Editing somebody else's annotation leaves their name on it.
 An import keeps the names it finds, unless you
 [choose otherwise](import-export.md#choose-whose-they-are).
@@ -583,7 +585,7 @@ file is dropped.
 
 ### Show where it lands
 
-With a mouse or a stylus, `NOTE`, `ATTACHMENT` and an armed stamp show a half transparent preview
+With a mouse or a stylus, `NOTE` and `ATTACHMENT` show a half transparent preview
 under the pointer. [`AnnotationOverlay`](compose-reader.md#compose-the-pieces) draws it if hover
 reaches the document's pointer hub. From your own pointer code, call
 `drafts.hoverGhost(tool, point, page)`, and `drafts.clearGhost()` when the pointer leaves.
@@ -865,8 +867,9 @@ val redacted = viewer.save(document, SaveMode.REWRITE)
 > Export with `SaveMode.REWRITE`. An incremental save keeps the original revisions, including
 > the original text. A signed document refuses a rewrite but not the apply, and `applyAll` doesn't
 > check the user's permissions, so make both checks before you apply, as here. Even a rewrite can hold
-> [the original of a redacted picture](redaction.md#pictures-that-stay-in-the-file) or
-> [the hidden text of a scan](redaction.md#hidden-text-that-stays-in-a-scan).
+> [the original of a redacted picture](redaction.md#pictures-that-stay-in-the-file),
+> [the hidden text of a scan](redaction.md#hidden-text-that-stays-in-a-scan) or
+> [the same words elsewhere](redaction.md#what-gets-removed), such as in a comment or a link.
 
 [Redact a document](redaction.md) covers marking by hand, the label over a redaction, and what gets
 removed.

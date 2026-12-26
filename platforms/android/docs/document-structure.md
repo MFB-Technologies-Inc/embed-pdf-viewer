@@ -53,11 +53,12 @@ After an edit, read `viewer.pages(document)` again. Every change of the list arr
 then, see [Change the pages of an open document](compose-reader.md#change-the-pages-of-an-open-document).
 
 `rotate` turns a page from where it is, and `setRotation` sets the angle whatever it was. A deleted
-page takes its annotations with it. A bookmark to it stays in the outline and
+page takes its annotations with it, but its form fields stay in the form, with their values. A bookmark to it stays in the outline and
 [goes nowhere](#read-the-outlines-items).
 
 > Important: A deleted page can still be in the saved file. An incremental save keeps the original bytes, and
-> `SaveMode.REWRITE` keeps the page too when a bookmark, a link or a tag for screen readers still points at it.
+> `SaveMode.REWRITE` keeps the page too when a form field on it, a bookmark, a link or a tag for screen readers
+> still points at it.
 > Its pictures can stay even when nothing points at the page. The viewer doesn't tell you. To share a PDF without
 > some of its pages, [`extract`](#split-a-pdf) the ones to keep, and read there which pictures can still come along.
 
@@ -138,7 +139,8 @@ for (page in viewer.pages(document)) {
 }
 ```
 
-Each file has the fields and annotations of its own pages, and the original's title.
+Each file has the fields and annotations of its own pages, and the original's title. A link to a page that
+comes later in the same `extract`, `insert` or `duplicate` call is lost, without an error. One to an earlier page works.
 
 > Important: The copy shows layers that are hidden in the original, such as an answer key or an old version
 > of a drawing. The setting that hides them isn't copied. The same goes for pages you `insert`. The viewer has
@@ -392,13 +394,13 @@ If the PDF also keeps this data in an XMP packet, an update changes both, so the
 PDF without a packet doesn't get one, and a damaged packet is left as it is, without an error.
 
 > Important: The old values stay readable in an incremental save. To remove an author's name for
-> good, clear it and save with `SaveMode.REWRITE`.
+> good, clear it and save with `SaveMode.REWRITE`. A damaged XMP packet keeps the old name even then.
 
 ### Dates
 
 `createdAt` and `modifiedAt` are ISO 8601 strings, not date objects. They carry the offset the PDF
 gives, and none if it gives none, so parse them with a fallback for a time without a zone. A
-malformed date in a patch throws `invalid-input`.
+malformed date in a patch throws a `PdfException`.
 
 Nothing updates `modifiedAt` for you. Set it before a save if your readers rely on it:
 

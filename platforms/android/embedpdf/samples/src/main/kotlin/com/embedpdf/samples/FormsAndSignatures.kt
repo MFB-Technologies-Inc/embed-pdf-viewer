@@ -75,7 +75,7 @@ suspend fun fillAForm(viewer: PdfViewer, document: DocumentInfo) {
         ),
     )
     // An entry the form can't take is in `failed`. The others are written together, as one change.
-    for (failure in result.failed) println("${failure.name}: ${failure.error.message}")
+    for (failure in result.failed) println("${failure.fieldRef}: ${failure.error.message}")
     // endregion
 }
 

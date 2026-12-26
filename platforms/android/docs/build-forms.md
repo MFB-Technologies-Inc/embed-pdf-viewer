@@ -5,7 +5,8 @@ ready-made builder screen: the form plugin gives you the tools, the selection an
 you draw the toolbar and the panels. To fill a form in, see
 [Fill forms and handle signatures](forms-and-signatures.md).
 
-Everything here changes the document, so it needs the `doc.forms.modify` permission. The one
+Everything here changes the document, so it needs the `doc.forms.modify` permission. Moving or restyling a
+box needs `doc.annotate.modify` too. The one
 exception is [`setButtonImage`](#buttons-and-image-fields), which only needs the right to fill in.
 `form.canDesign()` says whether the user has it. On a signed document, a change the signatures don't
 allow is refused with `permission-denied`.
@@ -48,7 +49,7 @@ println("designing: ${viewer.form(document).isDesigning()}")
 In design mode a tap selects a field instead of filling it in. `form.selectedField()` and
 `form.selectedFields()` return the selected fields, and the calls on
 `viewer.annotations(document).selection` work on their boxes: `rotate(90.0)`, `resetRotation()` and
-`delete()`. Outside design mode the annotation plugin doesn't know the boxes, and a call that names
+`delete()`. Outside design mode the annotation plugin doesn't know the boxes, and a change that names
 one throws `not-found`. `PdfReader` needs its `TOOLS` feature to place fields, and
 [you draw the selection outline](compose-reader.md#select-move-and-resize-annotations).
 
@@ -182,7 +183,7 @@ say which box is checked, and a copy made by [`import`](#copy-a-design-to-anothe
 with `values` checks the first. Set the right one again with
 `setValue(FormValueInputValue(exportValue), ref)`. Leave out the bounds
 and the new box goes next in line after the last one, with the same size and look. A radio button
-without an `exportValue` gets the next free `Choice1`, `Choice2`.
+you add without an `exportValue` gets the next free `Choice2`, `Choice3`. In `create` each needs one.
 
 `update` throws `invalid-input` for a member that doesn't belong to the kind. `create` with JSON checks
 less: an on or off setting of another kind, or a `defaultValue` on a kind that has none, is ignored without an
@@ -543,7 +544,8 @@ picker to update.
 
 | To | You need | Check |
 | --- | --- | --- |
-| Create, change, move or remove fields | `doc.forms.modify` | `canDesign()` |
+| Create, change or remove fields | `doc.forms.modify` | `canDesign()` |
+| Move, turn or restyle a box, or set its caption or actions | `doc.annotate.modify` too | None: `canDesign()` doesn't check it, and a drag without it does nothing |
 | Write scripts, links and submit actions | `doc.forms.script` too | `canWriteScripts()` |
 | Give a field to a group other than the user's own | `fields:set-group` for that group too | `canAssign(assignment)`, `canSetGroup(id)` |
 | Give a field to anyone | `fields:set-group:all` too | `canAssign(FormFieldAssignmentAnyone)` |

@@ -495,6 +495,7 @@ public class AnnotationCapability internal constructor(
     /**
      * The topmost annotation the user can select under a page-space point (`getAt`). Hidden, `noView`
      * and read-only ones are passed over, and marks on text and redaction marks lie below the rest.
+     * A shape without a fill is found only on its line.
      * A point on a handle of the selected annotation, or on its rotation handle, gives that annotation,
      * whatever else lies there.
      */
@@ -1205,7 +1206,8 @@ public class AnnotationDraftsCapability internal constructor(
 
     /**
      * Marks the current text selection (needs `ViewerConfig.selection`) with
-     * a markup tool, one annotation per page. Empty when nothing is selected.
+     * a markup tool, one annotation per page. Empty when nothing is selected. A selected page whose
+     * text isn't loaded is skipped: call [SelectionCapability.ensureLoaded] for it first.
      * [clear] drops the text selection afterwards; leaving it out is `true`,
      * as in the engine (`AnnotationDraftsHandle::create_from_selection` in
      * `crates/plugins/annotation/src/ffi/drafts.rs`).
@@ -1274,7 +1276,7 @@ public class AnnotationDraftsCapability internal constructor(
 
     /**
      * Shows, under the pointer, a faint copy of what a click with a tool would place: a note's
-     * icon, a stamp, a click-created shape. A tool that doesn't place on click, or a page the
+     * icon, a click-created shape. An armed stamp shows nothing. A tool that doesn't place on click, or a page the
      * viewer can't size, shows nothing. [clearGhost] removes it.
      *
      * @param tool the tool whose ghost to show. An unknown tool clears any ghost instead.

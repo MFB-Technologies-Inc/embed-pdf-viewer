@@ -94,7 +94,8 @@ public typealias SignatureSeedValue = uniffi.epdf_plugin_signature.SignatureSeed
  * A field lock: a FieldMDP transform or a field's `/Lock`. It freezes every field (`ALL`), the
  * named ones (`INCLUDE`), or every field but those (`EXCLUDE`); a name covers the fields under it.
  * `permission`, 1 to 3, tightens the document's DocMDP level too, but only for the first signature or
- * from a `/Lock` the field already has: on a later signature it has no effect.
+ * from a `/Lock` the field already has: on a later signature it has no effect. In a document that's already
+ * signed, a lock over another signature field makes the earlier signatures invalid.
  */
 public typealias SignatureFieldLock = uniffi.epdf_plugin_signature.SignatureFieldLock
 /**

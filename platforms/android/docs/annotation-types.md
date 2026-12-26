@@ -26,7 +26,7 @@ files have one too. The measuring tools make lines, polylines and polygons with 
 [Measure on a page](measurements.md).
 
 `list()` also returns kinds you can't create, such as a sound or a 3D model. Their `subtype` is
-`AnnotationSubtype.UNSUPPORTED`. You get their position and common fields, and can't change them. A
+`AnnotationSubtype.UNSUPPORTED`. You get their position and common fields, and can't change them, although `canUpdate` says `true`. A
 note's popup window is listed as `POPUP`. Form fields are never in the list: read them with
 [`viewer.form(document)`](forms-and-signatures.md).
 

@@ -1272,8 +1272,8 @@ public class FormCapability internal constructor(
     public suspend fun canFill(ref: FormFieldRef): Boolean = viewer.call { handle.canFill(ref) }
 
     /**
-     * Whether the session has `doc.forms.modify`, which creating, changing, moving and deleting
-     * fields needs.
+     * Whether the session has `doc.forms.modify`, which creating, changing and deleting fields needs.
+     * Moving or restyling a field's box needs `doc.annotate.modify` too, which this doesn't check.
      *
      * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
      *   the viewer is destroyed.

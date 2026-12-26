@@ -44,7 +44,7 @@ fun TabbedReader(viewer: PdfViewer) {
         }
     }
     Column(Modifier.fillMaxSize()) {
-        Row {
+        Row(Modifier.horizontalScroll(rememberScrollState())) {
             for (tab in tabs) {
                 TextButton(onClick = { run { viewer.setActive(tab) } }, enabled = tab.id != activeId) { Text(tab.name ?: "Untitled") }
                 TextButton(onClick = { run { viewer.close(tab) } }) { Text("×") }
@@ -53,7 +53,7 @@ fun TabbedReader(viewer: PdfViewer) {
         val active = tabs.firstOrNull { it.id == activeId }
         when (active?.status) {
             // A key per tab, so each one gets a model of its own.
-            DocumentStatus.READY -> key(active.id) { DocumentPages(viewer, active, Modifier.weight(1f)) }
+            DocumentStatus.READY -> key(active.id) { DocumentPages(viewer, active, Modifier.weight(1f).fillMaxWidth()) }
             DocumentStatus.LOCKED -> Text("${active.name} needs a password")
             DocumentStatus.FAILED -> Text("${active.name} didn't open")
             else -> Unit
@@ -85,7 +85,7 @@ fun DocumentPages(
 }
 ```
 
-This shows pages that scroll and zoom. For links, tools, search and text selection, add the models
+This shows pages that scroll, and zoom only [up to the reader's size](viewing.md#keep-pages-inside-the-reader). For links, tools, search and text selection, add the models
 the [Compose reader guide](compose-reader.md#compose-the-pieces) composes, and give
 [`openLink`](links-and-actions.md#open-links-safely) the links that come back.
 

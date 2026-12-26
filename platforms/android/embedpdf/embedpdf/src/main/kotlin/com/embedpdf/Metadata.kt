@@ -26,9 +26,9 @@ public typealias DocumentMetadata = uniffi.epdf_plugin_metadata.DocumentMetadata
 public typealias DocumentMetadataTrapped = uniffi.epdf_plugin_metadata.DocumentMetadataTrapped
 /**
  * A partial change to the standard Info fields. A `null` field keeps its value unless named in
- * `clear`. Supply `createdAt` and `modifiedAt` as ISO 8601 date-and-time strings. A malformed date
- * or a field that's both set and cleared fails with [PdfException.Code.INVALID_INPUT]. Change
- * custom keys with [MetadataCapability.updateCustom].
+ * `clear`. Supply `createdAt` and `modifiedAt` as ISO 8601 date-and-time strings. A field
+ * that's both set and cleared fails with [PdfException.Code.INVALID_INPUT], and a malformed date with
+ * that or [PdfException.Code.OPERATION_FAILED]. Change custom keys with [MetadataCapability.updateCustom].
  */
 public typealias MetadataPatch = uniffi.epdf_plugin_metadata.MetadataPatch
 /** A standard Info text field that you can remove through [MetadataPatch]. */
@@ -154,8 +154,9 @@ public class MetadataCapability internal constructor(
      * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
      *
      * @throws PdfException with [PdfException.Code.PERMISSION_DENIED] without
-     *   `doc.metadata.modify`, [PdfException.Code.INVALID_INPUT] for a malformed date or a field
-     *   that's both set and cleared, or [PdfException.Code.INSTANCE_CLOSED] after the document
+     *   `doc.metadata.modify`, [PdfException.Code.INVALID_INPUT] for a field that's both
+     *   set and cleared, that or [PdfException.Code.OPERATION_FAILED] for a malformed date, or
+     *   [PdfException.Code.INSTANCE_CLOSED] after the document
      *   closes or the viewer is destroyed.
      */
     public suspend fun update(patch: MetadataPatch): DocumentMetadata =

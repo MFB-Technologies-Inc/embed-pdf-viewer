@@ -100,25 +100,31 @@ Read the list again when something changes, whether this user did it or it came 
 
 <!-- sample: Comments.kt#follow -->
 ```kotlin
-launch(start = CoroutineStart.UNDISPATCHED) {
-    val annotations = viewer.annotations(document).observeEvents().filter { event ->
-        // ThreadChanged is only for this viewer's own calls on `threads`.
-        event is AnnotationEventThreadChanged || event is AnnotationEventCreated ||
-            event is AnnotationEventUpdated || event is AnnotationEventDeleted ||
-            event is AnnotationEventResynced
-    }
-    // Deleting a page takes its comments along, without an annotation event.
-    val pages = viewer.observeDocumentEvents().filter { event ->
-        event is DocumentEventPagesChanged && event.documentId == document.id
-    }
-    // Both are subscribed when the outer launch returns, and one reload runs at a time.
+val annotations = viewer.annotations(document).observeEvents().filter { event ->
+    // ThreadChanged is only for this viewer's own calls on `threads`.
+    event is AnnotationEventThreadChanged || event is AnnotationEventCreated ||
+        event is AnnotationEventUpdated || event is AnnotationEventDeleted ||
+        event is AnnotationEventResynced
+}
+// Deleting a page takes its comments along, without an annotation event.
+val pages = viewer.observeDocumentEvents().filter { event ->
+    event is DocumentEventPagesChanged && event.documentId == document.id
+}
+// Nothing suspends between here and the two collects, so both are subscribed when `launch` returns.
+val job = launch(start = CoroutineStart.UNDISPATCHED) {
     val changed = Channel<Unit>(Channel.CONFLATED)
     launch(start = CoroutineStart.UNDISPATCHED) {
         annotations.collect { changed.trySend(Unit) }
         changed.close() // the document closed
     }
-    launch(start = CoroutineStart.UNDISPATCHED) { pages.collect { changed.trySend(Unit) } }
-    for (change in changed) reload()
+    val pageChanges = launch(start = CoroutineStart.UNDISPATCHED) { pages.collect { changed.trySend(Unit) } }
+    try {
+        for (change in changed) reload() // one at a time
+    } catch (e: PdfException) {
+        // The document can close between a change and its reload.
+        if (e.code != PdfException.Code.INSTANCE_CLOSED && e.code != PdfException.Code.NOT_FOUND) throw e
+    }
+    pageChanges.cancel()
 }
 ```
 
@@ -188,8 +194,8 @@ A user who may only delete their own comments can't delete a thread with somebod
 <!-- sample: Comments.kt#delete -->
 ```kotlin
 val result = viewer.annotations(document).threads.deleteThread(thread.root.annotationRef)
-// Either everything went, or nothing did and failed says why.
-result.failed.forEach { println("${it.annotationRef} blocks the delete: ${it.error.message}") }
+// Either everything went, or nothing did and failed names what's in the way.
+result.failed.forEach { println("${it.annotationRef} blocks the delete") }
 ```
 
 ## Check permissions
@@ -296,4 +302,4 @@ annotations.create(
 ```
 
 An annotation has at most one, on the same page; a second is refused. A note and its popup share
-`open`: change it on either and both change.
+`open`: in the saved file, changing it on either changes both.

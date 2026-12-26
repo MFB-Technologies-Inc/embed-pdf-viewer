@@ -299,7 +299,7 @@ In a suspend function, pass the started `viewer`, its open `document`, and the d
 // Saving needs `doc.download` in the viewer's scope.
 if (!viewer.canDownload(document)) return
 // INCREMENTAL, the default, appends the edits after the original bytes and keeps signatures valid.
-// REWRITE writes a smaller file without the history, and a signed document refuses it.
+// REWRITE writes a new file without the history, and a signed document refuses it.
 val bytes = viewer.save(document, SaveMode.INCREMENTAL)
 writeWhole(output, bytes)
 ```

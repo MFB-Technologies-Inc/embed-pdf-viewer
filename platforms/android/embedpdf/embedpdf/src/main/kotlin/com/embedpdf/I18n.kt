@@ -15,8 +15,8 @@ public typealias I18nSettings = uniffi.epdf_plugin_i18n.I18nSettings
 /**
  * A change to [I18nSettings] for [I18nCapability.updateSettings]. A `null`
  * field stays as it is; `clearLocale` unsets the startup locale and wins over
- * `locale`. `locales` replaces the whole list: a pack left out of it is removed.
- * To add one, use [I18nCapability.register].
+ * `locale`. `locales` replaces the configured list: a pack left out of it is removed,
+ * while one from [I18nCapability.register] or a lazy one stays. To add one, use [I18nCapability.register].
  */
 public typealias I18nSettingsPatch = uniffi.epdf_plugin_i18n.I18nSettingsPatch
 /**
@@ -79,8 +79,8 @@ public typealias LocaleLoadFailure = uniffi.epdf_plugin_i18n.LocaleLoadFailure
 /**
  * Serves lazy locale packs. `load` is called on the viewer's kernel thread:
  * return at once, do the work elsewhere, and answer through the completion
- * from any thread. A completion dropped unanswered fails the switch with
- * `operation-failed`. [AssetLocaleLoader] serves packs from an app's assets.
+ * from any thread. Always answer: a dropped completion fails the switch with
+ * `operation-failed` only once it's garbage collected, and the switch waits until then. [AssetLocaleLoader] serves packs from an app's assets.
  */
 public typealias LocaleLoader = uniffi.epdf_plugin_i18n.LocaleLoader
 /**

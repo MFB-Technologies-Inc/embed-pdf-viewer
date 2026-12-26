@@ -42,7 +42,7 @@ val result = form.setValues(
     ),
 )
 // An entry the form can't take is in `failed`. The others are written together, as one change.
-for (failure in result.failed) println("${failure.name}: ${failure.error.message}")
+for (failure in result.failed) println("${failure.fieldRef}: ${failure.error.message}")
 ```
 
 `form.setValue(value, ref)` writes one field and returns it as it reads after the write. A value the

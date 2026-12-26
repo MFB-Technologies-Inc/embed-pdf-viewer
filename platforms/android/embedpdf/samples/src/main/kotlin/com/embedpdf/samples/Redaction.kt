@@ -18,6 +18,7 @@ import com.embedpdf.SearchQuery
 import com.embedpdf.ToolId
 import com.embedpdf.annotations
 import com.embedpdf.redaction
+import com.embedpdf.selection
 import com.embedpdf.toolSwitcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -42,7 +43,9 @@ suspend fun markFromCode(viewer: PdfViewer, document: DocumentInfo, letterhead: 
     // Page space: points from the page's top-left corner, y down.
     redaction.markArea(Rect(x = 40.0, y = 30.0, width = 240.0, height = 60.0), letterhead)
     redaction.markPage(appendix)
-    // One mark for each page the selection is on, and an empty list with nothing selected.
+    // Pages whose text isn't loaded are skipped, so load it first, also for pages nobody has looked at.
+    for (page in viewer.pages(document)) viewer.selection(document).ensureLoaded(page.page)
+    // One mark for each page the selection is on. Over many pages the returned list is short: read `pending()`.
     redaction.markSelection()
     // One mark for each match. This search replaces the one the user has open.
     redaction.markMatches(SearchQuery(text = """[\w.+-]+@[\w-]+\.[\w.]+""", regex = true))

@@ -25,6 +25,11 @@ Turn on the redact tool and let the user select text or drag a box over an area.
 until another one is activated. In the readers, [read each page's text first](commands-and-tools.md#get-the-text-ready-for-a-tool), or a drag over
 text always draws a box.
 
+> Important: In the readers, a box lands in the wrong place while the page is
+> [larger than the reader](viewing.md#keep-pages-inside-the-reader), such as in landscape at the default zoom or
+> after the user zooms in. The apply still reports success, and the text stays. Call `fitPage()` before you turn the tool on, tell people
+> not to zoom in, and read the page's text after you apply. Or mark from code.
+
 <!-- sample: Redaction.kt#tool -->
 ```kotlin
 if (viewer.redaction(document).canMark()) {
@@ -40,7 +45,9 @@ val redaction = viewer.redaction(document)
 // Page space: points from the page's top-left corner, y down.
 redaction.markArea(Rect(x = 40.0, y = 30.0, width = 240.0, height = 60.0), letterhead)
 redaction.markPage(appendix)
-// One mark for each page the selection is on, and an empty list with nothing selected.
+// Pages whose text isn't loaded are skipped, so load it first, also for pages nobody has looked at.
+for (page in viewer.pages(document)) viewer.selection(document).ensureLoaded(page.page)
+// One mark for each page the selection is on. Over many pages the returned list is short: read `pending()`.
 redaction.markSelection()
 // One mark for each match. This search replaces the one the user has open.
 redaction.markMatches(SearchQuery(text = """[\w.+-]+@[\w-]+\.[\w.]+""", regex = true))
@@ -178,8 +185,7 @@ return viewer.save(document, SaveMode.REWRITE)
 > including ones made in another app and ones you haven't loaded. Review them first.
 
 An apply is all or nothing. If one page fails, every page stays as it was, and the call throws. One
-cause is an image under a mark that can't be decoded: it can't be redacted in part, so the whole
-apply is refused. Another is a page whose only mark has no width or height.
+cause is an image under a mark that can't be decoded, even when the mark covers all of it. Another is a page whose only mark has no width or height.
 
 The sample saves twice on purpose. A save that turns out to be refused after the apply would leave you with
 a document you can't take back and can't share.
@@ -242,7 +248,7 @@ so check these yourself:
   here reads or changes either.
 - A form field's value, when the field also has a box outside the mark.
 - A calculated field's value, even when all its boxes are removed and also when it has only one. The list
-  of calculations can keep the field, and its value, in the file. Clear the field before you apply.
+  of calculations can keep the field, and its value, in the file. Delete the field with `form.delete(ref)` before you apply. Clearing it isn't enough.
 - The form's XFA data, when `formKind` is [`XFA`](forms-and-signatures.md). It can repeat field
   values inside the file, and applying doesn't change it.
 
@@ -264,8 +270,11 @@ looking at the page doesn't show what's left.
 > when the pages of the PDF share one list of their pictures, which many PDF writers do. The same goes for a
 > drawing that's stored like a picture, with the text in it. The apply doesn't tell you.
 
-What's safe to share is an [`extract`](document-structure.md#split-a-pdf) of only the pages where you applied
-a redaction. With any other page in it, the original can come along. Pictures of the pages you left out
+An [`extract`](document-structure.md#split-a-pdf) of only the pages where you applied
+a redaction leaves this original out. With any other page in it, it can come along. Even that extract can hold
+redacted content: something drawn through a pattern or a soft mask stays whole unless the mark covers all of it,
+replacement text for screen readers stays when several pages share it, and so does
+[what an apply doesn't look for](#what-gets-removed). Pictures of the pages you left out
 [can come along too](document-structure.md#split-a-pdf), so check it as well if those are confidential. No call here cleans the
 whole document, so if you have to share all of it, check the saved file with a tool that lists every
 picture inside a PDF.

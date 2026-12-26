@@ -168,6 +168,13 @@ needs `doc.pages.assemble`.
 > to turn the view with these readers. To show turned pages right, draw them yourself with
 > [`renderPage` and its `rotation`](#render-a-page-yourself).
 
+### Keep pages inside the reader
+
+> Important: `PdfReader` and `StageReader` squeeze a page that's wider or taller than the reader into it. Zooming in
+> doesn't enlarge it, and taps, tools and what you draw over the page still use its real size, so they land beside
+> what the user sees. It happens at the default zoom too when the reader is shorter than the page, as in landscape.
+> `stage.fitPage()` fits the whole page and puts this right until the user zooms in.
+
 ### Show pages at their real size
 
 At 100% a page is drawn at 1.33 dp a point, the scale browsers use. A dp is nominally 1/160 inch, so
@@ -281,7 +288,7 @@ the other. For two different documents, see
 
 The `pageOverlay` of `PdfReader`, and the content of `StageReader`, are drawn on top of each page.
 `visiblePage.localRect(rect, info)` turns page coordinates into dp inside it, so what you draw follows
-every scroll and zoom.
+every scroll, and the zoom while [the page fits in the reader](#keep-pages-inside-the-reader).
 [Draw over a page and take its touches](compose-reader.md#draw-over-a-page-and-take-its-touches) has
 the basics.
 
@@ -329,7 +336,7 @@ PdfReader(
         if (info != null) {
             Box(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
                 for ((annotation, replies) in badges.filter { it.first.page == visiblePage.page }) {
-                    // Recomputed on every scroll and zoom, so the badge stays on the corner.
+                    // Recomputed on every scroll and zoom.
                     val rect = visiblePage.localRect(annotation.rect, info)
                     BasicText(
                         "$replies",
@@ -632,5 +639,5 @@ is open, and the change reaches every document. Only `fullPage` and `debug` can 
 | `tiles.settleMs` | Fewer renders during a zoom, a longer blur after it | 150 ms |
 
 They don't affect `renderPage`, nor `PdfReader` and `StageReader`. Those draw each page as one image of
-at most 16.8 million pixels (64 MB), so text gets soft at high zoom. Use `TiledPageImage` where that matters,
-such as for plans and maps.
+at most 16.8 million pixels (64 MB), and [no larger than the reader](#keep-pages-inside-the-reader). Use
+`TiledPageImage` where people need to zoom in, such as for plans and maps.

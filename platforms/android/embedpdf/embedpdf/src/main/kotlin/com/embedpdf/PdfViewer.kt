@@ -526,7 +526,7 @@ public class PdfViewer(
      * The complete document as PDF bytes, for the app to write wherever it
      * keeps files. [uniffi.epdf_viewer_host.SaveMode.INCREMENTAL] (the default) appends the edits after
      * the original bytes and keeps every signature valid; [uniffi.epdf_viewer_host.SaveMode.REWRITE]
-     * writes a fresh, smaller file without the revision history, and a signed
+     * writes a fresh file without the revision history, and a signed
      * document refuses it with `permission-denied`. Needs `doc.download` in
      * `ViewerConfig.scope`.
      *

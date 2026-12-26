@@ -161,7 +161,8 @@ store annotations as JSON, try an import into a copy before you drop them from t
 They apply to an export, an import and a `duplicate`. If a document has more, export it in parts, by
 page.
 
-Exporting needs `doc.annotate.read` and `doc.download`.
+Exporting needs `doc.download`. It doesn't check `doc.annotate.read`, so a user who may not see the
+annotations could still get them: ask `canRead()` first.
 
 ## What the text holds
 

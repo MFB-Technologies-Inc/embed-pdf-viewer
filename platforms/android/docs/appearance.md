@@ -305,8 +305,8 @@ Labels you've already read don't change by themselves. Read the commands again, 
 [`rememberCommands`](commands-and-tools.md#build-a-toolbar) does.
 
 To add one language later, call `register(pack)`. To change the fallback, use
-`updateSettings(I18nSettingsPatch(...))`. Its `locales` replaces the whole list and removes the packs you
-leave out, so pass every one you want to keep.
+`updateSettings(I18nSettingsPatch(...))`. Its `locales` replaces the list you configured and removes the packs you
+leave out of it. Packs from `register` and languages loaded on demand stay.
 
 ### Right-to-left languages
 

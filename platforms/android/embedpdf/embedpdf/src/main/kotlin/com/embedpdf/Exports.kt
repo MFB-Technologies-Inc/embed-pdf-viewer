@@ -180,7 +180,7 @@ public typealias DocumentFetchCancellation = uniffi.epdf_viewer_host.DocumentFet
  *
  * `INCREMENTAL` appends the edits as a new revision after the original bytes,
  * which stay untouched, and keeps every signature valid. `REWRITE` writes a
- * fresh, smaller file without the revision history; a signed document refuses
+ * fresh file without the revision history; a signed document refuses
  * it with `permission-denied`.
  */
 public typealias SaveMode = uniffi.epdf_viewer_host.SaveMode

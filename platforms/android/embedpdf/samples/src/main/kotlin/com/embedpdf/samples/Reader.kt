@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicText
@@ -138,7 +139,7 @@ fun CustomReader(model: PdfReaderModel) {
     Column(Modifier.fillMaxSize()) {
         // Each piece runs its model while it's composed.
         if (search != null) SearchBar(search)
-        StageReader(session.reader, Modifier.weight(1f)) { visiblePage ->
+        StageReader(session.reader, Modifier.weight(1f).fillMaxWidth()) { visiblePage ->
             val info = session.pageInfo(visiblePage) ?: return@StageReader
             // The overlays draw a model something else runs: here, the search bar.
             if (search != null) SearchHighlightOverlay(search, visiblePage, info, Modifier.fillMaxSize())

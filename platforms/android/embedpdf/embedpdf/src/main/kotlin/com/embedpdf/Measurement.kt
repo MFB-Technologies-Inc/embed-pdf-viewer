@@ -72,8 +72,8 @@ public typealias MeasurementPageScale = uniffi.epdf_plugin_measurement.Measureme
  */
 public typealias MeasurementScaleSource = uniffi.epdf_plugin_measurement.MeasurementScaleSource
 /**
- * An engine error carried inside a result rather than thrown: `code` is the kernel code (such as
- * `not-found`) and `detail` its message.
+ * An engine error carried inside a result rather than thrown: `code` is the engine's code, such as
+ * `Unknown`, which doesn't match a [PdfException.Code], and `detail` its message.
  */
 public typealias MeasurementErrorInfo = uniffi.epdf_plugin_measurement.MeasurementErrorInfo
 /**

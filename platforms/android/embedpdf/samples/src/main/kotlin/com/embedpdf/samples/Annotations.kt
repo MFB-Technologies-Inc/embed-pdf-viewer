@@ -189,7 +189,7 @@ suspend fun measureADistance(viewer: PdfViewer, document: DocumentInfo, page: Pa
     // endregion
 }
 
-/** Redacts every match of an account code and saves a file without it, or `null` when the user may not. */
+/** Redacts every match of an account code in the pages' text and saves a rewritten file, or `null` when the user may not. */
 suspend fun redactAName(viewer: PdfViewer, document: DocumentInfo): ByteArray? {
     // region redaction
     // Marks are redaction annotations: load the annotations first.

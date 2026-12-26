@@ -369,7 +369,8 @@ MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF00696D))) {
 }
 ```
 
-[Share a copy](opening-and-saving.md#share-or-print-a-copy) has a share function. For zoom modes,
+[Share a copy](opening-and-saving.md#share-or-print-a-copy) has a share function. Zooming in
+[stops enlarging the page](viewing.md#keep-pages-inside-the-reader) at the reader's size. For zoom modes,
 page navigation and layouts, see [Pages, zoom and layout](viewing.md). To give an action a label,
 a shortcut and an enabled state that several buttons share, register a
 [command](commands-and-tools.md). [Appearance](appearance.md) covers dark mode, page colors and
@@ -506,11 +507,10 @@ the default at `minSdk` 23 and above, and run `zipalign -c -P 16 4` on the APK y
 
 | ABI | Measured `libepdf_viewer_host.so` | Measured `libc++_shared.so` | Per-ABI total |
 |---|---|---|---|
-| `arm64-v8a` | 39,838,344 bytes | 1,374,336 bytes | 41,212,680 bytes |
-| `x86_64` | 45,100,200 bytes | 1,337,488 bytes | 46,437,688 bytes |
+| `arm64-v8a` | 45,155,928 bytes | 1,374,336 bytes | 46,530,264 bytes |
+| `x86_64` | 51,405,896 bytes | 1,337,488 bytes | 52,743,384 bytes |
 
-Those measurements are from the minified demo build that produced a 92,403,389-byte universal
-APK. The sizes change with the engine version.
+Those are the libraries in the `0.0.0-android.15` release. The sizes change with the engine version.
 
 ### Native crash symbols
 

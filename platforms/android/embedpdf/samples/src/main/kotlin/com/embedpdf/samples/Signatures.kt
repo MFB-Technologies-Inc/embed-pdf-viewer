@@ -67,7 +67,7 @@ suspend fun signWithDetails(viewer: PdfViewer, document: DocumentInfo, field: Fo
         ),
     )
     // The signature is sealed even when the validation data couldn't be added after it.
-    done.validationInfoError?.let { println("signed, but not yet checkable for years: ${it.detail}") }
+    done.validationInfoError?.let { println("signed, but without validation data: ${it.detail}") }
     return viewer.save(document, SaveMode.INCREMENTAL)
     // endregion
 }

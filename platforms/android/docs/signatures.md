@@ -25,7 +25,7 @@ val done = signatures.sign(
     ),
 )
 // The signature is sealed even when the validation data couldn't be added after it.
-done.validationInfoError?.let { println("signed, but not yet checkable for years: ${it.detail}") }
+done.validationInfoError?.let { println("signed, but without validation data: ${it.detail}") }
 return viewer.save(document, SaveMode.INCREMENTAL)
 ```
 
@@ -113,6 +113,10 @@ println("locked: ${locked.map { it.name }}")
 covers the fields below it. A locked field has `lockedBy` set, `canFill` and `canSign` answer
 `false` for it, and a write throws `permission-denied`, here and in other PDF apps that honor locks.
 
+> Important: In a document that's already signed, don't lock another signature field, signed or not. The
+> earlier signatures become `INVALID`, and that can't be undone. `ALL` locks them all, and so does `EXCLUDE`
+> unless you name them. Use `INCLUDE` with the names of other fields.
+
 A lock you name is exactly what is locked. Without one, a signature field in a
 [group](signing-flow.md#put-fields-in-groups) locks the rest of its group, except signature fields,
 and every filled-in field that is for anyone. A signature field in no group locks only those last
@@ -192,8 +196,9 @@ Years later, a reader also has to know that the certificates hadn't been withdra
 signature was made, and their issuers may no longer say. With the `revocation` setting, each signing
 asks right away and stores the answers in the file. Acrobat calls such a signature LTV enabled.
 
-That happens after the signature is sealed, so a failure leaves you with a good signature and
-`validationInfoError` in the result. `validationInfo` is what was stored. Both are `null` when
+That happens after the signature is sealed, so a failure leaves the signature in the document and
+`validationInfoError` in the result. Read its `detail`: it can say that a certificate was withdrawn, and the
+verdict shows that only with `validationRevocation` set. `validationInfo` is what was stored. Both are `null` when
 nothing was attempted, as without `doc.sign`. Add what's missing later:
 
 <!-- sample: Signatures.kt#validation-info -->
@@ -359,7 +364,9 @@ the first check hasn't ended.
 
 `signerName` is the name in the certificate that signed, not the one the file claims. Say "signed
 by" only when the signature is valid. In every other case the name proves nothing: anyone can make
-a certificate with any name, and a changed file still carries the original signer's.
+a certificate with any name, and a changed file still carries the original signer's. Two people can also have
+trusted certificates with the same name, so when it matters who signed, compare the certificate itself, the
+first in `path`.
 
 <!-- sample: Signatures.kt#who-signed -->
 ```kotlin
@@ -438,9 +445,10 @@ over it that you trust. `documentTimestampedAt` is the last document timestamp o
 
 ### Warn before a save breaks a signature
 
-After an ordinary signature, filling in, signing, commenting and changing the metadata keep it valid.
-Most other edits, such as rotating a page or adding a field that isn't a signature field, are possible
-and break it once saved. The viewer checks a moment after each edit:
+After an ordinary signature, filling in, commenting, changing the metadata and signing keep it valid, unless the new
+signature [locks another signature field](#lock-fields). Most other edits, such as rotating a page or adding a
+field, are possible and break it once saved. A new signature field does it too until it's signed, so place them all
+before the first signature. The viewer checks a moment after each edit:
 
 <!-- sample: Signatures.kt#before-save -->
 ```kotlin
@@ -458,7 +466,8 @@ signatures.observeEvents().collect { event ->
 ```
 
 `SignatureEventInvalidationPredicted` arrives once when the prediction starts. `invalidationPredicted`
-on a verdict stays true until the edit is undone. Look at each signature's, as the sample does: the one on
+on a verdict stays true while the document would break the signature. An undo doesn't always end it: a page
+turned and undone can still differ from the signed file. Look at each signature's, as the sample does: the one on
 `documentVerdict` stays false when another signature was already invalid. To check only the file as opened, pass
 `SignatureValidateRequest(until = SignatureModificationsBasis.PERSISTED)`.
 

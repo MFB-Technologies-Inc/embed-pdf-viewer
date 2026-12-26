@@ -198,6 +198,7 @@ the others, and `importValues` puts it in `skipped`.
 <!-- sample: SigningFlow.kt#progress -->
 ```kotlin
 val form = viewer.form(document)
+val signatures = viewer.signatures(document)
 suspend fun count() {
     val check = form.validate()
     show(check.required.size - check.missing.size, check.required.size)
@@ -211,7 +212,7 @@ coroutineScope {
     }
     // Marks arrive as signature events, everything else as form events.
     launch(start = CoroutineStart.UNDISPATCHED) {
-        viewer.signatures(document).observeEvents().collect { changed.trySend(Unit) }
+        signatures.observeEvents().collect { changed.trySend(Unit) }
     }
     form.refresh()
     count()
@@ -282,10 +283,9 @@ The signature makes the signer's part final, in this viewer and in other PDF app
   fields. A second person can then fill in the rest and sign, and both signatures hold.
 - A signature field with a lock of its own in the PDF keeps that one.
 
-Name a lock to choose for yourself. This one locks the whole form, so nobody signs after it:
-`SignatureFinishOptions(lock = SignatureFinishLockFields(SignatureFieldLock(SignatureFieldLockAction.ALL, fields = emptyList())))`.
-It keeps out a [document timestamp](signatures.md#keep-a-signature-checkable-for-years) too, which needs a
-signature field of its own. With `documentTimestamp` on, use `INCLUDE` and name the fields.
+Name a lock to choose for yourself:
+`SignatureFinishOptions(lock = SignatureFinishLockFields(SignatureFieldLock(SignatureFieldLockAction.INCLUDE, fields = listOf("price", "currency"))))`.
+Don't lock another signature field: that [breaks the earlier signatures](signatures.md#lock-fields).
 `SignatureFinishLockWithout` adds no lock of `finish`'s own and leaves
 [the one `sign` uses](signatures.md#lock-fields).
 
@@ -298,6 +298,10 @@ file, see the finished part locked, and do the same for theirs.
 When the last one is done, [check the signatures](signatures.md#check-the-signatures) and, if you
 left it for the end, call `addValidationInfo()` for all of them. One signature that no timestamp you
 trust covers fails that call for all.
+
+> Important: All valid doesn't mean that everyone signed. A field nobody signed has no verdict, and two
+> certificates can carry the same name. For each person, find the verdict of their field, and check that its
+> `shownSummary` is `VALID` and that the first certificate in its `path` is the one you expect from them, byte for byte.
 
 One person who fills in a form and signs it needs none of the groups. Use `FINISH` mode, a mark and
 `finish` with the default scope. Without a certificate, use `VISUAL` mode and check the form with

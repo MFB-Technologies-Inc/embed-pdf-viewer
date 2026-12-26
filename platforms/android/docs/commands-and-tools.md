@@ -640,8 +640,8 @@ suspend fun addPinTool(viewer: PdfViewer, document: DocumentInfo, onPin: (PageRe
 `link-nav` are the ones the built-in tools use most. An empty list gives your handler the touch with
 nothing in the way. While the tool is active one finger scrolls only from the space between pages, and a drag
 that starts on a page drops the pin where it lifts. Without `TOOLS` in the reader, even that needs the stage's
-[scroll handler](compose-reader.md#compose-the-pieces). Unregistering a tool that's still active leaves its id
-active with nothing behind it, so taps and drags on a page do nothing until you activate another tool. The Android readers ignore a tool's `touch`. A higher `priority` is asked first. The handler
+[scroll handler](compose-reader.md#compose-the-pieces). A tool's id stays active after you unregister it, so
+call `activateDefaultTool()` first, then unregister the tool and its handler. The Android readers ignore a tool's `touch`. A higher `priority` is asked first. The handler
 runs on the viewer's thread, so return quickly, don't wait for a viewer call in it, and
 [let no exception out](concepts.md#errors). Pass a
 `ToolPermission` to `registerTool` when only some users may have it.

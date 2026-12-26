@@ -411,7 +411,7 @@ fun ReaderWithReplyBadges(model: PdfReaderModel) {
             if (info != null) {
                 Box(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
                     for ((annotation, replies) in badges.filter { it.first.page == visiblePage.page }) {
-                        // Recomputed on every scroll and zoom, so the badge stays on the corner.
+                        // Recomputed on every scroll and zoom.
                         val rect = visiblePage.localRect(annotation.rect, info)
                         BasicText(
                             "$replies",

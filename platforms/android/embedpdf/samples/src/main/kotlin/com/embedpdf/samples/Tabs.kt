@@ -1,9 +1,12 @@
 package com.embedpdf.samples
 
 import android.util.Log
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -64,7 +67,7 @@ fun TabbedReader(viewer: PdfViewer) {
         }
     }
     Column(Modifier.fillMaxSize()) {
-        Row {
+        Row(Modifier.horizontalScroll(rememberScrollState())) {
             for (tab in tabs) {
                 TextButton(onClick = { run { viewer.setActive(tab) } }, enabled = tab.id != activeId) { Text(tab.name ?: "Untitled") }
                 TextButton(onClick = { run { viewer.close(tab) } }) { Text("×") }
@@ -73,7 +76,7 @@ fun TabbedReader(viewer: PdfViewer) {
         val active = tabs.firstOrNull { it.id == activeId }
         when (active?.status) {
             // A key per tab, so each one gets a model of its own.
-            DocumentStatus.READY -> key(active.id) { DocumentPages(viewer, active, Modifier.weight(1f)) }
+            DocumentStatus.READY -> key(active.id) { DocumentPages(viewer, active, Modifier.weight(1f).fillMaxWidth()) }
             DocumentStatus.LOCKED -> Text("${active.name} needs a password")
             DocumentStatus.FAILED -> Text("${active.name} didn't open")
             else -> Unit

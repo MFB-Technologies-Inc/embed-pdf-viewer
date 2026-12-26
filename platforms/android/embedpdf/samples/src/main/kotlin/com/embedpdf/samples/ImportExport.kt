@@ -43,7 +43,7 @@ suspend fun importAnnotations(viewer: PdfViewer, document: DocumentInfo, file: F
     // endregion
 }
 
-/** Copies one page's annotations into another document, as the current user's own. */
+/** Copies one page's annotations into another document, without their authors. */
 suspend fun copyPageAnnotations(
     viewer: PdfViewer,
     source: DocumentInfo,

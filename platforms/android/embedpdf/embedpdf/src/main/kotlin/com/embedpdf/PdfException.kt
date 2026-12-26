@@ -122,7 +122,7 @@ public class PdfException(
             /** `pending-submissions`: a page edit, a signing or applying redactions while server-ordered submissions wait for answers. */
             public val PENDING_SUBMISSIONS: Code = Code("pending-submissions")
 
-            /** `recovery-required`: the document's storage failed. Every call but [SyncRecovery] and closing throws it until the document is closed and opened again. */
+            /** `recovery-required`: the document's storage failed. Every call that reaches the engine, except [SyncRecovery] and closing, throws it until the document is closed and opened again. */
             public val RECOVERY_REQUIRED: Code = Code("recovery-required")
 
             /** `storage-unavailable`: a [SyncStorage] call failed, so opening or unlocking the document did. An edit that can't be stored throws [RECOVERY_REQUIRED]. */
