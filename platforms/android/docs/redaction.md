@@ -260,14 +260,15 @@ so check these yourself:
 > `APPLIED`, but the text can still be searched and copied, also after a `SaveMode.REWRITE`.
 
 For a scan, use `markArea` with a box at least one point larger than the text on every side. That can take a
-letter of the next word too. After you apply, read the page's text before you share it. A search for the
-word misses a part of it that stayed, and looking at the page doesn't show what's left.
+letter of the next word too. After you apply, read the page's text before you share it, though that can miss a
+letter that stands alone. A search for the word misses a part of it that stayed, and looking at the page doesn't show what's left.
 
 ### Pictures that stay in the file
 
 > Important: After an apply, the unredacted picture can still be in the file, also after a
 > `SaveMode.REWRITE`. No page shows it, but someone who takes the file apart can get it out. It happens
-> when the pages of the PDF share one list of their pictures, which many PDF writers do. The same goes for a
+> when something else in the PDF lists the picture too: the other pages, because many PDF writers give all pages one
+> list, or a footer or a stamp. The same goes for a
 > drawing that's stored like a picture, with the text in it. The apply doesn't tell you.
 
 An [`extract`](document-structure.md#split-a-pdf) of only the pages where you applied
