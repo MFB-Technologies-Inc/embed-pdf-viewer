@@ -13,13 +13,13 @@ mention a limit where you'd meet it; this page has the ones that decide what you
   certified document too. [Ask `CanApplyAsync` first](/docs/native/dotnet/articles/permissions#applying-redactions-isnt-checked).
 * A saved file can keep what you removed. `SaveMode.Rewrite` still holds a deleted page or
   attachment, or a deleted or redacted annotation or form field, when something else in the file
-  refers to it, and `ExtractAsync` does when something on its pages does. A rewrite also keeps tag
-  titles and other text that no page shows.
-  [When a rewrite isn't enough](/docs/native/dotnet/articles/redaction#when-a-rewrite-isnt-enough) says what to share instead.
-* Copied pages lose their links and show hidden layers. Links from page to page stop working in
-  inserted, duplicated and extracted pages, except links to a named destination in a duplicate, and
-  a layer the source hides is visible. [Insert and copy
-  pages](/docs/native/dotnet/articles/document-structure#insert-and-copy-pages) has the details.
+  refers to it, and a picture or drawing when something else lists it, such as another page.
+  `ExtractAsync` and a partial insert can bring along content of the pages you left out. A rewrite
+  also keeps tag titles and other text that no page shows. [When a rewrite isn't
+  enough](/docs/native/dotnet/articles/redaction#when-a-rewrite-isnt-enough) says what to share instead.
+* Copied pages lose most of their links and show hidden layers. Most links from page to page stop
+  working in inserted, duplicated and extracted pages, and a layer the source hides is visible.
+  [Insert and copy pages](/docs/native/dotnet/articles/document-structure#insert-and-copy-pages) has the details.
 * One bad bookmark hides the outline. When the engine can't follow a bookmark, such as one that runs
   a script or whose page was deleted, every read that includes it throws `invalid-state`.
   [Outline](/docs/native/dotnet/articles/document-structure#outline) lists the cases.
@@ -41,9 +41,9 @@ and any other `FontFamily` throws `invalid-input`.
 
 Text already in a PDF draws in any script when the file embeds its fonts, which most files do. When
 it doesn't, the engine substitutes a font installed on the machine, or one of its own for Western
-European text. In any other script the letters are missing without a suitable installed font: on a
-Linux container with no fonts, Chinese text that isn't embedded comes out blank. Install fonts for
-the scripts you expect in your container image.
+European text. In any other script the letters can be missing: on a Linux container with no fonts,
+Chinese text that isn't embedded comes out blank. For Chinese, Japanese and Korean, install a font
+for the script in your container image. Greek, Cyrillic and Hebrew can stay blank even then.
 
 Only the separate [engine reader](/docs/native/dotnet/articles/engine-reader#fonts) takes fonts of yours, when it starts. It
 reads and renders, so it doesn't help with new text.
@@ -92,8 +92,9 @@ search, select or redact by search.
   and so is any storage.
 * Conflict checks. No write takes the version you last read. If two parts of your app edit the same
   annotation, the later write wins.
-* Safe retries. No write takes an id that makes a second attempt harmless. After a failure you can't
-  place, read the document before you write again.
+* Safe retries. Apart from an annotation's name (`Common.Nm`), no write takes an id that makes a
+  second attempt harmless. After a failure you can't place, read the document before you write
+  again.
 
 ## Annotations and stamps
 
@@ -122,8 +123,8 @@ search, select or redact by search.
   shows how to make a certificate.
 * A document timestamp by itself. One is added only
   [with validation data](/docs/native/dotnet/articles/signature-workflows#keep-a-signature-checkable-for-years).
-* Protection of signed documents. The engine refuses a change that a certification or a lock forbids,
-  and no setting turns that off.
+* Protection of signed documents. The engine refuses a change that a certification or a lock
+  forbids, except applying redactions, and no setting turns that off.
 * Qualified signatures. A verdict says whether you trust the signer, never that a certificate is
   [qualified under EU rules](/docs/native/dotnet/articles/forms-and-signatures#why-a-signer-isnt-trusted).
 
@@ -153,8 +154,7 @@ NativeAOT publishing is supported on `linux-x64` and `linux-arm64` only. On the 
 identifiers, publish framework-dependent. If you publish NativeAOT there anyway, test the
 published binary yourself.
 
-`EmbedPDF.Scripting.Jint` reports six trim and AOT warnings when you publish NativeAOT: IL2104
-and IL3053 for the Jint assembly, and IL2026 from four of Jint's own members. They come from
-Jint's .NET interop and JSON paths, which the package never turns on, and scripts run in the
-native binary. An app that needs no document JavaScript leaves the package out and publishes with
-no warnings.
+`EmbedPDF.Scripting.Jint` reports trim and AOT warnings when you publish NativeAOT: IL2104 and
+IL3053 for the Jint assembly, and IL2026 from some of Jint's own members. They come from Jint's .NET
+interop and JSON paths, which the package never turns on, and scripts run in the native binary. An
+app that needs no document JavaScript leaves the package out and publishes with no warnings.

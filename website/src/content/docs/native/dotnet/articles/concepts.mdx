@@ -249,7 +249,7 @@ The streams don't all buffer the same way, and it matters for a reader that fall
 * [ObserveStateRevisions](/docs/native/dotnet/reference/embedpdf-viewer#api-231366d9564dce4cacc8e78a) coalesces: a slow reader sees the newest
   revision. Read a snapshot after you subscribe; each later revision says it's stale.
 * [ObserveReportedErrors](/docs/native/dotnet/reference/embedpdf-viewer#api-0269f970f4abc9cad0f75151) keeps the newest 16 errors the kernel reports
-  rather than throws, such as a callback of yours that threw.
+  rather than throws, such as an `OnDown` of yours that threw.
 
 Enumerate each subscription once.
 
@@ -266,7 +266,7 @@ await foreach (var _ in revisions)
 }
 ```
 
-Read the reported errors in one place for the whole app, so a failing callback shows up in your logs:
+Read the reported errors in one place for the whole app:
 
 ```csharp
 await foreach (var error in viewer.ObserveReportedErrors(stop))
@@ -358,7 +358,7 @@ A few failures aren't a [PdfException](/docs/native/dotnet/reference/embedpdf-vi
 * A null argument throws `ArgumentNullException`. A present but invalid one, such as a negative
   index for `GoToPageIndexAsync`, is a [PdfException](/docs/native/dotnet/reference/embedpdf-viewer#api-a734a2a0c87d4ab0fa42c148) with `invalid-input`.
 * An open that reads your file or stream lets that read's own exception through, unwrapped.
-* A cancelled call throws `OperationCanceledException`, as the next section explains.
+* A cancelled call throws `OperationCanceledException`, with the exceptions in the next section.
 
 ## Cancellation
 
@@ -372,8 +372,8 @@ throws before the call is posted to the engine. Here `search` is a
 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
 try
 {
-    var result = await search.SearchAsync(new SearchQuery("total"), cancellationToken: timeout.Token);
-    Console.WriteLine($"{result.HitCount} hits");
+    var hits = await search.FindAllAsync(new SearchQuery("total"), cancellationToken: timeout.Token);
+    Console.WriteLine($"{hits.Count} hits");
 }
 catch (OperationCanceledException)
 {
@@ -387,8 +387,10 @@ forms, redaction, measurement, stamps and signatures. Cancel the token while one
 engine stops at its next check. The rest run to completion once posted, because the engine has no
 way to abandon them.
 
-A cancelled call throws `OperationCanceledException`. When the engine saw the cancel, its
-[PdfException](/docs/native/dotnet/reference/embedpdf-viewer#api-a734a2a0c87d4ab0fa42c148) with `operation-cancelled` is the inner exception.
+A call that stops early throws `OperationCanceledException`. When the engine saw the cancel, its
+[PdfException](/docs/native/dotnet/reference/embedpdf-viewer#api-a734a2a0c87d4ab0fa42c148) with `operation-cancelled` is the inner exception. A few calls return
+instead when they stop early, such as `SearchAsync`, with the status `Cancelled` and the hits so
+far, search's `RefreshAsync`, and `MarkMatchesAsync`, with no marks when it was still searching.
 
 > \[!NOTE]
 > Work on the engine's thread sees a cancel only when it next yields. Marking every search match
@@ -420,9 +422,10 @@ Your callbacks run on one of two threads, and each interface's remarks say which
 
 A callback that throws never crashes the engine. A member that can return an error answers the
 kernel with your exception's message, a `bool` member answers `false` (`true` for the two on
-[IFormFocusTarget](/docs/native/dotnet/reference/embedpdf-viewer#api-2126ee7d65bde0bba496ca0a)), and the rest are logged
-through the viewer's `ILogger` and dropped. Set the logger with
-[Logger](/docs/native/dotnet/reference/embedpdf-viewer#api-622408e7b3a223e5be1d07f8) to see them.
+[IFormFocusTarget](/docs/native/dotnet/reference/embedpdf-viewer#api-2126ee7d65bde0bba496ca0a)), and the rest are logged through the viewer's `ILogger` and
+dropped. Set the logger with [Logger](/docs/native/dotnet/reference/embedpdf-viewer#api-622408e7b3a223e5be1d07f8) to see them. A command's state
+hooks, `ISignatureTrust.GetAnchors` and a stamp store's `Put` and `Delete` aren't logged either, so
+catch inside them.
 
 ## Lifetime
 

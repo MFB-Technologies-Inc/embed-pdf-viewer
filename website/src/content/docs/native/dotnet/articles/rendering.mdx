@@ -63,7 +63,7 @@ By default the picture has both, when the document lets you read them. `ContentI
 that:
 
 ```csharp
-// The page as it was printed: no annotations, and so no form fields.
+// The page's own content: no annotations, and so no form fields.
 var clean = await render.RenderPageAsync(page, new RenderPageOptions
 {
     Scale = 2,
@@ -227,7 +227,8 @@ await foreach (var change in render.ObserveEvents(cancellationToken))
 [RenderRevisions](/docs/native/dotnet/reference/embedpdf-models#api-fa80239e1e648df5f385de85) keeps the same thing as a number for each page, for a view
 that binds to one. When something changed that the engine can't know about, call
 [InvalidateAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-c0e760a5ec400bf2eb14d812): with no arguments it makes every page's picture
-stale.
+stale. Turning a page in the file raises nothing here either: if you pass `Rotation`, draw again on
+[DocumentEvent.PagesChanged](/docs/native/dotnet/reference/embedpdf-viewer#api-fc2f7571ee6cd0aefba59070) too.
 
 There's no state for "loading" or "failed". Draw a blank page at the right size from
 [PageInfo](/docs/native/dotnet/reference/embedpdf-viewer#api-2903bceff52b157e0a2520b7) until your render returns, and keep the old picture while a new one is on

@@ -10303,7 +10303,7 @@ public Task DraftContentsAsync(AnnotationRef annotationRef, string text, Cancell
 Public Function DraftContentsAsync(annotationRef As AnnotationRef, text As String, cancellationToken As CancellationToken = Nothing) As Task
 ```
 
-Keystroke-level plain text, sent once typing pauses or at [EndTextEditAsync(CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-0a28b548613784e9931b570d). It replaces the runs, so every word's own style is lost.
+Keystroke-level plain text for a free text annotation, sent once typing pauses or at [EndTextEditAsync(CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-0a28b548613784e9931b570d). It replaces the runs, so every word's own style is lost. Text for any other kind of annotation is dropped without an error.
 
 <a id="api-ef2f32d5be8e5bc16c98e4dd" />
 
@@ -18067,7 +18067,7 @@ public Task SelectInRectAsync(PageRef page, PdfRect rect, CancellationToken canc
 Public Function SelectInRectAsync(page As PageRef, rect As PdfRect, cancellationToken As CancellationToken = Nothing) As Task
 ```
 
-Selects the annotations a page-space rectangle touches.
+Selects the annotations a page-space rectangle touches. One that touches none leaves the selection as it was.
 
 <a id="api-c21babef994c4c30bd133b07" />
 
@@ -46308,9 +46308,10 @@ for the viewer here: a viewer call queues behind this callback, so waiting
 for it deadlocks. [Dispose()](/docs/native/dotnet/reference/embedpdf-viewer#api-b8f17b20e07035c6ef6b29de) throws here. An exception from
 [OpenUri(string, ActionUriOptions)](/docs/native/dotnet/reference/embedpdf-viewer#api-5a488f42613a4e55ff724785), or from a [Print(ActionUiContext?)](/docs/native/dotnet/reference/embedpdf-viewer#api-4620256a1068c9544be3b991) that an action asked for, fails the whole
 dispatch, not one node: the [ExecuteAsync(PdfActionTree, ActionContext, CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-f360e723fb16d25b508e2c66) or
-[DispatchAsync(ActionTrigger, CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-681072c2bd506ee320ef8925) that reached the handler
+[ExecuteNamedAsync(string, PartialActionContext?, CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-01b2a059edcc7c3ca207c251) that reached the handler
 throws [PdfException](/docs/native/dotnet/reference/embedpdf-viewer#api-a734a2a0c87d4ab0fa42c148) named <code>HostError</code> with the
-exception's message. One from [Alert(string, ActionAlertOptions)](/docs/native/dotnet/reference/embedpdf-viewer#api-556d89fb7f4b7381617d424d), [GotoPage(double, ActionUiContext)](/docs/native/dotnet/reference/embedpdf-viewer#api-1cdc626595563f48d94e8b1e) or a script's
+exception's message, while [DispatchAsync(ActionTrigger, CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-681072c2bd506ee320ef8925) returns
+a refused result and reports [TriggerFailed](/docs/native/dotnet/reference/embedpdf-viewer#api-c9d3860aacb55918c0808ab0). One from [Alert(string, ActionAlertOptions)](/docs/native/dotnet/reference/embedpdf-viewer#api-556d89fb7f4b7381617d424d), [GotoPage(double, ActionUiContext)](/docs/native/dotnet/reference/embedpdf-viewer#api-1cdc626595563f48d94e8b1e) or a script's
 own <code>print()</code> fails only that script.
 
 <a id="api-f2df23d8e77878694f32197d" />
@@ -51421,7 +51422,7 @@ public Task<IReadOnlyList<LinkItem>> GetAllLinksAsync(CancellationToken cancella
 Public Function GetAllLinksAsync(cancellationToken As CancellationToken = Nothing) As Task(Of IReadOnlyList(Of LinkItem))
 ```
 
-The links of every page, loading the pages that aren't loaded yet.
+The links of every page. With the annotation plugin installed, await [WhenSyncedAsync(CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-1ec304aa6dfdc39c9e88aa09) first, or links can be missing.
 
 <a id="api-9bf30cb3a6f574951a82c28a" />
 
@@ -60597,7 +60598,7 @@ public Task<PageEditInsertion> DuplicateAsync(IEnumerable<PageRef> pages, PageEd
 Public Function DuplicateAsync(pages As IEnumerable(Of PageRef), placement As PageEditPlacement = Nothing, cancellationToken As CancellationToken = Nothing) As Task(Of PageEditInsertion)
 ```
 
-Duplicates pages, by default right after them.
+Duplicates pages; by default the copies go after the last page named.
 
 <a id="api-746b06faac787ef086adfe20" />
 
@@ -65075,7 +65076,7 @@ for logging rather than matching.
 <p>
 Match a code with an exception filter:
 <code>catch (PdfException e) when (e.Code == PdfErrorCode.PermissionDenied)</code>.
-A call whose [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) fired throws
+A call that a [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) stopped usually throws
 [OperationCanceledException](https://learn.microsoft.com/dotnet/api/system.operationcanceledexception) instead, with this exception as
 its inner exception when the kernel answered. Argument errors throw
 [ArgumentException](https://learn.microsoft.com/dotnet/api/system.argumentexception) before any call, and an open that reads the
@@ -66816,7 +66817,8 @@ has already fired throws [OperationCanceledException](https://learn.microsoft.co
 the call is posted. A member whose engine call can be cancelled (an open
 from a URL or a layer, a save) cancels it when the token fires and then
 throws [OperationCanceledException](https://learn.microsoft.com/dotnet/api/system.operationcanceledexception); the others run to
-completion once posted, as the engine has no way to abandon them.
+completion once posted, as the engine has no way to abandon them. A few,
+such as [SearchAsync&#40;SearchQuery&#44; PageRef&#63;&#44; CancellationToken&#41;](/docs/native/dotnet/reference/embedpdf-viewer#api-caa9942ade2dee1599f1d0cf), return what they have instead.
 </p>
 <p>
 [DisposeAsync&#40;&#41;](/docs/native/dotnet/reference/embedpdf-viewer#api-db6e67bb3dc659d4e7fa5809) ends calls in flight, closes every document,
@@ -87724,8 +87726,9 @@ Keeps a signed field checkable with no network: asks the revocation
 route whether its certificates were good at its timestamp and stores
 the answers in the file; every signature when <code class="paramref">field</code>
 is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>. All or nothing. Needs the revocation
-setting, trust anchors and the session's signing permission; without
-them it throws [InvalidInput](/docs/native/dotnet/reference/embedpdf-viewer#api-d83a6460c4b4b65ae92d6bf7).
+setting and trust anchors; without them it throws
+[InvalidInput](/docs/native/dotnet/reference/embedpdf-viewer#api-d83a6460c4b4b65ae92d6bf7). Without the session's signing
+permission it throws [PermissionDenied](/docs/native/dotnet/reference/embedpdf-viewer#api-4ee5c80283ef9a9e0c2b4993).
 
 <a id="api-edd87041bd95a857c22c8a5f" />
 
@@ -87958,7 +87961,7 @@ in it.
 Throws before anything is written for no field to sign, a field you
 may not sign, another finish running, or a pending two-step signing.
 With no key it throws [InvalidInput](/docs/native/dotnet/reference/embedpdf-viewer#api-d83a6460c4b4b65ae92d6bf7) only once
-the form is complete, after the day of signing is written. Cancelling <code class="paramref">cancellationToken</code> throws
+the form is complete, after the day of signing is written. Cancelling <code class="paramref">cancellationToken</code> before the seal throws
 [OperationCanceledException](https://learn.microsoft.com/dotnet/api/system.operationcanceledexception) and seals nothing, even when
 the signer answers after the cancel.
 
@@ -89158,7 +89161,7 @@ public bool? AllowCertify { get; init; }
 Public Property AllowCertify As Boolean?
 ```
 
-Whether [CanCertifyAsync(CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-902987a97e937483666eba6b) can answer <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a>; off by default. It doesn't stop a [Certify](/docs/native/dotnet/reference/embedpdf-viewer#api-56c57753fb32d4b43e668370) passed from code.
+Whether [CanCertifyAsync(CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-902987a97e937483666eba6b) can answer <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a>; off by default. It doesn't stop a [Certify](/docs/native/dotnet/reference/embedpdf-viewer#api-56c57753fb32d4b43e668370) passed from code. With it on, placing a mark in [Sign](/docs/native/dotnet/reference/embedpdf-viewer#api-f12745fe026a5e62659e44f7) while nothing is signed yet raises [SignatureEvent.SignRequested](/docs/native/dotnet/reference/embedpdf-viewer#api-67bbf584a2edb041b221aaf5) instead of signing.
 
 <a id="api-1f9bd7705868915cf7feee88" />
 
@@ -89479,7 +89482,7 @@ public sealed record SignatureDocumentVerdict : IEquatable<SignatureDocumentVerd
 Public NotInheritable Class SignatureDocumentVerdict Implements IEquatable(Of SignatureDocumentVerdict)
 ```
 
-The whole document's verdict from the last check: the line to lead with.
+The whole document's verdict from the last check: the line to lead with. Unsigned fields don't count.
 
 ### Inheritance
 
@@ -89517,7 +89520,7 @@ public SignatureDocumentVerdict(SignatureSummary Summary, SignatureSummary Persi
 Public Sub New(Summary As SignatureSummary, PersistedSummary As SignatureSummary, ShownSummary As SignatureSummary, InvalidationPredicted As Boolean, DecidedBy As SignatureVerdict, Coverage As SignatureDocumentCoverage, Certification As SignatureVerdict)
 ```
 
-The whole document's verdict from the last check: the line to lead with.
+The whole document's verdict from the last check: the line to lead with. Unsigned fields don't count.
 
 #### Summary
 
@@ -90699,7 +90702,7 @@ public int? Permission { get; init; }
 Public Property Permission As Integer?
 ```
 
-The most the whole document may change afterwards, 1, 2 or 3 as in [Certify](/docs/native/dotnet/reference/embedpdf-viewer#api-56c57753fb32d4b43e668370). The engine enforces it on the document's first signature and drops it, with no error, on a later one.
+The most the whole document may change afterwards, 1, 2 or 3 as in [Certify](/docs/native/dotnet/reference/embedpdf-viewer#api-56c57753fb32d4b43e668370). When you sign with it, the engine enforces it on the document's first signature and drops it, with no error, on a later one.
 
 <a id="api-b15f8096e3201f5d6cb35ea2" />
 
@@ -91017,7 +91020,7 @@ public int? ContentsSizeBytes { get; init; }
 Public Property ContentsSizeBytes As Integer?
 ```
 
-The room the file reserves for the signature, in bytes, from 256 to 4 MiB. <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> works it out from the key and the authority. A room the key's signature can't fit is refused before the key signs.
+The room the file reserves for the signature, in bytes, from 256 to 1 MiB. <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> works it out from the key and the authority. A room the key's signature can't fit is refused before the key signs.
 
 <a id="api-68ad34d0767dc79c5ac62844" />
 
@@ -93535,7 +93538,7 @@ public int? ContentsSizeBytes { get; init; }
 Public Property ContentsSizeBytes As Integer?
 ```
 
-The room the file reserves for the signature, in bytes, from 256 to 4 MiB. <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> is the engine's 8192, or 16384 with a timestamp authority.
+The room the file reserves for the signature, in bytes, from 256 to 1 MiB. <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> is the engine's 8192, or 16384 with a timestamp authority.
 
 <a id="api-91bdfff7ae317fec02ab90a7" />
 
@@ -95781,7 +95784,7 @@ public int? ContentsSizeBytes { get; init; }
 Public Property ContentsSizeBytes As Integer?
 ```
 
-The room the file reserves for the signature, in bytes, from 256 to 4 MiB. <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> works it out from the key and the authority. A room the key's signature can't fit is refused before the key signs.
+The room the file reserves for the signature, in bytes, from 256 to 1 MiB. <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> works it out from the key and the authority. A room the key's signature can't fit is refused before the key signs.
 
 <a id="api-9306cb7e8fa42b2079348822" />
 
@@ -102863,7 +102866,7 @@ public Task<IReadOnlyList<StageVisiblePage>> GetVisiblePagesAsync(CancellationTo
 Public Function GetVisiblePagesAsync(cancellationToken As CancellationToken = Nothing) As Task(Of IReadOnlyList(Of StageVisiblePage))
 ```
 
-The pages to draw, in order: those at least partly in the viewport and, in a scrolling column or row, up to two pages, or two spreads, on each side of them. A grid can add the column just beside the view, and a spread its other page. One off screen has an empty [VisibleRect](/docs/native/dotnet/reference/embedpdf-viewer#api-05e04ddee4a7a80cdaad9a53).
+The pages to draw, in order: those at least partly in the viewport and, in a scrolling column or row, up to two pages, or two spreads, on each side of them. A grid can add pages just beside the view, and a spread its other page. One off screen has an empty [VisibleRect](/docs/native/dotnet/reference/embedpdf-viewer#api-05e04ddee4a7a80cdaad9a53).
 
 <a id="api-cd17ff99751184048e641558" />
 
@@ -103321,7 +103324,7 @@ public Task RotateViewByAsync(double delta, CancellationToken cancellationToken 
 Public Function RotateViewByAsync(delta As Double, cancellationToken As CancellationToken = Nothing) As Task
 ```
 
-Turns the view a quarter: clockwise for a <code class="paramref">delta</code> of 90, counterclockwise for any other value. For another angle, use [SetViewRotationAsync(double, CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-88e678bf576e5dba7504f3c2).
+Turns the view a quarter: clockwise for a <code class="paramref">delta</code> of 90, counterclockwise for any other value. To set the turn itself, such as 180, use [SetViewRotationAsync(double, CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-88e678bf576e5dba7504f3c2).
 
 <a id="api-bc4911c90f6b9ca2665253fc" />
 
@@ -119287,7 +119290,7 @@ public sealed record ZoomSpec.PageWidth : ZoomSpec, IEquatable<ZoomSpec>, IEquat
 Public NotInheritable Class ZoomSpec.PageWidth Inherits ZoomSpec Implements IEquatable(Of ZoomSpec), IEquatable(Of ZoomSpec.PageWidth)
 ```
 
-The zoom at which the page is this wide, in viewport units.
+The zoom at which the page, or a whole spread, is this wide, in viewport units.
 
 ### Inheritance
 
@@ -119329,7 +119332,7 @@ public PageWidth(double Value)
 Public Sub New(Value As Double)
 ```
 
-The zoom at which the page is this wide, in viewport units.
+The zoom at which the page, or a whole spread, is this wide, in viewport units.
 
 <a id="api-f3966e1b5f02a5d2573b0282" />
 

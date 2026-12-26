@@ -113,7 +113,9 @@ record in one list:
 
 Of the drop reasons, only `WaitingFull` is worth sending again: the records waiting have reached
 [their limit](/docs/native/dotnet/articles/sync#size-limits). `PermissionDenied` and `ProtectedDocument` come only from an apply
-[with an author](/docs/native/dotnet/articles/sync#check-whose-change-it-is). The others mean the record itself is wrong.
+[with an author](/docs/native/dotnet/articles/sync#check-whose-change-it-is). The others mean the record itself is wrong. Two changes
+are lost without a place in these lists: an edited link arrives without its script, and deleting an
+annotation of a kind the engine doesn't model isn't sent at all.
 
 An applied change keeps no undo step, so a user's undo never takes back somebody else's edit. It
 does arrive on [ObserveEvents](/docs/native/dotnet/reference/embedpdf-viewer#api-6d1c32c7008b0474a5947b96) like any other, and the event
@@ -139,8 +141,10 @@ Subscribe the joining copy to incoming changes before you ask for the snapshot, 
 it's applied. A snapshot has every annotation that differs from the file as opened, deleted ones
 included, so a late change from before the deletion can't bring one back. An edit by someone who
 hadn't seen the deletion [still can](/docs/native/dotnet/articles/sync#exchange-changes-in-client-order). The same text is a way to
-save a user's work: store it, and apply it after the same file opens again. For a transport with a
-smaller limit than [the viewer's own](/docs/native/dotnet/articles/sync#size-limits), cut the text up yourself.
+save a user's work: store it, and apply it after the same file opens again. Keep a saved PDF too:
+when somebody edited a malformed annotation, such as a highlight without an area, the whole snapshot
+fails later with `invalid-input`. For a transport with a smaller limit than [the viewer's
+own](/docs/native/dotnet/articles/sync#size-limits), cut the text up yourself.
 
 ### Check whose change it is
 
@@ -299,7 +303,7 @@ unlock throws them, and you close the document before you try again.
 | `restore-timeout`                        | The restore ran past `WorkerTimeout`. Raise it and open again.                                                                                               |
 | `stale-checkpoint`                       | The slot changed between your load and the first commit. Open again.                                                                                         |
 | `other-version`                          | The checkpoint belongs to another file. Check how your storage picks the slot.                                                                               |
-| `invalid-checkpoint`                     | The checkpoint can't be read. Keep it for diagnosis.                                                                                                         |
+| `invalid-checkpoint`                     | The checkpoint can't be read, or an edited annotation in it is malformed. Keep it for diagnosis.                                                             |
 | `invalid-input`                          | A newer version of the engine wrote the checkpoint, the viewer's `Identity` has no user id, or a limit above is out of range. Read the exception's `Detail`. |
 | `permission-denied`                      | The checkpoint you returned belongs to another user.                                                                                                         |
 

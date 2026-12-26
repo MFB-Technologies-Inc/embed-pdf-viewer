@@ -33,7 +33,7 @@ Each method returns a changed copy, so a builder is a value you can keep and ext
 options work as an object initializer on [PdfViewerOptions](/docs/native/dotnet/reference/embedpdf-viewer#api-e2e5d64a34d9e63876fe8484), if you prefer that:
 
 ```csharp
-// The same options as an object initializer.
+// Options as an object initializer.
 await using var viewer = await PdfViewer.CreateAsync(new PdfViewerOptions
 {
     Search = new SearchConfig(),
@@ -137,10 +137,10 @@ members.
 | `Signature`   | `GetSignaturesAsync(document)`  |                               |                                                                                                  | `Form`                                       | [ISignatureSigner](/docs/native/dotnet/reference/embedpdf-viewer#api-4272d0d1d8efb94351238cb7) ([X509CertificateSigner](/docs/native/dotnet/reference/embedpdf-viewer#api-baf65254aa654a0f5c6a453e)), [ISignatureTrust](/docs/native/dotnet/reference/embedpdf-viewer#api-384df90648151296c27bf3db) ([TrustAnchors](/docs/native/dotnet/reference/embedpdf-viewer#api-c4d766a0f2ee6f354d20e6cc)) |
 
 A reader feature installs its plugins, and [PdfReaderModel](/docs/native/dotnet/reference/embedpdf-models#api-d8e603c00f4f68174e21c549) builds their
-models into the session for you. For any other model, take its capability from the accessor and
-pass it to the model's constructor. Four more models have no row: `ViewerModel` follows the open
-documents, `AnnotationModel` says whether to offer annotation tools, `TiledPageModel` draws a page at
-a high zoom, and `RenderRevisions` says which pages to draw again.
+models, except `ThumbnailModel`, into the session for you. For any other model, take its capability
+from the accessor and pass it to the model's constructor. Four more models have no row:
+`ViewerModel` follows the open documents, `AnnotationModel` says whether to offer annotation tools,
+`TiledPageModel` draws a page at a high zoom, and `RenderRevisions` says which pages to draw again.
 [The models](/docs/native/dotnet/articles/binding-models#the-models) lists them all.
 
 `Redaction` needs `Annotation`, and `Signature` needs `Form`, which each need `Interaction` in
