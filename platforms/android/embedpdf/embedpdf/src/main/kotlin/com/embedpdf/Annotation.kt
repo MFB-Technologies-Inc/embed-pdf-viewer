@@ -497,7 +497,8 @@ public class AnnotationCapability internal constructor(
      * and read-only ones are passed over, and marks on text and redaction marks lie below the rest.
      * A shape without a fill is found only on its line, unless it's selected and can be moved.
      * A point on a handle of the selected annotation, or on its rotation handle, gives that annotation,
-     * whatever else lies there.
+     * whatever else lies there. This call doesn't know the zoom: it places the handles as on a page
+     * drawn at one dp a point.
      */
     public suspend fun hitTest(point: Point, page: PageRef): AnnotationInfo? =
         viewer.call { handle.hitTestAt(page, point) }?.let(::AnnotationInfo)

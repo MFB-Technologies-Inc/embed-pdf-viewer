@@ -45,6 +45,7 @@ topmost one the user can select, or `null`. The point is in page space. It passe
 read-only annotations, and finds marks on text and redaction marks only where nothing else lies. A shape
 without a fill is found only on its line, unless it's selected and can be moved. A point on a handle of
 the selected annotation, or on its rotation handle, gives that annotation, whatever else lies there.
+`hitTest` doesn't know the zoom: it places the handles as on a page drawn at one dp a point.
 
 Enable `selection` to mark text from a selection. In a suspend function, use the started
 `viewer`, open `document`, and its `page` ref to highlight a page's selection with the

@@ -260,8 +260,8 @@ so check these yourself:
 > `APPLIED`, but the text can still be searched and copied, also after a `SaveMode.REWRITE`.
 
 For a scan, use `markArea` with a box at least one point larger than the text on every side. That can take a
-letter of the next word too. After you apply, search the document for the text again before you share it:
-looking at the page doesn't show what's left.
+letter of the next word too. After you apply, read the page's text before you share it. A search for the
+word misses a part of it that stayed, and looking at the page doesn't show what's left.
 
 ### Pictures that stay in the file
 
