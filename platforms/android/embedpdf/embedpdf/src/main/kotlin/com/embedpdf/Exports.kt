@@ -51,7 +51,7 @@ public typealias PageInfo = uniffi.epdf_ffi.PageInfo
  * given to another page. Usually you pass back the `page` of a [PageInfo] the
  * viewer gave you. To keep one, store its `pageObjectNumber`, and build the ref
  * from that number after you open the file again. After a save with
- * [SaveMode.REWRITE], read the pages again instead.
+ * [uniffi.epdf_viewer_host.SaveMode.REWRITE], read the pages again instead.
  */
 public typealias PageRef = uniffi.epdf_ffi.PageRef
 /**

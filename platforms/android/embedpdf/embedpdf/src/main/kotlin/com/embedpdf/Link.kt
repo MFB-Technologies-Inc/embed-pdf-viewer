@@ -22,7 +22,7 @@ public typealias PdfLinkTargetGotoRemote = uniffi.epdf_ffi.PdfLinkTarget.GotoRem
 public typealias PdfLinkTargetLaunch = uniffi.epdf_ffi.PdfLinkTarget.Launch
 /**
  * A JavaScript action, without its script. Following this target never runs it. A link that carries
- * the action ([LinkItem.hasAction]) runs it through the actions plugin, when that's installed with
+ * the action (`hasAction` on its [LinkItem]) runs it through the actions plugin, when that's installed with
  * JavaScript on.
  */
 public typealias PdfLinkTargetJavascript = uniffi.epdf_ffi.PdfLinkTarget.Javascript
@@ -87,7 +87,7 @@ public typealias PageLinkTargetGotoRemote = uniffi.epdf_ffi.PageLinkTarget.GotoR
 public typealias PageLinkTargetLaunch = uniffi.epdf_ffi.PageLinkTarget.Launch
 /**
  * A JavaScript action, without its script. Following this target never runs it. A link that carries
- * the action ([LinkItem.hasAction]) runs it through the actions plugin, when that's installed with
+ * the action (`hasAction` on its [LinkItem]) runs it through the actions plugin, when that's installed with
  * JavaScript on.
  */
 public typealias PageLinkTargetJavascript = uniffi.epdf_ffi.PageLinkTarget.Javascript
