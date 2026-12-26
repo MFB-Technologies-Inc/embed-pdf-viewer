@@ -277,7 +277,7 @@ redacted content: something drawn through a pattern or a soft mask stays whole u
 replacement text for screen readers stays when several pages share it, and so does
 [what an apply doesn't look for](#what-gets-removed). Pictures of the pages you left out
 [can come along too](document-structure.md#split-a-pdf). No call here is sure to remove them all, so check the file you
-share, an extract too, with a tool that lists every picture inside a PDF.
+share, an extract too, with a tool that shows the contents of every object inside a PDF, not only its pictures.
 
 ## Save without the original
 

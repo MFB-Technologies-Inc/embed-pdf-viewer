@@ -150,7 +150,8 @@ isn't in the call, is usually lost, and after an `insert` a link by name can go 
 > Important: An extract can hold pictures from pages you left out. It happens when the pages of the PDF share one
 > list of their pictures, which many PDF writers do. The same goes for a drawing that's stored like a picture, with the
 > text in it. No page shows them, but someone who takes the file apart can get them out. If the other pages are
-> confidential, check the file with a tool that lists every picture inside a PDF before you share it.
+> confidential, check the file with a tool that shows the contents of every object inside a PDF, not only its
+> pictures, before you share it.
 
 > Important: The files have no password, even when `document` needs one to open. `extract` asks only
 > for `doc.download`, and no permission flag in a PDF withholds that. Under the
