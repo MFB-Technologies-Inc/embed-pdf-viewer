@@ -384,6 +384,7 @@ public static class Annotations
     {
         #region selection
         using var selection = annotations.GetSelection();
+        await selection.ClearAsync(); // a rectangle that touches nothing keeps the old selection
         await selection.SelectInRectAsync(page, new PdfRect(50, 50, 300, 200));
 
         if (await selection.CanGroupAsync())
@@ -400,7 +401,8 @@ public static class Annotations
         }
 
         // This doesn't throw for an annotation the engine refuses to delete: that one is in Failed.
-        // One that's locked, or that the user may not delete, is skipped and is in Applied all the same.
+        // One that's locked, or that the user may not delete, is skipped and is in Applied all the same,
+        // unless it hangs off one that is deleted: a group member or a reply goes along.
         var deleted = await selection.DeleteAsync();
         foreach (var failure in deleted.Failed)
         {

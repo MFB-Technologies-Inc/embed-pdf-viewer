@@ -21,12 +21,12 @@ the usable ones as properties.
 | `Line` | A line | One 80 points long |
 | `Polygon`, `Polyline` | | One corner; a double-click finishes |
 | `Ink`, `InkHighlight` | A stroke | |
-| `InkEraser` | [Erases ink](annotations.md#erasing-ink) | |
+| `InkEraser` | [Erases ink](annotations.md#erasing-ink) | The same |
 | `FreeText` | A text box, open for typing | One of 180 by 40 points, open for typing |
 | `FreeTextCallout` | | Three clicks: what it points at, the bend, the text box |
 | `Highlight`, `Underline`, `Strikeout`, `Squiggly` | A mark on the text it passes | A double-click marks a word |
 | `InsertText`, `ReplaceText` | A caret after the text, with a strikeout for a replacement | A double-click does the same for a word |
-| `Note`, `Stamp`, `Attachment` | | An icon, a picture or a file |
+| `Note`, `Stamp`, `Attachment` | The same as a click | An icon, a picture or a file |
 | `Link` | A link area | |
 | `Redact` | A mark, see [Redaction](redaction.md) | A double-click marks a word |
 | `Distance`, `Perimeter`, `Area`, `Calibrate` | See [Measure](#measure) | |
@@ -180,8 +180,8 @@ The selection tells you which controls fit it and what they show:
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DrawingTools.cs#style-panel)]
 
 `Mixed` names the properties on which the selected annotations differ. `Label` is English; look
-`LabelKey` up in your own translations. `UpdateAsync` [skips a locked
-annotation](annotations.md#flags) without listing it in `Failed`.
+`LabelKey` up in your own translations. `UpdateAsync` doesn't restyle [a locked
+annotation](annotations.md#flags), and doesn't list it in `Failed`.
 
 | `Control` | In `PropertyJson` | Value |
 |---|---|---|
@@ -213,8 +213,7 @@ A text box is a free text annotation. It has three colors, which are easy to mix
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DrawingTools.cs#text-box)]
 
 The text starts twice the border's width inside the box. Text that doesn't fit is cut off; the box
-doesn't grow. `Justify` works for text with [styled words](#style-words) only. A text box can have a
-`Rotation`, but some PDF readers show quarter turns only.
+doesn't grow. A text box can have a `Rotation`, but some PDF readers show quarter turns only.
 
 ### Fonts
 
@@ -254,8 +253,8 @@ text box's ref:
 | `letterSpacing`, `horizontalScale` | Extra points between letters; 1 is normal width |
 | `script` | `"sub"`, `"super"` or `"normal"` |
 | `align`, `dir` | On `Body` and a paragraph's `Properties` only |
-| `lineHeight`, `textIndent` | Points, on a paragraph's `Properties` only |
-| `margins` | An object with `top`, `right`, `bottom` and `left` in points, on a paragraph's `Properties` only |
+| `lineHeight`, `textIndent` | Points, on `Body` and a paragraph's `Properties` only |
+| `margins` | An object with `top`, `right`, `bottom` and `left` in points, on `Body` and a paragraph's `Properties` only |
 
 `family` takes the fonts `FontFamily` does. Another name isn't refused here: it's stored. `Times New
 Roman` and `serif` draw as Times, `Courier New` and `monospace` as Courier, and a name the engine

@@ -27,7 +27,7 @@ public static class Plugins
     public static async Task Initializer()
     {
         #region initializer
-        // The same options as an object initializer.
+        // Options as an object initializer.
         await using var viewer = await PdfViewer.CreateAsync(new PdfViewerOptions
         {
             Search = new SearchConfig(),

@@ -12,9 +12,10 @@ plugins; `document`, an open <xref:EmbedPDF.DocumentInfo>; `signatures`, the doc
 signature field; and `signer`, an <xref:EmbedPDF.ISignatureSigner>.
 
 > [!IMPORTANT]
-> The signatures load in the background after the document opens. Until they have, a signed file reads
-> as unsigned and unprotected: the lists are empty, `GetProtectionAsync` returns `null` and
-> `CanFillAsync` can answer `false`. Await `RefreshAsync` once after the open, before you ask.
+> The signatures load in the background after the document opens. Until they have, a signed file
+> reads as unsigned and unprotected: the lists are empty, `GetProtectionAsync` returns `null` and
+> `CanFillAsync` can answer `false`. Await `RefreshAsync` after the open, before you ask, and again
+> after you insert pages or redo a form import.
 
 ## Prepare a signature field
 
@@ -25,9 +26,8 @@ the <xref:EmbedPDF.PageRef> it goes on, and the box is in [page space](concepts.
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/SignatureWorkflows.cs#prepare-field)]
 
 Add every field before the first signature. A new field is a change that breaks an approval
-signature, and a certified document refuses it. Turning a page breaks one too, so straighten
-scanned pages first. [Designing forms](designing-forms.md) has the tools for placing fields by
-hand.
+signature, and a certified document refuses it. Turning a page can break one too, so straighten
+scanned pages first. [Designing forms](designing-forms.md) has the tools for placing fields by hand.
 
 ## Draw a signature without a certificate
 
@@ -83,7 +83,8 @@ field nothing happens and the mark stays armed, and anywhere else it's placed as
 needs the `Annotation` plugin too, and without it throws `permission-denied`. Set a signer or
 [another mode](#choose-how-to-sign) before you arm: a click whose signing fails tells your app
 nothing, and the mark is no longer armed. Fields take only a mark from a library of the `signatures`
-kind. A library lives in memory until you save it with `StampCapability.PersistAsync`.
+kind. A library lives in memory unless you turn on saving with `StampCapability.PersistAsync` before
+you create it.
 
 ## Choose how to sign
 
@@ -93,15 +94,13 @@ kind. A library lives in memory until you save it with `StampCapability.PersistA
 |---|---|---|
 | `Mark` | The artwork drawn into the field. | The field keeps what it shows. |
 | `Signer` | `Name`, `Reason`, `Location` and `ContactInfo`, written into the file as claims nobody checks. | The name is the certificate's common name. |
-| `Certify` | The [certification](#certify-a-document) level, 1 to 3. | An ordinary approval signature. |
+| `Certify` | The [certification](#certify-a-document) level, 1 to 3. | An ordinary approval signature, unless [the field asks for more](#certify-a-document). |
 | `Lock` | The fields this signature [freezes](#lock-fields). | The rest of the field's group, and every filled-in field that anyone may fill. |
 | `TimestampAuthority` | This signing's authority, or `SignatureCallAuthority.Without`. | The one in the settings. |
-| `ContentsSizeBytes` | The room the file reserves for the signature, 256 bytes to 4 MiB. | Worked out from the key and the authority. |
+| `ContentsSizeBytes` | The room the file reserves for the signature, 256 bytes to 1 MiB. | Worked out from the key and the authority. |
 
-Unsaved changes become part of what is signed, so you don't have to save first. Drafts the form
-plugin holds are written before the signing too. If the form's own rules refuse one, `SignAsync`
-throws `invalid-input` and signs nothing. Text that sits only in a control of yours isn't known to
-the viewer: set it on the field before you sign.
+Unsaved changes become part of what is signed, so you don't have to save first. Text that sits only
+in a control of yours isn't known to the viewer: set it on the field before you sign.
 
 The reserved room is written whether the signature fills it or not, at two bytes of file for each
 byte of room. You rarely set it for `SignAsync`: a room too small for the key is refused before the
@@ -122,10 +121,17 @@ The first signature in a document can certify it: the signer says which changes 
 | 2 | Filling in the form and signing. |
 | 3 | Filling in, signing and annotations. |
 
-Certifying needs the `doc.sign.certify` permission. The `AllowCertify` setting, off by default,
-decides what your interface offers: `CanCertifyAsync` answers `false` without it, and with it
-`PlaceAsync` in `Sign` mode asks your app first. `SignAsync` certifies either way. Certifying after
-another signature fails with `operation-failed`.
+Certifying from code needs the `doc.sign.certify` permission. The `AllowCertify` setting, off by
+default, decides what your interface offers: `CanCertifyAsync` answers `false` without it, and with
+it `PlaceAsync` in `Sign` mode asks your app first. `SignAsync` certifies either way. Certifying
+after another signature fails with `operation-failed`.
+
+> [!WARNING]
+> A field in the file can ask for a certification itself. Signing it then certifies at that level,
+> although you left `Certify` out, `CanCertifyAsync` is `false` and the person has no
+> `doc.sign.certify`. At level 1 nobody can sign after them, and it can't be undone. When
+> `SeedValue.Mdp` from `GetSignatureAsync` is 1 or higher, the field asks for it, so read that
+> before you sign a file you didn't make.
 
 Level 1 also rules out [validation data](#keep-a-signature-checkable-for-years), so choose level 2
 and lock the fields when the signature has to stay checkable.
@@ -154,10 +160,10 @@ A lock can also limit the whole document. Set `Permission` on the
 the signature is an ordinary approval.
 
 > [!IMPORTANT]
-> `Permission` counts only on the document's first signature. On a later one the signing succeeds
-> and the limit is dropped, with no error. The locked fields still lock. After signing, check that
-> `Enforced` from [`GetProtectionAsync`](#what-a-signed-document-refuses) has the level you
-> set, `Lta` for 1.
+> A `Permission` you set counts only on the document's first signature. On a later one the signing
+> succeeds and the limit is dropped, with no error. The locked fields still lock. After signing,
+> check that `Enforced` from [`GetProtectionAsync`](#what-a-signed-document-refuses) has the level
+> you set, `Lta` for 1.
 
 ## Finish a signer's part
 
@@ -215,7 +221,20 @@ afterwards.
 > may not see another's answers, send separate documents.
 
 A viewer's scope guards the interface in your app. It doesn't protect a file someone can open
-elsewhere, so check what comes back on your server before you pass it on.
+elsewhere, so [check what comes back](#check-that-everyone-signed) on your server before you pass it
+on.
+
+### Check that everyone signed
+
+A valid document doesn't mean that everyone signed, or that the right people did. One person can
+sign every field, and two certificates can have the same name. With
+[trust](forms-and-signatures.md#trust-from-your-own-server) set, check all of this:
+
+- `GetUnsignedFieldsAsync` is empty, and every field you expect has a signature.
+- The document verdict's `Summary` and `PersistedSummary` are `Valid`.
+- Its `Coverage.Complete` is `true`: nothing was changed after the last signature.
+- For each field, `Path[0]` in its verdict is the certificate of the person you expect there.
+  Compare the certificate itself, not its name. `Path` is `null` when you don't trust the signer.
 
 ## Sign with a key held elsewhere
 
@@ -280,10 +299,10 @@ when your trust holds more than your own certificates.
 
 <xref:EmbedPDF.SignatureTimestampAuthority> also takes a `Policy`, the `Hash` to stamp with, a
 `TimeoutMs` of 10000 by default, and `Retries`, 1 by default. A retry follows only when no answer
-came or the service was busy (429 or 5xx). A token larger than `MaxCmsBytes`, 10240 by default,
-fails the signing. <xref:EmbedPDF.HttpClientSignatureTransport> takes an `HttpClient` of yours for a
-proxy or client certificates, and <xref:EmbedPDF.ISignatureTransport> is the interface to implement
-for anything else.
+came or the service was busy (429 or 5xx). `MaxCmsBytes`, 10240 by default, sizes the room for the
+token: raise it if your authority's are larger. <xref:EmbedPDF.HttpClientSignatureTransport> takes
+an `HttpClient` of yours for a proxy or client certificates, and <xref:EmbedPDF.ISignatureTransport>
+is the interface to implement for anything else.
 
 ## Keep a signature checkable for years
 
@@ -307,26 +326,25 @@ answers 200 with the bytes the issuer sent, or an error status. `revocationRoute
 local addresses: the `url` comes out of the certificate in the file.
 
 Set `SignatureConfig.DocumentTimestamp` to add a **document timestamp** over the stored answers,
-which a strict validator asks for. It uses the same authority, and shows up in
-`GetSignaturesAsync` with the kind `Timestamp`. No call makes one by itself: it follows validation
-data. `verdict.LongTerm.ExpiresAt` says when the proof runs out. Call `AddValidationInfoAsync` again
-before then to renew it.
+which a strict validator asks for. It uses the same authority, and shows up in `GetSignaturesAsync`
+with the kind `Timestamp`. No call makes one by itself: it follows validation data.
+`verdict.LongTerm.ExpiresAt` says when the proof runs out.
 
 ## What a signed document refuses
 
 <xref:EmbedPDF.SignatureCapability.GetProtectionAsync*> answers two different questions. `Enforced`
 is the level the engine holds the document to, from a certification or from a [lock with a
-`Permission`](#lock-fields) on the first signature, and `null` without either. `Judged` is what
-keeps the signatures valid. Both are names for the numbers you sign with: 1 is `Lta`, 2 is `Fill`
-and 3 is `Annotate`. At `Lta` this viewer refuses every change, a timestamp included. `FieldLocks`
-lists the locks. Here `form` is the document's <xref:EmbedPDF.FormCapability>:
+`Permission`](#lock-fields), and `null` without either. `Judged` is what keeps the signatures valid.
+Both are names for the numbers you sign with: 1 is `Lta`, 2 is `Fill` and 3 is `Annotate`. At `Lta`
+this viewer refuses every change, a timestamp included. `FieldLocks` lists the locks. Here `form` is
+the document's <xref:EmbedPDF.FormCapability>:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/SignatureWorkflows.cs#protection)]
 
 | After | The engine refuses | What breaks a signature without being refused |
 |---|---|---|
 | An approval signature, with no `Permission` in its lock | `SaveMode.Rewrite` | Most changes beyond filling in, signing and annotating, such as a new field, a bookmark, an attachment or a turned page, and a redaction mark even before it's applied. So does a later signature whose [lock covers another signature field](#lock-fields), and that one isn't announced. |
-| A certification, or a lock with a `Permission` on the first signature | The same, and what its [level](#certify-a-document) forbids | A later signature whose [lock covers another signature field](#lock-fields), at level 2 an [action](actions.md) that hides or shows a field, and at level 3 a redaction mark, applied or not. |
+| A certification, or a lock with a `Permission` that counts | The same, and what its [level](#certify-a-document) forbids | A later signature whose [lock covers another signature field](#lock-fields), at level 2 an [action](actions.md) that hides or shows a field, and at level 3 a redaction mark, applied or not. |
 | A field lock | The same, and writing the locked fields | As for an approval signature. |
 
 A refusal throws `permission-denied`. The engine lets the other breaking changes through and raises
@@ -335,8 +353,8 @@ on another signature field. Warn there, and keep the warning up while the verdic
 `InvalidationPredicted` is `true`. This protection can't be turned off on .NET.
 
 An undo doesn't always repair the signature. It does after a new or changed field or a redaction
-mark. After a bookmark, an attachment or a turned page, the saved file is still invalid although the
-change is gone. Close the document without saving then, and open the last saved file again.
+mark. After a bookmark, an attachment or a turned page, the saved file can still be invalid although
+the change is gone. Close the document without saving then, and open the last saved file again.
 
 Redact before anyone signs. A signed document refuses the save that drops old content, so what you
 removed stays in the file: see [Signed documents](redaction.md#signed-documents).
@@ -362,12 +380,12 @@ is set, and they stay `true` for a field that is already signed, so look at
 
 | Code | What happened |
 |---|---|
-| `invalid-input` | No signer, typed text the form refuses, or a `Mark` that isn't a PNG, a JPEG or a one-page PDF. Adding validation data without a revocation route or trust. |
+| `invalid-input` | No signer, a negative `Certify`, or a `Mark` that isn't a PNG, a JPEG or a one-page PDF. Adding validation data without a revocation route or trust. |
 | `permission-denied` | The scope doesn't allow it, or a certification or lock forbids it. |
 | `conflict` | A two-step signing is open. For `FinishAsync` and `FillAsync` also a field that is already signed. |
 | `not-found` | No such field, or no prepared signing with that id. |
 | `operation-cancelled` | Your signer threw `OperationCanceledException`. |
-| `operation-failed` | The engine refused the signature or the timestamp, a `Certify`, `Permission` or `ContentsSizeBytes` is out of range, `SignAsync` got a field that is already signed, the authority didn't answer, or the signer threw something else. A `Certify` of 0 isn't refused: it signs without certifying. |
+| `operation-failed` | The engine refused the signature or the timestamp, a `Certify`, `Permission` or `ContentsSizeBytes` is too large, `SignAsync` got a field that is already signed, the authority didn't answer, or the signer threw something else. A `Certify` or a `Permission` of 0 isn't refused: it signs without one. |
 
 An authority that is down and one that refuses both arrive as `operation-failed`. `Detail` tells
 them apart for a log, but it's text and may change, so don't parse it: offer to try again in both

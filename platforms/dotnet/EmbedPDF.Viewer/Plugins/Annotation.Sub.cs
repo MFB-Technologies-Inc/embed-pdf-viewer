@@ -27,7 +27,7 @@ public sealed class AnnotationSelectionCapability : IDisposable
     public Task SelectAllAsync(PageRef? page = null, CancellationToken cancellationToken = default) =>
         viewer.Run(() => handle.SelectAll(page is { } p ? Ffi.ToFfi(p) : null), cancellationToken);
 
-    /// <summary>Selects the annotations a page-space rectangle touches.</summary>
+    /// <summary>Selects the annotations a page-space rectangle touches. One that touches none leaves the selection as it was.</summary>
     public Task SelectInRectAsync(PageRef page, PdfRect rect, CancellationToken cancellationToken = default) =>
         viewer.Run(() => handle.SelectInRect(Ffi.ToFfi(page), Ffi.ToFfi(rect)), cancellationToken);
 
@@ -276,7 +276,7 @@ public sealed class AnnotationDraftsCapability : IDisposable
     public async Task<AnnotationRef?> GetEditingRefAsync(CancellationToken cancellationToken = default) =>
         await viewer.Run(() => handle.EditingRef(), cancellationToken).ConfigureAwait(false) is { } r ? Ffi.ToPublic(r) : null;
 
-    /// <summary>Keystroke-level plain text, sent once typing pauses or at <see cref="EndTextEditAsync"/>. It replaces the runs, so every word's own style is lost.</summary>
+    /// <summary>Keystroke-level plain text for a free text annotation, sent once typing pauses or at <see cref="EndTextEditAsync"/>. It replaces the runs, so every word's own style is lost. Text for any other kind of annotation is dropped without an error.</summary>
     public Task DraftContentsAsync(AnnotationRef annotationRef, string text, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(annotationRef);

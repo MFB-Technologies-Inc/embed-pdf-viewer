@@ -39,7 +39,7 @@ public static class Rendering
     public static async Task Layers(RenderCapability render, PageRef page)
     {
         #region layers
-        // The page as it was printed: no annotations, and so no form fields.
+        // The page's own content: no annotations, and so no form fields.
         var clean = await render.RenderPageAsync(page, new RenderPageOptions
         {
             Scale = 2,

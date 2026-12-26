@@ -240,7 +240,7 @@ public static class Viewing
         var view = await stage.GetViewpointAsync();
         var place = new ReadingPlace(
             view.Anchor.PageIndex, view.Anchor.Fx, view.Anchor.Fy,
-            // Null keeps a fit a fit, so it suits the next window's size too.
+            // Null means a fit: the restored view then uses its own zoom setting.
             view.Zoom is ZoomSpec.Level level ? level.Value : null);
         #endregion
         return place;

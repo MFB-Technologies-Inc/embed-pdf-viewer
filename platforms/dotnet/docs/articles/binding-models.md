@@ -50,9 +50,10 @@ shows how to follow those from their capabilities.
 
 A model has one home `SynchronizationContext`: the one you pass its constructor, or else the one
 current when you construct it. It keeps its state there and raises every `PropertyChanged` there,
-including the ones a plugin event or an engine callback causes. So construct your models on the
-UI thread and every notification arrives where your view can apply it. You may call a model from
-any thread; it moves to its home context before it touches state.
+including the ones a plugin event or an engine callback causes. So construct your models on the UI
+thread and every notification arrives where your view can apply it. You may call a model from any
+thread; it moves to its home context before it touches state. The exception is
+`OutlineModel.ActivateAsync`: call it on the model's home context.
 
 Without a context, as in a console app, the model makes a private one that runs its work one item
 at a time on the thread pool. Notifications then arrive on pool threads, never two at once.
@@ -157,8 +158,8 @@ the origin at the top left and y growing downward.
 With the `Continuous` flow in a `Vertical` or `Horizontal` layout, `VisiblePages` also holds up to
 two pages, or two spreads, on each side of the ones on screen, so you can have them ready before
 they scroll in. In a grid or with `Paged` it holds what's shown, the other page of a spread that's
-partly in view, and in a grid sometimes the pages of the column just beside the view. A page off
-screen has an empty `VisibleRect`. Render those last, or at a lower scale, to save memory.
+partly in view, and in a grid sometimes pages just beside the view. A page off screen has an empty
+`VisibleRect`. Render those last, or at a lower scale, to save memory.
 
 | When your view sees | It calls |
 |---|---|
@@ -241,9 +242,10 @@ texts to write.
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/BindingModels.cs#tool-model)]
 
 `IsDisabled` is `true` for a tool the document or your scope doesn't allow, and for a moment for
-every tool while a change is on its way. The list has every tool, the pointer included, so pick
-the ones your toolbar shows by id. The names come from
-[the standard commands](commands-and-panels.md#draw-a-toolbar), or from you.
+every tool while a change is on its way. The snapshot tool is an exception: ask `CanSnapshotAsync`
+on the render capability. The list has every tool, the pointer included, so pick the ones your
+toolbar shows by id. The names come from [the standard
+commands](commands-and-panels.md#draw-a-toolbar), or from you.
 
 To decide whether to show annotation tools at all, <xref:EmbedPDF.Models.AnnotationModel> has
 `CanRead` and `CanCreate`, and nothing else. For the annotations themselves, use

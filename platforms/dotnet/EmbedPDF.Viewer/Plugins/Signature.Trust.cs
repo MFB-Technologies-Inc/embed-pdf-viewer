@@ -240,7 +240,7 @@ public sealed record SignatureTimestampQualification(SignatureQualifiedStatus Ti
 /// <param name="Complete"><see langword="true"/> only when the check confirms nothing follows it, unsaved edits included when the working copy was checked.</param>
 public sealed record SignatureDocumentCoverage(SignatureVerdict Last, bool Complete);
 
-/// <summary>The whole document's verdict from the last check: the line to lead with.</summary>
+/// <summary>The whole document's verdict from the last check: the line to lead with. Unsigned fields don't count.</summary>
 /// <param name="Summary">The worst <see cref="SignatureVerdict.Summary"/>: what the file a save would write says.</param>
 /// <param name="PersistedSummary">The worst <see cref="SignatureVerdict.PersistedSummary"/>: what the loaded file says.</param>
 /// <param name="ShownSummary">The worst <see cref="SignatureVerdict.ShownSummary"/>: the answer to show.</param>

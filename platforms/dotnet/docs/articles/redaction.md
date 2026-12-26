@@ -1,15 +1,15 @@
 # Redaction
 
-Redaction removes content from a PDF for good: the text, images and drawings under a mark are taken
-out, not covered. It takes three steps. You mark what should go, apply the marks, and save a file
-that no longer has it.
+Redaction takes content off the pages of a PDF for good: the text, images and drawings under a mark
+are deleted, not covered. It takes three steps. You mark what should go, apply the marks, and save a
+new file.
 
 > [!IMPORTANT]
-> Only a save with <xref:EmbedPDF.SaveMode.Rewrite> leaves the removed content out of the file. An
-> incremental save appends the redaction after the original bytes, so the file still holds
-> everything you removed, and anyone can cut it back to the earlier version. The two files look the
-> same in a reader. When a mark covered an annotation or a form field, a rewrite isn't
-> enough either: see [what to do instead](#when-a-rewrite-isnt-enough).
+> Save with <xref:EmbedPDF.SaveMode.Rewrite>. An incremental save appends the redaction after the
+> original bytes, so the file still holds everything you removed, and anyone can cut it back to the
+> earlier version. The two files look the same in a reader. Even a rewrite can keep something you
+> removed, such as a picture that another page lists too. When nobody may read it again, share
+> [pictures of the pages](#when-a-rewrite-isnt-enough) instead.
 
 Install `Interaction`, `Annotation` and `Redaction` together, and `Search` or `Selection` for the
 calls that need them. Here `path` is the PDF and `redactedPath` where the redacted one goes:
@@ -35,10 +35,12 @@ The examples from here on take `redaction`, the document's <xref:EmbedPDF.Redact
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Redaction.cs#mark)]
 
 `MarkSelectionAsync` needs the `Selection` plugin and `MarkMatchesAsync` the `Search` plugin, or
-they throw `unsupported`. After selecting from code, check that `MarkSelectionAsync` returned a mark
-for each page you meant: it makes none, with no error, on a page whose text [wasn't loaded
-first](text.md#select-text). `MarkMatchesAsync` runs the query as the document's search, so it
-replaces the one the user had. Cancelling it keeps the marks made so far.
+they throw `unsupported`. After selecting from code, check with `GetPendingAsync` that each page you
+meant has a mark: `MarkSelectionAsync` makes none, with no error, on a page whose text [wasn't
+loaded first](text.md#select-text), and past 64 pages it returns only some of the marks it made.
+`MarkMatchesAsync` runs the query as the document's search, so it replaces the one the user had.
+Cancelling it keeps the marks made so far, and when another search starts meanwhile, it can return
+few marks or none, with no error.
 
 > [!IMPORTANT]
 > A search finds only text the PDF has as text. A scanned page without a text layer has none, a word
@@ -55,7 +57,10 @@ and an area anywhere else, once your view sends it
 ## Review the marks
 
 <xref:EmbedPDF.RedactionCapability.GetPendingAsync*> lists the marks, on every page or on one,
-including those another app left in the file. Here `keep` is your reviewer's decision about a mark:
+including those another app left in the file. They load with the annotations, after the document
+opens. Until then the list is empty, but `ApplyAllAsync` applies them all, so wait before you list
+or count them. Here `annotations` is the document's <xref:EmbedPDF.AnnotationCapability>, and `keep`
+your reviewer's decision about a mark:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Redaction.cs#review)]
 
@@ -114,18 +119,21 @@ An apply is all or nothing. When a page fails, no page changes and the call thro
 is the number to trust, since the estimate leaves out form fields and some popups.
 
 > [!NOTE]
-> A cancelled apply may still have happened. Cancelling stops your wait at once, while the engine
-> may be past the point where it can stop. Look at `GetPendingAsync` or the `Applied` event before
-> you tell the user that nothing changed.
+> A cancelled apply may still have happened, because the engine may be past the point where it can
+> stop. Look at `GetPendingAsync` or the `Applied` event before you tell the user that nothing
+> changed.
 
 ### What is removed and what isn't
 
+This is what happens to the page. The saved file [can still hold some of
+it](#when-a-rewrite-isnt-enough).
+
 | Under a mark | What happens |
 |---|---|
-| Text | The characters are deleted, so nobody can search, select or copy them. Text beside the mark stays. |
+| Text | The characters are deleted. Text beside the mark stays. |
 | Images | The pixels inside the mark are erased. |
 | Lines, shapes and fills | The parts inside the mark are cut away. |
-| Annotations and form fields | Removed whole when they overlap the mark, with their popups. A form field with a box elsewhere stays, with its value. The saved file [can still hold them](#when-a-rewrite-isnt-enough). |
+| Annotations and form fields | Removed whole when they overlap the mark, with their popups. A form field with a box elsewhere stays, with its value. |
 
 > [!IMPORTANT]
 > `MarkPageAsync` marks the part of the page people see. A cropped page can have text and pictures
@@ -142,16 +150,11 @@ any of those. Check them with the [metadata, outline and attachment](document-st
 > label prefixes, page templates, layers, measuring areas, scripts, article threads, alternative
 > text and the private data of other apps have text of their own too. A rewrite keeps all of it. If
 > any of that could hold what you removed, share [pictures](#when-a-rewrite-isnt-enough).
->
-> An extract leaves out what belongs to the document, such as its tags, named destinations and
-> scripts. What belongs to a page or to a drawing on it can stay, also on a page you redacted: private
-> data and metadata of other apps, alternative text, the page's own scripts, and the names of layers
-> and measuring areas. The titles of article threads stay too.
 
 ## Save the redacted file
 
-Save with `SaveMode.Rewrite` and give people that file. A rewrite holds the document as it is now
-and none of its earlier versions. These don't:
+Save with `SaveMode.Rewrite`. It writes the document as it is now, without the file's earlier
+versions. These two aren't for sharing:
 
 - `SaveMode.Incremental` keeps the original bytes at the start of the file, removed content included.
 - <xref:EmbedPDF.PdfViewer.SaveLayerAsync*> returns only the edits, and restoring them needs the
@@ -163,73 +166,47 @@ own device, the user already had the content.
 
 To check a redacted file, open the saved bytes in a new document and search it for what you removed.
 Open the bytes you're about to hand out, not the document you still have open: that one looks right
-after either kind of save. The search covers the text of the pages only, not the values of form
-fields or what comments and links say.
+after either kind of save. The search covers the text of the pages only. It can't see the values of
+form fields, what comments and links say, or anything the file still holds that no page shows.
 
 ### When a rewrite isn't enough
 
 > [!WARNING]
-> In this version, something you removed can stay in a rewritten file, with all its text, when
-> anything else in the file still refers to it. It's gone from the pages and from every list, and no
-> error tells you. That goes for redacted and deleted annotations of any kind, form fields, deleted
-> pages and attached files. The text, images and drawings of a page you keep don't have this problem,
-> but [a tag can repeat them](#what-is-removed-and-what-isnt).
+> In this version, something you removed can stay in a rewritten file, for anyone who takes the file
+> apart. No error tells you, and the pages don't show it.
 
-You can't see from the viewer whether something refers to it. A tagged PDF refers to its
-annotations and fields, a form to its calculated fields, a bookmark or a link to its page, and a
-PDF/A-3 or e-invoice file to its attachments. An XFA form also keeps a second copy of every value,
-which a rewrite leaves in.
+These can stay:
 
-When a mark covers an annotation or a form field, or you deleted something that mustn't be read
-again, there are two ways out:
+- A picture, a drawing or replacement text that another page lists too, even if that page doesn't
+  show it. The same goes for the pictures and drawings of a deleted page.
+- The covered part of a pattern or of content behind a soft mask, when the mark covers only some of
+  it.
+- The hidden text of a scan, when its font has no outlines. A search still finds this one.
+- An annotation or a form field with no width or height.
+- Any annotation, form field, page or attached file you deleted or redacted, when something else in
+  the file still refers to it. A tagged PDF refers to its annotations and fields, a form to its
+  calculated fields, a bookmark or a link to its page, and a PDF/A-3 or e-invoice file to its
+  attachments.
+- The second copy an XFA form keeps of every value.
+- [Tags and other text](#what-is-removed-and-what-isnt) that repeat what you removed.
 
-- Pictures. [Render the pages](rendering.md) after you apply, and share those. This is the only
-  output that can't hold anything but what the page shows. The cost is that it has no text to search
-  or copy and no form.
-- An extract, a new PDF of the pages. It leaves out the outline, the XFA copy and nearly everything
-  else outside the pages, but it takes along whatever the pages it has still refer to. That can be a
-  field or an annotation you removed, or one on a page you left out. It also shows every layer of
-  those pages, including text that nobody saw in the viewer because its layer is off.
+When nobody may read again what you removed, [render the pages](rendering.md) after you apply, look
+at the pictures, and share those. A picture holds only what the page shows. The cost is that it has
+no text to search or copy and no form.
 
-For an extract:
-
-1. Before you apply, delete what would bring something along, on every page you keep:
-   - Annotations under a mark that have replies or are in a [group](annotations.md#delete).
-     `DeleteAsync` on the one the others hang off removes them all.
-   - Form fields under a mark that have more than one box, with
-     <xref:EmbedPDF.FormCapability.DeleteAsync*>. Applying removes only the box under the mark, and
-     the field keeps its value.
-   - Buttons and links with an [action](actions.md) that resets, submits or hides fields, and in a
-     tagged PDF every link to a place in the document.
-   - Signature fields. In files other programs signed, one can bring the whole original document
-     along.
-2. Apply the marks.
-3. Extract the pages with the `PageEdit` plugin:
-
-   [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Redaction.cs#extract)]
-
-4. Open the extract and look at every page before you hand it out. If a hidden layer now shows, use
-   pictures instead.
-
-> [!IMPORTANT]
-> The steps cover the cases we know of, not every PDF. An action that runs when a page opens and a
-> file listed on a page itself can bring something along too, and so can [hidden text that belongs
-> to a page](#what-is-removed-and-what-isnt). No call here removes any of them. For a file from
-> another program that must be clean, use pictures.
-
-The extract is another document. It keeps the title and the form fields on its pages, but not the
-rest of the metadata, the outline or the document's list of attached files.
+[Extracting the pages](document-structure.md#extract-pages) isn't a way out. The new PDF can take
+along the same pictures, drawings, fields and annotations, and it shows layers that were hidden.
 
 ## Signed documents
 
 A signature covers the exact bytes of the file, so a signed document refuses `SaveMode.Rewrite` with
 `permission-denied`. What that means for redaction depends on the signature:
 
-| Document | Marking and applying | Clean file |
+| Document | Marking and applying | What to share |
 |---|---|---|
-| Not signed | Allowed | `SaveMode.Rewrite`, or [pictures or an extract](#when-a-rewrite-isnt-enough) when a mark covered an annotation or a field |
-| Signed with an approval signature, also one that locks fields only | Allowed | None from a save. The rewrite is refused, and the incremental save still holds the removed content. |
-| Certified, or a [lock with a `Permission`](signature-workflows.md#lock-fields) on the first signature | `CanApplyAsync` is `false`, but the apply still goes through: [ask first](#permissions). Marking is refused at levels 1 and 2. At level 3 it's allowed, and the mark alone breaks the certification | None |
+| Not signed | Allowed | A `SaveMode.Rewrite` save, or [pictures](#when-a-rewrite-isnt-enough) |
+| Signed with an approval signature, also one that locks fields only | Allowed | Pictures. The rewrite is refused, and the incremental save still holds the removed content. |
+| Certified, or a [lock with a `Permission`](signature-workflows.md#lock-fields) | `CanApplyAsync` is `false`, but the apply still goes through: [ask first](#permissions). Marking is refused at levels 1 and 2. At level 3 it's allowed, and the mark alone breaks the certification | Pictures |
 
 > [!IMPORTANT]
 > The middle row is the dangerous one. The redaction works, the document on screen looks right, and
@@ -244,15 +221,9 @@ document:
 The best fix is order: redact, rewrite, and sign the result. When the document is already signed,
 redact the unsigned original if you have it, and have the new file signed again.
 
-Without that original, share [pictures or an extract](#when-a-rewrite-isnt-enough). Follow the steps
-there, and delete the signature fields before you apply: a signature another program made can carry
-the whole original document into the extract, removed content included. The extract is unsigned.
-Search it for what you removed before you hand it out.
-
-That works for an approval signature. A certification refuses to delete the signature field and other
-form fields, and a signature's lock refuses it for the fields it locks. When the steps ask you to
-delete one of those, share pictures. If marking is refused too, as at levels 1 and 2, cover the area
-on the picture yourself.
+Without that original, apply the marks and share [pictures of the
+pages](#when-a-rewrite-isnt-enough). If marking or applying is refused, render the page first and
+cover the area on the picture yourself.
 
 ## Follow redactions
 

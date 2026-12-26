@@ -174,7 +174,7 @@ public static class DocumentStructure
         #region attachments
         using var attachments = await viewer.GetAttachmentsAsync(document);
 
-        // Nothing reads the files until you ask. Before this, the list is empty.
+        // Nothing reads the files until you ask. Before this, the list isn't complete.
         await attachments.EnsureLoadedAsync();
         if (await attachments.CanDownloadAsync())
         {

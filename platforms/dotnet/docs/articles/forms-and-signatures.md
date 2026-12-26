@@ -219,7 +219,7 @@ Here `save` stores the JSON wherever you keep it:
 | `ValidationRejected` | The form refused a value. `Messages` says why, but it's empty when a script of the document refused: that text goes to [your UI handler's](actions.md#handle-web-links-alerts-and-printing) `Alert`, and `ValidateValuesAsync` returns it |
 | `FocusChanged` | The cursor moved to another field, or out of the fields |
 | `Resynced` | The whole form was read again |
-| `FieldCreated`, `FieldUpdated`, `FieldDeleted` | The [design](designing-forms.md) changed. `FieldUpdated` also comes when a picture is put in an image field or taken out |
+| `FieldCreated`, `FieldUpdated`, `FieldDeleted` | The [design](designing-forms.md) changed. `FieldUpdated` also comes when a picture is put in an image field or taken out, or a value is set in a field with a date or time format |
 
 The JSON holds no pictures. If your form has image fields, save the PDF as well, which needs `doc.download` in the scope.
 
@@ -257,7 +257,8 @@ The signer holds the private key. Pass one to `SignAsync`, or set one for every 
 you load. For a key in a hardware token or a remote service, implement
 <xref:EmbedPDF.ISignatureSigner>: its `SignAsync` runs on the thread pool, so it may take its time.
 
-When the signer throws, `SignAsync` fails with the signer's own error and leaves nothing pending.
+When the signer throws, `SignAsync` fails with a <xref:EmbedPDF.PdfException> that has the signer's
+message, and leaves nothing pending.
 
 > [!IMPORTANT]
 > Save a signed document with `SaveMode.Incremental`. An incremental save appends after the signed
@@ -301,7 +302,9 @@ that holds, and when:
 > [!IMPORTANT]
 > `Signature.Signer.Name` is what the file claims, and anyone can write any name there. `SignerName`
 > comes from the certificate, but anyone can make a certificate too. Say "signed by" only when the
-> signature is valid.
+> signature is valid. Even then, two people can have certificates with the same name: to know that
+> it was the person you expect, [compare the
+> certificate](signature-workflows.md#check-that-everyone-signed).
 
 By default `ValidateAsync` counts unsaved changes. `Summary` is then what a save would write,
 `PersistedSummary` what the opened file says, and `InvalidationPredicted` means that saving breaks
@@ -329,7 +332,9 @@ stands in the way.
 
 The viewer checks signatures when a document opens and after each change. `GetVerdictsAsync` and
 `GetDocumentVerdictAsync` return the last results. The document verdict is the one line to show for
-the whole file, and `null` when nothing is signed. Here `stop` ends the loop:
+the whole file, and `null` when nothing is signed. It's the worst of the signatures made so far, so
+it can be valid while [fields are still
+unsigned](signature-workflows.md#check-that-everyone-signed). Here `stop` ends the loop:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/SignatureWorkflows.cs#document-line)]
 

@@ -113,8 +113,9 @@ its `PublicAPI.Unshipped.txt`. `EmbedPDF.Models` calls the facade's internals th
 `EmbedPDF.Runtime/EmbedPDF.Runtime.props`, `0.0.0-engine.<hash>`. `dotnet-engine-hash.sh` computes
 the hash over every input of the native library: the tracked files of each crate
 `epdf-viewer-host` links, `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, the PDFium pin and
-commit, `build-viewer-host.sh`, `packaging/package.py` and `EmbedPDF.Runtime.csproj`. Facade, model
-and documentation work leaves it alone, so it never needs a new runtime package.
+commit, `build-viewer-host.sh`, `packaging/package.py`, `EmbedPDF.Runtime.csproj`, `LICENSE` and
+`.gitattributes`. Facade, model and documentation work leaves it alone, so it never needs a new
+runtime package.
 `check-dotnet-engine.sh` exits 0 when the pin matches the tree, 1 when it doesn't and the tree's
 runtime isn't on the package feed, and 2 when the runtime is on the feed and only the pin is stale.
 It asks the feed with `gh api` (the owner's `packages/nuget/EmbedPDF.Runtime/versions`), so off CI
@@ -168,8 +169,8 @@ The five-RID `EmbedPDF.Runtime` nupkg is 96,977,460 bytes.
 ### API coverage
 
 `scripts/check-api-coverage.py --platform csharp` checks the facade against the Rust plugins'
-`ffi.rs` members (`platforms/dotnet/csharp-api-coverage.json`): 880 members, 730 ported, 0
-pending, 150 exclusions, each with its reason.
+`ffi.rs` members. `platforms/dotnet/csharp-api-coverage.json` lists every member as ported or
+excluded, each exclusion with its reason.
 
 ### Manual engine reader validation
 
@@ -203,13 +204,6 @@ test process, so native crashes are reported without losing the other results.
 The engine reader validation record covers Linux arm64 and identifies source, image, runtime,
 font and fixture pins, commands, exit codes and artifact hashes. The viewer facade's separate
 runtime validation covers all five RIDs in the table above.
-
-Known upstream regression: the unchanged pinned PDFium build still crashes
-with SIGSEGV in the broad engine
-`document_session::a_page_held_past_close_keeps_a_registry_layers_base_alive`
-test ([issue #16](https://github.com/roanutil/embed-pdf-viewer/issues/16)).
-Ordinary facade default rendering is covered separately and does not reproduce
-that held-layer-page case. No test is skipped and no alternate runtime is used.
 
 ### Console sample and consumer check
 
@@ -247,17 +241,11 @@ bash platforms/dotnet/dotnet-consumer.sh                    # host RID, builds e
 bash platforms/dotnet/dotnet-consumer.sh --rid linux-x64 --packages <dir> --no-aot
 ```
 
-The NativeAOT publish reports six warnings, all from Jint: IL2104 and IL3053 for the assembly, and
-IL2026 from `Jint.Options.Apply`, its display class, `DefaultTypeConverter.BuildDelegate` and
-`DefaultObjectConverter.ConvertSystemTextJsonValue`. They are Jint's CLR interop and JSON paths,
+The warnings of the NativeAOT publish all come from Jint: IL2104 and IL3053 for the assembly, and
+IL2026 from some of its own members. They are Jint's CLR interop and JSON paths,
 which `EmbedPDF.Scripting.Jint` never enables, and the script step passes in the native binary.
 The script fails on any other trim or AOT warning. An app that needs no document JavaScript drops
 `EmbedPDF.Scripting.Jint` and publishes with no warning.
-
-Sizes on `linux-arm64` in the dev container, in bytes: the NativeAOT executable is 18,572,016, and
-its publish directory is 106,370,152, of which 47,024,824 is the `.dbg` symbol file and 40,744,448
-the viewer host and PDFium. Under the container's x86\_64 emulation, `linux-x64` gives 18,096,808
-and 100,835,330.
 
 `EmbedPDF.Models` depends on exactly the `EmbedPDF` version it was built with (`[x.y.z]`), because
 it calls the facade's internals. `packaging/libraries.py pack-libraries` packs the three library

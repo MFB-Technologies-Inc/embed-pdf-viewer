@@ -114,8 +114,9 @@ back with a blank stamp named `Stamp1`.
 
 A stamp from another PDF app can carry form fields and a script that writes the user's name and the
 date. With [document JavaScript](actions.md#run-document-javascript) on, the script runs when the
-stamp is placed, and the result becomes part of the picture. Without it, the fields stay as the
-library has them. `Dynamic = false` in <xref:EmbedPDF.StampConfig> turns this off.
+stamp is placed, and the result becomes part of the picture. Without it, the fields are missing from
+the placed stamp, though the library's picture shows them. `Dynamic = false` in
+<xref:EmbedPDF.StampConfig> turns this off.
 
 ## Let the tool ask for a file
 

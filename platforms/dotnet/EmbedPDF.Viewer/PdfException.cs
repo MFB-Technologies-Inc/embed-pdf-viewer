@@ -19,7 +19,7 @@ namespace EmbedPDF;
 /// <para>
 /// Match a code with an exception filter:
 /// <c>catch (PdfException e) when (e.Code == PdfErrorCode.PermissionDenied)</c>.
-/// A call whose <see cref="CancellationToken"/> fired throws
+/// Most calls whose <see cref="CancellationToken"/> fired throw
 /// <see cref="OperationCanceledException"/> instead, with this exception as
 /// its inner exception when the kernel answered. Argument errors throw
 /// <see cref="ArgumentException"/> before any call, and an open that reads the

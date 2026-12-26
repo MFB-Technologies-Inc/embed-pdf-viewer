@@ -172,7 +172,7 @@ The streams don't all buffer the same way, and it matters for a reader that fall
 - <xref:EmbedPDF.PdfViewer.ObserveStateRevisions*> coalesces: a slow reader sees the newest
   revision. Read a snapshot after you subscribe; each later revision says it's stale.
 - <xref:EmbedPDF.PdfViewer.ObserveReportedErrors*> keeps the newest 16 errors the kernel reports
-  rather than throws, such as a callback of yours that threw.
+  rather than throws, such as an `OnDown` of yours that threw.
 
 Enumerate each subscription once.
 
@@ -181,7 +181,7 @@ Here `history` is the document's <xref:EmbedPDF.HistoryCapability>:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Concepts.cs#state-revisions)]
 
-Read the reported errors in one place for the whole app, so a failing callback shows up in your logs:
+Read the reported errors in one place for the whole app:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Concepts.cs#reported-errors)]
 
@@ -240,7 +240,7 @@ A few failures aren't a <xref:EmbedPDF.PdfException>:
 - A null argument throws `ArgumentNullException`. A present but invalid one, such as a negative
   index for `GoToPageIndexAsync`, is a <xref:EmbedPDF.PdfException> with `invalid-input`.
 - An open that reads your file or stream lets that read's own exception through, unwrapped.
-- A cancelled call throws `OperationCanceledException`, as the next section explains.
+- A cancelled call throws `OperationCanceledException`, with the exceptions in the next section.
 
 ## Cancellation
 
@@ -257,7 +257,9 @@ engine stops at its next check. The rest run to completion once posted, because 
 way to abandon them.
 
 A cancelled call throws `OperationCanceledException`. When the engine saw the cancel, its
-<xref:EmbedPDF.PdfException> with `operation-cancelled` is the inner exception.
+<xref:EmbedPDF.PdfException> with `operation-cancelled` is the inner exception. Three calls can
+return instead of throwing: `SearchAsync`, with the status `Cancelled` and the hits so far, search's
+`RefreshAsync`, and `MarkMatchesAsync`, with no marks when it was still searching.
 
 > [!NOTE]
 > Work on the engine's thread sees a cancel only when it next yields. Marking every search match
@@ -289,9 +291,10 @@ Your callbacks run on one of two threads, and each interface's remarks say which
 
 A callback that throws never crashes the engine. A member that can return an error answers the
 kernel with your exception's message, a `bool` member answers `false` (`true` for the two on
-<xref:EmbedPDF.IFormFocusTarget>), and the rest are logged
-through the viewer's `ILogger` and dropped. Set the logger with
-<xref:EmbedPDF.PdfViewerOptions.Logger> to see them.
+<xref:EmbedPDF.IFormFocusTarget>), and the rest are logged through the viewer's `ILogger` and
+dropped. Set the logger with <xref:EmbedPDF.PdfViewerOptions.Logger> to see them. A command's state
+hooks, `ISignatureTrust.GetAnchors` and a stamp store's `Put` and `Delete` aren't logged either, so
+catch inside them.
 
 ## Lifetime
 

@@ -104,10 +104,10 @@ members.
 | `Signature` | `GetSignaturesAsync(document)` |  |  | `Form` | <xref:EmbedPDF.ISignatureSigner> (<xref:EmbedPDF.X509CertificateSigner>), <xref:EmbedPDF.ISignatureTrust> (<xref:EmbedPDF.TrustAnchors>) |
 
 A reader feature installs its plugins, and <xref:EmbedPDF.Models.PdfReaderModel> builds their
-models into the session for you. For any other model, take its capability from the accessor and
-pass it to the model's constructor. Four more models have no row: `ViewerModel` follows the open
-documents, `AnnotationModel` says whether to offer annotation tools, `TiledPageModel` draws a page at
-a high zoom, and `RenderRevisions` says which pages to draw again.
+models, except `ThumbnailModel`, into the session for you. For any other model, take its capability
+from the accessor and pass it to the model's constructor. Four more models have no row:
+`ViewerModel` follows the open documents, `AnnotationModel` says whether to offer annotation tools,
+`TiledPageModel` draws a page at a high zoom, and `RenderRevisions` says which pages to draw again.
 [The models](binding-models.md#the-models) lists them all.
 
 `Redaction` needs `Annotation`, and `Signature` needs `Form`, which each need `Interaction` in

@@ -180,8 +180,8 @@ public static class Concepts
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         try
         {
-            var result = await search.SearchAsync(new SearchQuery("total"), cancellationToken: timeout.Token);
-            Console.WriteLine($"{result.HitCount} hits");
+            var hits = await search.FindAllAsync(new SearchQuery("total"), cancellationToken: timeout.Token);
+            Console.WriteLine($"{hits.Count} hits");
         }
         catch (OperationCanceledException)
         {

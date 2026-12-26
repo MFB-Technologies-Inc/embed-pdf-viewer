@@ -28,8 +28,8 @@ Nothing is laid out until the stage has a size. A page you go to before then is 
 document opens there. With the `Continuous` flow in a `Vertical` or `Horizontal` layout, the list
 also holds up to two pages, or two spreads, on each side of the viewport, for you to prepare: their
 `VisibleRect` is empty. A grid and the `Paged` flow list what they show, the other page of a spread
-that's partly in view, and in a grid sometimes the pages of the column just beside the view.
-`ScreenX` and `ScreenY` are the page's top left in the viewport.
+that's partly in view, and in a grid sometimes pages just beside the view. `ScreenX` and `ScreenY`
+are the page's top left in the viewport.
 
 `ObserveEvents` tells you when to draw again: `CameraChanged` on every frame of a scroll or a zoom,
 and `MotionEnded` when an animation or a glide comes to rest. A wheel or a plain drag ends without
@@ -127,9 +127,9 @@ framework with 96 units to the inch. For any other, set your framework's units p
 72.
 
 `ZoomSpec.PageWidth` and `PageHeight` are a page's size on screen in viewport units, so
-`PageWidth(160)` draws pages 160 units wide. With pages of different sizes in one scroll or grid,
-that's the widest one, and the others are smaller in proportion. Set `Sizing` to `Uniform` to make
-them all that wide, without a `Spread`.
+`PageWidth(160)` draws pages, or a whole spread, 160 units wide. With pages of different sizes in
+one scroll or grid, that's the widest one, and the others are smaller in proportion. In a `Vertical`
+layout or a grid without a `Spread`, set `Sizing` to `Uniform` to make them all that wide.
 
 ### Zoom to a box
 
@@ -172,8 +172,9 @@ A PDF describes a place as a destination, which is what outline entries and link
 After a scroll, the current page is the one nearest the middle of the viewport, not the topmost.
 After you go to a page, it's that page. In a spread it can be either of the pair, and
 `GetCurrentItemPagesAsync` has both. If your app adds or removes pages, read the count again on
-<xref:EmbedPDF.DocumentEvent.PagesChanged> too: the stage raises no event for that. `ZoomChanged` is
-the event for a zoom box. A model bound to your UI has the same page as
+<xref:EmbedPDF.DocumentEvent.PagesChanged> too: the stage raises no `PageChanged` for that. When the
+last pages go, the position can stay past the end until the next scroll, so don't show one above the
+count. `ZoomChanged` is the event for a zoom box. A model bound to your UI has the same page as
 `StageReaderModel.PageIndex`.
 
 Some files name their pages "iv" or "A-1". The viewer packages don't have those labels, only the

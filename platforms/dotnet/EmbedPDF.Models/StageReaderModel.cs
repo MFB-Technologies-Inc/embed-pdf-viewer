@@ -140,7 +140,7 @@ public sealed class StageReaderModel : ObservableModel, IDisposable
         }
     }
 
-    /// <summary>The pages in view and, in a scrolling column or row, up to two pages, or two spreads, on each side, each with its place on screen. A grid can add the column just beside the view, and a spread its other page. The list is replaced as a whole when they change.</summary>
+    /// <summary>The pages in view and, in a scrolling column or row, up to two pages, or two spreads, on each side, each with its place on screen. A grid can add pages just beside the view, and a spread its other page. The list is replaced as a whole when they change.</summary>
     public IReadOnlyList<StageVisiblePage> VisiblePages => visiblePages;
 
     /// <summary>The stage's camera; <c>null</c> before the first read.</summary>

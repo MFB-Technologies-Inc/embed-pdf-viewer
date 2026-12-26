@@ -30,9 +30,10 @@ public interface IActionExecutor
 /// for it deadlocks. <see cref="PdfViewer.Dispose"/> throws here. An exception from
 /// <see cref="OpenUri"/>, or from a <see cref="Print"/> that an action asked for, fails the whole
 /// dispatch, not one node: the <see cref="ActionsCapability.ExecuteAsync"/> or
-/// <see cref="ActionsCapability.DispatchAsync"/> that reached the handler
+/// <see cref="ActionsCapability.ExecuteNamedAsync"/> that reached the handler
 /// throws <see cref="PdfException"/> named <c>HostError</c> with the
-/// exception's message. One from <see cref="Alert"/>, <see cref="GotoPage"/> or a script's
+/// exception's message, while <see cref="ActionsCapability.DispatchAsync"/> returns
+/// a refused result and reports <see cref="ActionDiagnosticCode.TriggerFailed"/>. One from <see cref="Alert"/>, <see cref="GotoPage"/> or a script's
 /// own <c>print()</c> fails only that script.
 /// </remarks>
 public interface IActionUiHandler

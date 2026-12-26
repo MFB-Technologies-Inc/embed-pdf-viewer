@@ -95,10 +95,10 @@ that's still locked allows nothing, `doc.open` included, so ask again after
 | `doc.forms.script` | Writing scripts, submit buttons and web links into fields. It doesn't decide whether scripts run | `FormCapability.CanWriteScriptsAsync` |
 | `doc.forms.submit` | Submitting a form. It doesn't stop your own [submit handler](actions.md#receive-form-submissions), so check it there | `AllowsAsync` |
 | `doc.metadata.modify` | Changing the title, the author and other metadata | `MetadataCapability.CanUpdateAsync` |
-| `doc.attachments.modify` | Adding and removing attached files. Removing one pinned to a page also takes the right to delete its annotation | `AttachmentCapability.CanAddAsync`, `CanRemoveAsync` |
+| `doc.attachments.modify` | Adding and removing attached files. Removing one pinned to a page takes the right to delete its annotation instead | `AttachmentCapability.CanAddAsync`, `CanRemoveAsync` |
 | `doc.outline.modify` | Editing the outline | `OutlineCapability.CanEditAsync` |
 | `doc.redact` | Applying redactions, with `doc.pages.modify` and `doc.annotate.modify` | `RedactionCapability.CanApplyAsync` |
-| `doc.sign` | Signing, and drawing into a signature field. Add `doc.forms.read`, or there are no fields to choose from | `SignatureCapability.CanSignAsync` |
+| `doc.sign` | Signing, and drawing into a signature field. A field [can ask for a certification](signature-workflows.md#certify-a-document), which this permission then allows. Add `doc.forms.read`, or there are no fields to choose from | `SignatureCapability.CanSignAsync` |
 | `doc.sign.certify` | Certifying the document, with `doc.sign` | `SignatureCapability.CanCertifyAsync`, which stays `false` until the `AllowCertify` setting is on |
 
 Marking a redaction, placing a stamp and drawing a measurement each make an annotation, so they need
@@ -203,9 +203,9 @@ still activates, but draws nothing. A [tool of your
 own](commands-and-panels.md#make-a-tool-of-your-own) has to check for itself. Disable its button
 when <xref:EmbedPDF.InteractionCapability.CanUseToolAsync*> is `false`.
 
-[Commands](commands-and-panels.md) do these checks for you. They hide what the person may never do,
-or show it disabled with <xref:EmbedPDF.NotAllowedMode>. Turning a command or a tool off only changes
-the interface. Your own code can still make the call, so use the scope for what must not happen.
+[Commands](commands-and-panels.md) do these checks for you. They hide or disable what the person may
+not do. Turning a command or a tool off only changes the interface. Your own code can still make the
+call, so use the scope for what must not happen.
 
 ## What signatures forbid
 

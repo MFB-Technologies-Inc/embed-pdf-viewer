@@ -154,7 +154,7 @@ public abstract record ZoomSpec
     /// <summary>A zoom level.</summary>
     public sealed record Level(double Value) : ZoomSpec;
 
-    /// <summary>The zoom at which the page is this wide, in viewport units.</summary>
+    /// <summary>The zoom at which the page, or a whole spread, is this wide, in viewport units.</summary>
     public sealed record PageWidth(double Value) : ZoomSpec;
 
     /// <summary>The zoom at which the page is this high, in viewport units.</summary>

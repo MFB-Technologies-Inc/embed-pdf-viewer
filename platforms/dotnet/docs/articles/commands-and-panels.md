@@ -95,7 +95,7 @@ button shows:
 | `Pressable` | Whether it's a toggle, so assistive technology should announce `Active` |
 | `Visible` | Whether to draw it at all |
 | `Shortcuts` | Keys to show beside it, as written in the table above |
-| `DisabledReason` | A sentence for a tooltip, when the document or a lock rules it out |
+| `DisabledReason` | A sentence for a tooltip, for a command [ruled out](#turn-commands-off) by the document or a lock |
 
 Any change in the viewer can change a button, so resolve again after each state revision. `show` is
 your method that rebuilds the buttons, and `stop` a token you cancel when the toolbar goes away:
@@ -195,10 +195,12 @@ category is the part of its id before the colon, so `tool:snapshot` is in `tool`
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/CommandsAndPanels.cs#turn-off)]
 
-`GetRefusalAsync` says why a command won't run whatever the moment: `TurnedOff`, `NotAllowed` for a
-right the document or your scope doesn't give, or `Locked`. It's `null` for one that's only disabled
-right now, such as undo with nothing to undo. What isn't allowed is hidden by default, and
-`NotAllowedMode.Disable` greys it out instead, with the sentence in `DisabledReason`.
+`GetRefusalAsync` says why a command won't run whatever the moment: `TurnedOff`, `Locked`, or
+`NotAllowed` when the document or your scope doesn't allow `document:download`, `document:print` or
+`tool:snapshot`. It's `null` for one that's only disabled right now, such as undo with nothing to
+undo. Those three are hidden by default when they aren't allowed, and `NotAllowedMode.Disable` greys
+them out instead, with the sentence in `DisabledReason`. Any other command the person has no right
+to stays visible and disabled, and gives no reason.
 
 > [!IMPORTANT]
 > This changes your interface, not what the viewer permits. Code can still call
@@ -392,7 +394,8 @@ to its parents:
 `SetLocaleAsync` completes when the language is ready to use, after loading its file the first time.
 Until then, and when the file doesn't load, the current language stays. A code you haven't
 registered or listed throws `not-found`, a pack that doesn't load `operation-failed`, and a switch
-that a newer one overtakes `operation-cancelled`.
+that a newer one overtakes `operation-cancelled`. The `code` in a file has to be the one you listed,
+or the call never returns.
 
 A language picker lists `GetLocalesAsync`. A lazy language shows its code as its `Name` until it has
 loaded, so keep the names of those yourself. `GetLoadingLocaleAsync` gives the one on its way, for a

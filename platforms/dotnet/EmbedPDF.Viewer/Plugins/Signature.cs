@@ -278,8 +278,9 @@ public sealed class SignatureCapability : IDisposable
     /// route whether its certificates were good at its timestamp and stores
     /// the answers in the file; every signature when <paramref name="field"/>
     /// is <see langword="null"/>. All or nothing. Needs the revocation
-    /// setting, trust anchors and the session's signing permission; without
-    /// them it throws <see cref="PdfErrorCode.InvalidInput"/>.
+    /// setting and trust anchors; without them it throws
+    /// <see cref="PdfErrorCode.InvalidInput"/>. Without the session's signing
+    /// permission it throws <see cref="PdfErrorCode.PermissionDenied"/>.
     /// </summary>
     public Task<SignatureValidationInfoAdded> AddValidationInfoAsync(FormFieldRef? field = null, CancellationToken cancellationToken = default) =>
         viewer.RunCancellable(async token => Ffi.ToPublic(await handle.AddValidationInfo(field is null ? null : Ffi.ToFfi(field), token).ConfigureAwait(false)), cancellationToken);

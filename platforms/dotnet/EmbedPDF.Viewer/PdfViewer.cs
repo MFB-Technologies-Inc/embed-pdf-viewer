@@ -20,7 +20,8 @@ namespace EmbedPDF;
 /// the call is posted. A member whose engine call can be cancelled (an open
 /// from a URL or a layer, a save) cancels it when the token fires and then
 /// throws <see cref="OperationCanceledException"/>; the others run to
-/// completion once posted, as the engine has no way to abandon them.
+/// completion once posted, as the engine has no way to abandon them. A few,
+/// such as <see cref="SearchCapability.SearchAsync"/>, return what they have instead.
 /// </para>
 /// <para>
 /// <see cref="DisposeAsync"/> ends calls in flight, closes every document,

@@ -186,9 +186,12 @@ An <xref:EmbedPDF.ActionDispatchResult> has a status for the whole run and one p
 detail for a node that failed. `GetActionTreeAsync` reads an action without running it, from the
 document, a page, an annotation, a field or an outline item. The last three take a
 <xref:EmbedPDF.PdfObjectRef>, which holds JSON: `{"kind":"objectNumber","objectNumber":22}` with the
-annotation's or outline item's object number, or `{"kind":"fqn","name":"total"}` for a field. A
-shape the engine doesn't know gives `null`, the same as no action. Run what it returns with
-`ExecuteAsync`, and ask `CanExecuteAsync` first if you need to gray out a button.
+outline item's object number, or `{"kind":"fqn","name":"total"}` for a field. An annotation's also
+needs its page:
+`{"kind":"objectNumber","objectNumber":100,"page":{"kind":"objectNumber","objectNumber":10}}`. For
+an outline item, a shape the engine doesn't know gives `null`, the same as no action; for an
+annotation it throws `invalid-input`. Run what it returns with `ExecuteAsync`, and ask
+`CanExecuteAsync` first if you need to gray out a button.
 
 An executor replaces the viewer's own handling of one kind of action: `goto`, `reset-form`,
 `javascript`, or `named` for all named actions but `Print`. One you register for `uri`, `hide` or
@@ -325,9 +328,10 @@ that still leaves [the scripts no policy stops](#run-document-javascript):
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#no-lifecycle)]
 
 `Document` covers saving, printing and closing, and `Page` covers turning pages. Only the `Stage`
-plugin reports those, so without it a page's own actions never run and no diagnostic says so. If your
-app draws the pages itself, send them: call <xref:EmbedPDF.ActionsCapability.DispatchAsync*> with a
-`new ActionTrigger.Page(PageEventKind.Open, page)` when a page opens, and the same with `Close`,
+plugin reports those, so without it a page's own actions never run, except the first page's with
+`OpenSequence.Headless`, and no diagnostic says so. If your app draws the pages itself, send them:
+call <xref:EmbedPDF.ActionsCapability.DispatchAsync*> with a `new
+ActionTrigger.Page(PageEventKind.Open, page)` when a page opens, and the same with `Close`,
 `Visible` and `Invisible`.
 
 `Annotation`

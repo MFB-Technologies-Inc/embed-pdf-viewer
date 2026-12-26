@@ -15,8 +15,8 @@ The examples take `viewer`, a started <xref:EmbedPDF.PdfViewer>, and `document`,
 | Metadata | `doc.metadata.modify` |
 
 Reading any of them needs only `doc.open`, except a file pinned to a page, which also needs
-`doc.annotate.read`. Removing a pinned file takes the right to delete that annotation too, such as
-`doc.annotate.modify`. Each capability has `Can...Async` methods that ask, and a call without the
+`doc.annotate.read`. Removing a pinned file takes the right to delete that annotation instead, such
+as `doc.annotate.modify`. Each capability has `Can...Async` methods that ask, and a call without the
 permission throws `permission-denied`. [Permissions](permissions.md) has the rest.
 
 ## Pages
@@ -51,10 +51,10 @@ A deleted page takes its annotations with it. A form field on it stays in the fo
 but shows nowhere.
 
 > [!WARNING]
-> Deleting a page doesn't reliably remove its content from the file, even with `SaveMode.Rewrite`: the
-> text and pictures stay when a bookmark, a link or a form field still refers to the page. If nobody
-> may read it again, share an extract of the pages you keep, after the steps in [When a rewrite isn't
-> enough](redaction.md#when-a-rewrite-isnt-enough).
+> Deleting a page doesn't reliably remove its content from the file, even with `SaveMode.Rewrite`:
+> the text and pictures stay when a bookmark, a link or a form field still refers to the page, and a
+> picture or drawing also when another page lists it. If nobody may read it again, share [pictures
+> of the pages you keep](redaction.md#when-a-rewrite-isnt-enough).
 
 > [!NOTE]
 > Deleting every page throws and keeps them all.
@@ -69,7 +69,7 @@ bytes of another PDF:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DocumentStructure.cs#insert-pages)]
 
-Without a placement, inserted pages go at the end and copies go right after their originals. Each
+Without a placement, inserted pages go at the end and copies go after the last page you name. Each
 call returns the new pages' refs and the whole new list. To merge several files, insert them one
 after the other. `InsertBlankAsync` takes 1 to 100 pages a call.
 
@@ -85,10 +85,15 @@ fields again on <xref:EmbedPDF.FormEvent.Resynced>.
 
 The other PDF's outline and attached files don't come along. Two more things change on the way:
 
-- Links from page to page stop working, so a table of contents in a merged file leads nowhere, and
-  no error says so. Web links still work. In a duplicate, only links to a named destination do.
+- Most links from page to page stop working, so a table of contents in a merged file leads nowhere,
+  and no error says so. A link to a named destination goes to the open document's place of that
+  name, if it has one. Web links still work.
 - Every [layer](known-gaps.md) shows, also one the source hides, such as a draft note or a price
   list that's switched off. Look at the new pages before you pass the file on.
+
+> [!WARNING]
+> Inserting only some pages of a PDF can bring along [content of the pages you left
+> out](#extract-pages), as an extract can.
 
 > [!NOTE]
 > The bytes of a PDF that needs a password to open can't be inserted: the call throws
@@ -104,15 +109,16 @@ Splitting a document is a loop. Here `directory` is where the files go:
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DocumentStructure.cs#split)]
 
 The new file keeps the form fields and annotations of its pages. It never has a password, even when
-the source did. The outline, the attached files and all metadata but the title stay behind. Links
-from page to page stop working, also when both pages are in the file.
+the source did. The outline, the attached files and all metadata but the title stay behind. Most
+links from page to page stop working, also when both pages are in the file.
 
 > [!WARNING]
-> An extract can hold more than its pages show. When a button, a link or a signature on them refers
-> to a field or an annotation on another page, that one is in the file too, with its value. An
-> extract also shows every layer, including text the source hides on one that's off. Before you
-> split a document so that people see only their part, read [When a rewrite isn't
-> enough](redaction.md#when-a-rewrite-isnt-enough).
+> An extract can hold more than its pages show. A picture or drawing of a page you left out is in it
+> when one of its pages lists it too, shown there or not. When a button, a link or a signature
+> refers to a field or an annotation on another page, that one is in the file as well, with its
+> value. An extract also shows every layer, including text the source hides on one that's off. If
+> people may see only their part, give them [pictures of their pages](rendering.md#save-a-picture)
+> instead.
 
 There's no call that flattens pages, painting annotations and form fields into them. For a copy
 nobody can edit, [render the pages](rendering.md) to pictures.
@@ -227,9 +233,9 @@ Every file needs a `Name`, or the call throws `invalid-input`. A name that's tak
 such as `data (2).csv`, so nothing is replaced. The `MimeType` is never guessed.
 
 > [!WARNING]
-> A removed file is still inside an incremental save. A save with `SaveMode.Rewrite` drops it, unless
-> the PDF also lists it as an associated file, as PDF/A-3 and e-invoice files do. When it has to be
-> gone, follow [When a rewrite isn't enough](redaction.md#when-a-rewrite-isnt-enough).
+> A removed file is still inside an incremental save. A save with `SaveMode.Rewrite` drops it,
+> unless the PDF also lists it as an associated file, as PDF/A-3 and e-invoice files do. When it has
+> to be gone, see [When a rewrite isn't enough](redaction.md#when-a-rewrite-isnt-enough).
 
 ## Metadata
 

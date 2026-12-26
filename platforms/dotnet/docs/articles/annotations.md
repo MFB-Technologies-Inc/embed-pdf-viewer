@@ -161,7 +161,7 @@ is: create a new annotation and delete the old one.
 
 A copy has its own identity, dates and author, the user who made it. Set `Page` to copy to another
 page. Replies are copied only when you name them too, and `DroppedJson` lists what a copy couldn't
-carry. `CanDuplicateAsync` answers `false` for a locked annotation or one that wouldn't copy whole.
+carry. `CanDuplicateAsync` answers `false` for a locked annotation.
 
 ### Delete
 
@@ -173,7 +173,8 @@ A [group](#tools-selection-and-comments) hangs off the member that was furthest 
 order when it was grouped. Reordering doesn't change that: it's the member whose `InReplyTo` is
 `null`. Deleting that one deletes the whole group, and with a suggested replacement, deleting the
 caret takes the strikeout along. Deleting another member removes only that one. To keep the rest,
-call `UngroupAsync` on the selection first.
+call `UngroupAsync` on the selection first. Do that too before you group members again that you've
+reordered: otherwise deleting any of them can delete them all.
 
 ### Flags
 
@@ -183,7 +184,7 @@ call `UngroupAsync` on the selection first.
 |---|---|
 | `Print` | Shows on paper. On for a new annotation, and the only one that is, except that the `Note` and `Attachment` tools turn on `NoZoom` and `NoRotate` too |
 | `Hidden` | Not shown anywhere |
-| `NoView`, `ToggleNoView` | `NoView`: not shown on screen. `ToggleNoView` turns `NoView` around while the annotation is engaged, and hides nothing by itself |
+| `NoView`, `ToggleNoView` | `NoView`: not shown on screen. `ToggleNoView` is kept for other readers and does nothing here |
 | `ReadOnly` | Shown, but the user can't select or change it |
 | `Locked` | The user can't move, restyle or delete it |
 | `LockedContents` | The user can't change its text |
@@ -202,12 +203,14 @@ locked text box for typing, unless `LockedContents` is on too. The capability's 
 a hidden annotation again for example: call `UpdateAsync` without asking.
 
 > [!IMPORTANT]
-> On the selection, the calls that update, turn, delete or link skip an annotation that's locked, or
-> that the user may not change, and still list it in `Applied`. Nothing lands in `Failed`. Before
-> you tell the user that it worked, ask `CanUpdateAsync` or `CanDeleteAsync` for each selected ref.
-> Kinds you left out of the [`editable` setting](drawing-tools.md#what-happens-after-drawing) are
-> skipped the same way, and those two calls don't tell you. `DuplicateAsync` and `GroupAsync` skip
-> nothing: they copy and group locked annotations too.
+> On the selection, the calls that restyle, turn, delete or link skip an annotation that's locked,
+> or that the user may not change, and still list it in `Applied`. Nothing lands in `Failed`. A
+> locked group member or reply is still deleted along with the annotation it hangs off, and
+> `CanDeleteAsync` on that one answers `false` then. Before you tell the user that it worked, ask
+> `CanUpdateAsync` or `CanDeleteAsync` for each selected ref. Kinds you left out of the [`editable`
+> setting](drawing-tools.md#what-happens-after-drawing) are skipped the same way, and those two
+> calls don't tell you. `DuplicateAsync` and `GroupAsync` skip nothing: they copy and group locked
+> annotations too.
 
 ### Permissions
 
@@ -277,10 +280,10 @@ stage](viewing.md#move-through-the-pages) and select it.
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#review)]
 
 A reply always hangs off the thread's root, also when you answer a reply. It's drawn on the page, as
-a small comment icon at the annotation's top left, and a click there selects the annotation. The
-status is `Accepted`, `Rejected`, `Cancelled`, `Completed` or `None`, and the latest one counts. The
-mark is a personal check: `MarkedBy` lists the `UserId` of everyone who set theirs. Without an
-`Identity` in the viewer options, setting it succeeds and nobody is listed. Hide the buttons that
+a small comment icon at the annotation's top left. The status is `Accepted`, `Rejected`,
+`Cancelled`, `Completed` or `None`, and the latest one counts. The mark is a personal check:
+`MarkedBy` lists the `UserId` of everyone who set theirs. Without an `Identity` in the viewer
+options, setting it succeeds and nobody is listed. Hide the buttons that
 <xref:EmbedPDF.AnnotationCommentPermissions> answers `false` for.
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#delete-thread)]
@@ -303,8 +306,8 @@ draw a comment, so its fonts and sizes are a hint to whoever shows it. The other
 
 > [!IMPORTANT]
 > Clicks can miss a note or an attached file. A render draws the icon larger as the user zooms in,
-> and turned on a turned page, while a click only counts on the spot the icon would take at its fixed
-> size, upright. At a zoom of 3, a click just 8 points into a 20 point note misses. When a tap
+> and turned on a turned page, while a click only counts on the spot the icon would take at its
+> fixed size, upright. At a zoom of 3, a click just 9 points into a 20 point note misses. When a tap
 > selects nothing, call `HitTestAsync` with its point on the page, which goes by the icon as drawn,
 > and select what it returns.
 
@@ -370,9 +373,10 @@ active tool through <xref:EmbedPDF.InteractionCapability>.
 
 With the default tool active, a click selects an annotation, a click with Shift adds or removes one,
 and a drag that starts on empty page selects what it touches. A click on empty page clears the
-selection. That works once your view [forwards pointer events](drawing-tools.md#forward-the-pointer), or
-[reports a mouse's drags](viewing.md#with-stagereadermodel) to `StageReaderModel` as pointer events.
-From code:
+selection. With the `Link` plugin installed, it doesn't select or move links: that takes the `Link`
+tool. All of this works once your view [forwards pointer
+events](drawing-tools.md#forward-the-pointer), or [reports a mouse's
+drags](viewing.md#with-stagereadermodel) to `StageReaderModel` as pointer events. From code:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#selection)]
 

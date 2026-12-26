@@ -72,7 +72,7 @@ A field's settings and its look are apart. The look belongs to a widget, one box
 | `rotation` | A quarter turn clockwise: 0, 90, 180 or 270 |
 | `actions` | What it does when it's used: see [Widget actions](#widget-actions) |
 
-Any other word throws `invalid-input`. `GetWidgetAsync` reads the look a widget has now.
+`GetWidgetAsync` reads the look a widget has now.
 
 A field turns by quarter turns only, since that's all a PDF field can hold. If a page is stored
 sideways, turn the page with the page editor before you place fields.
@@ -265,11 +265,12 @@ value.
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DesigningForms.cs#copies)]
 
 `DuplicateAsync` makes new fields with the same settings and scripts, named `email_2` and so on.
-They start empty unless you set `Values`. `DuplicateWidgetsAsync` copies single widgets: a radio
-button joins its group as another choice, and any other widget becomes a new field. A copied or
-imported field keeps the group it's assigned to, or stays open to anyone, and needs the permission to
-assign that. Copying a field's scripts needs `doc.forms.script`: without it the copy has none, and
-the result's `DroppedJson` says so.
+They start empty unless you set `Values`, which has the [exception for check
+boxes](#move-a-design-between-documents) a bundle has. `DuplicateWidgetsAsync` copies single
+widgets: a radio button joins its group as another choice, and any other widget becomes a new field.
+A copied or imported field keeps the group it's assigned to, or stays open to anyone, and needs the
+permission to assign that. Copying a field's scripts needs `doc.forms.script`: without it the copy
+has none, and the result's `DroppedJson` says so.
 
 `RepeatAsync` puts a field at the same place on other pages. A text box, a check box or a
 drop-down gets another widget per page, so filling in one fills in all. An image field becomes a
@@ -309,6 +310,11 @@ A bundle holds whole fields: settings, widgets, looks, scripts and values. Here 
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DesigningForms.cs#bundle)]
 
+> [!IMPORTANT]
+> A check box with several boxes that have different export values arrives with its first box
+> ticked, whatever the answer was. Set its value again with `SetValueAsync` and `new
+> FormValueInput.Value("no")`, where `no` is the export value.
+
 The bundle is JSON text, so you can store it and use it later. Pass fields to `ExportAsync` to take
 only those. Signatures don't travel. The import is one undo step, and its options are JSON:
 
@@ -338,8 +344,10 @@ own format. FDF and XFDF aren't supported for forms.
 
 ## Events and permissions
 
-`form.ObserveEvents()` yields `FieldCreated`, `FieldUpdated` and `FieldDeleted` for design changes,
-`GroupsChanged` and `DesignGroupChanged` for groups, and `Resynced` after a repair or a refresh.
+`form.ObserveEvents()` yields `FieldCreated`, `FieldUpdated` and `FieldDeleted` for most design
+changes, `GroupsChanged` and `DesignGroupChanged` for groups, and `Resynced` after a repair or a
+refresh. Undoing a delete, redoing a new field or a copy, changing a widget with `UpdateWidgetAsync`
+and reordering calculations raise none of these, so read `GetFieldsAsync` again after them.
 
 | To | You need | Ask with |
 |---|---|---|

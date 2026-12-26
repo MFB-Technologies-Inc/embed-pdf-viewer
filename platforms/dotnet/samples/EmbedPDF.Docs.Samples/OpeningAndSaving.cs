@@ -180,7 +180,7 @@ public static class OpeningAndSaving
         }
 
         // Incremental, the default, keeps the original bytes and adds your changes after them.
-        // SaveMode.Rewrite writes a new file that holds only the document as it is now.
+        // SaveMode.Rewrite writes a new file from the document as it is now.
         byte[] bytes = await viewer.SaveAsync(document, SaveMode.Incremental);
         await WriteWholeAsync(path, bytes);
         #endregion

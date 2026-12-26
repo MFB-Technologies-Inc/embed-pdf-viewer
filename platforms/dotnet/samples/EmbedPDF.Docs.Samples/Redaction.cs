@@ -34,7 +34,7 @@ public static class Redaction
         // Applies every mark in the document, the ones it came with too. It can't be undone.
         await redaction.ApplyAllAsync();
 
-        // Rewrite, never Incremental: an incremental save still holds the removed text.
+        // Rewrite, never Incremental: an incremental save always holds the removed text.
         await File.WriteAllBytesAsync(redactedPath, await viewer.SaveAsync(document, SaveMode.Rewrite));
         #endregion
     }
@@ -65,9 +65,12 @@ public static class Redaction
         #endregion
     }
 
-    public static async Task Review(RedactionCapability redaction, Func<RedactionMark, bool> keep)
+    public static async Task Review(AnnotationCapability annotations, RedactionCapability redaction, Func<RedactionMark, bool> keep)
     {
         #region review
+        // Marks are annotations: until these are read, the list is empty.
+        await annotations.WhenSyncedAsync();
+
         var unwanted = new List<AnnotationRef>();
         foreach (var mark in await redaction.GetPendingAsync())
         {
@@ -95,11 +98,13 @@ public static class Redaction
         #endregion
     }
 
-    public static async Task Apply(RedactionCapability redaction, Func<string, Task<bool>> confirm)
+    public static async Task Apply(AnnotationCapability annotations, RedactionCapability redaction, Func<string, Task<bool>> confirm)
     {
         #region apply
         if (!await redaction.CanApplyAsync()) return;
 
+        // Until the annotations are read, the count is 0, and ApplyAllAsync applies the marks anyway.
+        await annotations.WhenSyncedAsync();
         var marks = await redaction.GetPendingCountAsync();
         var others = (await redaction.EstimateCollateralAsync()).Count;
         if (!await confirm($"Remove what's under {marks} marks for good? At least {others} other annotations go too, and any form fields under the marks.")) return;
@@ -120,16 +125,6 @@ public static class Redaction
         var signed = protection is null || protection.Judged is not null;
         #endregion
         return signed;
-    }
-
-    public static async Task<byte[]> ExtractAll(PdfViewer viewer, DocumentInfo document)
-    {
-        #region extract
-        using var pageEdit = await viewer.GetPageEditAsync(document);
-        var pages = await viewer.GetPagesAsync(document);
-        byte[] copy = await pageEdit.ExtractAsync(pages.Select(page => page.Page));
-        #endregion
-        return copy;
     }
 
     public static async Task Events(RedactionCapability redaction, CancellationToken stop)

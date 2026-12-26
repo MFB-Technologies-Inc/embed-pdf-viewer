@@ -66,7 +66,7 @@ public sealed class StageCapability : IDisposable
     public async Task<StageScrollMetrics> GetScrollMetricsAsync(CancellationToken cancellationToken = default) =>
         Ffi.ToPublic(await viewer.Run(() => handle.ScrollMetrics(), cancellationToken).ConfigureAwait(false));
 
-    /// <summary>The pages to draw, in order: those at least partly in the viewport and, in a scrolling column or row, up to two pages, or two spreads, on each side of them. A grid can add the column just beside the view, and a spread its other page. One off screen has an empty <see cref="StageVisiblePage.VisibleRect"/>.</summary>
+    /// <summary>The pages to draw, in order: those at least partly in the viewport and, in a scrolling column or row, up to two pages, or two spreads, on each side of them. A grid can add pages just beside the view, and a spread its other page. One off screen has an empty <see cref="StageVisiblePage.VisibleRect"/>.</summary>
     public async Task<IReadOnlyList<StageVisiblePage>> GetVisiblePagesAsync(CancellationToken cancellationToken = default) =>
         [.. (await viewer.Run(() => handle.VisiblePages(), cancellationToken).ConfigureAwait(false)).Select(Ffi.ToPublic)];
 
@@ -339,7 +339,7 @@ public sealed class StageCapability : IDisposable
     public Task SetViewRotationAsync(double degrees, CancellationToken cancellationToken = default) =>
         viewer.Run(() => handle.SetViewRotation(degrees), cancellationToken);
 
-    /// <summary>Turns the view a quarter: clockwise for a <paramref name="delta"/> of 90, counterclockwise for any other value. For another angle, use <see cref="SetViewRotationAsync"/>.</summary>
+    /// <summary>Turns the view a quarter: clockwise for a <paramref name="delta"/> of 90, counterclockwise for any other value. To set the turn itself, such as 180, use <see cref="SetViewRotationAsync"/>.</summary>
     public Task RotateViewByAsync(double delta, CancellationToken cancellationToken = default) =>
         viewer.Run(() => handle.RotateViewBy(delta), cancellationToken);
 

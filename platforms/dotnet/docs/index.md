@@ -24,7 +24,7 @@ on to [drawing tools](articles/drawing-tools.md), [stamps](articles/stamps.md),
 [Forms and signatures](articles/forms-and-signatures.md) leads on to
 [designing forms](articles/designing-forms.md), [signature workflows](articles/signature-workflows.md)
 and [actions and scripts](articles/actions.md). Read [redaction](articles/redaction.md) before you
-redact anything: how you save decides whether the content is gone.
+redact anything.
 
 [Concepts](articles/concepts.md) has the rules every plugin shares,
 [permissions](articles/permissions.md) covers who may do what, [plugins](articles/plugins.md) maps

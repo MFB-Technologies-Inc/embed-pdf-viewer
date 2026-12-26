@@ -108,7 +108,8 @@ draws it:
 <xref:EmbedPDF.Models.RenderRevisions> keeps the same thing as a number for each page, for a view
 that binds to one. When something changed that the engine can't know about, call
 <xref:EmbedPDF.RenderCapability.InvalidateAsync*>: with no arguments it makes every page's picture
-stale.
+stale. Turning a page in the file raises nothing here either: if you pass `Rotation`, draw again on
+<xref:EmbedPDF.DocumentEvent.PagesChanged> too.
 
 There's no state for "loading" or "failed". Draw a blank page at the right size from
 <xref:EmbedPDF.PageInfo> until your render returns, and keep the old picture while a new one is on

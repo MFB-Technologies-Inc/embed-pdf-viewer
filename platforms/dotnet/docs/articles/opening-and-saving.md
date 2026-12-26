@@ -180,7 +180,7 @@ Pick the <xref:EmbedPDF.SaveMode> by what the document carries and who gets the 
 | `SaveMode` | What you get | When |
 |---|---|---|
 | `Incremental` | The original bytes, untouched, with your changes added at the end. | The default. Every existing signature stays valid. |
-| `Rewrite` | A new file with only the document as it is now. | After you remove something that mustn't be read again, with the exceptions below, or for a smaller file. A signed document refuses it with `permission-denied`. |
+| `Rewrite` | A new file, written from the document as it is now. | After you remove something that mustn't be read again, with the exceptions below, or for a smaller file. A signed document refuses it with `permission-denied`. |
 
 > [!WARNING]
 > An incremental save still holds everything you removed. Redacted text, a deleted attachment, a
@@ -188,10 +188,11 @@ Pick the <xref:EmbedPDF.SaveMode> by what the document carries and who gets the 
 > and anyone can get them back by cutting the end off. Save with `SaveMode.Rewrite` before you
 > share a file you removed something from.
 >
-> In this version a rewrite isn't always enough. A deleted page, annotation, form field or attachment
-> stays in the file, unseen, when something else in it still refers to it, such as a bookmark to the
-> page. No error tells you. [When a rewrite isn't enough](redaction.md#when-a-rewrite-isnt-enough) says
-> what to share instead.
+> In this version a rewrite isn't always enough. A deleted page, annotation, form field or
+> attachment stays in the file, unseen, when something else in it still refers to it, such as a
+> bookmark to the page. A picture or drawing stays when another page lists it too. No error tells
+> you. [When a rewrite isn't enough](redaction.md#when-a-rewrite-isnt-enough) says what to share
+> instead.
 
 > [!IMPORTANT]
 > Saving needs the `doc.download` permission in the document's scope. A scope without it throws
@@ -224,9 +225,10 @@ with an empty undo history, and a protected original needs its password in the o
 ### Finish what's in progress
 
 A save first waits for changes already on their way to the engine. It also finishes an ink drawing
-that waits for its next stroke, and writes text you sent with
-<xref:EmbedPDF.AnnotationDraftsCapability.DraftContentsAsync*>. Two things aren't in the file
-unless you commit them first:
+that waits for its next stroke, and writes text you sent to a text box with
+<xref:EmbedPDF.AnnotationDraftsCapability.DraftContentsAsync*>. Use that call for text boxes only:
+what you send to a note or another annotation is dropped, with no error. Two things aren't in the
+file unless you commit them first:
 
 - Text in an editor of your own, for a form field or a note, that you haven't sent yet.
 - A polygon or polyline that's still being clicked. Call

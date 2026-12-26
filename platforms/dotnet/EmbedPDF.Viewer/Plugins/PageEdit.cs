@@ -196,7 +196,7 @@ public sealed class PageEditCapability : IDisposable
         }, cancellationToken);
     }
 
-    /// <summary>Duplicates pages, by default right after them.</summary>
+    /// <summary>Duplicates pages; by default the copies go after the last page named.</summary>
     public Task<PageEditInsertion> DuplicateAsync(IEnumerable<PageRef> pages, PageEditPlacement? placement = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(pages);
