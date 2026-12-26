@@ -139,8 +139,9 @@ for (page in viewer.pages(document)) {
 }
 ```
 
-Each file has the fields and annotations of its own pages, and the original's title. A link to a page that
-comes later in the same `extract`, `insert` or `duplicate` call, or that isn't in the call, is lost, without an error.
+Each file has the fields and annotations of its own pages, and the original's title. Links between pages
+can break without an error: one to a page that comes later in the same `extract`, `insert` or `duplicate` call, or that
+isn't in the call, is usually lost, and after an `insert` a link by name can go to the wrong page.
 
 > Important: The copy shows layers that are hidden in the original, such as an answer key or an old version
 > of a drawing. The setting that hides them isn't copied. The same goes for pages you `insert`. The viewer has

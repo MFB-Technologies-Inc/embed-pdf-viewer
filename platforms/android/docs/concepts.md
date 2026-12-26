@@ -348,14 +348,14 @@ The codes you're most likely to handle:
 | `UNSUPPORTED` | The plugin isn't installed, or the platform can't do it. |
 | `NOT_FOUND` | What you named isn't there: a page, an annotation, a URL, or a closed document you ask the viewer for. |
 | `NOT_READY` | The document is still loading, is locked, or failed to open, or you saved one that's closed. |
-| `INVALID_INPUT` | The engine refused a value you passed, or a URL answered with something that isn't a PDF. |
+| `INVALID_INPUT` | The engine refused a value you passed, or a URL or a picked file gave something that isn't a PDF. |
 | `CONFLICT` | The document changed under the call. |
 | `INSTANCE_CLOSED` | The document of a capability you hold closed, or the viewer was destroyed. |
 | `OPERATION_CANCELLED` | The work was cancelled. |
 | `OPERATION_FAILED` | The work failed. `detail` says why. |
 | `INVALID_STATE` | A value didn't survive the trip from the engine. In a model, `run()` isn't running. |
 
-Damage the engine meets after the PDF has opened is `INVALID_INPUT` as well. Bytes that `open` can't read as a PDF at all are `OPERATION_FAILED`. A change
+Damage the engine meets after the PDF has opened is `INVALID_INPUT` as well. Bytes you pass to `open` that aren't a PDF are `OPERATION_FAILED`. A change
 that a signature forbids is `PERMISSION_DENIED`, the same as one the scope forbids.
 [Find out what's missing](permissions.md#find-out-whats-missing) has how to tell what was refused.
 

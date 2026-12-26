@@ -495,7 +495,7 @@ public class AnnotationCapability internal constructor(
     /**
      * The topmost annotation the user can select under a page-space point (`getAt`). Hidden, `noView`
      * and read-only ones are passed over, and marks on text and redaction marks lie below the rest.
-     * A shape without a fill is found only on its line, unless it's selected.
+     * A shape without a fill is found only on its line, unless it's selected and can be moved.
      * A point on a handle of the selected annotation, or on its rotation handle, gives that annotation,
      * whatever else lies there.
      */

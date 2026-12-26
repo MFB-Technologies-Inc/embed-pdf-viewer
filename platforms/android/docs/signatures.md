@@ -49,7 +49,8 @@ of the document, and it can't be undone. Save afterwards, incrementally.
 > document at the field's level, even without `certify` and without `doc.sign.certify`, and level 1 allows no
 > more changes and no more signatures. `viewer.signatures(document).signature(field)?.seedValue?.mdp` is `1` to `3`
 > for such a field. A lock the field already has can set the same levels without certifying:
-> `signature(field)?.lock?.permission` is then `1` to `3`. Check both before you sign a PDF you didn't make.
+> `signature(field)?.lock?.permission` is then `1` to `3`. Call `refresh()` and check both before you sign a PDF
+> you didn't make.
 
 You can't set the signing time: the engine writes the device's clock. The hash isn't an option of
 `sign` either. It's the signer's, and `AndroidKeyStoreSigner` always uses SHA-256.
@@ -116,7 +117,8 @@ covers the fields below it. A locked field has `lockedBy` set, `canFill` and `ca
 > Important: In a document that's already signed, don't lock another signature field, signed or not. The
 > earlier signatures become `INVALID`, and that can't be undone. `ALL` locks them all, and so does `EXCLUDE`
 > unless you name them. Use `INCLUDE` with the names of other fields. A lock the field already has in the PDF does
-> this too, so look at `signature(field)?.lock` before you sign.
+> this too, so call `refresh()` and look at `signature(field)?.lock` before you sign: before the first read it's
+> `null` for every field.
 
 A lock you name is exactly what is locked. Without one, a signature field in a
 [group](signing-flow.md#put-fields-in-groups) locks the rest of its group, except signature fields,
