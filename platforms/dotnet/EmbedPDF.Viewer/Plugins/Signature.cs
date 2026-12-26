@@ -199,7 +199,7 @@ public sealed class SignatureCapability : IDisposable
     /// may not sign, another finish running, or a pending two-step signing.
     /// With no key it throws <see cref="PdfErrorCode.InvalidInput"/> only once
     /// the form is complete, after the day of signing is written. Cancelling
-    /// <paramref name="cancellationToken"/> throws
+    /// <paramref name="cancellationToken"/> before the seal throws
     /// <see cref="OperationCanceledException"/> and seals nothing, even when
     /// the signer answers after the cancel.
     /// </remarks>

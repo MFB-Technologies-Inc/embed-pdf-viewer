@@ -257,9 +257,9 @@ engine stops at its next check. The rest run to completion once posted, because 
 way to abandon them.
 
 A call that stops early throws `OperationCanceledException`. When the engine saw the cancel, its
-<xref:EmbedPDF.PdfException> with `operation-cancelled` is the inner exception. Three calls return
-instead when they stop early: `SearchAsync`, with the status `Cancelled` and the hits so far,
-search's `RefreshAsync`, and `MarkMatchesAsync`, with no marks when it was still searching.
+<xref:EmbedPDF.PdfException> with `operation-cancelled` is the inner exception. A few calls return
+instead when they stop early, such as `SearchAsync`, with the status `Cancelled` and the hits so
+far, search's `RefreshAsync`, and `MarkMatchesAsync`, with no marks when it was still searching.
 
 > [!NOTE]
 > Work on the engine's thread sees a cancel only when it next yields. Marking every search match

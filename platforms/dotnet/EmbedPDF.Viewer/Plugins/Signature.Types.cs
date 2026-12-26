@@ -129,7 +129,7 @@ public sealed record SignaturePrepareInput(FormFieldRef Field)
     public SignatureDigest? Digest { get; init; }
     /// <summary>The authority complete_signature will timestamp with; prepare reserves room for its token. <see langword="null"/> is the setting.</summary>
     public SignatureCallAuthority? TimestampAuthority { get; init; }
-    /// <summary>The room the file reserves for the signature, in bytes, from 256 to 4 MiB. <see langword="null"/> is the engine's 8192, or 16384 with a timestamp authority.</summary>
+    /// <summary>The room the file reserves for the signature, in bytes, from 256 to 1 MiB. <see langword="null"/> is the engine's 8192, or 16384 with a timestamp authority.</summary>
     public int? ContentsSizeBytes { get; init; }
 }
 

@@ -15,7 +15,7 @@ signature field; and `signer`, an <xref:EmbedPDF.ISignatureSigner>.
 > The signatures load in the background after the document opens. Until they have, a signed file
 > reads as unsigned and unprotected: the lists are empty, `GetProtectionAsync` returns `null` and
 > `CanFillAsync` can answer `false`. Await `RefreshAsync` after the open, before you ask, and again
-> after you insert pages, undo or redo.
+> after you insert or duplicate pages, rename a field, undo or redo.
 
 ## Prepare a signature field
 
@@ -240,12 +240,13 @@ signed:
 > This doesn't tell you what they signed. The first signer can change any page before signing, and
 > between two signatures a comment or a new look for a field can cover the text. To prevent that,
 > [certify](#certify-a-document) the file yourself at level 2 before you send it, and check for your
-> own certificate on that field too. The value of a field you don't [lock](#lock-fields) can still
-> change.
+> own certificate on that field too. What a field you don't [lock](#lock-fields) shows, and its
+> value, can still change.
 >
 > A withdrawn certificate passes while `Revocation` is `Unknown`. Set
 > [`ValidationRevocation`](forms-and-signatures.md#read-a-verdict), and require `Good` with
-> `RevocationAnswered`.
+> `RevocationAnswered` from every signer but yourself. A signer whose certificate names no address
+> to ask never passes that.
 >
 > None of this is complete protection against somebody who tampers with the file on purpose. When
 > much depends on it, have another validator check the file too.
@@ -399,7 +400,7 @@ is set, and they stay `true` for a field that is already signed, so look at
 | `conflict` | A two-step signing is open. For `FinishAsync` and `FillAsync` also a field that is already signed. |
 | `not-found` | No such field, or no prepared signing with that id. |
 | `operation-cancelled` | Your signer threw `OperationCanceledException`. |
-| `operation-failed` | The engine refused the signature or the timestamp, a `Certify`, `Permission` or `ContentsSizeBytes` is too large, `SignAsync` got a field that is already signed, the authority didn't answer, or the signer threw something else. A `Certify` or a `Permission` of 0 isn't refused: it counts as left out. |
+| `operation-failed` | The engine refused the signature or the timestamp, a `Certify`, `Permission` or `ContentsSizeBytes` is too large, `SignAsync` got a field that is already signed, the authority didn't answer, or the signer threw something else. A `Certify` or a `Permission` of 0 counts as left out, but a `Certify` of 0 still needs `doc.sign.certify`. |
 
 An authority that is down and one that refuses both arrive as `operation-failed`. `Detail` tells
 them apart for a log, but it's text and may change, so don't parse it: offer to try again in both
