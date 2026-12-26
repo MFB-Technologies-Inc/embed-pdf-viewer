@@ -30,7 +30,7 @@ files have one too. The measuring tools make lines, polylines and polygons with 
 [Measure on a page](/docs/native/android/measurements).
 
 `list()` also returns kinds you can't create, such as a sound or a 3D model. Their `subtype` is
-`AnnotationSubtype.UNSUPPORTED`. You get their position and common fields, and can't change them. A
+`AnnotationSubtype.UNSUPPORTED`. You get their position and common fields, and can't change them, although `canUpdate` says `true`. A
 note's popup window is listed as `POPUP`. Form fields are never in the list: read them with
 [`viewer.form(document)`](/docs/native/android/forms-and-signatures).
 
@@ -54,26 +54,26 @@ viewer.annotations(document).create(
 )
 ```
 
-| Field     | What it is                                                                                                                                   |
-| --------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `nm`      | The annotation's name, unique on its page. You get a fresh one if you leave it out. It can't change after the create, so a patch ignores it. |
-| `subject` | A short title, which some PDF apps show above the comment                                                                                    |
-| `reply`   | The annotation this one answers, or is grouped with: see [Comments and reviews](/docs/native/android/comments)                               |
-| `groupId` | The group of people it belongs to, for [permissions by group](/docs/native/android/permissions#groups)                                       |
+| Field     | What it is                                                                                                                                                                                                |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `nm`      | The annotation's name, unique on its page. You get a fresh one if you leave it out. It can't change after the create: a typed patch leaves it out, and a new name in a JSON patch throws `invalid-input`. |
+| `subject` | A short title, which some PDF apps show above the comment                                                                                                                                                 |
+| `reply`   | The annotation this one answers, or is grouped with: see [Comments and reviews](/docs/native/android/comments)                                                                                            |
+| `groupId` | The group of people it belongs to, for [permissions by group](/docs/native/android/permissions#groups). Leave it out for your own group. You can change it later but not remove it.                       |
 
 The others are flags. `print` is on for a new annotation and the rest are off.
 
-| Flag                 | Effect when on                                                          |
-| -------------------- | ----------------------------------------------------------------------- |
-| `print`              | It prints with the page. An annotation without it shows on screen only. |
-| `hidden`             | It isn't shown or printed                                               |
-| `noView`             | It isn't shown on screen, but may print                                 |
-| `invisible`          | It isn't shown by an app that doesn't know its kind                     |
-| `readOnly`           | People can't select or change it                                        |
-| `locked`             | People can't move, restyle or delete it, and can still select it        |
-| `lockedContents`     | People can't change its text                                            |
-| `noZoom`, `noRotate` | It keeps its size as the page zooms, or stays upright as the page turns |
-| `toggleNoView`       | Some events turn `noView` around                                        |
+| Flag                 | Effect when on                                                                                                             |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `print`              | It prints with the page. An annotation without it shows on screen only.                                                    |
+| `hidden`             | It isn't shown or printed                                                                                                  |
+| `noView`             | It isn't shown on screen, but may print                                                                                    |
+| `invisible`          | It isn't shown by an app that doesn't know its kind                                                                        |
+| `readOnly`           | People can't select or change it                                                                                           |
+| `locked`             | People can't move, restyle or delete it, and can still select it                                                           |
+| `lockedContents`     | People can't change its text, or make it bold, italic or underlined                                                        |
+| `noZoom`, `noRotate` | It keeps its size as the page zooms in past 100% (below that it shrinks with the page), or stays upright as the page turns |
+| `toggleNoView`       | Some events turn `noView` around                                                                                           |
 
 Flags stop people, not code: see [What people may change](/docs/native/android/annotations#what-people-may-change).
 The Android library doesn't print, so `print` counts in the app that prints your file.
@@ -82,17 +82,17 @@ The Android library doesn't print, so `print` counts in the app that prints your
 
 Each kind's draft has the ones that apply to it.
 
-| Field             | What it is                                                                                               | Default from code                                                                                                                |
-| ----------------- | -------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `color`           | The line, or the mark on text                                                                            | `#ff0000`; `#ffff00` for a highlight, a note and an attached file; `#000000` for the other marks on text and a text box's border |
-| `interiorColor`   | The fill, or the fill of a closed line ending                                                            | none                                                                                                                             |
-| `opacity`         | 0 to 1, for the whole annotation                                                                         | 1                                                                                                                                |
-| `strokeWidth`     | The line's width in points                                                                               | 1                                                                                                                                |
-| `borderStyle`     | `SOLID` or `DASHED`                                                                                      | `SOLID`                                                                                                                          |
-| `dashArray`       | Dash and gap lengths in points                                                                           | `[3, 3]` when dashed                                                                                                             |
-| `cloudyIntensity` | How large the bumps of a cloudy border are, above 0. Rectangles, ellipses, polygons and text boxes only. | no cloud                                                                                                                         |
-| `rotation`        | Degrees clockwise                                                                                        | none                                                                                                                             |
-| `blendMode`       | How it mixes with the page under it                                                                      | `NORMAL`; `MULTIPLY` for a highlight, so the text stays readable                                                                 |
+| Field             | What it is                                                                                                                                                                    | Default from code                                                                                                                                   |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `color`           | The line, or the mark on text                                                                                                                                                 | `#ff0000`; `#ffff00` for a highlight, a note and an attached file; `#000000` for an underline, a squiggly line, a strikeout and a text box's border |
+| `interiorColor`   | The fill, or the fill of a closed line ending                                                                                                                                 | none                                                                                                                                                |
+| `opacity`         | 0 to 1, for the whole annotation                                                                                                                                              | 1                                                                                                                                                   |
+| `strokeWidth`     | The line's width in points                                                                                                                                                    | 1                                                                                                                                                   |
+| `borderStyle`     | `SOLID` or `DASHED`                                                                                                                                                           | `SOLID`                                                                                                                                             |
+| `dashArray`       | Dash and gap lengths in points                                                                                                                                                | `[3, 3]` when dashed                                                                                                                                |
+| `cloudyIntensity` | How large the bumps of a cloudy border are, above 0. Rectangles, ellipses, polygons and text boxes only. A text box keeps the value, but its border is drawn as a plain line. | no cloud                                                                                                                                            |
+| `rotation`        | Degrees clockwise                                                                                                                                                             | none                                                                                                                                                |
+| `blendMode`       | How it mixes with the page under it                                                                                                                                           | `NORMAL`; `MULTIPLY` for a highlight, so the text stays readable                                                                                    |
 
 A color has no transparency of its own, so use `opacity`. On a shape, `color = Nullable.Clear`
 leaves out the line. A file from another app can read back a `beveled` or `inset` border, which you
@@ -139,7 +139,7 @@ for (ref in annotations.drafts.createFromSelection(ToolId.REPLACE_TEXT)) {
 }
 ```
 
-The two are one group, so people select, move and delete them together. `ToolId.INSERT_TEXT` makes
+The two are one group, so people select and delete them together. Neither can be moved. `ToolId.INSERT_TEXT` makes
 only the caret, at the end of the selection. Nothing changes the page's own text: a suggestion is a
 comment for whoever edits the original.
 
@@ -261,8 +261,10 @@ To let people type on the page, see
 | Courier   | `courier`, `courier-bold`, `courier-oblique`, `courier-bold-oblique`         |
 | Symbols   | `symbol`, `zapf-dingbats`                                                    |
 
-The same names go for redaction labels and form fields. For a font picker, offer this list: no call
-returns it.
+The same names go for redaction labels and form fields. For a font picker, take the names
+and their labels from `tools.properties(ToolId.FREE_TEXT)`: they're the `options` in the `propertyJson` of
+its `fontFamily` property. [Set tool defaults and build a style
+panel](/docs/native/android/annotations#set-tool-defaults-and-build-a-style-panel) shows how to read them.
 
 > Important: You can't add a font of your own, and there's no fallback font. A character the font
 > doesn't have is drawn as an empty box. These fonts have no Hebrew, Arabic, Chinese, Japanese or
@@ -274,14 +276,21 @@ If your users write in those scripts, draw the text with Android and
 it as text.
 
 The library also can't list the fonts a document has or say whether their license allows editing. A
-run of [rich text](/docs/native/android/annotation-types#style-part-of-the-text) can name a font that's embedded in the document, and
-it's used if it has every character of the run.
+run of [rich text](/docs/native/android/annotation-types#style-part-of-the-text) can name a TrueType or OpenType font that's embedded in
+the document. It's used only if:
+
+* its license flags allow editing
+* it still has its Unicode character table, which many PDFs leave out of the fonts they embed
+* it has every character of all the text in the box that asks for that font in the same weight and slant
+
+Otherwise all of that text is drawn in another font, usually Helvetica, and no call tells you.
 
 Text that's already on the page is another matter. An embedded font draws as it should. For one the
-PDF only names, the viewer uses a built-in font for the standard names, and otherwise the closest
-match among the device's own fonts. Chinese, Japanese and Korean then depend on the device, and on
-the PDF saying which of them it uses. A character the substitute lacks is left blank. There's no
-setting for this. If you make the PDFs, embed their fonts.
+PDF only names, the viewer uses a built-in font for the standard names, and otherwise a device font
+that matches the name, or a built-in one when none does. Chinese, Japanese and Korean then depend on
+the device, and on the PDF saying which of them it uses. A character the substitute lacks is drawn
+from a stand-in for Arial, and left blank if that lacks it too. There's no setting for this. If you
+make the PDFs, embed their fonts.
 
 ### Callouts
 
@@ -361,7 +370,7 @@ paragraph can have `properties` of its own.
 | `letterSpacing`, `horizontalScale` | spacing and width of the letters            | body, run       |
 | `align`, `dir`                     | alignment and reading direction             | body, paragraph |
 
-What a change does to the styles depends on what you send:
+What a change through `annotations.update` does to the styles depends on what you send:
 
 | You send                                           | The text    | The styles                                                       |
 | -------------------------------------------------- | ----------- | ---------------------------------------------------------------- |
@@ -370,6 +379,9 @@ What a change does to the styles depends on what you send:
 | `richText` with `body`                             | is replaced | all new. A key you leave out of `body` goes back to its default. |
 | `fontFamily`, `fontSize`, `fontColor`, `textAlign` | stays       | changes the box. A run with a style of its own keeps it.         |
 
+`selection.update` with a font, size or color for the whole box also removes the one that single words
+had.
+
 ### Turned text boxes
 
 `rotation` works as it does for shapes. Acrobat turns text boxes by quarters only: it shows another
@@ -377,8 +389,8 @@ angle, but may straighten the box when somebody edits it there.
 
 ## Links
 
-A link annotation is an area people can tap. To make an existing highlight or shape act as a link
-instead, see [Attach a link](/docs/native/android/annotations#attach-a-link).
+A link annotation is an area people can tap. To put a link on an existing highlight or shape
+instead, which a tap doesn't follow under the default tool, see [Attach a link](/docs/native/android/annotations#attach-a-link).
 
 ```kotlin
 val annotations = viewer.annotations(document)
@@ -442,9 +454,10 @@ val bytes = annotations.drafts.readAttachment(ref)
 ```
 
 The file needs a name. For one the user picked, `AnnotationAttachmentFile(resolver, uri)` reads it,
-up to 64 MiB. The icon is 20 by 20 points and keeps its size as the page zooms. It's one of
-`PAPERCLIP`, `PUSH_PIN`, `GRAPH` and `TAG`, a yellow paperclip unless you change it, and an icon it
-doesn't know from another app reads as `PUSH_PIN`.
+up to 64 MiB. From code, the icon is 24 by 24 points with `point` at its top left. The `ATTACHMENT`
+tool places one of 20 by 20 with the tap in its middle. Both keep their size as the page zooms in past 100%, and shrink with it below that. It's
+one of `PAPERCLIP`, `PUSH_PIN`, `GRAPH` and `TAG`, a yellow paperclip unless you change it, and an
+icon it doesn't know from another app reads as `PUSH_PIN`.
 
 `file` also has the MIME type, the description, an MD5 and two dates. Files from other apps often
 leave the dates out, and they're `null` then. `readAttachment` needs `doc.download`. Attaching needs

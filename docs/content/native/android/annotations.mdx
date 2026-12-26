@@ -42,7 +42,11 @@ annotations.create(
 ```
 
 To find the annotation at a point, such as a tap's, `annotations.hitTest(point, page)` returns the
-topmost one, or `null`. The point is in page space.
+topmost one the user can select, or `null`. The point is in page space. It passes over hidden, `noView` and
+read-only annotations, and finds marks on text and redaction marks only where nothing else lies. A shape
+without a fill is found only on its line, unless it's selected and can be moved. A point on a handle of
+the selected annotation, or on its rotation handle, gives that annotation, whatever else lies there.
+`hitTest` doesn't know the zoom: it places the handles as on a page drawn at one dp a point.
 
 Enable `selection` to mark text from a selection. In a suspend function, use the started
 `viewer`, open `document`, and its `page` ref to highlight a page's selection with the
@@ -107,27 +111,29 @@ gives the engine's own record back for a field the typed layer doesn't have.
 
 A create, update or delete shows on the page at once, and the call returns when the engine confirms
 it. If the engine refuses, the change is taken back and the call throws. `isPending(ref)` is `true`
-in between, and `whenSynced()` waits until nothing is.
+in between. `whenSynced()` waits for annotations being loaded or read again, not for your changes. To
+know that a change is confirmed, wait for the call that made it.
 
 Each call is its own undo step. You can't combine several creates or updates into one.
 `history = false` leaves a call out of undo.
 
 ## Follow every event
 
-| Event                                              | When                                                                           |
-| -------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `AnnotationEventCreated`, `AnnotationEventUpdated` | The engine confirmed a new annotation or a change                              |
-| `AnnotationEventDeleted`                           | Annotations on one page are gone                                               |
-| `AnnotationEventReordered`                         | A page's drawing order changed. `order` lists it from back to front.           |
-| `AnnotationEventResynced`                          | The list was read again, for all pages or some. Read yours again too.          |
-| `AnnotationEventWriteFailed`                       | A change was refused and taken back. It carries the refs and the error.        |
-| `AnnotationEventSelectionChanged`                  | Other annotations are selected                                                 |
-| `AnnotationEventDraftChanged`                      | A polygon or path the user is drawing got a point, was finished or was dropped |
-| `AnnotationEventEditingChanged`                    | A text box opened for typing, or closed                                        |
-| `AnnotationEventHoverChanged`                      | A mouse or stylus moved onto an annotation, or off it                          |
-| `AnnotationEventThreadChanged`                     | A reply, a review state or a mark changed in the thread of `rootRef`           |
+| Event                                              | When                                                                                                                                                                                                                         |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AnnotationEventCreated`, `AnnotationEventUpdated` | The engine confirmed a new annotation or a change                                                                                                                                                                            |
+| `AnnotationEventDeleted`                           | Annotations on one page are gone. Not sent when the page itself is deleted: `viewer.observeDocumentEvents()` reports that as `DocumentEventPagesChanged`.                                                                    |
+| `AnnotationEventReordered`                         | A page's drawing order changed. `order` lists it from back to front.                                                                                                                                                         |
+| `AnnotationEventResynced`                          | The list was read again, for all pages or some. Read yours again too.                                                                                                                                                        |
+| `AnnotationEventWriteFailed`                       | A change was refused and taken back. It carries the refs and the error.                                                                                                                                                      |
+| `AnnotationEventSelectionChanged`                  | Other annotations are selected                                                                                                                                                                                               |
+| `AnnotationEventDraftChanged`                      | A polygon or polyline the user is drawing got a point, was finished or was dropped                                                                                                                                           |
+| `AnnotationEventEditingChanged`                    | A text box opened for typing, or closed                                                                                                                                                                                      |
+| `AnnotationEventHoverChanged`                      | A mouse or stylus moved onto an annotation, or off it                                                                                                                                                                        |
+| `AnnotationEventThreadChanged`                     | This viewer changed the thread of `rootRef` with a call on `threads`: a reply, a comment's text, a review state, a mark or a deletion. The same change through `update` or `delete` sends only the updated or deleted event. |
 
-Other people's edits arrive as the same events when you use [sync](/docs/native/android/sync). An event doesn't say
+Other people's edits arrive as the same created, updated and deleted events when you use
+[sync](/docs/native/android/sync), but never as `AnnotationEventThreadChanged`. An event doesn't say
 whether a change is the user's own or came from somebody else, so if you need to know, compare the
 annotation's author.
 
@@ -154,15 +160,31 @@ annotations.update(highlight, """{"subtype": "underline", "color": "#d0021b"}"""
 
 JSON also takes `{"rect": {"x": 72, "y": 72, "width": 100, "height": 50}}` for any of them. The same
 size moves the drawing and another size stretches it. A turned drawing can only be moved that way,
-unless it's a box at a quarter turn: resize its `box` instead. A `rect` together with new points or
-a new `box`, or one without a width or height, throws `invalid-input`.
+unless it's a box at a quarter turn: resize its `box` instead. For a drawing, a `rect` together
+with new points or a new `box`, or one that shrinks its width or height to nothing, throws
+`invalid-input`. A note, a link or an attached file takes any `rect`, an empty one too, so check the
+size yourself.
 
 The four marks on text turn into each other, and so do a rectangle and an ellipse. Any other change
-of kind throws `invalid-input`.
+of kind throws `invalid-input`. Send another field along, such as the color: a patch with only `subtype` changes
+nothing and doesn't throw. Another change that throws is a strikeout made by `REPLACE_TEXT` while it has its
+intent: clear that first, in a call of its own, with
+`annotations.update(ref, StrikeoutAnnotationPatch(intent = Nullable.Clear))`. That makes two undo steps.
 
-`delete` takes everything that hangs on an annotation: replies and their replies, the rest of a
-group and the popup. It's one undo step. If the user may not delete one of those, a colleague's
-reply for instance, nothing is deleted. `canDelete(ref)` has checked all of it.
+`delete` takes everything that hangs on an annotation: replies and their replies, and the popup. If the
+user may not delete one of those, a colleague's reply for instance, nothing is deleted. `canDelete(ref)`
+has checked all of it.
+
+A group made here hangs on its backmost member, so deleting that one takes the whole group, and deleting
+another takes only that one. To delete a group whichever member you have, call `selection.clear()`, select
+the member and call `selection.delete()`, which makes one undo step. Without the `clear()`, a member that
+can't be selected, such as a read-only one, leaves the user's own selection in place, and that is what goes.
+
+`selection.delete()` looks at each selected annotation's own lock and permission, not at what hangs on it. A
+member that's locked, or that the user may not delete, stays, and the others go. But when the backmost one
+goes, it takes a locked member or a locked reply with it. If the user may not delete one of those, nothing
+is deleted and the refusal is in `failed`. To keep locked annotations, or to delete the group only as a
+whole, first ask `canDelete` for each of `annotations.selected()`.
 
 ## Copy and reorder
 
@@ -198,8 +220,9 @@ Three members repeat across the drafts and patches:
 * `richText` is an `AnnotationRichText` of styled runs, on every subtype but link and widget.
 * `measure` is a `PdfMeasurement`, the scale of a dimension, on lines, polygons and polylines.
 
-Rich text sets `contents` to its plain text, and a line's scale sets `contents` to the label the
-engine works out from it, such as `"18.00 ft"`.
+Rich text sets `contents` to its plain text, and the scale of a line, polyline or polygon whose `intent` is
+`LINE_DIMENSION`, `POLYLINE_DIMENSION` or `POLYGON_DIMENSION` sets `contents` to the label the engine works out from
+it, such as `"18.00 ft"`.
 
 > Important: Each write is checked against the engine's schema. A scale without its `x`,
 > `distance` and `area` formats throws `invalid-input`, and so does a `contents` beside
@@ -229,7 +252,7 @@ val viewer = PdfViewer(
 
 The identity is fixed once the viewer exists, so another user needs a new viewer. You can't set the
 author per annotation: the drafts and patches have no member for it, and an `author` in the JSON, or
-in what you pass to `tools.updateDefaults`, is dropped without an error. Registering a tool with an
+in what you pass to `tools.updateDefaults`, is ignored without an error. Registering a tool with an
 `author` in its `defaults` is refused. Editing somebody else's annotation leaves their name on it.
 An import keeps the names it finds, unless you
 [choose otherwise](/docs/native/android/import-export#choose-whose-they-are).
@@ -241,7 +264,8 @@ An import keeps the names it finds, unless you
 
 ## Attach a link
 
-Any annotation except a link can act as one. In a suspend function, pass its `ref` and the `page`
+Any annotation except a link can carry one. A tap follows it only
+[under some tools](/docs/native/android/links-and-actions#know-when-a-tap-follows-a-link), and not under the default one. In a suspend function, pass its `ref` and the `page`
 it should go to. The `threads` part of the capability reads and writes the target.
 
 ```kotlin
@@ -259,9 +283,10 @@ threads.clearLink(ref)
 A destination is in page space, measured from the top left of the page's visible box, y down.
 `linkTarget` throws `operation-failed` for a target `AnnotationLinkTarget` can't hold, such as
 another file or a script. Read those as JSON with `threads.link(ref)`. On a link annotation,
-`setLink` and `clearLink` do nothing: change its own target with a `LinkAnnotationPatch`.
-`setLink` writes `Goto` and `Uri` only. It doesn't write a `Named` target and reports no error, so
-put a page verb on a link annotation, with `LinkAnnotationDraft` or `LinkAnnotationPatch`. To follow a target or name
+`setLink` and `clearLink` do nothing: change its own target with a `LinkAnnotationPatch`. `setLink`
+writes `Goto` and `Uri` only. With a `Named` target it reports no error, but an annotation without a
+link gets one that goes nowhere, and one with a link keeps its old target. Put a page verb on a link
+annotation instead, with `LinkAnnotationDraft` or `LinkAnnotationPatch`. To follow a target or name
 it in your UI, pass the same type to `activate` or `label` on `viewer.link(document)`, which needs
 the `link` plugin.
 
@@ -366,9 +391,9 @@ private fun FreeTextEditor(
 }
 ```
 
-An edit starts when the user places a box with `ToolId.FREE_TEXT`, or when your app calls
-`drafts.beginTextEdit(ref)`, from a button for the selected annotation, say. If you offer that
-tool, you need an editor: without one the user gets an empty box and nowhere to type. A double tap
+An edit starts when the user places a box with `ToolId.FREE_TEXT` or finishes a callout with
+`ToolId.FREE_TEXT_CALLOUT`, or when your app calls `drafts.beginTextEdit(ref)`, from a button for the
+selected annotation, say. If you offer either tool, you need an editor: without one the user gets an empty box and nowhere to type. A double tap
 zooms the page and never starts an edit.
 
 Send the whole text to `drafts.draftContents` on each change. The annotation takes it at once, and
@@ -382,8 +407,9 @@ To style part of the text, report the editor's selection with
 `BasicTextField` above takes a `String`, which reports no selection. Use the one that takes a
 `TextFieldValue`, and pass `value.selection.min until value.selection.max`.
 
-With only a cursor, an empty range, the format applies to what the user types next. With no range it
-applies to the whole box. Text that's partly bold turns bold first, and regular on the next call.
+With only a cursor, an empty range, a format does nothing: `draftContents` sends plain text, so what the
+user types next stays as it was. Style a range once it's typed. With no range the format applies to the
+whole box. Text that's partly bold turns bold first, and regular on the next call.
 `selection.update` with a font, size or color follows the same rules.
 
 > Important: `draftContents` replaces the text as plain text. The next change you send drops the
@@ -398,7 +424,9 @@ applies to the whole box. Text that's partly bold turns bold first, and regular 
 
 `tools.updateDefaults` sets what a tool draws with next, from the patch type of the tool's
 subtype. `selection.update` takes the same kind of patch for the annotations selected now, and
-reports what it couldn't change instead of throwing.
+reports what the engine refused in `failed` instead of throwing. On a locked annotation it
+changes only the flags and the text, and `lockedContents` keeps the text too. One that the user may not
+change is left as it is. Both are still listed in `applied`, so ask `canUpdate(ref)` first.
 
 ```kotlin
 val annotations = viewer.annotations(document)
@@ -442,10 +470,26 @@ control needs:
 | `textFormat` | `format`: `bold`, `italic` or `underline`          | `true` or `false`                                                                                                 |
 | `link`       | nothing                                            | the link target, or `null`                                                                                        |
 
-A value that's none is `null`, and one that isn't set is `{"$undefined":true}`. The `borderStyle`
-property also has a `cloudy` member, `true` when its options include the cloudy border.
-`valuesJson` can hold a companion field no property lists, such as `dashArray` beside
-`borderStyle`.
+Write a value back with `selection.update`, under the property's `key`. Two controls have a call of
+their own: `selection.toggle(format)` for `textFormat`, and `selection.updateLink(target)` for `link`.
+`selection.update` ignores those keys on a whole annotation and reports no failure, and
+`tools.updateDefaults` can't set them for a tool. With only form boxes selected in
+[design mode](/docs/native/android/build-forms), the list also has `orientation`, which `selection.update` ignores the same way. Write
+that one as a number, with `form.updateWidget(ref, """{"rotation":90}""")` for each box.
+
+A value that's none is `null`, and one that isn't set is `{"$undefined":true}`. `valuesJson` can hold
+companion fields no property lists: `dashArray` and `cloudyIntensity` beside `borderStyle`.
+
+Those three make one border, so write all three when the user picks an option. `borderStyle` offers
+`cloudy`, when its `cloudy` member is `true`, but never has that value, and writing it is refused:
+
+| Option   | Write                                                               | It's the current one when                      |
+| -------- | ------------------------------------------------------------------- | ---------------------------------------------- |
+| `solid`  | `{"borderStyle":"solid","dashArray":null,"cloudyIntensity":null}`   | neither of the others is                       |
+| `dashed` | `{"borderStyle":"dashed","dashArray":[3,3],"cloudyIntensity":null}` | `borderStyle` is `dashed` and there's no cloud |
+| `cloudy` | `{"borderStyle":"solid","dashArray":null,"cloudyIntensity":1}`      | `cloudyIntensity` is above 0                   |
+
+Leave `cloudyIntensity` out for a kind whose `cloudy` member is `false`.
 
 > Important: This JSON is the engine's, so a release can add a control or a member. Skip a
 > `control` you don't know instead of failing on it.
@@ -473,35 +517,40 @@ A tool starts with its own style and decides what a touch makes. Activate one wi
 `viewer.interaction(document).activateTool(ToolId.SQUARE)`, or offer several in a
 [`ToolPicker`](/docs/native/android/compose-reader#compose-the-pieces).
 
-| Tool                                                                             | What the user does                                           |
-| -------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| `HIGHLIGHT`, `UNDERLINE`, `STRIKEOUT`, `SQUIGGLY`, `INSERT_TEXT`, `REPLACE_TEXT` | Drags over text                                              |
-| `SQUARE`, `CIRCLE`                                                               | Drags a box, or taps for one of 80 by 60 points              |
-| `LINE`                                                                           | Drags from end to end, or taps for one of 80 points          |
-| `POLYGON`, `POLYLINE`                                                            | Taps each corner, and double taps to finish                  |
-| `INK`, `INK_HIGHLIGHT`                                                           | Draws                                                        |
-| `INK_ERASER`                                                                     | Rubs over ink                                                |
-| `FREE_TEXT`                                                                      | Drags a box, or taps for one of 180 by 40 points, then types |
-| `FREE_TEXT_CALLOUT`                                                              | Points at the spot, then places the bend and the box         |
-| `NOTE`, `ATTACHMENT`                                                             | Taps to place a 20 by 20 point icon                          |
-| `STAMP`                                                                          | Taps to place a picture                                      |
-| `LINK`                                                                           | Drags the area                                               |
+| Tool                                                                             | What the user does                                                                                                                                                                                                          |
+| -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `HIGHLIGHT`, `UNDERLINE`, `STRIKEOUT`, `SQUIGGLY`, `INSERT_TEXT`, `REPLACE_TEXT` | Drags over text. In the readers, [read the page's text first](/docs/native/android/commands-and-tools#get-the-text-ready-for-a-tool), or the first drag makes nothing.                                                      |
+| `SQUARE`, `CIRCLE`                                                               | Drags a box, or taps for one of 80 by 60 points                                                                                                                                                                             |
+| `LINE`                                                                           | Drags from end to end, or taps for one of 80 points                                                                                                                                                                         |
+| `POLYGON`, `POLYLINE`                                                            | Taps each corner, then your Done button                                                                                                                                                                                     |
+| `INK`, `INK_HIGHLIGHT`                                                           | Draws                                                                                                                                                                                                                       |
+| `INK_ERASER`                                                                     | Rubs over ink                                                                                                                                                                                                               |
+| `FREE_TEXT`                                                                      | Drags a box, or taps for one of 180 by 40 points, then types                                                                                                                                                                |
+| `FREE_TEXT_CALLOUT`                                                              | Points at the spot, places the bend and the box, then types                                                                                                                                                                 |
+| `NOTE`, `ATTACHMENT`                                                             | Taps to place a 20 by 20 point icon. The note is empty until you [ask for its comment](/docs/native/android/comments#run-a-review)                                                                                          |
+| `STAMP`                                                                          | Taps to place a picture                                                                                                                                                                                                     |
+| `LINK`                                                                           | Drags the area. The link leads nowhere until you set its target: on `AnnotationEventCreated`, ask for one and [update it](/docs/native/android/annotations#create-read-and-update-annotations) with a `LinkAnnotationPatch` |
 
 `DISTANCE`, `PERIMETER`, `AREA` and `CALIBRATE` are for [measuring](/docs/native/android/measurements), and `REDACT`
-for [redaction](/docs/native/android/redaction). On a turned page, new text, stamps, notes and shapes are placed so
-they read upright.
+for [redaction](/docs/native/android/redaction). On a turned page, the text, stamps, notes and shapes that people place with
+these tools read upright. What you create from code follows the page before its rotation.
 
 A finished shape is selected, a new text box opens for typing, and the tool stays active. You can
 [change that](/docs/native/android/annotations#change-the-settings).
 
-A polygon needs a way to finish that everybody finds, so show Done and Cancel while
+In `PdfReader` and `StageReader` a double tap adds two corners and doesn't finish a polygon or a
+polyline. Your button is the only way to finish, so show Done and Cancel while
 `AnnotationEventDraftChanged` has a `draft`. This is Done:
 
 ```kotlin
 val drafts = viewer.annotations(document).drafts
-if (drafts.creationDraft() == null) return null // no corner tapped yet
-val shape = drafts.finishCreationDraft() // drafts.cancel() drops it instead
+if (drafts.creationDraft() == null) return // no corner tapped yet
+drafts.finishCreationDraft() // drafts.cancel() drops it instead
 ```
+
+`finishCreationDraft` returns `null` even when it saved the shape. Take the new annotation from
+`AnnotationEventCreated`. A polygon with fewer than three corners, or a polyline with fewer than two, is
+dropped.
 
 ### Let the user pick a file
 
@@ -523,7 +572,7 @@ file is dropped.
 
 ### Show where it lands
 
-With a mouse or a stylus, `NOTE`, `ATTACHMENT` and an armed stamp show a half transparent preview
+With a mouse or a stylus, `NOTE` and `ATTACHMENT` show a half transparent preview
 under the pointer. [`AnnotationOverlay`](/docs/native/android/compose-reader#compose-the-pieces) draws it if hover
 reaches the document's pointer hub. From your own pointer code, call
 `drafts.hoverGhost(tool, point, page)`, and `drafts.clearGhost()` when the pointer leaves.
@@ -541,9 +590,11 @@ viewer.interaction(document).activateTool(redPen)
 // registration.unregister() takes the tool away again.
 ```
 
-`extends` copies the tool as it is now. `flags` sets flags such as `{"print": false}` on what it
-draws, and `clickCreate` is `false` or a size, `{"width": 40, "height": 40}`. An entry with the `id`
-of a built-in tool changes that one. An unknown `extends`, or a default the kind doesn't have,
+`extends` copies the tool as registered, without what `updateDefaults` changed. `flags` sets flags such as `{"print": false}` on what it
+draws, and `clickCreate` is `false` or what a tap draws: `{"width": 40, "height": 40}`, or `{"length": 80}` for a
+line. An entry with the `id`
+of a built-in tool changes that one, and puts the tool's registered defaults back over what
+`updateDefaults` set. Unregistering does so again, so call `updateDefaults` after either. An unknown `extends`, or a default the kind doesn't have,
 throws. The tool belongs to one document, so register it after each open, or list it under `tools`
 in the [settings](/docs/native/android/annotations#change-the-settings) for all of them. For a tool that isn't an annotation, see
 [Make a tool of your own](/docs/native/android/commands-and-tools#make-a-tool-of-your-own).
@@ -559,6 +610,8 @@ From code:
 
 ```kotlin
 val selection = viewer.annotations(document).selection
+// A select that finds nothing keeps the old selection, so clear that first.
+selection.clear()
 // Everything the area touches. select(refs) and selectAll(page) do it by ref and by page.
 selection.select(area, page)
 if (selection.canGroup()) selection.group()
@@ -568,10 +621,11 @@ if (selection.canDuplicate()) selection.duplicate(offset = Point(24.0, 0.0))
 selection.clear()
 ```
 
-A group is selected, moved and deleted as one. It needs at least two annotations on one page.
+A group is selected, moved and deleted as one, but one that holds a mark on text can't be moved. It needs at least two annotations on one page.
 `ungroup()` splits it. `rotate` turns the selection about its middle, except kinds that don't turn,
 such as marks on text. `resetRotation()` puts everything upright again. Without an `offset`, copies
-land 10 points to the right and down. `create(..., select = true)` selects what you create.
+land 10 points to the right and down, or to the left or up where that keeps them on the page.
+`create(..., select = true)` selects what you create.
 
 ### Add a menu
 
@@ -602,7 +656,8 @@ fun AnnotationMenu(session: PdfReaderModel.Session, modifier: Modifier = Modifie
     Row(modifier.background(Color.White)) {
         // JSON, because the selection can hold several kinds and each has a color.
         Item("Red") { it.update("""{"color": "#d0021b"}""") }
-        Item("Duplicate") { it.duplicate() }
+        // duplicate copies a locked annotation too, so ask first.
+        Item("Duplicate") { if (it.canDuplicate()) it.duplicate() }
         Item("Delete") { it.delete() }
     }
 }
@@ -613,27 +668,33 @@ Put it in the page overlay from
 the outline: `AnnotationMenu(session, Modifier.absoluteOffset(rect.left.dp, rect.top.dp - 48.dp))`.
 The buttons take their own taps, so using one doesn't clear the selection.
 
-For a hardware keyboard, the `annotation:delete` command answers to Delete and Backspace, and
-`annotation:disarm-stamp` to Escape. See
+For a hardware keyboard, the `annotation:delete` command answers to Delete and Backspace. No command
+puts an armed stamp away, so call `drafts.disarmStamp()` from your own handling of Escape. See
 [Run commands from a hardware keyboard](/docs/native/android/commands-and-tools#run-commands-from-a-hardware-keyboard).
 
 ## What people may change
 
-| Ask                                                      | Before you show                          |
-| -------------------------------------------------------- | ---------------------------------------- |
-| `canCreate()`                                            | Drawing tools                            |
-| `canUpdate(ref)`                                         | Style controls                           |
-| `canDelete(ref)`                                         | A delete button                          |
-| `isMovable(ref)`                                         | Handles. It's `false` for marks on text. |
-| `selection.canGroup()`, `canUngroup()`, `canDuplicate()` | Those buttons                            |
+| Ask                                                      | Before you show                                  |
+| -------------------------------------------------------- | ------------------------------------------------ |
+| `canCreate()`                                            | Drawing tools                                    |
+| `canUpdate(ref)`                                         | Style controls                                   |
+| `canDelete(ref)`                                         | A delete button                                  |
+| `isMovable(ref)` and `canUpdate(ref)`                    | Handles. The first is `false` for marks on text. |
+| `selection.canGroup()`, `canUngroup()`, `canDuplicate()` | Those buttons                                    |
 
 The answers combine the user's [permissions](/docs/native/android/permissions) with the annotation's
-[flags](/docs/native/android/annotation-types#fields-every-kind-has). Flags bind people and not code: `update`,
-`delete` and `duplicate` work on a locked annotation. Gestures and the calls on `selection` respect
-the lock. To unlock one, patch it with `AnnotationCommonFields(locked = false)`.
+[flags](/docs/native/android/annotation-types#fields-every-kind-has), except three. `isMovable` is `true` for a
+locked annotation of a kind that moves, and `canGroup()` and `canUngroup()` check the permission and not
+the lock. Flags bind people and not code: `update`, `delete` and `duplicate`
+work on a locked annotation. Gestures respect the lock, and so do `update`, `delete`, `rotate` and
+`updateLink` on `selection`, except that `update` still changes flags and text. `toggle`, for bold, italic
+and underline, looks at `lockedContents` instead. `duplicate`, `group` and `ungroup` on `selection` don't look at either, so ask `canDuplicate()`
+before the first, and `canUpdate(ref)` for each selected annotation before the other two. To unlock one, patch it with
+`AnnotationCommonFields(locked = false)`.
 
-The `editable` setting limits by kind what people can change by hand, and `canUpdate` doesn't know
-about it.
+The `editable` setting limits by kind what people can change by hand. `update`, `delete` and `rotate` on
+`selection` follow it too, and skip the kinds it leaves out without an error. `canUpdate` and `canDelete`
+don't know about it.
 
 ## Change the settings
 
@@ -652,7 +713,7 @@ viewer.annotations(document).updateSettings(
 )
 ```
 
-They apply to every open document. `settings()` reads them, and `resetSettings()` goes back to what
+They apply to every open document, except `tools`. `settings()` reads them, and `resetSettings()` goes back to what
 the viewer was built with.
 
 | Key           | Default                                                                  | What it does                                                                                                                             |
@@ -661,9 +722,10 @@ the viewer was built with.
 | `afterCreate` | `{"select": true, "tool": "stay", "editText": true}`                     | What happens after drawing. `"tool": "default"` goes back to the pointer.                                                                |
 | `snap`        | alignment on within 6 pixels, rotation to quarter turns within 4 degrees | Snapping while people drag. `{"alignment": false, "rotation": false}` turns it off.                                                      |
 | `chrome`      |                                                                          | Handles, outline and guides                                                                                                              |
-| `tools`       | `[]`                                                                     | Tools to add or change, as for `register`                                                                                                |
+| `tools`       | `[]`                                                                     | Tools to add or change, as for `register`. Read when a document opens: for one that's already open, use `tools.register`.                |
 
-A drag snaps to the edges and middles of the page and of other annotations.
+An annotation the user moves snaps to the edges and middles of the page and of the other annotations
+on it. Resizing doesn't snap, and neither do icons that keep their size, such as notes.
 
 The library doesn't draw handles or an outline, so most of `chrome` only describes them for a
 drawing of your own. These parts change what a touch hits, drawn or not: `handles.size` (8),
@@ -676,7 +738,8 @@ stroke. Change that, or have strokes straightened, with `tools.setInkBehavior`.
 
 ```kotlin
 val tools = viewer.annotations(document).tools
-// Unregister the result to put the tool back as it was.
+// This puts the tool's registered color and width back, so set your own with updateDefaults afterwards.
+// Unregister the result to undo the behavior, which puts them back again.
 val behavior = tools.setInkBehavior(InkToolBehavior(joinWindow = 2.seconds, straightens = true), ToolId.INK)
 ```
 
@@ -767,16 +830,24 @@ val redaction = viewer.redaction(document)
 // Marking needs the search plugin. The marks stay pending, for review, until applied.
 val marks = redaction.markMatches(SearchQuery(text = "ACCOUNT-1234"))
 println("${marks.size} marks")
+// Ask first: the apply calls don't check the user's permissions.
+if (!redaction.canApply()) return null
+// Throws now, before anything is redacted, if this save is refused, as it is for a signed document.
+viewer.save(document, SaveMode.REWRITE)
 // Applies every redaction mark in the document, these and any it had before. It can't be undone.
 redaction.applyAll()
 // An incremental save keeps the original bytes before the edits, redacted text included.
-// REWRITE writes a file without them. A signed document refuses it.
+// REWRITE writes a file without them.
 val redacted = viewer.save(document, SaveMode.REWRITE)
 ```
 
 > Important: `applyAll` commits every pending redaction in this document and can't be undone.
 > Export with `SaveMode.REWRITE`. An incremental save keeps the original revisions, including
-> the original text. A signed document refuses a rewrite.
+> the original text. A signed document refuses a rewrite but not the apply, and `applyAll` doesn't
+> check the user's permissions, so make both checks before you apply, as here. Even a rewrite can hold
+> [the original of a redacted picture](/docs/native/android/redaction#pictures-that-stay-in-the-file),
+> [the hidden text of a scan](/docs/native/android/redaction#hidden-text-that-stays-in-a-scan) or
+> [the same words elsewhere](/docs/native/android/redaction#what-gets-removed), such as in a comment or a link.
 
 [Redact a document](/docs/native/android/redaction) covers marking by hand, the label over a redaction, and what gets
 removed.
@@ -786,7 +857,8 @@ removed.
 `AnnotationCapability` covers the document's annotations as a whole and hands out four parts:
 
 * `selection` selects and edits the selected annotations. Its `update`, `delete` and
-  `updateLink` return an `AnnotationBatchResult` instead of throwing for one that failed. The other
+  `updateLink` return an `AnnotationBatchResult` instead of throwing for one that failed. One they skipped, such as a
+  locked one, is in `applied` too. The other
   calls that change annotations, such as `rotate` and `group`, throw.
 * `tools` reads and writes each tool's defaults. Tools that share a preset share their defaults.
 * `drafts` drives the plugin's own drawing and typing from your controls.

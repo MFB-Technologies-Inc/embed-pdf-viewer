@@ -11,7 +11,9 @@ ready-made builder screen: the form plugin gives you the tools, the selection an
 you draw the toolbar and the panels. To fill a form in, see
 [Fill forms and handle signatures](/docs/native/android/forms-and-signatures).
 
-Everything here changes the document, so it needs the `doc.forms.modify` permission.
+Everything here changes the document, so it needs the `doc.forms.modify` permission. Moving or restyling a
+box needs `doc.annotate.modify` too. The one
+exception is [`setButtonImage`](/docs/native/android/build-forms#buttons-and-image-fields), which only needs the right to fill in.
 `form.canDesign()` says whether the user has it. On a signed document, a change the signatures don't
 allow is refused with `permission-denied`.
 
@@ -31,13 +33,15 @@ val config = ViewerConfigBuilder()
 ```
 
 Design mode is on while `ToolId.FORM_EDIT` or a field tool is active. The pointer, `PAN` and
-`FORM_FILL` fill the form in, and any other tool only shows it. In a suspend function, use the
+`FORM_FILL` fill the form in, and any other tool only shows it. In `PdfReader` only the default tool, which is
+the pointer unless you change it, does: under `PAN` or `FORM_FILL` a tap on a field does nothing. Call
+`activateDefaultTool()` to go back to filling in. In a suspend function, use the
 started `viewer` and open `document` to switch.
 
 ```kotlin
 val hub = viewer.interaction(document)
 if (on) {
-    // The next tap places a text field, selects it and leaves form-edit active.
+    // Each tap on an empty spot now places a text field and selects it.
     hub.activateTool(ToolId.FORM_TEXT)
 } else {
     // Back to the pointer, which fills forms in.
@@ -49,14 +53,16 @@ println("designing: ${viewer.form(document).isDesigning()}")
 In design mode a tap selects a field instead of filling it in. `form.selectedField()` and
 `form.selectedFields()` return the selected fields, and the calls on
 `viewer.annotations(document).selection` work on their boxes: `rotate(90.0)`, `resetRotation()` and
-`delete()`. Outside design mode the annotation plugin doesn't know the boxes, and a call that names
+`delete()`. Outside design mode the annotation plugin doesn't know the boxes, and a change that names
 one throws `not-found`. `PdfReader` needs its `TOOLS` feature to place fields, and
 [you draw the selection outline](/docs/native/android/compose-reader#select-move-and-resize-annotations).
 
 ## Place fields with a tool
 
-A tap places a field of the size below, and a drag draws its box. The new field is selected and
-`FORM_EDIT` becomes the active tool. Fields are named after their kind: `text_1`, `text_2`.
+A tap on an empty part of the page places a field of the size below, and a drag draws its box. A press
+on a field or an annotation selects or moves that instead. The new field is selected and the tool stays
+active, so the next tap on an empty part places another. To go back to `FORM_EDIT` after each field, set
+`"afterCreate": {"tool": "default"}` in the [annotation settings](/docs/native/android/annotations#change-the-settings). Fields are named after their kind: `text_1`, `text_2`.
 
 | Tool                                  | Field                       | Size of a tap, in points |
 | ------------------------------------- | --------------------------- | ------------------------ |
@@ -100,8 +106,8 @@ form.setDesignAssignment(signer)
 Pass `FormFieldAssignmentAnyone` for fields any signer may fill in, or `FormFieldAssignmentUnassigned`
 to take a field back. A signature field and a date of signing always need a person: giving one to
 anyone throws `invalid-input`, and while the design assignment is anyone their tools place nothing.
-`canAssign` needs the right to change that group, `fields:set-group:group=<id>` or
-`fields:set-group:all`.
+Giving a field to a group needs `fields:set-group:group=<id>` or `fields:set-group:all`, except the
+user's own group. Giving it to anyone needs `fields:set-group:all`. Taking it back needs neither.
 
 [Place the fields](/docs/native/android/signing-flow#place-the-fields) creates each signer's fields from code, and says
 what the signing tools' fields do later.
@@ -131,6 +137,11 @@ return document
 `defaults` takes the [look keys](/docs/native/android/build-forms#style-a-widget). The list replaces the one you set before, so send
 all your tools each time. An entry with a built-in tool's id and no `extends` changes that tool.
 Documents that are already open keep the tools they have.
+
+> Note: `updateSettings` only checks that `toolsJson` is a JSON list. An entry with a mistake, such as
+> an unknown tool in `extends` or an id that's already taken, makes every document you open after it
+> fail. Set a corrected list, or call `resetSettings()`, and documents open again. Both need a document
+> that's still open. With none open, start a new viewer; with `PdfReader`, call `model.close()` and open again.
 
 ## Create fields from code
 
@@ -166,22 +177,30 @@ form.addWidget(
 ```
 
 `addWidget` works for every kind. For a text field it adds a second box that shows the same value.
-For a checkbox, give each box its own `exportValue` to make the boxes a choice. Leave out the bounds
+For a choice between boxes, use a radio group. A checkbox whose boxes each have their own `exportValue` is
+one too, but only from code: in `PdfReader` a tap on any of its boxes checks the first, or clears the field
+when one is checked. And [exported values](/docs/native/android/forms-and-signatures#store-values-and-fill-them-in-later) don't
+say which box is checked, and a copy made by [`import`](/docs/native/android/build-forms#copy-a-design-to-another-document) or by `duplicate`
+with `values` checks the first. Set the right one again with
+`setValue(FormValueInputValue(exportValue), ref)`. Leave out the bounds
 and the new box goes next in line after the last one, with the same size and look. A radio button
-without an `exportValue` gets the next free `Choice1`, `Choice2`.
+you add without an `exportValue` gets the next free `Choice2`, `Choice3`. In `create` each needs one.
 
-Members that don't belong to a kind throw `invalid-input`. The ones marked JSON have no typed member:
+`update` throws `invalid-input` for a member that doesn't belong to the kind. `create` with JSON checks
+less: an on or off setting of another kind, or a `defaultValue` on a kind that has none, is ignored without an
+error. `edit` on a list box, or `multiSelect` on a dropdown, also loses every other on or off setting in the
+call, `required` and `readOnly` included. The ones marked JSON have no typed member:
 pass them to [`create` or `update` as JSON](/docs/native/android/build-forms#change-a-field).
 
-| `family`     | Its own settings                               | JSON only                               |
-| ------------ | ---------------------------------------------- | --------------------------------------- |
-| `TEXT`       | `format`, `defaultValue`, `maxLength`          | `multiline`, `password`, `comb`         |
-| `CHECKBOX`   | `exportValue` of each box, `Yes` when left out |                                         |
-| `RADIO`      | `exportValue` of each button                   | `noToggleToOff`, `radiosInUnison`       |
-| `COMBOBOX`   | `options`, `format`, `defaultValue`            | `edit`                                  |
-| `LISTBOX`    | `options`                                      | `multiSelect`, `defaultValue` as a list |
-| `PUSHBUTTON` | `takesImage`, `layout`                         |                                         |
-| `SIGNATURE`  |                                                |                                         |
+| `family`     | Its own settings                                                                                           | JSON only                               |
+| ------------ | ---------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| `TEXT`       | `format`, `defaultValue`, `maxLength`                                                                      | `multiline`, `password`, `comb`         |
+| `CHECKBOX`   | `exportValue` of each box. Left out, it's `Yes` from `create`, and the first box's value from `addWidget`. |                                         |
+| `RADIO`      | `exportValue` of each button                                                                               | `noToggleToOff`, `radiosInUnison`       |
+| `COMBOBOX`   | `options`, `format`, `defaultValue`                                                                        | `edit`                                  |
+| `LISTBOX`    | `options`                                                                                                  | `multiSelect`, `defaultValue` as a list |
+| `PUSHBUTTON` | `takesImage`, `layout`                                                                                     |                                         |
+| `SIGNATURE`  |                                                                                                            |                                         |
 
 Every kind takes `name`, `alternateName`, `mappingName`, `readOnly`, `required`, `noExport`,
 `purpose`, `placeholder` and either `groupId` or `assignment`, not both. `FormCreateFieldInput` has
@@ -189,7 +208,10 @@ only some of these, and `maxLength` and `defaultValue` aren't among them. Set th
 
 ### Buttons and image fields
 
-A push button does what its action says. An image field is a push button with `takesImage`, and the
+A push button does what its action says, in a viewer with the actions plugin. Without it a press does
+nothing. Add `.actions(ActionsConfig())` to your config, or with `PdfReader` pass
+`configure = { it.actions(ActionsConfig()) }` to its model.
+[Decide what a PDF may do](/docs/native/android/links-and-actions#decide-what-a-pdf-may-do) has the rules. An image field is a push button with `takesImage`, and the
 person who fills in the form puts a picture in it.
 
 ```kotlin
@@ -222,21 +244,26 @@ form.updateWidget(
 ```
 
 To give a button a picture of its own, such as a logo, call `form.setButtonImage(ref, bytes)` with a
-PNG, a JPEG or a one-page PDF, and pass `null` to take it out. Undo doesn't cover that call. The
-widget's `layout` places the picture against the caption: `caption`, `image`, `caption-below`,
-`caption-above`, `caption-right`, `caption-left` or `caption-over`.
+PNG, a JPEG or a one-page PDF, and pass `null` to take it out. Undo doesn't cover that call, and
+anyone who may fill the button's field in may make it: `doc.forms.fill` is enough.
+
+The picture shows only if the widget's `layout` has room for it. A button or image field you create from code
+without a `layout` gets `caption`, which hides it. Pass a `layout` to `create`, or change it with
+`form.updateWidget(widget, """{"layout":"image"}""")`. `image` shows the picture alone, and `caption-below`,
+`caption-above`, `caption-right`, `caption-left` and `caption-over` add the caption at that spot.
 
 ## Change a field
 
 ```kotlin
 val form = viewer.form(document)
-form.update(
+val renamed = form.update(
     comments,
     // `clear` removes a setting; a member you leave out stays as it is.
     FormFieldPatch(name = "remarks", alternateName = "Anything else?", clear = listOf(FormFieldPatchKey.MAX_LENGTH)),
 )
-// The settings the typed patch doesn't have.
-form.update(comments, """{"multiline":true}""")
+// The settings the typed patch doesn't have. After a rename, use the ref that came back:
+// one made from the old name no longer matches.
+form.update(renamed.fieldRef, """{"multiline":true}""")
 // The list replaces the old one whole.
 form.update(country, FormFieldPatch(options = listOf(FormChoiceOptionInput("Luxembourg", "lu"))))
 ```
@@ -244,7 +271,7 @@ form.update(country, FormFieldPatch(options = listOf(FormChoiceOptionInput("Luxe
 `clear` takes `ALTERNATE_NAME`, `MAPPING_NAME`, `DEFAULT_VALUE`, `MAX_LENGTH`, `PURPOSE`, `FORMAT`,
 `GROUP_ID` and `PLACEHOLDER`. A new `name` replaces the last part of the full name, so
 `applicant.comments` becomes `applicant.remarks`. The field stays under its parent. New options drop a
-choice that's no longer among them, and a `maxLength` below the length of the current value is
+choice that's no longer among them, except in an editable dropdown, which keeps it as typed text. A `maxLength` below the length of the current value is
 refused.
 
 ### Say what a field is for
@@ -260,8 +287,12 @@ placeholder is never the field's value and isn't exported. Both texts are
 
 ### Dates and times
 
-`format` makes a text field or a dropdown take only a date or a time, with no script. The field
-rewrites what the user types in its pattern.
+`format` makes a text field or a dropdown take only a date or a time, and you write no script. The page shows
+the date in the field's pattern, and the field's value stays [as the user typed it](/docs/native/android/forms-and-signatures#fill-in-dates).
+
+> Important: In the PDF, a format is two scripts. With [PDF JavaScript](/docs/native/android/plugins#enable-pdf-javascript) on, a
+> text field with a `format` can't be filled in with this version: `setValue` throws `operation-failed`.
+> Leave JavaScript off for a form with such fields. The viewer then checks the dates itself.
 
 ```kotlin
 return viewer.form(document).create(
@@ -312,7 +343,9 @@ form.reorderCalculations(listOf(total), FormCalculationPositionEnd)
 
 Fields calculate in the order of `form.snapshot()?.calculationOrder`. Put a field that reads another
 calculated field after it, or it uses the old result. Scripts run only in a viewer with
-[PDF JavaScript](/docs/native/android/plugins#enable-pdf-javascript).
+[PDF JavaScript](/docs/native/android/plugins#enable-pdf-javascript), where a change that needs more than one script
+fails in this version. That includes a form with two or more calculated fields, and any text field with
+a date or time format or a `keystroke` script.
 
 ### Build a settings panel
 
@@ -375,7 +408,7 @@ To change which box is on top, stay in design mode and call
 
 `actions` in the same JSON says what a widget does on an event: `activate`, `mouseDown`, `mouseUp`,
 `cursorEnter`, `cursorExit`, `focus`, `blur`, `pageOpen`, `pageClose`, `pageVisible` or
-`pageInvisible`. `null` removes one.
+`pageInvisible`. `null` removes one. They run only with the [actions plugin](/docs/native/android/build-forms#buttons-and-image-fields).
 
 | `type`        | Members                                                                                    |
 | ------------- | ------------------------------------------------------------------------------------------ |
@@ -401,7 +434,7 @@ return copy.fields.single()
 ```
 
 `duplicateWidgets` copies boxes: a radio button becomes one more button of its group, and any other
-box becomes a new field.
+box becomes a new field. Boxes of one field that you copy together become one new field.
 
 `repeat` puts a field at the same place on more pages. Initials are the usual case.
 
@@ -412,7 +445,7 @@ val initials = form.create(
         family = FormFieldFamily.PUSHBUTTON,
         name = "initials",
         page = page,
-        bounds = Rect(x = 500.0, y = 780.0, width = 72.0, height = 36.0),
+        bounds = Rect(x = 500.0, y = 740.0, width = 72.0, height = 36.0),
         purpose = "initials",
         takesImage = true,
         layout = FormWidgetLayout.IMAGE,
@@ -424,8 +457,9 @@ println("${repeated.fields.size} more pages ask for initials")
 
 An image field repeats as a separate field per page, so each page gets its own initials. A field
 that holds a value repeats as more boxes of the same field, so filling in one fills in all. Set
-`repeatAs` to choose yourself. Pages that already show the field are skipped, and a signature field
-can't repeat. `canRepeat(ref)` tells you beforehand.
+`repeatAs` to choose yourself. As boxes, pages that already show the field are skipped. As separate
+fields, only the page you repeat from is, so a second call adds a second set. A signature field can't
+repeat. `canRepeat(ref)` tells you beforehand.
 
 | Call                        | What goes                                                   |
 | --------------------------- | ----------------------------------------------------------- |
@@ -433,10 +467,14 @@ can't repeat. `canRepeat(ref)` tells you beforehand.
 | `deleteWidget(widget)`      | One box, from the page and from its field                   |
 | `removeWidget(widget, ref)` | One box leaves its field but stays on the page, in no field |
 
+In a PDF from another app, a field and its only box can be one object. Both widget calls then throw
+`invalid-input`: use `delete(ref)`.
+
 ## Copy a design to another document
 
 `export` writes fields as JSON text: their settings, boxes, values, button pictures, scripts and
-calculation order. `import` creates them in another document.
+calculation order. A field with `noExport` goes without its value or picture, and a signature field
+without its signature. `import` creates them in another document.
 
 ```kotlin
 // JSON text: keep it in a file or a database, or import it right away.
@@ -447,11 +485,11 @@ println("${result.fields.size} fields copied")
 println("left out: ${result.droppedJson}")
 ```
 
-| Option        | Values                                                                                                                                                                                                    |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pages`       | `"same"` (default) matches the document's own page refs, for the file the design came from. `"by-position"` matches first page to first page. A list of `{"from":…,"to":…}` page refs maps them yourself. |
-| `attribution` | `"restore"` (default) keeps who created each field and needs `doc.forms.import`. `"stamp"` records the current user.                                                                                      |
-| `values`      | `false` leaves the fields empty                                                                                                                                                                           |
+| Option        | Values                                                                                                                                                                                                                                                                                                            |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pages`       | `"same"` (default) matches the document's own page refs, for the file the design came from. `"by-position"` matches first page to first page. A list of `{"from":…,"to":…}` page refs maps them yourself.                                                                                                         |
+| `attribution` | `"restore"` (default) keeps who created each field and needs `doc.forms.import`. `"stamp"` records the current user, and needs the [right to give fields](/docs/native/android/build-forms#undo-events-and-permissions) to the groups they're in, or to anyone. Without it the import throws `permission-denied`. |
+| `values`      | `false` leaves the fields empty                                                                                                                                                                                                                                                                                   |
 
 Every page the fields use must map to a page, or the import throws before it changes anything. These
 parts are left out instead, and listed in `droppedJson` with a `reason`:
@@ -481,19 +519,25 @@ println("${report.getInt("fieldsLinked")} fields and ${report.getInt("widgetsLin
 println("${report.getInt("fieldsUnrepairable")} fields can't be repaired")
 ```
 
-`bakeAppearances` also redraws every field, for a file whose snapshot has `needsAppearances`. Running
-it again changes nothing. You can't undo a repair.
+`bakeAppearances` also draws each box that has no appearance of its own in the file, and redraws them
+all when the form's snapshot has `needsAppearances`. It leaves buttons and signature fields alone.
+Running a repair again changes nothing in the form. You can't undo a repair, or any change made before
+it, so repair before the user starts editing.
 
 ## Undo, events and permissions
 
 Each call is one undo step, an import or a repeat over many pages included. `observeEvents()` reports
-`FormEventFieldCreated`, `FormEventFieldUpdated` and `FormEventFieldDeleted` for your own changes, for
-undo, and for other people's. `FormEventDesignGroupChanged` and `FormEventGroupsChanged` tell a signer
+`FormEventFieldCreated`, `FormEventFieldUpdated` and `FormEventFieldDeleted` for your own changes and for
+undo. Four changes have no form event: undoing a delete or redoing a create, `updateWidget`,
+`reorderCalculations`, and changing which box is on top. Moving, resizing, turning or restyling a box by
+touch or through the annotation selection counts as `updateWidget`. For the first, collect `HistoryEventUndone` from the history plugin, which covers redo too. `FormEventDesignGroupChanged` and `FormEventGroupsChanged` tell a signer
 picker to update.
 
-| To                                      | You need                              | Check                                      |
-| --------------------------------------- | ------------------------------------- | ------------------------------------------ |
-| Create, change, move or remove fields   | `doc.forms.modify`                    | `canDesign()`                              |
-| Write scripts, links and submit actions | `doc.forms.script` too                | `canWriteScripts()`                        |
-| Give a field to a group                 | `fields:set-group` for that group too | `canAssign(assignment)`, `canSetGroup(id)` |
-| Import and keep who created the fields  | `doc.forms.import` too                | `canRestoreAttribution()`                  |
+| To                                                         | You need                              | Check                                                                    |
+| ---------------------------------------------------------- | ------------------------------------- | ------------------------------------------------------------------------ |
+| Create, change or remove fields                            | `doc.forms.modify`                    | `canDesign()`                                                            |
+| Move, turn or restyle a box, or set its caption or actions | `doc.annotate.modify` too             | None: `canDesign()` doesn't check it, and a drag without it does nothing |
+| Write scripts, links and submit actions                    | `doc.forms.script` too                | `canWriteScripts()`                                                      |
+| Give a field to a group other than the user's own          | `fields:set-group` for that group too | `canAssign(assignment)`, `canSetGroup(id)`                               |
+| Give a field to anyone                                     | `fields:set-group:all` too            | `canAssign(FormFieldAssignmentAnyone)`                                   |
+| Import and keep who created the fields                     | `doc.forms.import` too                | `canRestoreAttribution()`                                                |

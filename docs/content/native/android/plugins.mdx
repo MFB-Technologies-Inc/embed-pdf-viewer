@@ -98,7 +98,7 @@ call it the hub.
 | `outline`      | none                                   | `OutlineCapability`, `OutlineModel`, `OutlinePanel`                                                         | `outline = true`                                                                                                                                     |
 | `attachment`   | none                                   | `AttachmentCapability`, `AttachmentModel`, `AttachmentPanel`                                                | `attachment = true`                                                                                                                                  |
 | `form`         | `FORMS`                                | `FormCapability`, `FormLayerModel`, `FormLayer`                                                             | `interaction = true, form = FormConfig()`                                                                                                            |
-| `redaction`    | none                                   | `RedactionCapability`                                                                                       | `interaction = true, annotation = "", redaction = RedactionConfig()`                                                                                 |
+| `redaction`    | none                                   | `RedactionCapability`                                                                                       | `interaction = true, annotation = "", redaction = RedactionConfig()` (with `selection = true` for the redact tool)                                   |
 | `measurement`  | none                                   | `MeasurementCapability`                                                                                     | `interaction = true, annotation = "", measurement = MeasurementConfig()`                                                                             |
 | `stamp`        | none                                   | `StampCapability`, `FileStampLibraryStore`                                                                  | `stamp = StampConfig()` (with `interaction = true, annotation = ""` to place)                                                                        |
 | `page-edit`    | none                                   | `PageEditCapability`                                                                                        | `pageEdit = true`                                                                                                                                    |
@@ -139,6 +139,9 @@ package ships:
 > Note: The facade targets Kotlin callers. Its API can surface generated `uniffi.*` types
 > through typealiases. The supported API is `com.embedpdf.*`. An engine change can rename a
 > generated type without notice.
+
+The annotation tools that work on text, such as `HIGHLIGHT`, `UNDERLINE` and `REDACT`, need `selection`.
+Without it they aren't registered, and activating one throws `NOT_FOUND`.
 
 Some calls need a second plugin and throw `UNSUPPORTED` when it is absent.
 `RedactionCapability.markSelection()` needs `selection` and `markMatches()` needs `search`.
@@ -212,15 +215,15 @@ val viewer = PdfViewer(
 viewer.setCommandsPlatform(platform)
 ```
 
-| List          | Commands                                                                                                                                                                   |
-| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `STAGE`       | `zoom:in`, `zoom:out`, `zoom:fit-width`, `zoom:fit-page`, `page:next`, `page:previous`, `page:first`, `page:last`, `view:rotate-clockwise`, `view:rotate-counterclockwise` |
-| `INTERACTION` | `tool:pointer`, `tool:pan`, `tool:zoom`, and `tool:<id>` for every other registered tool                                                                                   |
-| `SELECTION`   | `selection:copy`                                                                                                                                                           |
-| `ANNOTATION`  | `annotation:delete`                                                                                                                                                        |
-| `HISTORY`     | `history:undo`, `history:redo`                                                                                                                                             |
-| `RENDER`      | `tool:snapshot`, `snapshot:copy`, `snapshot:save`, `snapshot:clear`                                                                                                        |
-| `DOCUMENT`    | `document:download`, `document:print`                                                                                                                                      |
+| List          | Commands                                                                                                                                                                                                                                                                           |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `STAGE`       | `zoom:in`, `zoom:out`, `zoom:fit-width`, `zoom:fit-page`, `page:next`, `page:previous`, `page:first`, `page:last`, `view:rotate-clockwise`, `view:rotate-counterclockwise`. The Compose readers [don't turn the pictures of the pages](/docs/native/android/viewing#turn-the-view) |
+| `INTERACTION` | `tool:pointer`, `tool:pan`, `tool:zoom`, and `tool:<id>` for every other registered tool                                                                                                                                                                                           |
+| `SELECTION`   | `selection:copy`                                                                                                                                                                                                                                                                   |
+| `ANNOTATION`  | `annotation:delete`                                                                                                                                                                                                                                                                |
+| `HISTORY`     | `history:undo`, `history:redo`                                                                                                                                                                                                                                                     |
+| `RENDER`      | `tool:snapshot`, `snapshot:copy`, `snapshot:save`, `snapshot:clear`                                                                                                                                                                                                                |
+| `DOCUMENT`    | `document:download`, `document:print`                                                                                                                                                                                                                                              |
 
 A list doesn't install its plugin. Without the plugin its commands are there, but disabled or
 hidden. `document:print` never prints, because printing isn't implemented. For an open document
@@ -304,6 +307,16 @@ JavaScriptSandboxEngineFactory(context).use { scripts ->
 > Note: PDF JavaScript needs API 26 and a WebView for which `JavaScriptSandbox.isSupported()`
 > is true. The viewer runs without scripts when the sandbox isn't available and reports the
 > reason through `observeReportedErrors()`.
+
+> Important: In this version, a change that runs more than one field script fails with
+> `operation-failed` and the message `ScriptBudget.maxExecutionMs must be a positive safe integer`,
+> and the value isn't set. A text field with a `keystroke` script is affected, because that script runs
+> twice, and every text field with a date or time format has one. So is a field with both a `validate`
+> and a `format` script, and a form with two or more calculated fields. `setValues` and `importValues` don't throw for it: they
+> list the field in `failed`. A larger budget doesn't help. Leave JavaScript off for forms like
+> these. Totals then aren't calculated, but dates are still checked. If you need JavaScript for something else, set the
+> form's [`validation`](/docs/native/android/forms-and-signatures#change-how-fields-look-and-what-can-be-filled-in) to `NONE`
+> instead, which also stops the date checks on a write.
 
 > Important: A script that runs past its time budget, 50 ms by default, is abandoned. On a WebView
 > whose sandbox can't stop a running script, that script runs on, and the viewer reports

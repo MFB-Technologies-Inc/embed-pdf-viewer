@@ -21,7 +21,7 @@ suspend fun addReadAloudCommand(viewer: PdfViewer, toggle: suspend (documentId: 
     viewer.commands().register(
         CommandDefinition(
             id = "app:read-aloud",
-            labelKey = "Read aloud", // shown as is until a language has a string under this key
+            labelKey = "Read aloud", // shown as is without the i18n plugin; with it, add a string under this key
             icon = "speaker",
             shortcuts = listOf("Mod+Shift+R"),
             categories = listOf("app"),
@@ -54,14 +54,16 @@ put that state in `setAppState`, as `setReading` does. Every hook reads it as `a
 the change makes every command answer again. It holds one JSON value for all commands, so keep it
 small.
 
-The label is the `labelKey` itself until the [i18n plugin](/docs/native/android/appearance#choose-the-languages) has a
-string for the command's id or for that key. For a label with a value in it, such as "Close 3 files",
+Without the i18n plugin, the label is the `labelKey` itself. With it,
+[add a string](/docs/native/android/appearance#choose-the-languages) for the command's id or for that key in your fallback
+language, or the label is the command's id. For a label with a value in it, such as "Close 3 files",
 register the command again with the new `labelKey` and `replace = true`.
 
 An icon is only a name. The packages have no artwork for commands, so map the names to drawables of
 your own. The standard commands use `zoom-in`, `zoom-out`, `fit-width`, `fit-page`, `next-page`,
 `previous-page`, `first-page`, `last-page`, `rotate-clockwise`, `rotate-counterclockwise`, `copy`,
 `delete`, `undo`, `redo`, `download` and `print`, and a tool's command uses the tool's id.
+`document:print` never runs on Android: the library has no printer, so replace it with your own.
 
 ## Replace a built-in command
 
@@ -104,10 +106,11 @@ return refusal?.message // "Download isn't allowed", say. null when it may run, 
 A [`ResolvedCommand`](/docs/native/android/commands-and-tools#build-a-toolbar) carries the same sentence as `disabledReason` while it's
 shown disabled for one of the last two reasons.
 
-Only `document:download`, `document:print` and `tool:snapshot` report `NOT_ALLOWED`. The others are
-just disabled. A command of yours can't declare the permission it needs either. Read it with
-[`viewer.allows`](/docs/native/android/permissions) when the document opens, keep the answer, and return it from
-`enabled`. Use `locked` when you want a sentence with it:
+Only `document:download`, `document:print` and, from the `RENDER` list, `tool:snapshot` report `NOT_ALLOWED`, and
+`document:print` always does for an open document, unless you replace it. The others are just disabled. A command of
+yours can't declare the permission it needs either. Read it with [`viewer.allows`](/docs/native/android/permissions)
+when the document opens, keep the answer, and return it from `enabled`. Use `locked` when you want a
+sentence with it:
 
 ```kotlin
 viewer.commands().register(
@@ -133,15 +136,16 @@ document".
 ## Turn features off
 
 A category covers a group of commands. The standard ones are `zoom`, `page`, `view`, `tool`,
-`selection`, `annotation`, `history`, `snapshot` and `document`. Turning off `annotations` also turns
-off `annotations.highlight`, so you can nest your own with dots.
+`selection`, `annotation`, `history`, `snapshot` and `document`. You can nest your own with dots:
+turning off `app` also turns off `app.reading`. `snapshot` covers copying, saving and clearing a picture
+that's been taken. The tool that takes one is in `tool`, so turn off `tool:snapshot` by its id too.
 
 ```kotlin
 val commands = viewer.commands()
 commands.updateSettings(
     CommandsSettingsPatch(
         disabledCategories = listOf("history", "snapshot"),
-        disabledCommands = listOf("document:print"),
+        disabledCommands = listOf("document:print", "tool:snapshot"),
         notAllowed = NotAllowedMode.DISABLE, // show what the PDF forbids as disabled, with the reason
     ),
 )
@@ -325,8 +329,10 @@ Box(
 ) { reader() }
 ```
 
-When several commands share a key, the one that can run now wins. A command that isn't allowed or is
-locked still matches, with its `refusal`, so you can say why nothing happened.
+When several commands share a key, the one that can run now wins. A command that's turned off, not
+allowed or locked still matches, with its `refusal`, so you can say why nothing happened. To stay
+silent about a command you turned off yourself, skip the message when `refusal.reason` is
+`CommandRefusalReason.TURNED_OFF`.
 
 If you do catch keys before a text field, pass `inTextField = true` while it has the focus. No
 command matches then: neither the standard commands nor yours can ask for keys in a text field.
@@ -454,14 +460,15 @@ A Compose `DropdownMenu` keeps its own state and needs none of this.
 A tool decides what a touch on the page does. The viewer has these before any other plugin adds its
 own:
 
-| Tool              | A drag                                                                     | Also                                            |
-| ----------------- | -------------------------------------------------------------------------- | ----------------------------------------------- |
-| `ToolId.POINTER`  | selects text                                                               | selects annotations, fills forms, follows links |
-| `ToolId.PAN`      | scrolls                                                                    | moves annotations, fills forms, follows links   |
-| `ToolId.ZOOM`     | nothing: [drive it yourself](/docs/native/android/viewing#zoom-to-an-area) | none of these                                   |
-| `ToolId.SNAPSHOT` | takes a picture of an area                                                 | comes with the render plugin                    |
+| Tool              | A drag                                                                                                | Also                                            |
+| ----------------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| `ToolId.POINTER`  | selects text, once [it's read](/docs/native/android/commands-and-tools#get-the-text-ready-for-a-tool) | selects annotations, fills forms, follows links |
+| `ToolId.PAN`      | scrolls                                                                                               | moves annotations, fills forms, follows links   |
+| `ToolId.ZOOM`     | nothing: [drive it yourself](/docs/native/android/viewing#zoom-to-an-area)                            | none of these                                   |
+| `ToolId.SNAPSHOT` | takes a picture of an area                                                                            | comes with the render plugin                    |
 
-In `StageReader` and `PdfReader` a drag under the default tool always scrolls instead: see
+In `StageReader` and `PdfReader` a drag under the default tool always scrolls instead, and form fields
+take touches only under that tool: see
 [Know what a touch does](/docs/native/android/compose-reader#know-what-a-touch-does).
 
 Each document has its own active tool, so switching tabs doesn't carry it over. Disable the button of
@@ -500,27 +507,59 @@ if (tools != null && annotating) {
 
 `PdfReader` takes such a list as its `tools` parameter and follows it when it changes.
 
+### Get the text ready for a tool
+
+A tool that works on text, such as `HIGHLIGHT`, `REDACT` or a `POINTER` that isn't the default, needs the page's
+text in memory when the drag starts. The readers don't read it for you. Until it's there, the first drag with
+`HIGHLIGHT` on a page makes nothing, `REDACT` always draws a box, and `POINTER` doesn't select. So read the
+text of each page that comes on screen, with this in the reader's
+[`pageOverlay`](/docs/native/android/compose-reader#draw-over-a-page-and-take-its-touches):
+
+```kotlin
+/** Reads a page's text once it's on screen, for the tools that need it. Call it from `pageOverlay`. */
+@Composable
+fun ReadTextForTools(visiblePage: StageVisiblePage, session: PdfReaderModel.Session) {
+    LaunchedEffect(session, visiblePage.page) {
+        try {
+            session.viewer.selection(session.document).ensureLoaded(visiblePage.page)
+        } catch (e: PdfException) {
+            Log.w("Reader", e.detail) // the document closed, say
+        }
+    }
+}
+```
+
+It needs the `selection` plugin, which the reader's `SELECTION` feature installs, and costs one read per page. A
+long press under the default tool reads the text by itself.
+
 ### Hold a tool for a moment
 
 `pushTool` switches and remembers the tool from before, and `popTool` goes back to it. Hold Space to
-pan:
+pan, in a reader with `TOOLS` or your own [scroll handler](/docs/native/android/compose-reader#compose-the-pieces):
 
 ```kotlin
 val scope = rememberCoroutineScope()
-Box(
-    Modifier.onKeyEvent { event ->
-        if (event.key != Key.Spacebar) return@onKeyEvent false
-        val held = event.nativeKeyEvent.repeatCount > 0 // Android repeats a held key
-        scope.launch {
-            try {
-                if (event.type == KeyEventType.KeyUp) interaction.popTool()
-                else if (!held) interaction.pushTool(ToolId.PAN)
-            } catch (e: PdfException) {
-                Log.w("Reader", e.detail) // the document closed, say
-            }
+var held by remember { mutableStateOf(false) }
+fun hold(down: Boolean) {
+    if (down == held) return // Android repeats a held key
+    held = down
+    scope.launch {
+        try {
+            if (down) interaction.pushTool(ToolId.PAN) else interaction.popTool()
+        } catch (e: PdfException) {
+            Log.w("Reader", e.detail) // the document closed, say
         }
-        true
-    },
+    }
+}
+Box(
+    Modifier
+        // Without the focus the key's lift doesn't arrive here.
+        .onFocusChanged { if (!it.hasFocus) hold(false) }
+        .onKeyEvent { event ->
+            if (event.key != Key.Spacebar) return@onKeyEvent false
+            hold(event.type == KeyEventType.KeyDown)
+            true
+        },
 ) { reader() }
 ```
 
@@ -538,6 +577,10 @@ interaction.activateDefaultTool() // this document is open already; later ones s
 
 The setting belongs to the viewer, but you reach it through a document, so the first one needs the
 second call. `resetSettings()` goes back to `POINTER`.
+
+The readers scroll with a drag under the default tool, whichever it is, and send it to any other tool.
+So with `PAN` as the default, `PAN` no longer moves or resizes annotations, and a drag under `POINTER`
+selects text instead of scrolling, once [the page's text is read](/docs/native/android/commands-and-tools#get-the-text-ready-for-a-tool).
 
 ### Make a tool of your own
 
@@ -562,11 +605,11 @@ class PinHandler(private val onPin: (PageRef, Point) -> Unit) : InteractionHandl
     override fun onCancel(sample: PointerSample) {}
 }
 
-/** Adds the tool to one document. Unregister both to take it out. */
+/** Adds the tool to one document. To take it out, call activateDefaultTool() if it's active, then unregister both. */
 suspend fun addPinTool(viewer: PdfViewer, document: DocumentInfo, onPin: (PageRef, Point) -> Unit): List<Registration> {
     val interaction = viewer.interaction(document)
     val tool = interaction.registerTool(
-        InteractionTool(id = PIN.value, cursor = "crosshair", enables = emptyList(), touch = InteractionToolTouch.TAP),
+        InteractionTool(id = PIN.value, cursor = "crosshair", enables = emptyList()),
     )
     val handler = interaction.registerHandler(PinHandler(onPin), id = "app-pin", priority = 100.0)
     interaction.activateTool(PIN)
@@ -576,8 +619,12 @@ suspend fun addPinTool(viewer: PdfViewer, document: DocumentInfo, onPin: (PageRe
 
 `enables` names what else stays live: `text-select`, `scroll`, `annotation-edit`, `form-fill` and
 `link-nav` are the ones the built-in tools use most. An empty list gives your handler the touch with
-nothing in the way. A higher `priority` is asked first. The handler
-runs on the viewer's thread, so return quickly and don't wait for a viewer call in it. Pass a
+nothing in the way. While the tool is active one finger scrolls only from the space between pages, and a drag
+that starts on a page drops the pin where it lifts. Without `TOOLS` in the reader, even that needs the stage's
+[scroll handler](/docs/native/android/compose-reader#compose-the-pieces). A tool's id stays active after you unregister it, so
+call `activateDefaultTool()` first, then unregister the tool and its handler. The Android readers ignore a tool's `touch`. A higher `priority` is asked first. The handler
+runs on the viewer's thread, so return quickly, don't wait for a viewer call in it, and
+[let no exception out](/docs/native/android/concepts#errors). Pass a
 `ToolPermission` to `registerTool` when only some users may have it.
 
 The tool belongs to one document: add it after each open. With the `INTERACTION` list of

@@ -27,7 +27,9 @@ name, and the comment a named reply answers. You can't leave the replies out. Fo
 included: see
 [Store values and fill them in later](/docs/native/android/forms-and-signatures#store-values-and-fill-them-in-later).
 
-The call waits for changes still on their way to the engine, so the text is up to date.
+The call waits for changes still on their way to the engine, so the text is up to date. An ink
+stroke that still [waits for the next one](/docs/native/android/annotations#join-and-straighten-ink-strokes), 800 ms by
+default, isn't in it.
 
 ## Import
 
@@ -62,6 +64,10 @@ options:
 | `"by-position"`           | the first page to the first, the second to the second |
 | a list of `from` and `to` | the page you name                                     |
 
+With any of them, the whole import throws `invalid-input` when an annotation is on a page that has
+no match in the document, or links to one. If the other document has fewer pages, export only the
+ones it has.
+
 This copies one page's annotations to a page of another document:
 
 ```kotlin
@@ -88,13 +94,23 @@ doesn't have throws `not-found`.
 
 ### Choose whose they are
 
-| `attribution`            | Author, dates and names                    | Needs                                                                 |
-| ------------------------ | ------------------------------------------ | --------------------------------------------------------------------- |
-| `"restore"`, the default | as they were                               | `doc.annotate.modify`, `doc.annotate.import` and `annotations:create` |
-| `"stamp"`                | the viewer's own user, now, with new names | `annotations:create`                                                  |
+| `attribution`            | Author, dates and names        | Needs                                                                               |
+| ------------------------ | ------------------------------ | ----------------------------------------------------------------------------------- |
+| `"restore"`, the default | as they were                   | `doc.annotate.modify`, `doc.annotate.import` and `annotations:create`               |
+| `"stamp"`                | no author, now, with new names | `annotations:create`, and the right to use the group of an annotation that's in one |
+
+A stamped annotation stays in the group it was exported from. When that isn't the user's own group, the
+import needs a [right for that group](/docs/native/android/permissions#groups), and without it the whole call throws
+`permission-denied`.
 
 Use `restore` to load what you stored, and `stamp` when a user copies annotations into another
-document. Otherwise their paste is signed by somebody else. A user without the rights for `restore`
+document. Otherwise their paste is signed by somebody else.
+
+> Important: A stamped annotation should get the viewer's user as its author, but it gets no author and no
+> user ID, even when the viewer has an identity. A user who may only change
+> [their own annotations](/docs/native/android/permissions#let-people-change-only-their-own-annotations) can't edit what they just pasted.
+
+A user without the rights for `restore`
 gets `permission-denied`, not a `stamp`.
 
 ### See what was left out
@@ -102,20 +118,35 @@ gets `permission-denied`, not a `stamp`.
 `droppedJson` is a list of what didn't come along. Each entry has the annotation's `ref` and a
 `reason`. An entry with a `field` means that the annotation is there and only that part is missing.
 
-| `reason`                           | Why                                                                 |
-| ---------------------------------- | ------------------------------------------------------------------- |
-| `name-conflict`                    | The page already has an annotation with this name                   |
-| `unsupported-kind`, `widget`       | A kind that can't be created, or a form field                       |
-| `unsupported-value`                | It has a value the engine can't write                               |
-| `parent-missing`, `parent-dropped` | A reply to something that isn't in the text, or was left out itself |
-| `popup-taken`                      | The annotation already has a popup                                  |
-| `unsupported-action`               | A link's script, launch or remote file (with a `field`)             |
-| `geospatial`, `unknown-measure`    | A scale the engine doesn't write (with a `field`)                   |
+| `reason`                           | Why                                                                                                                                                                                                                                        |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `name-conflict`                    | The page already has an annotation with this name                                                                                                                                                                                          |
+| `unsupported-kind`, `widget`       | A kind that can't be created, or a form field                                                                                                                                                                                              |
+| `unsupported-value`                | It has a value the engine can't write                                                                                                                                                                                                      |
+| `parent-missing`, `parent-dropped` | A reply to something that isn't in the text, or was left out itself                                                                                                                                                                        |
+| `popup-taken`                      | The annotation already has a popup                                                                                                                                                                                                         |
+| `unsupported-action`               | An action the engine can't write. With the `field` `target`, a link's script, launch or remote file. With `actions`, any other: on hover, after another action, or on an annotation that isn't a link. A link can keep its own target then |
+| `geospatial`, `unknown-measure`    | A scale the engine doesn't write (with a `field`)                                                                                                                                                                                          |
 
 `name-conflict` is why restoring the same text twice doesn't give you everything twice. With
 `stamp`, or for annotations without a name, it does. It also takes the replies with it: a new reply
 to a comment the document already has is left out as `parent-dropped`. So import into a copy without
 annotations, rather than to add what's new.
+
+### Annotations that stop an import
+
+Some annotations made in other apps export fine but can't be created again. One of them makes the whole
+import throw `invalid-input`, with nothing added and nothing in `droppedJson`. For example:
+
+* a text box in a font other than the [standard ones](/docs/native/android/annotation-types#fonts), such as Calibri, or without a font
+* a stamp without a picture, or an attached file without the file
+* a mark on text, such as a highlight, without `quadPoints`
+* a text box with a callout line that isn't marked as a callout, or a note with a `state` of its own and no
+  `stateModel`
+
+`duplicate` fails on them too. Leave them out with the `refs` of `export`, together with their replies, the
+members of their group and their popup, because each of those brings the annotation back into the text. If you
+store annotations as JSON, try an import into a copy before you drop them from the PDF.
 
 ## Limits
 
@@ -131,7 +162,8 @@ annotations, rather than to add what's new.
 They apply to an export, an import and a `duplicate`. If a document has more, export it in parts, by
 page.
 
-Exporting needs `doc.annotate.read` and `doc.download`.
+Exporting needs `doc.download`. It doesn't check `doc.annotate.read`, so a user who may not see the
+annotations could still get them: ask `canRead()` first.
 
 ## What the text holds
 
@@ -149,9 +181,13 @@ on the PDF without annotations. Each save writes everything, and when two people
 last one to save wins.
 
 One row per thread is finer. Collect `observeEvents()`, and on a created, updated or thread event,
-find the thread's first annotation with `threads.thread(ref)` and store `export(listOf(first))`. On
+find the thread's first annotation with `threads.thread(ref)` and store `export(listOf(first))`. For a link,
+`thread(ref)` is `null`. If its `inReplyTo` is `null` too, store `export(listOf(ref))` for it. A link attached
+to another annotation has that one in `inReplyTo`: store the thread of that one again, because its export has
+the link in it. Skip a `POPUP`, which comes with its comment. Keep a note of which row holds which refs. On
 a deleted event, drop the row or store the thread again. On a resynced event, export everything
-again. Don't store a reply by itself: its export brings the comment it answers, and importing that a
+again. Deleting a page sends no deleted event for its annotations, so also check your rows on a
+`DocumentEventPagesChanged` from `viewer.observeDocumentEvents()`. Don't store a reply by itself: its export brings the comment it answers, and importing that a
 second time leaves both out. This design writes far more often, and two people editing one
 annotation still overwrite each other.
 

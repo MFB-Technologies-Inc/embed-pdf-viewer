@@ -21,7 +21,7 @@ val result = search.search(SearchQuery(text = "total", wholeWord = true))
 if (result.status == SearchResultStatus.COMPLETE && result.hitCount > 0u) {
     // The first hit found is already the active one. Reveal it to scroll the stage to it.
     val first = search.activeHit()
-    println("page ${first?.pageIndex}: ${first?.snippet?.matched}")
+    println("page ${first?.let { it.pageIndex + 1u }}: ${first?.snippet?.matched}")
     search.revealActiveHit()
     // Each step moves the active hit, wrapping at either end, and reveals it.
     search.nextHit()
@@ -93,7 +93,10 @@ val tapped = search.hits(page).firstOrNull { hit ->
         point.x in rect.x..rect.x + rect.width && point.y in rect.y..rect.y + rect.height
     }
 } ?: return false
-search.goToHit(search.hits().indexOf(tapped))
+// -1 when the search ran again in between and this match is gone.
+val index = search.hits().indexOf(tapped)
+if (index < 0) return false
+search.goToHit(index)
 ```
 
 ### Choose where a match lands
@@ -137,7 +140,7 @@ val hits = viewer.search(document).findAll(
 )
 for (hit in hits) {
     val snippet = hit.snippet
-    println(if (snippet == null) "page ${hit.pageIndex}" else "${snippet.before}[${snippet.matched}]${snippet.after}")
+    println(if (snippet == null) "page ${hit.pageIndex + 1u}" else "${snippet.before}[${snippet.matched}]${snippet.after}")
 }
 ```
 
@@ -148,8 +151,8 @@ for (hit in hits) {
 ## Read a page's text
 
 `readText` with a range reads text without selecting it, so the user's selection stays. This writes
-a whole document's text to `output`, a page at a time, which lets you show progress and keeps only
-one page in memory. For the first page alone, take `pages.first()`.
+a whole document's text to `output`, a page at a time, which lets you show progress. The
+viewer keeps the text of each page it has read until that page changes or the document closes. For the first page alone, take `pages.first()`.
 
 ```kotlin
 val selection = viewer.selection(document)
@@ -242,8 +245,11 @@ val stage = viewer.stage(document)
 // The page where the selection ends, and the box around its text there.
 val anchor = selection.anchor() ?: return
 val menuAt = stage.pageRectToViewport(anchor.page, anchor.bounds)
+// The two ends are in page space as well. A page that isn't laid out gives null.
 val ends = selection.snapshot()
-println("menu at $menuAt, handles at ${ends.start?.rect} and ${ends.end?.rect}")
+val startAt = ends.start?.let { stage.pageRectToViewport(it.page, it.rect) }
+val endAt = ends.end?.let { stage.pageRectToViewport(it.page, it.rect) }
+println("menu at $menuAt, handles at $startAt and $endAt")
 ```
 
 No view in the SDK draws selection handles, and `TextSelectionOverlay` has none. To add your own, draw

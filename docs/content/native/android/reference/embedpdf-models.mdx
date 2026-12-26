@@ -550,7 +550,7 @@ Attaches each file, named by its file name, with the MIME type its extension sug
 val pendingIds: StateFlow<Set<String>>
 ```
 
-The ids of the files whose bytes are still loading.
+The ids of the files that are still being added, or whose page annotation has a change waiting for confirmation. It doesn't follow downloads.
 
 <a id="api-46c4b89f563211044f19c453" />
 
@@ -3497,7 +3497,7 @@ Sends a down and an up at ([x](/docs/native/android/reference/embedpdf-models#ap
 val visiblePages: StateFlow<List<StageVisiblePage>>
 ```
 
-The pages visible in the stage, with their viewport positions. Empty before the first read.
+The pages the stage lists as visible, with their viewport positions: the ones on screen, and in a continuous layout a few just past the edge ([StageCapability.visiblePages](/docs/native/android/reference/embedpdf#api-a34657bd8ab1a58e7811f501)). Empty before the first read.
 
 <a id="api-36f398bb8513133c3080ba77" />
 
@@ -3997,7 +3997,7 @@ Stable page reference served by this model for its entire lifetime.
 
 ## includeAnnotations
 
-Whether both raster planes include annotations; fixed at construction.
+Whether both raster planes include annotations; fixed at construction. `true` needs `doc.annotate.read`: without it every render is refused and the page stays blank. `false` leaves the form fields out too.
 
 <a id="api-4dbefb54002f1ffe271a1120" />
 
@@ -4039,7 +4039,7 @@ Acknowledges a frame the attached painter drew, which shows only the [tiles](/do
 val includeAnnotations: Boolean
 ```
 
-Whether both raster planes include annotations; fixed at construction.
+Whether both raster planes include annotations; fixed at construction. `true` needs `doc.annotate.read`: without it every render is refused and the page stays blank. `false` leaves the form fields out too.
 
 <a id="api-f83c5fc57e5a219d20dee958" />
 

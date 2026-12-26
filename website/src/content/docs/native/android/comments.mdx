@@ -6,7 +6,8 @@ title: "Comments and reviews"
 
 # Comments and reviews
 
-Every annotation can carry a comment, and people can reply to it. A comment with its replies and
+Almost every annotation can carry a comment, and people can reply to it. Links, form boxes, popups and
+annotations of a kind the library doesn't know (`AnnotationSubtype.UNSUPPORTED`) can't: `thread(ref)` is `null` for them, and a reply throws `operation-failed`. A comment with its replies and
 its review state is a thread. Use `viewer.annotations(document).threads`, an
 [`AnnotationThreadsCapability`](/docs/native/android/reference/embedpdf#api-1c9e1e67b2ece267ccd16565), to read and change them. You need the `interaction` and `annotation`
 plugins.
@@ -18,7 +19,8 @@ There's no ready-made comments panel. This page has the calls to build one.
 
 ## Add a note
 
-A note is an icon on the page with a comment. With `ToolId.NOTE` active, a tap places one. From code:
+A note is an icon on the page with a comment. With `ToolId.NOTE` active, a tap places an
+empty one, unless it lands on an annotation, which it selects, and [your app asks for the comment](/docs/native/android/comments#run-a-review). From code:
 
 ```kotlin
 val note = viewer.annotations(document).create(
@@ -40,8 +42,10 @@ val note = viewer.annotations(document).create(
 | `contents`         | The comment                                                                |
 | `open`             | Whether other PDF apps show the comment's window when the file opens       |
 
-The comment on any other annotation is its `contents` as well: set it when you create a highlight or
-a box, or later with `threads.setText(text, ref)`.
+For most other annotations, `contents` is the comment as well: set it when you create a highlight
+or a rectangle, or later with `threads.setText(text, ref)`. Two kinds differ. A text box's `contents` is
+the text on the page, so `setText` changes what the page shows. A measurement's is its value, and
+`setText` throws. To comment on either, reply to it.
 
 ### Format a comment
 
@@ -63,7 +67,7 @@ viewer.annotations(document).update(note, NoteAnnotationPatch(richText = Nullabl
 
 A comment isn't drawn on the page, so its fonts and sizes are only a hint to the app that shows it.
 Your own list gets plain text from `contents`. For the styles, read the annotation's rich text.
-`setText` makes a comment plain again.
+`setText` puts in new words and drops the bold, italic and other styles inside the old ones.
 
 ## List the comments
 
@@ -71,9 +75,16 @@ Your own list gets plain text from `contents`. For the styles, read the annotati
 val annotations = viewer.annotations(document)
 // Without this, a list read right after opening can be incomplete.
 annotations.whenSynced()
+// The contents of a text box is its text on the page, and a measurement's is its value.
+val notComments = annotations.list().filter { info ->
+    val intent = (info.line?.intent ?: info.polyline?.intent ?: info.polygon?.intent)?.value
+    info.subtype == AnnotationSubtype.FREE_TEXT || intent?.endsWith("-dimension") == true
+}.map { it.annotationRef }.toSet()
 // Every shape and highlight is a thread, with or without a comment. Show the ones that say something.
 val threads = annotations.threads.threads().filter { thread ->
-    !thread.root.contents.isNullOrBlank() || thread.replies.isNotEmpty() || thread.status != null
+    val root = thread.root
+    val comments = !root.contents.isNullOrBlank() && root.annotationRef !in notComments
+    comments || thread.replies.isNotEmpty() || thread.status != null
 }
 ```
 
@@ -82,25 +93,38 @@ Threads come in reading order: by page, then from the top. Each `AnnotationComme
 * `root`, the annotation the thread is about, and `replies`, oldest first. Both are comments with an
   `author`, `contents` and `modifiedAt`, a date in ISO 8601 form.
 * `status`, the latest review state anyone set, in lowercase such as `accepted`, or `null`.
-* `markedBy`, the people who ticked the thread off.
+* `markedBy`, who ticked the thread off: user ids, or the author's name for someone without an id. To
+  show names, look the ids up in your own user list.
 
 Read the list again when something changes, whether this user did it or it came in through
-[sync](/docs/native/android/sync):
+[sync](/docs/native/android/sync). Deleting or moving a page changes the list too, and only the document's own event says so:
 
 ```kotlin
-launch(start = CoroutineStart.UNDISPATCHED) {
-    viewer.annotations(document).observeEvents().collect { event ->
-        when (event) {
-            // ThreadChanged is only for this viewer's own changes to a thread.
-            is AnnotationEventThreadChanged,
-            is AnnotationEventCreated,
-            is AnnotationEventUpdated,
-            is AnnotationEventDeleted,
-            is AnnotationEventResynced,
-            -> reload()
-            else -> Unit
-        }
+val annotations = viewer.annotations(document).observeEvents().filter { event ->
+    // ThreadChanged is only for this viewer's own calls on `threads`.
+    event is AnnotationEventThreadChanged || event is AnnotationEventCreated ||
+        event is AnnotationEventUpdated || event is AnnotationEventDeleted ||
+        event is AnnotationEventResynced
+}
+// Deleting a page takes its comments along, without an annotation event.
+val pages = viewer.observeDocumentEvents().filter { event ->
+    event is DocumentEventPagesChanged && event.documentId == document.id
+}
+// Nothing suspends between here and the two collects, so both are subscribed when `launch` returns.
+val job = launch(start = CoroutineStart.UNDISPATCHED) {
+    val changed = Channel<Unit>(Channel.CONFLATED)
+    launch(start = CoroutineStart.UNDISPATCHED) {
+        annotations.collect { changed.trySend(Unit) }
+        changed.close() // the document closed
     }
+    val pageChanges = launch(start = CoroutineStart.UNDISPATCHED) { pages.collect { changed.trySend(Unit) } }
+    try {
+        for (change in changed) reload() // one at a time
+    } catch (e: PdfException) {
+        // The document can close between a change and its reload.
+        if (e.code != PdfException.Code.INSTANCE_CLOSED && e.code != PdfException.Code.NOT_FOUND) throw e
+    }
+    pageChanges.cancel()
 }
 ```
 
@@ -122,7 +146,11 @@ included:
 
 ```kotlin
 val annotations = viewer.annotations(document)
-val thread = annotations.selection.refs().singleOrNull()?.let { annotations.threads.thread(it) }
+// A group is selected as a whole and has one thread, so look for one thread, not one annotation.
+val thread = annotations.selection.refs()
+    .mapNotNull { annotations.threads.thread(it) }
+    .distinctBy { it.root.annotationRef }
+    .singleOrNull()
 ```
 
 ## Reply and resolve
@@ -143,14 +171,18 @@ text, and it's saved as a note of its own, at the first annotation's top-left co
 
 The states are `ACCEPTED`, `REJECTED`, `CANCELLED`, `COMPLETED` and `NONE`, which takes the others back
 (`status` then reads `none`). Setting one adds to the thread's history, so an earlier state stays in
-the file. The thread shows only the latest from anyone; you can't read who said what per reviewer.
+the file. The thread shows only the latest from anyone. For each reviewer's own, read the
+state notes from `annotations.list()`: those whose `details` is an `AnnotationInfo.Details.Note` with the
+`stateModel` `review`. Each has its `state`, `author` and `modifiedAt`, and `inReplyTo` leads to the
+comment, or to an earlier state.
 
 `setMarked(true, ref)` is a tick for each person, for "I've seen this". It doesn't change the
 `status`.
 
 ## Delete comments
 
-`threads.delete(ref)` deletes one reply. On the first comment, it deletes the annotation and its whole
+`threads.delete(ref)` deletes a reply and any replies to it, which another app may have added. On the
+first comment, it deletes the annotation and its whole
 thread, as does deleting the note itself.
 
 A user who may only delete their own comments can't delete a thread with somebody else's reply in it.
@@ -158,20 +190,20 @@ A user who may only delete their own comments can't delete a thread with somebod
 
 ```kotlin
 val result = viewer.annotations(document).threads.deleteThread(thread.root.annotationRef)
-// Either everything went, or nothing did and failed says why.
-result.failed.forEach { println("${it.annotationRef} blocks the delete: ${it.error.message}") }
+// Either everything went, or nothing did and failed names what's in the way.
+result.failed.forEach { println("${it.annotationRef} blocks the delete") }
 ```
 
 ## Check permissions
 
 `threads.permissions(ref)` answers for one comment, so you can hide the buttons that wouldn't work:
 
-| Answer                     | True when the user may                                                                                               |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `canReply`, `canSetStatus` | Create annotations (`annotations:create`). They can reply to other people's comments even when they can't edit them. |
-| `canEditText`              | Change this comment. Never for a measurement, whose text is its value.                                               |
-| `canDelete`                | Delete this comment                                                                                                  |
-| `canDeleteThread`          | Delete every comment in the thread                                                                                   |
+| Answer                     | True when the user may                                                                                                                                                      |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `canReply`, `canSetStatus` | Create annotations (`annotations:create`), so they're also true for a link, which takes no reply. They can reply to other people's comments even when they can't edit them. |
+| `canEditText`              | Change this comment. Never for a measurement, whose text is its value.                                                                                                      |
+| `canDelete`                | Delete this comment and every reply to it                                                                                                                                   |
+| `canDeleteThread`          | Delete every comment in the thread                                                                                                                                          |
 
 ## Run a review
 
@@ -196,8 +228,35 @@ annotations.tools.updateDefaults(NoteAnnotationPatch(color = AnnotationColor("#2
 viewer.toolSwitcher(document).activateTool(ToolId.NOTE)
 ```
 
-From there, the user adds notes, and your panel lists, answers and resolves them with the calls above.
-When every thread has a state, save the file and send it back:
+A tap places a note without a comment, and nothing opens to type one. The panel's list leaves it out, so
+ask for the comment as soon as it's there. `displayName` is the reviewer's, as above, and `askForComment`
+shows a text field of yours:
+
+```kotlin
+launch(start = CoroutineStart.UNDISPATCHED) {
+    val annotations = viewer.annotations(document)
+    annotations.observeEvents().filterIsInstance<AnnotationEventCreated>().collect { created ->
+        val note = created.event.annotationInfo
+        // The event doesn't say who placed it, and with sync it can be somebody else.
+        if (note.subtype != AnnotationSubtype.TEXT || note.author != displayName) return@collect
+        // Replies and review states are notes too, and a state never has a text.
+        if (note.inReplyTo != null || !note.contents.isNullOrEmpty()) return@collect
+        val comment = askForComment()
+        try {
+            if (comment.isNullOrBlank()) {
+                annotations.delete(note.annotationRef)
+            } else {
+                annotations.threads.setText(comment, note.annotationRef)
+            }
+        } catch (e: PdfException) {
+            println("the note stays empty: ${e.detail}") // somebody deleted it, or the document closed
+        }
+    }
+}
+```
+
+From there, your panel lists, answers and resolves the notes with the calls above.
+When every thread in the list has a state, save the file and send it back:
 
 ```kotlin
 val settled = setOf("accepted", "rejected", "cancelled", "completed")
@@ -212,7 +271,9 @@ through [sync](/docs/native/android/sync) instead of sending files around.
 ## Group or reply
 
 Grouping isn't replying. `selection.group()` makes the selected annotations on a page one thing to
-move and delete, with one thread for all of them. `selection.ungroup()` splits them up again.
+move and delete, with one thread for all of them. While they're grouped, `threads()` gives only the comment of the
+backmost one. Read what the others say with `annotations.list()`. `selection.ungroup()` splits them
+up again.
 
 ## Popups
 
@@ -232,4 +293,4 @@ annotations.create(
 ```
 
 An annotation has at most one, on the same page; a second is refused. A note and its popup share
-`open`: change it on either and both change.
+`open`: in the saved file, changing it on either changes both.

@@ -53,8 +53,14 @@ After an edit, read `viewer.pages(document)` again. Every change of the list arr
 then, see [Change the pages of an open document](/docs/native/android/compose-reader#change-the-pages-of-an-open-document).
 
 `rotate` turns a page from where it is, and `setRotation` sets the angle whatever it was. A deleted
-page takes its annotations with it. A bookmark to it stays in the outline and
+page takes its annotations with it, but its form fields stay in the form, with their values. A bookmark to it stays in the outline and
 [goes nowhere](/docs/native/android/document-structure#read-the-outlines-items).
+
+> Important: A deleted page can still be in the saved file. An incremental save keeps the original bytes, and
+> `SaveMode.REWRITE` keeps the page too when a form field on it, a bookmark, a link or a tag for screen readers
+> still points at it.
+> Its pictures can stay even when nothing points at the page. The viewer doesn't tell you. To share a PDF without
+> some of its pages, [`extract`](/docs/native/android/document-structure#split-a-pdf) the ones to keep, and read there which pictures can still come along.
 
 This suspend function arranges the pages picked in a page organizer:
 
@@ -73,7 +79,8 @@ edit.movePages(copies.inserted, PageEditPlacementEnd)
 
 Each of these edits is one step in the [history](/docs/native/android/document-structure#undo-a-change), however many pages it names, and
 undoing a delete brings the pages back. `extract` changes nothing, so it has no step. When an edit
-throws, the document is as it was before the call.
+throws a `PdfException`, the document is as it was before the call. A cancelled edit may still have
+landed, so read the pages again before you repeat it. See [Cancellation](/docs/native/android/concepts#cancellation).
 
 ### Merge PDFs
 
@@ -87,23 +94,34 @@ edit.insert(appendix)
 edit.insert(appendix, PageEditBytesOptions(pageIndexes = listOf(0u, 2u), placement = PageEditPlacementStart))
 
 // Bytes that need a password can't be inserted. Open that PDF beside this one instead.
-val other = viewer.open(protectedPdf, password = password, activate = false)
+var opened: DocumentInfo? = null
 try {
-    if (other.status == DocumentStatus.READY) {
+    // Not cancellable, so a tab that opened is always closed again.
+    withContext(NonCancellable) { opened = viewer.open(protectedPdf, password = password, activate = false) }
+    val other = opened
+    if (other != null && other.status == DocumentStatus.READY) {
         edit.insert(viewer.pages(other).map { it.page }, source = other, placement = PageEditPlacementEnd)
     }
 } finally {
-    viewer.close(other)
+    opened?.let { closeTab(viewer, it) }
 }
 ```
 
 The pages bring their annotations and form fields. A field whose name is taken gets a number:
-`name` becomes `name_2`. Your code has to look for the new name if it fills that field. Undoing the
+`name` becomes `name_2`. In a name with dots the first part gets it, so `address.city` becomes
+`address_2.city`, and every other `address` field of the inserted pages becomes an `address_2` one too. Your
+code has to look for the new name if it fills that field. Undoing the
 insert removes those fields too. The same happens in `duplicate`, so a copied form page has fields
 of its own and doesn't repeat what the user types on the first one.
 
+If the document has any [metadata](/docs/native/android/document-structure#update-metadata), custom keys included, both calls also set its `producer` to `PDFium`, and an undo doesn't put the old
+value back. Read it first and write it again if your app needs it.
+
 Protected bytes throw `permission-denied`, and `insert` takes no password, which is why the example
-opens that PDF first.
+opens that PDF first. [`closeTab`](/docs/native/android/opening-and-saving#unlock-a-pdf) is in the opening guide.
+
+> Important: The pages lose the other PDF's password. The merged file has the protection of the
+> document you insert into, and none if that has none.
 
 ### Split a PDF
 
@@ -118,7 +136,25 @@ for (page in viewer.pages(document)) {
 }
 ```
 
-Each file has the fields and annotations of its own pages, and the original's title.
+Each file has the fields and annotations of its own pages, and the original's title. Links between pages
+can break without an error: one to a page that comes later in the same `extract`, `insert` or `duplicate` call, or that
+isn't in the call, is usually lost, and after an `insert` a link by name can go to the wrong page.
+
+> Important: The copy shows layers that are hidden in the original, such as an answer key or an old version
+> of a drawing. The setting that hides them isn't copied. The same goes for pages you `insert`. The viewer has
+> no call that tells you about layers, so look at the copy before you share it.
+
+> Important: An extract can hold pictures from pages you left out. It happens when the pages of the PDF share one
+> list of their pictures, which many PDF writers do. The same goes for a drawing that's stored like a picture, with the
+> text in it. No page shows them, but someone who takes the file apart can get them out. No call tells
+> you, and searching the file for the words doesn't prove they're gone: many PDFs store text as codes, or in pieces,
+> that a search doesn't match.
+
+> Important: The files have no password, even when `document` needs one to open. `extract` asks only
+> for `doc.download`, and no permission flag in a PDF withholds that. Under the
+> [default scope](/docs/native/android/permissions#what-the-pdf-allows), anyone who can open a protected PDF can
+> extract its pages, also when it forbids copying. If yours has to stay protected, give the viewer a
+> `scope` without `doc.download`, which stops saving too.
 
 ## Follow a bookmark
 
@@ -140,7 +176,13 @@ if (activation is LinkActivationUri) openLink(context, activation.uri)
 ```
 
 `openLink` opens web, mail and phone links and refuses anything else. It's in
-[Open links safely](/docs/native/android/links-and-actions#open-links-safely), with the reasons.
+[Open links safely](/docs/native/android/links-and-actions#open-links-safely), with the reasons. With the link plugin, a reader
+that shows the document gets the same outcome in its `onLinkActivation`. Leave the last line out then, or the
+address opens twice.
+
+With the `actions` plugin installed, that plugin runs a bookmark's action instead. `activate` returns
+`LinkActivationDispatched`, and a web address goes to your
+[UI handler](/docs/native/android/links-and-actions#handle-web-links-alerts-and-print).
 
 In the recursive helper, `outline` is the loaded capability, `parent` is `null` at the root
 or the parent item's ref, and `depth` determines the indentation.
@@ -283,7 +325,8 @@ included. Those can make `gpj.exe` read as something else, so clean a name befor
 | `sizeBytes`, `md5`                | What the PDF claims, or `null`                                            |
 | `createdAt`, `modifiedAt`         | [ISO 8601 text](/docs/native/android/document-structure#dates), or `null` |
 
-The document's own files come first, sorted by name, then the files on pages. A file on a page is a
+The document's own files come first, in the order the PDF lists them, then the files on pages. Sort them
+yourself to show them by name, and expect names to repeat in a PDF another app made. A file on a page is a
 file attachment annotation, with an icon where it sits. [Annotation types](/docs/native/android/annotation-types)
 covers adding one.
 
@@ -305,8 +348,13 @@ if (attachments.canRemove(file)) attachments.remove(file)
 
 Adding is one step to undo, for all the files in the call, and so is a removal.
 
-> Important: A removed file is still inside an incremental save, where someone can recover it. If it
-> has to be gone, save with `SaveMode.REWRITE`. A signed document refuses that.
+> Important: A removed file is still inside an incremental save, where someone can recover it. `SaveMode.REWRITE`
+> drops it, unless something else in the PDF points at it: an e-invoice or a PDF/A-3 file can list it a
+> second time, and a PDF tagged for screen readers can keep a file that was on a page. It's safer to share an
+> [`extract`](/docs/native/android/document-structure#split-a-pdf) of all the pages, which leaves out the document's own files and the bookmarks. A
+> file that a page, an annotation or a picture lists itself, as PDF/A-3 allows, still comes along, and no call
+> here shows it. Check the copy with another tool if the file was confidential. A signed document refuses a
+> rewrite.
 
 ## Update metadata
 
@@ -327,20 +375,23 @@ if (metadata.canUpdate()) {
 
 A `DocumentMetadata` has `title`, `author`, `subject`, `keywords`, `creator` (the app the document
 was written in), `producer` (the software that made the PDF), `createdAt`, `modifiedAt` and
-`trapped`. A field the PDF doesn't have is `null`. Changing any of them needs
-`doc.metadata.modify`, which `canUpdate()` asks about, and is one step to undo.
+`trapped`. A field the PDF doesn't have is `null`, except `trapped`, which is then unknown. Changing any of them needs
+`doc.metadata.modify`, which `canUpdate()` asks about.
+
+A metadata change, custom keys included, isn't in the undo history: `undo()` takes back the edit before
+it. Keep the old values if you want to offer an undo.
 
 If the PDF also keeps this data in an XMP packet, an update changes both, so they don't disagree. A
-PDF without a packet doesn't get one.
+PDF without a packet doesn't get one, and a damaged packet is left as it is, without an error.
 
 > Important: The old values stay readable in an incremental save. To remove an author's name for
-> good, clear it and save with `SaveMode.REWRITE`.
+> good, clear it and save with `SaveMode.REWRITE`. A damaged XMP packet keeps the old name even then.
 
 ### Dates
 
 `createdAt` and `modifiedAt` are ISO 8601 strings, not date objects. They carry the offset the PDF
 gives, and none if it gives none, so parse them with a fallback for a time without a zone. A
-malformed date in a patch throws `invalid-input`.
+malformed date in a patch throws a `PdfException`.
 
 Nothing updates `modifiedAt` for you. Set it before a save if your readers rely on it:
 
@@ -375,8 +426,10 @@ A key is 1 to 127 printable ASCII characters with no leading slash. A standard n
 
 ## Follow changes
 
-The outline, attachments and metadata each report changes, whether from your code, the user, an
-undo or a synced edit. Start this before the first edit, with the three capabilities:
+The outline, attachments and metadata each report changes, whether from your code, the user or an
+undo. [Sync](/docs/native/android/sync) carries only annotations, so another person's change doesn't arrive here. Start this before the first edit, with the three capabilities. Then
+call `ensureLoaded()` on all three. Until they're loaded, the outline and the attachments report no
+changes, and the first metadata event lists every field as changed.
 
 ```kotlin
 val following = launch {
@@ -449,7 +502,11 @@ viewer.
 
 ### What one step holds
 
-Each call is a step of its own, and a call that takes a list is one step for the whole list. You
+Most calls are one step, also when they take a list. These make one step for each annotation instead:
+placing a stamp on several pages, `markMatches`, `unmark` and `clearPending`, and `createFromSelection`
+or `markSelection` over several pages.
+These add no step, so `undo()` takes back the edit before them: a metadata change, `setButtonImage`,
+`addValidationInfo`, and an annotation call, an annotation import or a form import with `history` off. You
 can't group several calls into one step, or make a set of them succeed or fail together.
 
 If a part of a step has changed since, by another user's synced edit for example, the undo leaves
@@ -457,7 +514,8 @@ that part alone and `HistoryEventUndone.skipped` counts it. There's no way to ma
 conditional on nobody having changed the thing first, and no operation id for sending the same edit
 twice safely. After an error, read the document again before you repeat a call.
 
-Undoing needs the same permission as the edit did.
+Undoing is checked like any edit, against what the user may do now. It needs the permission the edit
+needed, except that undoing a new annotation takes the permission to delete it.
 
 ### When undo ends
 
@@ -466,6 +524,6 @@ and can't be undone themselves: [applying redactions](/docs/native/android/annot
 signature and repairing a form.
 
 The oldest steps go first when a document passes the limit, and also when the data the engine keeps
-for its undo passes 64 MiB. `HistoryEventUndoFailed` has a
-`reason`: `UNAVAILABLE` means the step and the ones before it are gone, and `REFUSED` means it's
-still there and you can try again.
+for its undo passes 64 MiB. `HistoryEventUndoFailed` has a `reason`: `UNAVAILABLE` means the step
+and the ones before it are gone, and `REFUSED` means it's still there and you can try again. When a
+step has several parts, the refused ones stay, and the others may already have been undone.

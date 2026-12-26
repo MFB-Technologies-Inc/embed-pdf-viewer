@@ -6,9 +6,12 @@ title: "Permissions"
 
 # Permissions
 
-A viewer's scope is the list of things its user may do. The engine checks every call against it, and
-refuses the rest with `permission-denied`. This page has the full list, the scopes for some common
-roles, and what to do about buttons that would be refused.
+A viewer's scope is the list of things its user may do. A call outside it is refused with
+`permission-denied`, with two exceptions. Nothing checks the calls that [apply
+redactions](/docs/native/android/redaction#check-permissions), so ask `redaction.canApply()` yourself before you make
+one. And signing a field that asks for a certification
+[certifies the document](/docs/native/android/signatures#choose-what-a-signing-does), even without `doc.sign.certify`. This page has the full list, the scopes for some common roles, and what to do about buttons
+that would be refused.
 
 You set the scope once, on the config, and it holds for every document that viewer opens:
 
@@ -47,55 +50,64 @@ rights no PDF can grant, such as saving, importing and certifying.
 
 ## Every permission
 
-Each constant is on [`DocumentPermission`](/docs/native/android/reference/embedpdf#api-a51836087f0fe1fb19af1497). A scope takes strings, so pass its `value`. The last
+Each constant is on [`DocumentPermission`](/docs/native/android/reference/embedpdf#api-a51836087f0fe1fb19af1497). A scope takes strings, so pass its `value`. `ANNOTATIONS_CREATE`
+is the exception: it's a question for `allows` only. In a scope, write `annotations:create:all` or
+`annotations:create:self`. The last
 column is how you ask whether the user has it for the document at hand. Where there's no better
 question, ask `viewer.allows(permission, document)`.
 
-| Permission               | Lets the user                                                                         | Ask with                                                                             |
-| ------------------------ | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `doc.open`               | Open the document and list its pages                                                  | `allows`                                                                             |
-| `doc.render`             | See pages. Includes `doc.render.thumbnail`                                            | `render.canRender()`                                                                 |
-| `doc.render.thumbnail`   | See thumbnails only                                                                   | `render.canRenderThumbnail()`                                                        |
-| `doc.text.select`        | Select text, and get where the text is                                                | `selection.canSelect()`                                                              |
-| `doc.text.copy`          | Read and copy the text                                                                | `selection.canCopy()`                                                                |
-| `doc.text.search`        | Search. Snippets around a match also need `doc.text.copy`                             | `search.canSearch()`, `canSearch(snippets = true)`                                   |
-| `doc.content.copy`       | Take part of a page as a picture, with `doc.render`                                   | `render.canSnapshot()`                                                               |
-| `doc.download`           | Save the file, attached files, a signed revision, a stamp's drawing or a page extract | `viewer.canDownload(document)`, `attachments.canDownload()`, `pageEdit.canExtract()` |
-| `doc.download.flattened` | Get flattened copies of pages                                                         | `allows`                                                                             |
-| `doc.print`              | Print                                                                                 | `allows`                                                                             |
-| `doc.print.high`         | Print at full quality                                                                 | `allows`                                                                             |
-| `doc.pages.modify`       | Change what's drawn on a page                                                         | `redaction.canApply()`                                                               |
-| `doc.pages.assemble`     | Rotate, move, delete and insert pages                                                 | `pageEdit.canEdit()`                                                                 |
-| `doc.redact`             | Apply redactions, with `doc.pages.modify` and `doc.annotate.modify`                   | `redaction.canApply()`                                                               |
-| `doc.annotate.read`      | See annotations                                                                       | `annotations.canRead()`                                                              |
-| `doc.annotate.modify`    | Create, change and delete anyone's annotations                                        | `annotations.canCreate()`, `canUpdate(ref)`, `canDelete(ref)`                        |
-| `doc.annotate.import`    | Import annotations under their original authors                                       | `allows`                                                                             |
-| `doc.forms.read`         | See form fields and their values                                                      | `form.canRead()`                                                                     |
-| `doc.forms.fill`         | Fill in fields                                                                        | `form.canFill(ref)`                                                                  |
-| `doc.forms.modify`       | Create, change and delete fields                                                      | `form.canDesign()`                                                                   |
-| `doc.forms.import`       | Keep who made each field when restoring them, with `doc.forms.modify`                 | `form.canRestoreAttribution()`                                                       |
-| `doc.forms.script`       | Write scripts, submit buttons and links into fields, with `doc.forms.modify`          | `form.canWriteScripts()`                                                             |
-| `doc.forms.submit`       | Deliver a form submission to the document's server                                    | `allows`                                                                             |
-| `doc.metadata.modify`    | Change the title, author and other metadata                                           | `metadata.canUpdate()`                                                               |
-| `doc.attachments.modify` | Add and remove attached files                                                         | `attachments.canAdd()`, `canRemove(file)`                                            |
-| `doc.outline.modify`     | Change the outline                                                                    | `outline.canEdit()`                                                                  |
-| `doc.sign`               | Sign any field                                                                        | `signatures.canSign(field)`                                                          |
-| `doc.sign.certify`       | Certify                                                                               | `signatures.canCertify()`                                                            |
+| Permission               | Lets the user                                                                                                                                         | Ask with                                                                             |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `doc.open`               | Open the document and list its pages. Leaving it out doesn't stop an open                                                                             | `allows`                                                                             |
+| `doc.render`             | See pages. Includes `doc.render.thumbnail`                                                                                                            | `render.canRender()`                                                                 |
+| `doc.render.thumbnail`   | See thumbnails only                                                                                                                                   | `render.canRenderThumbnail()`                                                        |
+| `doc.text.select`        | Select text, and get where the text is                                                                                                                | `selection.canSelect()`                                                              |
+| `doc.text.copy`          | Read and copy the text                                                                                                                                | `selection.canCopy()`                                                                |
+| `doc.text.search`        | Search. Snippets around a match also need `doc.text.copy`                                                                                             | `search.canSearch()`, `canSearch(snippets = true)`                                   |
+| `doc.content.copy`       | Take part of a page as a picture, with `doc.render`                                                                                                   | `render.canSnapshot()`                                                               |
+| `doc.download`           | Save the file, attached files, a signed revision, a stamp's drawing or a page extract. Export annotations or form fields, and send edits through sync | `viewer.canDownload(document)`, `attachments.canDownload()`, `pageEdit.canExtract()` |
+| `doc.download.flattened` | Get flattened copies of pages                                                                                                                         | `allows`                                                                             |
+| `doc.print`              | Print                                                                                                                                                 | `allows`                                                                             |
+| `doc.print.high`         | Print at full quality                                                                                                                                 | `allows`                                                                             |
+| `doc.pages.modify`       | Change what's drawn on a page                                                                                                                         | `redaction.canApply()`                                                               |
+| `doc.pages.assemble`     | Rotate, move, delete and insert pages                                                                                                                 | `pageEdit.canEdit()`                                                                 |
+| `doc.redact`             | Apply redactions, with `doc.pages.modify` and `doc.annotate.modify`. Your app has to check it                                                         | `redaction.canApply()`                                                               |
+| `doc.annotate.read`      | See annotations                                                                                                                                       | `annotations.canRead()`                                                              |
+| `doc.annotate.modify`    | Create, change and delete anyone's annotations                                                                                                        | `annotations.canCreate()`, `canUpdate(ref)`, `canDelete(ref)`                        |
+| `doc.annotate.import`    | Import annotations under their original authors, and [edit in server order](/docs/native/android/sync#let-a-server-order-the-edits)                   | `allows`                                                                             |
+| `doc.forms.read`         | See form fields and their values                                                                                                                      | `form.canRead()`                                                                     |
+| `doc.forms.fill`         | Fill in fields                                                                                                                                        | `form.canFill(ref)`                                                                  |
+| `doc.forms.modify`       | Create, change and delete fields                                                                                                                      | `form.canDesign()`                                                                   |
+| `doc.forms.import`       | Keep who made each field when restoring them, with `doc.forms.modify`                                                                                 | `form.canRestoreAttribution()`                                                       |
+| `doc.forms.script`       | Write scripts, submit buttons and links into fields, with `doc.forms.modify`                                                                          | `form.canWriteScripts()`                                                             |
+| `doc.forms.submit`       | Deliver a form submission to the document's server                                                                                                    | `allows`                                                                             |
+| `doc.metadata.modify`    | Change the title, author and other metadata                                                                                                           | `metadata.canUpdate()`                                                               |
+| `doc.attachments.modify` | Add and remove attached files                                                                                                                         | `attachments.canAdd()`, `canRemove(file)`                                            |
+| `doc.outline.modify`     | Change the outline                                                                                                                                    | `outline.canEdit()`                                                                  |
+| `doc.sign`               | Sign any field                                                                                                                                        | `signatures.canSign(field)`                                                          |
+| `doc.sign.certify`       | Certify with `certify`. A field that [asks for it](/docs/native/android/signatures#choose-what-a-signing-does) certifies without this                 | `signatures.canCertify()`                                                            |
 
-`*` grants everything, and `pdf.permissions` whatever [the PDF allows](/docs/native/android/permissions#what-the-pdf-allows). An
-entry the engine doesn't know isn't skipped: every open fails with `invalid-input`.
+`*` grants everything, and `pdf.permissions` whatever [the PDF allows](/docs/native/android/permissions#what-the-pdf-allows). A
+misspelled `doc.` entry isn't skipped: every open fails with `invalid-input`. So does a single word, such as
+`download`. Leave out the `doc.` from a name that still has a dot, as in `annotate.modify`, and the entry
+counts as a plugin's permission, so it grants nothing and nothing tells you.
 
-A few permissions bring others along. `doc.annotate.modify` and any `annotations:` entry include
+A few permissions bring others along. `doc.render` includes `doc.render.thumbnail`. `doc.annotate.modify` and any `annotations:` entry include
 `doc.annotate.read`. `doc.forms.modify` includes filling, and filling or any `fields:` entry includes
 `doc.forms.read`. Nothing else does: `doc.print.high` doesn't include `doc.print`, and `doc.download`
 doesn't include `doc.download.flattened`.
 
 The Android library has no call that prints or flattens. Those permissions still answer `allows`,
-for the printing your app does itself, and the `document:print` command and a document's own print
-script check `doc.print`.
+for the printing your app does itself, and a document's own print action or script reaches your handler
+only with `doc.print`. The standard `document:print` command is refused even with `doc.print`, because the
+library has no printer to send it to.
+[Replace it](/docs/native/android/commands-and-tools#replace-a-built-in-command) with a command that prints the saved bytes.
 
 `doc.forms.script` guards writing a script, not running one. A form's scripts run without it, but one
 you write into a field runs for everyone who opens the file later.
+
+Links are read apart from the other annotations when the viewer has no annotation plugin. They can then
+be listed and followed without `doc.annotate.read`.
 
 `doc.annotate.import` lets the user record annotations under somebody else's name. An import that
 records them under the user's own needs only the right to create. Taking in
@@ -167,6 +179,7 @@ val config = ViewerConfigBuilder()
         listOf(
             DocumentPermission.OPEN.value,
             DocumentPermission.RENDER.value,
+            DocumentPermission.ANNOTATE_READ.value, // to show the notes, stamps and text boxes
             DocumentPermission.DOWNLOAD.value,
             "fields:fill:group=buyer",
             "fields:sign:group=buyer",
@@ -178,6 +191,9 @@ The scope names the group whose fields the user may fill in. It isn't checked ag
 so `fields:fill:group=buyer` fills the buyer's fields whoever the user is. Decide the group on your
 server, and build the scope from that. A field in no group matches only `fields:fill:all`, and a
 field marked as anyone's can be filled in by whoever may fill in some field.
+
+Keep `doc.annotate.read` in. Without it the pages leave out the notes, stamps and text boxes already in
+the PDF, and people sign without having seen them.
 
 Leave `pdf.permissions` out of a signer's scope. The `fields:fill:` and `fields:sign:` entries still
 decide who fills in and signs what, but if you name only one of the two, the PDF's flags can grant
@@ -235,7 +251,8 @@ Entries only add. A permission you name is granted whatever the PDF says, so
 entry that takes something away: to leave annotating out, list what you do want.
 
 A signature can take rights away again, `*` included. A certified document, or one with locked
-fields, refuses changes that would break it, and every signed one refuses `doc.download.flattened`.
+fields, refuses changes that would break it, apart from an applied redaction, and every signed one refuses
+`doc.download.flattened`.
 `allows` and the `can` calls already count that. See
 [What signatures still allow](/docs/native/android/signatures#what-signatures-still-allow).
 
@@ -275,19 +292,21 @@ The answers can change while a document is open, when it's unlocked or signed. A
 
 ## Hide or disable commands
 
-In a toolbar you build from commands, the download, print and snapshot commands are hidden when the
-scope refuses them. You can show them disabled instead, with the reason. Other commands don't say
-what they need: a tool the user may not use is just disabled. You can also turn commands off for
-reasons of your own:
+In a toolbar you build from commands, the download command and the snapshot tool are hidden when the
+scope refuses them, and the print command always is for an open document. You can show them disabled instead, with the reason.
+For the snapshot tool that takes the `RENDER` list: with `INTERACTION` alone, its button stays enabled.
+Other commands don't say what they need: a tool the user may not use is just disabled, and so are
+`snapshot:copy`, `snapshot:save` and `snapshot:clear` while there's no snapshot. You can also turn
+commands off for reasons of your own:
 
 ```kotlin
 val commands = viewer.commands()
-commands.setDisabledCommands(listOf("document:print"))
-commands.setDisabledCategories(listOf("snapshot"))
+commands.setDisabledCommands(listOf("document:download", "tool:snapshot"))
+commands.setDisabledCategories(listOf("snapshot")) // copy, save and clear, not the tool
 // A command the session isn't allowed to run is hidden by default. Show it disabled instead.
 commands.updateSettings(CommandsSettingsPatch(notAllowed = NotAllowedMode.DISABLE))
 
-commands.refusal("document:print", document)?.let { refusal ->
+commands.refusal("document:download", document)?.let { refusal ->
     println("${refusal.reason}: ${refusal.message}") // TURNED_OFF, and a sentence for the user
 }
 ```
@@ -296,6 +315,6 @@ commands.refusal("document:print", document)?.let { refusal ->
 now. [Say why a command can't run](/docs/native/android/commands-and-tools#say-why-a-command-cant-run) has the reasons,
 and [Turn features off](/docs/native/android/commands-and-tools#turn-features-off) the categories.
 
-This changes the interface and nothing else. With `document:print` turned off, the user still has
-`doc.print`, and your own code can still make the call. To forbid something, leave it out of the
+This changes the interface and nothing else. With `document:download` turned off, the user still
+has `doc.download`, and your own code can still make the call. To forbid something, leave it out of the
 scope.

@@ -294,7 +294,7 @@ The workspace command registry. Throws `unsupported` when the viewer was built w
 fun PdfActionTree.Companion.decode(json: String): PdfActionTree
 ```
 
-Wraps a tree in the engine's JSON shape (`{root, incomplete, warningFlags, warnings}`). Throws `invalid-input` for malformed JSON. Decoding checks JSON syntax only.
+Wraps a tree in the engine's JSON shape (`{root, incomplete, warnings}`). Throws `invalid-input` for malformed JSON. Decoding checks JSON syntax only.
 
 <a id="api-7b204bb4b5c03eea315a77fc" />
 
@@ -1385,7 +1385,7 @@ A tree that ran: the tree, its result, and what started it.
 typealias ActionExecutor = uniffi.epdf_plugin_actions.ActionExecutor
 ```
 
-Runs one node type. `execute` is called on the viewer's kernel thread: answer through the completion, from any thread, without blocking on the viewer.
+Runs one node type. `execute` is called on the viewer's kernel thread: answer through the completion, from any thread, without blocking on the viewer. Catch everything in it: an exception that leaves `execute` stops the viewer.
 
 <a id="api-6e1baf96fcc0e8dd4eb5e4d7" />
 
@@ -1801,7 +1801,7 @@ The host's UI for actions: open a URI, print, alert, go to a page. Called on the
 typealias ActionUiSupport = uniffi.epdf_plugin_actions.ActionUiSupport
 ```
 
-Which optional members your [ActionUiHandler](/docs/native/android/reference/embedpdf#api-5d0fd05353c34c8a63781c6f) implements. Without `alert`, a script's alert is suppressed with a diagnostic; without `gotoPage`, a script's page change is. Both are `true` by default.
+Which optional members your [ActionUiHandler](/docs/native/android/reference/embedpdf#api-5d0fd05353c34c8a63781c6f) implements. Without `alert`, a script's alert is dropped and nothing reports it; without `gotoPage`, so is a script's page change. Both are `true` by default.
 
 <a id="api-dfaa2de60155433f4721e013" />
 
@@ -2335,7 +2335,7 @@ The JavaScript settings: whether the document's scripts run (`enabled`), and who
 typealias ActionsJavaScriptSettingsPatch = uniffi.epdf_plugin_actions.ActionsJavaScriptSettingsPatch
 ```
 
-A change to the JavaScript settings. `enabled` reaches documents opened after it, since a document's script realm starts when it opens. `identity` replaces the identity whole, and `clearIdentity` goes back to the document's user.
+A change to the JavaScript settings. `enabled` reaches documents opened after it, since a document's script realm starts when it opens. `identity` changes the fields it names and keeps the others as they were set. `clearIdentity` goes back to the document's user.
 
 <a id="api-0011115b3a92c070e44ea90c" />
 
@@ -2357,7 +2357,7 @@ The plugin checks the output size itself, and the script runtime counts the effe
 typealias ActionsScriptIdentity = uniffi.epdf_plugin_actions.ActionsScriptIdentity
 ```
 
-Who scripts think the user is (`identity.name` and its siblings in PDF JavaScript's `identity`): name, login name, corporation and email. A `null` field keeps what the document's user says.
+Who scripts think the user is (`identity.name` and its siblings in PDF JavaScript's `identity`): name, login name, corporation and email. In a change, a `null` field keeps what was set before, or else what the document's user says.
 
 <a id="api-63044e237347c5aa073f9f82" />
 
@@ -2589,7 +2589,7 @@ One annotation a batch couldn't change (`annotationRef`), and the `error` the en
 typealias AnnotationBatchResult = uniffi.epdf_plugin_annotation.AnnotationBatchResult
 ```
 
-What a change to several annotations did, one by one: the refs it `applied` and the ones that `failed`, each with its error. A failure of one doesn't stop the others.
+What a change to several annotations did, one by one: the refs it `applied` and the ones that `failed`, each with its error. A failure of one doesn't stop the others. `applied` also lists a ref that was left as it is, or changed only in part, because it is locked or the session may not change it. A lock doesn't keep the flags and the text from changing.
 
 <a id="api-f3fe16c24f57a5c3687d58f8" />
 
@@ -3155,7 +3155,7 @@ with [PdfException.Code.INSTANCE\_CLOSED](/docs/native/android/reference/embedpd
 suspend fun canDelete(ref: AnnotationRef): Boolean
 ```
 
-Whether [delete](/docs/native/android/reference/embedpdf#api-7e397611d1eb46bb050e983f) would go through now: nothing keeps the annotation, or what goes with it, from being deleted. `false` for an annotation the document doesn't have.
+Whether a person may delete the annotation now: the permission and the flags of it, and the permission and lock of every reply and popup that goes with it. [delete](/docs/native/android/reference/embedpdf#api-7e397611d1eb46bb050e983f) doesn't look at flags, so it still works on a locked one. `false` for an annotation the document doesn't have.
 
 ### Throws PdfException
 
@@ -3201,7 +3201,7 @@ with [PdfException.Code.INSTANCE\_CLOSED](/docs/native/android/reference/embedpd
 suspend fun canUpdate(ref: AnnotationRef): Boolean
 ```
 
-Whether a person may move, resize or restyle the annotation now: its permission and its own `locked` flag, asked fresh. `false` for an annotation the document doesn't have.
+Whether a person may move, resize or restyle the annotation now: its permission and its flags (`locked`, `readOnly`, `hidden`, `noView`), asked fresh. `false` for an annotation the document doesn't have.
 
 ### Throws PdfException
 
@@ -3381,7 +3381,7 @@ with [PdfException.Code.INSTANCE\_CLOSED](/docs/native/android/reference/embedpd
 suspend fun hitTest(point: Point, page: PageRef): AnnotationInfo?
 ```
 
-The topmost annotation under a page-space point (`getAt`).
+The topmost annotation the user can select under a page-space point (`getAt`). Hidden, `noView` and read-only ones are passed over, and marks on text and redaction marks lie below the rest. A shape without a fill is found only on its line, unless it's selected and can be moved. A point on a handle of the selected annotation, or on its rotation handle, gives that annotation, whatever else lies there. This call doesn't know the zoom: it places the handles as on a page drawn at one dp a point.
 
 <a id="api-ea64db9262bde01217fa0737" />
 
@@ -4226,7 +4226,7 @@ What this session may do to a comment: `canReply`, `canEditText`, `canDelete` (t
 typealias AnnotationCommentThread = uniffi.epdf_plugin_annotation.AnnotationCommentThread
 ```
 
-A comment thread: its `root`, the `replies` (oldest first, undated ones last), the latest review `status` anyone set (`"Accepted"`, `"Rejected"`, ...), and the users who marked it (`markedBy`).
+A comment thread: its `root`, the `replies` (oldest first, undated ones last), the latest review `status` anyone set (`"accepted"`, `"rejected"`, ...), and the users who marked it (`markedBy`).
 
 <a id="api-2ed4ad807050d74c2acf54be" />
 
@@ -4244,7 +4244,7 @@ A patch given to [AnnotationToolsCapability.updateDefaults](/docs/native/android
 
 ### Property nm
 
-`/NM`: the annotation's name, unique on its page. A draft left without one gets a fresh name; [Nullable.Clear](/docs/native/android/reference/embedpdf#api-13d5315a478742739c7f59c8) or an empty string asks for none. The create throws `invalid-input` for a name the page already uses. Only a draft writes it: the engine refuses to change a name after create, so a patch leaves it out of its JSON.
+`/NM`: the annotation's name, unique on its page. A draft left without one gets a fresh name; [Nullable.Clear](/docs/native/android/reference/embedpdf#api-13d5315a478742739c7f59c8) or an empty string asks for none. The create throws `invalid-input` for a name the page already uses. Only a draft writes it: a name can't change after the create, so a patch leaves it out of its JSON.
 
 ### Property subject
 
@@ -4256,7 +4256,7 @@ A patch given to [AnnotationToolsCapability.updateDefaults](/docs/native/android
 
 ### Property groupId
 
-the group the annotation belongs to, at least one character. [Nullable.Clear](/docs/native/android/reference/embedpdf#api-13d5315a478742739c7f59c8) is none.
+the group the annotation belongs to, at least one character. A draft that leaves it out gets the group of the viewer's identity. [Nullable.Clear](/docs/native/android/reference/embedpdf#api-13d5315a478742739c7f59c8) is none, and the create throws `invalid-input` for it when that identity has a group. A patch can change the group but not remove it: [Nullable.Clear](/docs/native/android/reference/embedpdf#api-13d5315a478742739c7f59c8) throws `invalid-input` for an annotation that has one.
 
 ### Property invisible
 
@@ -4272,7 +4272,7 @@ the group the annotation belongs to, at least one character. [Nullable.Clear](/d
 
 ### Property noZoom
 
-`/F` bit 4: the appearance keeps its size as the page zooms.
+`/F` bit 4: the appearance keeps its size as the page zooms in past 100%, and shrinks with the page below that.
 
 ### Property noRotate
 
@@ -4304,7 +4304,7 @@ the group the annotation belongs to, at least one character. [Nullable.Clear](/d
 
 ### Property nm
 
-`/NM`: the annotation's name, unique on its page. A draft left without one gets a fresh name; [Nullable.Clear](/docs/native/android/reference/embedpdf#api-13d5315a478742739c7f59c8) or an empty string asks for none. The create throws `invalid-input` for a name the page already uses. Only a draft writes it: the engine refuses to change a name after create, so a patch leaves it out of its JSON.
+`/NM`: the annotation's name, unique on its page. A draft left without one gets a fresh name; [Nullable.Clear](/docs/native/android/reference/embedpdf#api-13d5315a478742739c7f59c8) or an empty string asks for none. The create throws `invalid-input` for a name the page already uses. Only a draft writes it: a name can't change after the create, so a patch leaves it out of its JSON.
 
 <a id="api-4f3af6577e9ec74383fc1d7c" />
 
@@ -4360,7 +4360,7 @@ the group the annotation belongs to, at least one character. [Nullable.Clear](/d
 
 ### Property groupId
 
-the group the annotation belongs to, at least one character. [Nullable.Clear](/docs/native/android/reference/embedpdf#api-13d5315a478742739c7f59c8) is none.
+the group the annotation belongs to, at least one character. A draft that leaves it out gets the group of the viewer's identity. [Nullable.Clear](/docs/native/android/reference/embedpdf#api-13d5315a478742739c7f59c8) is none, and the create throws `invalid-input` for it when that identity has a group. A patch can change the group but not remove it: [Nullable.Clear](/docs/native/android/reference/embedpdf#api-13d5315a478742739c7f59c8) throws `invalid-input` for an annotation that has one.
 
 <a id="api-9b26ceeff4212a5281f2d50b" />
 
@@ -4392,7 +4392,7 @@ the group the annotation belongs to, at least one character. [Nullable.Clear](/d
 
 ### Property noZoom
 
-`/F` bit 4: the appearance keeps its size as the page zooms.
+`/F` bit 4: the appearance keeps its size as the page zooms in past 100%, and shrinks with the page below that.
 
 <a id="api-0b4f9390e9dd40ce6d9cef2a" />
 
@@ -4428,7 +4428,7 @@ val groupId: Nullable<String>
 
 ### Property groupId
 
-the group the annotation belongs to, at least one character. [Nullable.Clear](/docs/native/android/reference/embedpdf#api-13d5315a478742739c7f59c8) is none.
+the group the annotation belongs to, at least one character. A draft that leaves it out gets the group of the viewer's identity. [Nullable.Clear](/docs/native/android/reference/embedpdf#api-13d5315a478742739c7f59c8) is none, and the create throws `invalid-input` for it when that identity has a group. A patch can change the group but not remove it: [Nullable.Clear](/docs/native/android/reference/embedpdf#api-13d5315a478742739c7f59c8) throws `invalid-input` for an annotation that has one.
 
 <a id="api-e9037b67884771827c6c3607" />
 
@@ -4488,7 +4488,7 @@ val nm: Nullable<String>
 
 ### Property nm
 
-`/NM`: the annotation's name, unique on its page. A draft left without one gets a fresh name; [Nullable.Clear](/docs/native/android/reference/embedpdf#api-13d5315a478742739c7f59c8) or an empty string asks for none. The create throws `invalid-input` for a name the page already uses. Only a draft writes it: the engine refuses to change a name after create, so a patch leaves it out of its JSON.
+`/NM`: the annotation's name, unique on its page. A draft left without one gets a fresh name; [Nullable.Clear](/docs/native/android/reference/embedpdf#api-13d5315a478742739c7f59c8) or an empty string asks for none. The create throws `invalid-input` for a name the page already uses. Only a draft writes it: a name can't change after the create, so a patch leaves it out of its JSON.
 
 <a id="api-63e926110928f3e36f18d475" />
 
@@ -4524,7 +4524,7 @@ val noZoom: Boolean?
 
 ### Property noZoom
 
-`/F` bit 4: the appearance keeps its size as the page zooms.
+`/F` bit 4: the appearance keeps its size as the page zooms in past 100%, and shrinks with the page below that.
 
 <a id="api-cf3e4fa24377b697f6cc4983" />
 
@@ -4652,7 +4652,7 @@ Creation drafts, text editing, markup, stamps and placement for one document: fr
 suspend fun armStamp(source: AnnotationStampSource, targetWidth: Double? = null)
 ```
 
-Arms a stamp: the next click on a page places it.
+Arms a stamp: each tap on an empty spot of a page places it, until [disarmStamp](/docs/native/android/reference/embedpdf#api-cbd4d78cfd4cb7bc434568eb). A tap on an annotation selects that.
 
 <a id="api-ddb3e872fd88f017f3b213ec" />
 
@@ -4812,7 +4812,7 @@ An insert caret at the end of a run of text.
 suspend fun createFromSelection(tool: ToolId, clear: Boolean = true): List<AnnotationRef>
 ```
 
-Marks the current text selection (needs `ViewerConfig.selection`) with a markup tool, one annotation per page. Empty when nothing is selected. [clear](/docs/native/android/reference/embedpdf#api-d8df645a25221113d10e926b) drops the text selection afterwards; leaving it out is `true`, as in the engine (`AnnotationDraftsHandle::create_from_selection` in `crates/plugins/annotation/src/ffi/drafts.rs`).
+Marks the current text selection (needs `ViewerConfig.selection`) with a markup tool, one annotation per page. Empty when nothing is selected. A selected page whose text isn't loaded is skipped: call [SelectionCapability.ensureLoaded](/docs/native/android/reference/embedpdf#api-6e37f25e19e6eb5bc0a5ce8b) for it first. [clear](/docs/native/android/reference/embedpdf#api-d8df645a25221113d10e926b) drops the text selection afterwards; leaving it out is `true`, as in the engine (`AnnotationDraftsHandle::create_from_selection` in `crates/plugins/annotation/src/ffi/drafts.rs`).
 
 Marks that started land even when the caller is cancelled (see the [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
 
@@ -4951,7 +4951,7 @@ Sends what was typed and stops editing. Text sent before the caller was cancelle
 suspend fun finishCreationDraft(): AnnotationRef?
 ```
 
-Commits the polygon or polyline being drawn. `null` when there was nothing to finish. A commit that started lands even when the caller is cancelled (see the [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
+Commits the polygon or polyline being drawn. Returns `null`, also when it saved the shape: take the new annotation from [AnnotationEventCreated](/docs/native/android/reference/embedpdf#api-df6972d0138080f6dd697e01). A polygon with fewer than three corners, or a polyline with fewer than two, is dropped. A commit that started lands even when the caller is cancelled (see the [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
 
 <a id="api-0bcbc79b5a5f5238a6faad12" />
 
@@ -5041,7 +5041,7 @@ the view's zoom, for a ghost that keeps its size on screen; `null` is 1.
 suspend fun hoverGhost(tool: ToolId, point: Point, page: PageRef, displayRotation: Double? = null, zoom: Double? = null)
 ```
 
-Shows, under the pointer, a faint copy of what a click with a tool would place: a note's icon, a stamp, a click-created shape. A tool that doesn't place on click, or a page the viewer can't size, shows nothing. [clearGhost](/docs/native/android/reference/embedpdf#api-f1a7e6e6264986aca1f7197b) removes it.
+Shows, under the pointer, a faint copy of what a click with a tool would place: a note's icon, a click-created shape. An armed stamp shows nothing. A tool that doesn't place on click, or a page the viewer can't size, shows nothing. [clearGhost](/docs/native/android/reference/embedpdf#api-f1a7e6e6264986aca1f7197b) removes it.
 
 ### Param tool
 
@@ -9813,7 +9813,7 @@ val blendMode: AnnotationBlendMode?
 val canDelete: Boolean
 ```
 
-Whether a delete would go through right now, as the annotation plugin decided it when the record was read. A delete takes the annotation's replies and popup with it, so this is `false` when any of them is locked or isn't the session's to delete. [AnnotationCapability.canDelete](/docs/native/android/reference/embedpdf#api-6b7cbc9dd8131a9e5488a9d6) asks again.
+Whether a person may delete it right now, as the annotation plugin decided it when the record was read. [AnnotationCapability.delete](/docs/native/android/reference/embedpdf#api-7e397611d1eb46bb050e983f) doesn't look at locks. A delete takes the annotation's replies and popup with it, so this is `false` when any of them is locked or isn't the session's to delete. [AnnotationCapability.canDelete](/docs/native/android/reference/embedpdf#api-6b7cbc9dd8131a9e5488a9d6) asks again.
 
 <a id="api-0e150c54e7517462ecbd917c" />
 
@@ -11683,7 +11683,7 @@ The engine's `AnnotationPosition` JSON: `"start"`, `"end"`, `{"before":ref}` or 
 typealias AnnotationProperty = uniffi.epdf_plugin_annotation.AnnotationProperty
 ```
 
-One control in a style panel, for a tool or the selection: the field `key` it edits, the kind of `control` (`color`, `number`, `choice`, `flag`, `text` or `link`), its English `label` and the `labelKey` to translate it with. The range or options it offers are in `propertyJson`.
+One control in a style panel, for a tool or the selection: the field `key` it edits, the kind of `control` (`color`, `number`, `choice`, `flag`, `text`, `textFormat` or `link`), its English `label` and the `labelKey` to translate it with. The range or options it offers are in `propertyJson`.
 
 <a id="api-409ab0f5ddc56ea85dfdad54" />
 
@@ -12451,7 +12451,7 @@ A rotation that started lands even when the caller is cancelled (see the [Cancel
 suspend fun select(refs: List<AnnotationRef>, adding: Boolean = false)
 ```
 
-Selects [refs](/docs/native/android/reference/embedpdf#api-b77046db8da27410fa37549f), replacing the selection, or adding to it with [adding](/docs/native/android/reference/embedpdf#api-9c15bdd1156f601f8c387482).
+Selects [refs](/docs/native/android/reference/embedpdf#api-b77046db8da27410fa37549f), replacing the selection, or adding to it with [adding](/docs/native/android/reference/embedpdf#api-9c15bdd1156f601f8c387482). When none of them can be selected, the selection stays as it was. An empty list clears it, unless [adding](/docs/native/android/reference/embedpdf#api-9c15bdd1156f601f8c387482) is set.
 
 <a id="api-b1872cb5f02dca1f1fc3eff0" />
 
@@ -12469,7 +12469,7 @@ Selects [refs](/docs/native/android/reference/embedpdf#api-b77046db8da27410fa375
 suspend fun select(rect: Rect, page: PageRef)
 ```
 
-Every annotation in a page-space [rect](/docs/native/android/reference/embedpdf#api-b1872cb5f02dca1f1fc3eff0).
+Every annotation in a page-space [rect](/docs/native/android/reference/embedpdf#api-b1872cb5f02dca1f1fc3eff0). When there is none, the selection stays as it was.
 
 <a id="api-a635abed429faf0deb4c151c" />
 
@@ -12483,7 +12483,7 @@ Every annotation in a page-space [rect](/docs/native/android/reference/embedpdf#
 suspend fun selectAll(page: PageRef? = null)
 ```
 
-Every annotation, or every one on [page](/docs/native/android/reference/embedpdf#api-a635abed429faf0deb4c151c).
+Every annotation, or every one on [page](/docs/native/android/reference/embedpdf#api-a635abed429faf0deb4c151c). When there is none to select, the selection stays as it was; a page the document doesn't have clears it.
 
 <a id="api-4253bacd0b9123dc0be937a7" />
 
@@ -13167,7 +13167,7 @@ What changed in a comment thread: a `REPLY` was added, a comment's `TEXT` change
 typealias AnnotationThreadDeleteFailure = uniffi.epdf_plugin_annotation.AnnotationThreadDeleteFailure
 ```
 
-A thread member (`annotationRef`) that kept its thread from being deleted, and the `error` that says why.
+A thread member (`annotationRef`) that kept its thread from being deleted, and an `error` whose message can be empty.
 
 <a id="api-20ce1c248a7f9fc0acecaf56" />
 
@@ -13583,13 +13583,13 @@ What the tool's style panel shows.
 suspend fun register(toolJson: String): Registration
 ```
 
-Adds a tool, or changes the one whose id is taken, from its JSON: an entry of the annotation settings' `tools` list. Members the entry leaves out keep the tool's value.
+Adds a tool, or changes the one whose id is taken, from its JSON: an entry of the annotation settings' `tools` list. Members the entry leaves out keep the tool's value. The tool's registered defaults replace what [updateDefaults](/docs/native/android/reference/embedpdf#api-f8166396ae0a149773d4f73e) set for them, on registering and again on unregistering.
 
 [Registration.unregister](/docs/native/android/reference/embedpdf#api-f4cf9bc6bdaa7508ddf308e0) takes the registration back: a tool it added goes away, a tool it changed returns to what it was. Registrations of one tool stack: removing the newest restores the one before it, and removing them in any order ends with the tool as it was before the first. Dropping the result keeps the registration.
 
 ### Throws PdfException
 
-with [PdfException.Code.INVALID\_INPUT](/docs/native/android/reference/embedpdf#api-11aabc84dee5f93c6c127afe) when [toolJson](/docs/native/android/reference/embedpdf#api-c8d88894e65209585dc3beea) isn't JSON or the engine refuses the entry.
+with [PdfException.Code.INVALID\_INPUT](/docs/native/android/reference/embedpdf#api-11aabc84dee5f93c6c127afe) when [toolJson](/docs/native/android/reference/embedpdf#api-c8d88894e65209585dc3beea) isn't JSON, and [PdfException.Code.OPERATION\_FAILED](/docs/native/android/reference/embedpdf#api-5351a4c690ec40b5671550cb) when it extends an unknown tool or sets a default its kind doesn't have.
 
 <a id="api-400b6c1ecb958d1aa142107c" />
 
@@ -13607,7 +13607,7 @@ with [PdfException.Code.INVALID\_INPUT](/docs/native/android/reference/embedpdf#
 suspend fun setInkBehavior(behavior: InkToolBehavior, tool: ToolId): Registration
 ```
 
-Sets how the ink tool [tool](/docs/native/android/reference/embedpdf#api-2fe2f705dd76f1da9bd37754) joins strokes and whether it straightens them. The tool's other members stay. Each tool is set on its own: `ink-highlight` started as a copy of `ink`, so changing `ink` leaves it alone.
+Sets how the ink tool [tool](/docs/native/android/reference/embedpdf#api-2fe2f705dd76f1da9bd37754) joins strokes and whether it straightens them. The tool's other members stay, but its registered defaults replace what [updateDefaults](/docs/native/android/reference/embedpdf#api-f8166396ae0a149773d4f73e) set, here and on unregistering. Each tool is set on its own: `ink-highlight` started as a copy of `ink`, so changing `ink` leaves it alone.
 
 This registers the change through [register](/docs/native/android/reference/embedpdf#api-79cf7b1f960a45ef974c9f9d). [Registration.unregister](/docs/native/android/reference/embedpdf#api-f4cf9bc6bdaa7508ddf308e0) restores the behavior the tool had before this call, and a second call stacks on the first. A stroke already waiting to join keeps the window it started with.
 
@@ -13793,7 +13793,9 @@ class AssetLocaleLoader(assets: AssetManager, directory: String = "embedpdf/loca
 
 Serves lazy locale packs from `<code>.json` files in an app's assets, under directory, in the web's locale file shape. Pass it as `I18nConfig(lazyLocales = listOf("es"), loader = AssetLocaleLoader(context.assets))`. Reads off the kernel thread, on Dispatchers.IO.
 
-A missing file fails the switch with `operation-failed`, and a file that isn't a locale pack with `invalid-input`.
+A missing file, or one that isn't a locale pack, makes [I18nCapability.setLocale](/docs/native/android/reference/embedpdf#api-d265e17475f1816aa95a575c) throw `operation-failed`. The `LocaleLoadFailed` event says which: `operation-failed` for a missing file, `invalid-input` for one that isn't a locale pack.
+
+The file's `code` has to be the code asked for. With another one, `setLocale` waits until a newer call replaces it, and no event reports it.
 
 <a id="api-25fc9d6a9ad88d6fe82923d6" />
 
@@ -14005,7 +14007,7 @@ with [PdfException.Code.INSTANCE\_CLOSED](/docs/native/android/reference/embedpd
 suspend fun files(): List<AttachedFile>
 ```
 
-The document's attachments by name, followed by files from page annotations when the annotation plugin is installed. Pending adds and removes are visible. Document attachments appear after [ensureLoaded](/docs/native/android/reference/embedpdf#api-f40bcc823b3cdc6abb159fb4) reads them.
+The document's attachments in the order the PDF lists them, followed by files from page annotations when the annotation plugin is installed. Pending adds and removes are visible. Document attachments appear after [ensureLoaded](/docs/native/android/reference/embedpdf#api-f40bcc823b3cdc6abb159fb4) reads them.
 
 ### Throws PdfException
 
@@ -15487,7 +15489,7 @@ typealias CommandDefinition = uniffi.epdf_plugin_commands.CommandDefinition
 
 A command you register: its `id` (by convention `domain:verb`), a `labelKey` translated through i18n when that's installed and shown as is otherwise, an optional `icon`, `shortcuts` in `Mod+K` style, and `categories`.
 
-A command either runs, through its `runner`, or routes: it opens its `menu`, toggles its `panel`, or opens its `modal`. `hooks` must list exactly the hooks `runner` implements, and be empty when there's no runner. The `CommandDefinition(..., handler = ...)` function builds both from a [CommandHandler](/docs/native/android/reference/embedpdf#api-5f8c9bcdc407049ebddaa235).
+A command either runs, through its `runner`, or routes: it opens its `menu`, `panel` or `modal`, or closes it when it's open already. `hooks` must list exactly the hooks `runner` implements, and be empty when there's no runner. The `CommandDefinition(..., handler = ...)` function builds both from a [CommandHandler](/docs/native/android/reference/embedpdf#api-5f8c9bcdc407049ebddaa235).
 
 <a id="api-461183d5f67b94eaaabd7c6e" />
 
@@ -16377,7 +16379,7 @@ with [PdfException.Code.INSTANCE\_CLOSED](/docs/native/android/reference/embedpd
 suspend fun updateSettings(patch: CommandsSettingsPatch)
 ```
 
-Merges the supplied fields. Clear flags remove nullable values; omission preserves them.
+Merges the supplied fields. A `null` field leaves that setting as it is.
 
 <a id="api-f91043437e340a5d7120f588" />
 
@@ -16709,7 +16711,7 @@ typealias DocumentEventOrigin = uniffi.epdf_ffi.DocumentEventOrigin
 
 Who made a confirmed change, carried by plugin change events such as the outline's and the attachments'.
 
-`kind` is `LOCAL` for a change made through this open document and `REMOTE` for one from another session. `sessionId` names the session that made it, `subject` its authenticated user (`null` locally), and `at` when, as an ISO 8601 string. `serverSequence` is the server's sequence number for the change, `null` until it has one. `transaction` is set when several changes were committed together, and `undoOf` on the events of an undo.
+`kind` is `LOCAL` for a change made through this open document and `REMOTE` for one from another session. Sync carries only annotations, whose events have no origin, so the outline's and the attachments' are always `LOCAL`. `sessionId` names the session that made it, `subject` its authenticated user (`null` locally), and `at` when, as an ISO 8601 string. `serverSequence` is the server's sequence number for the change, `null` until it has one. `transaction` is set when several changes were committed together, and `undoOf` on the events of an undo.
 
 <a id="api-8c5850d50939c52e984d915c" />
 
@@ -16887,7 +16889,7 @@ val ANNOTATE_READ: DocumentPermission
 val ANNOTATIONS_CREATE: DocumentPermission
 ```
 
-`annotations:create`: whether this caller may create annotations of their own.
+`annotations:create`: whether this caller may create annotations of their own. A question only: a scope entry needs a third part, such as `annotations:create:self`.
 
 <a id="api-6e1616dba495a328bf85ffde" />
 
@@ -17167,7 +17169,7 @@ the wire string, such as `doc.download`. Any string is accepted.
 
 ```kotlin
 // Whether this session may do it on this document. Use it to choose which controls to show;
-// the viewer checks every call anyway.
+// calls outside the scope are refused anyway, but for the exceptions in permissions.md.
 val canPrint = viewer.allows(DocumentPermission.PRINT, document)
 val canCopy = viewer.allows(DocumentPermission.TEXT_COPY, document)
 println("print: $canPrint, copy: $canCopy")
@@ -17365,7 +17367,7 @@ Each change a local write makes, as [observeChanges](/docs/native/android/refere
 class Disabled : DocumentSync
 ```
 
-A document opened without sync. Every call throws [PdfException.Code.SYNC\_DISABLED](/docs/native/android/reference/embedpdf#api-c1708cdbd88d103bae38ba53) except [keyOf](/docs/native/android/reference/embedpdf#api-16189e9afaa476ee7dac4cfa) and [refOf](/docs/native/android/reference/embedpdf#api-fc932f8d95fdce908752cb10).
+A document opened without sync. Every call throws [PdfException.Code.SYNC\_DISABLED](/docs/native/android/reference/embedpdf#api-c1708cdbd88d103bae38ba53).
 
 <a id="api-48dee750b5dff0434804421a" />
 
@@ -17525,9 +17527,9 @@ sealed class DocumentSync
 
 A document's annotation sync, in the shape of the order it opened with: [Disabled](/docs/native/android/reference/embedpdf#api-a6cb42062f65920b9f8b503f) without sync, [Client](/docs/native/android/reference/embedpdf#api-f7e3418066bef1977b10e98e) when each device orders its own edits, [Server](/docs/native/android/reference/embedpdf#api-5e4d4793292dfd14f474a91d) when a server orders them. Get it with [PdfViewer.sync](/docs/native/android/reference/embedpdf#api-63a3f3a6f1bee068493dfb65), which asks the document; [PdfViewer.clientSync](/docs/native/android/reference/embedpdf#api-49780390e0d4ddf90376b0dd) and [PdfViewer.serverSync](/docs/native/android/reference/embedpdf#api-0bc8abce10c20688920451e2) give one shape without asking. Only the calls that belong to one order check it, and throw [PdfException.Code.WRONG\_SYNC\_ORDER](/docs/native/android/reference/embedpdf#api-c81304bd64ba9f2aca91ec1c) on a document of the other: [Client.observeChanges](/docs/native/android/reference/embedpdf#api-f2547d749a452b35eca0a951) and [Client.sends](/docs/native/android/reference/embedpdf#api-f672f1d35edc9a7b55aa10f5), [Server.pending](/docs/native/android/reference/embedpdf#api-9f196d98ff9252048fc7709f), [Server.pendingFlow](/docs/native/android/reference/embedpdf#api-76237d9046572314909a6ecd) and [Server.answer](/docs/native/android/reference/embedpdf#api-e3e298f5fa8664b8c4bec841). `apply`, [snapshot](/docs/native/android/reference/embedpdf#api-fcc8f4ec99aff073830877bb), [keyOf](/docs/native/android/reference/embedpdf#api-16189e9afaa476ee7dac4cfa) and [refOf](/docs/native/android/reference/embedpdf#api-fc932f8d95fdce908752cb10) work on either order: an `apply` without an author is the trusted restore on both, and one with an author on a server-ordered document throws `invalid-input` ("sync: server rows must be authoritative").
 
-Adding, deleting, restoring, reordering or rotating pages, flattening, and applying redactions pause the exchange, and undo doesn't lift the pause. From then on `apply` and [snapshot](/docs/native/android/reference/embedpdf#api-fcc8f4ec99aff073830877bb) throw [PdfException.Code.NEEDS\_NEW\_BASE](/docs/native/android/reference/embedpdf#api-f567537b53d39a9308d8c8d9), and no more changes go out. Local editing, [keyOf](/docs/native/android/reference/embedpdf#api-16189e9afaa476ee7dac4cfa) and [refOf](/docs/native/android/reference/embedpdf#api-fc932f8d95fdce908752cb10) go on working. Save the document and open it again to share the edited file. Filling in a form doesn't pause anything. In server order, a page edit while submissions wait throws [PdfException.Code.PENDING\_SUBMISSIONS](/docs/native/android/reference/embedpdf#api-e84a1c309342d589c5a0b818) instead.
+Adding, deleting, restoring, reordering or rotating pages, and applying redactions pause the exchange, and undo doesn't lift the pause. From then on `apply` and [snapshot](/docs/native/android/reference/embedpdf#api-fcc8f4ec99aff073830877bb) throw [PdfException.Code.NEEDS\_NEW\_BASE](/docs/native/android/reference/embedpdf#api-f567537b53d39a9308d8c8d9), and no more changes go out. Local editing, [keyOf](/docs/native/android/reference/embedpdf#api-16189e9afaa476ee7dac4cfa) and [refOf](/docs/native/android/reference/embedpdf#api-fc932f8d95fdce908752cb10) go on working. Save the document and open it again to share the edited file. Filling in a form doesn't pause anything. In server order, a page edit while submissions wait throws [PdfException.Code.PENDING\_SUBMISSIONS](/docs/native/android/reference/embedpdf#api-e84a1c309342d589c5a0b818) instead.
 
-A completed signature moves the document to the signed file, and sync starts over there: records of the file before it are refused with [PdfException.Code.OTHER\_VERSION](/docs/native/android/reference/embedpdf#api-3645f57ad8a885879611a7d8).
+A completed signature moves the document to the signed file, and sync starts over there: records of the file before it are refused with [PdfException.Code.OTHER\_VERSION](/docs/native/android/reference/embedpdf#api-3645f57ad8a885879611a7d8). A document opened with a [SyncStorage](/docs/native/android/reference/embedpdf#api-309a5a889ca9439f6f62da2e) pauses the exchange instead, as a page change does.
 
 <a id="api-9ceeecf90138ba86df92e3dd" />
 
@@ -17541,7 +17543,7 @@ A completed signature moves the document to the signed file, and sync starts ove
 suspend fun keyOf(ref: AnnotationRef): SyncKey?
 ```
 
-The key of the annotation [ref](/docs/native/android/reference/embedpdf#api-9ceeecf90138ba86df92e3dd) names, or `null` for none or a widget.
+The key of the annotation [ref](/docs/native/android/reference/embedpdf#api-9ceeecf90138ba86df92e3dd) names, or `null` for none or a widget. Throws [PdfException.Code.SYNC\_DISABLED](/docs/native/android/reference/embedpdf#api-c1708cdbd88d103bae38ba53) without sync.
 
 <a id="api-e3eae074793ba27f8d304d70" />
 
@@ -17565,7 +17567,7 @@ Who orders the document's records, or `null` for a document opened without sync.
 suspend fun refOf(key: SyncKey): AnnotationRef?
 ```
 
-The annotation this copy shows under [key](/docs/native/android/reference/embedpdf#api-8b0bc5d22225510d8e0ef3fb), or `null` when it shows none.
+The annotation this copy shows under [key](/docs/native/android/reference/embedpdf#api-8b0bc5d22225510d8e0ef3fb), or `null` when it shows none. Throws [PdfException.Code.SYNC\_DISABLED](/docs/native/android/reference/embedpdf#api-c1708cdbd88d103bae38ba53) without sync.
 
 <a id="api-fcc8f4ec99aff073830877bb" />
 
@@ -18202,7 +18204,7 @@ Each change that started (a value, a field, a widget, an import, a repair) lands
 
 ```kotlin
 val form = viewer.form(document)
-// The fields load on demand: refresh reads them and waits.
+// The fields are read after the document opens. refresh reads them again and waits.
 form.refresh()
 for (field in form.fields()) {
     val kind = if (field.detail is FormFieldDetailText) "text" else field.family.name.lowercase()
@@ -18216,9 +18218,8 @@ val result = form.setValues(
         FormValueEntry(FormFieldRefFqn("applicant.subscribe"), FormValueInputChecked(true)),
     ),
 )
-// A batch is best effort: each field is applied, skipped or failed on its own.
-for (failure in result.failed) println("${failure.name}: ${failure.error.message}")
-for (skip in result.skipped) println("${skip.name} skipped: ${skip.reason}")
+// An entry the form can't take is in `failed`. The others are written together, as one change.
+for (failure in result.failed) println("${failure.fieldRef}: ${failure.error.message}")
 ```
 
 <a id="api-a72baae2bf0ff793d27c2b32" />
@@ -18329,7 +18330,7 @@ Whether the session may design the form and give a field [assignment](/docs/nati
 suspend fun canDesign(): Boolean
 ```
 
-Whether the session has `doc.forms.modify`, which creating, changing, moving and deleting fields needs.
+Whether the session has `doc.forms.modify`, which creating, changing and deleting fields needs. Moving or restyling a field's box needs `doc.annotate.modify` too, which this doesn't check.
 
 ### Throws PdfException
 
@@ -18619,7 +18620,7 @@ Fields out as a bundle (`FormBundle`), JSON: every field, or the ones named.
 suspend fun exportValues(): String
 ```
 
-Every value by full name, as plain data, JSON (`exportValues()`).
+The values by full name, as plain data, JSON (`exportValues()`). A field with no stored value isn't in it, nor is a dropdown or list box that was cleared.
 
 <a id="api-6c2a0ef44b0bc0ecd8d7e422" />
 
@@ -19097,7 +19098,7 @@ Fixes a form other apps read differently. Resolves the repair's result as JSON (
 suspend fun repeat(field: FormFieldRef, options: FormRepeatOptions): FormRepeatResult
 ```
 
-Shows [field](/docs/native/android/reference/embedpdf#api-1ab7afdc6d02167d69ec3e81) at the same place on more pages, as one step to undo: as [uniffi.epdf\_plugin\_form.FormRepeatAs.BOXES](/docs/native/android/reference/embedpdf-bindings#api-dfb759f466023d6a9e08988f) one more widget of the field on each page, as [uniffi.epdf\_plugin\_form.FormRepeatAs.FIELDS](/docs/native/android/reference/embedpdf-bindings#api-affedf75f93bc238f7bffc8f) a new field of its own on each, named as a copy is and with no value. Without [uniffi.epdf\_plugin\_form.FormRepeatOptions.repeatAs](/docs/native/android/reference/embedpdf-bindings#api-dc0970b7b84a1021a9cfc2b9), what the field holds says which. A page the field already shows on is left alone, and when no page gets anything nothing changes.
+Shows [field](/docs/native/android/reference/embedpdf#api-1ab7afdc6d02167d69ec3e81) at the same place on more pages, as one step to undo: as [uniffi.epdf\_plugin\_form.FormRepeatAs.BOXES](/docs/native/android/reference/embedpdf-bindings#api-dfb759f466023d6a9e08988f) one more widget of the field on each page, as [uniffi.epdf\_plugin\_form.FormRepeatAs.FIELDS](/docs/native/android/reference/embedpdf-bindings#api-affedf75f93bc238f7bffc8f) a new field of its own on each, named as a copy is and with no value. Without [uniffi.epdf\_plugin\_form.FormRepeatOptions.repeatAs](/docs/native/android/reference/embedpdf-bindings#api-dc0970b7b84a1021a9cfc2b9), what the field holds says which. As boxes, a page the field already shows on is left alone. As fields, only the page of its first box is, so a second call adds a second set. When no page gets anything nothing changes.
 
 Throws `permission-denied` without `doc.forms.modify`, `not-found` for a field or page the document lacks, and `invalid-input` for a signature field or a field on no page. Cancelling the caller throws its `CancellationException`. A cancel that comes after the engine took the change still throws, but the copies stay in the form: read the fields again, or undo.
 
@@ -19239,7 +19240,7 @@ Says who this document's groups are, the whole list; an empty list clears it. Em
 suspend fun setValue(value: FormValueInput, ref: FormFieldRef): FormSetValueResult
 ```
 
-A text value ([FormValueInputValue](/docs/native/android/reference/embedpdf#api-af6e4690363ce77eb7bf80a6)), a checkbox or radio ([FormValueInputChecked](/docs/native/android/reference/embedpdf#api-09158d23aa924efd1071127a), or [FormValueInputValue](/docs/native/android/reference/embedpdf#api-af6e4690363ce77eb7bf80a6) with a radio's export value) or a choice ([FormValueInputSelectedValues](/docs/native/android/reference/embedpdf#api-920250b61cd7313834f0a62b)).
+Writes one field. A text field, a radio group (by a button's export value) and a dropdown take a [FormValueInputValue](/docs/native/android/reference/embedpdf#api-af6e4690363ce77eb7bf80a6), a checkbox a [FormValueInputChecked](/docs/native/android/reference/embedpdf#api-09158d23aa924efd1071127a) or a [FormValueInputValue](/docs/native/android/reference/embedpdf#api-af6e4690363ce77eb7bf80a6) with a box's export value, and a list box a [FormValueInputSelectedValues](/docs/native/android/reference/embedpdf#api-920250b61cd7313834f0a62b).
 
 <a id="api-f1b7acbbd5371a59e335512a" />
 
@@ -19433,15 +19434,17 @@ with [PdfException.Code.INSTANCE\_CLOSED](/docs/native/android/reference/embedpd
 suspend fun validateValues(): FormValuesValidation
 ```
 
-What [validate](/docs/native/android/reference/embedpdf#api-8729338b8e3b0ec6ede565dc) finds, and every value of yours one of its field's own rules refuses: the format, validate and keystroke scripts run in a script realm of their own.
+What [validate](/docs/native/android/reference/embedpdf#api-8729338b8e3b0ec6ede565dc) finds, and every value of yours one of its field's own rules refuses. With PDF JavaScript on, the keystroke and validate scripts run in a script realm of their own. Without it, only dates and times are checked.
 
 ```kotlin
 val form = viewer.form(document)
 form.refresh()
 // Required fields, dates and times, and the form's own scripts when PDF JavaScript is on.
 val check = form.validateValues()
-if (!check.valid) {
-    for (field in check.missing) println("${field.name} is required")
+// A required field can be read-only, such as a total: nobody can fill that one in.
+val missing = check.missing.filter { !it.readOnly }
+if (missing.isNotEmpty() || check.invalid.isNotEmpty()) {
+    for (field in missing) println("${field.name} is required")
     for (invalid in check.invalid) println("${invalid.field.name}: ${invalid.message.orEmpty()}")
     return null
 }
@@ -19691,7 +19694,7 @@ typealias FormEvent = uniffi.epdf_plugin_form.FormEvent
 
 A confirmed change to the form, from [FormCapability.observeEvents](/docs/native/android/reference/embedpdf#api-f61200b543344b91b515527b).
 
-[FormEventValueChanged](/docs/native/android/reference/embedpdf#api-5fe747ec5eb067d7d8698307), [FormEventFieldCreated](/docs/native/android/reference/embedpdf#api-7e9cb8d07ed2fab323d7ef27) and [FormEventFieldUpdated](/docs/native/android/reference/embedpdf#api-aae3ed75f13a81fa26ab8652) carry a [FormField](/docs/native/android/reference/embedpdf#api-d14d00d3770a813816294bdd). [FormEventFieldDeleted](/docs/native/android/reference/embedpdf#api-49bf95207ed2baa847cdc4cb) carries the removed field's `fieldRef`. All four carry who made the change (`originJson`, as JSON). [FormEventFocusChanged](/docs/native/android/reference/embedpdf#api-ade35626b2dccb3b1bb6d2bf) says which field and box the cursor is in now, `null` when it left the form. [FormEventValidationRejected](/docs/native/android/reference/embedpdf#api-181abde128e9c9c7a9f0fc94) carries the messages of the rule that refused a value. [FormEventResynced](/docs/native/android/reference/embedpdf#api-29b941904de3f7be90a676a5) says the whole form was read again. [FormEventDesignGroupChanged](/docs/native/android/reference/embedpdf#api-f50d84bfb3cd6d87ce3b9a0f) and [FormEventGroupsChanged](/docs/native/android/reference/embedpdf#api-74f1aed8136f2d0533dcc9aa) follow [FormCapability.setDesignGroup](/docs/native/android/reference/embedpdf#api-e5a5c1f7f7a97e4db6cc59a5), [FormCapability.setDesignAssignment](/docs/native/android/reference/embedpdf#api-d11aec73801f2322f53a7318) and [FormCapability.setGroups](/docs/native/android/reference/embedpdf#api-e0933c18334a1cc9fcc3bb4c).
+[FormEventValueChanged](/docs/native/android/reference/embedpdf#api-5fe747ec5eb067d7d8698307), [FormEventFieldCreated](/docs/native/android/reference/embedpdf#api-7e9cb8d07ed2fab323d7ef27) and [FormEventFieldUpdated](/docs/native/android/reference/embedpdf#api-aae3ed75f13a81fa26ab8652) carry a [FormField](/docs/native/android/reference/embedpdf#api-d14d00d3770a813816294bdd). [FormEventFieldDeleted](/docs/native/android/reference/embedpdf#api-49bf95207ed2baa847cdc4cb) carries the removed field's `fieldRef`. All four carry who made the change (`originJson`, as JSON). [FormEventFocusChanged](/docs/native/android/reference/embedpdf#api-ade35626b2dccb3b1bb6d2bf) says which field and box the cursor is in now, `null` when it left the form. [FormEventValidationRejected](/docs/native/android/reference/embedpdf#api-181abde128e9c9c7a9f0fc94) says that a value was refused. [FormEventResynced](/docs/native/android/reference/embedpdf#api-29b941904de3f7be90a676a5) says the whole form was read again. [FormEventDesignGroupChanged](/docs/native/android/reference/embedpdf#api-f50d84bfb3cd6d87ce3b9a0f) and [FormEventGroupsChanged](/docs/native/android/reference/embedpdf#api-74f1aed8136f2d0533dcc9aa) follow [FormCapability.setDesignGroup](/docs/native/android/reference/embedpdf#api-e5a5c1f7f7a97e4db6cc59a5), [FormCapability.setDesignAssignment](/docs/native/android/reference/embedpdf#api-d11aec73801f2322f53a7318) and [FormCapability.setGroups](/docs/native/android/reference/embedpdf#api-e0933c18334a1cc9fcc3bb4c).
 
 <a id="api-f50d84bfb3cd6d87ce3b9a0f" />
 
@@ -19771,7 +19774,7 @@ A [FormEvent](/docs/native/android/reference/embedpdf#api-1a985bc379b9be05234a1b
 typealias FormEventValidationRejected = FormEvent.ValidationRejected
 ```
 
-A [FormEvent](/docs/native/android/reference/embedpdf#api-1a985bc379b9be05234a1b05): a rule refused a value for `field`, with the rule's messages.
+A [FormEvent](/docs/native/android/reference/embedpdf#api-1a985bc379b9be05234a1b05): a value for `field` was refused. `messages` has the reason when the viewer's own check of a date or time refused it. When a PDF script did, it holds only the script's warnings for developers, if any, and the script's alert goes to [ActionUiHandler](/docs/native/android/reference/embedpdf#api-5d0fd05353c34c8a63781c6f).
 
 <a id="api-5fe747ec5eb067d7d8698307" />
 
@@ -20055,7 +20058,7 @@ A [FormFieldRef](/docs/native/android/reference/embedpdf#api-2ce873aee6f8e8462d5
 typealias FormFieldSettings = uniffi.epdf_plugin_form.FormFieldSettings
 ```
 
-How the viewer paints fields over the PDF's own look, as CSS colors: the edge of a field with no border of its own and no tint (`border`), the fill of one with no background (`background`), its text and check mark where it has no color (`color`), the tint of the user's fields and how strongly it shows (`tint`, 0 to 1), the placeholder's color, and the edge of a required field that's still empty (`required`, `null` for none). None of it is written into the PDF.
+How the viewer paints fields over the PDF's own look, as CSS colors: the edge of a field with no border of its own and no tint (`border`), what's behind the text of one with no background while the user types (`background`, which `PdfReader` doesn't use), its text and check mark where it has no color (`color`), the tint of the user's fields and how strongly it shows (`tint`, 0 to 1), the placeholder's color, and the edge of a required field that's still empty (`required`, `null` for none). None of it is written into the PDF.
 
 <a id="api-d60d98d7689b92a25959b967" />
 
@@ -20155,7 +20158,7 @@ A [FormFillControl](/docs/native/android/reference/embedpdf#api-997cdd0451f1e50a
 typealias FormFillControlToggle = FormFillControl.Toggle
 ```
 
-A [FormFillControl](/docs/native/android/reference/embedpdf#api-997cdd0451f1e50adbec7972): a checkbox or a radio button (`radio`), whether it's checked, its export value, and a radio button's place in its group.
+A [FormFillControl](/docs/native/android/reference/embedpdf#api-997cdd0451f1e50adbec7972): a checkbox or a radio button (`radio`), whether it's checked (for a checkbox with several boxes, whether any of them is), its export value, and a radio button's place in its group.
 
 <a id="api-00af02296449e161eb390310" />
 
@@ -20245,7 +20248,7 @@ How [FormCapability.focus](/docs/native/android/reference/embedpdf#api-544a29977
 typealias FormFocusSettings = uniffi.epdf_plugin_form.FormFocusSettings
 ```
 
-The color of the ring around the field the cursor is in, a CSS color. `null` uses the viewer's accent.
+The color of the ring around the field the cursor is in, a CSS color, or `null` when none is set. It's for controls of your own: the ready-made form layer doesn't draw it.
 
 <a id="api-80f0e70c43c2411f2880d928" />
 
@@ -20457,7 +20460,7 @@ typealias FormSetValueResult = uniffi.epdf_plugin_form.FormSetValueResult
 
 What [FormCapability.setValue](/docs/native/android/reference/embedpdf#api-24ae63f9cac009670c5ce928) resolves: the field as it is now, and what the write did.
 
-A refused value is a result, not an error: `status` is `REJECTED`, the field keeps its old value, and [FormCapability.observeEvents](/docs/native/android/reference/embedpdf#api-f61200b543344b91b515527b) sends [FormEventValidationRejected](/docs/native/android/reference/embedpdf#api-181abde128e9c9c7a9f0fc94) with the script's messages.
+A refused value is a result, not an error: `status` is `REJECTED`, the field keeps its old value, and [FormCapability.observeEvents](/docs/native/android/reference/embedpdf#api-f61200b543344b91b515527b) sends [FormEventValidationRejected](/docs/native/android/reference/embedpdf#api-181abde128e9c9c7a9f0fc94). The alert of a script that refused goes to [ActionUiHandler](/docs/native/android/reference/embedpdf#api-5d0fd05353c34c8a63781c6f).
 
 <a id="api-cd85b5d44a078956096f3d20" />
 
@@ -22680,7 +22683,12 @@ runs on each connection before it connects: headers, cookies, authentication, ti
 // The fetcher carries every URL open; `configure` runs on each connection before it connects.
 val viewer = PdfViewer(
     ViewerConfigBuilder().render(RenderConfig()),
-    HttpDocumentFetcher { connection -> connection.setRequestProperty("Authorization", "Bearer $token") },
+    HttpDocumentFetcher { connection ->
+        // Only to your own server and only over HTTPS, or whoever runs the other host gets the token.
+        if (connection.url.protocol == "https" && connection.url.host == "example.com") {
+            connection.setRequestProperty("Authorization", "Bearer $token")
+        }
+    },
 )
 try {
     viewer.start()
@@ -23092,7 +23100,7 @@ The i18n plugin's settings, from [I18nCapability.settings](/docs/native/android/
 typealias I18nSettingsPatch = uniffi.epdf_plugin_i18n.I18nSettingsPatch
 ```
 
-A change to [I18nSettings](/docs/native/android/reference/embedpdf#api-e797b915f70c5dd7b9b3dad9) for [I18nCapability.updateSettings](/docs/native/android/reference/embedpdf#api-737f6002a0fc337cf29ec121). A `null` field stays as it is; `clearLocale` unsets the startup locale and wins over `locale`.
+A change to [I18nSettings](/docs/native/android/reference/embedpdf#api-e797b915f70c5dd7b9b3dad9) for [I18nCapability.updateSettings](/docs/native/android/reference/embedpdf#api-737f6002a0fc337cf29ec121). A `null` field stays as it is; `clearLocale` unsets the startup locale and wins over `locale`. `locales` replaces the configured list: a pack left out of it is removed, while one from [I18nCapability.register](/docs/native/android/reference/embedpdf#api-db45f49d027fb037f48985a7) or a lazy one stays. To add one, use [I18nCapability.register](/docs/native/android/reference/embedpdf#api-db45f49d027fb037f48985a7).
 
 <a id="api-3fde3e96fc9a28e4b3c76440" />
 
@@ -24192,7 +24200,7 @@ with [PdfException.Code.INSTANCE\_CLOSED](/docs/native/android/reference/embedpd
 suspend fun updateSettings(patch: InteractionSettingsPatch)
 ```
 
-Merges the supplied fields. Clear flags remove nullable values; omission preserves them.
+Merges the supplied fields. A `null` field leaves that setting as it is.
 
 <a id="api-4b0caff22d80c78fff5bdcbe" />
 
@@ -24432,7 +24440,7 @@ A tool became active, `toolId`, after `previousToolId`. It fires for activating 
 typealias InteractionToolTouch = uniffi.epdf_plugin_interaction.InteractionToolTouch
 ```
 
-What one finger does on a touch screen while a tool is active: `DRAW` drives the tool, leaving two fingers to scroll and zoom, and `TAP` makes a tap a click and a drag a scroll.
+What one finger should do on a touch screen while a tool is active: `DRAW` drives the tool, leaving two fingers to scroll and zoom, and `TAP` makes a tap a click and a drag a scroll. The Android readers don't read it: they send one finger to any active tool but the default one.
 
 <a id="api-cf269d7cdb179f7a7a361f8e" />
 
@@ -25942,6 +25950,8 @@ suspend fun allLinks(): List<LinkItem>
 
 Every link in the document, loading pages as needed.
 
+With the annotation plugin installed this loads nothing and returns the links read so far, so call [AnnotationCapability.refresh](/docs/native/android/reference/embedpdf#api-d845ac1d48bef90777a088be) first.
+
 ### Throws PdfException
 
 with [PdfException.Code.INVALID\_INPUT](/docs/native/android/reference/embedpdf#api-11aabc84dee5f93c6c127afe) for a link whose annotation names no page, rather than dropping it, or [PdfException.Code.INSTANCE\_CLOSED](/docs/native/android/reference/embedpdf#api-b96ed49e86ce432a73711a1d) after the document closes or the viewer is destroyed.
@@ -25992,7 +26002,7 @@ with [PdfException.Code.INSTANCE\_CLOSED](/docs/native/android/reference/embedpd
 suspend fun isNavigationEngaged(): Boolean
 ```
 
-Whether the active tool lets taps follow links: it enables `link-nav`, as [ToolId.POINTER](/docs/native/android/reference/embedpdf#api-daa762fc9d91c64e3c3e1e0c), [ToolId.PAN](/docs/native/android/reference/embedpdf#api-6302cc04171febe8ccbaed08) and [ToolId.FORM\_FILL](/docs/native/android/reference/embedpdf#api-4063798ae82e69cbbc6d9007) do.
+Whether the active tool lets taps follow links: it enables `link-nav`, as [ToolId.POINTER](/docs/native/android/reference/embedpdf#api-daa762fc9d91c64e3c3e1e0c), [ToolId.PAN](/docs/native/android/reference/embedpdf#api-6302cc04171febe8ccbaed08) and [ToolId.FORM\_FILL](/docs/native/android/reference/embedpdf#api-4063798ae82e69cbbc6d9007) do. A link attached to another annotation is not followed while the tool also enables `annotation-edit`, as the first two do.
 
 ### Throws PdfException
 
@@ -26120,7 +26130,7 @@ Activations and page loads. Completes when the document closes (at once if it al
 suspend fun registerTapHandler(): Registration
 ```
 
-Lets taps on the interaction hub follow links: under a `link-nav` tool, a tap that goes down and up on one link activates it, and the outcome arrives on [observeEvents](/docs/native/android/reference/embedpdf#api-a772fdca8122d88a39df8c00) (a [LinkActivationUri](/docs/native/android/reference/embedpdf#api-7d0aa3c63f3be7c1246285d9) is the app's to open). A reader that forwards its pointer samples with [InteractionCapability.dispatchPointer](/docs/native/android/reference/embedpdf#api-5308061a2806e2f3c6dd39ac) calls this once per document. A drag that starts on a link still scrolls.
+Lets taps on the interaction hub follow links: under a `link-nav` tool, a tap that goes down and up on one link activates it, and the outcome arrives on [observeEvents](/docs/native/android/reference/embedpdf#api-a772fdca8122d88a39df8c00) (a [LinkActivationUri](/docs/native/android/reference/embedpdf#api-7d0aa3c63f3be7c1246285d9) is the app's to open). A link attached to another annotation is passed over while the tool also enables `annotation-edit`. A reader that forwards its pointer samples with [InteractionCapability.dispatchPointer](/docs/native/android/reference/embedpdf#api-5308061a2806e2f3c6dd39ac) calls this once per document. A drag that starts on a link still scrolls.
 
 <a id="api-dc9670af69aaef6c20e78596" />
 
@@ -26200,7 +26210,7 @@ A link or target was activated. Its `event` is a [LinkActivatedEvent](/docs/nati
 typealias LinkEventLoaded = LinkEvent.Loaded
 ```
 
-A page's links were read. Its `event` is a [LinkLoadedEvent](/docs/native/android/reference/embedpdf#api-df99c0cac56bcfb13453ebd3).
+A page's links were read. Its `event` is a [LinkLoadedEvent](/docs/native/android/reference/embedpdf#api-df99c0cac56bcfb13453ebd3). Never sent with the annotation plugin installed, which holds the links then.
 
 <a id="api-d8e1dff07174eeba9b6f845d" />
 
@@ -26262,7 +26272,7 @@ One clickable link area on a page.
 typealias LinkLoadedEvent = uniffi.epdf_plugin_link.LinkLoadedEvent
 ```
 
-A page's links were read, `page`, the first time or again after an annotation on the page changed. A failed read sends none.
+A page's links were read, `page`, the first time or again after an annotation on the page changed. A failed read sends none, and neither does any read with the annotation plugin installed.
 
 <a id="api-0816760e20791af7c293d742" />
 
@@ -26342,7 +26352,7 @@ A locale as a language switcher sees it, from [I18nCapability.locales](/docs/nat
 typealias LocaleLoadCompletion = uniffi.epdf_plugin_i18n.LocaleLoadCompletion
 ```
 
-Where a [LocaleLoader](/docs/native/android/reference/embedpdf#api-849bf016de126cab9511c060) answers one load. Call `finish(pack)` with the [LocalePack](/docs/native/android/reference/embedpdf#api-b15673ecb43331ceec1ba968), or fail it with [fail](/docs/native/android/reference/embedpdf#api-8627c67d3a3283131669e5bc); the first answer wins. A pack whose keys don't form a tree fails the switch with `invalid-input`.
+Where a [LocaleLoader](/docs/native/android/reference/embedpdf#api-849bf016de126cab9511c060) answers one load. Call `finish(pack)` with the [LocalePack](/docs/native/android/reference/embedpdf#api-b15673ecb43331ceec1ba968), or fail it with [fail](/docs/native/android/reference/embedpdf#api-8627c67d3a3283131669e5bc); the first answer wins. A pack whose keys don't form a tree fails the switch with `operation-failed`, and the `LocaleLoadFailed` event gives `invalid-input` as the reason.
 
 <a id="api-06a0778902e12c9666551b50" />
 
@@ -26362,7 +26372,7 @@ Why a lazy locale didn't load: the `locale` code, and the `error` as a [PluginEr
 typealias LocaleLoader = uniffi.epdf_plugin_i18n.LocaleLoader
 ```
 
-Serves lazy locale packs. `load` is called on the viewer's kernel thread: return at once, do the work elsewhere, and answer through the completion from any thread. A completion dropped unanswered fails the switch with `operation-failed`. [AssetLocaleLoader](/docs/native/android/reference/embedpdf#api-2b3021f7ad83e851159b54cc) serves packs from an app's assets.
+Serves lazy locale packs. `load` is called on the viewer's kernel thread: return at once, do the work elsewhere, and answer through the completion from any thread. Always answer: a dropped completion fails the switch with `operation-failed` only once it's garbage collected, and the switch waits until then. [AssetLocaleLoader](/docs/native/android/reference/embedpdf#api-2b3021f7ad83e851159b54cc) serves packs from an app's assets.
 
 <a id="api-b15673ecb43331ceec1ba968" />
 
@@ -26520,7 +26530,7 @@ whether to re-measure, and which pages take the scale.
 
 ### Return
 
-one report per page, in page order.
+one report per page, in the order you gave the pages, or in page order for all of them.
 
 ### Throws PdfException
 
@@ -26536,7 +26546,7 @@ suspend fun calibrationRequest(): MeasurementCalibrationRequest?
 
 The points the calibrate tool captured and is waiting on, or `null` when no calibration is pending.
 
-[startCalibration](/docs/native/android/reference/embedpdf#api-eeecf174688dea63629422f6) arms the tool. Once a person has drawn the known length, the request is pending until [calibrate](/docs/native/android/reference/embedpdf#api-c4e15bdbbefe122475c2a335) writes a scale on its page or [dismissCalibration](/docs/native/android/reference/embedpdf#api-6828db6dba55880501dcc8fb) drops it.
+[startCalibration](/docs/native/android/reference/embedpdf#api-eeecf174688dea63629422f6) arms the tool. Once a person has drawn the known length, the request is pending until a [calibrate](/docs/native/android/reference/embedpdf#api-c4e15bdbbefe122475c2a335) for its page returns, or [dismissCalibration](/docs/native/android/reference/embedpdf#api-6828db6dba55880501dcc8fb) drops it. Over several pages [calibrate](/docs/native/android/reference/embedpdf#api-c4e15bdbbefe122475c2a335) returns even when pages failed, so read its reports.
 
 ### Throws PdfException
 
@@ -26676,7 +26686,7 @@ with [PdfException.Code.INSTANCE\_CLOSED](/docs/native/android/reference/embedpd
 suspend fun lastReports(): List<ScaleChangeReport>
 ```
 
-The reports the last scale change returned, one per page, in page order; empty before the first. A change that throws leaves them as they were.
+The reports the last scale change returned, one per page, in the order it returned them; empty before the first. A change that throws leaves them as they were.
 
 ### Throws PdfException
 
@@ -26718,7 +26728,7 @@ the polygon's corners in page space (points from the top-left, y down), at least
 
 ### Return
 
-a [uniffi.epdf\_plugin\_measurement.MeasurementReadoutKind.AREA](/docs/native/android/reference/embedpdf-bindings#api-0dc7ee700aca868968215a5c) readout, with the perimeter when the scale has a distance format, or [MeasurementReadingUnavailable](/docs/native/android/reference/embedpdf#api-0382486e78f4aae8c1dbcf11) when the page's scale can't measure or the polygon encloses nothing.
+a [uniffi.epdf\_plugin\_measurement.MeasurementReadoutKind.AREA](/docs/native/android/reference/embedpdf-bindings#api-0dc7ee700aca868968215a5c) readout, with the perimeter when the scale has a distance format, or [MeasurementReadingUnavailable](/docs/native/android/reference/embedpdf#api-0382486e78f4aae8c1dbcf11) when the page's scale can't measure or the polygon's edges cross, touch or enclose nothing.
 
 ### Throws PdfException
 
@@ -26916,11 +26926,11 @@ whether to re-measure the pages' annotations.
 
 ### Return
 
-one report per page, in page order.
+one report per page, in the order you gave the pages, or in page order for all of them.
 
 ### Throws PdfException
 
-with [PdfException.Code.NOT\_READY](/docs/native/android/reference/embedpdf#api-707016ce3220ba88e24eee0d) when a page has no rectilinear scale yet, and the other errors [setScale](/docs/native/android/reference/embedpdf#api-79e91c5f50b98d8efa9fc669) throws. With more than one page, or [MeasurementPageTargetAll](/docs/native/android/reference/embedpdf#api-360987e8031327fda62528b8), a page that fails is reported as [ScaleChangeReportScaleFailed](/docs/native/android/reference/embedpdf#api-7e7411056642b6f82516c629) instead.
+with [PdfException.Code.NOT\_READY](/docs/native/android/reference/embedpdf#api-707016ce3220ba88e24eee0d) when a page has no rectilinear scale yet, [PdfException.Code.OPERATION\_FAILED](/docs/native/android/reference/embedpdf#api-5351a4c690ec40b5671550cb) when its scale's base unit isn't one of [units](/docs/native/android/reference/embedpdf#api-139d7e44ba54d8d8f2fcae57) (calibrate the page first), and the other errors [setScale](/docs/native/android/reference/embedpdf#api-79e91c5f50b98d8efa9fc669) throws. With more than one page, or [MeasurementPageTargetAll](/docs/native/android/reference/embedpdf#api-360987e8031327fda62528b8), a page that fails is reported as [ScaleChangeReportScaleFailed](/docs/native/android/reference/embedpdf#api-7e7411056642b6f82516c629) instead.
 
 <a id="api-6c254c19286efe3627db82c8" />
 
@@ -26972,7 +26982,7 @@ whether to re-measure the pages' annotations.
 
 ### Return
 
-one report per page, in page order.
+one report per page, in the order you gave the pages, or in page order for all of them.
 
 ### Throws PdfException
 
@@ -27026,7 +27036,7 @@ whether to re-measure the pages' annotations.
 
 ### Return
 
-one report per page, in page order.
+one report per page, in the order you gave the pages, or in page order for all of them.
 
 ### Throws PdfException
 
@@ -27106,11 +27116,11 @@ whether to re-measure the pages' annotations.
 
 ### Return
 
-one report per page, in page order.
+one report per page, in the order you gave the pages, or in page order for all of them.
 
 ### Throws PdfException
 
-with [PdfException.Code.NOT\_READY](/docs/native/android/reference/embedpdf#api-707016ce3220ba88e24eee0d) when a page has no rectilinear scale yet, and the other errors [setScale](/docs/native/android/reference/embedpdf#api-79e91c5f50b98d8efa9fc669) throws. With more than one page, or [MeasurementPageTargetAll](/docs/native/android/reference/embedpdf#api-360987e8031327fda62528b8), a page that fails is reported as [ScaleChangeReportScaleFailed](/docs/native/android/reference/embedpdf#api-7e7411056642b6f82516c629) instead.
+with [PdfException.Code.NOT\_READY](/docs/native/android/reference/embedpdf#api-707016ce3220ba88e24eee0d) when a page has no rectilinear scale yet, [PdfException.Code.OPERATION\_FAILED](/docs/native/android/reference/embedpdf#api-5351a4c690ec40b5671550cb) when its scale's base unit isn't one of [units](/docs/native/android/reference/embedpdf#api-139d7e44ba54d8d8f2fcae57) (calibrate the page first), and the other errors [setScale](/docs/native/android/reference/embedpdf#api-79e91c5f50b98d8efa9fc669) throws. With more than one page, or [MeasurementPageTargetAll](/docs/native/android/reference/embedpdf#api-360987e8031327fda62528b8), a page that fails is reported as [ScaleChangeReportScaleFailed](/docs/native/android/reference/embedpdf#api-7e7411056642b6f82516c629) instead.
 
 <a id="api-42d3f75e9df600fb4094635d" />
 
@@ -27164,7 +27174,7 @@ with [PdfException.Code.INSTANCE\_CLOSED](/docs/native/android/reference/embedpd
 suspend fun updateSettings(patch: MeasurementConfig)
 ```
 
-Merges the supplied fields. Clear flags remove nullable values; omission preserves them.
+Merges the supplied fields. A `null` field leaves that setting as it is.
 
 <a id="api-6de331b5e4a31d4ce5f78b45" />
 
@@ -27184,7 +27194,7 @@ The measurement plugin's registration in `ViewerConfig`, and the patch [Measurem
 typealias MeasurementDefaultScale = uniffi.epdf_plugin_measurement.MeasurementDefaultScale
 ```
 
-The scale a page with no viewport of its own measures in: [MeasurementDefaultScaleMetric](/docs/native/android/reference/embedpdf#api-9028d453f7a42ea1743d6f78), [MeasurementDefaultScaleImperial](/docs/native/android/reference/embedpdf#api-80d62364eb57dac5e817ce6f), or [MeasurementDefaultScaleMeasure](/docs/native/android/reference/embedpdf#api-183628da25a76ba0ead4bb4e) with a scale of your own.
+The scale a page measures in when none is set on it and no viewport in the file covers its middle: [MeasurementDefaultScaleMetric](/docs/native/android/reference/embedpdf#api-9028d453f7a42ea1743d6f78), [MeasurementDefaultScaleImperial](/docs/native/android/reference/embedpdf#api-80d62364eb57dac5e817ce6f), or [MeasurementDefaultScaleMeasure](/docs/native/android/reference/embedpdf#api-183628da25a76ba0ead4bb4e) with a scale of your own.
 
 <a id="api-80d62364eb57dac5e817ce6f" />
 
@@ -27224,7 +27234,7 @@ The built-in metric default scale.
 typealias MeasurementErrorInfo = uniffi.epdf_plugin_measurement.MeasurementErrorInfo
 ```
 
-An engine error carried inside a result rather than thrown: `code` is the kernel code (such as `not-found`) and `detail` its message.
+An engine error carried inside a result rather than thrown: `code` is the engine's code, such as `Unknown`, which doesn't match a [PdfException.Code](/docs/native/android/reference/embedpdf#api-902890011b04eb3e5aab9758), and `detail` its message.
 
 <a id="api-334ca1e2f251634a36aa82dd" />
 
@@ -27236,7 +27246,7 @@ typealias MeasurementEvent = uniffi.epdf_plugin_measurement.MeasurementEvent
 
 What [MeasurementCapability.observeEvents](/docs/native/android/reference/embedpdf#api-414b99327681586c69ab796c) delivers.
 
-[MeasurementEventScaleChanged](/docs/native/android/reference/embedpdf#api-5093494db295696b836a1d05) comes once for each page a scale change rewrote. [MeasurementEventCalibrationRequested](/docs/native/android/reference/embedpdf#api-90d1a69176124f388d8c22ed) comes when the calibrate tool has captured two points; [MeasurementEventCalibrationCompleted](/docs/native/android/reference/embedpdf#api-27b6a06d31b884324f1baa21) when [MeasurementCapability.calibrate](/docs/native/android/reference/embedpdf#api-c4e15bdbbefe122475c2a335) has written its scale; [MeasurementEventCalibrationDismissed](/docs/native/android/reference/embedpdf#api-8519d0a5391898915e557fee) when a pending request is dropped.
+[MeasurementEventScaleChanged](/docs/native/android/reference/embedpdf#api-5093494db295696b836a1d05) comes once for each page a scale change rewrote. [MeasurementEventCalibrationRequested](/docs/native/android/reference/embedpdf#api-90d1a69176124f388d8c22ed) comes when the calibrate tool has captured two points; [MeasurementEventCalibrationCompleted](/docs/native/android/reference/embedpdf#api-27b6a06d31b884324f1baa21) when [MeasurementCapability.calibrate](/docs/native/android/reference/embedpdf#api-c4e15bdbbefe122475c2a335) has written its scale; [MeasurementEventCalibrationDismissed](/docs/native/android/reference/embedpdf#api-8519d0a5391898915e557fee) when [MeasurementCapability.dismissCalibration](/docs/native/android/reference/embedpdf#api-6828db6dba55880501dcc8fb) drops a pending request. [MeasurementCapability.startCalibration](/docs/native/android/reference/embedpdf#api-eeecf174688dea63629422f6) drops one without an event.
 
 <a id="api-27b6a06d31b884324f1baa21" />
 
@@ -27256,7 +27266,7 @@ typealias MeasurementEventCalibrationCompleted = MeasurementEvent.CalibrationCom
 typealias MeasurementEventCalibrationDismissed = MeasurementEvent.CalibrationDismissed
 ```
 
-A pending calibration request was dropped.
+[MeasurementCapability.dismissCalibration](/docs/native/android/reference/embedpdf#api-6828db6dba55880501dcc8fb) dropped a pending request.
 
 <a id="api-90d1a69176124f388d8c22ed" />
 
@@ -27412,7 +27422,7 @@ Options for a scale change. `recalculate` re-measures the measurement annotation
 typealias MeasurementScaleSource = uniffi.epdf_plugin_measurement.MeasurementScaleSource
 ```
 
-Whose scale a page measures in: `OWNED` (a viewport EmbedPDF wrote), `FOREIGN` (another producer's viewport), or `DEFAULT` (no viewport, so the configured default scale).
+Whose scale a page measures in: `OWNED` (a viewport EmbedPDF wrote), `FOREIGN` (another producer's viewport), or `DEFAULT` (none set here, and no viewport covers the middle of the page, so the configured default scale).
 
 <a id="api-0083037ee3f3c95585e3f6a5" />
 
@@ -27434,7 +27444,7 @@ typealias MeasurementUnavailable = uniffi.epdf_plugin_measurement.MeasurementUna
 
 Why there's no readout.
 
-`NOT_DIMENSION`: not a measurement annotation (also the answer for an annotation that isn't there). `NO_MEASURE`: it carries no scale. `FOREIGN_MEASURE`: its scale isn't rectilinear. `NO_SCALE`: the scale's `x` conversion (or, with a `y` list, the `y` conversion times `cyx`) isn't a positive number. `NO_DISTANCE_FORMAT` and `NO_AREA_FORMAT`: the scale has no format for this kind. `INVALID_FORMAT`: a format can't be written. `INVALID_GEOMETRY`: too few points, a point that isn't finite, or a polygon that encloses nothing.
+`NOT_DIMENSION`: not a measurement annotation (also the answer for an annotation that isn't there). `NO_MEASURE`: it carries no scale. `FOREIGN_MEASURE`: its scale isn't rectilinear. `NO_SCALE`: the scale's `x` conversion (or, with a `y` list, the `y` conversion times `cyx`) isn't a positive number. `NO_DISTANCE_FORMAT` and `NO_AREA_FORMAT`: the scale has no format for this kind. `INVALID_FORMAT`: a format can't be written. `INVALID_GEOMETRY`: too few points, a point that isn't finite, or a polygon whose edges cross, touch or enclose nothing.
 
 <a id="api-1f20009fea06d82f4cc63de2" />
 
@@ -27594,7 +27604,7 @@ A change that started lands even when the caller is cancelled, and the caller th
 
 ### Throws PdfException
 
-with [PdfException.Code.PERMISSION\_DENIED](/docs/native/android/reference/embedpdf#api-8a71954e37c1bdc4d26e0db1) without `doc.metadata.modify`, [PdfException.Code.INVALID\_INPUT](/docs/native/android/reference/embedpdf#api-11aabc84dee5f93c6c127afe) for a malformed date or a field that's both set and cleared, or [PdfException.Code.INSTANCE\_CLOSED](/docs/native/android/reference/embedpdf#api-b96ed49e86ce432a73711a1d) after the document closes or the viewer is destroyed.
+with [PdfException.Code.PERMISSION\_DENIED](/docs/native/android/reference/embedpdf#api-8a71954e37c1bdc4d26e0db1) without `doc.metadata.modify`, [PdfException.Code.INVALID\_INPUT](/docs/native/android/reference/embedpdf#api-11aabc84dee5f93c6c127afe) for a field that's both set and cleared, that or [PdfException.Code.OPERATION\_FAILED](/docs/native/android/reference/embedpdf#api-5351a4c690ec40b5671550cb) for a malformed date, or [PdfException.Code.INSTANCE\_CLOSED](/docs/native/android/reference/embedpdf#api-b96ed49e86ce432a73711a1d) after the document closes or the viewer is destroyed.
 
 <a id="api-eddb52f848b4191ba6ff3221" />
 
@@ -27684,7 +27694,7 @@ A standard Info text field that you can remove through [MetadataPatch](/docs/nat
 typealias MetadataPatch = uniffi.epdf_plugin_metadata.MetadataPatch
 ```
 
-A partial change to the standard Info fields. A `null` field keeps its value unless named in `clear`. Supply `createdAt` and `modifiedAt` as ISO 8601 date-and-time strings. A malformed date or a field that's both set and cleared fails with [PdfException.Code.INVALID\_INPUT](/docs/native/android/reference/embedpdf#api-11aabc84dee5f93c6c127afe). Change custom keys with [MetadataCapability.updateCustom](/docs/native/android/reference/embedpdf#api-8c8665929e5cb1a5e4d35a7e).
+A partial change to the standard Info fields. A `null` field keeps its value unless named in `clear`. Supply `createdAt` and `modifiedAt` as ISO 8601 date-and-time strings. A field that's both set and cleared fails with [PdfException.Code.INVALID\_INPUT](/docs/native/android/reference/embedpdf#api-11aabc84dee5f93c6c127afe), and a malformed date with that or [PdfException.Code.OPERATION\_FAILED](/docs/native/android/reference/embedpdf#api-5351a4c690ec40b5671550cb). Change custom keys with [MetadataCapability.updateCustom](/docs/native/android/reference/embedpdf#api-8c8665929e5cb1a5e4d35a7e).
 
 <a id="api-d90182700a6445fdd8546872" />
 
@@ -28404,7 +28414,7 @@ A member a patch can leave alone, set, or clear: [Unchanged](/docs/native/androi
 typealias OpenSequence = uniffi.epdf_plugin_actions.OpenSequence
 ```
 
-When a document's opening actions run. `AUTO` waits for a UI handler or the first user action. If they're still waiting when a will-save, will-print or will-close event starts, they run before that event. `HEADLESS` runs them as the document opens, for an app without a stage. `OFF` skips them.
+When a document's opening actions run. `AUTO` waits for a UI handler, or for the first action the user sets off (a scroll isn't one). If they're still waiting when a will-save, will-print or will-close event starts, they run before that event, unless [TriggerGates](/docs/native/android/reference/embedpdf#api-8a649cb6c69ef2509d6db435) turns the document events off. `HEADLESS` runs them as the document opens, for an app without a stage. `OFF` skips them.
 
 <a id="api-f20c77589ed754d14a47094b" />
 
@@ -29972,7 +29982,7 @@ A destination in another PDF file, named by its path, `file`, as the file writes
 typealias PageLinkTargetJavascript = PageLinkTarget.Javascript
 ```
 
-A JavaScript action. The script isn't run or exposed.
+A JavaScript action, without its script. Following this target never runs it. A link that carries the action (`hasAction` on its [LinkItem](/docs/native/android/reference/embedpdf#api-1e72d51ea90dc6bf133b9bac)) runs it through the actions plugin, when that's installed with JavaScript on.
 
 <a id="api-cdce01da84f0cb69e09ef270" />
 
@@ -30270,7 +30280,7 @@ typealias PageRef = uniffi.epdf_ffi.PageRef
 
 A page's identity: its object number inside the PDF file, not its position.
 
-A page ref stays valid when pages move, and a deleted page's number is never given to another page, so it's safe to store. You don't build one; pass back the `page` of a [PageInfo](/docs/native/android/reference/embedpdf#api-d395df6d1008b22de4f92f26) the viewer gave you.
+A page ref stays valid when pages move, and a deleted page's number is never given to another page. Usually you pass back the `page` of a [PageInfo](/docs/native/android/reference/embedpdf#api-d395df6d1008b22de4f92f26) the viewer gave you. To keep one, store its `pageObjectNumber`, and build the ref from that number after you open the file again. After a save with [uniffi.epdf\_viewer\_host.SaveMode.REWRITE](/docs/native/android/reference/embedpdf-bindings#api-bb913375b789a355a3130240), read the pages again instead.
 
 <a id="api-405fb26f8afc310e94f924ad" />
 
@@ -30834,7 +30844,7 @@ val INSTANCE_CLOSED: PdfException.Code
 val INVALID_CHECKPOINT: PdfException.Code
 ```
 
-`invalid-checkpoint`: the stored checkpoint doesn't read, or isn't this file's or user's.
+`invalid-checkpoint`: the stored checkpoint doesn't read. One of another file is [OTHER\_VERSION](/docs/native/android/reference/embedpdf#api-3645f57ad8a885879611a7d8).
 
 <a id="api-11aabc84dee5f93c6c127afe" />
 
@@ -30884,7 +30894,7 @@ val MIXED_BASE_CHANGE: PdfException.Code
 val NEEDS_NEW_BASE: PdfException.Code
 ```
 
-`needs-new-base`: pages were added, deleted, restored, reordered or rotated, something was flattened, or redactions were applied since the document was opened. [DocumentSync.Client.apply](/docs/native/android/reference/embedpdf#api-ab557620b0757cae1f461393) and [DocumentSync.snapshot](/docs/native/android/reference/embedpdf#api-fcc8f4ec99aff073830877bb) throw it until the document is saved and opened again, also after an undo. [DocumentSync.Client.observeChanges](/docs/native/android/reference/embedpdf#api-f2547d749a452b35eca0a951) doesn't throw it: its flow goes silent.
+`needs-new-base`: pages were added, deleted, restored, reordered or rotated, or redactions were applied since the document was opened, or a signature was completed in a document with a [SyncStorage](/docs/native/android/reference/embedpdf#api-309a5a889ca9439f6f62da2e). [DocumentSync.Client.apply](/docs/native/android/reference/embedpdf#api-ab557620b0757cae1f461393) and [DocumentSync.snapshot](/docs/native/android/reference/embedpdf#api-fcc8f4ec99aff073830877bb) throw it until the document is saved and opened again, also after an undo. [DocumentSync.Client.observeChanges](/docs/native/android/reference/embedpdf#api-f2547d749a452b35eca0a951) doesn't throw it: its flow goes silent.
 
 <a id="api-766b9aae3e48cffdf4fdc170" />
 
@@ -30974,7 +30984,7 @@ val PENDING_FULL: PdfException.Code
 val PENDING_SUBMISSIONS: PdfException.Code
 ```
 
-`pending-submissions`: a page edit or a signing while server-ordered submissions wait for answers.
+`pending-submissions`: a page edit, a signing or applying redactions while server-ordered submissions wait for answers.
 
 <a id="api-8a71954e37c1bdc4d26e0db1" />
 
@@ -31004,7 +31014,7 @@ val RECOVERY_COPY_TIMEOUT: PdfException.Code
 val RECOVERY_REQUIRED: PdfException.Code
 ```
 
-`recovery-required`: the document's storage failed, and edits wait until [SyncRecovery](/docs/native/android/reference/embedpdf#api-c3df6942820f0cdb6af2487a) resolves it or the document reopens.
+`recovery-required`: the document's storage failed. Every call that reaches the engine, except [SyncRecovery](/docs/native/android/reference/embedpdf#api-c3df6942820f0cdb6af2487a) and closing, throws it until the document is closed and opened again.
 
 <a id="api-63a9e7339bacc0f1f2a5cab2" />
 
@@ -31054,7 +31064,7 @@ val STORAGE_RELEASE_FAILED: PdfException.Code
 val STORAGE_TIMEOUT: PdfException.Code
 ```
 
-`storage-timeout`: a [SyncStorage](/docs/native/android/reference/embedpdf#api-309a5a889ca9439f6f62da2e) call outlasted `storageTimeoutMs`.
+`storage-timeout`: a [SyncStorage](/docs/native/android/reference/embedpdf#api-309a5a889ca9439f6f62da2e) call outlasted `storageTimeoutMs` while the document opened or unlocked. An edit throws [RECOVERY\_REQUIRED](/docs/native/android/reference/embedpdf#api-bf6f198e286ce3eab44ad4b4) instead.
 
 <a id="api-c0cb6ad66f220d75ab9ee142" />
 
@@ -31064,7 +31074,7 @@ val STORAGE_TIMEOUT: PdfException.Code
 val STORAGE_UNAVAILABLE: PdfException.Code
 ```
 
-`storage-unavailable`: a [SyncStorage](/docs/native/android/reference/embedpdf#api-309a5a889ca9439f6f62da2e) call failed, so the open or the edit did.
+`storage-unavailable`: a [SyncStorage](/docs/native/android/reference/embedpdf#api-309a5a889ca9439f6f62da2e) call failed, so opening or unlocking the document did. An edit that can't be stored throws [RECOVERY\_REQUIRED](/docs/native/android/reference/embedpdf#api-bf6f198e286ce3eab44ad4b4).
 
 <a id="api-c1708cdbd88d103bae38ba53" />
 
@@ -31366,7 +31376,7 @@ A destination in another PDF file, named by its path, `file`, as the file writes
 typealias PdfLinkTargetJavascript = PdfLinkTarget.Javascript
 ```
 
-A JavaScript action. The script isn't run or exposed.
+A JavaScript action, without its script. Following this target never runs it. A link that carries the action (`hasAction` on its [LinkItem](/docs/native/android/reference/embedpdf#api-1e72d51ea90dc6bf133b9bac)) runs it through the actions plugin, when that's installed with JavaScript on.
 
 <a id="api-fd74b2cbdb4be6809ca8ea28" />
 
@@ -31574,7 +31584,7 @@ suspend fun allows(permission: DocumentPermission, document: DocumentInfo? = nul
 
 Whether the document grants [permission](/docs/native/android/reference/embedpdf#api-8de8f23770c2e1bda213b125).
 
-The answer is the document's security as the engine enforces it: the viewer's `scope`, and the PDF's own permission flags where the scope grants through `pdf.permissions`. Use it to enable or hide controls; the engine checks the same permission again when you make the call.
+The answer is the document's security as the engine enforces it: the viewer's `scope`, and the PDF's own permission flags where the scope grants through `pdf.permissions`. Use it to enable or hide controls. A call the user may not make is refused as well, except the ones that apply redactions: ask [RedactionCapability.canApply](/docs/native/android/reference/embedpdf#api-ead8051ca534629bdfc43f4b) before those. Signing a field that asks for a certification certifies the document even when `doc.sign.certify` isn't allowed.
 
 ### Param document
 
@@ -31957,7 +31967,12 @@ Opens a URL through the kernel's loading tab using the viewer's [DocumentFetcher
 // The fetcher carries every URL open; `configure` runs on each connection before it connects.
 val viewer = PdfViewer(
     ViewerConfigBuilder().render(RenderConfig()),
-    HttpDocumentFetcher { connection -> connection.setRequestProperty("Authorization", "Bearer $token") },
+    HttpDocumentFetcher { connection ->
+        // Only to your own server and only over HTTPS, or whoever runs the other host gets the token.
+        if (connection.url.protocol == "https" && connection.url.host == "example.com") {
+            connection.setRequestProperty("Authorization", "Bearer $token")
+        }
+    },
 )
 try {
     viewer.start()
@@ -32070,7 +32085,7 @@ Bytes that are not a PDF fail the open (`operation-failed`, "failed to open base
 
 With [sync](/docs/native/android/reference/embedpdf#api-571e491e87e9b80b8162f970) the document keeps annotation sync in that order, read through [PdfViewer.sync](/docs/native/android/reference/embedpdf#api-63a3f3a6f1bee068493dfb65): `CLIENT` exchanges records with other copies of the file, `SERVER` keeps each edit waiting for a server's answer, and `OFF` keeps none even when the viewer has a sync of its own ([ViewerConfigBuilder.sync](/docs/native/android/reference/embedpdf#api-f6878df48aee0b236e70cfe1)); `null` follows the viewer's. The annotations a session makes get names that start with [annotationNamePrefix](/docs/native/android/reference/embedpdf#api-eaa32605aee437cef6397f8f) when it is given, else the viewer's; the prefix applies without [sync](/docs/native/android/reference/embedpdf#api-571e491e87e9b80b8162f970) too.
 
-[syncStorage](/docs/native/android/reference/embedpdf#api-35fae80650ba4c6580e88f0c) keeps a server-ordered document's unconfirmed edits, so they survive a restart (see [SyncStorage](/docs/native/android/reference/embedpdf#api-309a5a889ca9439f6f62da2e)), used as [syncStorageOptions](/docs/native/android/reference/embedpdf#api-b8f14009da5e1d38821ad21e) say. It needs `sync = OpenSync.SERVER` and a viewer [identity](/docs/native/android/reference/embedpdf#api-1c76f4b2855fbcc87824d5df) whose `userId` isn't blank, else the open throws `invalid-input`; a storage that fails or answers [PdfException.Code.STORAGE\_BUSY](/docs/native/android/reference/embedpdf#api-588263dd8d913e2fc9604ee7) fails the open.
+[syncStorage](/docs/native/android/reference/embedpdf#api-35fae80650ba4c6580e88f0c) keeps a server-ordered document's unconfirmed edits, so they survive a restart (see [SyncStorage](/docs/native/android/reference/embedpdf#api-309a5a889ca9439f6f62da2e)), used as [syncStorageOptions](/docs/native/android/reference/embedpdf#api-b8f14009da5e1d38821ad21e) say. It needs `sync = OpenSync.SERVER` and a viewer [identity](/docs/native/android/reference/embedpdf#api-1c76f4b2855fbcc87824d5df) whose `userId` isn't blank, else the open throws `invalid-input`; a storage that fails or answers [PdfException.Code.STORAGE\_BUSY](/docs/native/android/reference/embedpdf#api-588263dd8d913e2fc9604ee7) fails the open. Without `doc.annotate.read`, `doc.download`, `doc.annotate.modify` and `doc.annotate.import`, or when a signature forbids changing annotations, the open throws [PdfException.Code.PERMISSION\_DENIED](/docs/native/android/reference/embedpdf#api-8a71954e37c1bdc4d26e0db1).
 
 Where a copy can receive an edit before the annotation it edits, give each author a prefix of their own, such as `alice:`, that doesn't start with another author's. The receiving copy has to pass the same value as the [SyncAuthor](/docs/native/android/reference/embedpdf#api-cc53cf9a91693c93a9301936)'s `namePrefix`. With another value the annotation waits for an owner that may never arrive.
 
@@ -32147,7 +32162,7 @@ The page-list revision, or -1 when the document is absent.
 suspend fun pages(document: DocumentInfo): List<PageInfo>
 ```
 
-Throws `not-found` for a document the viewer doesn't have.
+The document's pages, in order. The list is empty while the document is loading, locked or failed. Throws `not-found` for a document the viewer doesn't have.
 
 ```kotlin
 for (page in viewer.pages(document)) {
@@ -32209,9 +32224,16 @@ suspend fun retry(document: DocumentInfo): DocumentInfo
 Retries a failed source in its tab position without activating it. Use the returned ready identity: the engine may replace the pending tab id. Close its loading tab to cancel; coroutine cancellation does not cancel a retry.
 
 ```kotlin
-val failed = viewer.documents().filter { it.status == DocumentStatus.FAILED }
-// Keep what retry returns: the engine may give the reopened tab a new id.
-return failed.map { viewer.retry(it) }
+val reopened = mutableListOf<DocumentInfo>()
+for (tab in viewer.documents().filter { it.status == DocumentStatus.FAILED }) {
+    try {
+        // Keep what retry returns: the engine may give the reopened tab a new id.
+        reopened += viewer.retry(tab)
+    } catch (e: PdfException) {
+        println("${tab.name} failed again: ${e.detail}")
+    }
+}
+return reopened
 ```
 
 <a id="api-8dfc3f68674259880cd9377c" />
@@ -32230,7 +32252,7 @@ return failed.map { viewer.retry(it) }
 suspend fun save(document: DocumentInfo, mode: SaveMode = SaveMode.INCREMENTAL): ByteArray
 ```
 
-The complete document as PDF bytes, for the app to write wherever it keeps files. [uniffi.epdf\_viewer\_host.SaveMode.INCREMENTAL](/docs/native/android/reference/embedpdf-bindings#api-311d672dacce449b1de0fc5a) (the default) appends the edits after the original bytes and keeps every signature valid; [uniffi.epdf\_viewer\_host.SaveMode.REWRITE](/docs/native/android/reference/embedpdf-bindings#api-bb913375b789a355a3130240) writes a fresh, smaller file without the revision history, and a signed document refuses it with `permission-denied`. Needs `doc.download` in `ViewerConfig.scope`.
+The complete document as PDF bytes, for the app to write wherever it keeps files. [uniffi.epdf\_viewer\_host.SaveMode.INCREMENTAL](/docs/native/android/reference/embedpdf-bindings#api-311d672dacce449b1de0fc5a) (the default) appends the edits after the original bytes and keeps every signature valid; [uniffi.epdf\_viewer\_host.SaveMode.REWRITE](/docs/native/android/reference/embedpdf-bindings#api-bb913375b789a355a3130240) writes a fresh file without the revision history, and a signed document refuses it with `permission-denied`. Needs `doc.download` in `ViewerConfig.scope`.
 
 A save that started runs to its end even when the caller is cancelled, and the caller then sees its cancellation rather than the bytes (see the [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
 
@@ -32238,7 +32260,7 @@ A save that started runs to its end even when the caller is cancelled, and the c
 // Saving needs `doc.download` in the viewer's scope.
 if (!viewer.canDownload(document)) return
 // INCREMENTAL, the default, appends the edits after the original bytes and keeps signatures valid.
-// REWRITE writes a smaller file without the history, and a signed document refuses it.
+// REWRITE writes a new file without the history, and a signed document refuses it.
 val bytes = viewer.save(document, SaveMode.INCREMENTAL)
 writeWhole(output, bytes)
 ```
@@ -32256,6 +32278,8 @@ suspend fun saveLayer(document: DocumentInfo): ByteArray
 ```
 
 An editing-layer artifact, which needs its original base to restore with `open(base, layer)`. Use [save](/docs/native/android/reference/embedpdf#api-1a82e91c28c640c2013b535c) for a standalone PDF. Needs `doc.download`.
+
+Completing a signature makes the signed bytes the base: a layer saved afterwards holds only what came after the signature, and is refused over the PDF you opened.
 
 A save that started runs to its end even when the caller is cancelled, and the caller then sees its cancellation rather than the bytes (see the [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
 
@@ -32371,25 +32395,33 @@ suspend fun unlock(document: DocumentInfo, password: String)
 Unlocks a document that opened `LOCKED` (password-protected and opened without one or with a wrong one). Throws `permission-denied` for a wrong password, with the engine's own message ("incorrect document password"); the tab stays locked.
 
 ```kotlin
-var document = viewer.open(bytes, name = "protected.pdf")
-var wrongBefore = false
-while (document.status == DocumentStatus.LOCKED) {
-    val password = askForPassword(wrongBefore)
-    if (password == null) {
-        viewer.close(document)
-        return null
+var tab: DocumentInfo? = null
+var unlocked = false
+try {
+    // Not cancellable, so a tab that opened is always known and can be closed.
+    withContext(NonCancellable) { tab = viewer.open(bytes, name = "protected.pdf") }
+    var document = tab ?: return null
+    var wrongBefore = false
+    while (document.status == DocumentStatus.LOCKED) {
+        val password = askForPassword(wrongBefore) ?: return null
+        try {
+            viewer.unlock(document, password)
+            // A DocumentInfo is a snapshot: read the tab again to see it unlocked.
+            document = viewer.document(document.id) ?: return null
+        } catch (e: PdfException) {
+            // A wrong password is `permission-denied`, and the tab stays locked.
+            if (e.code != PdfException.Code.PERMISSION_DENIED) throw e
+            wrongBefore = true
+        }
     }
-    try {
-        viewer.unlock(document, password)
-        // A DocumentInfo is a snapshot: read the tab again to see it unlocked.
-        document = viewer.document(document.id) ?: return null
-    } catch (e: PdfException) {
-        // A wrong password is `permission-denied`, and the tab stays locked.
-        if (e.code != PdfException.Code.PERMISSION_DENIED) throw e
-        wrongBefore = true
-    }
+    // The open itself can't be cancelled, so a cancel that came during it counts here.
+    currentCoroutineContext().ensureActive()
+    unlocked = true
+    return document
+} finally {
+    // The user gave up, the coroutine was cancelled, or a call after the open failed.
+    if (!unlocked) tab?.let { closeTab(viewer, it) }
 }
-return document
 ```
 
 <a id="api-80a57d3038aaac3ad8ccbcf6" />
@@ -35192,9 +35224,11 @@ class RedactionCapability
 
 A document's redactions: mark regions, review them, apply them. Get one with [PdfViewer.redaction](/docs/native/android/reference/embedpdf#api-cdc99f57e309e5165cfd0cc8); the viewer needs `ViewerConfig(interaction = true, annotation = "", redaction = RedactionConfig())`. It keeps the viewer alive. Operations that need the document fail with `instance-closed` after it closes. [observeEvents](/docs/native/android/reference/embedpdf#api-1ef61a448f585773e9db1807) completes.
 
-[markSelection](/docs/native/android/reference/embedpdf#api-b6b4014c02ea193b0c15ca5b) also needs the selection plugin and [markMatches](/docs/native/android/reference/embedpdf#api-d605ab29d5df59fd34f7a139) the search plugin; without it each throws `unsupported`.
+[markSelection](/docs/native/android/reference/embedpdf#api-b6b4014c02ea193b0c15ca5b) also needs the selection plugin and [markMatches](/docs/native/android/reference/embedpdf#api-d605ab29d5df59fd34f7a139) the search plugin; without it each throws `unsupported`. The redact tool ([ToolId.REDACT](/docs/native/android/reference/embedpdf#api-b377c30bc72f8e0b5533c3a6)) needs the selection plugin too, and isn't registered without it.
 
 A mark, unmark, label change or apply that started lands even when the caller is cancelled, and the caller then sees its cancellation rather than the result (see the [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)). Read [pending](/docs/native/android/reference/embedpdf#api-cfe651493475a90d34fc377d) again after a cancelled one.
+
+An apply can leave the original of a redacted picture in the file, where no page shows it. The [redaction guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/redaction.html#pictures-that-stay-in-the-file) says when, and what else can stay. A mark made from a scan's hidden text can leave that text in the file too, which the guide also covers.
 
 ```kotlin
 // Marks are redaction annotations: load the annotations first.
@@ -35203,10 +35237,14 @@ val redaction = viewer.redaction(document)
 // Marking needs the search plugin. The marks stay pending, for review, until applied.
 val marks = redaction.markMatches(SearchQuery(text = "ACCOUNT-1234"))
 println("${marks.size} marks")
+// Ask first: the apply calls don't check the user's permissions.
+if (!redaction.canApply()) return null
+// Throws now, before anything is redacted, if this save is refused, as it is for a signed document.
+viewer.save(document, SaveMode.REWRITE)
 // Applies every redaction mark in the document, these and any it had before. It can't be undone.
 redaction.applyAll()
 // An incremental save keeps the original bytes before the edits, redacted text included.
-// REWRITE writes a file without them. A signed document refuses it.
+// REWRITE writes a file without them.
 val redacted = viewer.save(document, SaveMode.REWRITE)
 return redacted
 ```
@@ -35223,11 +35261,13 @@ return redacted
 suspend fun apply(refs: List<AnnotationRef>): RedactionApplyResult
 ```
 
-Applies these pending marks. Irreversible.
+Applies these pending marks. Irreversible. A ref that isn't a pending mark is skipped.
+
+Doesn't check the user's permissions: call [canApply](/docs/native/android/reference/embedpdf#api-ead8051ca534629bdfc43f4b) first.
 
 ### Throws PdfException
 
-with [PdfException.Code.NOT\_FOUND](/docs/native/android/reference/embedpdf#api-766b9aae3e48cffdf4fdc170) when none of [refs](/docs/native/android/reference/embedpdf#api-277ab90c4b7ba30fd7dd40a4) is a pending mark, [PdfException.Code.UNSUPPORTED](/docs/native/android/reference/embedpdf#api-eb34c30aba527f86073b82b2) when the engine has no redaction service, [PdfException.Code.PERMISSION\_DENIED](/docs/native/android/reference/embedpdf#api-8a71954e37c1bdc4d26e0db1) when the engine refuses the permissions [canApply](/docs/native/android/reference/embedpdf#api-ead8051ca534629bdfc43f4b) checks, or [PdfException.Code.INSTANCE\_CLOSED](/docs/native/android/reference/embedpdf#api-b96ed49e86ce432a73711a1d) after the document closes.
+with [PdfException.Code.NOT\_FOUND](/docs/native/android/reference/embedpdf#api-766b9aae3e48cffdf4fdc170) when none of [refs](/docs/native/android/reference/embedpdf#api-277ab90c4b7ba30fd7dd40a4) is a pending mark, [PdfException.Code.UNSUPPORTED](/docs/native/android/reference/embedpdf#api-eb34c30aba527f86073b82b2) when the engine has no redaction service, or [PdfException.Code.INSTANCE\_CLOSED](/docs/native/android/reference/embedpdf#api-b96ed49e86ce432a73711a1d) after the document closes.
 
 <a id="api-9e44774b6b11cb8c39ca239a" />
 
@@ -35239,9 +35279,11 @@ suspend fun applyAll(): RedactionApplyResult
 
 Applies every redaction in the document. Irreversible.
 
+Doesn't check the user's permissions: call [canApply](/docs/native/android/reference/embedpdf#api-ead8051ca534629bdfc43f4b) first.
+
 ### Throws PdfException
 
-with [PdfException.Code.NOT\_READY](/docs/native/android/reference/embedpdf#api-707016ce3220ba88e24eee0d) when the document has no pages, [PdfException.Code.UNSUPPORTED](/docs/native/android/reference/embedpdf#api-eb34c30aba527f86073b82b2) when the engine has no redaction service, [PdfException.Code.PERMISSION\_DENIED](/docs/native/android/reference/embedpdf#api-8a71954e37c1bdc4d26e0db1) when the engine refuses the permissions [canApply](/docs/native/android/reference/embedpdf#api-ead8051ca534629bdfc43f4b) checks, or [PdfException.Code.INSTANCE\_CLOSED](/docs/native/android/reference/embedpdf#api-b96ed49e86ce432a73711a1d) after the document closes.
+with [PdfException.Code.NOT\_READY](/docs/native/android/reference/embedpdf#api-707016ce3220ba88e24eee0d) when the document has no pages, [PdfException.Code.UNSUPPORTED](/docs/native/android/reference/embedpdf#api-eb34c30aba527f86073b82b2) when the engine has no redaction service, or [PdfException.Code.INSTANCE\_CLOSED](/docs/native/android/reference/embedpdf#api-b96ed49e86ce432a73711a1d) after the document closes.
 
 <a id="api-bffd8dc851d81f31077bfdf9" />
 
@@ -35257,9 +35299,11 @@ suspend fun applyPages(pages: List<PageRef>): RedactionApplyResult
 
 Applies every mark on these pages. Irreversible. Swift spells it `apply(pages:)`; a second `apply` taking a `List` would clash with [apply](/docs/native/android/reference/embedpdf#api-e37f53571d449eda11043e71) on the JVM.
 
+Doesn't check the user's permissions: call [canApply](/docs/native/android/reference/embedpdf#api-ead8051ca534629bdfc43f4b) first.
+
 ### Throws PdfException
 
-with [PdfException.Code.INVALID\_INPUT](/docs/native/android/reference/embedpdf#api-11aabc84dee5f93c6c127afe) for an empty [pages](/docs/native/android/reference/embedpdf#api-bffd8dc851d81f31077bfdf9), [PdfException.Code.NOT\_FOUND](/docs/native/android/reference/embedpdf#api-766b9aae3e48cffdf4fdc170) for a page that isn't in the document, [PdfException.Code.UNSUPPORTED](/docs/native/android/reference/embedpdf#api-eb34c30aba527f86073b82b2) when the engine has no redaction service, [PdfException.Code.PERMISSION\_DENIED](/docs/native/android/reference/embedpdf#api-8a71954e37c1bdc4d26e0db1) when the engine refuses the permissions [canApply](/docs/native/android/reference/embedpdf#api-ead8051ca534629bdfc43f4b) checks, or [PdfException.Code.INSTANCE\_CLOSED](/docs/native/android/reference/embedpdf#api-b96ed49e86ce432a73711a1d) after the document closes.
+with [PdfException.Code.INVALID\_INPUT](/docs/native/android/reference/embedpdf#api-11aabc84dee5f93c6c127afe) for an empty [pages](/docs/native/android/reference/embedpdf#api-bffd8dc851d81f31077bfdf9) or a page listed twice, [PdfException.Code.NOT\_FOUND](/docs/native/android/reference/embedpdf#api-766b9aae3e48cffdf4fdc170) for a page that isn't in the document, [PdfException.Code.UNSUPPORTED](/docs/native/android/reference/embedpdf#api-eb34c30aba527f86073b82b2) when the engine has no redaction service, or [PdfException.Code.INSTANCE\_CLOSED](/docs/native/android/reference/embedpdf#api-b96ed49e86ce432a73711a1d) after the document closes.
 
 <a id="api-ead8051ca534629bdfc43f4b" />
 
@@ -35269,7 +35313,7 @@ with [PdfException.Code.INVALID\_INPUT](/docs/native/android/reference/embedpdf#
 suspend fun canApply(): Boolean
 ```
 
-Whether an apply can run: the engine has a redaction service, and the session holds `doc.redact`, `doc.pages.modify` and `doc.annotate.modify`.
+Whether an apply can run: the engine has a redaction service, and the session holds `doc.redact`, `doc.pages.modify` and `doc.annotate.modify`. Ask before every apply: [apply](/docs/native/android/reference/embedpdf#api-e37f53571d449eda11043e71), [applyPages](/docs/native/android/reference/embedpdf#api-b6ec77aecbc52f5e531b5c80) and [applyAll](/docs/native/android/reference/embedpdf#api-9e44774b6b11cb8c39ca239a) don't check these permissions.
 
 ### Throws PdfException
 
@@ -35389,7 +35433,7 @@ What applying [refs](/docs/native/android/reference/embedpdf#api-8cc5d0de6106b32
 suspend fun isApplying(): Boolean
 ```
 
-Whether an apply from this session is running at the engine. Applies run one at a time, in call order.
+Whether an apply from this session is running at the engine. Applies run one at a time, in call order. `false` as soon as the call is cancelled, although the engine still finishes.
 
 ### Throws PdfException
 
@@ -35487,7 +35531,7 @@ the page to mark. Each call adds a new mark, so marking a page twice gives it tw
 suspend fun markPage(page: PageRef): RedactionMark
 ```
 
-Marks a whole page.
+Marks the whole visible page.
 
 ### Param page
 
@@ -35495,7 +35539,7 @@ the page to mark. Each call adds a new mark, so marking a page twice gives it tw
 
 ### Return
 
-the new [uniffi.epdf\_plugin\_redaction.RedactionMarkKind.AREA](/docs/native/android/reference/embedpdf-bindings#api-72548bf65c0ac35db2e4b493) mark, covering the page's full size.
+the new [uniffi.epdf\_plugin\_redaction.RedactionMarkKind.AREA](/docs/native/android/reference/embedpdf-bindings#api-72548bf65c0ac35db2e4b493) mark, covering the page's crop box. Content outside it isn't removed.
 
 ### Throws PdfException
 
@@ -35510,6 +35554,8 @@ suspend fun markSelection(): List<RedactionMark>
 ```
 
 Marks the current text selection, one mark per page. Throws `unsupported` without the selection plugin.
+
+A selected page whose text isn't loaded is skipped without an error: call [SelectionCapability.ensureLoaded](/docs/native/android/reference/embedpdf#api-6e37f25e19e6eb5bc0a5ce8b) for every page first. Over many pages the returned list can be short, so read the marks from [pending](/docs/native/android/reference/embedpdf#api-cfe651493475a90d34fc377d).
 
 <a id="api-1ef61a448f585773e9db1807" />
 
@@ -35693,7 +35739,7 @@ with [PdfException.Code.NOT\_FOUND](/docs/native/android/reference/embedpdf#api-
 suspend fun updateSettings(patch: RedactionConfig)
 ```
 
-Merges the supplied fields. Clear flags remove nullable values; omission preserves them.
+Merges the supplied fields. A `null` field leaves that setting as it is.
 
 <a id="api-45d323f286595c6287de8096" />
 
@@ -36122,10 +36168,13 @@ suspend fun renderPage(page: PageRef, options: RenderPageOptions = RenderPageOpt
 Renders one page at exactly the size asked for: `width` device pixels, or `scale` device pixels a point (1 when neither is given). Throws `invalid-input` for a size that is not a positive number and `not-found` for a page not in this document. Cancelling the calling coroutine cancels the render.
 
 ```kotlin
-val first = viewer.pages(document).first()
+// Empty while the document is loading, locked or failed.
+val first = viewer.pages(document).firstOrNull() ?: return
 // Fits the page to the view's width; `scale = 1.0` would be one pixel per point.
 val width = view.width.takeIf { it > 0 } ?: 1080
-val rendered = viewer.render(document).renderPage(first.page, RenderPageOptions(width = width.toDouble()))
+// The rotation keeps a page the file stores turned from coming out sideways.
+val options = RenderPageOptions(width = width.toDouble(), rotation = first.geometry.turn)
+val rendered = viewer.render(document).renderPage(first.page, options)
 view.setImageBitmap(rendered.image.toBitmap())
 ```
 
@@ -36535,7 +36584,7 @@ typealias RenderSettings = uniffi.epdf_plugin_render.RenderSettings
 
 The render plugin's live settings, shared by every document: the whole-page budget (`fullPage`), the tile plane (`tiles`), the stored encoding preferences (`format`, `quality`), how long a page waits for its first picture before it counts as slow (`slowAfterMs`, milliseconds), `debug` logging, and the snapshot tool's settings (`snapshot`).
 
-`format` and `quality` are stored but change nothing here: an Android raster is raw pixels, never encoded.
+`format`, `quality` and `slowAfterMs` are stored but change nothing here: an Android raster is raw pixels, never encoded, and nothing reports a page as slow.
 
 <a id="api-7c557845fe8ff844cc7e82ad" />
 
@@ -37045,7 +37094,7 @@ typealias ResolvedCommand = uniffi.epdf_plugin_commands.ResolvedCommand
 
 A command as a button shows it right now, with every hook answered.
 
-`label` is translated. `pressable` marks a toggle, shown pressed while `active`: a command with an `active` hook of its own, or one that opens a panel. `disabledReason` is set when the scope doesn't allow the command and `notAllowed` is `DISABLE`.
+`label` is translated. `pressable` marks a toggle, shown pressed while `active`: a command with an `active` hook of its own, or one that opens a panel. `disabledReason` is set when the command is locked, or when the scope doesn't allow it and `notAllowed` is `DISABLE`.
 
 <a id="api-bf1aed0c5c59b3e90b182396" />
 
@@ -37067,7 +37116,7 @@ typealias SaveMode = uniffi.epdf_viewer_host.SaveMode
 
 How [PdfViewer.save](/docs/native/android/reference/embedpdf#api-1a82e91c28c640c2013b535c) writes the file.
 
-`INCREMENTAL` appends the edits as a new revision after the original bytes, which stay untouched, and keeps every signature valid. `REWRITE` writes a fresh, smaller file without the revision history; a signed document refuses it with `permission-denied`.
+`INCREMENTAL` appends the edits as a new revision after the original bytes, which stay untouched, and keeps every signature valid. `REWRITE` writes a fresh file without the revision history; a signed document refuses it with `permission-denied`.
 
 <a id="api-0819e5a4386663adeb4b4cb8" />
 
@@ -37131,7 +37180,7 @@ typealias ScaleRecalibration = uniffi.epdf_plugin_measurement.ScaleRecalibration
 
 One page's re-measurement after its scale changed.
 
-`scale` is the scale written (`null` after a clear), `updatedJson` the `AnnotationRef` records of the annotations re-measured, and `skipped` and `failed` the ones that weren't. `error` is set, and nothing is re-measured, when the document's annotations aren't loaded.
+`scale` is the scale that was written, or the default after a clear. A cleared page can measure in another app's scale from the file instead: [MeasurementCapability.pageScale](/docs/native/android/reference/embedpdf#api-6a753ff176d4cedf165db9b0) has the one in use. `updatedJson` is the `AnnotationRef` records of the annotations re-measured, and `skipped` and `failed` are the ones that weren't. `error` is set, and nothing is re-measured, when the document's annotations aren't loaded.
 
 <a id="api-0d785e54953599c32a50101f" />
 
@@ -37183,7 +37232,7 @@ A script was stopped from doing something, such as reaching the network, or used
 typealias ScriptDiagnosticCode = uniffi.epdf_plugin_actions.ScriptDiagnosticCode
 ```
 
-Why a [ScriptDiagnostic](/docs/native/android/reference/embedpdf#api-f4a9498864da734f8f4b33a1) was reported: a network call blocked, an unsupported API, a field value refused, a script error, or a UI effect suppressed, such as an alert with no handler for it.
+Why a [ScriptDiagnostic](/docs/native/android/reference/embedpdf#api-f4a9498864da734f8f4b33a1) was reported: a network call blocked, an unsupported API, a field value refused, a script error, or a UI effect suppressed, such as a print the document doesn't allow.
 
 <a id="api-de1d80e34540e2f5c3917021" />
 
@@ -37440,7 +37489,7 @@ val result = search.search(SearchQuery(text = "total", wholeWord = true))
 if (result.status == SearchResultStatus.COMPLETE && result.hitCount > 0u) {
     // The first hit found is already the active one. Reveal it to scroll the stage to it.
     val first = search.activeHit()
-    println("page ${first?.pageIndex}: ${first?.snippet?.matched}")
+    println("page ${first?.let { it.pageIndex + 1u }}: ${first?.snippet?.matched}")
     search.revealActiveHit()
     // Each step moves the active hit, wrapping at either end, and reveals it.
     search.nextHit()
@@ -37557,7 +37606,7 @@ val hits = viewer.search(document).findAll(
 )
 for (hit in hits) {
     val snippet = hit.snippet
-    println(if (snippet == null) "page ${hit.pageIndex}" else "${snippet.before}[${snippet.matched}]${snippet.after}")
+    println(if (snippet == null) "page ${hit.pageIndex + 1u}" else "${snippet.before}[${snippet.matched}]${snippet.after}")
 }
 ```
 
@@ -39607,7 +39656,7 @@ return viewer.save(document, SaveMode.INCREMENTAL)
 suspend fun addValidationInfo(field: FormFieldRef? = null): SignatureValidationInfoAdded
 ```
 
-Keeps a signed field checkable with no network: asks the `revocation` setting's route whether its certificates were good at its timestamp, and stores the answers in the file; `null` for every signature. With `documentTimestamp` set, a document timestamp follows. All or nothing for the answers. Needs `doc.sign`, the `revocation` setting and trust anchors; without them it throws `invalid-input`.
+Keeps a signed field checkable with no network: asks the `revocation` setting's route whether its certificates were good at its timestamp, and stores the answers in the file; `null` for every signature. With `documentTimestamp` set, a document timestamp follows. All or nothing for the answers. Throws `permission-denied` without `doc.sign`, and `invalid-input` without the `revocation` setting or trust anchors, or when `documentTimestamp` is set without a `timestampAuthority`.
 
 <a id="api-74108c730eb862efa78fa1d2" />
 
@@ -39787,7 +39836,7 @@ suspend fun finish(options: SignatureFinishOptions = SignatureFinishOptions(), s
 
 Seals your part as the last step, with one signature: picks the field (the first one in document order you may sign and haven't, unless `options.field` names one), writes the day of signing and what is still typed, checks the form, asks [signer](/docs/native/android/reference/embedpdf#api-7750a77d7871ae2e6d27586c) (or the viewer's) for the key, prepares, checks the form the engine holds, and seals. Resolves [SignatureFinishResultIncomplete](/docs/native/android/reference/embedpdf#api-42006176c3ea3f3d41cf8350), with nothing signed, when something is missing or invalid at either check; `missing` also holds the signature field while no mark is drawn in it.
 
-Throws before anything is written for no field to sign, a field you may not sign, another `finish` running, a pending two-step signing, or no key. Cancelling the caller throws its `CancellationException`. While the call waits for the signer, the cancel reaches the kernel on the cancelling thread. A signer that answers after the cancel seals nothing.
+Throws before anything is written for no field to sign, a field you may not sign, another `finish` running, or a pending two-step signing. With no signer it throws `invalid-input` only once the form is complete, after the day of signing and the typed text are written. Cancelling the caller throws its `CancellationException`. While the call waits for the signer, the cancel reaches the kernel on the cancelling thread. A signer that answers after the cancel seals nothing.
 
 "What is still typed" is the form plugin's drafts. The native form layer (`FormLayerModel` in the models module) keeps its own: finish through `FormLayerModel.finish`, or call its `commitDrafts()` first, or the field's value from before the editor opened is sealed.
 
@@ -40221,7 +40270,7 @@ typealias SignatureConfig = uniffi.epdf_plugin_signature.SignatureConfig
 
 Installs the signature plugin: `ViewerConfig(interaction = true, form = FormConfig(), signature = SignatureConfig())`.
 
-Every member is optional: the mode (`null` is `SIGN`, whether or not a signer is set yet), whether the UI may offer a certification (`null` is `false`), a timestamp authority for every signature, a revocation route whose answers are stored right after every seal (it needs trust anchors), and whether a document timestamp follows them. The signer and the trust anchors aren't here: set them with [PdfViewer.setSigner](/docs/native/android/reference/embedpdf#api-4e9a7b83479111ac349eac42) and [PdfViewer.setTrust](/docs/native/android/reference/embedpdf#api-85c546c3d7173ab5622270ce). Signing with no signer set, and none passed to the call, throws [PdfException.Code.INVALID\_INPUT](/docs/native/android/reference/embedpdf#api-11aabc84dee5f93c6c127afe).
+Every member is optional: the mode (`null` is `SIGN`, whether or not a signer is set yet), whether the UI may offer a certification (`null` is `false`), a timestamp authority for every signature, a revocation route whose answers are stored right after every seal (it needs trust anchors), whether a document timestamp follows them, and a route asked for missing answers whenever signatures are checked, also on opening (`validationRevocation`; `null` asks nothing). The signer and the trust anchors aren't here: set them with [PdfViewer.setSigner](/docs/native/android/reference/embedpdf#api-4e9a7b83479111ac349eac42) and [PdfViewer.setTrust](/docs/native/android/reference/embedpdf#api-85c546c3d7173ab5622270ce). Signing with no signer set, and none passed to the call, throws [PdfException.Code.INVALID\_INPUT](/docs/native/android/reference/embedpdf#api-11aabc84dee5f93c6c127afe).
 
 <a id="api-4d559bd03f6d1e8b31b0f1b8" />
 
@@ -40313,7 +40362,7 @@ A [SignatureEvent](/docs/native/android/reference/embedpdf#api-25ed3a3e5f1bdac26
 typealias SignatureEventInspectionRequested = SignatureEvent.InspectionRequested
 ```
 
-A [SignatureEvent](/docs/native/android/reference/embedpdf#api-25ed3a3e5f1bdac26d687e17): a signed field was activated, and your app shows its facts.
+A [SignatureEvent](/docs/native/android/reference/embedpdf#api-25ed3a3e5f1bdac26d687e17): your app called [SignatureCapability.requestInspection](/docs/native/android/reference/embedpdf#api-6b5654793c69c86f550e64ea), and shows the signed field's facts.
 
 <a id="api-c57f0252545b66f4f8d43cf3" />
 
@@ -40393,7 +40442,7 @@ An error a result carries rather than throws, with the name, kernel code and mes
 typealias SignatureFieldLock = uniffi.epdf_plugin_signature.SignatureFieldLock
 ```
 
-A field lock: a FieldMDP transform or a field's `/Lock`. It freezes every field (`ALL`), the named ones (`INCLUDE`), or every field but those (`EXCLUDE`); a name covers the fields under it. `permission`, 1 to 3, tightens the document's DocMDP level too.
+A field lock: a FieldMDP transform or a field's `/Lock`. It freezes every field (`ALL`), the named ones (`INCLUDE`), or every field but those (`EXCLUDE`); a name covers the fields under it. `permission`, 1 to 3, tightens the document's DocMDP level too, but only for the first signature or from a `/Lock` the field already has: on a later signature it has no effect. In a document that's already signed, a lock over another signature field makes the earlier signatures invalid.
 
 <a id="api-98bb2b30548c6c32a82901b9" />
 
@@ -40423,7 +40472,7 @@ What one rule made of a change: `PERMITTED`, `FORBIDDEN`, or `INCOMPLETE` when t
 typealias SignatureFinishLock = uniffi.epdf_plugin_signature.SignatureFinishLock
 ```
 
-What [SignatureCapability.finish](/docs/native/android/reference/embedpdf#api-1638a862e0af8b477f8d7fe1) locks over the signer's part: [SignatureFinishLockWithout](/docs/native/android/reference/embedpdf#api-66a040aed3ae6db118f81186), no lock of its own, or [SignatureFinishLockFields](/docs/native/android/reference/embedpdf#api-ff32376c1096bf27c61703bb). Left out, it is the signer's part.
+What [SignatureCapability.finish](/docs/native/android/reference/embedpdf#api-1638a862e0af8b477f8d7fe1) locks over the signer's part: [SignatureFinishLockWithout](/docs/native/android/reference/embedpdf#api-66a040aed3ae6db118f81186), the lock `sign` uses by default, or [SignatureFinishLockFields](/docs/native/android/reference/embedpdf#api-ff32376c1096bf27c61703bb). Left out, it is the signer's part.
 
 <a id="api-ff32376c1096bf27c61703bb" />
 
@@ -40443,7 +40492,7 @@ A [SignatureFinishLock](/docs/native/android/reference/embedpdf#api-628363607d2f
 typealias SignatureFinishLockWithout = SignatureFinishLock.Without
 ```
 
-A [SignatureFinishLock](/docs/native/android/reference/embedpdf#api-628363607d2f8a04164a51ed): no lock of the signature's own.
+A [SignatureFinishLock](/docs/native/android/reference/embedpdf#api-628363607d2f8a04164a51ed): no lock of `finish`'s own. The one [SignatureCapability.sign](/docs/native/android/reference/embedpdf#api-6bedd39cc43a99d12907237e) uses by default still applies.
 
 <a id="api-3bf0aac71858d2c95772bca4" />
 
@@ -40607,7 +40656,7 @@ typealias SignatureModificationLevel = uniffi.epdf_plugin_signature.SignatureMod
 
 The modification levels a signature declares. `NONE` allows no changes. `LTA` is the no-changes certification level (DocMDP permission 1). `FILL` (permission 2) allows form filling, signing and new signature fields. `ANNOTATE` (permission 3) also allows annotations.
 
-> When the engine enforces `LTA`, it blocks all document writes. When validating the certification, it judges later additions of document timestamps or validation data as `FORBIDDEN` changes, including additions made by another viewer.
+> When the engine enforces `LTA`, it blocks every document write except applying redactions: call [RedactionCapability.canApply](/docs/native/android/reference/embedpdf#api-ead8051ca534629bdfc43f4b) before those. When validating the certification, it judges later additions of document timestamps or validation data as `FORBIDDEN` changes, including additions made by another viewer.
 
 <a id="api-7206998b9440e26695b7dedf" />
 
@@ -40759,7 +40808,7 @@ What [SignatureCapability.prepareSignature](/docs/native/android/reference/embed
 typealias SignaturePrepared = uniffi.epdf_plugin_signature.SignaturePrepared
 ```
 
-The first step of a two-step signing: the digest to sign elsewhere and its algorithm (`sha256`, `sha384` or `sha512`), the `signingId` to complete it with, the byte range and room reserved for the CMS, the version the second step must find, and when it expires.
+The first step of a two-step signing: the digest to sign elsewhere and its algorithm (`sha256`, `sha384` or `sha512`), the `signingId` to complete it with, the byte range and room reserved for the CMS, and the version the second step must find. `expiresAt` is always `null`: a prepared signing lasts until it's completed or cancelled, or the document closes.
 
 <a id="api-e2950ecd5e9f1bd2e4f11a4e" />
 
@@ -40961,7 +41010,7 @@ typealias SignatureSettings = uniffi.epdf_plugin_signature.SignatureSettings
 
 The signature plugin's live settings, shared by every document: what placing a mark on a field does (`mode`, `null` for the default), whether the UI may offer a certification, whether a timestamp authority and a revocation route are set, and whether a document timestamp follows the validation data.
 
-The authority and the route themselves aren't read back: only whether each is set.
+The authority and the routes themselves aren't read back: only whether each is set.
 
 <a id="api-254e2a27c5be4d697c9cd0b0" />
 
@@ -40971,7 +41020,7 @@ The authority and the route themselves aren't read back: only whether each is se
 typealias SignatureSettingsPatch = uniffi.epdf_plugin_signature.SignatureSettingsPatch
 ```
 
-A partial [SignatureSettings](/docs/native/android/reference/embedpdf#api-41a873f87606ecb0032b206f) for [SignatureCapability.updateSettings](/docs/native/android/reference/embedpdf#api-7aee98fe2cf4f43e3dadb735). A `null` member leaves that setting as it is, and each `clear` flag removes the mode, the timestamp authority or the revocation route.
+A partial [SignatureSettings](/docs/native/android/reference/embedpdf#api-41a873f87606ecb0032b206f) for [SignatureCapability.updateSettings](/docs/native/android/reference/embedpdf#api-7aee98fe2cf4f43e3dadb735). A `null` member leaves that setting as it is, and each `clear` flag removes the mode, the timestamp authority, the revocation route used after signing, or the one used when checking.
 
 <a id="api-92ce002557318a79ebf5fc6e" />
 
@@ -40993,9 +41042,9 @@ The first answer wins. Dropping it unanswered fails the signing with `operation-
 typealias SignatureSignInput = uniffi.epdf_plugin_signature.SignatureSignInput
 ```
 
-What [SignatureCapability.sign](/docs/native/android/reference/embedpdf#api-6bedd39cc43a99d12907237e) takes: the field, the mark drawn into it (`null` signs with no appearance), what the signature dictionary says about the signer, and the options below.
+What [SignatureCapability.sign](/docs/native/android/reference/embedpdf#api-6bedd39cc43a99d12907237e) takes: the field, the mark drawn into it (`null` leaves the field looking as it does), what the signature dictionary says about the signer, and the options below.
 
-`certify` is a DocMDP permission, 1 to 3: it needs `allowCertify`, `doc.sign.certify` and no earlier signature in the document. `lock` is a field lock for this signature, also written as the field's `/Lock`. `timestampAuthority` overrides the setting for this call; `null` uses it.
+`certify` is a DocMDP permission, 1 to 3: it needs `doc.sign.certify` and no earlier signature in the document. The `allowCertify` setting doesn't stop it: that decides what [SignatureCapability.canCertify](/docs/native/android/reference/embedpdf#api-9c544c0201fff3947a3898e2) answers, and whether [SignatureCapability.place](/docs/native/android/reference/embedpdf#api-f21f491ace33eea3521d9138) asks your app before it makes the first signature. `lock` is a field lock for this signature, also written as the field's `/Lock` while nothing in the document is signed yet. `timestampAuthority` overrides the setting for this call; `null` uses it.
 
 `contentsSizeBytes` is the room the file reserves for the signature, 256 bytes to 4 MiB; `null` works it out from the key and the authority. A room the key's signature can't fit, or one out of that range, is refused before the key is asked to sign.
 
@@ -41007,7 +41056,7 @@ What [SignatureCapability.sign](/docs/native/android/reference/embedpdf#api-6bed
 typealias SignatureSigner = uniffi.epdf_plugin_signature.SignatureSigner
 ```
 
-Seals a signature: its certificate chain, its key's algorithm and digest, and `sign(message, completion)`, which answers through [SignatureSignCompletion](/docs/native/android/reference/embedpdf#api-92ce002557318a79ebf5fc6e) from any thread. Every member is called on the viewer's kernel thread; `sign` returns at once and signs elsewhere, so a prompt waiting on the user doesn't hold the viewer. A synchronous member that fails throws [ViewerExceptionKernel](/docs/native/android/reference/embedpdf#api-7a8630cbf3cc9a062c3c6ed5). [AndroidKeyStoreSigner](/docs/native/android/reference/embedpdf#api-b8aa5ce357ce252a3f88ce34) is the one this package ships.
+Seals a signature: its certificate chain, its key's algorithm and digest, and `sign(message, completion)`, which answers through [SignatureSignCompletion](/docs/native/android/reference/embedpdf#api-92ce002557318a79ebf5fc6e) from any thread. Every member is called on the viewer's kernel thread; `sign` returns at once and signs elsewhere, so a prompt waiting on the user doesn't hold the viewer. `certificateChain` reports a failure by throwing [ViewerExceptionKernel](/docs/native/android/reference/embedpdf#api-7a8630cbf3cc9a062c3c6ed5), and `sign` through its completion. An exception that leaves `sign`, `algorithm` or `digest` stops the viewer. [AndroidKeyStoreSigner](/docs/native/android/reference/embedpdf#api-b8aa5ce357ce252a3f88ce34) is the one this package ships.
 
 <a id="api-32d6f398db955d6470edf9a6" />
 
@@ -41029,7 +41078,7 @@ None of it is verified. A trusted timestamp, in [SignatureVerdict](/docs/native/
 typealias SignatureSignerInput = uniffi.epdf_plugin_signature.SignatureSignerInput
 ```
 
-What the signature dictionary says about the signer: name, reason, location and contact. Every member is optional, and `name` defaults to the certificate's common name. Readers see it as the signer's claim.
+What the signature dictionary says about the signer: name, reason, location and contact. Every member is optional. In `sign` and `finish`, `name` defaults to the certificate's common name. `prepareSignature` doesn't know the certificate, so without a `name` it writes none. Readers see it as the signer's claim.
 
 <a id="api-11ed8584d5e822c586c30298" />
 
@@ -41421,7 +41470,7 @@ typealias SignatureVerdict = uniffi.epdf_plugin_signature.SignatureVerdict
 
 One signature, judged: whether its bytes are intact, whether it matches its certificate, whether you trust that certificate, what changed since, whether a certificate was revoked, its timestamp, and whether the file alone lets it be checked later.
 
-`summary` puts them together, and is the one answer to show. It's `INVALID` only on proof and `INDETERMINATE` when something can't be established. Without trust anchors, a good signature is `VALID_UNTRUSTED` at best.
+`summary` puts them together, unsaved edits included, and `persistedSummary` does so for the file as opened. `shownSummary` is the one answer to show. A summary is `INVALID` only on proof and `INDETERMINATE` when something can't be established. Without trust anchors, a good signature is `VALID_UNTRUSTED` at best.
 
 <a id="api-52ed33979eb1e193e27aaa22" />
 
@@ -42899,7 +42948,7 @@ with [PdfException.Code.INSTANCE\_CLOSED](/docs/native/android/reference/embedpd
 suspend fun currentPageIndex(): Int
 ```
 
-The current page's zero-based index: the page that fills most of the view, and the first of a spread.
+The current page's zero-based index: the page nearest the middle of the view, or the one last navigated to. In a spread it can be either page; [currentItemPages](/docs/native/android/reference/embedpdf#api-c3ccb0d78bb549a1e56ccfe3) gives both.
 
 ### Throws PdfException
 
@@ -42969,7 +43018,7 @@ Zooms into the box, or one step for a click (out with [zoomOut](/docs/native/and
 suspend fun fitAll()
 ```
 
-Switches to the fit-all mode, which keeps every page in view.
+Switches to the fit-all mode, which keeps every page in view, or in `PAGED` flow the page or spread that shows.
 
 ### Throws PdfException
 
@@ -43195,7 +43244,7 @@ with [PdfException.Code.INSTANCE\_CLOSED](/docs/native/android/reference/embedpd
 suspend fun isPageVisible(page: PageRef): Boolean
 ```
 
-Whether any part of the page is on screen. `false` for a page the document doesn't have.
+Whether [visiblePages](/docs/native/android/reference/embedpdf#api-a34657bd8ab1a58e7811f501) lists the page, so also `true` for one just past the edge. For a page the user can see, check that its `visibleRect` has a width and a height. `false` for a page the document doesn't have.
 
 ### Throws PdfException
 
@@ -43531,7 +43580,7 @@ suspend fun reveal(page: PageRef, options: StageRevealOptions? = null)
 
 Brings a page, or a spot on it, into view.
 
-Without `rect`, `zoom` or `anchor` in [options](/docs/native/android/reference/embedpdf#api-bf609cca9d7678be53a78fc5), it scrolls only when the page is off screen and leaves the current page alone. With any of them, it lands on that spot and the current page follows.
+Without `rect`, `zoom` or `anchor` in [options](/docs/native/android/reference/embedpdf#api-bf609cca9d7678be53a78fc5), it scrolls only as far as it takes to show the whole page, and to the top left of a page larger than the view. That leaves the current page alone, except in paged flow, where it turns to the page. With any of them, it lands on that spot and the current page follows.
 
 ### Throws PdfException
 
@@ -43751,7 +43800,7 @@ with [PdfException.Code.INSTANCE\_CLOSED](/docs/native/android/reference/embedpd
 suspend fun updateSettings(patch: StageSettingsPatch)
 ```
 
-Merges the supplied fields. Clear flags remove nullable values; omission preserves them.
+Merges the supplied fields. A `null` field leaves that setting as it is.
 
 <a id="api-33477d62b7c4c058576c8eb9" />
 
@@ -43827,7 +43876,7 @@ suspend fun viewportToPage(page: PageRef, point: Point): Point?
 
 Converts a viewport point to a point on the page, in page space. The result isn't clamped to the page.
 
-Returns `null` when the page isn't on screen or isn't in the document.
+Returns `null` when [visiblePages](/docs/native/android/reference/embedpdf#api-a34657bd8ab1a58e7811f501) doesn't list the page.
 
 ### Throws PdfException
 
@@ -43859,7 +43908,7 @@ with [PdfException.Code.INSTANCE\_CLOSED](/docs/native/android/reference/embedpd
 suspend fun visiblePages(): List<StageVisiblePage>
 ```
 
-The pages on screen, each with where it sits and the part of it that shows.
+The pages on screen, each with where it sits and the part of it that shows. In the vertical and horizontal continuous layouts the list also holds up to two pages or spreads past each edge, ready to scroll in. Nothing of those shows: their `visibleRect` has no width or no height.
 
 ### Throws PdfException
 
@@ -44279,7 +44328,7 @@ How pages are arranged: `VERTICAL`, `HORIZONTAL` or `GRID`.
 typealias StageMotionEndedEvent = uniffi.epdf_plugin_stage.StageMotionEndedEvent
 ```
 
-A glide or a fling came to rest, or was stopped, at `camera`: the time for anything expensive.
+A glide or a fling came to rest at `camera`, or [StageCapability.stopMotion](/docs/native/android/reference/embedpdf#api-8b62569f8165f15f79185909) ended it: the time for anything expensive. One that another call cuts off sends nothing.
 
 <a id="api-951576912cc15bb836ea60f8" />
 
@@ -44299,7 +44348,7 @@ The viewport's orientation in a [StageBoxQuery](/docs/native/android/reference/e
 typealias StagePageChangedEvent = uniffi.epdf_plugin_stage.StagePageChangedEvent
 ```
 
-Another page became the current one: the page that fills most of the view, and the first of a spread. `page` is `null` when the document has no pages; `pageIndex` and `previousPageIndex` are the new and old indexes.
+Another page became the current one: the page nearest the middle of the view, or the one last navigated to. In a spread it can be either page. `page` is `null` when the document has no pages; `pageIndex` and `previousPageIndex` are the new and old indexes.
 
 <a id="api-f5151ddd3231ae19ef71d3f3" />
 
@@ -44637,7 +44686,7 @@ Some stage settings, for [StageCapability.updateSettings](/docs/native/android/r
 typealias StageSizingMode = uniffi.epdf_ffi.StageSizingMode
 ```
 
-How pages are sized against each other: `INTRINSIC` (each at its true size) or `UNIFORM` (every page equally wide).
+How pages are sized against each other: `INTRINSIC` (each at its true size) or `UNIFORM` (pages, or whole spreads, equally wide, and equally tall in a `HORIZONTAL` layout). `UNIFORM` does nothing in `PAGED` flow.
 
 <a id="api-10d0b750aac28810f1da8d77" />
 
@@ -45135,7 +45184,7 @@ stamps.place(asset.id, document, page, center = Point(x = 200.0, y = 300.0))
 suspend fun arm(assetId: String, document: DocumentInfo, targetWidth: Double? = null)
 ```
 
-The next tap in [document](/docs/native/android/reference/embedpdf#api-33d7c07d160db110e05f61dd) places the asset.
+Arms the asset: each tap on an empty spot in [document](/docs/native/android/reference/embedpdf#api-33d7c07d160db110e05f61dd) places it, until [disarm](/docs/native/android/reference/embedpdf#api-5fa3c4f4851f10a06aa7a54e) or another tool. A tap on an annotation selects that.
 
 <a id="api-d4ea3ecd68ff191ec79bfb63" />
 
@@ -45709,7 +45758,7 @@ with [PdfException.Code.NOT\_FOUND](/docs/native/android/reference/embedpdf#api-
 suspend fun updateSettings(patch: StampConfig)
 ```
 
-Merges the supplied fields. Clear flags remove nullable values; omission preserves them.
+Merges the supplied fields. A `null` field leaves that setting as it is.
 
 <a id="api-bdae7519998e55aa052a4377" />
 
@@ -45843,7 +45892,7 @@ The library `libraryId` was renamed or its categories changed; `library` is it n
 typealias StampImportOptions = uniffi.epdf_plugin_stamp.StampImportOptions
 ```
 
-How [StampCapability.importLibrary](/docs/native/android/reference/embedpdf#api-009607ca87a78e919b913b00) reads a PDF: the `name` when the file has no `/Title` (`null` is `Stamps`), the `categories`, the assets' `kind`, the `libraryKind`, and the `id` to use over the one the file names (a fresh one when it's left out or taken).
+How [StampCapability.importLibrary](/docs/native/android/reference/embedpdf#api-009607ca87a78e919b913b00) reads a PDF: the `name` when the file has no title or library name of its own (`null` is `Stamps`), the `categories`, the assets' `kind`, the `libraryKind`, and the `id`. Left out, the file's own id is kept. The library gets a fresh one when the file has none, or when the id is taken.
 
 <a id="api-50fdadd73b726f6aea5731ee" />
 
@@ -47501,7 +47550,7 @@ Underlines the text you select.
 val ZOOM: ToolId
 ```
 
-`zoom`: a drag draws a box and zooms to it. On a touch screen one finger draws the box.
+`zoom`: for zooming to a box. The Android readers draw no box, so a drag does nothing by itself: drive it with [StageCapability.beginZoomDrag](/docs/native/android/reference/embedpdf#api-5d8b8c30ff70b334da0906a3), [StageCapability.moveZoomDrag](/docs/native/android/reference/embedpdf#api-a22e2a0f31fff89ffb2b0e51) and [StageCapability.endZoomDrag](/docs/native/android/reference/embedpdf#api-83b48ad1a42dd512355688fa).
 
 <a id="api-1affc16e47ec2b10fed11287" />
 
@@ -47807,7 +47856,7 @@ With [uses](/docs/native/android/reference/embedpdf#api-48775f0872f3a286d1a26aac
 
 ### Property certificates
 
-the anchors, in the order given. A chain can end at any supplied certificate, including an intermediate. The verifier checks the path at the validation time.
+the anchors, in the order given. A chain can end at any supplied certificate, including an intermediate. A signer's own certificate counts only when it signed itself: for one somebody issued, list the issuer with [trustedCertificates](/docs/native/android/reference/embedpdf#api-4ad505502fb9f2b650bd920e) and name the certificate in its `signers`. The verifier checks the path at the validation time.
 
 ### Property uses
 
@@ -47834,7 +47883,7 @@ for (verdict in signatures.validate()) {
 
 ### Property certificates
 
-the anchors, in the order given. A chain can end at any supplied certificate, including an intermediate. The verifier checks the path at the validation time.
+the anchors, in the order given. A chain can end at any supplied certificate, including an intermediate. A signer's own certificate counts only when it signed itself: for one somebody issued, list the issuer with [trustedCertificates](/docs/native/android/reference/embedpdf#api-4ad505502fb9f2b650bd920e) and name the certificate in its `signers`. The verifier checks the path at the validation time.
 
 <a id="api-451dc8f4f14469b060c09fae" />
 
@@ -47884,7 +47933,7 @@ val certificates: List<X509Certificate>
 
 ### Property certificates
 
-the anchors, in the order given. A chain can end at any supplied certificate, including an intermediate. The verifier checks the path at the validation time.
+the anchors, in the order given. A chain can end at any supplied certificate, including an intermediate. A signer's own certificate counts only when it signed itself: for one somebody issued, list the issuer with [trustedCertificates](/docs/native/android/reference/embedpdf#api-4ad505502fb9f2b650bd920e) and name the certificate in its `signers`. The verifier checks the path at the validation time.
 
 <a id="api-f18421be9377e56a9973bca6" />
 
@@ -49189,7 +49238,7 @@ Installs the view manager plugin ([enabled](/docs/native/android/reference/embed
 typealias ViewerException = uniffi.epdf_ffi.ViewerException
 ```
 
-What a [SignatureSigner](/docs/native/android/reference/embedpdf#api-ab42a1af70b6b3a0b1bd6a68)'s synchronous members or a [SignatureTrust](/docs/native/android/reference/embedpdf#api-cb1f2dfb671f2c7b85d76530) throws: [ViewerExceptionKernel](/docs/native/android/reference/embedpdf#api-7a8630cbf3cc9a062c3c6ed5) with a kernel code.
+What a [SignatureSigner](/docs/native/android/reference/embedpdf#api-ab42a1af70b6b3a0b1bd6a68)'s `certificateChain` or a [SignatureTrust](/docs/native/android/reference/embedpdf#api-cb1f2dfb671f2c7b85d76530) throws: [ViewerExceptionKernel](/docs/native/android/reference/embedpdf#api-7a8630cbf3cc9a062c3c6ed5) with a kernel code.
 
 <a id="api-7a8630cbf3cc9a062c3c6ed5" />
 
@@ -49253,7 +49302,7 @@ The viewer's sync ([ViewerConfigBuilder.sync](/docs/native/android/reference/emb
 typealias ZoomMode = uniffi.epdf_ffi.ZoomMode
 ```
 
-A fit mode: `AUTOMATIC` fits the page width but never zooms past 100%, `FIT_PAGE` fits the whole page, `FIT_WIDTH` fills the width, and `FIT_ALL` zooms out until every page shows. A fit mode keeps applying when the viewport resizes.
+A fit mode: `AUTOMATIC` fits the page width but never zooms past 100%, `FIT_PAGE` fits the whole page, `FIT_WIDTH` fills the width, and `FIT_ALL` zooms out until every page shows, or in `PAGED` flow fits the page or spread that shows. A fit mode keeps applying when the viewport resizes.
 
 <a id="api-7e3af65a6fcb0a6a0afa35a7" />
 

@@ -42,7 +42,7 @@ A field is for one of three:
 
 `groupId` is the short form of the first. A field you create without either is unassigned, whatever
 group you're in yourself. Naming both throws `invalid-input`, and so does `Anyone` on a signature
-field, which one person signs.
+field or on one with the purpose `date-signed`, which belong to one signer.
 
 ## Place the fields
 
@@ -94,7 +94,8 @@ To let the sender place fields by hand, call `setDesignGroup("buyer")` and activ
 signing tools: `signer-signature`, `signer-initials`, `signer-name`, `signer-email`,
 `signer-organization`, `signer-organization-title` or `signer-date-signed`. Each places a field with
 that purpose in the group you set, required except for the date. `setDesignAssignment` does the same
-for `Anyone`. [Tools](/docs/native/android/commands-and-tools) has how to activate one.
+for `Anyone`, but `signer-signature` and `signer-date-signed` then place nothing.
+[Tools](/docs/native/android/commands-and-tools) has how to activate one.
 
 Move fields that exist already with `moveToGroup`, or with `assign` for any of the three:
 
@@ -128,6 +129,7 @@ val config = ViewerConfigBuilder()
         listOf(
             "doc.open",
             "doc.render",
+            "doc.annotate.read", // to show the notes and stamps the signature covers
             "doc.download", // to save the signed file
             "fields:fill:group=$groupId",
             "fields:sign:group=$groupId",
@@ -144,11 +146,15 @@ val config = ViewerConfigBuilder()
 Start it, call [`setSigner`](/docs/native/android/forms-and-signatures#sign-with-an-android-keystore-key) with that
 person's key, open the document and call `setGroups`.
 
+Keep `doc.annotate.read` in. Without it the pages show no text boxes, stamps or comments that are
+already in the PDF, and the person signs over things they never saw.
+
 The scope names the group, so this signer fills in and signs the buyer's fields and any field for
 anyone. The viewer checks every change against it, whatever your UI does. Leave `doc.forms.modify`
 and `pdf.permissions` out: the first can delete and recreate any field, and the second grants what
-the file allows to everybody, which can include `doc.forms.modify`. Have your server work out the scope for the signed-in person. It limits what this viewer does, not what
-someone does with the file elsewhere, so check the file you get back.
+the file allows to everybody, which can include `doc.forms.modify`. Have your server work out the
+scope for the signed-in person. It limits what this viewer does, not what someone does with the file
+elsewhere, so check the file you get back.
 
 > Important: Groups decide who changes a field, not who sees it. Every signer sees every value.
 > When one signer must not see another's answers, give each their own document.
@@ -157,6 +163,11 @@ Add `doc.sign` when the signer's own signing should
 [store validation data](/docs/native/android/signatures#keep-a-signature-checkable-for-years), which belongs to the
 document and not to a group. Next to `fields:sign:group=buyer` it doesn't let them sign anyone else's
 field. Or leave it out, and add the data once at the end with a viewer that has it.
+
+> Important: Either way, give every signer's `SignatureConfig` a
+> [`timestampAuthority`](/docs/native/android/signatures#add-a-timestamp). The configuration above has none. Validation data
+> needs a timestamp you trust, and you can't add one to a signature afterwards. A later one can stand in for it,
+> [with conditions](/docs/native/android/signatures#keep-a-signature-checkable-for-years).
 
 ## Fill in the signer's part
 
@@ -185,14 +196,26 @@ the others, and `importValues` puts it in `skipped`.
 
 ```kotlin
 val form = viewer.form(document)
+val signatures = viewer.signatures(document)
 suspend fun count() {
     val check = form.validate()
     show(check.required.size - check.missing.size, check.required.size)
 }
-form.refresh()
-count()
-// Marks arrive as signature events, everything else as form events.
-merge(form.observeEvents(), viewer.signatures(document).observeEvents()).collect { count() }
+coroutineScope {
+    val changed = Channel<Unit>(Channel.CONFLATED)
+    // UNDISPATCHED subscribes before the first count, so a change made during it still arrives.
+    launch(start = CoroutineStart.UNDISPATCHED) {
+        form.observeEvents().collect { changed.trySend(Unit) }
+        changed.close() // the document closed
+    }
+    // Marks arrive as signature events, everything else as form events.
+    launch(start = CoroutineStart.UNDISPATCHED) {
+        signatures.observeEvents().collect { changed.trySend(Unit) }
+    }
+    form.refresh()
+    count()
+    for (change in changed) count()
+}
 ```
 
 `validate()` counts this signer's required fields. A signature field counts once it holds a mark, and
@@ -257,8 +280,10 @@ The signature makes the signer's part final, in this viewer and in other PDF app
   fields. A second person can then fill in the rest and sign, and both signatures hold.
 * A signature field with a lock of its own in the PDF keeps that one.
 
-Name a lock to choose for yourself. This one locks the whole form, so nobody signs after it:
-`SignatureFinishOptions(lock = SignatureFinishLockFields(SignatureFieldLock(SignatureFieldLockAction.ALL, fields = emptyList())))`.
+Name a lock to choose for yourself:
+`SignatureFinishOptions(lock = SignatureFinishLockFields(SignatureFieldLock(SignatureFieldLockAction.INCLUDE, fields = listOf("price", "currency"))))`.
+Don't lock another signature field: that [breaks the earlier signatures](/docs/native/android/signatures#lock-fields), also when the lock
+was already in the PDF.
 `SignatureFinishLockWithout` adds no lock of `finish`'s own and leaves
 [the one `sign` uses](/docs/native/android/signatures#lock-fields).
 
@@ -269,7 +294,12 @@ server does, by giving the next person their scope when the one before is done. 
 file, see the finished part locked, and do the same for theirs.
 
 When the last one is done, [check the signatures](/docs/native/android/signatures#check-the-signatures) and, if you
-left it for the end, call `addValidationInfo()` for all of them.
+left it for the end, call `addValidationInfo()` for all of them. One signature that no timestamp you
+trust covers fails that call for all.
+
+> Important: All valid doesn't mean that everyone signed. A field nobody signed has no verdict, and two
+> certificates can carry the same name. For each person, find the verdict of their field, and check that its
+> `shownSummary` is `VALID` and that the first certificate in its `path` is the one you expect from them, byte for byte.
 
 One person who fills in a form and signs it needs none of the groups. Use `FINISH` mode, a mark and
 `finish` with the default scope. Without a certificate, use `VISUAL` mode and check the form with

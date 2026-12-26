@@ -30,7 +30,8 @@ add it. A drag with `ZOOM` does nothing in the reader:
 `session.overlay` is an `AnnotationOverlayModel`. `PdfReader` runs its `start()` and puts an
 `AnnotationOverlay` on each page, above the form layer and below your `pageOverlay`. It draws
 a stroke or shape while you make it. After a commit it keeps drawing it until the page image
-shows the new render, so the mark never blinks out. In a `StageReader` of your own, place
+shows the new render, for up to two seconds. If the render takes longer, the mark is gone until it
+lands. In a `StageReader` of your own, place
 `AnnotationOverlay` over each page with `session.overlay` and run its `start()` once yourself.
 A model you build yourself takes `reader::presentedRevision` as its `revision`, not `renderRevision`,
 and needs `pageRendered(page)` each time `StageReaderModel.presentedRevisions` moves. The session's
@@ -42,7 +43,7 @@ once the page re-renders. A form-field tool's preview draws without the field's 
 placeholder.
 
 Leave out a feature you don't want instead of turning its plugin off in `configure`: that makes
-every open end in `Failed` with `unsupported`.
+every open end in `Failed`.
 
 Three panels need a plugin no feature installs. Add it in `configure`, and `PdfReader` shows
 its view: `outline()` adds a Bookmarks toggle, `attachment()` an Attachments toggle, and
@@ -80,6 +81,9 @@ PdfReader(
     },
 )
 ```
+
+With `HIGHLIGHT` or another tool for text in the list, also
+[read each page's text](/docs/native/android/commands-and-tools#get-the-text-ready-for-a-tool) in the overlay, or the first drag on a page makes nothing.
 
 A PDF can hold any address, so `openLink` checks it first. [Open links
 safely](/docs/native/android/links-and-actions#open-links-safely) has the function, and says what else a link can do.
@@ -123,13 +127,15 @@ val selection = (phase as? PdfReaderModel.Phase.Ready)?.session?.selection
 // The selected rects by page, and whether the finger is still dragging.
 val selected = selection?.rects?.collectAsState()?.value.orEmpty()
 val dragging = selection?.isSelecting?.collectAsState()?.value ?: false
+// A selection can cover several pages. One menu is enough, on the last of them.
+val menuPage = selected.entries.lastOrNull { it.value.isNotEmpty() }?.key
 val scope = rememberCoroutineScope()
 PdfReader(
     model,
     Modifier.fillMaxSize(),
     pageOverlay = { visiblePage, shown ->
         val info = shown.pageInfo(visiblePage)
-        val last = selected[visiblePage.page]?.lastOrNull()
+        val last = if (visiblePage.page == menuPage) selected[menuPage]?.lastOrNull() else null
         if (selection != null && info != null && last != null && !dragging) {
             // The rect in this page's frame, in dp, zoom and rotation included.
             val rect = visiblePage.localRect(last, info)
@@ -176,7 +182,7 @@ object BelowOrAbove : PopupPositionProvider {
 }
 ```
 
-For an annotation, use the `bounds` of the selected one, read as in
+For an annotation, use the `rect` of the selected one, read as in
 [the outline below](/docs/native/android/compose-reader#select-move-and-resize-annotations). For a form field, call
 `viewer.form(document).widgetAnchor(widget)`, which gives the page and bounds, or `null` when it isn't
 on a page. `localRect` takes either. Compose moves the popup when the page scrolls or zooms, since its
@@ -184,13 +190,14 @@ anchor moves. If you scroll the reader yourself to show something, leave room fo
 
 ## Know what a touch does
 
-On a ready document, a drag pans, a pinch zooms and a double tap zooms. The features add to that:
+On a ready document, a drag pans, a pinch zooms and a double tap zooms. Touches hit what the user sees only
+while [the page fits in the reader](/docs/native/android/viewing#keep-pages-inside-the-reader). The features add to that:
 
 * With `SELECTION`, a long press and then a drag selects text, and a tap clears the selection.
 * With `LINKS`, a tap on a link activates it. The reader moves to a link inside the document
   itself, and the outcome reaches `onLinkActivation`.
-* With `TOOLS`, a drag goes to the active tool instead of the pan while a tool other than the
-  default is active. Text selection and the double tap's zoom are off until the default tool is
+* With `TOOLS`, a drag that starts on a page goes to the active tool instead of the pan while a tool
+  other than the default is active. One from the space between pages still pans, except with `ZOOM`. Text selection and the double tap's zoom are off until the default tool is
   back.
 * With `FORMS`, a tap on a field goes to the field, unless a tool other than the default is
   active.
@@ -208,8 +215,8 @@ anything. Offer `ToolId.PAN` for that. While it's active, a drag that starts on 
 it, a drag from an edge or corner of a selected one resizes it, and a drag on an empty part of the
 page pans.
 
-Most tools that draw or place annotations do the same with a drag that starts on an annotation:
-it moves that annotation, and nothing is drawn. The ink eraser is an exception. `PAN` is the tool
+Most tools that draw or place annotations do the same with a press that starts on an annotation: a tap
+selects it, a drag moves it, and nothing is drawn or placed. The ink eraser is an exception. `PAN` is the tool
 for editing because it never draws.
 
 `PdfReader` draws nothing around a selected annotation, so without an outline of your own the user
@@ -348,7 +355,7 @@ val thumbnails by produceState<ThumbnailModel?>(null, session) {
 Column(Modifier.fillMaxSize()) {
     // Each piece runs its model while it's composed.
     if (search != null) SearchBar(search)
-    StageReader(session.reader, Modifier.weight(1f)) { visiblePage ->
+    StageReader(session.reader, Modifier.weight(1f).fillMaxWidth()) { visiblePage ->
         val info = session.pageInfo(visiblePage) ?: return@StageReader
         // The overlays draw a model something else runs: here, the search bar.
         if (search != null) SearchHighlightOverlay(search, visiblePage, info, Modifier.fillMaxSize())
@@ -374,16 +381,25 @@ Column(Modifier.fillMaxSize()) {
 
 `StageReader` renders each page and redraws it when the engine invalidates it, so edits, undo and
 redo show. It caps each page image at `StageReaderModel.MAX_PAGE_PIXELS`, the pixels of a 4096 by
-4096 image, and draws no detail tiles, so a page goes soft at deep zoom. The same goes for
-`PdfReader`. `PageImageView` renders one page straight from a `RenderCapability`, with no model.
+4096 image, and draws no detail tiles. Neither it nor `PdfReader` shows a page
+[larger than the reader](/docs/native/android/viewing#keep-pages-inside-the-reader), so zooming in doesn't enlarge it, and neither [turns the picture of a turned page](/docs/native/android/viewing#turn-the-view), such as a scan the file
+stores sideways. `PageImageView` renders one page straight from a `RenderCapability`, with no model, and
+unturned.
 `TiledPageImage` composes a page from a base image and detail tiles over a `TiledPageModel`, for a
 surface of your own that zooms deep. Make one `RenderViewDemand` for the surface with
-`render.viewDemand(viewId)`, share it between the page models, and dispose of it with the surface.
+`render.viewDemand(viewId)`, share it between the page models, and dispose of it with the surface. For a user
+who may not see annotations, [make the models without them](/docs/native/android/viewing#draw-pages-on-your-own-surface).
 Neither follows edits by itself. Pass a new `revision` when the page is invalidated. A
 `RenderRevisions` counts invalidations for each page while its `run()` is running.
 
 `OutlinePanel` moves the stage to a bookmark's page itself. Pass `onActivation` to open a bookmark
-that holds a web address, which otherwise does nothing.
+that holds a web address, which otherwise does nothing. Beside a `StageReader` whose viewer has the link
+plugin, leave it out: the reader's `onLinkActivation` gets the address already.
+
+> Important: `PdfReader` with bookmarks and `LINKS` reports a web address in a bookmark twice, so
+> `onLinkActivation` runs twice for one tap. Ignore the same address when it comes again within a second,
+> or install the `actions` plugin and open it from your
+> [UI handler](/docs/native/android/links-and-actions#handle-web-links-alerts-and-print), which is called once.
 
 `AttachmentPanel` imports files with the system's document picker, saves one only after
 "Save copy…", and asks before it removes one. When you give a panel a new model, an open form,
@@ -398,8 +414,10 @@ after a page edit make a new `ThumbnailModel` from the new list. The strip's cel
 layout of your own, such as a grid, run the `ThumbnailModel` with `run()`, call `load(page)` when a
 cell appears and again when its entry in `pageRevisions` changes, and draw the bitmaps in `images`.
 
-`PAN` scrolls only after the stage's `registerScrollHandler()` is called, and until you call
-`unregister()` on what it returns. You don't need to keep that object. `PdfReaderModel` makes the
+When `PAN` isn't the default tool, it scrolls only after the stage's `registerScrollHandler()` is called, and
+until you call `unregister()` on what it returns. The same goes for a drag between the pages under any
+other tool that isn't the default, except `ZOOM` and a tool of your own that sets `gapCursor` without
+enabling `scroll`: those never scroll there. You don't need to keep that object. `PdfReaderModel` makes the
 call for you with `TOOLS`. Make it yourself for a `StageReaderModel` you build.
 
 `ToolPicker` shows one toggle per tool you name over a `ToolModel`, which `session.tools` holds.
@@ -427,13 +445,14 @@ The engine leaves search highlights to the UI. `SearchHighlightOverlay` draws ea
 each hit on the page, using `highlight.color`, `highlight.activeColor`, and the
 `highlight.blendMode` from `SearchModel.highlight`. By default a hit is yellow (`#ffd500`) and the
 active one orange (`#ff9632`), both multiplied with the page. The overlay maps page coordinates to the
-frame, so it follows zoom and rotation. `PdfReader` places it below the text selection.
+frame, so it follows zoom and rotation while [the page fits in the reader](/docs/native/android/viewing#keep-pages-inside-the-reader). `PdfReader` places it below the text selection.
 The overlay takes no touches and adds no semantics. Pass it `color`, `activeColor` or `blendMode` to
 override the settings.
 
 > Note: Colors accept CSS hex, `rgb()`, `rgba()`, or a basic color name. An unrecognized
-> value uses the plugin's default for that slot. Below API 29, blend modes outside Porter-Duff
-> fall back to multiply. The model reads highlight settings on each state revision, which adds
+> value uses the plugin's default for that slot. Below API 29 most blend modes, multiply included,
+> paint the plain color over the text: [set `DARKEN`](/docs/native/android/appearance#change-the-colors-on-the-page) if you
+> support those versions. The model reads highlight settings on each state revision, which adds
 > an engine call during scrolling.
 
 ## Draw over a page and take its touches
@@ -553,7 +572,8 @@ before exporting a document with form input.
 ## Change the pages of an open document
 
 The reader follows a [page edit](/docs/native/android/document-structure#read-and-edit-pages) by itself: its pages
-move, turn, appear and disappear. `session.pages` doesn't. It's the list from when the document
+move, appear and disappear. A page you turn gets a turned frame, but
+[its picture stays as it was](/docs/native/android/viewing#turn-the-view). `session.pages` doesn't. It's the list from when the document
 opened, so `session.pageInfo(visiblePage)` is `null` for an added page, and `PdfReader` draws no
 search highlight, text selection, form field or live drawing over it. Its image still shows. In an
 overlay of your own, read a page's info with `viewer.page(page, document)` instead.
@@ -618,5 +638,5 @@ Column {
 }
 ```
 
-The strip has no drag to reorder, and marks one page at a time. Both need a list of your own over
+The strip shows a turned page turned, although the reader doesn't. It has no drag to reorder, and marks one page at a time. Both need a list of your own over
 `ThumbnailModel`. Moving and deleting take several pages in one call.

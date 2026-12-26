@@ -123,10 +123,12 @@ every new random name, with or without [sync](/docs/native/android/sync).
 
 ### The active document
 
-Most calls take a `document`. Leave it out and they use the active one, which is the last you opened
-unless you call `setActive` or open with `activate = false`. That's fine with one document. With
-[several](/docs/native/android/tabs), name it: the user can switch tabs while your coroutine waits. A capability such
-as `viewer.stage(document)` stays with the document you got it for, also when you left that out.
+Most calls need a `document`, such as `viewer.stage(document)` and `viewer.save(document)`. A few let you
+leave it out: `page`, `index`, `pageRevision`, `allows` and `canDownload` on the viewer, the calls on
+`commands()`, and two checks on `stamps()`. They then use the active document, which is the last you
+opened unless you call `setActive` or open with `activate = false`. That's fine with one document. With
+[several](/docs/native/android/tabs), name it: the user can switch tabs while your coroutine waits. A capability such as
+`viewer.stage(document)` stays with the document you got it for.
 
 ## Permissions
 
@@ -158,7 +160,7 @@ showing those controls. Use each plugin's `can*` methods for its own actions.
 
 ```kotlin
 // Whether this session may do it on this document. Use it to choose which controls to show;
-// the viewer checks every call anyway.
+// calls outside the scope are refused anyway, but for the exceptions in permissions.md.
 val canPrint = viewer.allows(DocumentPermission.PRINT, document)
 val canCopy = viewer.allows(DocumentPermission.TEXT_COPY, document)
 ```
@@ -253,8 +255,9 @@ with `is`, such as `AnnotationEventCreated`.
 | `i18n`                   | `LocaleChanged`, `LocaleLoadFailed`                                                                                                                            |
 | `viewManager`            | `PaneCreated`, `PaneRemoved`, `FocusChanged`, `DocumentMoved`                                                                                                  |
 
-`Resynced` means a lot changed at once, so read everything again. There's no event for a change to
-the settings, except from `stage` and `history`.
+`Resynced` means a lot changed at once, so read everything again. Only `stage` and `history`
+send an event for a change to their settings. A patch to `i18n` that switches the language sends its
+`LocaleChanged`.
 
 ### When an edit is done
 
@@ -265,22 +268,23 @@ If the engine refuses, the edit disappears again and you get an `AnnotationEvent
 refs and the error. "In the engine" isn't "in your file": that takes a
 [save](/docs/native/android/opening-and-saving).
 
-### Who made a change
+### Tell an edit from an undo
 
-Attachment and outline changes say where they came from, in `origin`:
+Attachment and outline changes say how they came about, in `origin`:
 
 ```kotlin
 viewer.attachments(document).observeEvents().collect { event ->
-    // LOCAL is a change made through this open document, by the user or by your code.
-    if (event is AttachmentEventChanged && event.origin.kind == DocumentEventOriginKind.REMOTE) {
-        println("${event.kind}: ${event.files.size} files")
+    if (event is AttachmentEventChanged) {
+        val how = if (event.origin.undoOf == null) "by an edit" else "by an undo or a redo"
+        println("${event.kind} $how: ${event.files.size} files")
     }
 }
 ```
 
-`origin` also has the user and the time where they're known. One action can fire several events:
+`origin` also has the time. Its `kind` is always `LOCAL` in these events, because [sync](/docs/native/android/sync) carries only
+annotations. One action can fire several events:
 `origin.transaction` gives them the same `id`, with each one's place and the count. For an undo,
-`origin.undoOf` is the `id` of the change it took back. Form events hold the same data as JSON, in
+`origin.undoOf` is the `id` of the change it took back, and for a redo the `id` of the undo. Form events hold the same data as JSON, in
 `originJson`. Annotation and metadata events have no origin. For annotations in a shared document,
 see [Check whose change it is](/docs/native/android/sync#check-whose-change-it-is).
 
@@ -292,6 +296,12 @@ Collect the started `viewer`'s reported errors from a coroutine to log asynchron
 such as listener or callback exceptions. When a fetcher throws, the viewer reports that
 exception through the flow, which keeps the newest 16 for a slow collector. The pending open also fails with a `PdfException` that carries its
 message.
+
+> Important: Some callbacks have no way to report an error, and in those an exception stops the viewer's
+> thread, with every document in the viewer. Catch everything in an `ActionExecutor`, an `InteractionHandler`,
+> a `ToolPermission`, a `FormFocusTarget`, a `PlatformFeedback`, a `LocaleLoader`, a `SignatureTransport`, a
+> `StandardCommandsPlatform`, a `ScriptEngine`, a `CommandRunner`'s `run` and a `SignatureSigner` of your
+> own. A signer's `certificateChain()` may throw, and `CommandHandler` catches for you.
 
 ```kotlin
 // Reports listener failures and exceptions thrown by a fetcher. A throwing fetcher also fails the open.
@@ -329,14 +339,14 @@ The codes you're most likely to handle:
 | `UNSUPPORTED`         | The plugin isn't installed, or the platform can't do it.                                               |
 | `NOT_FOUND`           | What you named isn't there: a page, an annotation, a URL, or a closed document you ask the viewer for. |
 | `NOT_READY`           | The document is still loading, is locked, or failed to open, or you saved one that's closed.           |
-| `INVALID_INPUT`       | The engine refused a value you passed, or a URL answered with something that isn't a PDF.              |
+| `INVALID_INPUT`       | The engine refused a value you passed, or a URL or a picked file gave something that isn't a PDF.      |
 | `CONFLICT`            | The document changed under the call.                                                                   |
 | `INSTANCE_CLOSED`     | The document of a capability you hold closed, or the viewer was destroyed.                             |
 | `OPERATION_CANCELLED` | The work was cancelled.                                                                                |
 | `OPERATION_FAILED`    | The work failed. `detail` says why.                                                                    |
 | `INVALID_STATE`       | A value didn't survive the trip from the engine. In a model, `run()` isn't running.                    |
 
-A file or a value that's too large, or a PDF too broken to read, is `INVALID_INPUT` as well. A change
+Damage the engine meets after the PDF has opened is `INVALID_INPUT` as well. Bytes you pass to `open` that aren't a PDF are `OPERATION_FAILED`. A change
 that a signature forbids is `PERMISSION_DENIED`, the same as one the scope forbids.
 [Find out what's missing](/docs/native/android/permissions#find-out-whats-missing) has how to tell what was refused.
 
@@ -345,8 +355,7 @@ The sync codes, such as `NEEDS_NEW_BASE`, are in the [sync guide](/docs/native/a
 
 ## Settings
 
-Most plugins have settings, and they all work the same way. Give them to the config when you build the
-viewer, and change them later with a patch:
+Most plugins have settings, and you change them all the same way, with a patch:
 
 ```kotlin
 val search = viewer.search(document)
@@ -357,21 +366,26 @@ println("${before.highlight.color} is now ${search.settings().highlight.color}")
 search.resetSettings() // back to what the config gave
 ```
 
-| Capability                           | What its settings hold                                                                                                   |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
-| `stage`                              | [Layout, zoom limits, spacing](/docs/native/android/viewing#choose-a-layout). The only ones each document has for itself |
-| `render`                             | [Tiles and memory](/docs/native/android/viewing#tune-tiles-and-memory), and the snapshot's scale                         |
-| `search`                             | How a hit is shown, and the highlight colors                                                                             |
-| `selection`                          | The selection's color and handles, and how far a drag goes before it selects                                             |
-| `interaction`                        | The tool a newly opened document starts with                                                                             |
-| `annotations`                        | Each tool's defaults, what happens after a create, snapping. Read and patched as JSON                                    |
-| `form`                               | Validation, focus, which fields can be filled. Read when a document opens                                                |
-| `signatures`                         | How signing works, certifying, timestamps                                                                                |
-| `stamps`, `redaction`, `measurement` | A stamp's preview and dates, a mark's fill and text, the scale and its presets                                           |
-| `history`                            | How many steps to keep, 100 at first                                                                                     |
-| `actions`                            | What links and scripts may do                                                                                            |
-| `commands`                           | [Which commands are off](/docs/native/android/permissions#hide-or-disable-commands)                                      |
-| `i18n`                               | The language and its fallback                                                                                            |
+| Capability                           | What its settings hold                                                                                                                           |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `stage`                              | [Layout, zoom limits, spacing](/docs/native/android/viewing#choose-a-layout). The only ones each document has for itself                         |
+| `render`                             | [Tiles and memory](/docs/native/android/viewing#tune-tiles-and-memory), and the snapshot's scale                                                 |
+| `search`                             | How a hit is shown, and the highlight colors                                                                                                     |
+| `selection`                          | The selection's color and handles, and how far a drag goes before it selects                                                                     |
+| `interaction`                        | The tool a newly opened document starts with                                                                                                     |
+| `annotations`                        | Each tool's defaults, what happens after a create, snapping. Read and patched as JSON                                                            |
+| `form`                               | Validation, focus, how fields look, which fields can be filled. Your own field tools are here too, and only those are read when a document opens |
+| `signatures`                         | How signing works, certifying, timestamps                                                                                                        |
+| `stamps`, `redaction`, `measurement` | A stamp's preview and dates, a mark's fill and text, the scale and its presets                                                                   |
+| `history`                            | How many steps to keep, 100 at first                                                                                                             |
+| `actions`                            | What links and scripts may do                                                                                                                    |
+| `commands`                           | [Which commands are off](/docs/native/android/permissions#hide-or-disable-commands)                                                              |
+| `i18n`                               | The language and its fallback                                                                                                                    |
+
+Many can also be given when you build the viewer, in the plugin's config. These can't, so patch them once the
+capability is there: everything of `interaction`, `selection`, `history` and `commands`, all of `form`
+except its validation, the search colors, the identity scripts see, and everything of `render` except
+`fullPage` and `debug`.
 
 The other plugins have none. `viewer.settings()` holds an accent, a page background and a page shadow
 for an interface of your own to read. The ready-made reader doesn't use them.
@@ -401,8 +415,8 @@ if (result == null) {
 }
 ```
 
-> Important: A cancelled edit, outline change, metadata update, attachment add, or save may have
-> landed before you see the cancellation. Read the state again.
+> Important: A cancelled edit, signing, outline change, metadata update, attachment add, or save may
+> have landed before you see the cancellation. Read the state again.
 
 > Note: URL, URI, and layer opens close their tabs if cancellation reaches the discard check
 > in time. If cancellation arrives after that check and before you resume, the tab can stay
@@ -449,25 +463,25 @@ app's dependencies.
 `PdfReader` draws the common parts of a viewer. Everything else is a capability you call from your
 own controls. "Set up" means that the reader shows it once you turn it on.
 
-| Feature                          | In `PdfReader`                           | What you build                              | Guide                                                                             |
-| -------------------------------- | ---------------------------------------- | ------------------------------------------- | --------------------------------------------------------------------------------- |
-| Pages, zoom, thumbnails          | Yes                                      | Nothing                                     | [Viewing](/docs/native/android/viewing)                                           |
-| Search                           | Yes                                      | Nothing                                     | [Text](/docs/native/android/text)                                                 |
-| Selecting and copying text       | Yes                                      | Nothing                                     | [Text](/docs/native/android/text)                                                 |
-| Links                            | Yes                                      | What opens a web address                    | [Links and actions](/docs/native/android/links-and-actions)                       |
-| Outline, attachments, undo       | Set up, with the plugin in `configure`   | Nothing to read them, controls to edit them | [Document structure](/docs/native/android/document-structure)                     |
-| Drawing, shapes and markup       | Set up, with `Feature.TOOLS` and `tools` | Selection handles, a style panel            | [Annotations](/docs/native/android/annotations)                                   |
-| Filling in forms                 | Set up, with `Feature.FORMS`             | Nothing                                     | [Fill in forms](/docs/native/android/forms-and-signatures)                        |
-| Designing forms                  | No                                       | The controls                                | [Build forms](/docs/native/android/build-forms)                                   |
-| Comments                         | No                                       | The list, the editor and replies            | [Comments](/docs/native/android/comments)                                         |
-| Stamps                           | No                                       | The picker                                  | [Stamps](/docs/native/android/stamps)                                             |
-| Signatures                       | No                                       | The signing dialog and the list             | [Signatures](/docs/native/android/signatures)                                     |
-| Redaction                        | No                                       | The marks' controls and the apply button    | [Redaction](/docs/native/android/redaction)                                       |
-| Measuring                        | No                                       | The tools and the scale dialog              | [Measurements](/docs/native/android/measurements)                                 |
-| Snapshots                        | The tool works, no box is drawn          | The box, and where the picture goes         | [Viewing](/docs/native/android/viewing#take-a-snapshot)                           |
-| Moving, turning and adding pages | No                                       | The controls                                | [Document structure](/docs/native/android/document-structure#read-and-edit-pages) |
-| Several documents                | No                                       | The tab bar                                 | [Tabs](/docs/native/android/tabs)                                                 |
-| Opening and saving               | No                                       | The file picker and the save button         | [Open and save](/docs/native/android/opening-and-saving)                          |
+| Feature                          | In `PdfReader`                           | What you build                                                                                                                                                 | Guide                                                                             |
+| -------------------------------- | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Pages, zoom, thumbnails          | Yes                                      | Nothing                                                                                                                                                        | [Viewing](/docs/native/android/viewing)                                           |
+| Search                           | Yes                                      | Nothing                                                                                                                                                        | [Text](/docs/native/android/text)                                                 |
+| Selecting and copying text       | Yes                                      | Nothing                                                                                                                                                        | [Text](/docs/native/android/text)                                                 |
+| Links                            | Yes                                      | What opens a web address                                                                                                                                       | [Links and actions](/docs/native/android/links-and-actions)                       |
+| Outline, attachments, undo       | Set up, with the plugin in `configure`   | Nothing. The panels edit too: for read-only ones, leave `doc.outline.modify` and `doc.attachments.modify` out of the [scope](/docs/native/android/permissions) | [Document structure](/docs/native/android/document-structure)                     |
+| Drawing, shapes and markup       | Set up, with `Feature.TOOLS` and `tools` | Selection handles, a style panel                                                                                                                               | [Annotations](/docs/native/android/annotations)                                   |
+| Filling in forms                 | Set up, with `Feature.FORMS`             | Nothing                                                                                                                                                        | [Fill in forms](/docs/native/android/forms-and-signatures)                        |
+| Designing forms                  | No                                       | The controls                                                                                                                                                   | [Build forms](/docs/native/android/build-forms)                                   |
+| Comments                         | No                                       | The list, the editor and replies                                                                                                                               | [Comments](/docs/native/android/comments)                                         |
+| Stamps                           | No                                       | The picker                                                                                                                                                     | [Stamps](/docs/native/android/stamps)                                             |
+| Signatures                       | No                                       | The signing dialog and the list                                                                                                                                | [Signatures](/docs/native/android/signatures)                                     |
+| Redaction                        | No                                       | The marks' controls and the apply button                                                                                                                       | [Redaction](/docs/native/android/redaction)                                       |
+| Measuring                        | No                                       | The tools and the scale dialog                                                                                                                                 | [Measurements](/docs/native/android/measurements)                                 |
+| Snapshots                        | The tool works, no box is drawn          | The box, and where the picture goes                                                                                                                            | [Viewing](/docs/native/android/viewing#take-a-snapshot)                           |
+| Moving, turning and adding pages | No                                       | The controls                                                                                                                                                   | [Document structure](/docs/native/android/document-structure#read-and-edit-pages) |
+| Several documents                | No                                       | The tab bar                                                                                                                                                    | [Tabs](/docs/native/android/tabs)                                                 |
+| Opening and saving               | No                                       | The file picker and the save button                                                                                                                            | [Open and save](/docs/native/android/opening-and-saving)                          |
 
 Some things have no call in the Android library: printing, flattening pages into plain content,
 drawing an annotation your own way, and reading the page labels a PDF gives its pages. For printing,

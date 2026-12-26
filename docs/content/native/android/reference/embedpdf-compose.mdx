@@ -106,7 +106,7 @@ the [AttachmentModel](/docs/native/android/reference/embedpdf-models#api-456b18f
 
 A document's attached files over an [AttachmentModel](/docs/native/android/reference/embedpdf-models#api-456b18f5d09640484ba5e5bd): a header with reload and import buttons, one row per file, and buttons to save a copy of the selected file or remove it.
 
-Tapping a row selects its file; TalkBack reads the row's name, its description and size, and whether it is selected. A file whose bytes are still loading shows a progress indicator, and a file that lives in a page annotation has a button that shows it on its page.
+Tapping a row selects its file; TalkBack reads the row's name, its description and size, and whether it is selected. A file that is still being added, or whose page annotation has an unconfirmed change, shows a progress indicator. A file that lives in a page annotation has a button that shows it on its page.
 
 Import opens the system's document picker for any number of files and attaches them through [AttachmentModel.importFiles](/docs/native/android/reference/embedpdf-models#api-a3988bf81058c9b031b1c0fe). "Save copy…" downloads the selected file, then opens the system's create-document picker named after it and writes the bytes there ([AttachmentExportDocument](/docs/native/android/reference/embedpdf-compose#api-138ecbbf39847a5b9f545e87)). The downloaded bytes wait in a file in the app's cache directory until the picker answers, so a copy whose picker outlives the activity, as across a rotation, is still written; the file is deleted once the picker answers. A failure to write lands in the model's error, and a created document whose copy is gone is deleted again. "Remove…" asks before it removes.
 
@@ -330,6 +330,8 @@ called on the main thread with [revision](/docs/native/android/reference/embedpd
 
 Renders one PDF page as an image, with loading and error states.
 
+The page is drawn without its rotation. Give the view the page's unrotated shape, and turn the whole view when the page is shown turned.
+
 The render restarts when [page](/docs/native/android/reference/embedpdf-compose#api-1cf1922cdd3c7b6939fb2c23), [scale](/docs/native/android/reference/embedpdf-compose#api-bf20cb8c01bfe70889af5948), [isOnScreen](/docs/native/android/reference/embedpdf-compose#api-d8afbe603b71927ff564a146) or [revision](/docs/native/android/reference/embedpdf-compose#api-c0b878379e2727cdd41c4cdc) changes, and a cancelled render's result is dropped. The previous image stays while a new scale or revision renders. A failure shows a localized error only when no image is held yet, and reaches [onError](/docs/native/android/reference/embedpdf-compose#api-ab10883ea927adca4589e3a0) with the engine's own message either way. The image is decorative: the host gives the page its accessible label and any text the interface needs.
 
 Named for Swift's `PageImageView`, since `PageImage` is the facade's raster.
@@ -499,7 +501,7 @@ val thumbnails by produceState<ThumbnailModel?>(null, session) {
 Column(Modifier.fillMaxSize()) {
     // Each piece runs its model while it's composed.
     if (search != null) SearchBar(search)
-    StageReader(session.reader, Modifier.weight(1f)) { visiblePage ->
+    StageReader(session.reader, Modifier.weight(1f).fillMaxWidth()) { visiblePage ->
         val info = session.pageInfo(visiblePage) ?: return@StageReader
         // The overlays draw a model something else runs: here, the search bar.
         if (search != null) SearchHighlightOverlay(search, visiblePage, info, Modifier.fillMaxSize())
@@ -595,7 +597,7 @@ In a [StageReader](/docs/native/android/reference/embedpdf-compose#api-e372c91d9
 StageReader(reader) { visiblePage ->    val info = pages.firstOrNull { it.page == visiblePage.page } ?: return@StageReader    Box(Modifier.fillMaxSize()) {        SearchHighlightOverlay(search, visiblePage, info, Modifier.fillMaxSize())        TextSelectionOverlay(selection, visiblePage, info, Modifier.fillMaxSize())    }}
 ```
 
-The colors and blend mode come from the settings unless given here, as a web layer's CSS variables win over them. A setting's color is read as CSS: `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb()` and `rgba()`, the 16 basic color names, `orange` and `transparent`. A color it can't read draws the plugin's default for that slot, `#ffd500` or `#ff9632`. Below API 29 a blend mode the platform can't draw falls back to multiply.
+The colors and blend mode come from the settings unless given here, as a web layer's CSS variables win over them. A setting's color is read as CSS: `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb()` and `rgba()`, the 16 basic color names, `orange` and `transparent`. A color it can't read draws the plugin's default for that slot, `#ffd500` or `#ff9632`. Below API 29 only normal, screen, overlay, darken and lighten are drawn. Any other mode, the default multiply included, paints the plain color over the text there.
 
 ### Param model
 
@@ -728,7 +730,7 @@ val thumbnails by produceState<ThumbnailModel?>(null, session) {
 Column(Modifier.fillMaxSize()) {
     // Each piece runs its model while it's composed.
     if (search != null) SearchBar(search)
-    StageReader(session.reader, Modifier.weight(1f)) { visiblePage ->
+    StageReader(session.reader, Modifier.weight(1f).fillMaxWidth()) { visiblePage ->
         val info = session.pageInfo(visiblePage) ?: return@StageReader
         // The overlays draw a model something else runs: here, the search bar.
         if (search != null) SearchHighlightOverlay(search, visiblePage, info, Modifier.fillMaxSize())
@@ -955,7 +957,7 @@ val thumbnails by produceState<ThumbnailModel?>(null, session) {
 Column(Modifier.fillMaxSize()) {
     // Each piece runs its model while it's composed.
     if (search != null) SearchBar(search)
-    StageReader(session.reader, Modifier.weight(1f)) { visiblePage ->
+    StageReader(session.reader, Modifier.weight(1f).fillMaxWidth()) { visiblePage ->
         val info = session.pageInfo(visiblePage) ?: return@StageReader
         // The overlays draw a model something else runs: here, the search bar.
         if (search != null) SearchHighlightOverlay(search, visiblePage, info, Modifier.fillMaxSize())
