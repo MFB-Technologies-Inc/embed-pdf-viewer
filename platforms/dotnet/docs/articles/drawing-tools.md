@@ -359,7 +359,7 @@ decimals.
 
 To build a <xref:EmbedPDF.PdfMeasurement> from nothing, pass `rectilinear` as its subtype; no other
 can be written. The `Conversion` in `X` is how many of its units one page point is, and those in
-`Distance` and `Area` go on from there, so 1 keeps the unit.
+`Distance` and `Area` go on from there, so 1 keeps the unit. Give all three, or the call throws.
 
 The scale is saved in the PDF, where other readers find it. A new scale recalculates the page's
 measurements in the same undo step, and the report lists those it skipped. To leave them as they
@@ -424,10 +424,10 @@ the ref of a distance measurement:
 | Field | On | What it does | On a new measurement |
 |---|---|---|---|
 | `CaptionEnabled` | All | Draws the label on the page | `true` |
-| `CaptionPosition` | Distance | `Inline` breaks the line around the label. `Top` puts it beside the line: above one drawn from left to right, below one drawn from right to left | `Inline` |
+| `CaptionPosition` | Distance | `Inline` breaks the line around the label. `Top` puts it beside the line: above one drawn from left to right, below one drawn from right to left. On a line too short for it, the label stands beside the line either way | `Inline` |
 | `CaptionOffset` | Distance | Moves the label `Along` the line and away from it, in points | None |
 | `CaptionCenter` | Perimeter, area | Puts the label's middle `At` a point on the page, or `Automatic` | `Automatic` |
-| `Leader` | Distance | Lines from the two measured points, in points. `Length` is how far off the measured points the line stands, and a negative one puts it on the other side. `Extension` is how far they run past the line, and `Offset` the gap they leave at the points | 12, 5 and 0 |
+| `Leader` | Distance | Lines from the two measured points, in points. `Length` is how far off the measured points the line stands, and a negative one puts it on the other side. `Extension` is how far they run past the line, and `Offset` the gap they leave at the points | 12, 5 and 0. With the tool, the click after the drag sets `Length` |
 
 `Extension` and `Offset` can't be negative. An ordinary line takes these fields too, with its own
 `Contents` as the caption. There, `CaptionEnabled` starts as `false` and it has no leader.
@@ -443,7 +443,7 @@ the ref of a distance measurement:
 |---|---|
 | `ScaleChanged` | A call set or cleared a page's scale. It comes once for each page, with the report |
 | `CalibrationRequested` | The user drew the line of a known length. `GetCalibrationRequestAsync` returns the same request until it's answered |
-| `CalibrationCompleted` | A calibration was written |
+| `CalibrationCompleted` | A calibration finished. `GetLastReportsAsync` says whether a page was refused |
 | `CalibrationDismissed` | You dismissed the request |
 
 > [!NOTE]

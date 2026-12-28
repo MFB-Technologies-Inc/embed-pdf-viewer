@@ -292,7 +292,8 @@ throws `invalid-input` here: set it with `UpdateAsync`.
 ## Follow changes
 
 Your own edits and an undo arrive as events. Nobody else's do, because [sync](sync.md) carries
-annotations only. Page changes come on the
+annotations only. That includes files attached to a page: they raise annotation events, not
+attachment events, and one from another person can appear in the list. Page changes come on the
 viewer's document events, and every other part has an `ObserveEvents` of its own. Here `reloadPages`
 and `reloadOutline` read the lists again, and `stop` is a token you cancel when the view goes away.
 The outline reports nothing until it's loaded, your own edits included, so call its

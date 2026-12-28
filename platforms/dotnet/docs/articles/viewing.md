@@ -234,8 +234,10 @@ What to report depends on what your user points with:
   down. The default tool then selects text and annotations. Send the wheel to
   `Stage.WheelByAsync`, because the model has no member for it.
 - **A finger.** Send drags to `DragChangedAsync` and `DragEndedAsync`, which scroll, and taps to
-  `Tapped`. While `ForwardsDrags` is `true` the active tool wants the drags, so send the pointer
-  calls instead. Keep two fingers for scrolling and zooming then.
+  `Tapped`. While a tool that draws is active, send the pointer calls instead, and keep two fingers
+  for scrolling and zooming. `ForwardsDrags` alone doesn't tell you: it's `true` for every tool but
+  the default one, also for those that only want a tap.
+  [On a touch screen](drawing-tools.md#on-a-touch-screen) shows how to ask.
 
 > [!IMPORTANT]
 > A press selects or marks text only on a page whose text is loaded, and otherwise does nothing, with

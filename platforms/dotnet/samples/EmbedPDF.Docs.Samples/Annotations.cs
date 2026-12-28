@@ -278,7 +278,7 @@ public static class Annotations
 
         foreach (var thread in await threads.GetThreadsAsync())
         {
-            if (string.IsNullOrEmpty(thread.Root.Contents)) continue; // a drawing without a comment
+            if (string.IsNullOrEmpty(thread.Root.Contents) && thread.Replies.Count == 0) continue; // a drawing nobody commented on
             if (await decide(thread) is not { } decision) continue; // your reviewer left it open
 
             var comment = thread.Root.AnnotationRef;

@@ -203,8 +203,8 @@ The seal locks the signer's part. For a field in a [group](#several-signers-in-o
 group's other fields, and every field anyone may fill that holds a value. For a field in no group it
 is every field in no group that holds a value, so what is still empty stays open for the next
 person. `SignatureFinishOptions.Lock` chooses something else. Don't choose `All` there unless this is
-the last signature: it [shuts out every later signer and timestamp](#lock-fields), and so does
-`Exclude` for the fields you don't name.
+the document's only signature: it [makes every earlier signature invalid](#lock-fields) and shuts out
+every later signer and timestamp. `Exclude` does both for the signature fields you don't name.
 
 `FinishAsync` throws before it writes anything when it can't start: `not-found` with no field left
 to sign, `permission-denied` for a field that isn't the user's, and `conflict` for a signed field or
@@ -269,7 +269,9 @@ signed:
 > A withdrawn certificate passes while `Revocation` is `Unknown`. Set
 > [`ValidationRevocation`](forms-and-signatures.md#read-a-verdict), and require `Good` with
 > `RevocationAnswered` from every signer but yourself. A signer whose certificate names no address
-> to ask, or [can't be withdrawn](forms-and-signatures.md#read-a-verdict), never passes that.
+> to ask doesn't pass that unless the file holds an answer. One whose certificate [can't be
+> withdrawn](forms-and-signatures.md#read-a-verdict) passes only when another certificate on its path
+> has an answer, so there `RevocationAnswered` says nothing about the signer's own.
 >
 > None of this is complete protection against somebody who tampers with the file on purpose. When
 > much depends on it, have another validator check the file too.

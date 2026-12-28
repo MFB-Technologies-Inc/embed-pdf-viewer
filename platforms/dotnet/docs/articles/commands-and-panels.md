@@ -178,9 +178,15 @@ in your own button. If the palette has to show it too, register the command agai
 `replace: true` and a new `LabelKey`, or with `I18n` installed, add a new text for the command's id.
 
 A definition can't name a permission either, so a command of yours stays enabled for a person who
-may not do what it does. Ask when the document opens, and answer from that in the `enabled` hook:
+may not do what it does. The `enabled` hook can't wait for the viewer either, so have it look in the
+app state:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/CommandsAndPanels.cs#command-permission)]
+
+Then ask for each document you open and put the answer there. `mayApprove` is your own list of
+document ids:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/CommandsAndPanels.cs#command-permission-document)]
 
 A `locked` hook returns a <xref:EmbedPDF.CommandSettingLock> while the choice is made elsewhere, by
 your administrator say. The command then stays visible and shows its state, but can't run.

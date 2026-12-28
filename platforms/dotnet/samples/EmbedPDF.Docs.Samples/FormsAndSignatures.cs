@@ -191,6 +191,7 @@ public static class FormsAndSignatures
     /// <summary>One form, filled in by one person after another, in a viewer with the scope above.</summary>
     public sealed class FormKiosk(PdfViewer viewer, byte[] blankForm, Func<string, Task> send)
     {
+        readonly SemaphoreSlim turn = new(1, 1); // one start or submit at a time
         DocumentInfo? document;
 
         /// <summary>The form on screen: draw its controls from here.</summary>
@@ -198,6 +199,13 @@ public static class FormsAndSignatures
 
         /// <summary>Shows an empty form. Closing the one before drops everything typed in it.</summary>
         public async Task StartAsync()
+        {
+            await turn.WaitAsync();
+            try { await OpenBlankAsync(); }
+            finally { turn.Release(); }
+        }
+
+        async Task OpenBlankAsync()
         {
             Form?.Dispose();
             Form = null;
@@ -215,6 +223,13 @@ public static class FormsAndSignatures
         /// <summary>Sends the answers and starts over, or moves to what's still wrong and answers false.</summary>
         public async Task<bool> SubmitAsync()
         {
+            await turn.WaitAsync();
+            try { return await SendAsync(); }
+            finally { turn.Release(); }
+        }
+
+        async Task<bool> SendAsync()
+        {
             if (Form is not { } form) return false;
 
             FormValuesValidation check = await form.ValidateValuesAsync();
@@ -228,7 +243,7 @@ public static class FormsAndSignatures
 
             // When sending throws, the answers are still on screen to try again.
             await send(await form.ExportValuesAsync());
-            await StartAsync();
+            await OpenBlankAsync();
             return true;
         }
     }

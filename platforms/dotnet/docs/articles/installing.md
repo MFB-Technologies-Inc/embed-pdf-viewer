@@ -72,6 +72,9 @@ same .NET SDK, restore your project for the runtime you publish for, into a fold
 dotnet restore -r linux-x64 --packages offline-packages
 ```
 
+If you publish self-contained or with NativeAOT, set `SelfContained` or `PublishAot` in the project
+file before you restore: each needs more packages, and the publish command is too late to fetch them.
+
 The folder has everything the project needs, including the packages that EmbedPDF depends on and the
 SDK's own. Copy it over, and make it the only source in the `nuget.config` there:
 
@@ -90,7 +93,8 @@ Then build and publish with the same `-r`. Repeat this for each new version and 
 The connected machine doesn't need a token if you take the packages from a
 [release](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/releases) instead: each one has
 the `.nupkg` files attached, with a `.sha256` beside each. Put them in a folder, add it as a source
-beside nuget.org, and restore as above. `EmbedPDF.Runtime` has a version of its own, so take the
+beside nuget.org, and restore as above. A `packageSourceMapping` on that machine has to send
+`EmbedPDF` and `EmbedPDF.*` to this folder. `EmbedPDF.Runtime` has a version of its own, so take the
 file that's in the same release.
 
 ## Move to a newer version

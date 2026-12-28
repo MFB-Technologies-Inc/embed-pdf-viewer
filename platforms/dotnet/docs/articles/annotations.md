@@ -52,10 +52,10 @@ capability from above and `hit` a <xref:EmbedPDF.SearchHit> from [a search](text
 `hit.Bounds` is a single box around the whole match. On a match that wraps, it covers words that
 aren't part of it, so don't mark with it.
 
-A <xref:EmbedPDF.PdfQuad> names its corners as the text reads. `UpperLeft` and `UpperRight` are the
-start and the end of the line's top edge, and `LowerLeft` and `LowerRight` those of its bottom edge.
-On text that runs down the page, the upper left corner isn't the one nearest the top left of the
-page.
+A <xref:EmbedPDF.PdfQuad> names its corners as the letters stand. `UpperLeft` to `UpperRight` is the
+top edge of the letters, and `LowerLeft` to `LowerRight` the bottom edge. On text that runs down the
+page, the upper left corner isn't the one nearest the top left of the page. Right-to-left text starts
+at the right corners.
 
 What the user selected takes one call. It needs the `Selection` plugin, and the tool decides what
 the mark is and how it looks:
@@ -110,8 +110,8 @@ in a draft's JSON is ignored.
 To show who wrote an annotation and when, read `Author`, `CreatedAt` and `ModifiedAt`. The ids behind
 the name are in `FieldsJson`: `userId`, whose annotation it is, `createdBy` and `modifiedBy`, the
 last one to change it. Another app writes no such ids, so they're `null` on its annotations, and any
-of the others can be missing too. A date the engine can't read is `null`, with the original text in
-`RawCreatedAt` or `RawModifiedAt`.
+of the others can be missing too. A date the engine can't read is `null`, and nothing gives you the
+file's own text.
 
 ## List
 
@@ -170,8 +170,8 @@ A highlight, an underline, a squiggly and a strikeout can turn into one another,
 and a circle. The annotation keeps its ref. Select it and send the new kind through the selection,
 which is `annotations.GetSelection()`: `UpdateAsync("""{"subtype":"underline"}""")`. The capability's
 own JSON update ignores a `subtype` that comes alone, without an error, and takes it when the patch
-sets another field too. Any other kind stays what it is: create a new annotation and delete the old
-one.
+sets another field too. Any other kind stays what it is, and a patch that asks for one along with
+other fields is refused whole: create a new annotation and delete the old one.
 
 ### Copy and reorder
 
@@ -226,9 +226,8 @@ a hidden annotation again for example: call `UpdateAsync` without asking.
 > On the selection, the calls that restyle, turn, delete or link skip an annotation that's locked,
 > or that the user may not change, and still list it in `Applied`. Nothing lands in `Failed`. Two
 > things still change on a locked one: its flags, so you can unlock it, and its text, unless
-> `LockedContents` is on. A
-> locked group member or reply is still deleted along with the annotation it hangs off, and
-> `CanDeleteAsync` on that one answers `false` then. Before you tell the user that it worked, ask
+> `LockedContents` is on. A locked group member or reply is still deleted along with the annotation
+> it hangs off, and `CanDeleteAsync` on that one answers `false` then. Before you tell the user that it worked, ask
 > `CanUpdateAsync` or `CanDeleteAsync` for each selected ref. Kinds you left out of the [`editable`
 > setting](drawing-tools.md#what-happens-after-drawing) are skipped the same way, and those two
 > calls don't tell you. `DuplicateAsync` and `GroupAsync` skip nothing: they copy and group locked
@@ -327,7 +326,9 @@ deletes the annotation itself with every reply. To clear only that comment's tex
 
 ### Review a file from start to finish
 
-This opens a file, puts every comment before your reviewer and saves the outcome. `viewer` needs an
+This opens a file, puts every comment thread before your reviewer and saves the outcome. Text boxes
+and measurements come along, because their text is a comment too. A group has one thread, so what is
+written on its other members doesn't. `viewer` needs an
 [`Identity`](#author), or the replies and verdicts carry no name. `decide` shows your dialog and
 returns `null` for a comment that stays open:
 

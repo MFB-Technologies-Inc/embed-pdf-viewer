@@ -343,7 +343,9 @@ public static class SignatureWorkflows
         await signatures.RefreshAsync();
         foreach (var verdict in await signatures.ValidateAsync())
         {
-            if (verdict.Path is not [var signer, ..]) continue; // not trusted
+            // A changed file can still have a trusted path, and a document timestamp has its authority's.
+            if (verdict.Signature.Kind != SignatureKind.Signature || verdict.Summary != SignatureSummary.Valid) continue;
+            if (verdict.Path is not [var signer, ..]) continue;
 
             using var certificate = X509CertificateLoader.LoadCertificate(signer.Span);
             foreach (var part in certificate.SubjectName.EnumerateRelativeDistinguishedNames())

@@ -228,18 +228,12 @@ public static class Text
     {
         #region selection-handles
         var selected = await selection.GetSnapshotAsync();
-        if (selected is not { Start: not null, End: { } end }) return;
+        if (selected is not { Start: { } start, End: { } end }) return;
 
-        if (startHandle)
-        {
-            // The end has to stay put, so start a new selection there.
-            var last = new PdfPoint(end.Rect.X + (end.Rect.Width / 2), end.Rect.Y + (end.Rect.Height / 2));
-            if (!await selection.BeginGestureAtAsync(end.Page, last)) return;
-        }
-        else
-        {
-            await selection.BeginGestureAsync(); // the start stays put
-        }
+        // The other end has to stay put, so start a new selection there.
+        var stays = startHandle ? end : start;
+        var anchor = new PdfPoint(stays.Rect.X + (stays.Rect.Width / 2), stays.Rect.Y + (stays.Rect.Height / 2));
+        if (!await selection.BeginGestureAtAsync(stays.Page, anchor)) return;
 
         try
         {

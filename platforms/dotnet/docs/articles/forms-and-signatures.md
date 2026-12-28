@@ -136,8 +136,8 @@ picture to them. Pass on three members of <xref:EmbedPDF.FormFillItem>:
 
 | Member | What it says | In WPF | In WinUI and .NET MAUI |
 |---|---|---|---|
-| `Label` | The field's `AlternateName`, or its full name without one. A radio button's adds its option, and a field of a named group adds the group's name | `AutomationProperties.Name` | `AutomationProperties.Name`; `SemanticProperties.Description` |
-| `Hint` | A sentence about the field, in the viewer's language. Only a `date-signed` field has one, and it's `null` for the rest | `AutomationProperties.HelpText` | `AutomationProperties.HelpText`; `SemanticProperties.Hint` |
+| `Label` | The field's `AlternateName`, or its full name without one. A radio button's adds its option, and a field of a named group, or one anyone may fill in, adds who it's for | `AutomationProperties.Name` | `AutomationProperties.Name`; `SemanticProperties.Description` |
+| `Hint` | A sentence about the field, in the viewer's language. Only a `date-signed` field this person may fill in has one, and it's `null` for the rest | `AutomationProperties.HelpText` | `AutomationProperties.HelpText`; `SemanticProperties.Hint` |
 | `Required` | The field has to be filled in | `AutomationProperties.IsRequiredForForm` | `AutomationProperties.IsRequiredForForm`; MAUI has no member for it, so put it in the hint |
 
 `Placeholder` and the tint aren't enough: the first is gone once people type, and the second is only
@@ -269,11 +269,13 @@ This class puts the pieces together. `send` hands the answers to your server:
 
 Call `StartAsync` for each new person, and also when nobody has touched the form for a while: a
 visitor who walks away leaves their answers on the screen. Set the text of a control on its field
-before `SubmitAsync`, or the answer isn't sent. Draw `Missing` and `Invalid` next to the fields too,
+before `SubmitAsync`, or the answer isn't sent. Stop your idle timer while `SubmitAsync` runs, so that
+it doesn't clear the form of the next person. Draw `Missing` and `Invalid` next to the fields too,
 because without `Stage` `FocusAsync` only reaches a field with a control attached.
 
-The JSON has no pictures. If the form has image fields, call `SaveAsync` before `StartAsync` too, and add
-`doc.download` to the scope: without it the save throws `permission-denied`.
+The JSON has no pictures. If the form has image fields, call `SaveAsync` in `SubmitAsync` where the
+answers are sent, because the document is closed when it returns. Add `doc.download` to the scope too:
+without it the save throws `permission-denied`.
 
 Signing can lock fields. `CanFillAsync` is `false` for a locked one, writing to it throws
 `permission-denied`, and `LockedBy` says which signature did it.
@@ -348,7 +350,9 @@ that holds, and when:
 > certificate](signature-workflows.md#check-that-everyone-signed).
 
 For the organization, country or email address in the certificate, read `Path[0]` with .NET's own
-classes. `Path` is `null` unless you trust the signer:
+classes. `Path` is `null` unless you trust the signer, but a trusted path doesn't make the signature
+good: a changed file still has one. So check that `Summary` is `Valid` first. The sample also skips
+document timestamps, whose path is the timestamp authority's:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/SignatureWorkflows.cs#who-signed)]
 

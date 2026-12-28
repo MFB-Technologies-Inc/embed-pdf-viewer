@@ -169,8 +169,8 @@ points under the finger, in page space:
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Text.cs#selection-handles)]
 
 `ExtendToAsync` moves one end and leaves the other. The end that stays is where the selection began,
-which is why the start handle needs a new selection from the far end. Either handle can be dragged
-past the other.
+which can be either one, so the sample starts a new selection at the other handle first. Either
+handle can be dragged past the other.
 
 ### Select from code
 

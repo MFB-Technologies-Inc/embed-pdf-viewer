@@ -175,11 +175,16 @@ submission in one transaction, one at a time per document:
    before, return the answer you saved. Refuse the id with any other text or sender.
 3. Refuse a change whose `Base` isn't the file you hold, or that names a page the file doesn't have.
 4. Decide each record: do this person's scope, the PDF's own permissions and its signatures allow the
-   change? The viewers apply your rows without asking. Refuse a reply whose parent you don't know, and
+   change? Judge an edit or a deletion by the owner in the row you hold, or in the file, never by the
+   one in the record you were sent. The viewers apply your rows without asking. Refuse a reply whose parent you don't know, and
    decide linked records, such as a note and its popup, together.
 5. Number what you accept. In the record's JSON, set `rev.n` to one more than in the row it replaces,
-   or to 1 for a new one, and leave `rev.session` alone. Fill in who owns and last changed it from the
-   login too. Change nothing else, and store rows by their `Key`, deletions included.
+   or to 1 for a new one, and leave `rev.session` alone. For a new annotation, set `author`, `userId`,
+   `createdBy` and `modifiedBy` in its `data` from the login. For an edit, take the first three from
+   the row you hold, or from the annotation in the file, and set only `modifiedBy` from the login.
+   Keep `groupId` as it was unless this person may change it. A deletion keeps the same owner in
+   `owner`. Set `importedBy` to `null`. Change nothing else, and store rows by their `Key`, deletions
+   included.
 6. Save the rows and the answer together. Send the accepted rows to the other copies after that, with
    the files they name.
 
@@ -223,7 +228,8 @@ user, and returns `null` when another writer holds it, which fails the open with
 
 > [!IMPORTANT]
 > What you store can be sensitive: the text of comments, attached files and pictures, and the content
-> of a deleted annotation until the server has confirmed the deletion. Keep each slot where only its
+> of a deleted annotation until the server has confirmed the deletion. Replies that went with it can
+> stay longer. Keep each slot where only its
 > user can read it. It can also hold the only copy of edits nobody else has, so don't delete it when
 > the person signs out or loses access. Ask them first, and close the document before you do.
 

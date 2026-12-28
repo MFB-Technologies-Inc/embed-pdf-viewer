@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
@@ -194,19 +193,30 @@ public static class CommandsAndPanels
     }
     #endregion
 
-    public static async Task Permission(PdfViewer viewer, DocumentInfo document, CommandsCapability commands, Func<string?, Task> approve)
+    public static async Task Permission(CommandsCapability commands, Func<string?, Task> approve)
     {
         #region command-permission
-        // Do this for every document you open. The hook can't wait for the viewer.
-        var mayApprove = new ConcurrentDictionary<string, bool>();
-        mayApprove[document.Id] = await viewer.AllowsAsync(DocumentPermission.AnnotateModify, document);
-
+        // Once, when your app starts.
         await commands.RegisterAsync(new CommandDefinition("review:approve", "Approve")
         {
             Handler = new CommandHandler(
                 run: context => approve(context.DocumentId),
-                enabled: context => context.DocumentId is { } id && mayApprove.GetValueOrDefault(id)),
+                enabled: context =>
+                {
+                    using var state = JsonDocument.Parse(context.AppStateJson);
+                    return state.RootElement.TryGetProperty("mayApprove", out var ids)
+                        && ids.EnumerateArray().Any(id => id.GetString() == context.DocumentId);
+                }),
         });
+        #endregion
+    }
+
+    public static async Task PermissionOfDocument(PdfViewer viewer, DocumentInfo document, CommandsCapability commands, List<string> mayApprove)
+    {
+        #region command-permission-document
+        // For every document, once it's open. This replaces the whole app state, so add your other values.
+        if (await viewer.AllowsAsync(DocumentPermission.AnnotationsCreate, document)) mayApprove.Add(document.Id);
+        await commands.SetAppStateAsync(JsonSerializer.Serialize(new { mayApprove }));
         #endregion
     }
 
