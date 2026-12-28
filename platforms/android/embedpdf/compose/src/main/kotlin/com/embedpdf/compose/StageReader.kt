@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -27,6 +28,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerInputScope
@@ -37,6 +40,8 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration as PointerViewConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.platform.LocalResources
@@ -49,10 +54,12 @@ import com.embedpdf.PdfException
 import com.embedpdf.StageScrollMetrics
 import com.embedpdf.StageScrollToOptions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.view.ViewConfigurationCompat
 import com.embedpdf.LinkActivation
+import com.embedpdf.StagePageTransform
 import com.embedpdf.StageVisiblePage
 import com.embedpdf.models.StageReaderModel
 import kotlinx.coroutines.CoroutineScope
@@ -98,6 +105,12 @@ import kotlinx.coroutines.launch
  * a `Uri` is the app's job. The reader runs the model while it is composed,
  * so the app does not run it as well, and a new model starts fresh. Pages lay
  * out left to right whatever the layout direction, as the stage places them.
+ *
+ * At a zoom where a page's side passes 30,000 pixels, the page is laid out
+ * at a lower `LocalDensity` and drawn enlarged, since Compose can't measure a
+ * box that large. An overlay that places what it draws in dp, or by its own
+ * size, needs no change; one that keeps pixels from outside [pageOverlay]
+ * misses there.
  *
  * TalkBack reads the reader as "Document pages" and each visible page as
  * "Page N of M", and scrolls the reader with its scroll actions, which the
@@ -198,38 +211,94 @@ public fun StageReader(
         ) {
             for (page in pages) {
                 key(page.page.pageObjectNumber) {
+                    val scale = layoutScale(page.transform, density)
                     Box(
                         // Unbounded, so a page larger than the reader keeps the
                         // stage's size, and from the top left, where a required
                         // size would centre what doesn't fit.
                         Modifier
                             .absoluteOffset(page.screenX.dp, page.screenY.dp)
-                            .wrapContentSize(AbsoluteAlignment.TopLeft, unbounded = true)
-                            .size(page.transform.viewWidth.dp, page.transform.viewHeight.dp)
-                            .semantics { contentDescription = pageLabel(page.pageIndex.toInt() + 1, pageCount) },
-                        contentAlignment = AbsoluteAlignment.TopLeft,
+                            .wrapContentSize(AbsoluteAlignment.TopLeft, unbounded = true),
                     ) {
-                        val transform = page.transform
-                        PageImageView(
-                            reader.render,
-                            page.page,
-                            StageReaderModel.renderScale(transform.renderScale, transform.contentWidth, transform.contentHeight, zooming),
-                            // The render is unturned, so it is laid out in the page's
-                            // unturned shape and turned about the box's centre.
-                            // `requiredSize` centres the side the box is shorter on.
-                            Modifier
-                                .align(Alignment.Center)
-                                .requiredSize(transform.contentWidth.dp, transform.contentHeight.dp)
-                                .rotate(transform.rotation.toFloat()),
-                            revision = revisions[page.page] ?: 0,
-                            onPresented = { revision -> reader.pagePresented(page.page, revision) },
-                        )
-                        pageOverlay(page)
+                        ScaledLayout(scale) {
+                            Box(
+                                Modifier
+                                    .then(if (scale > 1) Modifier.enlarged(scale) else Modifier)
+                                    .size(page.transform.viewWidth.dp, page.transform.viewHeight.dp)
+                                    .semantics { contentDescription = pageLabel(page.pageIndex.toInt() + 1, pageCount) },
+                                contentAlignment = AbsoluteAlignment.TopLeft,
+                            ) {
+                                val transform = page.transform
+                                PageImageView(
+                                    reader.render,
+                                    page.page,
+                                    StageReaderModel.renderScale(transform.renderScale, transform.contentWidth, transform.contentHeight, zooming),
+                                    // The render is unturned, so it is laid out in the page's
+                                    // unturned shape and turned about the box's centre.
+                                    // `requiredSize` centres the side the box is shorter on.
+                                    Modifier
+                                        .align(Alignment.Center)
+                                        .requiredSize(transform.contentWidth.dp, transform.contentHeight.dp)
+                                        .rotate(transform.rotation.toFloat()),
+                                    revision = revisions[page.page] ?: 0,
+                                    onPresented = { revision -> reader.pagePresented(page.page, revision) },
+                                )
+                                pageOverlay(page)
+                            }
+                        }
                     }
                 }
             }
         }
     }
+}
+
+/** The longest side of a page in layout pixels: Compose's constraints hold any two sides under 32767. */
+private const val MAX_LAYOUT_SIDE = 30_000.0
+
+/**
+ * How many screen pixels one layout pixel of a page covers: 1, or at a deep
+ * zoom the power of two that keeps the page's sides within
+ * [MAX_LAYOUT_SIDE]. A power of two, so a pinch changes the page's density
+ * only where the scale doubles.
+ */
+private fun layoutScale(transform: StagePageTransform, density: Float): Int {
+    val side = maxOf(transform.viewWidth, transform.viewHeight) * density
+    var scale = 1
+    while (side / scale > MAX_LAYOUT_SIDE) scale *= 2
+    return scale
+}
+
+/** Draws and hit tests the content [scale] times as large, from its top left. */
+private fun Modifier.enlarged(scale: Int): Modifier = graphicsLayer {
+    scaleX = scale.toFloat()
+    scaleY = scale.toFloat()
+    transformOrigin = TransformOrigin(0f, 0f)
+}
+
+/**
+ * Lays [content] out at a density [scale] times lower, for [enlarged] to
+ * draw at full size. Sizes in dp keep their size on screen, and so does the
+ * touch slop, which is in pixels.
+ */
+@Composable
+private fun ScaledLayout(scale: Int, content: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    val configuration = LocalViewConfiguration.current
+    val scaled = remember(configuration, scale) {
+        if (scale == 1) {
+            configuration
+        } else {
+            object : PointerViewConfiguration by configuration {
+                override val touchSlop: Float get() = configuration.touchSlop / scale
+            }
+        }
+    }
+    CompositionLocalProvider(
+        LocalDensity provides if (scale == 1) density else Density(density.density / scale, density.fontScale),
+        LocalViewConfiguration provides scaled,
+        content = content,
+    )
 }
 
 /** Whether a scroll by [left] and [top] viewport dp moves the stage on either axis. */

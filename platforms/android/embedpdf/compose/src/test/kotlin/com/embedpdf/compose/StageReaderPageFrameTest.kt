@@ -53,6 +53,7 @@ class StageReaderPageFrameTest {
 
     private class Reader(val o: Opened, val model: StageReaderModel) {
         val stage: StageCapability get() = model.stage
+        /** Each tap an overlay had, in the overlay's dp. */
         val taps = mutableListOf<Pair<StageVisiblePage, Offset>>()
     }
 
@@ -63,7 +64,7 @@ class StageReaderPageFrameTest {
             StageReader(r.model, Modifier.size(width.dp, height.dp).background(Color.White).testTag("reader")) { page ->
                 Box(
                     Modifier.fillMaxSize().testTag("page-${page.pageIndex}").pointerInput(page) {
-                        detectTapGestures { r.taps += page to it }
+                        detectTapGestures { r.taps += page to it / density }
                     },
                 )
             }
@@ -91,14 +92,16 @@ class StageReaderPageFrameTest {
     private fun Reader.page(index: Int): StageVisiblePage = model.visiblePages.value.first { it.pageIndex.toInt() == index }
 
     /** The page's overlay has the stage's size for the page, at the stage's place in the reader. */
-    private fun assertFrame(page: StageVisiblePage) {
+    private fun assertFrame(page: StageVisiblePage, tolerance: Double = 1.0) {
         val density = compose.density.density
         val reader = compose.onNodeWithTag("reader").fetchSemanticsNode().positionInRoot
-        val overlay = compose.onNodeWithTag("page-${page.pageIndex}").fetchSemanticsNode()
-        assertEquals("width", page.transform.viewWidth * density, overlay.size.width.toDouble(), 1.0)
-        assertEquals("height", page.transform.viewHeight * density, overlay.size.height.toDouble(), 1.0)
-        assertEquals("left", page.screenX * density, (overlay.positionInRoot.x - reader.x).toDouble(), 1.0)
-        assertEquals("top", page.screenY * density, (overlay.positionInRoot.y - reader.y).toDouble(), 1.0)
+        val overlay = compose.onNodeWithTag("page-${page.pageIndex}").fetchSemanticsNode().layoutInfo.coordinates
+        val topLeft = overlay.localToRoot(Offset.Zero)
+        val bottomRight = overlay.localToRoot(Offset(overlay.size.width.toFloat(), overlay.size.height.toFloat()))
+        assertEquals("width", page.transform.viewWidth * density, (bottomRight.x - topLeft.x).toDouble(), tolerance)
+        assertEquals("height", page.transform.viewHeight * density, (bottomRight.y - topLeft.y).toDouble(), tolerance)
+        assertEquals("left", page.screenX * density, (topLeft.x - reader.x).toDouble(), 1.0)
+        assertEquals("top", page.screenY * density, (topLeft.y - reader.y).toDouble(), 1.0)
     }
 
     /** A tap at [at] in the reader's dp reaches the overlay at the page point the stage has there. */
@@ -109,7 +112,7 @@ class StageReaderPageFrameTest {
         val (page, local) = r.taps.single()
         val hit = checkNotNull(engine { r.stage.pageAt(Point(at.x.toDouble(), at.y.toDouble())) })
         assertEquals(hit.page, page.page)
-        val scale = page.transform.viewScale * density
+        val scale = page.transform.viewScale
         assertEquals(hit.point.x, local.x / scale, 1.0)
         assertEquals(hit.point.y, local.y / scale, 1.0)
     }
@@ -141,6 +144,27 @@ class StageReaderPageFrameTest {
             assertTrue(page.transform.viewWidth <= 320 && page.transform.viewHeight > 300)
             assertFrame(page)
             assertTapHitsThePagePoint(r, Offset(200f, 250f))
+        } finally {
+            r.o.destroy()
+        }
+    }
+
+    /** At a deep zoom the page is more pixels than Compose's constraints can hold. */
+    @Test
+    @Config(qualifiers = "w600dp-h800dp-xxhdpi")
+    fun aPageAtTheDeepestZoomKeepsTheStagesSizeAndPlace() {
+        val r = reader("report", 100, 90)
+        try {
+            for (zoom in listOf(12.0, 20.0, 64.0)) {
+                engine { r.stage.zoomTo(StageZoomTargetLevel(zoom)) }
+                settle(r)
+                val page = r.page(0)
+                assertEquals(zoom, page.transform.zoom, 0.01)
+                // The size is a whole number of the layout's pixels, up to 8 of the screen's.
+                assertFrame(page, tolerance = 8.0)
+                r.taps.clear()
+                assertTapHitsThePagePoint(r, Offset(70f, 25f))
+            }
         } finally {
             r.o.destroy()
         }
