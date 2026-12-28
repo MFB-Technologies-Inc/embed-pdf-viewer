@@ -731,6 +731,49 @@ viewer.setSigner(AndroidKeyStoreSigner(alias))
 > the user before signing, or it fails with `permission-denied`. For a key that needs a prompt for
 > every use, pass a `SignatureProvider` that shows a `BiometricPrompt` over the `Signature`.
 
+### Make a key for each person
+
+Without certificates from an authority, the app can make each person a key of their own. This suspend
+function's part takes an `alias` for that person, such as their user id, and the `name` for the certificate:
+
+<!-- sample: FormsAndSignatures.kt#personal-key -->
+```kotlin
+// Making a key can take a while, so it runs off the main thread.
+val certificate = withContext(Dispatchers.IO) {
+    val store = AndroidKeyStoreSigner.androidKeyStore()
+    if (!store.containsAlias(alias)) {
+        // The quotes let the name hold a comma.
+        val subject = X500Principal("CN=\"${name.filter { it != '"' && it != '\\' }}\"")
+        val spec = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY)
+            .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
+            .setDigests(KeyProperties.DIGEST_SHA256)
+            .setCertificateSubject(subject)
+            .build()
+        KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore").run {
+            initialize(spec)
+            generateKeyPair()
+        }
+    }
+    store.getCertificate(alias).encoded
+}
+viewer.setSigner(AndroidKeyStoreSigner(alias))
+// DER, for whoever should trust this person's signatures.
+return certificate
+```
+
+The Keystore signs that certificate with the key itself, so it proves nothing about who the person is.
+A signature made with it still shows any later change. But everyone who hasn't listed the certificate, other
+PDF apps included, sees a signer they can't trust: `VALID_UNTRUSTED` here. To have it read `VALID`, send the
+returned certificate to your server from the person's signed-in session, and give it to the other devices as
+a [trust anchor](#trust-from-your-own-server). For signatures that strangers can check, use a certificate
+from an authority they trust.
+
+The key can't leave the device, and it's gone when the app is uninstalled or its data cleared. The person
+then gets another key and certificate. Keep the old certificate in your trust anchors, or what they signed
+before loses its trust.
+
+### Sign a field
+
 Use the started `viewer` and open `document` from a suspend function after setting the signer.
 The `artwork` bytes are the mark's appearance and can be PDF, PNG, or JPEG.
 

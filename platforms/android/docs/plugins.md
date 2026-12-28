@@ -352,6 +352,11 @@ JavaScriptSandboxEngineFactory(context).use { scripts ->
 > is true. The viewer runs without scripts when the sandbox isn't available and reports the
 > reason through `observeReportedErrors()`.
 
+To ask about one document, call `viewer.actions(document).isScriptingEnabled()`. It's `false` when
+JavaScript was off as the document opened, or when the sandbox isn't available, so you can tell the user
+that totals won't be calculated. `true` doesn't promise that a script works: with `enabled = true` and no
+`engine` it's `true` too, and every script fails.
+
 > Important: In this version, a change that runs more than one field script fails with
 > `operation-failed` and the message `ScriptBudget.maxExecutionMs must be a positive safe integer`,
 > and the value isn't set. A text field with a `keystroke` script is affected, because that script runs

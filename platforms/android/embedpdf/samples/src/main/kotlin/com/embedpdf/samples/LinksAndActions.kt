@@ -34,6 +34,7 @@ import com.embedpdf.ActionSubmitHandler
 import com.embedpdf.ActionSubmitRequest
 import com.embedpdf.ActionTreeSourceDocument
 import com.embedpdf.ActionTriggerEventDocument
+import com.embedpdf.ActionTriggerPage
 import com.embedpdf.ActionUiContext
 import com.embedpdf.ActionUiHandler
 import com.embedpdf.ActionUriOptions
@@ -56,6 +57,7 @@ import com.embedpdf.LinkActivationRevealed
 import com.embedpdf.LinkActivationUri
 import com.embedpdf.LinkItem
 import com.embedpdf.OpenSequence
+import com.embedpdf.PageEventKind
 import com.embedpdf.PageRef
 import com.embedpdf.PartialActionPolicyRow
 import com.embedpdf.PdfActionNode
@@ -290,6 +292,20 @@ suspend fun setScriptUser(viewer: PdfViewer, document: DocumentInfo) {
             ),
         ),
     )
+    // endregion
+}
+
+/** Reports a page turn, for an app that shows one page at a time and draws it itself. */
+suspend fun reportPageTurn(viewer: PdfViewer, document: DocumentInfo, previous: PageRef?, current: PageRef) {
+    // region page-events
+    val actions = viewer.actions(document)
+    if (previous != null) { // null for the first page shown
+        actions.dispatch(ActionTriggerPage(PageEventKind.CLOSE, previous))
+        actions.dispatch(ActionTriggerPage(PageEventKind.INVISIBLE, previous))
+    }
+    actions.dispatch(ActionTriggerPage(PageEventKind.VISIBLE, current))
+    val opened = actions.dispatch(ActionTriggerPage(PageEventKind.OPEN, current))
+    println("page actions: ${opened.status}") // problems come back here and as events, not thrown
     // endregion
 }
 
