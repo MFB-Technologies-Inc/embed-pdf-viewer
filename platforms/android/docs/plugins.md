@@ -84,6 +84,36 @@ and sends every touch to the plugins that handle one, which is why selection, li
 form and measurement need it. `InteractionCapability` is its capability, and the guides and KDoc
 call it the hub.
 
+## What each plugin gives you
+
+| Plugin | What it gives you | Guide |
+|---|---|---|
+| `render` | Pictures of pages, thumbnails and snapshots | [Render a page yourself](viewing.md#render-a-page-yourself) |
+| `stage` | A view of many pages that scrolls, zooms and turns | [Move around](viewing.md) |
+| `interaction` | The active tool, and touches sent to whatever handles them | [Choose tools](commands-and-tools.md#choose-tools) |
+| `selection` | Selecting and copying text | [Text](text.md) |
+| `search` | Finding text | [Text](text.md) |
+| `link` | Finding and following links | [Links and actions](links-and-actions.md) |
+| `annotation` | Highlights, shapes, ink, text boxes, notes and comments | [Annotations](annotations.md) |
+| `stamp` | Libraries of stamps to place | [Use stamps](stamps.md) |
+| `measurement` | Scales, distances and areas | [Measure on a page](measurements.md) |
+| `redaction` | Removing content for good | [Redact content](redaction.md) |
+| `form` | Filling in and building forms | [Forms](forms-and-signatures.md), [Build forms](build-forms.md) |
+| `signature` | Signing, and checking signatures | [Signatures](signatures.md) |
+| `page-edit` | Turning, moving, inserting, removing and extracting pages | [Document structure](document-structure.md) |
+| `outline` | The bookmarks | [Document structure](document-structure.md) |
+| `attachment` | Files inside the PDF | [Attachments](document-structure.md#read-and-add-attachments) |
+| `metadata` | The title, the author and the other properties | [Metadata](document-structure.md#update-metadata) |
+| `history` | Undo and redo | [Undo a change](document-structure.md#undo-a-change) |
+| `view-manager` | Which documents are open in which pane | [Tabs](tabs.md) |
+| `commands` | Actions with an id, a label, a state and a shortcut | [Commands](commands-and-tools.md) |
+| `shell` | Which of your panels and menus are open | [Open panels by name](commands-and-tools.md#open-panels-by-name) |
+| `i18n` | Command labels, and your own words, in several languages | [Languages](appearance.md#choose-the-languages) |
+| `actions` | What a PDF's buttons, links and scripts do | [Links and actions](links-and-actions.md) |
+| `feedback` | Haptics | [Add haptics](compose-reader.md#add-haptics) |
+
+Opening, saving and [sync](sync.md) belong to the viewer itself and need no plugin.
+
 ## Plugin settings
 
 | Plugin | `PdfReaderModel` feature | Kotlin | `ViewerConfig` |
@@ -195,6 +225,13 @@ class AppCommandsPlatform(
     }
 }
 ```
+
+`saveFile` gets the document as a PDF from `document:download`, and a picture of part of a page from
+`snapshot:save`. Look at `contentType` before you store the bytes as the document: it's
+`application/pdf` for the first and `image/png` for the second. Nothing says which document they came
+from, so with several open, save from your own code with `viewer.save(document)` instead. `saveFile` also
+can't report a failure. The command counts as done once it returns, so tell the user yourself when your
+write fails.
 
 Name the lists you want beside `commands()`, and pass your `platform` to the viewer.
 

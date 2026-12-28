@@ -73,7 +73,8 @@ back leaves the file's own value alone, and a different one is written as RGB.
 
 A document ID identifies one open tab. A `PageRef` identifies a page through reordering, and
 `PageInfo.index` is its current zero-based position. Store refs when you need an action to address
-the same page after an edit. A deleted page's number never goes to another page. Read positions again after a pages-changed event.
+the same page after an edit. While the document is open, a deleted page's number never goes to another page. A
+`SaveMode.REWRITE` can free it, and then a page added to the saved copy may get it. Read positions again after a pages-changed event.
 
 In a suspend function, take `pages` from `viewer.pages(document)` on a started viewer with
 `pageEdit` installed, and check that it has at least three entries before moving the third page.
@@ -99,10 +100,10 @@ record comes first, create the annotation and then store its ref with the record
 ### Store a reference
 
 The ref types aren't serializable. Store the page's `pageObjectNumber` and the annotation's
-`annotObjectNumber`, and build the ref again after you reopen the file. An incremental save keeps
-those numbers. An `AnnotationRefIndex` is about the file as it was opened, so don't store it: read
-the annotations again after you open a saved copy. After a `SaveMode.REWRITE`, do the same for every
-ref.
+`annotObjectNumber`, and build the ref again after you reopen the file. Both save modes keep
+those numbers. After a `SaveMode.REWRITE`, a new page or annotation can get the number of a deleted one, so drop
+what you stored for anything that's gone. An `AnnotationRefIndex` is about the file as it was opened, so don't
+store it: read the annotations again after you open a saved copy.
 
 A name lasts longer. Every annotation can have one, `nm` in the PDF, that's unique on its page. A new
 annotation gets a random name unless you give it one with

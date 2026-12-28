@@ -75,7 +75,7 @@ question, ask `viewer.allows(permission, document)`.
 | `doc.forms.modify` | Create, change and delete fields | `form.canDesign()` |
 | `doc.forms.import` | Keep who made each field when restoring them, with `doc.forms.modify` | `form.canRestoreAttribution()` |
 | `doc.forms.script` | Write scripts, submit buttons and links into fields, with `doc.forms.modify` | `form.canWriteScripts()` |
-| `doc.forms.submit` | Deliver a form submission to the document's server | `allows` |
+| `doc.forms.submit` | Nothing in this library. It [doesn't guard your submit handler](links-and-actions.md#handle-a-pdf-you-cant-trust), and nothing here delivers a form to a server | `allows` |
 | `doc.metadata.modify` | Change the title, author and other metadata | `metadata.canUpdate()` |
 | `doc.attachments.modify` | Add and remove attached files | `attachments.canAdd()`, `canRemove(file)` |
 | `doc.outline.modify` | Change the outline | `outline.canEdit()` |

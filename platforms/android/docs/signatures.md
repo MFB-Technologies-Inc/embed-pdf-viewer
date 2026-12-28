@@ -56,6 +56,11 @@ You can't set the signing time: the engine writes the device's clock. The hash i
 `sign` either. It's the signer's, and `AndroidKeyStoreSigner` always uses SHA-256.
 `prepareSignature` takes a `digest` and a `subFilter`.
 
+A signature always needs a field: the library can't seal a document without one, so create a field first.
+It also can't put facts of the key holder's own in the signature, such as an email address your server
+checked (claimed attributes), and a verdict doesn't list the ones another app put there. `signer` isn't that:
+it's text from whoever has the document open.
+
 There's no callback between preparing the document and calling the key. If your app has to look at
 what is about to be signed, [sign in two steps](#sign-with-a-service-in-two-steps).
 
@@ -119,6 +124,10 @@ covers the fields below it. A locked field has `lockedBy` set, `canFill` and `ca
 > unless you name them. Use `INCLUDE` with the names of other fields. A lock the field already has in the PDF does
 > this too, so call `refresh()` and look at `signature(field)?.lock` before you sign: before the first read it's
 > `null` for every field.
+
+> Important: A lock counts for fields added later too. After `ALL`, nobody else can sign, and no
+> document timestamp can be added, because each needs a field that isn't locked. After `EXCLUDE` only the
+> fields you named stay open. If anyone signs after this person, use `INCLUDE`.
 
 A lock you name is exactly what is locked. Without one, a signature field in a
 [group](signing-flow.md#put-fields-in-groups) locks the rest of its group, except signature fields,
@@ -248,6 +257,10 @@ way to add one: there's no separate call for a document timestamp.
 > because that needs a new signature field. The answers are stored, then the timestamp is refused, on
 > every call. The lock can't be taken off afterwards, so use `INCLUDE` when you want one.
 
+The answers always come through the `revocation` route. You can't pass in ones a signing service gave you, or
+store part of a set, and no call reads back what's stored: `longTerm` in a verdict says whether it's enough.
+A timestamp authority is only asked about signatures and the document, not about data of your own.
+
 The route in `revocation` is yours to write. It gets a JSON POST with `kind` (`ocsp`, `crl` or
 `issuer`), `url`, and for `ocsp` a base64 `body` to send on. Answer with the issuer's reply as raw
 bytes, or with an error status and JSON holding `reason` and `message`.
@@ -311,6 +324,21 @@ can't do that. `prepareSignature` can't measure the service's signatures. It res
 pass the signer's name in `signer`, or the signature has none. If the service timestamps its
 signatures itself, pass `timestampAuthority = SignatureCallAuthorityWithout` to `prepareSignature`:
 with an authority set, a CMS that already has a timestamp is refused.
+
+When the server is your own, it needs only those three values. It signs the digest with its key and returns
+the CMS, and the document never leaves the device:
+
+- Build a detached CMS with the `digest` as its message digest. Don't hash it again.
+- For `ETSI.CAdES.detached`, make it CAdES-B: add signing-certificate-v2, and leave the signing time out. For
+  `adbe.pkcs7.detached`, plain PKCS #7 will do.
+- Hash with the same `algorithm`, and put the signer's certificate and its issuers in.
+- Check who's asking before you sign. A digest says nothing about the document, so the server vouches for who
+  asked, and not for what the document says.
+
+On a Node server, `buildDetachedCms` from the npm package `@embedpdf/core-signature` builds both kinds. The
+web guide has [an example][server signing].
+
+[server signing]: https://www.embedpdf.com/docs/engine/forms/signatures#build-the-signature-on-your-own-server
 
 A service that returns a raw signature over a hash isn't a case for two steps. Implement
 `SignatureSigner` over it, and `sign` builds the CMS for you. Its `sign(message, completion)` gets
@@ -427,7 +455,9 @@ judge as of today, pass `SignatureValidateRequest(validationTime = SignatureRequ
 
 A `VALID` signature can therefore have an `UNKNOWN` revocation. If that matters to your app, show it.
 Write "not revoked" only for `GOOD` with `revocationAnswered` true: `GOOD` without an answer means
-none was needed, as for a self-signed certificate you trust.
+none was needed, as for a self-signed certificate you trust. Some short-lived certificates also say about
+themselves that they can't be withdrawn (`noRevAvail`, or ETSI's "validity assured, short term"). Nothing is
+asked about those.
 
 By default the answers come from the file and checking sends nothing. Set `validationRevocation` to
 ask your route for the ones the file lacks. That has a privacy cost: each check, including the one

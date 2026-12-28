@@ -262,7 +262,9 @@ An import keeps the names it finds, unless you
 `userId` decides which annotations are the user's own, for permissions such as
 `annotations:update:self`: see
 [Let people change only their own annotations](/docs/native/android/permissions#let-people-change-only-their-own-annotations).
-`AnnotationInfo` has `groupId`, but no user id.
+`AnnotationInfo` has `groupId`, but no user id. That and the other two are in its `fieldsJson`: `userId` is whose
+annotation it is, and `createdBy` and `modifiedBy` are who made it and who last changed it. Each is missing or
+`null` when the file doesn't say. Like the author, they're claims in a file anyone can edit.
 
 ## Attach a link
 
@@ -594,10 +596,15 @@ viewer.interaction(document).activateTool(redPen)
 
 `extends` copies the tool as registered, without what `updateDefaults` changed. `flags` sets flags such as `{"print": false}` on what it
 draws, and `clickCreate` is `false` or what a tap draws: `{"width": 40, "height": 40}`, or `{"length": 80}` for a
-line. An entry with the `id`
+line. The middle of it lands on the tap. Add `"anchor": "top-left"` to put a box's top left corner there, or
+`"start"` or `"end"` for that end of a line, and `"rotation"` in degrees to draw the line at an angle. An entry
+with the `id`
 of a built-in tool changes that one, and puts the tool's registered defaults back over what
 `updateDefaults` set. Unregistering does so again, so call `updateDefaults` after either. An unknown `extends`, or a default the kind doesn't have,
-throws. The tool belongs to one document, so register it after each open, or list it under `tools`
+throws. A stamp tool can bring its own picture, so a tap places that and asks for no file: extend `stamp` and add
+`"source": {"kind": "bytes", "source": {"$bytes": "…"}}` with a PNG, a JPEG or a one-page PDF as base64. Nothing
+checks it when you register the tool, and with a picture it can't read a tap places nothing. For a picture you
+hold as bytes, [`drafts.armStamp`](/docs/native/android/stamps#place-a-picture) is simpler. The tool belongs to one document, so register it after each open, or list it under `tools`
 in the [settings](/docs/native/android/annotations#change-the-settings) for all of them. For a tool that isn't an annotation, see
 [Make a tool of your own](/docs/native/android/commands-and-tools#make-a-tool-of-your-own).
 
@@ -731,7 +738,14 @@ on it. Resizing doesn't snap, and neither do icons that keep their size, such as
 
 The library doesn't draw handles or an outline, so most of `chrome` only describes them for a
 drawing of your own. These parts change what a touch hits, drawn or not: `handles.size` (8),
-`handles.hitSize` (24), and `enabled`, `offset` (32) and `hitSize` (24) of `rotationHandle`.
+`handles.hitSize` (24), and `enabled`, `offset` (32) and `hitSize` (24) of `rotationHandle`. For a finger
+the two hit sizes count double, and for a mouse they count as given.
+
+A box has eight resize handles on its outline, one at each corner and side. While a side is shorter than six
+handles on screen, 48 dp by default, only the four at the corners are there. They stand half a handle outside
+the box, so there's room inside to grab it, and closer in where the page ends. Draw yours in the same places.
+
+The guide lines while something snaps, and the angle while it turns, can't be read, so you can't draw those.
 
 ## Join and straighten ink strokes
 
@@ -785,10 +799,36 @@ before destroying the viewer.
 ```kotlin
 val stamps = viewer.stamps()
 val store = withContext(Dispatchers.IO) { FileStampLibraryStore(File(context.filesDir, "stamps")) }
-stamps.restore(store)
+// The kept libraries that didn't load, or null when the store can't be read.
+val skipped = try {
+    val restored = stamps.restore(store)
+    withContext(Dispatchers.IO) { store.list() }.map { it.id } - restored.toSet()
+} catch (e: PdfException) {
+    Log.w("Stamps", e.detail) // go on without the kept ones
+    null
+} catch (e: HostException) {
+    Log.w("Stamps", e.toString()) // what the store itself throws
+    null
+}
 // Writes each changed library from now on, until the registration is unregistered or the viewer is destroyed.
-val saving = stamps.persist(store)
+// Never one that didn't load: a new library with the same id would replace the kept file.
+val saving = skipped?.let { stamps.persist(store, except = it) }
 ```
+
+`restore` throws when your store does, as `FileStampLibraryStore` does when the folder or a file in it can't be
+read. No kept library loads then. Catch it, so the stamps your app ships still load, but don't call `persist` in
+that run: importing a library under the same id, such as `standard`, would overwrite the kept file. Nothing the
+user changes is kept in that run, so tell them. The same goes for when only the sample's own `store.list()`
+fails, though the kept libraries have loaded by then. Creating a `FileStampLibraryStore` throws `IOException` when it can't
+make the folder, which the sample doesn't catch.
+
+`restore` also skips a library it can't import, without saying so. The sample compares the ids it returns with
+those in the store, and leaves the missing ones out of `persist`, so their files stay as they are. A library you
+create or import under one of those ids isn't kept either, in this run or a later one, while the file is there.
+When `skipped` isn't empty, tell your user, and use another id for new stamps.
+
+Run this once per viewer, before you import or create a library. A kept library whose id is already taken loads
+under a new one.
 
 [Use stamps](/docs/native/android/stamps) places pictures, turns them, and shows a picker.
 

@@ -2,6 +2,7 @@ package com.embedpdf.samples
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import com.embedpdf.AnnotationColor
 import com.embedpdf.AnnotationDuplicateOptions
 import com.embedpdf.AnnotationEventCreated
@@ -17,6 +18,7 @@ import com.embedpdf.AnnotationRef
 import com.embedpdf.CreateMeasurementInput
 import com.embedpdf.DocumentInfo
 import com.embedpdf.FileStampLibraryStore
+import com.embedpdf.HostException
 import com.embedpdf.FreeTextAnnotationPatch
 import com.embedpdf.HighlightAnnotationDraft
 import com.embedpdf.HighlightAnnotationPatch
@@ -28,6 +30,7 @@ import com.embedpdf.MeasurementReadingValue
 import com.embedpdf.Nullable
 import com.embedpdf.PageDestinationFit
 import com.embedpdf.PageRef
+import com.embedpdf.PdfException
 import com.embedpdf.PdfViewer
 import com.embedpdf.Point
 import com.embedpdf.Rect
@@ -157,13 +160,24 @@ suspend fun placeAStamp(viewer: PdfViewer, document: DocumentInfo, libraryPdf: B
 }
 
 /** Keeps the stamp libraries in the app's files between runs. */
-suspend fun keepStampLibraries(context: Context, viewer: PdfViewer): Registration {
+suspend fun keepStampLibraries(context: Context, viewer: PdfViewer): Registration? {
     // region stamp-store
     val stamps = viewer.stamps()
     val store = withContext(Dispatchers.IO) { FileStampLibraryStore(File(context.filesDir, "stamps")) }
-    stamps.restore(store)
+    // The kept libraries that didn't load, or null when the store can't be read.
+    val skipped = try {
+        val restored = stamps.restore(store)
+        withContext(Dispatchers.IO) { store.list() }.map { it.id } - restored.toSet()
+    } catch (e: PdfException) {
+        Log.w("Stamps", e.detail) // go on without the kept ones
+        null
+    } catch (e: HostException) {
+        Log.w("Stamps", e.toString()) // what the store itself throws
+        null
+    }
     // Writes each changed library from now on, until the registration is unregistered or the viewer is destroyed.
-    val saving = stamps.persist(store)
+    // Never one that didn't load: a new library with the same id would replace the kept file.
+    val saving = skipped?.let { stamps.persist(store, except = it) }
     // endregion
     return saving
 }
