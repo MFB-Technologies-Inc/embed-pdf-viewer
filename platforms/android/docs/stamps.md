@@ -23,6 +23,11 @@ A stamp can be made from a PNG, a JPEG or a PDF with exactly one page. The forma
 bytes, so a wrong MIME type or file name does no harm. Anything else throws, so convert WebP or HEIC
 to PNG first. Reading a URI stops at 64 MiB unless you pass `maxBytes`.
 
+Some PDFs with one page are refused too, with `invalid-input`: those whose page has no `MediaBox` of its own and takes
+its size from the page tree. Add such a PDF to a library with [`createAsset`](#make-a-stamp) and place it from there. A
+signature's mark and a push button's image refuse it the same way. Give them what [`assetBytes`](#get-a-stamps-drawing)
+returns for that stamp.
+
 Without `targetWidth`, a PNG or JPEG is one point wide for each pixel, so give a photo a width. A PDF
 always gets a square box, 150 points wide unless you set `targetWidth`, with the drawing fitted inside. To
 give it its own shape, set the stamp's `box` afterwards, or put the PDF in a
@@ -40,7 +45,7 @@ an empty part of the page then places the picture until you call `drafts.disarmS
 annotation selects that instead, so nothing lands on top of a highlight or an earlier stamp.
 
 `armStamp` checks the format but not a PDF's pages. With a PDF that has several, or that can't be opened,
-a tap places nothing. No call throws then: `observeEvents()` on the annotations delivers
+as when its page has no size of its own, a tap places nothing. No call throws then: `observeEvents()` on the annotations delivers
 `AnnotationEventWriteFailed`.
 
 ## Turn, resize or fade a stamp
