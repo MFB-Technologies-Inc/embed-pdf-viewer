@@ -121,9 +121,15 @@ another place to store them, implement <xref:EmbedPDF.IStampLibraryStore>.
 
 A stored library that can't be imported is skipped, and the others still come back. When the store
 itself can't be read, because the disk or a permission fails, `RestoreAsync` throws and brings
-nothing back. Catch it, so that your app still starts and offers the stamps it imports itself:
+nothing back. Catch it, so that your app still starts and offers the stamps it imports itself, and
+don't call `PersistAsync` on that store until a restore succeeds. A library made or imported under an
+id that the store already has would replace the stored one. The same goes for a library that was
+skipped, so name it in `except`:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Stamps.cs#restore-safely)]
+
+When `saving` is `null`, new stamps last only until the app closes, so tell the user. A library named
+in `except` isn't stored at all: give the one that takes its place another id.
 
 Create a library together with its first stamp. One that's empty when it's stored or exported comes
 back with a blank stamp named `Stamp1`.

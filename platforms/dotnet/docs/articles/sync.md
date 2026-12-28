@@ -38,6 +38,13 @@ to end the exchange:
 The code runs until you cancel `stop`, or until `send` fails or a change can't be applied. After
 the document closes, the next change that comes in throws.
 
+A newer version of the packages can write a format this one doesn't read. `ParseChange`,
+`ParseAnswer` and `ParseSnapshot` then throw `invalid-input` before anything is applied. Don't skip
+the message, or this copy misses an edit for good. Keep your place in the stream, stop applying, log
+the exception's `Detail` and ask the user to update the app, which then reads on from there. A
+damaged message throws the same code, so it stops the stream too, and only `Detail` tells the two
+apart. Update every app before your server starts to send a newer format.
+
 A change whose `send` failed isn't sent again. Once you're connected, call
 <xref:EmbedPDF.DocumentSync.Client.ObserveChangesAsync*> again, and then send the other copies a
 [snapshot](#bring-a-late-copy-up-to-date) of the document, which is still open. In the other order,

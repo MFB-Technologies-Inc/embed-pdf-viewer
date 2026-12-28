@@ -432,6 +432,11 @@ signatures or seals and give them the uses `Signatures` and `Certification`. Tak
 again, so a service that was withdrawn since still counts: fetch daily, and stop trusting a list
 past its own next-update date.
 
+`TrustedCertificates` takes no dates, and that has a cost. A signature that was timestamped while its
+service was still granted reads `Untrusted` once you leave the service out, and so does every signer
+on a list you stopped trusting. [Ask your server for each
+signature](#ask-your-server-for-each-signature) to get both right.
+
 `SetTrust` marks every open document's verdicts pending and checks its signatures again;
 <xref:EmbedPDF.SignatureCapability.HasPendingVerdictsAsync*> is `true` until a
 `SignatureEvent.Validated` brings the new verdicts. To limit which timestamp authorities may stamp
@@ -459,10 +464,24 @@ carries the certificate that signed, the other certificates at hand, what is bei
 and the time it is judged at (`At`). The same signature can be asked about more than once in a
 check, and every request of one check has the same `Check` number, so you can cache by it.
 
+Send withdrawn services too, each with the `Periods` it was granted for. A signature with a trusted
+timestamp is judged at that time, so it stays trusted after the service is withdrawn. One without is
+judged now, and reads `Untrusted`.
+
+When a list is past its next-update date, leave its services out and name the list in `Missing`. A
+signer that nobody else vouches for then reads `Unknown` with `SourceOutOfDate` instead of
+`Untrusted`. Name only a list that could have vouched for this signer, such as the one of the country
+in its issuer's name: with any gap, every signer that nobody vouches for reads `Unknown`.
+
 Don't drop an anchor because it has expired since: `At` may lie in the past. When only part of your
 data is missing, return what you have and name the rest in `Missing`, because an empty answer means
-that nobody vouches for the signer. An anchor can also carry `Periods` in which it counted and
-certificate `Policies` it requires.
+that nobody vouches for the signer.
+
+An anchor can also require certificate `Policies`, as a list of OIDs. The certificate that signed
+must name one of them. `PoliciesOn` says whether the certificates between it and the anchor must too:
+they do with `Path`, the default, where "any policy" (`2.5.29.32.0`) counts for them as well, and
+don't with `Signer`. The anchor's own certificate isn't checked. An empty list matches nothing, and a
+signer that falls short reads `Untrusted` with `OutsideLimits`.
 
 ### Why a signer isn't trusted
 

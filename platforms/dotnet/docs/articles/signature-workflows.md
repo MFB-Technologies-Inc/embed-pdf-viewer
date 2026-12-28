@@ -109,6 +109,24 @@ key is asked to sign.
 > [!NOTE]
 > A signing can't be undone, and it empties the undo history.
 
+### Give each person a key of their own
+
+When nobody has a certificate from a provider, the app can make each person one that signs itself, and
+keep it. Take `displayName` from your app's sign-in, and `password` from the system's credential store
+rather than from your code:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/SignatureWorkflows.cs#personal-signer)]
+
+Pass the result to <xref:EmbedPDF.PdfViewer.SetSigner*>, or to `SignAsync` as its second argument. The
+signature proves that the document hasn't changed since. It doesn't prove who signed, because nobody
+checked the name: everyone else sees `ValidUntrusted` here, and another PDF reader says something like
+"validity unknown". Someone who got the certificate from that person in a way they trust can add it to
+their [trusted certificates](forms-and-signatures.md#trust-from-your-own-server), and then it reads
+`Valid`. Send them `signer.Certificate.RawData`, never the file, which holds the key.
+
+Someone who loses the file gets a new key, and everyone who trusted the old one has to add the new one
+too. For signatures that anyone can check, use a [provider's key](#sign-with-a-key-held-elsewhere).
+
 ### What a signing can't do on .NET
 
 Upstream's JavaScript library has four things that these packages have no call for:
