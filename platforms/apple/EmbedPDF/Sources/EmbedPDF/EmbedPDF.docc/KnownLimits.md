@@ -26,8 +26,8 @@ Each row names the article with the details, and the workaround when there is on
 
 ## Fonts
 
-No call registers a font, sets a fallback, or lists the fonts a document uses. A text box draws Western
-European characters. Others, Hebrew and Arabic included, become empty boxes, and nothing reports it.
+No call registers a font, sets a fallback, or lists the fonts a document uses. In the standard fonts, a text box
+draws Western European characters. Others, Hebrew and Arabic included, become empty boxes, and nothing reports it.
 Text in the PDF whose font isn't embedded depends on the fonts of the system, so check yours on a
 device. <doc:FreeText> has the names you can use.
 

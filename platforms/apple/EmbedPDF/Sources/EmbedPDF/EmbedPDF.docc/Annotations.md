@@ -107,6 +107,10 @@ appearance, and it draws neither.
 
 The page can't change. To put an annotation on another page, duplicate it there and delete the first.
 
+In a tagged PDF, `structurePosition` in ``AnnotationInfo/fieldsJSON`` says where the annotation sits in the document's
+logical structure, as a list of numbers. It's `null` for one that isn't tagged. The engine works it out, so
+you can't write it.
+
 ### Change, move and clear
 
 @Snippet(path: "EmbedPDF/Snippets/Annotations/ChangeAnnotations")
@@ -391,7 +395,8 @@ threads part through ``AnnotationCapability/threads``. ``LinkCapability`` takes 
 
 A link that runs a script, opens another file or starts an app stays in the PDF as it was. You can't create
 one, and `linkTarget` throws ``PDFError/Code/operationFailed`` for it. Moving the annotation keeps what it
-does; a new `target` replaces it. <doc:LinksAndActions> covers what happens when a user taps a link.
+does; a new `target` replaces it. <doc:LinksAndActions> covers what happens when a user taps a link, and why a tap on a shape
+that carries one selects the shape.
 
 ## Text boxes and comments
 

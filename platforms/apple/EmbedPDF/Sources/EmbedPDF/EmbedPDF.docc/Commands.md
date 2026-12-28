@@ -46,6 +46,12 @@ menus by its id.
 > ``PDFError/Code/invalidInput``, but `document:download` and `snapshot:save` report `.executed` and
 > save nothing.
 
+> Warning: `document:download` and `snapshot:save` both arrive at `saveFile(bytes:fileName:contentType:)`, and
+> nothing in the call says which command or document it's for. Check `contentType` before you store the bytes as the
+> document: it's `application/pdf` for the document and `image/png` for a snapshot. Otherwise a snapshot can
+> overwrite the PDF. The command also counts as `.executed` once `saveFile` returns, so a write that fails
+> later is yours to report.
+
 ## Show a command
 
 ``CommandsCapability/commands(document:)`` and ``CommandsCapability/resolve(_:document:)`` give a

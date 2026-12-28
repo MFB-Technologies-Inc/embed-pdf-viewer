@@ -214,7 +214,17 @@ A key that doesn't fit the family throws ``PDFError/Code/invalidInput``.
 
 `rotation` on its own turns the box about its middle. In design mode, `selection.rotate(by: 90)` on
 the document's ``AnnotationCapability`` does the same for the selected fields. Fields turn in
-quarters only. The field tools place fields upright on a page that's shown turned, so turn the
+quarters only.
+
+To turn only what's inside the box, and leave the box where it stands, send `rotation` with a `box`. That's the frame
+the contents are laid out in before the turn. It has the same middle as the `rect`, and at 90 and 270 its width and height
+are swapped. For a `rect` of 120 by 24 points at (72, 200):
+
+```json
+{"rotation": 90, "box": {"x": 120, "y": 152, "width": 24, "height": 120}}
+```
+
+The field tools place fields upright on a page that's shown turned, so turn the
 pages before you place anything.
 
 To restack boxes, call ``AnnotationCapability/reorder(_:to:)`` with their refs in design mode.
@@ -230,7 +240,26 @@ A box can act on a click (`activate`), on the pointer (`cursorEnter`, `cursorExi
 {"actions": {"activate": {"type": "reset-form", "fields": null, "exclude": false}}}
 ```
 
-The types are `javascript`, `goto`, `uri`, `named`, `hide`, `reset-form` and `submit-form`. An event
+The other types look like this. `fields` takes the same list of names as `targets`, or `null` for every
+field, and `next` on any action holds a list of actions to run after it:
+
+```json
+{"type": "goto", "destination": {"kind": "fit", "page": {"kind": "objectNumber", "objectNumber": 3}}}
+{"type": "named", "name": "NextPage"}
+{"type": "uri", "uri": "https://example.com"}
+{"type": "hide", "targets": [{"kind": "name", "name": "details"}], "hide": true}
+{"type": "submit-form", "url": "https://example.com/forms", "fields": null}
+{"type": "javascript", "script": "app.alert('Hello')"}
+```
+
+The page's `objectNumber` is the `pageObjectNumber` of its ``PageRef``. The names that work are `NextPage`,
+`PrevPage`, `FirstPage`, `LastPage` and `Print`. A script, a submission or an address needs `doc.forms.script`.
+
+> Important: `next` doesn't run in the order you write it. Scripts, hiding and resetting go first, and submitting,
+> addresses, printing and moving to a page wait for the end. So a submission with a reset in its `next` sends
+> the form after the reset, not the answers. Reset from your ``ActionSubmitHandler`` instead, once the answers have arrived.
+
+An event
 you leave out keeps its action, and `null` removes it. Writing them only stores them: they run
 with the actions plugin (see <doc:LinksAndActions>). A button with an action on its click can't
 become an image field until you remove the action.

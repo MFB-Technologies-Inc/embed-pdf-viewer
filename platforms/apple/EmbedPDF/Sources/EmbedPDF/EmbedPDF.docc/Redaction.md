@@ -112,6 +112,9 @@ try await redaction.updateLabel(
 ``RedactionCapability/updateSettings(_:)`` changes the style for marks made from then on. Marks that
 exist keep theirs.
 
+A mark that another app made keeps its own look too: its drawing if it brings one, or else its own fill and label. With
+none of these, the content is removed and nothing shows in its place.
+
 ## Apply
 
 ``RedactionCapability/apply(_:)`` applies the marks you pass, ``RedactionCapability/apply(pages:)`` every

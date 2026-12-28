@@ -70,6 +70,12 @@ If an edit can reach a copy before the annotation it edits, open each person's d
 where you apply their changes. No prefix may start with another's. When the two values differ, a new
 annotation waits for an owner that may never arrive.
 
+Without prefixes an early change is applied as it comes. An edit of Alice's note that arrives before the note makes its sender the
+owner, and Alice's own note is then left out as older. An early delete keeps the note from ever showing. With
+prefixes the early change waits, and it's checked when the note arrives: the call that brings the note then reports
+the refusal in `dropped`, though somebody else sent it. A snapshot doesn't hold a change that waits like that, so keep the changes you receive
+and apply them again after you load one.
+
 ### Read what became of each record
 
 `apply` returns a ``SyncApplyResult``, and only `dropped` needs your attention:
@@ -87,6 +93,10 @@ edit, `.unsupportedKind` for a form field or a kind the engine doesn't write, an
 `.invalidKey`, `.invalidLink` or `.invalidOwner` for a record that's malformed. Don't send those again.
 `.waitingFull` is the exception: too many records are waiting, so send it again once their parents
 have arrived.
+
+Read every entry before you send anything again. One result can hold a `.waitingFull` beside a refusal of an earlier
+record, and a retry doesn't repeat that refusal. A ``SyncDrop`` has the `record` and the `reason`, but not who sent it.
+Don't assume it was the author of this call: match the record's key with the changes you received.
 
 Records name annotations by ``SyncKey``. ``ClientDocumentSync/keyOf(_:)`` and
 ``ClientDocumentSync/refOf(_:)`` translate to and from this document's ``AnnotationRef``.
@@ -119,6 +129,10 @@ Pass a ``SyncStorage`` of your own as `syncStorage` when you open. The open rest
 before it returns, and each edit finishes only once it's stored. The slot belongs to one file and one
 user, so the viewer needs an ``ViewerConfigBuilder/identity(_:)`` whose `userId` isn't blank.
 
+> Important: The slot can hold sensitive text, deleted content and attached files, long after they've left the
+> page. Keep it readable by the signed-in user only. When that user loses access, keep it until they have access
+> again or agree to delete it, because edits your server never saw are in it too.
+
 You implement two protocols. ``SyncStorage/acquire(_:)`` reserves the slot, and returns `nil` when
 another writer holds it. The ``SyncStorageSession`` it returns has three methods:
 
@@ -147,6 +161,10 @@ cancels the task of a call it gives up on. ``SyncStorageOptions`` sets how long 
 | `storageTimeoutMs` | Each call of yours | 30 seconds |
 | `workerTimeoutMs` | Each write, restore or recovery copy | 120 seconds |
 | `retryDecisionTimeoutMs` | How long a failed edit waits for ``SyncRecovery/retry()`` | 5 minutes |
+
+The package has no test suite for a storage. Test yours for what loses edits: a second `acquire` of a slot in use
+returns `nil`, a `commit` with an old generation returns `.stale` and changes nothing, the same `commit` twice returns
+`.stored`, and what you load after killing the app is the last batch you answered `.stored` for.
 
 When the storage stops an open, the code says why:
 

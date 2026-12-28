@@ -76,12 +76,16 @@ If you need such text on the page, draw it yourself and place the picture as a s
 
 These follow from the same limit:
 
-- The viewer has no call for the fonts a document uses, or whether their license allows new text. A
-  text box can't use a font the document embeds.
+- The viewer has no call for the fonts a document uses, or whether their license allows new text.
+- `fontFamily` can't name a font the document embeds, but the `family` of a rich text run can, when it's a TrueType
+  or OpenType font. It's used only if its license flags allow editing, it still has its Unicode character table, which many PDFs
+  leave out, and it has every character of the text that asks for it. Otherwise that text is drawn in a
+  standard font, and no call tells you.
 - A run whose `family` the engine doesn't know throws no error. It keeps the name and draws in a
   standard font.
-- Nothing turns a typed name into a signature. Draw the name in your app and pass the image to
-  ``SignatureCapability`` as a ``SignatureMark``; see <doc:Signatures>.
+- A typed name can become a signature's mark, but only in one of the 14 fonts: store it as a `.text` mark, as
+  <doc:Signatures> does for initials. For a handwriting font, draw the name in your app and pass the image to
+  ``SignatureCapability`` as a ``SignatureMark``.
 
 The pages of a PDF are a separate matter. Text in an embedded font of any script renders. When a PDF
 only names a font, the engine substitutes one the system has: on macOS, a page naming `STSong-Light`

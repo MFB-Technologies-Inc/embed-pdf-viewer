@@ -21,8 +21,10 @@ pages, and with both you get the union. Threads stay whole: exporting a comment 
 and exporting a reply brings the comments above it. You can't turn that off.
 
 Form fields aren't in the bundle. <doc:FormData> covers moving their values. Exporting needs
-`doc.annotate.read` and `doc.download`, and an unknown ref or page throws
-``PDFError/Code/notFound``.
+`doc.download`, and an unknown ref or page throws ``PDFError/Code/notFound``.
+
+> Important: `export` doesn't check `doc.annotate.read`. A user who may not see the annotations can still export
+> them, so ask ``AnnotationCapability/canRead()`` before you offer it.
 
 ## Match the pages
 
@@ -91,6 +93,9 @@ all three members of ``AnnotationImportResult``:
 > either direction: replies, review states, group members, and the link on it. Any of those can bring it back. The
 > popups of the annotations you do export come along anyway.
 
+An import draws each annotation again from its data, and only stamps keep their own picture. A highlight or a text
+box that another app drew can look a little different afterwards.
+
 Names are why a second import does no harm. Every annotation made here has one, so importing the same
 bundle twice adds nothing the second time, and `droppedJson` lists each as `name-conflict`. With
 `"stamp"` they get new names, and a second import adds a second copy.
@@ -103,6 +108,9 @@ An import is one step to undo, and each annotation arrives as `.created` on
 A bundle past one of these is refused with ``PDFError/Code/invalidInput``, and `detail` names the
 limit: 50 MiB in all, 16 MiB of JSON, 10,000 annotations, 2,000 pages, 2,000 images and files of up to
 50 MiB each, and 40 million pixels in one image. Export page by page to stay under them.
+
+A bundle carries a format version, and this engine reads exactly version 1. Another version is refused with
+``PDFError/Code/invalidInput``. Nothing here converts one, so if you store bundles for long, keep the PDF too.
 
 ## Keep annotations in your own database
 

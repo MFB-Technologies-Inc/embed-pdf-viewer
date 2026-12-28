@@ -156,6 +156,24 @@ capability: stage, render, search, selection, interaction, annotation, measureme
 form, signature, history, i18n, commands and actions. <doc:Concepts> shows how, how far a change
 reaches, and what needs a new viewer instead.
 
+| Plugin | What its settings hold | Details |
+|---|---|---|
+| stage | layout, spacing, zoom limits, where things land, scrolling | <doc:ViewingPages> |
+| render | full-page and tile rendering, snapshot scale and box | <doc:Rendering> |
+| search | the colors of the hits, and where the view puts the active one | <doc:Text> |
+| selection | the highlight and handle colors, and how far a drag goes before it selects | <doc:Text> |
+| interaction | the default tool | <doc:PanelsAndToolbars> |
+| annotation | tools, handles, snapping, what may be edited, what happens after drawing | <doc:AnnotationTools> |
+| measurement | the default scale and the presets | <doc:Measurements> |
+| redaction | the fill and the label's style | <doc:Redaction> |
+| stamp | the preview's width, and whether dynamic stamps fill in | <doc:Stamps> |
+| form | validation, field colors, which fields can be filled in, the field tools | <doc:FormsAndSignatures> |
+| signature | the mode, certifying, timestamps and revocation | <doc:Signatures> |
+| history | how many steps undo keeps, 100 by default | <doc:UndoAndRedo> |
+| i18n | the language, the fallback and the language packs | <doc:Translations> |
+| commands | commands and categories that are off, and how a disallowed one shows | <doc:Commands> |
+| actions | the policy, the triggers, the open sequence, JavaScript | <doc:LinksAndActions> |
+
 ## One viewer or several
 
 One viewer holds any number of documents (<doc:SeveralDocuments>), and that's the usual choice for an

@@ -50,7 +50,8 @@ nothing here converts, so get the box from the tool that gave you the numbers.
 ### Colors
 
 A color is a string, `#rrggbb` in lowercase, and opacity is a number of its own beside it. A gray or
-CMYK color in the file reads converted to RGB.
+CMYK color in the file reads converted to RGB. Writing the color you read leaves the file's own value alone,
+and a different one is written as RGB.
 
 ## Identity
 
@@ -222,7 +223,7 @@ A synced document has codes of its own:
 | ``PDFError/Code/otherVersion`` | The change is for another file. Get the file it was made on |
 | ``PDFError/Code/needsNewBase`` | Save, share the new file, and open it again |
 | ``PDFError/Code/mixedBaseChange`` | One write would change records of two files. Open the saved file, then edit |
-| ``PDFError/Code/syncTooComplex`` | The change is past the engine's limits. Send it in smaller parts |
+| ``PDFError/Code/syncTooComplex`` | The change is past the engine's limits, and nothing of it was applied. Go on with the next one, and apply this one again later |
 | ``PDFError/Code/pendingSubmissions``, ``PDFError/Code/pendingFull`` | Let the server answer what waits, then try again |
 | ``PDFError/Code/recoveryRequired`` | Use ``ServerDocumentSync/recovery()``, or close and open again |
 | ``PDFError/Code/noStorageRetry``, ``PDFError/Code/noRecoveryCopy`` | There's nothing to retry or copy. Read ``SyncRecovery/status()`` first |

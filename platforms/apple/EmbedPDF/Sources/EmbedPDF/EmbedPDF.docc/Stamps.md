@@ -46,12 +46,24 @@ not to a document, so every open document can use them.
 library in a folder. Implement the protocol yourself to keep them elsewhere. Persist after the restore,
 and list in `except` a library you ship with the app, so it isn't stored twice.
 
+A stored file that isn't a usable library is skipped, but `restore` throws when the store can't list its libraries,
+such as when the folder or one of its files can't be read. Catch that on its own, so the rest of your stamps still load. Then tell the
+user their own ones are missing, and that what they make now may not be kept.
+
 ``StampCapability/importLibrary(_:options:)`` takes any PDF that opens without a password. One made as a stamp library keeps its names, and
 in any other PDF each page becomes a stamp called `Stamp1`, `Stamp2` and so on. An imported id that's
 taken gets a new one, so importing the same file at every launch makes copies of a library you also persist. List
 its id in `except` to avoid that. Annotations on a page show in the preview but not on the placed stamp,
 unless the page also has form fields that are filled in as it's placed (see the dynamic stamps below).
 ``StampCapability/exportLibrary(_:)`` gives the PDF back.
+
+### Rename, copy, move and delete
+
+@Snippet(path: "EmbedPDF/Snippets/Stamps/ManageLibraries")
+
+A patch changes only what you set. An asset's ID carries its library, so a moved asset gets a new one:
+replace any you stored. Deleting a library deletes every stamp in it, at once and with no undo, so ask first.
+Stamps already placed on a page stay as they are.
 
 ### Kinds of library
 
