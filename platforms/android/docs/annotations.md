@@ -652,13 +652,18 @@ An entry can also set these. With `extends`, a member you leave out comes from t
 | `afterCreate` | `select`, `editText` and `tool`, as in the [settings](#change-the-settings), for this tool alone. A key that neither it nor the tool it extends has follows the setting | The setting |
 | `source` | The picture a tap places, as above, or `{"kind": "prompt", "accept": "image/png"}` to ask your [file picker](#let-the-user-pick-a-file). The picker gets `accept`, and `null` when you leave it out | No file |
 | `enables` | What the tool does with a touch, as a list of tags. Yours replaces the whole list | Nothing, so the tool does nothing |
+| `selection` | What the tool makes of selected text. `{"kind": "markup"}` marks it with the tool's `subtype`, `{"kind": "text-edit", "operation": "insert"}` puts a caret after it, and `"replace"` strikes it out and adds the caret | Nothing |
+| `ink` | How a pen [joins and straightens strokes](#join-and-straighten-ink-strokes): `{"groupStrokesMs": 800}` for the wait, and `"straighten": {"deviationThreshold": 0.15, "axisSnapDegrees": 15}` | Neither |
+| `fieldsKind` | The kind whose properties `tools.properties(id)` lists for a style panel | The `subtype` |
 | `meta` | An object of your own, for a toolbar say. Read it back from `toolJson` of `tools.tool(id)` | None |
 
 Extending a built-in tool saves you the tags. If you start from nothing, give `annotation-draw` and `annotation-edit` to
 draw, `annotation-place` and `annotation-edit` to place an icon or a stamp, or `text-select` and `annotation-edit` to mark text.
+A tool that marks text also needs `selection`. With the tags alone it selects text and marks nothing, and
+`drafts.createFromSelection` throws `not-found` for it.
 
-`upright` is `true` in the built-in tools for rectangles, ellipses, lines, distances, text boxes, callouts, stamps, notes
-and attached files, and in every form field tool. It's `false` in the others. Set it if you need the other way, but don't
+`upright` is `true` in the built-in tools for rectangles, ellipses, lines, distances, calibration, text boxes, callouts,
+stamps, notes and attached files, and in every form field tool. It's `false` in the others. Set it if you need the other way, but don't
 read it: `AnnotationTool.upright` is `false` for every tool in this version, even for one that turns what it places, and
 `toolJson` leaves it out.
 

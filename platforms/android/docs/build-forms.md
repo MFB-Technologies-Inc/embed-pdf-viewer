@@ -533,7 +533,7 @@ Exporting needs `doc.forms.read` and `doc.download`. A bundle can be 50 MB, with
 and boxes together and 2,000 pages. The names and colors of groups aren't in it, so call `setGroups`
 again. You can keep a bundle and import it after an update of the package. Whatever an older one doesn't have gets a default:
 no purpose or placeholder, for instance. The bundle's `version` is 1, and any other throws
-`invalid-input`. So does a member of your own on the bundle or on one of its fields, so store your notes beside the text. The Kotlin API can't fill in a form from a bundle:
+`invalid-input`. So does a member of your own on the bundle or on an entry of its `fields` or `widgets`, beside the entry's `data`, so store your notes beside the text. The Kotlin API can't fill in a form from a bundle:
 [export the values](forms-and-signatures.md#store-values-and-fill-them-in-later) for that. It doesn't
 read or write FDF and XFDF.
 
