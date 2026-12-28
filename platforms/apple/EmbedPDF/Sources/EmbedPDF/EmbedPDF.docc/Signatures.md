@@ -34,6 +34,9 @@ To give each person a key of their own, make it on the device and leave it in th
 
 @Snippet(path: "EmbedPDF/Snippets/Signatures/MakeAPersonsKey")
 
+On macOS this Keychain takes a signed app with the Keychain Sharing capability. Without the entitlement, as in a plain
+command-line tool, making the key throws `errSecMissingEntitlement` (-34018).
+
 The certificate is up to you, since the package has no call that makes one. Send the public key (`SecKeyCopyPublicKey`)
 to your server, and have your organization's authority issue it. Or build a self-signed one on the device, with a library
 such as Apple's [swift-certificates](https://github.com/apple/swift-certificates). Give it a key usage of digital

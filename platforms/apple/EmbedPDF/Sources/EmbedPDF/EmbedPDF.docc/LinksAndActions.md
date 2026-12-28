@@ -158,9 +158,16 @@ page's under `.headless`, and no diagnostic says so. If your app draws the pages
 
 @Snippet(path: "EmbedPDF/Snippets/LinksAndActions/ReportPages")
 
-The actions run as `lifecycle` in the policy. With an `openSequence` of `.auto`, wait for `.openSequenceCompleted` before
-you report the first page, so the document's own open actions come first. Don't do this beside the stage plugin, or
-each action runs twice.
+The actions run as `lifecycle` in the policy. Don't do this beside the stage plugin, or each action runs twice.
+
+What you do for the first page depends on `openSequence`, so that the document's own open actions come first:
+
+- `.auto`: reporting a page doesn't start them. Read ``ActionsCapability/events`` into a constant, set the UI handler,
+  wait for `.openSequenceCompleted` on that stream, and then report the page. Without a handler, that event waits for the
+  user's first click.
+- `.headless`: the viewer runs the first page's `.open` actions itself. Report only `.visible` for that page, or they
+  run twice.
+- `.off`: report the page right away.
 
 `dispatch` also takes `.activate` for a click on an annotation you draw yourself, and `.annotation` for its pointer and
 focus events. ``ActionsCapability/canDispatch(_:)`` says whether `triggers` has that group on.
