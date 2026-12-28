@@ -17,11 +17,20 @@ works offline. The network is used only for what you ask for, such as opening a 
 
 ## 1. Install
 
-The packages come from a GitHub Packages NuGet feed, which needs a token even to read. Add the
-feed to your `nuget.config` as [Installing](installing.md) shows, then reference the viewer:
+Make a project, with the .NET 10 SDK or later:
+
+```shell
+dotnet new console -o ReadPdf
+cd ReadPdf
+```
+
+The packages are files on each
+[release](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/releases), which need no account.
+Download them into a folder and add it to your `nuget.config` as [Installing](installing.md) shows,
+then reference the viewer:
 
 ```xml
-<PackageReference Include="EmbedPDF" Version="0.0.0-dotnet.<n>" />
+<PackageReference Include="EmbedPDF" Version="0.0.0-dotnet.12" />
 ```
 
 `EmbedPDF` brings the native engine with it, in `EmbedPDF.Runtime`, for `linux-x64`,
@@ -29,7 +38,15 @@ feed to your `nuget.config` as [Installing](installing.md) shows, then reference
 
 ## 2. Read a PDF
 
-Here `path` is the PDF file you want to open:
+Replace what's in `Program.cs`. Start it with the namespace, and `path`, the PDF file you want to open:
+
+```csharp
+using EmbedPDF;
+
+var path = "report.pdf";
+```
+
+Then add this below, and start it with `dotnet run`:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/GettingStarted.cs#first-document)]
 
@@ -113,6 +130,21 @@ that you read with `await foreach` and end by cancelling its token, which throws
 from step 2, and `stop` is a token you cancel when you no longer want events:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Concepts.cs#document-events)]
+
+## Run the sample app
+
+[`EmbedPDF.Sample.Console`](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/tree/0.0.0-dotnet.12/platforms/dotnet/samples/EmbedPDF.Sample.Console)
+is a complete console app: it opens a PDF, searches it, writes page 1 as a PNG, adds a square, saves,
+and runs a script. Copy `platforms/dotnet/samples` out of a clone, since the repository asks for one
+exact SDK version. Put the `nuget.config` and the folder from [Installing](installing.md) in the copy,
+with all five packages of the release in the folder. Then, in the copy, name a PDF that has the word
+"the" in it and a folder for the results:
+
+```shell
+dotnet run --project EmbedPDF.Sample.Console -p:EmbedPdfVersion=0.0.0-dotnet.12 -- report.pdf out
+```
+
+Each step prints a line that starts with `PASS`.
 
 ## Next steps
 
