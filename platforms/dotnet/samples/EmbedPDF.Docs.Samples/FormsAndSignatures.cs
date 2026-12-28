@@ -187,6 +187,53 @@ public static class FormsAndSignatures
         #endregion
     }
 
+    #region kiosk
+    /// <summary>One form, filled in by one person after another, in a viewer with the scope above.</summary>
+    public sealed class FormKiosk(PdfViewer viewer, byte[] blankForm, Func<string, Task> send)
+    {
+        DocumentInfo? document;
+
+        /// <summary>The form on screen: draw its controls from here.</summary>
+        public FormCapability? Form { get; private set; }
+
+        /// <summary>Shows an empty form. Closing the one before drops everything typed in it.</summary>
+        public async Task StartAsync()
+        {
+            Form?.Dispose();
+            Form = null;
+            if (document is { } last)
+            {
+                document = null;
+                await viewer.CloseAsync(last);
+            }
+
+            document = await viewer.OpenAsync(blankForm);
+            Form = await viewer.GetFormAsync(document);
+            await Form.RefreshAsync();
+        }
+
+        /// <summary>Sends the answers and starts over, or moves to what's still wrong and answers false.</summary>
+        public async Task<bool> SubmitAsync()
+        {
+            if (Form is not { } form) return false;
+
+            FormValuesValidation check = await form.ValidateValuesAsync();
+            // A read-only field isn't the visitor's to fill in.
+            FormField? wrong = check.Missing.FirstOrDefault(field => !field.ReadOnly) ?? check.Invalid.FirstOrDefault()?.Field;
+            if (wrong is not null)
+            {
+                await form.FocusAsync(wrong.FieldRef);
+                return false;
+            }
+
+            // When sending throws, the answers are still on screen to try again.
+            await send(await form.ExportValuesAsync());
+            await StartAsync();
+            return true;
+        }
+    }
+    #endregion
+
     public static async Task Prefill(FormCapability form)
     {
         #region prefill

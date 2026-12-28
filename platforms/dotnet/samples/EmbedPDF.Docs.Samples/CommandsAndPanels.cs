@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
@@ -192,6 +193,22 @@ public static class CommandsAndPanels
             && value.GetString() == status;
     }
     #endregion
+
+    public static async Task Permission(PdfViewer viewer, DocumentInfo document, CommandsCapability commands, Func<string?, Task> approve)
+    {
+        #region command-permission
+        // Do this for every document you open. The hook can't wait for the viewer.
+        var mayApprove = new ConcurrentDictionary<string, bool>();
+        mayApprove[document.Id] = await viewer.AllowsAsync(DocumentPermission.AnnotateModify, document);
+
+        await commands.RegisterAsync(new CommandDefinition("review:approve", "Approve")
+        {
+            Handler = new CommandHandler(
+                run: context => approve(context.DocumentId),
+                enabled: context => context.DocumentId is { } id && mayApprove.GetValueOrDefault(id)),
+        });
+        #endregion
+    }
 
     public static async Task Own(CommandsCapability commands, Func<string?, Task> approve)
     {

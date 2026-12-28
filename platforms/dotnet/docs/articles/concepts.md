@@ -40,7 +40,16 @@ A viewport driven by the stage scrolls and zooms as well. There, ask
 <xref:EmbedPDF.StageCapability.PageRectToViewportAsync*> for the rectangle instead.
 
 Rotations are degrees clockwise. Colors are red, green and blue without transparency; opacity is a
-separate value from 0 to 1. A gray or CMYK color in a file reads as RGB.
+separate value from 0 to 1. A gray or CMYK color in a file reads as RGB. Writing the color you read
+back to an annotation leaves the file's own value alone, and a different color is written as RGB.
+
+Lengths, such as a stroke width or a font size, are points in every space. Along a line, a positive
+`Leader` length and a positive `CaptionOffset.Perpendicular` point to the left as you go from its
+start to its end: above a line drawn from left to right. `CaptionOffset.Along` runs toward the end.
+
+The corners of a <xref:EmbedPDF.PdfQuad> are named as the text stands, not as the page shows it.
+`UpperLeft` to `UpperRight` is the top edge of the letters, so on text turned upside down
+`UpperLeft` is at the bottom right.
 
 ### The file's own numbers
 
@@ -72,8 +81,8 @@ Here `bookmarked` is a ref you kept:
 An annotation is an <xref:EmbedPDF.AnnotationRef>: its page and its object number, or, for an
 annotation with no object number, its position in the page's annotation list. Annotations the
 viewer makes always have a number. An `Index` ref comes only from a file another program wrote. It
-holds while the document is open, but the annotation has a number after you change and save it, so
-read the list again rather than store an `Index` ref.
+holds while the document is open, but once any annotation on its page has changed, a save gives it a
+number. So read the list again rather than store an `Index` ref.
 
 ### Storing a reference
 
@@ -193,6 +202,28 @@ configuration later: `GetSettingsAsync` reads it, `UpdateSettingsAsync` takes a 
 <xref:EmbedPDF.StageCapability>:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Concepts.cs#settings)]
+
+| Plugin | What its settings hold |
+|---|---|
+| `Stage` | [Layout, zoom limits and spacing](viewing.md) |
+| `Render` | [Tiles, the size of a whole-page picture](rendering.md), and the snapshot's scale |
+| `Search` | How a hit is brought into view, and the highlight colors |
+| `Selection` | The selection's color and handles, and how far a drag goes before it selects |
+| `Interaction` | The [tool](commands-and-panels.md#switch-tools) a newly opened document starts with |
+| `Annotation` | What each [tool](drawing-tools.md) starts with, and what happens after it draws. Read and patched as JSON |
+| `Measurement` | The default scale and the [presets](drawing-tools.md#measure) |
+| `Stamp` | The width of a preview, and whether dates and names are filled in |
+| `Redaction` | A mark's fill and its label's text |
+| `Form` | [Validation, what may be filled in, colors](forms-and-signatures.md#settings), and your own field tools |
+| `Signature` | [How signing works](signature-workflows.md): the mode, certifying, timestamps and validation data |
+| `History` | How many steps to keep |
+| `Actions` | The [policy](actions.md#change-the-policy), the triggers, the open sequence and JavaScript |
+| `Commands` | [Which commands are off](commands-and-panels.md#turn-commands-off), and the app state |
+| `I18n` | The language, its fallback and the packs |
+
+The others have none. `Stage` settings belong to one document; every other plugin's are shared by all
+the documents in the viewer. `Interaction`, `Selection`, `History` and `Commands` take no settings in
+the options, so set those once you have the capability.
 
 <xref:EmbedPDF.PdfViewer.UpdateSettingsAsync*> on the viewer itself holds hints for your own views,
 such as an accent color. Which plugins are installed, the scope, the identity and most of the

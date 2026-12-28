@@ -67,14 +67,27 @@ they had when the file was saved.
 
 <xref:EmbedPDF.FormField> also carries `Placeholder`, `Purpose`, `Format`, `Assignment`,
 `NoExport`, `AlternateName` (the tooltip) and `LockedBy`, the signature that locked it. For a date
-picker, read the pattern from `Format` and write the date as text in that pattern: the packages
-don't format or parse dates with a pattern for you. Who created the field and when is in
+picker, read the pattern from `Format` and write the date as text in that pattern.
+[Dates and times](designing-forms.md#dates-and-times) has the code, because a .NET format string
+means something else by `mm`. Who created the field and when is in
 `FieldsJson` only, as `createdBy` and `createdAt`.
 
 One field can show in several places. Each is a widget, with a page and a position. Here `name` is
 a <xref:EmbedPDF.FormFieldRef>:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/FormsAndSignatures.cs#widgets)]
+
+### A field that reads but won't change
+
+A few PDFs store a field inside another object, with no object number of its own. It has a value to
+read, and its `FieldRef` is an <xref:EmbedPDF.FormFieldRef.Fqn>, its full name. `GetFillItemsAsync`
+leaves it out, though `CanFillAsync` can still say `true`. Setting or changing it throws `not-found`,
+and [repairing](designing-forms.md#repair-a-broken-form) the form can't fix it.
+
+It also takes other fields down with it. `SetValuesAsync` and `ImportValuesAsync` don't throw, but
+they change nothing and list every entry in `Failed`. `ResetAsync` without a list throws
+`invalid-input`. So pass the other fields only: those whose `FieldRef` is a
+<xref:EmbedPDF.FormFieldRef.ObjectNumber>.
 
 ### Image fields
 
@@ -115,6 +128,21 @@ font.
 
 The rendered page already shows the saved values, so cover them or remove your control when it
 isn't in use.
+
+### Screen readers
+
+Narrator and other screen readers know only what your controls tell them. The rendered page is a
+picture to them. Pass on three members of <xref:EmbedPDF.FormFillItem>:
+
+| Member | What it says | In WPF | In WinUI and .NET MAUI |
+|---|---|---|---|
+| `Label` | The field's `AlternateName`, or its full name without one. A radio button's adds its option, and a field of a named group adds the group's name | `AutomationProperties.Name` | `AutomationProperties.Name`; `SemanticProperties.Description` |
+| `Hint` | A sentence about the field, in the viewer's language. Only a `date-signed` field has one, and it's `null` for the rest | `AutomationProperties.HelpText` | `AutomationProperties.HelpText`; `SemanticProperties.Hint` |
+| `Required` | The field has to be filled in | `AutomationProperties.IsRequiredForForm` | `AutomationProperties.IsRequiredForForm`; MAUI has no member for it, so put it in the hint |
+
+`Placeholder` and the tint aren't enough: the first is gone once people type, and the second is only
+a color. A label can only be as good as the form. Where `Label` reads like `applicant.addr_2`, set an
+[`AlternateName`](designing-forms.md#change-a-field) in the design.
 
 ### Move between fields
 
@@ -235,12 +263,25 @@ limited to [their own group's fields](permissions.md#let-each-signer-fill-in-the
 Between two people, close the document and open a fresh copy. `ResetAsync` isn't enough: it leaves
 photos and drawn signatures in place.
 
+This class puts the pieces together. `send` hands the answers to your server:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/FormsAndSignatures.cs#kiosk)]
+
+Call `StartAsync` for each new person, and also when nobody has touched the form for a while: a
+visitor who walks away leaves their answers on the screen. Set the text of a control on its field
+before `SubmitAsync`, or the answer isn't sent. Draw `Missing` and `Invalid` next to the fields too,
+because without `Stage` `FocusAsync` only reaches a field with a control attached.
+
+The JSON has no pictures. If the form has image fields, call `SaveAsync` before `StartAsync` too, and add
+`doc.download` to the scope: without it the save throws `permission-denied`.
+
 Signing can lock fields. `CanFillAsync` is `false` for a locked one, writing to it throws
 `permission-denied`, and `LockedBy` says which signature did it.
 
 `FormSnapshot.FormKind` is `Xfa` for an XFA form. The viewer never runs XFA: if the file also has
 regular fields, those work, and if it doesn't, there's nothing to fill in. A field whose
-`Recovered` is true was missing from the form's own list. It fills in like the others, and
+`Recovered` is true was missing from the form's own list. It fills in like the others, unless it's
+[stored inside another object](#a-field-that-reads-but-wont-change), and
 [repairing](designing-forms.md#repair-a-broken-form) fixes the file for other apps.
 
 ## Sign
@@ -306,6 +347,13 @@ that holds, and when:
 > it was the person you expect, [compare the
 > certificate](signature-workflows.md#check-that-everyone-signed).
 
+For the organization, country or email address in the certificate, read `Path[0]` with .NET's own
+classes. `Path` is `null` unless you trust the signer:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/SignatureWorkflows.cs#who-signed)]
+
+An authority checks what it puts there, so these are only as good as the authority you trust.
+
 By default `ValidateAsync` counts unsaved changes. `Summary` is then what a save would write,
 `PersistedSummary` what the opened file says, and `InvalidationPredicted` means that saving breaks
 the signature. Pass a <xref:EmbedPDF.SignatureValidateRequest> with `Until` set to `Persisted` to
@@ -318,7 +366,9 @@ signature itself invalid: only the time is the signer's word again.
 
 `Revocation` says whether a certificate was withdrawn, and `Unknown` leaves the summary as it was.
 Show "not revoked" only when it is `Good` and `RevocationAnswered` is `true`, because a certificate
-that needs no answer reads `Good` too. The answers come from the file. To fetch missing ones, set
+that needs no answer reads `Good` too. Some certificates say that they can't be withdrawn, such as
+the ones a signing service issues for a few minutes ("validity assured, short term", or `noRevAvail`
+with no address to ask). The viewer asks nobody about those, and `LongTerm` needs no answer for them. The answers come from the file. To fetch missing ones, set
 `SignatureConfig.ValidationRevocation`, a [transport](signature-workflows.md#timestamp-signatures)
 and [trust](#trust-from-your-own-server): without trusted certificates nothing is asked. The cost is
 privacy: each check, also the one when a document opens, then tells the issuer that someone is
@@ -430,3 +480,8 @@ so say "not checked", and look in `TrustGaps` for which source failed and why.
 > `Qualification` are always `null` here, because no native source reads the EU lists' service
 > records. A certificate from an EU list makes a signature trusted, not qualified. Ask your server
 > when you need the qualified answer.
+
+The packages have no test trust lists and no reader to try them with. To test the trusted-list path,
+build the entries your server would send from [certificates you made
+yourself](signature-workflows.md#test-without-a-certificate-authority), pass them to `SetTrust`, and
+check that `TrustedThrough` names your list. Test the reading of the real lists on your server.

@@ -203,7 +203,8 @@ at a time: `90` is clockwise and `-90` counterclockwise. To turn a page in the f
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#pointer)]
 
-To place something over a page, such as a comment's marker, `PageRectToViewportAsync` maps a
+To place something over a page, such as a comment's marker or [a menu beside an
+annotation](annotations.md#show-a-menu-beside-an-annotation), `PageRectToViewportAsync` maps a
 rectangle. The answers hold until the next camera change.
 
 For a wheel or a trackpad, `deltaX` and `deltaY` are viewport units and `zooms` is whether your
@@ -234,7 +235,7 @@ What to report depends on what your user points with:
   `Stage.WheelByAsync`, because the model has no member for it.
 - **A finger.** Send drags to `DragChangedAsync` and `DragEndedAsync`, which scroll, and taps to
   `Tapped`. While `ForwardsDrags` is `true` the active tool wants the drags, so send the pointer
-  calls instead.
+  calls instead. Keep two fingers for scrolling and zooming then.
 
 > [!IMPORTANT]
 > A press selects or marks text only on a page whose text is loaded, and otherwise does nothing, with

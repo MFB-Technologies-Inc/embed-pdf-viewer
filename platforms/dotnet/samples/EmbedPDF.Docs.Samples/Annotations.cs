@@ -266,6 +266,55 @@ public static class Annotations
         #endregion
     }
 
+    public static async Task ReviewFile(
+        PdfViewer viewer, string path, string reviewedPath,
+        Func<AnnotationCommentThread, Task<(AnnotationThreadStatus Status, string? Answer)?>> decide)
+    {
+        #region review-file
+        var document = await viewer.OpenFileAsync(path);
+        using var annotations = await viewer.GetAnnotationAsync(document);
+        await annotations.WhenSyncedAsync();
+        using var threads = annotations.GetThreads();
+
+        foreach (var thread in await threads.GetThreadsAsync())
+        {
+            if (string.IsNullOrEmpty(thread.Root.Contents)) continue; // a drawing without a comment
+            if (await decide(thread) is not { } decision) continue; // your reviewer left it open
+
+            var comment = thread.Root.AnnotationRef;
+            if (decision.Answer is { Length: > 0 } answer) await threads.ReplyAsync(comment, answer);
+            await threads.SetStatusAsync(comment, decision.Status);
+        }
+
+        // The comments, replies and statuses are in the bytes, for any PDF reader.
+        await File.WriteAllBytesAsync(reviewedPath, await viewer.SaveAsync(document));
+        await viewer.CloseAsync(document);
+        #endregion
+    }
+
+    public static async Task Verdicts(AnnotationCapability annotations, AnnotationRef comment)
+    {
+        #region verdicts
+        using var threads = annotations.GetThreads();
+        if (await threads.GetThreadAsync(comment) is not { } thread) return;
+
+        // Oldest first, so each person's latest verdict is the one that stays.
+        var statuses = (await annotations.ListAsync(new AnnotationFilter { Subtype = AnnotationSubtype.Text }))
+            .Where(note => note.Note?.StateModel == "review")
+            .OrderBy(note => note.ModifiedAt ?? note.CreatedAt);
+
+        var verdicts = new Dictionary<string, string?>();
+        foreach (var status in statuses)
+        {
+            var home = await threads.GetThreadAsync(status.AnnotationRef);
+            if (home?.Root.AnnotationRef != thread.Root.AnnotationRef) continue; // of another comment
+            verdicts[status.Author ?? "unknown"] = status.Note!.State;
+        }
+
+        foreach (var (reviewer, state) in verdicts) Console.WriteLine($"{reviewer}: {state}");
+        #endregion
+    }
+
     public static async Task DeleteThread(AnnotationCapability annotations, AnnotationRef comment)
     {
         #region delete-thread
@@ -420,6 +469,52 @@ public static class Annotations
         {
             using var selection = annotations.GetSelection();
             await selection.SelectAsync([hit.AnnotationRef]);
+        }
+        #endregion
+    }
+
+    public static async Task AnnotationMenu(
+        AnnotationCapability annotations, StageCapability stage,
+        Action<AnnotationInfo, PdfRect> showMenu, Action hideMenu, CancellationToken stop)
+    {
+        #region annotation-menu
+        await foreach (var change in annotations.ObserveEvents(stop))
+        {
+            if (change is not (AnnotationEvent.SelectionChanged or AnnotationEvent.Updated)) continue;
+
+            // One annotation, on a page that's laid out. A group has several members.
+            if (await annotations.GetSelectedAsync(stop) is [var selected]
+                && await stage.PageRectToViewportAsync(selected.Page, selected.Rect, stop) is { } place)
+            {
+                showMenu(selected, place);
+            }
+            else
+            {
+                hideMenu();
+            }
+        }
+        #endregion
+    }
+
+    public static async Task HoverCard(
+        AnnotationCapability annotations, StageCapability stage,
+        Action<string, PdfRect> showCard, Action hideCard, CancellationToken stop)
+    {
+        #region hover-card
+        await foreach (var change in annotations.ObserveEvents(stop))
+        {
+            if (change is not AnnotationEvent.HoverChanged { AnnotationRef: var hovered }) continue;
+
+            if (hovered is { } under
+                && await annotations.GetAsync(under, stop) is { Contents: { Length: > 0 } comment } annotation
+                && await stage.PageRectToViewportAsync(annotation.Page, annotation.Rect, stop) is { } place)
+            {
+                showCard($"{annotation.Author}: {comment}", place);
+            }
+            else
+            {
+                hideCard();
+            }
         }
         #endregion
     }

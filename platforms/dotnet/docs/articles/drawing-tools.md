@@ -63,6 +63,21 @@ text and stamps upright on a page that's shown turned.
 name such as `crosshair`. Map it to your framework's cursors, and ask again on
 <xref:EmbedPDF.InteractionEvent.CursorChanged>.
 
+#### On a touch screen
+
+Set `PointerType` to `PointerKind.Touch`. The areas that grab a handle are then twice as wide.
+
+One finger can't both draw and scroll. `Touch` on each tool from `GetToolsAsync` on
+<xref:EmbedPDF.InteractionCapability> says which it's for: with `Draw`, send its drag to the hub, and
+with `Tap` or `null`, let the drag scroll and send only a tap. `Note`, `Stamp` and `Attachment` are
+`Tap`, and the other drawing tools `Draw`. Keep two fingers for scrolling and zooming whatever the
+tool, or your user can't move the page while drawing. If a second finger lands after the first has
+begun to draw, send `PointerPhase.Cancel` for the first.
+
+With the default tool, a finger scrolls unless it lands on something it can drag. Before you start to
+scroll, ask `WouldClaimTouchAsync` with the press: it answers `true` on a handle of the selection and
+on a selected annotation that can move.
+
 ### What the packages don't draw
 
 > [!IMPORTANT]
@@ -268,6 +283,14 @@ doesn't know as Helvetica.
 `FontSize` or `FontColor` changes the body, so a word with its own color keeps it. Setting `Contents`
 replaces the text and drops the style of every word.
 
+Leave `Body` out of a `RichText` you write, as above, and the box keeps its style. A `Body` you send
+replaces all of it: a key you leave out goes back to its default. With only `size` in it, red
+justified text turns black and left aligned. To change one thing about the whole box, patch
+`FontSize`, `FontColor` or `TextAlign` instead.
+
+`AnnotationTextAlignment.Justify` is stored in the rich text, because the plain field every reader
+knows has no value for it. An app that ignores the rich text shows the box left aligned.
+
 ### Edit text on the page
 
 Your app shows the editor, and the plugin says when. With the default tool, a double-click on a text
@@ -317,13 +340,55 @@ A page has a scale: how long a length on paper is in reality. Without one the me
 
 `GetPresetsAsync` lists the presets: `metric-1` to `metric-200`, `imperial-quarter` and
 `imperial-eighth`, or your own from <xref:EmbedPDF.MeasurementConfig>. `GetUnitsAsync` and
-`GetAreaUnitsAsync` list the units. `ClearScaleAsync` takes a scale away. `GetPageScaleAsync` reads
-the one a page has, for a label in your toolbar, and `SetScaleAsync` writes a
-<xref:EmbedPDF.PdfMeasurement> to other pages, such as the `Measure` it read.
+`GetAreaUnitsAsync` list the units. `GetPageScaleAsync` reads the one a page has, for a label in
+your toolbar, and `SetScaleAsync` writes a <xref:EmbedPDF.PdfMeasurement> to other pages, such as
+the `Measure` it read.
+
+For a ratio that isn't in the list, add a preset of your own:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DrawingTools.cs#own-ratio)]
+
+Feet and inches take two number formats, one for each part of the label. The easy way there is to
+set a scale and change how it reads:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DrawingTools.cs#feet-and-inches)]
+
+A label then reads `2 ft 1 5/16 in`. A length just short of a whole foot can read `1 ft 12 in`. Set
+this last: `SetUnitAsync` replaces both formats, and `SetPrecisionAsync` turns the inches into
+decimals.
+
+To build a <xref:EmbedPDF.PdfMeasurement> from nothing, pass `rectilinear` as its subtype; no other
+can be written. The `Conversion` in `X` is how many of its units one page point is, and those in
+`Distance` and `Area` go on from there, so 1 keeps the unit.
 
 The scale is saved in the PDF, where other readers find it. A new scale recalculates the page's
 measurements in the same undo step, and the report lists those it skipped. To leave them as they
 are, pass options with `Recalculate = false`.
+
+`Source` on the answer of `GetPageScaleAsync` says where a page's scale comes from:
+
+| `Source` | Meaning |
+|---|---|
+| `Owned` | It was set with this viewer |
+| `Foreign` | Another app wrote it, and it covers the middle of the page |
+| `Default` | The page has neither, so `DefaultScale` applies |
+
+`ClearScaleAsync` takes away an `Owned` scale only, so the page goes back to another app's scale if
+it has one.
+
+> [!IMPORTANT]
+> Clearing also recalculates the page's measurements at `DefaultScale`, even when the page goes back
+> to another app's scale. A wall of 1,270 mm at 1:25 then reads 0.05 m. Pass `Recalculate = false` to
+> keep the labels as they are, or undo the clear.
+
+A page from another app can have several scales, each for a region, such as a plan with an enlarged
+detail. What the user draws takes the scale of the region its first point is in, and the last one in
+the file where regions overlap. `MeasureDistanceAsync`, `MeasureAreaAsync` and
+`CreateMeasurementAsync` don't look at regions: they use the scale `GetPageScaleAsync` returns, so
+the same line can read `50.00 cm` drawn and `5.00 m` from code. No call lists the regions. Setting a
+scale covers the whole page, details included, and recalculates the measurements in all of them. The
+exception is a region another app added after you first set the page's scale: it stays on top. Clear
+the scale with `Recalculate = false` and set it again to cover that one too.
 
 To let your user draw the known length, start the calibration tool. `askLength` shows your dialog and
 returns `null` when they cancel:
@@ -351,8 +416,39 @@ repeating the first point. When there's no value, `Reason` says why:
 | `InvalidGeometry` | The shape has no area, such as one whose edges cross |
 
 The label is the annotation's `Contents`. The engine writes it, and rewrites it when the shape or the
-scale changes, so text you set there doesn't stay. `CaptionEnabled` draws it on the page,
-`CaptionOffset` and `CaptionCenter` move it, and `Leader` adds leader lines to a distance.
+scale changes, so text you set there doesn't stay. A patch says how it's shown. Here `distance` is
+the ref of a distance measurement:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DrawingTools.cs#caption)]
+
+| Field | On | What it does | On a new measurement |
+|---|---|---|---|
+| `CaptionEnabled` | All | Draws the label on the page | `true` |
+| `CaptionPosition` | Distance | `Inline` breaks the line around the label. `Top` puts it beside the line: above one drawn from left to right, below one drawn from right to left | `Inline` |
+| `CaptionOffset` | Distance | Moves the label `Along` the line and away from it, in points | None |
+| `CaptionCenter` | Perimeter, area | Puts the label's middle `At` a point on the page, or `Automatic` | `Automatic` |
+| `Leader` | Distance | Lines from the two measured points, in points. `Length` is how far off the measured points the line stands, and a negative one puts it on the other side. `Extension` is how far they run past the line, and `Offset` the gap they leave at the points | 12, 5 and 0 |
+
+`Extension` and `Offset` can't be negative. An ordinary line takes these fields too, with its own
+`Contents` as the caption. There, `CaptionEnabled` starts as `false` and it has no leader.
 
 `CanMeasureAsync` answers whether the user may draw a measurement on a page. `CanCalibrateAsync` needs
 `doc.annotate.modify`, since a scale changes the page and not one annotation.
+
+### Follow the scale
+
+`ObserveEvents` on the capability tells your toolbar when to read the scale again:
+
+| Event | When |
+|---|---|
+| `ScaleChanged` | A call set or cleared a page's scale. It comes once for each page, with the report |
+| `CalibrationRequested` | The user drew the line of a known length. `GetCalibrationRequestAsync` returns the same request until it's answered |
+| `CalibrationCompleted` | A calibration was written |
+| `CalibrationDismissed` | You dismissed the request |
+
+> [!NOTE]
+> Undoing a scale change puts the scale and the labels back, but raises no `ScaleChanged`. Read the
+> scale again after an undo or a redo.
+
+`IsBusyAsync` answers `true` while a change is being written, for a spinner. `GetLastReportsAsync`
+returns the reports of the last change, for a panel that opens after it.

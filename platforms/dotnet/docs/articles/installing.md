@@ -63,6 +63,53 @@ version.
 The facade's assembly is `EmbedPDF.Viewer.dll` rather than `EmbedPDF.dll` because the second name
 would collide with the Windows PDFium library, `embedpdf.dll`, on a case-insensitive file system.
 
+### Install without a network
+
+To build on a closed network, bring the packages in as a folder. On a connected machine with the
+same .NET SDK, restore your project for the runtime you publish for, into a folder of its own:
+
+```shell
+dotnet restore -r linux-x64 --packages offline-packages
+```
+
+The folder has everything the project needs, including the packages that EmbedPDF depends on and the
+SDK's own. Copy it over, and make it the only source in the `nuget.config` there:
+
+```xml
+<configuration>
+  <packageSources>
+    <clear />
+    <add key="offline" value="offline-packages" />
+  </packageSources>
+</configuration>
+```
+
+Then build and publish with the same `-r`. Repeat this for each new version and each runtime.
+`packageSourceMapping` has to go, or map `*` to the folder.
+
+The connected machine doesn't need a token if you take the packages from a
+[release](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/releases) instead: each one has
+the `.nupkg` files attached, with a `.sha256` beside each. Put them in a folder, add it as a source
+beside nuget.org, and restore as above. `EmbedPDF.Runtime` has a version of its own, so take the
+file that's in the same release.
+
+## Move to a newer version
+
+These are previews, and any one of them may change or remove what you call. The number after
+`dotnet.` only counts releases and doesn't tell you which do. Name an exact version in your
+`PackageReference`, not a range or `*`, and move every EmbedPDF package at once.
+
+Before you do, read the notes of each release between yours and the new one, on the [releases
+page](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/releases). What can stop your code from
+compiling is under "Breaking changes". That includes positional records that gained a
+member, such as <xref:EmbedPDF.FormField>, if you construct or deconstruct one. Then rebuild and run
+your tests, because a fix can change behavior without a compile error.
+
+> [!IMPORTANT]
+> Copies that [sync](sync.md) with each other and data you stored from one version, such as a
+> checkpoint or a bundle, can outlive the version that wrote them. A version that can't read them
+> refuses them, so try the new one on a copy of your stored data first.
+
 ## Runtimes
 
 All five packages target `net10.0`, so your app needs .NET 10 or later. The four with managed code

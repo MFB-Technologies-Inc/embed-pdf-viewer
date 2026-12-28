@@ -97,7 +97,7 @@ you create it.
 | `Certify` | The [certification](#certify-a-document) level, 1 to 3. | An ordinary approval signature, unless [the field asks for more](#certify-a-document). |
 | `Lock` | The fields this signature [freezes](#lock-fields). | The rest of the field's group, and every filled-in field that anyone may fill. |
 | `TimestampAuthority` | This signing's authority, or `SignatureCallAuthority.Without`. | The one in the settings. |
-| `ContentsSizeBytes` | The room the file reserves for the signature, 256 bytes to 1 MiB. | Worked out from the key and the authority. |
+| `ContentsSizeBytes` | The room the file reserves for the signature, from 256 bytes. Stay at 1 MiB or less: the engine takes up to 4 MiB, but from 2 MiB the signing [fails after the key was used](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/issues/201). | Worked out from the key and the authority. |
 
 Unsaved changes become part of what is signed, so you don't have to save first. Text that sits only
 in a control of yours isn't known to the viewer: set it on the field before you sign.
@@ -109,6 +109,19 @@ key is asked to sign.
 > [!NOTE]
 > A signing can't be undone, and it empties the undo history.
 
+### What a signing can't do on .NET
+
+Upstream's JavaScript library has four things that these packages have no call for:
+
+- Signing without a field. <xref:EmbedPDF.SignatureSignInput> always names one, so
+  [create it](#prepare-a-signature-field) before the first signature.
+- Stating facts under the signer's key, such as an email address or a record's fingerprint, and
+  reading back the ones another app stated. `Reason` and the other `Signer` texts are the nearest,
+  and a reader gets them from `Signature.Signer` in the verdict. Nobody checks those either.
+- Timestamping something other than the document, or checking such a timestamp later.
+- Checking a certificate by itself. The viewer judges one only as part of a signature. Use .NET's
+  own `X509Chain` for the rest.
+
 ### Certify a document
 
 The first signature in a document can certify it: the signer says which changes may follow.
@@ -118,8 +131,8 @@ The first signature in a document can certify it: the signer says which changes 
 | `Certify` | What may follow |
 |---|---|
 | 1 | Nothing, not even another signature or a timestamp. |
-| 2 | Filling in the form and signing. |
-| 3 | Filling in, signing and annotations. |
+| 2 | Filling in the form, signing, and changing the title and other metadata. |
+| 3 | The same, and annotations. |
 
 Certifying from code needs the `doc.sign.certify` permission. The `AllowCertify` setting, off by
 default, decides what your interface offers: `CanCertifyAsync` answers `false` without it, and with
@@ -149,6 +162,14 @@ the PDF keeps that one, and naming a different one is refused.
 > does, as `All` always does, the signing succeeds and the earlier signature becomes invalid, with no
 > error or warning. Name the ordinary fields with `Include`, or name every other signature field in
 > `Exclude`. The lock `FinishAsync` makes by itself is safe.
+
+> [!WARNING]
+> A lock also counts for fields added after it. After `All`, nobody can sign the document again. After
+> `Exclude`, people can sign only in the fields you named. Anyone else gets `permission-denied`. Both
+> refuse a document timestamp too, because it gets a new field of its own: even the one your own
+> [settings](#keep-a-signature-checkable-for-years) ask for fails, and `ValidationInfoError` says
+> so. You can't take a lock back, so when someone signs or timestamps after you, use `Include` with
+> the fields to lock.
 
 With JavaScript on, a locked total also holds the fields it's calculated from: changing one of them
 throws `permission-denied` when the total would change. Leave totals out of the lock if a later
@@ -181,7 +202,9 @@ asks the key, checks the form once more, and seals. An empty signature field is 
 The seal locks the signer's part. For a field in a [group](#several-signers-in-order) that is the
 group's other fields, and every field anyone may fill that holds a value. For a field in no group it
 is every field in no group that holds a value, so what is still empty stays open for the next
-person. `SignatureFinishOptions.Lock` chooses something else.
+person. `SignatureFinishOptions.Lock` chooses something else. Don't choose `All` there unless this is
+the last signature: it [shuts out every later signer and timestamp](#lock-fields), and so does
+`Exclude` for the fields you don't name.
 
 `FinishAsync` throws before it writes anything when it can't start: `not-found` with no field left
 to sign, `permission-denied` for a field that isn't the user's, and `conflict` for a signed field or
@@ -246,7 +269,7 @@ signed:
 > A withdrawn certificate passes while `Revocation` is `Unknown`. Set
 > [`ValidationRevocation`](forms-and-signatures.md#read-a-verdict), and require `Good` with
 > `RevocationAnswered` from every signer but yourself. A signer whose certificate names no address
-> to ask never passes that.
+> to ask, or [can't be withdrawn](forms-and-signatures.md#read-a-verdict), never passes that.
 >
 > None of this is complete protection against somebody who tampers with the file on purpose. When
 > much depends on it, have another validator check the file too.
@@ -294,9 +317,35 @@ a margin, because one that doesn't fit is refused after the service has signed.
 The default profile, `ETSI.CAdES.detached`, refuses a CMS that carries a `signing-time` attribute.
 If your service adds one, set `SubFilter` to `adbe.pkcs7.detached`.
 
+If the service is your own server, the [first way](#the-service-signs-a-hash) is less work: the server
+answers `RSA.SignHash` and the viewer builds the CMS. Build the CMS on the server when it should
+choose the certificates too. .NET's `SignedCms` can't do it from a digest, because it hashes the
+content itself. In JavaScript, upstream's `@embedpdf/core-signature` can:
+
+```ts
+import { buildDetachedCms, webCryptoSigner } from '@embedpdf/core-signature';
+
+const signer = webCryptoSigner({ privateKey, certificateChain }); // DER, the signer's own first
+
+export const signDigest = (digest: Uint8Array) =>
+  buildDetachedCms({ digest, hash: 'sha256', profile: 'cades-b', signer });
+```
+
+The profile `cades-b` goes with the default `SubFilter`, and `pkcs7` with `adbe.pkcs7.detached`.
+`hash` has to match the `Digest` you prepared with, SHA-256 unless you set it. The server sees only
+the digest, so it can't tell what it signs: let it sign for signed-in people only.
+
 When `CompleteSignatureAsync` fails, nothing is written and the signing stays open. If a timestamp
 authority didn't answer, you can call it again with the same CMS instead of cancelling as the
 sample does.
+
+### Check once more before the key signs
+
+`SignAsync` has no hook between preparing the document and asking the key, and a change can still
+land between a check of yours and the call. Sign in two steps when that matters. After
+`PrepareSignatureAsync` the document takes no change, so what you read then is what gets signed:
+run your check, and call `CancelPendingAsync` if it fails. [`FinishAsync`](#finish-a-signers-part)
+does this for the form's own rules.
 
 ## Timestamp signatures
 
@@ -343,7 +392,33 @@ local addresses: the `url` comes out of the certificate in the file.
 Set `SignatureConfig.DocumentTimestamp` to add a **document timestamp** over the stored answers,
 which a strict validator asks for. It uses the same authority, and shows up in `GetSignaturesAsync`
 with the kind `Timestamp`. No call makes one by itself: it follows validation data.
-`verdict.LongTerm.ExpiresAt` says when the proof runs out.
+
+`LongTerm` in the verdict says how far a signature is:
+
+| <xref:EmbedPDF.SignatureLongTermVerdict> | What it is |
+|---|---|
+| `Enabled` | The file alone holds all it takes to check the signature. |
+| `ProvenAt` | The earliest trusted time that covers the signature, or `null`. |
+| `DocumentTimestampedAt` | The last document timestamp over it, or `null`. |
+| `ExpiresAt` | When the certificate behind the last timestamp expires. Only set while `Enabled` is `true`. |
+| `Missing` | What stands in the way: a `Reason`, and the name of the `Certificate` when there is one. |
+
+| `Reason` | What to do |
+|---|---|
+| `NoTimestamp` | No timestamp covers it. Set the authority before you sign: `AddValidationInfoAsync` refuses a signature without one, so .NET can't add one to it afterwards. Only a document timestamp that follows another signature's validation data covers it too. |
+| `Untrusted` | The signer or the timestamp authority doesn't lead to a certificate you trust. Add it to your trust. |
+| `NoAnswer` | The file has no answer about this certificate. Call `AddValidationInfoAsync`. |
+| `Revoked` | The certificate was withdrawn by then. Nothing repairs that. |
+
+A file is finished when `Enabled` is `true` and `DocumentTimestampedAt` isn't `null`. The signature
+doesn't become invalid at `ExpiresAt`, but the proof of when it was made gets weaker. A new document
+timestamp before that day keeps it strong, and .NET has no call for that. `AddValidationInfoAsync`
+adds one only when it stored new answers or a signature has none, so don't count on it to renew.
+Renew on a server with upstream's `@embedpdf/core-signature`, which
+[adds a document timestamp by itself](https://www.embedpdf.com/docs/engine/forms/signatures).
+
+Storing is all or nothing: one missing answer stores none. There's also no way to hand over answers
+your signing service already gave you, or to read the stored ones back. `Added` only counts them.
 
 ## What a signed document refuses
 

@@ -201,4 +201,58 @@ public static class Text
         }
         #endregion
     }
+
+    public static async Task TapHit(StageCapability stage, SearchCapability search, PdfPoint tap)
+    {
+        #region tap-hit
+        if (await stage.GetPageAtAsync(tap) is { } on)
+        {
+            var hits = await search.GetHitsAsync();
+            for (var index = 0; index < hits.Count; index++)
+            {
+                if (hits[index].Page != on.Page || !hits[index].Segments.Any(s => Contains(s.Rect, on.Point))) continue;
+
+                await search.GoToHitAsync(index); // makes it the active hit and scrolls to it
+                break;
+            }
+        }
+
+        static bool Contains(PdfRect rect, PdfPoint point) =>
+            point.X >= rect.X && point.X <= rect.X + rect.Width
+            && point.Y >= rect.Y && point.Y <= rect.Y + rect.Height;
+        #endregion
+    }
+
+    public static async Task DragHandle(
+        SelectionCapability selection, bool startHandle, IAsyncEnumerable<(PageRef Page, PdfPoint Point)> moves)
+    {
+        #region selection-handles
+        var selected = await selection.GetSnapshotAsync();
+        if (selected is not { Start: not null, End: { } end }) return;
+
+        if (startHandle)
+        {
+            // The end has to stay put, so start a new selection there.
+            var last = new PdfPoint(end.Rect.X + (end.Rect.Width / 2), end.Rect.Y + (end.Rect.Height / 2));
+            if (!await selection.BeginGestureAtAsync(end.Page, last)) return;
+        }
+        else
+        {
+            await selection.BeginGestureAsync(); // the start stays put
+        }
+
+        try
+        {
+            await foreach (var (page, point) in moves)
+            {
+                await selection.EnsureLoadedAsync(page);
+                await selection.ExtendToAsync(page, point);
+            }
+        }
+        finally
+        {
+            await selection.EndGestureAsync(); // raises SelectionEvent.Committed: show the menu again
+        }
+        #endregion
+    }
 }

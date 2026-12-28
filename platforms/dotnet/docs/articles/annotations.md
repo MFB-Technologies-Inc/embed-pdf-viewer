@@ -52,6 +52,11 @@ capability from above and `hit` a <xref:EmbedPDF.SearchHit> from [a search](text
 `hit.Bounds` is a single box around the whole match. On a match that wraps, it covers words that
 aren't part of it, so don't mark with it.
 
+A <xref:EmbedPDF.PdfQuad> names its corners as the text reads. `UpperLeft` and `UpperRight` are the
+start and the end of the line's top edge, and `LowerLeft` and `LowerRight` those of its bottom edge.
+On text that runs down the page, the upper left corner isn't the one nearest the top left of the
+page.
+
 What the user selected takes one call. It needs the `Selection` plugin, and the tool decides what
 the mark is and how it looks:
 
@@ -59,7 +64,8 @@ the mark is and how it looks:
 
 A selection your user dragged is ready to mark. One [made from code](text.md#select-from-code) is
 only once each page it covers [is loaded](text.md#select-text). Otherwise the call makes no mark,
-clears the selection and reports nothing.
+clears the selection and reports nothing. Marking takes the right to select text and to create
+annotations, not the right to copy, so it works on a document that forbids copying.
 
 Activating a text-marking [tool](drawing-tools.md#activate-a-tool) marks the current selection too.
 
@@ -81,7 +87,11 @@ Every shape shares `Color` for the line, `InteriorColor` for the fill (ink has n
 `StrokeWidth`, `BorderStyle` and `DashArray`. A color has no transparency of its own; use `Opacity`.
 Set `Color` to `JsonNullable<AnnotationColor>.Null` for a shape with no line. `CloudyIntensity`
 takes a number above 0, usually 1 or 2, on rectangles, ellipses and polygons, and
-`JsonNullable<double>.Null` for no clouds. Of the line endings, the arrows drawn as triangles, the
+`JsonNullable<double>.Null` for no clouds.
+
+`LineEndings` on a line or a polyline takes one ending for each end: `None`, `Square`, `Circle`,
+`Diamond`, `OpenArrow`, `ClosedArrow`, `ReversedOpenArrow`, `ReversedClosedArrow`, `Butt` or `Slash`.
+A reversed arrow points back along the line. Of these, the arrows drawn as triangles, the
 square, the circle and the diamond are filled with `InteriorColor`.
 
 `Rotation` is in degrees, clockwise as the user sees it. `Box` is the shape before the turn, and
@@ -96,6 +106,12 @@ An annotation carries an author only when you tell the viewer who is using it:
 Without `Identity`, `Author` stays `null` on everything the user makes. One viewer is one user, and
 `Identity` can't change once it's running, so a new sign-in needs a new viewer. An author you pass
 in a draft's JSON is ignored.
+
+To show who wrote an annotation and when, read `Author`, `CreatedAt` and `ModifiedAt`. The ids behind
+the name are in `FieldsJson`: `userId`, whose annotation it is, `createdBy` and `modifiedBy`, the
+last one to change it. Another app writes no such ids, so they're `null` on its annotations, and any
+of the others can be missing too. A date the engine can't read is `null`, with the original text in
+`RawCreatedAt` or `RawModifiedAt`.
 
 ## List
 
@@ -114,7 +130,10 @@ a [group](#tools-selection-and-comments) have one too. In `FieldsJson`, `reply.t
 a group's member and `reply` for the others.
 
 An annotation of a kind the engine doesn't model is listed as `AnnotationSubtype.Unsupported`, with
-its position and common fields. You can't create one. Form fields aren't in the list; read them
+its position and common fields. You can't create one. In a tagged PDF, `structurePosition` in
+`FieldsJson` says where the tags put an annotation: the index at each step down from the root of the
+tag tree. Compare two of them number by number to list annotations in reading order. It's `null` for
+an annotation that isn't tagged. Form fields aren't in the list; read them
 through [the form](forms-and-signatures.md).
 
 ## Change and delete
@@ -150,8 +169,9 @@ On a drawing with a `Rotation`, `rect` can move it but not resize it. A `rect` o
 A highlight, an underline, a squiggly and a strikeout can turn into one another, and so can a square
 and a circle. The annotation keeps its ref. Select it and send the new kind through the selection,
 which is `annotations.GetSelection()`: `UpdateAsync("""{"subtype":"underline"}""")`. The capability's
-own JSON update takes a `subtype` without an error and changes nothing. Any other kind stays what it
-is: create a new annotation and delete the old one.
+own JSON update ignores a `subtype` that comes alone, without an error, and takes it when the patch
+sets another field too. Any other kind stays what it is: create a new annotation and delete the old
+one.
 
 ### Copy and reorder
 
@@ -204,7 +224,9 @@ a hidden annotation again for example: call `UpdateAsync` without asking.
 
 > [!IMPORTANT]
 > On the selection, the calls that restyle, turn, delete or link skip an annotation that's locked,
-> or that the user may not change, and still list it in `Applied`. Nothing lands in `Failed`. A
+> or that the user may not change, and still list it in `Applied`. Nothing lands in `Failed`. Two
+> things still change on a locked one: its flags, so you can unlock it, and its text, unless
+> `LockedContents` is on. A
 > locked group member or reply is still deleted along with the annotation it hangs off, and
 > `CanDeleteAsync` on that one answers `false` then. Before you tell the user that it worked, ask
 > `CanUpdateAsync` or `CanDeleteAsync` for each selected ref. Kinds you left out of the [`editable`
@@ -270,7 +292,9 @@ reads what one shows:
 
 Every annotation but a link or a popup starts a thread, whether it has a comment or not, which is
 why the loop skips the silent ones. A group has one thread, on the member the others hang off, so
-read the other members' `Contents` from the annotations themselves. Read the threads again on
+read the other members' `Contents` from the annotations themselves. For the thread of one annotation,
+such as the one your user clicked, call `GetThreadAsync` with its ref. A reply's ref or a status's
+gives the same thread. Read the threads again on
 `ThreadChanged`, `Created`, `Updated`, `Deleted` and `Resynced`. Replies other people make reach you
 through [sync](sync.md). To jump to a comment, scroll to its annotation's `Rect` with [the
 stage](viewing.md#move-through-the-pages) and select it.
@@ -286,12 +310,34 @@ a small comment icon at the annotation's top left. The status is `Accepted`, `Re
 options, setting it succeeds and nobody is listed. Hide the buttons that
 <xref:EmbedPDF.AnnotationCommentPermissions> answers `false` for.
 
+`Status` is one answer for the thread. When several people review, each status is an annotation of
+its own with its author, so you can show what each of them decided:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#verdicts)]
+
+A state of `none` means that person took their verdict back. People are told apart by name here; two
+with the same name need the `userId` from `FieldsJson`.
+
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#delete-thread)]
 
 `DeleteAsync` on the threads removes the reply you pass. Pass the thread's first comment and it
 deletes the annotation itself with every reply. To clear only that comment's text, call
 `SetTextAsync` with an empty string. A measurement's comment is its label, so
 `SetTextAsync` throws `invalid-input` for one.
+
+### Review a file from start to finish
+
+This opens a file, puts every comment before your reviewer and saves the outcome. `viewer` needs an
+[`Identity`](#author), or the replies and verdicts carry no name. `decide` shows your dialog and
+returns `null` for a comment that stays open:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#review-file)]
+
+The save appends to the original file, so a signature on it still covers what was signed. On a
+signed document, ask `CanSetStatus` and `CanReply` first, because a certified one can forbid comments.
+To have several people review at once, use [sync](sync.md) instead of passing the file around. For an
+approve button in your toolbar, see [Add your own
+command](commands-and-panels.md#add-your-own-command).
 
 ### Notes and formatted comments
 
@@ -302,7 +348,12 @@ A note is an icon with a comment. A comment can have paragraphs and styled words
 `Contents` then holds the plain text. Set one or the other; when you send both, they have to match.
 [Style words in a text box](drawing-tools.md#style-words) lists the style keys. The page doesn't
 draw a comment, so its fonts and sizes are a hint to whoever shows it. The other icons are
-`Comment`, `Key`, `NewParagraph`, `Paragraph` and `Insert`.
+`Comment`, `Key`, `NewParagraph`, `Paragraph` and `Insert`. An icon of another app that isn't one of
+these reads as `note`.
+
+A note from code is opaque yellow, `#ffff00`, with the `Note` icon, in the rectangle you give it. The
+`Note` tool makes one of 20 by 20 points around the click, in `#facc15` with the `Comment` icon.
+`Open` tells other PDF readers to show the comment's window from the start. Nothing here opens for it.
 
 > [!IMPORTANT]
 > Clicks can miss a note or an attached file. A render draws the icon larger as the user zooms in,
@@ -391,6 +442,25 @@ all.
 wherever its icon is drawn. An unfilled shape answers on its line, not inside it, and a `ReadOnly`
 annotation doesn't answer. [Build a style panel](drawing-tools.md#build-a-style-panel) shows the
 controls that fit the selection.
+
+### Show a menu beside an annotation
+
+Put it next to what your user selected. `showMenu` and `hideMenu` are your own, and `stage` is the
+document's <xref:EmbedPDF.StageCapability>:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#annotation-menu)]
+
+`place` is in viewport units and holds until the view moves, so hide the menu or ask again on
+<xref:EmbedPDF.StageEvent.CameraChanged>. `Updated` comes when the user has dragged the annotation
+elsewhere. Offer only what `selected.CanUpdate` and `selected.CanDelete` allow.
+
+A card with the comment, shown while the mouse rests on an annotation, works the same way:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#hover-card)]
+
+`HoverChanged` needs the mouse moves [forwarded](drawing-tools.md#forward-the-pointer), also those
+with no button down. A finger doesn't hover, so on touch show the card on a tap. Pick your own delay
+before the card opens: the event comes at once.
 
 After its document closes, every call on the capability throws `instance-closed`.
 
