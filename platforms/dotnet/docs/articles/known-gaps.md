@@ -13,8 +13,9 @@ mention a limit where you'd meet it; this page has the ones that decide what you
   `ExtractAsync` and a partial insert can bring along content of the pages you left out. A rewrite
   also keeps tag titles and other text that no page shows. [When a rewrite isn't
   enough](redaction.md#when-a-rewrite-isnt-enough) says what to share instead.
-- Copied pages lose most of their links and show hidden layers. Most links from page to page stop
-  working in inserted, duplicated and extracted pages, and a layer the source hides is visible.
+- Copied pages lose links and show hidden layers. In inserted, duplicated and extracted pages, a link
+  to a page that's copied later in the call, or not at all, stops working, and a layer the source hides
+  is visible.
   [Insert and copy pages](document-structure.md#insert-and-copy-pages) has the details.
 - One bad bookmark hides the outline. When the engine can't follow a bookmark, such as one that runs
   a script or whose page was deleted, every read that includes it throws `invalid-state`.

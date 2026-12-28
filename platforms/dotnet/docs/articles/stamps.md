@@ -33,7 +33,7 @@ place another.
 
 `DuplicateAsync` on the capability [copies a stamp](annotations.md#copy-and-reorder) with its picture.
 The file holds the drawing once, however many copies show it, and the same goes for a stamp you place
-again.
+again. Changing or deleting one leaves the others as they are.
 A stamp from another app can have a name and no picture. That one can't be copied: the call throws,
 although `CanDuplicateAsync` answers `true`. An attached file whose bytes are missing does the same.
 

@@ -73,7 +73,8 @@ bytes of another PDF:
 
 Without a placement, inserted pages go at the end and copies go after the last page you name. Each
 call returns the new pages' refs and the whole new list. To merge several files, insert them one
-after the other. `InsertBlankAsync` takes 1 to 100 pages a call.
+after the other. `InsertBlankAsync` takes 1 to 100 pages a call,
+and without a size they're as large as the page they go next to, before its rotation.
 
 When the other PDF is open in the same viewer, pass its page refs and its `DocumentInfo` to
 <xref:EmbedPDF.PageEditCapability.InsertAsync*> instead of bytes. That needs `doc.download` too,
@@ -87,9 +88,10 @@ fields again on <xref:EmbedPDF.FormEvent.Resynced>.
 
 The other PDF's outline and attached files don't come along. Two more things change on the way:
 
-- Most links from page to page stop working, so a table of contents in a merged file leads nowhere,
-  and no error says so. A link to a named destination goes to the open document's place of that
-  name, if it has one. Web links still work.
+- A link from page to page keeps working only when it leads to its own page or to one copied earlier
+  in the same call. So a table of contents at the front of a merged file leads nowhere, and no error
+  says so. An inserted link to a named destination goes to the open document's place of that name, if
+  it has one, and a duplicated one to the original's target. Web links still work.
 - Every [layer](known-gaps.md) shows, also one the source hides, such as a draft note or a price
   list that's switched off. Look at the new pages before you pass the file on.
 
@@ -111,8 +113,9 @@ Splitting a document is a loop. Here `directory` is where the files go:
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DocumentStructure.cs#split)]
 
 The new file keeps the form fields and annotations of its pages. It never has a password, even when
-the source did. The outline, the attached files and all metadata but the title stay behind. Most
-links from page to page stop working, also when both pages are in the file.
+the source did. The outline, the attached files and all metadata but the title stay behind, and
+`Creator` and `Producer` become `PDFium`. A link from page to page keeps working only when it leads to
+its own page or to one you name earlier in the call, and a link to a named destination never does.
 
 > [!WARNING]
 > An extract can hold more than its pages show. Something a page you left out draws, such as a
@@ -274,7 +277,8 @@ Nothing updates `ModifiedAt` for you, neither an edit nor a save, so set it befo
 should be right. A document with an XMP packet, a second copy of its metadata, has the fields you
 change updated there too. A document without one doesn't get one.
 
-`InsertAsync` and `DuplicateAsync` set `Producer` to `PDFium`. No metadata event tells you, and
+`InsertAsync` and `DuplicateAsync` set `Producer` to `PDFium`, unless the document has no Info
+dictionary at all: then it stays without one. No metadata event tells you, and
 undoing the copy doesn't bring the old value back. Call `RefreshAsync` to read it again.
 
 > [!WARNING]
