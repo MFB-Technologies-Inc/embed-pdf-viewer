@@ -57,6 +57,9 @@ plugin-conformance = { path = "../../plugin-conformance" }
 # epdf-engine links PDFium, and this crate builds for wasm32.
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 epdf-engine = { path = "../../epdf-engine" }
+# The native hosts' script sandbox, for `tests/budget.rs` and `tests/ffi.rs`.
+epdf-plugin-actions = { path = "../actions", default-features = false, features = ["uniffi"] }
+epdf-ffi = { path = "../../epdf-ffi" }
 
 [[test]]
 name = "conformance"

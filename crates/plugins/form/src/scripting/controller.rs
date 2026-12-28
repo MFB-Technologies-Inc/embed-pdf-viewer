@@ -414,9 +414,12 @@ impl Pass {
         output.error.clone()
     }
 
-    /// `remainingBudget()`.
+    /// `remainingBudget()`. A sandbox takes whole milliseconds, as the
+    /// TypeScript's `Date.now()` measures them, and the monotonic clock has
+    /// fractions: a millisecond begun counts as used, so less than one left
+    /// is none.
     fn remaining_budget(&self) -> Option<ScriptBudget> {
-        let remaining = self.budget.max_execution_ms - self.execution_ms;
+        let remaining = self.budget.max_execution_ms - self.execution_ms.ceil();
         if remaining <= 0.0 {
             return None;
         }

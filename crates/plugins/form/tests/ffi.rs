@@ -4,14 +4,20 @@
 //! with `src/ffi.rs`, including the five restored in 13.18's fix round (refresh and status, the widget projection, a closed
 //! document's refusal, `on_end` at close, a cancelled write).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use epdf_ffi::{
-    AnnotationRef, CancelToken, FormFieldRef, KernelThread, PageRef, Point, ResourceStatus,
-    ViewerError,
+    AnnotationRef, CancelToken, FormFieldRef, HostError, KernelThread, PageRef, Point,
+    ResourceStatus, ViewerError,
 };
+use epdf_kernel::rt;
+use epdf_plugin_actions::ffi::sandbox::{
+    ScriptEngine, ScriptEngineFactory, ScriptEvaluation, sandbox_factory,
+};
+use epdf_plugin_actions::{ActionsConfig, JavaScriptConfig, actions_plugin};
 use epdf_plugin_form::ffi::{
     FormConfig, FormCreateFieldInput, FormDuplicateOptions, FormEvent, FormEventListener,
     FormFieldAssignment, FormFieldDetail, FormFieldFormat, FormFieldPatch, FormFieldPatchKey,
@@ -193,7 +199,7 @@ fn sent(thread: &KernelThread<TestKernel>) -> Vec<Value> {
     block_on(thread.call(|_| SENT.with(|s| s.borrow().clone()))).unwrap()
 }
 
-fn spec() -> TestSpec {
+fn document() -> TestSpec {
     let bx = json!({ "x": 0, "y": 0, "width": 600, "height": 800 });
     TestSpec::new(json!({ "documents": { "a": { "id": "a", "security": { "allows": "*" },
         "pages": [{ "index": 0, "ref": page(), "label": null, "size": { "width": 600, "height": 800 },
@@ -201,6 +207,10 @@ fn spec() -> TestSpec {
             "pdfCropBox": { "left": 0, "bottom": 0, "right": 600, "top": 800 },
             "boxes": { "media": bx, "crop": bx, "bleed": bx, "trim": bx, "art": bx } }],
         "objectNumbers": [20, 21, 22, 23] } } }))
+}
+
+fn spec() -> TestSpec {
+    document()
     .respond("forms.list", |_| {
         let name = NAME.with(|n| n.borrow().clone());
         Ok(Reply::value(json!({
@@ -1593,4 +1603,94 @@ fn an_import_refuses_an_op_id_it_cannot_read_before_staging() {
     }
     let fresh = import_op_id(r#"{"opId":null}"#).unwrap();
     assert!(fresh.as_str().is_some_and(|id| id.len() == 36), "{fresh}");
+}
+
+/// A script engine for which every script accepts the value it is given,
+/// counting the runs of a date's keystroke script.
+struct AcceptingEngine(Arc<AtomicUsize>);
+
+impl ScriptEngine for AcceptingEngine {
+    fn evaluate(&self, program: String, _: u32) -> ScriptEvaluation {
+        let json = if program.contains("typeof globalThis.__acrojsRun") {
+            "\"function\"".into()
+        } else {
+            if program.contains("AFDate_KeystrokeEx") {
+                self.0.fetch_add(1, Ordering::SeqCst);
+            }
+            serde_json::to_string(&epdf_acrojs::ScriptOutput::empty()).unwrap()
+        };
+        ScriptEvaluation::Value { json }
+    }
+    fn dispose(&self) {}
+}
+
+struct AcceptingEngines(Arc<AtomicUsize>);
+
+impl ScriptEngineFactory for AcceptingEngines {
+    fn create(&self) -> Result<Arc<dyn ScriptEngine>, HostError> {
+        Ok(Arc::new(AcceptingEngine(self.0.clone())))
+    }
+}
+
+/// A date field's rule is checked with two runs of its keystroke script, and
+/// the first takes a fraction of a millisecond.
+#[test]
+fn a_filled_date_field_is_validated_by_its_scripts() {
+    let runs = Arc::new(AtomicUsize::new(0));
+    let engines = Arc::new(AcceptingEngines(runs.clone()));
+    let thread = KernelThread::spawn(move |_| {
+        let script = |source: &str| {
+            json!({ "root": { "type": "javascript", "subtype": "JavaScript", "script": source,
+                "next": [] }, "incomplete": false, "warnings": [] })
+        };
+        let mut date = text("12/28/2026");
+        date["actions"] = json!({
+            "keystroke": script("AFDate_KeystrokeEx(\"mm/dd/yyyy\");"),
+            "format": script("AFDate_FormatEx(\"mm/dd/yyyy\");"),
+        });
+        let spec = document()
+            .respond("actions.get", |_| {
+                Ok(Reply::value(json!({ "nameTreeScripts": [], "openAction": null,
+                    "openDestination": null, "willSave": null })))
+            })
+            .respond_page("page.annotations.list", |_, _| {
+                Ok(Reply::value(json!({ "annotations": [] })))
+            })
+            .respond("forms.list", move |_| {
+                Ok(Reply::value(json!({
+                    "formKind": "acroform", "needsAppearances": false, "calculationOrder": [],
+                    "fields": [date], "widgets": [row()],
+                })))
+            });
+        let actions = ActionsConfig {
+            javascript: Some(JavaScriptConfig {
+                enabled: Some(true),
+                sandbox_factory: Some(sandbox_factory(engines)),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let kernel = TestKernel::open(
+            vec![
+                interaction_plugin(InteractionConfig::default()),
+                actions_plugin(actions),
+                form_plugin(FormConfig::default().into()),
+            ],
+            spec,
+        )?;
+        // Opening the kernel starts the runtime again, without a clock.
+        let reads = Cell::new(0.0);
+        rt::set_monotonic_clock(Some(Rc::new(move || {
+            reads.set(reads.get() + 0.3);
+            reads.get()
+        })));
+        Ok(kernel)
+    })
+    .unwrap();
+    let post = thread.post();
+    let form = block_on(thread.call(move |k| FormHandle::new(k.capability(&FORM).unwrap(), post)))
+        .unwrap();
+    let checked = block_on(form.validate_values(CancelToken::new())).unwrap();
+    assert!(checked.valid && checked.invalid.is_empty(), "{checked:?}");
+    assert_eq!(runs.load(Ordering::SeqCst), 2);
 }
