@@ -515,7 +515,8 @@ Leave `cloudyIntensity` out for a kind whose `cloudy` member is `false`.
 The kind itself is a choice as well. When everything selected is a mark on text, or everything is a rectangle or an
 ellipse, the first property is `subtype`, with the kinds they can become. Write it like the others, as in
 `selection.update("""{"subtype": "underline"}""")`: here it works without another field beside it, unlike in
-`annotations.update`. For `highlight`, send `"blendMode": "multiply"` with it, or the mark paints over the text. It isn't in the list when the selection has a strikeout that's part of a replacement, because
+`annotations.update`. For `highlight`, send `"blendMode": "multiply"` with it, or the mark paints over the text.
+`subtype` isn't in the list when the selection has a strikeout that's part of a replacement, because
 that one keeps its kind. The `editable` [setting](#change-the-settings) also limits which kinds it offers.
 
 > Important: This JSON is the engine's, so a release can add a control or a member. Skip a
