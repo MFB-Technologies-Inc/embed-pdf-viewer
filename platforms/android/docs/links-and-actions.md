@@ -405,10 +405,11 @@ actions wait for the opening ones.
 
 An opening action often goes to a page, and it does so whenever it runs, also after your app has [put the
 reader back where they were](compose-reader.md#return-to-where-the-reader-was). Setting a UI handler starts the
-opening actions but doesn't wait for them. So start collecting `observeEvents()` first, with
-`launch(start = CoroutineStart.UNDISPATCHED)` so that you can't miss the event. Then set the handler, and restore
-the place after `ActionsEventOpenSequenceCompleted`. Or use `OFF`, which leaves the place alone and doesn't hold up
-the page actions.
+opening actions but doesn't wait for them. So get `val actions = viewer.actions(document)` first, then start
+collecting `actions.observeEvents()` with `launch(start = CoroutineStart.UNDISPATCHED)`. Don't call `viewer.actions`
+inside that block: it suspends, and you could miss the event. Then set the handler, and restore the place after
+`ActionsEventOpenSequenceCompleted`. Or use `OFF`, which leaves the place alone and doesn't hold up the page
+actions.
 
 The viewer doesn't run closing actions by itself. Ask before you close:
 

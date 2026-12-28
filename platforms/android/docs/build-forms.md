@@ -354,10 +354,12 @@ A total can belong to another group than the fields it's worked out from, or to 
 one of their own fields, the script's result is written along with it, even if they may not fill in the total.
 The total has to be in the calculation order for that. Setting it by itself still throws `permission-denied`.
 
-A signature can lock the total, and then a change that would write a new result throws `permission-denied` too. A
-filled-in total in no group is locked by the first signature, and one in a group when that group's signer signs:
-see [Which fields finish locks](signing-flow.md#which-fields-finish-locks). If several people's fields feed it, put
-it in the group of the one who signs last.
+A signature can lock the total, and then a change that would write a new result throws `permission-denied` too.
+When the signature names no lock, the first one locks a filled-in total that's for anyone, and a total in a group
+is locked when that group's signer signs. An unassigned total, the default, is locked only by `finish` on a
+signature field in no group: see [Which fields finish locks](signing-flow.md#which-fields-finish-locks). If several
+people's fields feed the total, put it in the group of the one who signs last. It stays open until then, and their
+signature locks it.
 
 ### Build a settings panel
 

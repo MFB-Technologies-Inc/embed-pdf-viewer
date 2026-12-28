@@ -837,12 +837,18 @@ val saving = skipped?.let { stamps.persist(store, except = it) }
 
 `restore` throws when your store does, as `FileStampLibraryStore` does when the folder or a file in it can't be
 read. No kept library loads then. Catch it, so the stamps your app ships still load, but don't call `persist` in
-that run: importing a library under the same id, such as `standard`, would overwrite the kept file. New stamps
-aren't kept in that run, so tell your user. Creating a `FileStampLibraryStore` throws `IOException` when it can't
+that run: importing a library under the same id, such as `standard`, would overwrite the kept file. Nothing the
+user changes is kept in that run, so tell them. The same goes for when only the sample's own `store.list()`
+fails, though the kept libraries have loaded by then. Creating a `FileStampLibraryStore` throws `IOException` when it can't
 make the folder, which the sample doesn't catch.
 
 `restore` also skips a library it can't import, without saying so. The sample compares the ids it returns with
-those in the store, and leaves the missing ones out of `persist`, so their files stay as they are.
+those in the store, and leaves the missing ones out of `persist`, so their files stay as they are. A library you
+create or import under one of those ids isn't kept either, in this run or a later one, while the file is there.
+When `skipped` isn't empty, tell your user, and use another id for new stamps.
+
+Run this once per viewer, before you import or create a library. A kept library whose id is already taken loads
+under a new one.
 
 [Use stamps](stamps.md) places pictures, turns them, and shows a picker.
 
