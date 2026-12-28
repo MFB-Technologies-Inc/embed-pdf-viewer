@@ -390,7 +390,9 @@ fields to `ExportAsync`.
 A bundle carries a version number, and an import takes only the one it knows, which is still 1.
 Bundles from earlier previews import: settings they don't have yet get their defaults. A
 bundle with another version throws `invalid-input`. Nothing promises that a later release reads
-today's bundles, so if you store them, keep the template PDF too.
+today's bundles, so if you store them, keep the template PDF too. Don't add members of your own to the
+bundle, or to an entry of its `fields` or `widgets` beside the entry's `data`: that throws
+`invalid-input` too. Store your notes beside the bundle.
 
 To move answers and not fields, use
 [`ExportValuesAsync`](forms-and-signatures.md#export-and-import-values). Bundles are the viewer's

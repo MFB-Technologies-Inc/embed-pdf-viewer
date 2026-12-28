@@ -22,7 +22,9 @@ drawing in its middle, so set its `Box` to the right shape afterwards, or place 
 Some PDFs of one page are refused too, with `invalid-input`: those whose page has no `MediaBox` of its
 own and takes its size from the page tree. Add such a PDF to a library with `CreateAssetAsync`, as in
 [Make stamps](#make-stamps), and place it from there. A signature's mark and a push button's image
-refuse it the same way. Give them what `GetAssetBytesAsync` returns for that stamp.
+refuse it the same way. Give them what `GetAssetBytesAsync` returns for that stamp. With such a PDF an
+armed stamp, or a tool that has it as its `source`, places nothing on a click and throws nothing.
+<xref:EmbedPDF.AnnotationEvent.WriteFailed> comes instead.
 
 On a turned page, a stamp you place from code lies on its side, while one the user places with the
 tool stands upright. Set `Rotation` on the placement to 360 minus the page's rotation, so 270 on a
