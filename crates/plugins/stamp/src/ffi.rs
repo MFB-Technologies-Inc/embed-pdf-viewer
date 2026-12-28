@@ -21,10 +21,11 @@ use std::sync::Arc;
 
 use epdf_ffi::{
     AnnotationRef, CancelToken, HostError, KernelBound, KernelPost, PageRef, Point,
-    RegistrationHandle, Size, Subscription, ViewerError,
+    RegistrationHandle, Size, Subscription, ViewerError, signalled,
 };
 use epdf_kernel::bytes::Bytes;
 use epdf_kernel::rt::Promise;
+use epdf_kernel::signal::AbortSignal;
 use epdf_kernel::{Error, Unsubscribe};
 use serde_json::{Value, json};
 
@@ -53,8 +54,8 @@ fn none() -> OperationOptions {
     OperationOptions::default()
 }
 
-fn on(document_id: String) -> StampDocumentOptions {
-    StampDocumentOptions { document_id: Some(document_id), signal: None }
+fn on(document_id: String, signal: AbortSignal) -> StampDocumentOptions {
+    StampDocumentOptions { document_id: Some(document_id), signal: Some(signal) }
 }
 
 fn whole(value: Option<&Value>, what: &str) -> Result<u32, Error> {
@@ -845,7 +846,7 @@ impl StampHandle {
                         PageTarget::Ref(page.into()),
                         refs,
                         input.into(),
-                        on(document_id),
+                        StampDocumentOptions { document_id: Some(document_id), signal: None },
                     ))
                 },
                 |asset: crate::StampAsset| asset.id,
@@ -960,7 +961,7 @@ impl StampHandle {
                 cancel,
                 move |c| {
                     let at = placement(Some(page), center, target_width, rotation);
-                    Ok(c.place_asset(&asset_id, at, on(document_id)))
+                    signalled(|signal| Ok(c.place_asset(&asset_id, at, on(document_id, signal))))
                 },
                 |placed: Value| {
                     placed_ref(placed.get("annotation").unwrap_or(&Value::Null))
@@ -970,7 +971,8 @@ impl StampHandle {
             .await?
     }
 
-    /// The same placement on every page (`pages` is `None`) or those listed.
+    /// The same placement on every page (`pages` is `None`) or those listed. Cancelling stops
+    /// at the page being stamped and fails with `operation-cancelled`; stamps already placed stay.
     #[allow(clippy::too_many_arguments)]
     pub async fn place_asset_on_pages(
         &self,
@@ -993,7 +995,9 @@ impl StampHandle {
                         ),
                     };
                     let at = placement(None, center, target_width, rotation);
-                    Ok(c.place_asset_on_pages(&asset_id, pages, at, on(document_id)))
+                    signalled(|signal| {
+                        Ok(c.place_asset_on_pages(&asset_id, pages, at, on(document_id, signal)))
+                    })
                 },
                 |r: crate::BatchResult| StampBatchResult::try_from(r).map_err(ViewerError::from),
             )

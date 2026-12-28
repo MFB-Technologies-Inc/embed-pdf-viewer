@@ -9,15 +9,18 @@
 
 use std::sync::{Arc, Mutex};
 
-use epdf_ffi::{CancelToken, HostError, KernelThread, PageRef, ViewerError};
+use epdf_ffi::{CancelToken, HostError, KernelThread, PageRef, Point, ViewerError};
+use epdf_plugin_annotation::annotation_plugin;
+use epdf_plugin_interaction::{InteractionConfig, interaction_plugin};
 use epdf_plugin_stamp::ffi::{
     StampAddAssetInput, StampEvent, StampEventListener, StampHandle, StampLibraryStore,
     StoredStampLibrary,
 };
-use epdf_plugin_stamp::{STAMP, StampConfig, stamp_plugin};
+use epdf_plugin_stamp::{LocalEngine, STAMP, StampAssetEngine, StampConfig, stamp_plugin};
 use futures::executor::block_on;
-use plugin_conformance::test_kernel::{TestKernel, TestSpec, one_document};
-use serde_json::json;
+use plugin_conformance::fake_engine::{AsEngine, FakeEngine};
+use plugin_conformance::test_kernel::{Reply, TestKernel, TestSpec, one_document};
+use serde_json::{Value, json};
 
 #[derive(Default)]
 struct Events(Mutex<Vec<StampEvent>>);
@@ -214,4 +217,119 @@ fn subscribe_and_cancel_do_not_leak() {
     block_on(thread.call(|_| ())).unwrap();
     assert!(events.0.lock().unwrap().is_empty());
     assert_eq!(Arc::strong_count(&events), 1, "the listener was released");
+}
+
+fn page_layout(index: u32, number: u32) -> Value {
+    let whole = json!({ "x": 0, "y": 0, "width": 600, "height": 800 });
+    json!({
+        "index": index, "ref": { "kind": "objectNumber", "objectNumber": number }, "label": null,
+        "size": { "width": 600, "height": 800 }, "rotation": 0, "userUnit": 1, "tabOrder": null,
+        "pdfCropBox": { "left": 0, "bottom": 0, "right": 600, "top": 800 },
+        "boxes": { "media": whole, "crop": whole, "bleed": whole, "trim": whole, "art": whole }
+    })
+}
+
+/// The engine that opens the stamp library: a PDF of one page, one stamp.
+fn library_engine() -> StampAssetEngine {
+    let pages = vec![page_layout(0, 100)];
+    let listing = json!({ "pageCount": 1, "pages": pages, "namedPages": [] });
+    let bytes = |text: &str| epdf_kernel::bytes::Bytes(text.as_bytes().to_vec()).to_json();
+    let fake = FakeEngine::new(json!({
+        "defaultDocument": "lib",
+        "documents": { "lib": { "local": true, "pages": pages, "responses": [
+            { "path": "pages.list", "value": listing },
+            { "path": "metadata.get", "value": { "title": "Library" } },
+            { "path": "pieceInfo.get", "value": null },
+            { "path": "pieceInfo.update", "value": {} },
+            { "path": "page.pieceInfo.get", "value": null },
+            { "path": "page.pieceInfo.update", "value": {} },
+            { "path": "pages.setName", "value": { "layout": listing } },
+            { "path": "pages.extract", "value": bytes("%PDF-page") },
+            { "path": "page.render.image", "value": { "contentType": "image/png",
+                "source": { "kind": "bytes", "bytes": bytes("png") } } },
+            { "path": "download", "value": bytes("%PDF-library") },
+        ] } }
+    }));
+    StampAssetEngine::Engine(LocalEngine::new(std::rc::Rc::new(AsEngine(fake))))
+}
+
+/// A three-page document. Every stamp written to it lands, and `written` hears its page.
+fn three_pages(written: impl Fn(u64) + 'static) -> TestSpec {
+    TestSpec::new(json!({ "documents": { "a": {
+        "id": "a", "security": { "allows": "*" }, "objectNumbers": [10, 11, 12],
+        "pages": [page_layout(0, 1), page_layout(1, 2), page_layout(2, 3)]
+    } } }))
+    .respond("annotations.list", |_| Ok(Reply::value(json!({ "annotations": [] }))))
+    .respond("apply", move |args| {
+        let meta = json!({ "affectedPages": [], "cacheDelta": null, "opId": "w", "undoable": true });
+        let mut items = Vec::new();
+        for op in args[0]["ops"].as_array().into_iter().flatten() {
+            written(op["page"]["objectNumber"].as_f64().unwrap() as u64);
+            items.push(json!({ "type": op["type"], "page": op["page"], "meta": meta, "annotation": {
+                "ref": { "kind": "objectNumber", "page": op["page"], "objectNumber": op["objectNumber"] },
+                "page": op["page"], "subtype": "stamp", "flags": [],
+                "rect": { "x": 0, "y": 0, "width": 200, "height": 100 }
+            } }));
+        }
+        Ok(Reply::value(json!({ "items": items, "meta": meta })))
+    })
+}
+
+/// Places a stamp on all three pages, `token` cancelled while the first is written when
+/// `cancel`. The answer, and the pages written.
+fn place_on_three_pages(cancel: bool) -> (Result<usize, ViewerError>, Vec<u64>) {
+    let token = CancelToken::new();
+    let written: Arc<Mutex<Vec<u64>>> = Arc::default();
+    let (log, cancelled) = (written.clone(), token.clone());
+    let thread = KernelThread::spawn(move |_| {
+        let config =
+            StampConfig { asset_engine: Some(Some(library_engine())), ..Default::default() };
+        TestKernel::open(
+            vec![
+                interaction_plugin(InteractionConfig::default()),
+                annotation_plugin(None),
+                stamp_plugin(config),
+            ],
+            three_pages(move |page| {
+                log.lock().unwrap().push(page);
+                if cancel {
+                    cancelled.cancel();
+                }
+            }),
+        )
+    })
+    .unwrap();
+    let post = thread.post();
+    let (stamp, document_id) = block_on(thread.call(move |k| {
+        (StampHandle::new(k.kernel.capability(&STAMP, None).unwrap(), post), k.document_id.clone())
+    }))
+    .unwrap();
+    block_on(stamp.import_library(b"%PDF-1.7\n".to_vec(), Default::default(), CancelToken::new()))
+        .unwrap();
+    let asset = block_on(stamp.assets(None)).unwrap().remove(0).id;
+    let center = Point { x: 100.0, y: 100.0 };
+    let placed =
+        block_on(stamp.place_asset_on_pages(document_id, asset, None, center, None, None, token));
+    // The kernel thread's queue is in order: whatever the call left running is done by now.
+    for _ in 0..20 {
+        block_on(thread.call(|_| ())).unwrap();
+    }
+    let written = written.lock().unwrap().clone();
+    (placed.map(|batch| batch.applied.len()), written)
+}
+
+#[test]
+fn placing_on_pages_stamps_every_page() {
+    let (placed, written) = place_on_three_pages(false);
+    assert_eq!(placed.unwrap(), 3);
+    assert_eq!(written, [1, 2, 3]);
+}
+
+#[test]
+fn a_cancel_stops_placing_on_the_pages_that_are_left() {
+    // placement.ts placeAssetOnPages: "A cancel stops the whole batch: what
+    // was placed stays placed", and the call rejects `operation-cancelled`.
+    let (placed, written) = place_on_three_pages(true);
+    assert_eq!(written, [1], "the pages after the cancel are not stamped");
+    assert_eq!(code(&placed.unwrap_err()), Some("operation-cancelled"));
 }
