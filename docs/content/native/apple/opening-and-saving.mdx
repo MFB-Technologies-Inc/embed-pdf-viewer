@@ -42,7 +42,8 @@ try await viewer.destroy()
 
 Each open makes a tab in the viewer and returns its [`DocumentInfo`](/docs/native/apple/reference/embedpdf#api-546bfb524eb876d37625ccd6). A tab is loading, locked,
 ready or failed, and `status` says which. The viewer keeps failed and locked tabs, so
-[`PDFViewer/documents()`](/docs/native/apple/reference/embedpdf#api-7157444b6610c54667f5592f) lists them beside the ready ones.
+[`PDFViewer/documents()`](/docs/native/apple/reference/embedpdf#api-7157444b6610c54667f5592f) lists them beside the ready ones. The viewer makes up the `id`, and no open takes one of
+yours, so keep a table from your own key to the `id` if you need one.
 
 There are three ways in:
 
@@ -169,7 +170,9 @@ your app keeps files. [`SaveMode`](/docs/native/apple/reference/embedpdf#api-339
 > or an attached file can survive it. [Redaction](/docs/native/apple/redaction), [Pages](/docs/native/apple/pages) and [Attachments and metadata](/docs/native/apple/attachments-and-metadata) show
 > how to get each out.
 
-A document you haven't changed saves incrementally as the exact bytes you opened.
+A document you haven't changed saves incrementally as the exact bytes you opened, unless the file has stray bytes
+before its `%PDF-` header: the save leaves those out. A `.rewrite` never gives the same bytes, not even twice in a row,
+so don't compare its bytes or hashes to find changes.
 
 Saving needs the [`DocumentPermission/download`](/docs/native/apple/reference/embedpdf#api-7c3cf3b5594e9ced4a1d28ee) permission, which
 [`PDFViewer/canDownload(_:)`](/docs/native/apple/reference/embedpdf#api-5e0eb565d1123ce7559586b5) asks about. Cancelling the task throws
@@ -554,6 +557,14 @@ Check first: the system doesn't know your scope, and an extract no longer carrie
 [`DocumentPermission/printHigh`](/docs/native/apple/reference/embedpdf#api-fcb4ed46d73f935af3062872) allows full quality, and printing the PDF itself takes
 [`DocumentPermission/download`](/docs/native/apple/reference/embedpdf#api-7c3cf3b5594e9ced4a1d28ee) as well. Where a document grants less than that, render the pages
 ([Rendering](/docs/native/apple/rendering)) and print the images.
+
+To print some of the pages, pass only those to [`PageEditCapability/extract(_:)`](/docs/native/apple/reference/embedpdf#api-e81f646c72814ff6e816d059) and print the PDF it returns. They
+come out in the order you list them. To print without the annotations, render the pages with
+`includeAnnotations: false`, and `includeFormFields: true` to keep the form, and print the images. That costs the sharpness
+of real text.
+
+A rendered picture shows what the screen does. An annotation whose `print` flag is off is in it, and a print-only one,
+with `noView`, isn't. No render option changes that, so print the PDF when those flags matter.
 
 > Important: An extract shows layers the PDF hides, such as an answer layer or an older revision of a
 > drawing. If your protected documents have layers, print rendered pages instead.

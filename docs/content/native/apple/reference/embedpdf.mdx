@@ -9670,6 +9670,10 @@ static func parseAnswer(_ text: String) throws(PDFError) -> SyncAnswer
 
 The answer a text holds, checked whole. Bytes it leaves out are checked against the submission when [answer(\_:)](/docs/native/apple/reference/embedpdf#api-30cec2cce0bdefe6c45705b5) settles it.
 
+### Mentioned in
+
+* [Syncing annotations](/docs/native/apple/syncing-annotations)
+
 ### Discussion
 
 > [invalidInput](/docs/native/apple/reference/embedpdf#api-f1865c8cb71b25ee42e17cfd) for any other text, or bytes that don’t match their ids.
@@ -9683,6 +9687,10 @@ static func parseAnswer(_ text: String) throws(PDFError) -> SyncAnswer
 ```
 
 The answer a text holds, checked whole. Bytes it leaves out are checked against the submission when [answer(\_:)](/docs/native/apple/reference/embedpdf#api-ee4ccec0ef374b75ada3c0ff) settles it.
+
+### Mentioned in
+
+* [Syncing annotations](/docs/native/apple/syncing-annotations)
 
 ### Discussion
 
@@ -9698,6 +9706,10 @@ static func parseChange(_ text: String) throws(PDFError) -> SyncChange
 
 The change a text holds, checked whole.
 
+### Mentioned in
+
+* [Syncing annotations](/docs/native/apple/syncing-annotations)
+
 ### Discussion
 
 > [invalidInput](/docs/native/apple/reference/embedpdf#api-f1865c8cb71b25ee42e17cfd) for any other text.
@@ -9711,6 +9723,10 @@ static func parseChange(_ text: String) throws(PDFError) -> SyncChange
 ```
 
 The change a text holds, checked whole.
+
+### Mentioned in
+
+* [Syncing annotations](/docs/native/apple/syncing-annotations)
 
 ### Discussion
 
@@ -9726,6 +9742,10 @@ static func parseSnapshot(_ text: String) throws(PDFError) -> SyncSnapshot
 
 The snapshot a text holds, checked whole.
 
+### Mentioned in
+
+* [Syncing annotations](/docs/native/apple/syncing-annotations)
+
 ### Discussion
 
 > [invalidInput](/docs/native/apple/reference/embedpdf#api-f1865c8cb71b25ee42e17cfd) for any other text.
@@ -9739,6 +9759,10 @@ static func parseSnapshot(_ text: String) throws(PDFError) -> SyncSnapshot
 ```
 
 The snapshot a text holds, checked whole.
+
+### Mentioned in
+
+* [Syncing annotations](/docs/native/apple/syncing-annotations)
 
 ### Discussion
 
@@ -10262,6 +10286,8 @@ Converts between a page’s unrotated space and the page as it is shown, turned 
 
 * [Concepts](/docs/native/apple/concepts)
 
+* [Rendering](/docs/native/apple/rendering)
+
 ### Overview
 
 Engine geometry (annotation rects, text boxes, search hits) is in unrotated page space. Both spaces have a top-left origin with y pointing down, in PDF points. For a page of unrotated width `w` and height `h`, [toDisplay(\_:)](/docs/native/apple/reference/embedpdf#api-e6f4fec765d03128cffb6fb4) maps `(x, y)` to `(h - y, x)` at 90 degrees, `(w - x, h - y)` at 180 and `(y, w - x)` at 270, matching the engine’s render matrix. [toPage(\_:)](/docs/native/apple/reference/embedpdf#api-3e935c38529ae6b399af8f97) is its inverse.
@@ -10361,6 +10387,8 @@ Converts between a page’s unrotated space and the page as it is shown, turned 
 ### Mentioned in
 
 * [Concepts](/docs/native/apple/concepts)
+
+* [Rendering](/docs/native/apple/rendering)
 
 ### Overview
 
@@ -14274,6 +14302,8 @@ An annotation as the engine reads it, in Swift types: timestamps are `Date`, the
 
 * [Annotations](/docs/native/apple/annotations)
 
+* [Measurements](/docs/native/apple/measurements)
+
 * [Stamps](/docs/native/apple/stamps)
 
 ### Overview
@@ -14465,6 +14495,8 @@ An annotation as the engine reads it, in Swift types: timestamps are `Date`, the
 ### Mentioned in
 
 * [Annotations](/docs/native/apple/annotations)
+
+* [Measurements](/docs/native/apple/measurements)
 
 * [Stamps](/docs/native/apple/stamps)
 
@@ -26107,6 +26139,8 @@ Empty until the page loads (`ensureLoaded`).
 
 * [Links and actions](/docs/native/apple/links-and-actions)
 
+* [Pages](/docs/native/apple/pages)
+
 <a id="api-d70fc5c783a765cd252c01fd" />
 
 ## links(on:)
@@ -26121,6 +26155,8 @@ Empty until the page loads (`ensureLoaded`).
 
 * [Links and actions](/docs/native/apple/links-and-actions)
 
+* [Pages](/docs/native/apple/pages)
+
 <a id="api-69d2d2bca1e68a7551845bb4" />
 
 ## events
@@ -26131,6 +26167,10 @@ var events: AsyncStream<LinkEvent> { get }
 
 Finishes when the document closes (at once if it already has) or the viewer is destroyed. Each read is a new subscription.
 
+### Mentioned in
+
+* [Links and actions](/docs/native/apple/links-and-actions)
+
 <a id="api-6f4f4848df4fde67e0e26294" />
 
 ## events
@@ -26140,6 +26180,10 @@ var events: AsyncStream<LinkEvent> { get }
 ```
 
 Finishes when the document closes (at once if it already has) or the viewer is destroyed. Each read is a new subscription.
+
+### Mentioned in
+
+* [Links and actions](/docs/native/apple/links-and-actions)
 
 <a id="api-ab6e06d9ddbb050c3361726f" />
 
@@ -33227,6 +33271,10 @@ func page(at point: Point) async throws(PDFError) -> StagePageHit?
 
 The page under a viewport point, with the point on that page, or `nil` over the space between pages.
 
+### Mentioned in
+
+* [Annotation tools and editing](/docs/native/apple/annotation-tools)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -33240,6 +33288,10 @@ func page(at point: Point) async throws(PDFError) -> StagePageHit?
 ```
 
 The page under a viewport point, with the point on that page, or `nil` over the space between pages.
+
+### Mentioned in
+
+* [Annotation tools and editing](/docs/native/apple/annotation-tools)
 
 ### Discussion
 
@@ -33687,6 +33739,10 @@ func wheelBy(dx: Double, dy: Double, timeMs: Double) async throws(PDFError) -> B
 
 Pans by a wheel delta in viewport points, signed like `panBy`. Pass `timeMs` from a monotonic clock. Returns `false` when `scrollChaining` hands the wheel to the surrounding view (`StageCapability::wheel_by` in `crates/plugins/stage/src/camera/wheel.rs`).
 
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
+
 <a id="api-6e76f4239afb84478bab4d09" />
 
 ## wheelBy(dx:dy:timeMs:)
@@ -33696,6 +33752,10 @@ func wheelBy(dx: Double, dy: Double, timeMs: Double) async throws(PDFError) -> B
 ```
 
 Pans by a wheel delta in viewport points, signed like `panBy`. Pass `timeMs` from a monotonic clock. Returns `false` when `scrollChaining` hands the wheel to the surrounding view (`StageCapability::wheel_by` in `crates/plugins/stage/src/camera/wheel.rs`).
+
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
 
 <a id="api-ecacaf942aef9ab7200b740c" />
 
@@ -39747,6 +39807,10 @@ Whether the trigger’s family, document, page or annotation, is on in the `trig
 
 The trigger to ask about.
 
+### Mentioned in
+
+* [Links and actions](/docs/native/apple/links-and-actions)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -39764,6 +39828,10 @@ Whether the trigger’s family, document, page or annotation, is on in the `trig
 ### trigger
 
 The trigger to ask about.
+
+### Mentioned in
+
+* [Links and actions](/docs/native/apple/links-and-actions)
 
 ### Discussion
 
@@ -40332,6 +40400,10 @@ What happened, and where.
 
 The overall status and each tree it ran.
 
+### Mentioned in
+
+* [Links and actions](/docs/native/apple/links-and-actions)
+
 ### Discussion
 
 Dispatches run in the order you call them. A trigger whose trees can’t be read comes back `.refused` with a `triggerFailed` diagnostic, and a failed step never skips the steps after it.
@@ -40355,6 +40427,10 @@ What happened, and where.
 ### Return Value
 
 The overall status and each tree it ran.
+
+### Mentioned in
+
+* [Links and actions](/docs/native/apple/links-and-actions)
 
 ### Discussion
 
@@ -50122,6 +50198,8 @@ A document’s Info dictionary, read and edited. Get one with `PDFViewer.metadat
 
 * [Document structure](/docs/native/apple/document-structure)
 
+* [Pages](/docs/native/apple/pages)
+
 ### Instance Properties
 
 * [events](/docs/native/apple/reference/embedpdf#api-7dc18f859d712d3e462b3a7a)
@@ -50189,6 +50267,8 @@ A document’s Info dictionary, read and edited. Get one with `PDFViewer.metadat
 * [Attachments and metadata](/docs/native/apple/attachments-and-metadata)
 
 * [Document structure](/docs/native/apple/document-structure)
+
+* [Pages](/docs/native/apple/pages)
 
 ### Instance Properties
 
@@ -51126,6 +51206,8 @@ A new PDF from a page subset.
 
 * [Known limits](/docs/native/apple/known-limits)
 
+* [Opening and saving documents](/docs/native/apple/opening-and-saving)
+
 * [Plugins](/docs/native/apple/plugins)
 
 * [Redaction](/docs/native/apple/redaction)
@@ -51145,6 +51227,8 @@ A new PDF from a page subset.
 * [Pages](/docs/native/apple/pages)
 
 * [Known limits](/docs/native/apple/known-limits)
+
+* [Opening and saving documents](/docs/native/apple/opening-and-saving)
 
 * [Plugins](/docs/native/apple/plugins)
 
@@ -87134,6 +87218,10 @@ func link(_ ref: AnnotationRef) async throws(PDFError) -> String?
 
 The link attached to an annotation (a shape that acts as a link), as the engine’s `LinkTarget` JSON.
 
+### Mentioned in
+
+* [Annotations](/docs/native/apple/annotations)
+
 <a id="api-1e2b8f1962b4050c09c0ab64" />
 
 ## link(\_:)
@@ -87143,6 +87231,10 @@ func link(_ ref: AnnotationRef) async throws(PDFError) -> String?
 ```
 
 The link attached to an annotation (a shape that acts as a link), as the engine’s `LinkTarget` JSON.
+
+### Mentioned in
+
+* [Annotations](/docs/native/apple/annotations)
 
 <a id="api-59115efd636c2c7763955197" />
 
@@ -89270,6 +89362,8 @@ func update(_ patchJSON: String) async throws(PDFError) -> AnnotationBatchResult
 
 * [Annotation tools and editing](/docs/native/apple/annotation-tools)
 
+* [Annotations](/docs/native/apple/annotations)
+
 <a id="api-b01f73f41ed56f6881437eaf" />
 
 ## update(\_:)
@@ -89283,6 +89377,8 @@ func update(_ patchJSON: String) async throws(PDFError) -> AnnotationBatchResult
 ### Mentioned in
 
 * [Annotation tools and editing](/docs/native/apple/annotation-tools)
+
+* [Annotations](/docs/native/apple/annotations)
 
 <a id="api-3cefd67d2fb6fca0968a108b" />
 
@@ -93428,6 +93524,8 @@ static let invalidInput: PDFError.Code
 
 * [Text boxes and callouts](/docs/native/apple/free-text)
 
+* [Syncing annotations](/docs/native/apple/syncing-annotations)
+
 * [Commands](/docs/native/apple/commands)
 
 * [Comments and reviews](/docs/native/apple/comments)
@@ -93449,8 +93547,6 @@ static let invalidInput: PDFError.Code
 * [Signatures](/docs/native/apple/signatures)
 
 * [Stamps](/docs/native/apple/stamps)
-
-* [Syncing annotations](/docs/native/apple/syncing-annotations)
 
 * [Text](/docs/native/apple/text)
 
@@ -93478,6 +93574,8 @@ static let invalidInput: PDFError.Code
 
 * [Text boxes and callouts](/docs/native/apple/free-text)
 
+* [Syncing annotations](/docs/native/apple/syncing-annotations)
+
 * [Commands](/docs/native/apple/commands)
 
 * [Comments and reviews](/docs/native/apple/comments)
@@ -93499,8 +93597,6 @@ static let invalidInput: PDFError.Code
 * [Signatures](/docs/native/apple/signatures)
 
 * [Stamps](/docs/native/apple/stamps)
-
-* [Syncing annotations](/docs/native/apple/syncing-annotations)
 
 * [Text](/docs/native/apple/text)
 

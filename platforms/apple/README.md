@@ -8,14 +8,14 @@ iOS 17 and macOS 14 or later, with a SwiftUI reader on top.
 ## Install
 
 Add `https://github.com/MFB-Technologies-Inc/embed-pdf-swift.git` in Xcode or in
-your `Package.swift`. Choose an exact version from the
-[Swift package tags](https://github.com/MFB-Technologies-Inc/embed-pdf-swift/tags).
+your `Package.swift`. Choose an exact version, such as `0.0.0-swift.22`. The
+[Swift package tags](https://github.com/MFB-Technologies-Inc/embed-pdf-swift/tags) list newer ones.
 
-For a `Package.swift` dependency, replace `<tag>` with your chosen version.
+In a `Package.swift`:
 
 ```swift
 // In the package's dependencies
-.package(url: "https://github.com/MFB-Technologies-Inc/embed-pdf-swift.git", exact: "<tag>")
+.package(url: "https://github.com/MFB-Technologies-Inc/embed-pdf-swift.git", exact: "0.0.0-swift.22")
 // In the target's dependencies
 .product(name: "EmbedPDF", package: "embed-pdf-swift")
 ```

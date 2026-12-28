@@ -401,6 +401,27 @@ inside that block: it suspends, and you could miss the event. Then set the handl
 `ActionsEventOpenSequenceCompleted`. Or use `OFF`, which leaves the place alone and doesn't hold up the page
 actions.
 
+Page events come from the stage plugin. Without it, as in an app that draws its own page images, a page's
+actions don't run, and nothing says so. Report the events yourself with `dispatch`. This suspend function's
+part runs when the user turns from the `previous` page to the `current` one:
+
+```kotlin
+val actions = viewer.actions(document)
+if (previous != null) { // null for the first page shown
+    actions.dispatch(ActionTriggerPage(PageEventKind.CLOSE, previous))
+    actions.dispatch(ActionTriggerPage(PageEventKind.INVISIBLE, previous))
+}
+actions.dispatch(ActionTriggerPage(PageEventKind.VISIBLE, current))
+val opened = actions.dispatch(ActionTriggerPage(PageEventKind.OPEN, current))
+println("page actions: ${opened.status}") // problems come back here and as events, not thrown
+```
+
+`OPEN` and `CLOSE` are for the current page, `VISIBLE` and `INVISIBLE` for every page that comes on screen or
+leaves it. Set your UI handler before the first one, so the opening actions run ahead of the page's. With
+`OpenSequence.HEADLESS` the viewer sends `OPEN` for the first page itself: leave that one out. Don't report
+pages with the stage plugin on, or their actions run twice. The policy and the `page` trigger still
+apply, and `canDispatch` says whether the trigger is on.
+
 The viewer doesn't run closing actions by itself. Ask before you close:
 
 ```kotlin
