@@ -6,8 +6,10 @@ namespace EmbedPDF.Models.Tests;
 
 /// <summary>
 /// The example in <c>platforms/dotnet/docs/articles/binding-models.md</c>,
-/// "The whole picture". <see cref="Example"/> is the article's code block line for line, which
-/// <see cref="TheReadmeBlockIsTheExample"/> checks, so the two cannot drift.
+/// "The whole picture", which the article includes from the <c>whole-picture</c>
+/// region of the docs samples' <c>BindingModels.cs</c>. <see cref="Example"/> is
+/// that region line for line, which <see cref="TheReadmeBlockIsTheExample"/>
+/// checks, so the two cannot drift.
 /// It runs on a UI-like thread and with no context at all. The example writes
 /// to <see cref="Console"/>, so these tests run alone.
 /// </summary>
@@ -27,7 +29,10 @@ public class ReadmeExampleTests
         var following = pages.RunAsync(shown.Token); // for as long as the view shows the document
         pages.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName == nameof(StageReaderModel.VisiblePages)) Console.WriteLine($"{pages.VisiblePages.Count} pages in view");
+            if (e.PropertyName == nameof(StageReaderModel.VisiblePages))
+            {
+                Console.WriteLine($"{pages.VisiblePages.Count} pages to draw");
+            }
         };
 
         // What the view's own events turn into.
@@ -58,7 +63,7 @@ public class ReadmeExampleTests
 
     static void AssertRan(string output)
     {
-        Assert.Contains("pages in view", output);
+        Assert.Contains("pages to draw", output);
         Assert.Contains($"1 of {985.ToString("N0", CultureInfo.CurrentCulture)}", output);
     }
 
@@ -76,16 +81,14 @@ public class ReadmeExampleTests
     }
 
     [Fact]
-    public void TheReadmeBlockIsTheExample() => Assert.Equal(ExampleLines(), ReadmeLines());
+    public void TheReadmeBlockIsTheExample() => Assert.Equal(ExampleLines(), SampleLines());
 
-    static List<string> ReadmeLines()
+    static List<string> SampleLines()
     {
-        var readme = File.ReadAllText(Path.Combine(RepositoryRoot(), "platforms/dotnet/docs/articles/binding-models.md")).ReplaceLineEndings("\n");
-        var section = readme[readme.IndexOf("## The whole picture", StringComparison.Ordinal)..];
-        var start = section.IndexOf("```csharp\n", StringComparison.Ordinal) + "```csharp\n".Length;
-        var block = section[start..section.IndexOf("\n```", start, StringComparison.Ordinal)];
-        // The block's namespace directives are the test file's own.
-        return Normalize(block.Split('\n').Where(line => !System.Text.RegularExpressions.Regex.IsMatch(line, @"^using [\w.]+;$")));
+        var sample = File.ReadAllLines(Path.Combine(RepositoryRoot(), "platforms/dotnet/samples/EmbedPDF.Docs.Samples/BindingModels.cs"));
+        return Normalize(sample
+            .SkipWhile(line => line.Trim() != "#region whole-picture").Skip(1)
+            .TakeWhile(line => line.Trim() != "#endregion"));
     }
 
     static List<string> ExampleLines([CallerFilePath] string source = "")
