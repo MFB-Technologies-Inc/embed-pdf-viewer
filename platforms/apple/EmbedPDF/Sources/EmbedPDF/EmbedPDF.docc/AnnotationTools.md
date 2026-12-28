@@ -355,8 +355,8 @@ calls that take a point. Everything else, a drag with those three included, draw
 A pointer sample from a view of your own carries the turn in the `rotation` of its `PointerPageHit`, which
 ``StageCapability/page(at:)`` gives you. Without it, the page counts as unturned.
 
-The `upright` member of a tool decides which it is. It's on for the tools above, `.distance`, `.calibrate` and the
-form's field tools, and off for the others. A tool with `extends` takes the base's. To lay a built-in tool's
+The `upright` member of a tool decides which it is. It's on for the tools above, `.freeTextCallout`, `.distance`,
+`.calibrate` and the form's field tools, and off for the others. A tool with `extends` takes the base's. To lay a built-in tool's
 results along the page, register the change:
 
 ```swift

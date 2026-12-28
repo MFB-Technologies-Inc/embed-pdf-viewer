@@ -14,7 +14,7 @@ The bytes are a PNG, a JPEG or a one-page PDF. Anything else throws `invalid-inp
 pages included. Without `targetWidth` a PNG or JPEG takes the picture's own size, so pass one for a photo. A PDF
 always gets a square box, `targetWidth` wide or else 150 points, with the page drawn whole in the middle. Set `box`
 afterwards to give it the page's shape, or place it from a library, below, which keeps that shape by itself.
-It's kept inside the page's edges. Annotations and form fields on the PDF's page don't come along.
+The stamp is kept inside the page's edges. Annotations and form fields on the PDF's page don't come along.
 
 | On the stamp | What it is |
 |---|---|
@@ -39,8 +39,11 @@ Stamps with the same picture share one drawing in the file, copies or not, so a 
 once. Changing or deleting one leaves the others as they are.
 
 > Note: `placeStamp` refuses a PDF whose page takes its size from the page tree, with "the appearance PDF could not be
-> opened". Core Graphics writes such a PDF unless you give the box to `beginPDFPage(_:)`, as the
-> bytes of a `CGRect` under `kCGPDFContextMediaBox`. ``StampCapability/createAsset(_:)`` takes both sorts.
+> opened". So do a signature's mark and a push button's image. An armed stamp, or a tool with the PDF as its `source`,
+> places nothing then, and no call throws. Core Graphics writes such a PDF unless you give the box to
+> `beginPDFPage(_:)`, as the bytes of a `CGRect` under `kCGPDFContextMediaBox`.
+> ``StampCapability/createAsset(_:)`` takes both sorts: place the stamp from the library, or pass what
+> ``StampCapability/assetBytes(_:)`` returns to the others.
 
 ## Libraries
 

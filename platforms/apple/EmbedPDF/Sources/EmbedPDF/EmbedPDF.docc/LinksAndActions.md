@@ -164,7 +164,7 @@ What you do for the first page depends on `openSequence`, so that the document's
 
 - `.auto`: reporting a page doesn't start them. Read ``ActionsCapability/events`` into a constant, set the UI handler,
   wait for `.openSequenceCompleted` on that stream, and then report the page. Without a handler, that event waits for the
-  user's first click.
+  user's first click, a save, a print or ``ActionsCapability/prepareClose()``.
 - `.headless`: the viewer runs the first page's `.open` actions itself. Report only `.visible` for that page, or they
   run twice.
 - `.off`: report the page right away.

@@ -18,7 +18,8 @@ signature, and `privateKey` and `certificates` the signer's key and its chain:
 
 @Snippet(path: "EmbedPDF/Snippets/Signatures/SignAField")
 
-The mark is a PNG, a JPEG or a one-page PDF, fitted whole into the field's box. Leave it out and the
+The mark is a PNG, a JPEG or a one-page PDF, fitted whole into the field's box. A PDF you draw with Core
+Graphics can be refused; the note in <doc:Stamps> says why and what to do. Leave the mark out and the
 box keeps the look it has. Unsaved changes become part of what is signed, so you don't save first.
 You do save afterwards: the open document becomes the signed file, a new version, and only
 ``PDFViewer/save(_:mode:)`` hands you its bytes. Signing also empties the document's undo history.
