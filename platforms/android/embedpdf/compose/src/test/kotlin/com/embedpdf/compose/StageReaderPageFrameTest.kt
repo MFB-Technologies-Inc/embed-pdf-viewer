@@ -26,17 +26,26 @@ import androidx.compose.ui.unit.dp
 import com.embedpdf.EmbedPdfTestRunner
 import com.embedpdf.Point
 import com.embedpdf.Rect
+import com.embedpdf.RedactionConfig
+import com.embedpdf.RedactionPageStatus
 import com.embedpdf.RenderConfig
 import com.embedpdf.RenderPageOptions
 import com.embedpdf.RenderRotation
+import com.embedpdf.SearchConfig
+import com.embedpdf.SearchQuery
 import com.embedpdf.StageCapability
 import com.embedpdf.StageConfig
 import com.embedpdf.StageScrollToOptions
 import com.embedpdf.StageVisiblePage
 import com.embedpdf.StageZoomTargetLevel
+import com.embedpdf.ToolId
 import com.embedpdf.ViewerConfig
+import com.embedpdf.annotations
+import com.embedpdf.interaction
 import com.embedpdf.models.StageReaderModel
+import com.embedpdf.redaction
 import com.embedpdf.render
+import com.embedpdf.search
 import com.embedpdf.stage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -265,6 +274,57 @@ class StageReaderPageFrameTest {
             }
         } finally {
             r.o.destroy()
+        }
+    }
+
+    /** Dragging the redact tool around the text the user sees removes that text. */
+    @Test
+    fun redactingTheTextSeenInAShortReaderRemovesIt() {
+        val o = opened(
+            ViewerConfig(
+                render = RenderConfig(), stage = StageConfig(), interaction = true, selection = true, annotation = "",
+                redaction = RedactionConfig(), search = SearchConfig(),
+            ),
+            "rotated_pages",
+        )
+        try {
+            val interaction = engine { o.viewer.interaction(o.document) }
+            val redaction = engine { o.viewer.redaction(o.document) }
+            val r = Reader(o, engine { StageReaderModel(o.viewer.stage(o.document), o.viewer.render(o.document), interaction) })
+            compose.setContent {
+                StageReader(r.model, Modifier.size(320.dp, 150.dp).background(Color.White).testTag("reader")) {}
+            }
+            compose.pumpUntil { r.model.visiblePages.value.isNotEmpty() }
+            settle(r)
+            engine { o.viewer.annotations(o.document).refresh() }
+            val page = r.page(0)
+            assertTrue(page.transform.viewHeight > 300)
+            suspend fun found() = o.viewer.search(o.document).findAll(SearchQuery(text = "Rotate ABC")).count { it.page == page.page }
+            assertEquals(1, engine { found() })
+            // The page holds this one line, so its ink is the text.
+            val drawn = compose.drawnImage("reader")
+            val (left, top, right, bottom) = drawn.inkBox()
+            val from = Offset((left * drawn.width).toFloat() - 6f, (top * drawn.height).toFloat() - 6f)
+            val to = Offset((right * drawn.width).toFloat() + 6f, (bottom * drawn.height).toFloat() + 6f)
+            engine { interaction.activateTool(ToolId.REDACT) }
+            compose.pumpUntil { r.model.forwardsDrags.value }
+            val reader = compose.onNodeWithTag("reader")
+            compose.pumpUntil(message = { "no mark" }) {
+                reader.performTouchInput { down(from) }
+                compose.pumpFrame()
+                for (step in 1..6) {
+                    reader.performTouchInput { moveTo(from + (to - from) * (step / 6f)) }
+                    compose.pumpFrame()
+                }
+                reader.performTouchInput { up() }
+                compose.pumpFor(300)
+                engine { redaction.pendingCount() } > 0
+            }
+            val result = engine { redaction.applyAll() }
+            assertEquals(RedactionPageStatus.APPLIED, result.results.first().status)
+            assertEquals("the text is still there", 0, engine { found() })
+        } finally {
+            o.destroy()
         }
     }
 
