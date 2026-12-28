@@ -104,7 +104,8 @@ if let item = try await link.allLinks().last {
 ```
 
 A tap follows a link under the `pointer`, `pan` and `form-fill` tools, and under a tool of yours that
-enables `link-nav`. [`LinkCapability/isNavigationEngaged()`](/docs/native/apple/reference/embedpdf#api-9224d8a61b2daaffa614f776) says whether one is active. If you draw
+enables `link-nav`. A link carried by another annotation, such as a stamp, is the exception: under a tool that can
+edit annotations, as `pointer` and `pan` can, the tap selects the annotation instead. [`LinkCapability/isNavigationEngaged()`](/docs/native/apple/reference/embedpdf#api-9224d8a61b2daaffa614f776) says whether one is active. If you draw
 your own pages, call [`LinkCapability/registerTapHandler()`](/docs/native/apple/reference/embedpdf#api-a4a9babc8b69494fe45bf1f0) once per document; the reader does.
 
 ## Show where links are
@@ -218,6 +219,8 @@ try await viewer.destroy()
 ```
 
 [Annotations](/docs/native/apple/annotations) lists the targets, places in the document included.
+To let a tap follow the link on a shape, use a tool without `annotation-edit`, or call
+[`LinkCapability/activate(_:)-(AnnotationLinkTarget)`](/docs/native/apple/reference/embedpdf#api-cc2c83aec45f4808441f2917) from a button of your own.
 [`AnnotationThreadsCapability/clearLink(_:)`](/docs/native/apple/reference/embedpdf#api-efddaeaeef0eb81de15177a7) takes a link off a shape. The [`ToolID/link`](/docs/native/apple/reference/embedpdf#api-84d33365bdd1f8e276d3bc5a) tool draws
 a link area by hand; give the new annotation its target with a [`LinkAnnotationPatch`](/docs/native/apple/reference/embedpdf#api-03ec5155e5eb81f11d5215bb).
 
@@ -314,6 +317,10 @@ Pass an [`ActionPolicyPatch`](/docs/native/apple/reference/embedpdf#api-2f83a232
 [`ActionsCapability/updatePolicy(_:)`](/docs/native/apple/reference/embedpdf#api-a7155725db378aa47f3d7f10), which applies to every open document. You name only the cells
 that differ.
 
+Actions have no permission of their own, and what they do keeps its usual one. Printing needs `doc.print`, setting,
+resetting or hiding a field needs the right to fill it in, and hiding an annotation needs `doc.annotate.modify`.
+A submission is the exception, as "Submit" below explains.
+
 ### Actions that run by themselves
 
 `openSequence` decides when the document's own open actions run. `.auto`, the default, waits for your
@@ -321,6 +328,13 @@ first [`ActionsCapability/setUIHandler(_:support:)`](/docs/native/apple/referenc
 a print or [`ActionsCapability/prepareClose()`](/docs/native/apple/reference/embedpdf#api-3292069039d9f73031b23966) if neither has happened. `.headless` runs them at open,
 and `.off` never does. `triggers` turns off the document, page or annotation events as a group; a click
 still works. `document: false` doesn't stop the open actions: only an `openSequence` of `.off` does.
+
+> Important: A document can name the page it opens at, and going there is part of the open actions. With `.auto`
+> that can come after your app has restored the reader's place, when you set the UI handler or at the first click,
+> and it moves the view away. Read [`ActionsCapability/events`](/docs/native/apple/reference/embedpdf#api-7db9e4667c0858b0a486a753) into a constant, then set the handler, wait
+> for `.openSequenceCompleted` on that stream, and restore the place. The event comes once, so a stream you ask for
+> afterwards can miss it. `.off` avoids it too, but skips the document's other
+> open actions.
 
 For the actions a document attaches to closing or saving, call [`ActionsCapability/prepareClose()`](/docs/native/apple/reference/embedpdf#api-3292069039d9f73031b23966)
 before you close it. [`PDFViewer/save(_:mode:)`](/docs/native/apple/reference/embedpdf#api-eb9730979cc0ddfa094930f6) runs the save actions itself, before and after.
@@ -379,6 +393,9 @@ Without a handler, the action is `.blocked` with a `noSubmitSink` diagnostic. It
 plugin, which collects the values. `format` is what the PDF asked for, and turning the entries into
 that format is part of your request.
 
+The `doc.forms.submit` permission doesn't keep your handler from being called. To turn submissions off, install no
+handler, or set `submitForm` to `.block` in the policy.
+
 ### Print
 
 The package doesn't print. A print action, once allowed, calls your handler's `print`, and runs the
@@ -389,6 +406,28 @@ document's own print actions before and after it. [Opening and saving documents]
 [`ActionsCapability/actionTree(for:)`](/docs/native/apple/reference/embedpdf#api-9820e2bcd75be529c514444a) reads the actions behind a link, a field, a page, a bookmark or
 the document without running them, and [`ActionsCapability/execute(_:context:)`](/docs/native/apple/reference/embedpdf#api-3ec050872e1a3b91d9c46d71) runs a tree and
 returns each step's outcome. [`ActionsCapability/executeNamed(_:context:)`](/docs/native/apple/reference/embedpdf#api-448b2667351ed83beeaa676a) runs one by name.
+
+```swift
+let viewer = try PDFViewer(
+  ViewerConfigBuilder().stage(StageConfig()).interaction()
+    .actions(ActionsConfig(openSequence: .off)))  // or the viewer runs it a second time
+try await viewer.start()
+let document = try await viewer.open(data)
+let actions = try await viewer.actions(for: document)
+
+if let tree = try await actions.actionTree(for: .document(event: .open)) {
+  print("starts with", tree.rootType() ?? "nothing")
+  let context = ActionContext(origin: .lifecycle, source: .document, event: .document(event: .open))
+  if try await actions.canExecute(tree, context: context) {
+    let result = try await actions.execute(tree, context: context)
+    print(result.status, result.nodes.map { "\($0.nodeType): \($0.status)" })
+  }
+}
+```
+
+The `origin` you pass picks the policy's column. As `.lifecycle`, the opening action here can't print or open an
+address. As `.user` it could, so don't pass that for something the user didn't ask for. An opening page that the
+file names without an action has no tree.
 
 [`ActionsCapability/registerExecutor(for:_:)`](/docs/native/apple/reference/embedpdf#api-b410df517ad96d2de2d9410b) puts your own code behind `goto`, `named`, `reset-form` or
 `javascript` actions. It isn't called for the others, nor for the named `Print`. The last one
@@ -432,5 +471,32 @@ lifecycle column: `ActionPolicyPatch(javascript: PartialActionPolicyRow(lifecycl
 > before the first script that does, such as a field's own script at a form write, or the script of a link
 > or button at a click, and they can show an alert and change other fields. No policy stops them when a
 > form's fields have scripts. For a file you don't trust, leave `javascript` out.
+
+### What scripts know about the person
+
+A script can read a name, a login name, a company and an email address from `identity`, and it can write
+them into a field that a Submit action sends. The viewer fills them from the [`SyncIdentity`](/docs/native/apple/reference/embedpdf#api-90433a4e3a0c419a36009d92) of the
+viewer that opened the document:
+
+| A script reads                           | It gets                                         |
+| ---------------------------------------- | ----------------------------------------------- |
+| `identity.name`                          | `displayName`, or `userId` when there's no name |
+| `identity.loginName`                     | `userId`                                        |
+| `identity.corporation`, `identity.email` | an empty string                                 |
+
+Without an identity all four are empty. If your user IDs are private, such as an email address or a key in your
+database, give scripts something else:
+
+```swift
+let identity = ActionsScriptIdentity(name: "Reader", loginName: "", corporation: "", email: "")
+try await viewer.actions(for: document).updateSettings(
+  ActionsSettingsPatch(javascript: ActionsJavaScriptSettingsPatch(identity: identity)))
+```
+
+An [`ActionsScriptIdentity`](/docs/native/apple/reference/embedpdf#api-a8e593b6b2b417525db5e81f) counts from the next script that runs, in every document of the viewer, those you open
+later included. You can set it only once a document is open, so with an `openSequence` of `.headless` the first
+document's opening scripts can still read the values in the table. A member you leave out keeps the value from the
+table, so pass an empty string to hide one. `clearIdentity: true` in the patch goes back to
+the table.
 
 Scripts are a reason to be careful with files you don't know. [Security](/docs/native/apple/security) has the settings for those.

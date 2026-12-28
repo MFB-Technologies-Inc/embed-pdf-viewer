@@ -111,12 +111,34 @@ try await viewer.destroy()
 library in a folder. Implement the protocol yourself to keep them elsewhere. Persist after the restore,
 and list in `except` a library you ship with the app, so it isn't stored twice.
 
+A stored file that isn't a usable library is skipped, but `restore` throws when the store can't list its libraries,
+such as when the folder or one of its files can't be read. Catch that on its own, so the stamps you ship still load. Don't persist to that store until a restore succeeds, and don't take the failure for an empty
+store: a library made again with the same `id` would replace the stored one. Tell the user their own stamps are missing, and
+that new ones won't be kept.
+
 [`StampCapability/importLibrary(_:options:)`](/docs/native/apple/reference/embedpdf#api-9642f4bb1dbe973c9d1860cb) takes any PDF that opens without a password. One made as a stamp library keeps its names, and
 in any other PDF each page becomes a stamp called `Stamp1`, `Stamp2` and so on. An imported id that's
 taken gets a new one, so importing the same file at every launch makes copies of a library you also persist. List
 its id in `except` to avoid that. Annotations on a page show in the preview but not on the placed stamp,
 unless the page also has form fields that are filled in as it's placed (see the dynamic stamps below).
 [`StampCapability/exportLibrary(_:)`](/docs/native/apple/reference/embedpdf#api-a58e970ad97d874d157346c4) gives the PDF back.
+
+### Rename, copy, move and delete
+
+```swift
+try await stamps.updateLibrary(library, StampLibraryPatch(name: "Review marks"))
+try await stamps.updateAsset(tick, StampAssetPatch(label: "Checked"))
+
+let copy = try await stamps.duplicateAsset(tick, label: "Checked twice")
+let moved = try await stamps.moveAsset(tick, to: archive)  // `tick` is no longer an id
+
+try await stamps.deleteAsset(copy)
+try await stamps.deleteLibrary(archive)  // and `moved` with it
+```
+
+A patch changes only what you set. An asset's ID carries its library, so a moved asset gets a new one:
+replace any you stored. Deleting a library deletes every stamp in it, at once and with no undo, so ask first.
+Stamps already placed on a page stay as they are.
 
 ### Kinds of library
 

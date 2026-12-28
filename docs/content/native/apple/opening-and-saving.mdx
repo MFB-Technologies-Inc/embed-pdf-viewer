@@ -231,6 +231,8 @@ final class UnsavedChanges {
   private(set) var hasChanges = false
   /// The pages, annotations and form at the last save.
   private var saved: [String] = []
+  /// The newest save, which the next one waits for.
+  private var lastSave: Task<Bool, any Error>?
 
   // Run it in one task for as long as the document is open.
   func observe(_ session: PDFReaderModel.Session) async throws {
@@ -291,7 +293,20 @@ final class UnsavedChanges {
 
   /// `false` when the file is written without something: form text that didn't get in, or a callout or
   /// distance line that waits for its next click. Tell the user before you close.
+  ///
+  /// Saves run one after another, so an older one can't finish last and replace a newer file. One that has
+  /// been asked for runs to its end, even when the task that asked is cancelled.
   func save(_ session: PDFReaderModel.Session, to url: URL) async throws -> Bool {
+    let earlier = lastSave
+    let save = Task {
+      _ = await earlier?.result
+      return try await write(session, to: url)
+    }
+    lastSave = save
+    return try await save.value
+  }
+
+  private func write(_ session: PDFReaderModel.Session, to url: URL) async throws -> Bool {
     // A save leaves out the text in an open form field and a polygon still being clicked.
     await session.form?.commitDrafts()
     _ = try? await plugins(of: session).annotations?.drafts.finishCreationDraft()
@@ -356,6 +371,9 @@ What's still being typed or drawn hasn't sent an event, so ask `needsSaving(_:)`
 the flag alone. It finishes that input, waits for edits that are still running and compares, at the cost of a save, so it needs the
 [`DocumentPermission/download`](/docs/native/apple/reference/embedpdf#api-7c3cf3b5594e9ced4a1d28ee) permission: where [`PDFViewer/canDownload(_:)`](/docs/native/apple/reference/embedpdf#api-5e0eb565d1123ce7559586b5) is `false`, go by the flag.
 Text in an editor of your own is yours to send first.
+
+Run the saves of one document one after another, as the sample does. Two that overlap can finish in either
+order, and then the older bytes replace the newer ones. An upload to your server needs the same queue.
 
 When `save(_:to:)` answers `false`, something couldn't be finished and isn't in the file. Say so before you
 close, because closing drops it. Of the form values that were refused or whose write failed, only the last
