@@ -18,6 +18,7 @@ import com.embedpdf.AnnotationRef
 import com.embedpdf.CreateMeasurementInput
 import com.embedpdf.DocumentInfo
 import com.embedpdf.FileStampLibraryStore
+import com.embedpdf.HostException
 import com.embedpdf.FreeTextAnnotationPatch
 import com.embedpdf.HighlightAnnotationDraft
 import com.embedpdf.HighlightAnnotationPatch
@@ -163,16 +164,20 @@ suspend fun keepStampLibraries(context: Context, viewer: PdfViewer): Registratio
     // region stamp-store
     val stamps = viewer.stamps()
     val store = withContext(Dispatchers.IO) { FileStampLibraryStore(File(context.filesDir, "stamps")) }
-    val restored = try {
-        stamps.restore(store)
-        true
+    // The kept libraries that didn't load, or null when the store can't be read.
+    val skipped = try {
+        val restored = stamps.restore(store)
+        withContext(Dispatchers.IO) { store.list() }.map { it.id } - restored.toSet()
     } catch (e: PdfException) {
         Log.w("Stamps", e.detail) // go on without the kept ones
-        false
+        null
+    } catch (e: HostException) {
+        Log.w("Stamps", e.toString()) // what the store itself throws
+        null
     }
     // Writes each changed library from now on, until the registration is unregistered or the viewer is destroyed.
-    // Only after a restore that worked: a new library with a kept one's id would replace its file.
-    val saving = if (restored) stamps.persist(store) else null
+    // Never one that didn't load: a new library with the same id would replace the kept file.
+    val saving = skipped?.let { stamps.persist(store, except = it) }
     // endregion
     return saving
 }

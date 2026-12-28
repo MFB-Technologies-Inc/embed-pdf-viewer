@@ -819,25 +819,30 @@ before destroying the viewer.
 ```kotlin
 val stamps = viewer.stamps()
 val store = withContext(Dispatchers.IO) { FileStampLibraryStore(File(context.filesDir, "stamps")) }
-val restored = try {
-    stamps.restore(store)
-    true
+// The kept libraries that didn't load, or null when the store can't be read.
+val skipped = try {
+    val restored = stamps.restore(store)
+    withContext(Dispatchers.IO) { store.list() }.map { it.id } - restored.toSet()
 } catch (e: PdfException) {
     Log.w("Stamps", e.detail) // go on without the kept ones
-    false
+    null
+} catch (e: HostException) {
+    Log.w("Stamps", e.toString()) // what the store itself throws
+    null
 }
 // Writes each changed library from now on, until the registration is unregistered or the viewer is destroyed.
-// Only after a restore that worked: a new library with a kept one's id would replace its file.
-val saving = if (restored) stamps.persist(store) else null
+// Never one that didn't load: a new library with the same id would replace the kept file.
+val saving = skipped?.let { stamps.persist(store, except = it) }
 ```
 
 `restore` throws when your store does, as `FileStampLibraryStore` does when the folder or a file in it can't be
 read. No kept library loads then. Catch it, so the stamps your app ships still load, but don't call `persist` in
 that run: importing a library under the same id, such as `standard`, would overwrite the kept file. New stamps
-aren't kept in that run, so tell your user.
+aren't kept in that run, so tell your user. Creating a `FileStampLibraryStore` throws `IOException` when it can't
+make the folder, which the sample doesn't catch.
 
-`restore` also skips a library it can't import, without saying so. Compare the ids it returns with those from
-`store.list()`, and pass the missing ones to `persist` as `except`.
+`restore` also skips a library it can't import, without saying so. The sample compares the ids it returns with
+those in the store, and leaves the missing ones out of `persist`, so their files stay as they are.
 
 [Use stamps](stamps.md) places pictures, turns them, and shows a picker.
 

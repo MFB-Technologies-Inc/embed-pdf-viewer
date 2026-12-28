@@ -354,6 +354,11 @@ A total can belong to another group than the fields it's worked out from, or to 
 one of their own fields, the script's result is written along with it, even if they may not fill in the total.
 The total has to be in the calculation order for that. Setting it by itself still throws `permission-denied`.
 
+A signature can lock the total, and then a change that would write a new result throws `permission-denied` too. A
+filled-in total in no group is locked by the first signature, and one in a group when that group's signer signs:
+see [Which fields finish locks](signing-flow.md#which-fields-finish-locks). If several people's fields feed it, put
+it in the group of the one who signs last.
+
 ### Build a settings panel
 
 `form.fieldSettings(ref)` lists the settings a field of its kind has, each with a label, the control
