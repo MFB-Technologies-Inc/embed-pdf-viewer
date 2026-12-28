@@ -30,6 +30,22 @@ or from a key and its certificates, leaf first. This makes one from a PKCS#12 fi
 
 @Snippet(path: "EmbedPDF/Snippets/Signatures/ImportASigningIdentity")
 
+To give each person a key of their own, make it on the device and leave it in the Keychain:
+
+@Snippet(path: "EmbedPDF/Snippets/Signatures/MakeAPersonsKey")
+
+The certificate is up to you, since the package has no call that makes one. Send the public key (`SecKeyCopyPublicKey`)
+to your server, and have your organization's authority issue it. Or build a self-signed one on the device, with a library
+such as Apple's [swift-certificates](https://github.com/apple/swift-certificates). Give it a key usage of digital
+signature. Store the certificate, and return the same one next time.
+
+> Important: A self-signed certificate proves nothing by itself. Its signatures read as `.validUntrusted` for everyone,
+> the signer included, until an app has that very certificate among its trust anchors. For signatures anyone
+> can check, use a certificate from an issuer they trust.
+>
+> This key stays on the device, also when the person moves to a new one. There they need a new key and
+> certificate. Signatures already made stay as they are.
+
 > Note: ``KeychainSigner`` runs no Keychain query of its own and sets no access control. Any
 > prompt at signing time comes from the access control the item already has.
 
@@ -70,9 +86,14 @@ certificates and key: at least 8 KB, or 16 KB with a timestamp authority. When y
 message names the size to pass.
 
 `prepareSignature` doesn't know who will sign, so it reserves 8 KB, or 16 KB with a timestamp authority, unless you say
-otherwise. Pass more when your service returns large signatures, with timestamps or a long chain in them. The range
-is 256 bytes to 4 MiB, and the file grows by two bytes for each one, used or not: 16 KB of room
+otherwise. Pass more when your service returns large signatures, with timestamps or a long chain in them. The least
+is 256 bytes, and the file grows by two bytes for each one, used or not: 16 KB of room
 adds 32 KB.
+
+> Warning: Stay at 1 MiB (`1_048_576`) or less. The engine takes up to 4 MiB, but from about 2 MiB signing throws
+> `operation-failed` after the key was used
+> ([#201](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/issues/201)). The field stays unsigned, so you can try
+> again with less, but a signature from a paid service is spent.
 
 ## Certify a document
 
@@ -152,7 +173,9 @@ signatures are checked.
 
 `SignatureTimestampAuthority` takes a `url`, and `headers` for an API key. An attempt may take
 `timeoutMs` (10000 by default), and `retries` (1) more follow when no answer came, or a 5xx or 429
-status. `hash` and `policy` go into the request. `maxCmsBytes` reserves room for a token over 10 KB.
+status. `hash` is `.sha256` unless you choose
+`.sha384` or `.sha512`. `policy` is the OID of the policy you want the authority to use, its own choice by default, and a
+timestamp under another one is refused. `maxCmsBytes` reserves room for a token over 10 KB.
 A key in `headers` ships inside your app, and `URLSession` sends it along when the authority redirects
 to another host. An `Authorization` header is the exception: any redirect drops it, so the authority may answer
 as if you sent no key. Prefer a route of your own that adds it.
@@ -466,7 +489,15 @@ limits are checked again either way. Don't drop an anchor because it expired: a 
 at its timestamp.
 
 A `SignatureTrustAnchor` can also carry `signers`, `policies` (OIDs the certificates must name) and
-`periods`, the times it counted.
+`periods`, the times it counted. `policiesOn` says which certificates have to name one of the `policies`:
+
+| `policiesOn` | Who must name the policy |
+|---|---|
+| `.path`, the default | The signer's certificate and every one between it and the anchor. Those between may say "any policy" (`2.5.29.32.0`) instead |
+| `.signer` | The signer's certificate alone |
+
+The anchor's own certificate isn't checked. An empty `policies` list matches nothing, so leave it `nil` for no
+limit. A signer who falls short reads `.untrusted`, with `trustProblem` `.outsideLimits`.
 
 ### Trusted lists
 

@@ -129,6 +129,10 @@ may fill some field. Assigning fields takes `doc.forms.modify` plus the right to
 ``FormCapability/canAssign(_:)`` answers for both. Without a `fields:fill` rule, `doc.forms.modify`
 also includes filling every field, so give it only to whoever prepares the form.
 
+> Warning: Leave `pdf.permissions` out of a signer's scope too, beside the group rules. For most files it grants
+> `doc.forms.modify`, so the signer could delete any field or take it out of its group, and it grants
+> `doc.annotate.modify`. The default scope, `nil`, does the same.
+
 ## Identity and groups
 
 ``SyncIdentity`` says who opens the documents:

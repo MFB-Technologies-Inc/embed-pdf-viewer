@@ -15,6 +15,10 @@ field that a reset emptied, so an import leaves what the other copy has. To clea
 yourself, with `null` for a dropdown or a text field and `[]` for a list. Pictures in image fields don't come
 along.
 
+> Warning: What people type in password fields is in the JSON as plain text, and in a bundle too. Take it out before
+> you store, log or send the values, unless you need it. The `detail` of such a field is `.text` with `password` set to
+> `true`.
+
 ``FormCapability/importValues(_:)`` takes the same shape, so it's also the way to fill in a form from
 your database: build an object with the names you know. It's one step to undo. Read the result,
 since a problem with one name isn't thrown:

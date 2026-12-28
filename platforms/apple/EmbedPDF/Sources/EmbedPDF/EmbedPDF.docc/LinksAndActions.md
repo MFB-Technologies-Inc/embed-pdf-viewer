@@ -48,6 +48,18 @@ enables `link-nav`. A link carried by another annotation, such as a stamp, is th
 edit annotations, as `pointer` and `pan` can, the tap selects the annotation instead. ``LinkCapability/isNavigationEngaged()`` says whether one is active. If you draw
 your own pages, call ``LinkCapability/registerTapHandler()`` once per document; the reader does.
 
+### Hear every followed link
+
+``LinkCapability/events`` delivers `.activated` for each link followed through the plugin, by a tap, by a button of yours
+or from code, so it's the one place to count them:
+
+@Snippet(path: "EmbedPDF/Snippets/LinksAndActions/HearFollowedLinks")
+
+`targetJson` is the link's target, such as `{"kind":"uri","uri":"https://example.com"}`, and `activation` is what
+became of it, as in the table above. With the actions plugin that's `.dispatched` for most links, but the target is
+still there. The event only reports the link and can't stop it. An address can hold a name or a token: decide what
+you keep of it.
+
 ## Show where links are
 
 The reader doesn't mark links. It follows a tap on one, but gives VoiceOver and the keyboard nothing
@@ -138,6 +150,21 @@ before you close it. ``PDFViewer/save(_:mode:)`` runs the save actions itself, b
 > the other, and neither returns. That call is for work of your own that the viewer doesn't know is a
 > save or a print, such as printing with the system.
 
+### Report pages you draw yourself
+
+Only the stage plugin reports pages. Without it the actions a PDF attaches to a page never run, except the first
+page's under `.headless`, and no diagnostic says so. If your app draws the pages, report them with
+``ActionsCapability/dispatch(_:)``:
+
+@Snippet(path: "EmbedPDF/Snippets/LinksAndActions/ReportPages")
+
+The actions run as `lifecycle` in the policy. With an `openSequence` of `.auto`, wait for `.openSequenceCompleted` before
+you report the first page, so the document's own open actions come first. Don't do this beside the stage plugin, or
+each action runs twice.
+
+`dispatch` also takes `.activate` for a click on an annotation you draw yourself, and `.annotation` for its pointer and
+focus events. ``ActionsCapability/canDispatch(_:)`` says whether `triggers` has that group on.
+
 ### Submit
 
 The viewer never sends a form anywhere. A Submit action hands the values and the address to your
@@ -211,6 +238,13 @@ lifecycle column: `ActionPolicyPatch(javascript: PartialActionPolicyRow(lifecycl
 > before the first script that does, such as a field's own script at a form write, or the script of a link
 > or button at a click, and they can show an alert and change other fields. No policy stops them when a
 > form's fields have scripts. For a file you don't trust, leave `javascript` out.
+
+### Scripts can't open websites
+
+`app.launchURL`, `getURL` and `mailDoc` do nothing in a script, and no setting turns them on. The script goes on, and
+each call gives a `.scriptDiagnosticReported` event with the code `.blockedNetwork`. The event names the function but not
+the address, so your app can't open it instead. An ordinary web link still works, and so does a button whose action
+is a web address.
 
 ### What scripts know about the person
 

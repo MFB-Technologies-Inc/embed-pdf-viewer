@@ -17,6 +17,7 @@ Each row names the article with the details, and the workaround when there is on
 | A signed document refuses a `.rewrite` save | Extract the pages: <doc:Pages> |
 | A redacted document can still hold some of what was removed, also after a rewrite | Delete the annotations and replies under the marks before you apply, then share an extracted copy: <doc:Redaction> |
 | In some files, redacted words, pictures or drawings stay where the page no longer shows them, also in an extracted copy | Share pictures of the pages: <doc:Redaction> |
+| Marking a page for redaction leaves the margins the PDF crops off, with what's in them | Share pictures of the pages: <doc:Redaction> |
 | Marking search matches can miss some when another search starts meanwhile | Don't let the user search until ``RedactionCapability/markMatches(_:on:)`` returns: <doc:Redaction> |
 | Marking a selection for redaction skips pages whose text isn't loaded, and on a long document returns only some of the marks | Load the text of every selected page first, then apply what ``RedactionCapability/pending(on:)`` returns: <doc:Redaction> |
 | Applying redactions doesn't check the person's permissions | Ask ``RedactionCapability/canApply()`` first: <doc:Redaction> |
