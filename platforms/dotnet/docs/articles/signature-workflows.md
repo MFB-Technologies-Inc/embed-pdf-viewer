@@ -119,13 +119,18 @@ rather than from your code:
 
 Pass the result to <xref:EmbedPDF.PdfViewer.SetSigner*>, or to `SignAsync` as its second argument. The
 signature proves that the document hasn't changed since. It doesn't prove who signed, because nobody
-checked the name: everyone else sees `ValidUntrusted` here, and another PDF reader says something like
-"validity unknown". Someone who got the certificate from that person in a way they trust can add it to
-their [trusted certificates](forms-and-signatures.md#trust-from-your-own-server), and then it reads
-`Valid`. Send them `signer.Certificate.RawData`, never the file, which holds the key.
+checked the name. In your app everyone sees `ValidUntrusted`, the person who signed included, and
+another PDF reader says something like "validity unknown". The verdict reads `Valid` only in a viewer
+that has the certificate among its [trusted
+certificates](forms-and-signatures.md#trust-from-your-own-server), so add it there for people who got it
+from that person in a way they trust. Send them `signer.Certificate.RawData`, never the file, which
+holds the key.
 
-Someone who loses the file gets a new key, and everyone who trusted the old one has to add the new one
-too. For signatures that anyone can check, use a [provider's key](#sign-with-a-key-held-elsewhere).
+The certificate ends after ten years here, and the sample doesn't renew it: move the old file away
+before then, so that the next start makes a new key. Once it has ended, signatures made with the old key
+and no trusted timestamp read `ValidUntrusted` again. Someone who loses the file gets a new key too. Each
+time, everyone who trusted the old certificate has to add the new one. For signatures that anyone can
+check, use a [provider's key](#sign-with-a-key-held-elsewhere).
 
 ### What a signing can't do on .NET
 

@@ -24,10 +24,10 @@ dotnet new console -o ReadPdf
 cd ReadPdf
 ```
 
-The packages are files on each
-[release](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/releases), which need no account.
-Download them into a folder and add it to your `nuget.config` as [Installing](installing.md) shows,
-then reference the viewer:
+The packages are files on the release [C# viewer
+0.0.0-dotnet.12](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/releases/tag/0.0.0-dotnet.12),
+which need no account. Download them into a folder and add it to your `nuget.config` as
+[Installing](installing.md) shows, then reference the viewer:
 
 ```xml
 <PackageReference Include="EmbedPDF" Version="0.0.0-dotnet.12" />
@@ -135,8 +135,9 @@ from step 2, and `stop` is a token you cancel when you no longer want events:
 
 [`EmbedPDF.Sample.Console`](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/tree/0.0.0-dotnet.12/platforms/dotnet/samples/EmbedPDF.Sample.Console)
 is a complete console app: it opens a PDF, searches it, writes page 1 as a PNG, adds a square, saves,
-and runs a script. Copy `platforms/dotnet/samples` out of a clone, since the repository asks for one
-exact SDK version. Put the `nuget.config` and the folder from [Installing](installing.md) in the copy,
+and runs a script. Check out the tag `0.0.0-dotnet.12` in a clone, so that the sample matches the
+packages, and copy `platforms/dotnet/samples` out of it, since the repository asks for one exact SDK
+version. Put the `nuget.config` and the folder from [Installing](installing.md) in the copy,
 with all five packages of the release in the folder. Then, in the copy, name a PDF that has the word
 "the" in it and a folder for the results:
 

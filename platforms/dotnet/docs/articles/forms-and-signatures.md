@@ -433,8 +433,8 @@ again, so a service that was withdrawn since still counts: fetch daily, and stop
 past its own next-update date.
 
 `TrustedCertificates` takes no dates, and that has a cost. A signature that was timestamped while its
-service was still granted reads `Untrusted` once you leave the service out, and so does every signer
-on a list you stopped trusting. [Ask your server for each
+`CA/QC` service was still granted reads `Untrusted` once you leave the service out, and so does every
+signer on a list you stopped trusting. [Ask your server for each
 signature](#ask-your-server-for-each-signature) to get both right.
 
 `SetTrust` marks every open document's verdicts pending and checks its signatures again;
@@ -464,9 +464,12 @@ carries the certificate that signed, the other certificates at hand, what is bei
 and the time it is judged at (`At`). The same signature can be asked about more than once in a
 check, and every request of one check has the same `Check` number, so you can cache by it.
 
-Send withdrawn services too, each with the `Periods` it was granted for. A signature with a trusted
-timestamp is judged at that time, so it stays trusted after the service is withdrawn. One without is
-judged now, and reads `Untrusted`.
+Send withdrawn services too, each with the `Periods` it was granted for. With a `CA/QC` service, a
+signature that has a trusted timestamp from such a period stays trusted after the withdrawal. One
+without is judged now, and reads `Untrusted`. With a `TSA/QTST` service, the timestamps themselves stop
+counting when the period ends, unless a [document
+timestamp](signature-workflows.md#keep-a-signature-checkable-for-years) from before that, by an
+authority you still trust, covers them. A signature whose timestamp no longer counts is judged now too.
 
 When a list is past its next-update date, leave its services out and name the list in `Missing`. A
 signer that nobody else vouches for then reads `Unknown` with `SourceOutOfDate` instead of

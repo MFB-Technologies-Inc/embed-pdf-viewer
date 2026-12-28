@@ -109,9 +109,9 @@ Subscribe the joining copy to incoming changes before you ask for the snapshot, 
 it's applied. A snapshot has every annotation that differs from the file as opened, deleted ones
 included, so a late change from before the deletion can't bring one back. An edit by someone who
 hadn't seen the deletion [still can](#exchange-changes-in-client-order). The same text is a way to
-save a user's work: store it, and apply it after the same file opens again. Keep a saved PDF too:
-when somebody edited a malformed annotation, such as a highlight without an area, the whole snapshot
-fails later with `invalid-input`. For a transport with a smaller limit than [the viewer's
+save a user's work: store it, and apply it after the same file opens again. Keep a saved PDF too, as
+a separate file beside the original: when somebody edited a malformed annotation, such as a highlight
+without an area, the whole snapshot fails later with `invalid-input`. For a transport with a smaller limit than [the viewer's
 own](#size-limits), cut the text up yourself.
 
 ### Check whose change it is
@@ -192,7 +192,9 @@ submission in one transaction, one at a time per document:
    or to 1 for a new one, and leave `rev.session` alone. Then write who it belongs to. A record with
    `data` takes `importedBy` as `null`, `modifiedBy` as the sender's user id, and for a new annotation
    also `userId` and `createdBy` as that id and `author` as their display name. For an edit, take those
-   three from the row you hold, or from the annotation in the file. A deletion has an `owner` instead
+   three from the row you hold, or from the annotation in the file. Fill in `groupId` too:
+   the sender's own group for a new annotation that names none, and the group from the row or the file
+   for an edit that leaves it out. A deletion has an `owner` instead
    of `data`, with exactly `author`, `userId`, `createdBy` and `groupId`: copy it from the same place,
    or fill in the sender when you know no such annotation. An edit that brings a deleted annotation
    back finds its owner there. Change nothing else, and store rows by their `Key`, deletions included.
@@ -220,7 +222,10 @@ this returns.
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Sync.cs#storage)]
 
 Keep the PDF itself on the device too: the slot belongs to one exact file and its layer, and only
-the same two open it again. Only annotations are stored, so save the PDF for any other change.
+the same two open it again. Only annotations are stored, so save the PDF for any other change, such as
+a filled-in field, but as a separate file. Don't overwrite the original while submissions wait: with
+another file the open throws `other-version`, and the waiting edits are neither restored nor sent. Keep
+the original until every submission is answered.
 
 You implement two interfaces. `ISyncStorage.AcquireAsync` reserves the slot for one file and one
 user, and returns `null` when another writer holds it, which fails the open with `storage-busy`. The

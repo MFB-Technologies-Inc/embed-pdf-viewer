@@ -1,9 +1,8 @@
 # Installing
 
-The viewer packages aren't on nuget.org. Each
-[release](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/releases) has them attached as
-`.nupkg` files, which anyone can download without an account. Put them in a folder, name the folder in
-your `nuget.config`, and add one package reference. There's [a package
+The viewer packages aren't on nuget.org. Each release tagged `0.0.0-dotnet.<n>`, titled "C# viewer",
+has them attached as `.nupkg` files, which anyone can download without an account. Put them in a
+folder, name the folder in your `nuget.config`, and add one package reference. There's [a package
 feed](#use-the-package-feed-instead) too, for GitHub accounts that have been given access to it.
 
 You need the .NET 10 SDK or later. If you don't have a project yet, make one:
@@ -15,7 +14,7 @@ cd ReadPdf
 
 ## Download the packages
 
-You need two files from the release you pick: `EmbedPDF`, and the `EmbedPDF.Runtime` it brings along,
+You need two files from one release: `EmbedPDF`, and the `EmbedPDF.Runtime` it brings along,
 which has a version of its own. These are the ones of
 [`0.0.0-dotnet.12`](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/releases/tag/0.0.0-dotnet.12).
 In the project's folder, on macOS or Linux:
@@ -32,9 +31,12 @@ shasum -a 256 -c *.sha256
 cd ..
 ```
 
-On Windows, download the two `.nupkg` files from the release page into the same folder. Newer versions
-are on the [releases page](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/releases), where
-the tag is the version. Take both files from the same release.
+On Windows, download the two `.nupkg` files from [that release's
+page](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/releases/tag/0.0.0-dotnet.12) into a
+folder of the same name. For a newer version, look on the [releases
+page](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/releases) for the highest
+`0.0.0-dotnet.<n>`: the tag is the version, and the page lists other platforms' releases as well. Take
+both files from the same release.
 
 Then add the folder as a package source, in a `nuget.config` beside the project:
 
