@@ -1489,7 +1489,8 @@ fn a_polygon_reports_its_commit_when_finished() {
         "{:?}",
         calls.calls()
     );
-    block_on(annotations.drafts().finish_creation_draft(token())).unwrap();
+    let made = block_on(annotations.drafts().finish_creation_draft(token())).unwrap();
+    assert_eq!(made, Some(obj(10)), "the polygon made");
     calls.wait_for_commit(&thread);
     assert_one_commit_after(&calls.calls(), before_finish);
 }

@@ -138,7 +138,7 @@ impl AnnotationDraftsHandle {
             .call_promise_cancellable(
                 cancel,
                 |c| Ok(open(c)?.draft_finish(None)),
-                |made: Value| match made.get("ref") {
+                |made: Value| match made.pointer("/annotation/ref") {
                     None | Some(Value::Null) => Ok(None),
                     Some(r) => ref_out(r).map(Some).map_err(ViewerError::from),
                 },
