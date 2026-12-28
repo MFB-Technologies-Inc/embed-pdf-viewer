@@ -308,9 +308,12 @@ public static async Task<PdfViewer> OpenWithStorage(byte[] bytes, string userId,
 
 Keep the PDF itself on the device too: the slot belongs to one exact file and its layer, and only
 the same two open it again. Only annotations are stored, so save the PDF for any other change, such as
-a filled-in field, but as a separate file. Don't overwrite the original while submissions wait: with
-another file the open throws `other-version`, and the waiting edits are neither restored nor sent. Keep
-the original until every submission is answered.
+a filled-in field, but as a separate file. Keep the original until every submission is answered, and
+don't overwrite it before. Another file, a saved copy included, has another slot, so it opens with no
+error and the waiting edits are neither restored nor sent. A saved copy still shows them, which hides
+the loss. Set `RequireExisting` when you know edits are waiting: the open then throws
+`missing-checkpoint` if that file has no slot yet. The edits are still in the original's slot, and
+opening the original brings them back.
 
 You implement two interfaces. `ISyncStorage.AcquireAsync` reserves the slot for one file and one
 user, and returns `null` when another writer holds it, which fails the open with `storage-busy`. The
@@ -362,7 +365,7 @@ unlock throws them, and you close the document before you try again.
 | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `storage-unavailable`, `storage-timeout` | Your storage threw, didn't answer in time, or answered the first commit with `Aborted`. Check it and open again.                                             |
 | `storage-busy`                           | Another writer holds the slot. Close that one first.                                                                                                         |
-| `missing-checkpoint`                     | The slot is empty and `RequireExisting` said it shouldn't be.                                                                                                |
+| `missing-checkpoint`                     | The slot is empty and `RequireExisting` said it shouldn't be. If the PDF was replaced, open the original: its slot has the edits.                            |
 | `restore-timeout`                        | The restore ran past `WorkerTimeout`. Raise it and open again.                                                                                               |
 | `stale-checkpoint`                       | The slot changed between your load and the first commit. Open again.                                                                                         |
 | `other-version`                          | The checkpoint belongs to another file. Check how your storage picks the slot.                                                                               |

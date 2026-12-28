@@ -158,7 +158,8 @@ signature. Store the certificate, and return the same one next time.
 > can check, use a certificate from an issuer they trust.
 >
 > This key stays on the device, also when the person moves to a new one. There they need a new key and
-> certificate. Signatures already made stay as they are.
+> certificate. Signatures already made stay as they are. Keep a self-signed old certificate among your trust anchors, or
+> those signatures read as `.validUntrusted` again.
 
 > Note: [`KeychainSigner`](/docs/native/apple/reference/embedpdf#api-1c3dd0ea0e79be0abafbfe1e) runs no Keychain query of its own and sets no access control. Any
 > prompt at signing time comes from the access control the item already has.

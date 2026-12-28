@@ -169,7 +169,8 @@ size yourself.
 
 The four marks on text turn into each other, and so do a rectangle and an ellipse. Any other change
 of kind throws `invalid-input`. Send another field along, such as the color: a patch with only `subtype` changes
-nothing and doesn't throw. Another change that throws is a strikeout made by `REPLACE_TEXT` while it has its
+nothing and doesn't throw. A mark that becomes a highlight keeps its `NORMAL` blend mode and paints over the text, so send
+`"blendMode": "multiply"` along. Another change that throws is a strikeout made by `REPLACE_TEXT` while it has its
 intent: clear that first, in a call of its own, with
 `annotations.update(ref, StrikeoutAnnotationPatch(intent = Nullable.Clear))`. That makes two undo steps.
 
@@ -502,7 +503,8 @@ Leave `cloudyIntensity` out for a kind whose `cloudy` member is `false`.
 The kind itself is a choice as well. When everything selected is a mark on text, or everything is a rectangle or an
 ellipse, the first property is `subtype`, with the kinds they can become. Write it like the others, as in
 `selection.update("""{"subtype": "underline"}""")`: here it works without another field beside it, unlike in
-`annotations.update`. It isn't in the list when the selection has a strikeout that's part of a replacement, because
+`annotations.update`. For `highlight`, send `"blendMode": "multiply"` with it, or the mark paints over the text.
+`subtype` isn't in the list when the selection has a strikeout that's part of a replacement, because
 that one keeps its kind. The `editable` [setting](/docs/native/android/annotations#change-the-settings) also limits which kinds it offers.
 
 > Important: This JSON is the engine's, so a release can add a control or a member. Skip a

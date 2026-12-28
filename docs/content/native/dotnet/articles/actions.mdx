@@ -517,7 +517,15 @@ plugin reports those, so without it a page's own actions never run, except the f
 `OpenSequence.Headless`, and no diagnostic says so. If your app draws the pages itself, send them:
 call [DispatchAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-cb493b758b39597c2b9c7e90) with a `new
 ActionTrigger.Page(PageEventKind.Open, page)` when a page opens, and the same with `Close`,
-`Visible` and `Invisible`.
+`Visible` and `Invisible`. What you do for the first page depends on `OpenSequence`:
+
+* `Auto`: sending a page event doesn't start the document's opening actions. To run them first, start
+  reading `ObserveEvents`, install your UI handler, wait for `OpenSequenceCompleted`, and then send
+  the first page's `Open`. Without a handler, that event waits for the person's first click, a save,
+  a print or `PrepareCloseAsync`.
+* `Headless`: the viewer runs the first page's `Open` action itself. Send only `Visible` for that
+  page, or its `Open` action runs twice.
+* `Off`: send the first page's events right away.
 
 `Annotation`
 covers the pointer entering, leaving, pressing and releasing a button, and a field gaining or losing

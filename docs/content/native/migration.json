@@ -1,5 +1,5 @@
 {
-  "source": "f80639c64e02f641b486eb7d5c14f89f8b69cf42",
+  "source": "1546927dd788dec0fee9b8227ed9b0a046038d85",
   "pages": [
     {
       "platform": "android",
@@ -13,7 +13,7 @@
     {
       "platform": "android",
       "source": "platforms/android/docs/annotation-types.md",
-      "blob": "bc32a8dd4e4c9aec03edbaa3f3ca928805d42360",
+      "blob": "70ef95bad80a3c383bb7c6710c538dcc47187fd5",
       "destination": "android/annotation-types.mdx",
       "legacyRoutes": [
         "/android/guides/annotation-types.html"
@@ -22,7 +22,7 @@
     {
       "platform": "android",
       "source": "platforms/android/docs/annotations.md",
-      "blob": "576fbddf7d8760c7f7854df24cace191616bbf6e",
+      "blob": "cea5cf0fd6d2fe4e47bf3f4a08f27e3fdea0a601",
       "destination": "android/annotations.mdx",
       "legacyRoutes": [
         "/android/guides/annotations.html"
@@ -40,7 +40,7 @@
     {
       "platform": "android",
       "source": "platforms/android/docs/build-forms.md",
-      "blob": "71bea4378813c55f6348ac4ac9097ae546613c4a",
+      "blob": "3cfced1350bf1c4931a7f4a1016eefb25dbad3fa",
       "destination": "android/build-forms.mdx",
       "legacyRoutes": [
         "/android/guides/build-forms.html"
@@ -85,7 +85,7 @@
     {
       "platform": "android",
       "source": "platforms/android/docs/document-structure.md",
-      "blob": "d9f43103ed91f52dd852dc905672ba1159ed0726",
+      "blob": "59690a030dbef6e6ff25618e7511f5eab3a19d79",
       "destination": "android/document-structure.mdx",
       "legacyRoutes": [
         "/android/guides/document-structure.html"
@@ -211,7 +211,7 @@
     {
       "platform": "android",
       "source": "platforms/android/docs/sync.md",
-      "blob": "6d1d4217792ef7e6f776ffec1ab60a62227c07bd",
+      "blob": "1246c6c192adae7d6d190f399aca3329c2373b0d",
       "destination": "android/sync.mdx",
       "legacyRoutes": [
         "/android/guides/sync.html"
@@ -536,7 +536,7 @@
     {
       "platform": "apple",
       "source": "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/Signatures.md",
-      "blob": "5f4a84009302a01c495cacf8e8a799041f52da0d",
+      "blob": "4ecd1bdc7d22856be15fec29dabd246cff7f02cd",
       "destination": "apple/signatures.mdx",
       "legacyRoutes": [
         "/swift/documentation/embedpdf/signatures"
@@ -563,7 +563,7 @@
     {
       "platform": "apple",
       "source": "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/SyncingAnnotations.md",
-      "blob": "0c52c1b411737e6f0f7040c8c1edc825be44ead9",
+      "blob": "2ad25a532adf1ced1c780b4157cbb70a8e57e9e6",
       "destination": "apple/syncing-annotations.mdx",
       "legacyRoutes": [
         "/swift/documentation/embedpdf/syncingannotations"
@@ -662,7 +662,7 @@
     {
       "platform": "dotnet",
       "source": "platforms/dotnet/docs/articles/actions.md",
-      "blob": "609b775e85769ffb31a1a1fb16cdf25565a136ca",
+      "blob": "4340b1768a39405cd6d1792e646cf495e1aa243f",
       "destination": "dotnet/articles/actions.mdx",
       "legacyRoutes": [
         "/dotnet/articles/actions.html"
@@ -716,7 +716,7 @@
     {
       "platform": "dotnet",
       "source": "platforms/dotnet/docs/articles/designing-forms.md",
-      "blob": "2e45103f73e43c0c0ff5ff4220bb5cc360de3245",
+      "blob": "57551f35085827f07ea0bdb5cc71ccd564b575b0",
       "destination": "dotnet/articles/designing-forms.mdx",
       "legacyRoutes": [
         "/dotnet/articles/designing-forms.html"
@@ -851,7 +851,7 @@
     {
       "platform": "dotnet",
       "source": "platforms/dotnet/docs/articles/stamps.md",
-      "blob": "33ff3c4bd08a0f955393e9d8b251d6826be11b31",
+      "blob": "1be7c652cc115d80fdbbcf354f690ab3342665db",
       "destination": "dotnet/articles/stamps.mdx",
       "legacyRoutes": [
         "/dotnet/articles/stamps.html"
@@ -860,7 +860,7 @@
     {
       "platform": "dotnet",
       "source": "platforms/dotnet/docs/articles/sync.md",
-      "blob": "ee99764f39e3b2af704da7e5629cfde5b7db9228",
+      "blob": "9c5444a1ebf4ee82e2b86e3a7f551d1066be7e16",
       "destination": "dotnet/articles/sync.mdx",
       "legacyRoutes": [
         "/dotnet/articles/sync.html"
