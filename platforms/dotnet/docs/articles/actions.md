@@ -86,7 +86,8 @@ the events:
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#taps)]
 
 `StageReaderModel` registers it for you when you give it a <xref:EmbedPDF.LinkCapability>. Taps
-follow links while the active tool leaves them live, which the pointer and pan tools do.
+follow links while the active tool leaves them live, which the pointer and pan tools do. Under both,
+a tap skips a link attached to another annotation, such as a highlight.
 <xref:EmbedPDF.LinkCapability.IsNavigationEngagedAsync*> tells you whether the current one does. To
 add a link to a page, or to follow one attached to another annotation, see
 [Annotations](annotations.md#follow-a-link).
@@ -321,6 +322,13 @@ default, both wait for your UI handler or for the person's first click, so an al
 go. The first save, print or `PrepareCloseAsync` runs them too, so a server that opens and saves a
 file runs its opening action unless you choose `Off`. `Headless` runs them as the document opens.
 `Off` never runs them.
+
+> [!IMPORTANT]
+> The page the document names moves the view whenever the sequence runs, also after your app went to
+> a page or [restored a reading position](viewing.md#restore-a-reading-position). With `Auto` that
+> can be as late as the person's first click. When your app picks the page, choose `Off`. The cost is
+> that the document's opening action doesn't run either. To keep it, install your UI handler, wait
+> for `OpenSequenceCompleted`, and go to your page then.
 
 To stop every action a document starts by itself, turn the triggers off too. With JavaScript on,
 that still leaves [the scripts no policy stops](#run-document-javascript):

@@ -295,6 +295,38 @@ enabled, not active, not visible, no accent, no lock.
 the text for the command's id or for `LabelKey`, and the bare id when no language has either, so
 [add the text](/docs/native/dotnet/articles/commands-and-panels#add-and-change-text).
 
+A label has no slot for a value, such as the count in "Approve (3)". Draw the value beside the label
+in your own button. If the palette has to show it too, register the command again with
+`replace: true` and a new `LabelKey`, or with `I18n` installed, add a new text for the command's id.
+
+A definition can't name a permission either, so a command of yours stays enabled for a person who
+may not do what it does. The `enabled` hook can't wait for the viewer either, so have it look in the
+app state:
+
+```csharp
+// Once, when your app starts.
+await commands.RegisterAsync(new CommandDefinition("review:approve", "Approve")
+{
+    Handler = new CommandHandler(
+        run: context => approve(context.DocumentId),
+        enabled: context =>
+        {
+            using var state = JsonDocument.Parse(context.AppStateJson);
+            return state.RootElement.TryGetProperty("mayApprove", out var ids)
+                && ids.EnumerateArray().Any(id => id.GetString() == context.DocumentId);
+        }),
+});
+```
+
+Then ask for each document you open and put the answer there. `mayApprove` is your own list of
+document ids. Change it from one thread only, and take an id out when its document closes:
+
+```csharp
+// For every document, once it's open. This replaces the whole app state, so add your other values.
+if (await viewer.AllowsAsync(DocumentPermission.AnnotationsCreate, document)) mayApprove.Add(document.Id);
+await commands.SetAppStateAsync(JsonSerializer.Serialize(new { mayApprove }));
+```
+
 A `locked` hook returns a [CommandSettingLock](/docs/native/dotnet/reference/embedpdf-viewer#api-42866d36fdde8271cf2904a1) while the choice is made elsewhere, by
 your administrator say. The command then stays visible and shows its state, but can't run.
 

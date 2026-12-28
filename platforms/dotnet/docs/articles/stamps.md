@@ -31,6 +31,12 @@ To change a stamp that's on a page, where `stamp` is its ref:
 box and cuts the rest, `Fill` stretches it. The picture itself can't be replaced. Delete the stamp and
 place another.
 
+`DuplicateAsync` on the capability [copies a stamp](annotations.md#copy-and-reorder) with its picture.
+The file holds the drawing once, however many copies show it, and the same goes for a stamp you place
+again.
+A stamp from another app can have a name and no picture. That one can't be copied: the call throws,
+although `CanDuplicateAsync` answers `true`. An attached file whose bytes are missing does the same.
+
 ## Offer a library
 
 The `Stamp` plugin keeps stamps to choose from. Install it with `Stamp = new StampConfig()`. A library
@@ -70,8 +76,14 @@ A mark becomes a stamp: typed text, strokes, an image, or a page of a PDF.
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Stamps.cs#marks)]
 
 `StampMark.Text` takes the [14 standard fonts](drawing-tools.md#fonts) and no others, so there's no
-handwriting font for typed initials. `Kind` on a library keeps signatures apart from stamps;
-[Keep a person's signature](signature-workflows.md#keep-a-persons-signature) uses that.
+handwriting font for typed initials.
+
+`Kind` on a library keeps signatures apart from stamps;
+[Keep a person's signature](signature-workflows.md#keep-a-persons-signature) uses that. It's `stamps`
+unless you say otherwise, and it can be a word of your own. List by kind so that signatures stay out
+of a stamp picker:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Stamps.cs#library-kinds)]
 
 ### Rename, move and delete
 
@@ -107,6 +119,12 @@ that was there before isn't stored until it changes. Keep `saving` and call `Unr
 stop. The files hold your users' signatures as they are, unencrypted, when a library has any. For
 another place to store them, implement <xref:EmbedPDF.IStampLibraryStore>.
 
+A stored library that can't be imported is skipped, and the others still come back. When the store
+itself can't be read, because the disk or a permission fails, `RestoreAsync` throws and brings
+nothing back. Catch it, so that your app still starts and offers the stamps it imports itself:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Stamps.cs#restore-safely)]
+
 Create a library together with its first stamp. One that's empty when it's stored or exported comes
 back with a blank stamp named `Stamp1`.
 
@@ -129,16 +147,24 @@ for the file. `choosePath` opens your file dialog with the accepted types and re
 `request.Accept` lists MIME types for a stamp and is `null` for an attachment, which takes any file.
 An exception you throw cancels the placement, like `null`.
 
+A tool can also carry its picture, for a button that always places the same stamp. `png` is the
+picture's bytes:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Stamps.cs#stamp-tool)]
+
+It needs no picker and no `Stamp` plugin.
+
 ## Attach a file to a page
 
 `csv` is the file's bytes:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Stamps.cs#attach-file)]
 
-The name is required, and the point is the icon's top left. When the user zooms in, [clicks can miss
-the icon](annotations.md#notes-and-formatted-comments). The icons are `Graph`, `PushPin`,
-`Paperclip` and `Tag`. A file over 50 MiB attaches, but `DuplicateAsync` refuses to copy it. To read
-it back:
+The name is required, and the point is the icon's top left. Without a patch, the icon is an opaque
+yellow paperclip of 24 by 24 points. `Opacity` in the patch takes 0 to 1. When the user zooms in,
+[clicks can miss the icon](annotations.md#notes-and-formatted-comments). The icons are `Graph`,
+`PushPin`, `Paperclip` and `Tag`, and any other icon another app wrote reads as `PushPin`. A file
+over 50 MiB attaches, but `DuplicateAsync` refuses to copy it. To read it back:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Stamps.cs#read-file)]
 

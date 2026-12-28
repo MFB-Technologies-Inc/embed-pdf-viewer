@@ -187,6 +187,69 @@ public static class FormsAndSignatures
         #endregion
     }
 
+    #region kiosk
+    /// <summary>One form, filled in by one person after another, in a viewer with the scope above.</summary>
+    public sealed class FormKiosk(PdfViewer viewer, byte[] blankForm, Func<string, Task> send)
+    {
+        readonly SemaphoreSlim turn = new(1, 1); // one start or submit at a time
+        DocumentInfo? document;
+
+        /// <summary>The form on screen: draw its controls from here.</summary>
+        public FormCapability? Form { get; private set; }
+
+        /// <summary>Shows an empty form. Closing the one before drops everything typed in it.</summary>
+        public async Task StartAsync()
+        {
+            await turn.WaitAsync();
+            try { await OpenBlankAsync(); }
+            finally { turn.Release(); }
+        }
+
+        async Task OpenBlankAsync()
+        {
+            Form?.Dispose();
+            Form = null;
+            if (document is { } last)
+            {
+                document = null;
+                await viewer.CloseAsync(last);
+            }
+
+            document = await viewer.OpenAsync(blankForm);
+            Form = await viewer.GetFormAsync(document);
+            await Form.RefreshAsync();
+        }
+
+        /// <summary>Sends the answers and starts over, or moves to what's still wrong and answers false. Also false while another call runs.</summary>
+        public async Task<bool> SubmitAsync()
+        {
+            // A second tap must not send the next person's empty form.
+            if (!await turn.WaitAsync(0)) return false;
+            try { return await SendAsync(); }
+            finally { turn.Release(); }
+        }
+
+        async Task<bool> SendAsync()
+        {
+            if (Form is not { } form) return false;
+
+            FormValuesValidation check = await form.ValidateValuesAsync();
+            // A read-only field isn't the visitor's to fill in.
+            FormField? wrong = check.Missing.FirstOrDefault(field => !field.ReadOnly) ?? check.Invalid.FirstOrDefault()?.Field;
+            if (wrong is not null)
+            {
+                await form.FocusAsync(wrong.FieldRef);
+                return false;
+            }
+
+            // When sending throws, the answers are still on screen to try again.
+            await send(await form.ExportValuesAsync());
+            await OpenBlankAsync();
+            return true;
+        }
+    }
+    #endregion
+
     public static async Task Prefill(FormCapability form)
     {
         #region prefill

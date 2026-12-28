@@ -88,6 +88,11 @@ it. Pass the same <xref:EmbedPDF.RedactionConfig> as `PdfViewerOptions.Redaction
 them. In a <xref:EmbedPDF.RedactionLabelPatch>, `Repeat` fills the area with the label over and
 over, and `ClearOverlayText` removes it.
 
+A mark from another app keeps the look it came with. If it brings a finished drawing, that is what
+stays in its place, unless you set a label or `Repeat` on it: the label then replaces the drawing, and
+`Repeat` without a label leaves the spot empty. Otherwise its own fill and label are used, and with
+neither, the content goes and nothing marks the spot.
+
 `FontFamily` takes the [14 standard fonts](drawing-tools.md#fonts), in lowercase as listed there, and
 the colors only the form `#rrggbb`. A wrong value isn't refused when you set it: every mark made
 after it throws `invalid-input`, in every document.

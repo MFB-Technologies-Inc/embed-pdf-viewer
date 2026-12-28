@@ -149,6 +149,53 @@ public static class Stamps
         return saving;
     }
 
+    public static async Task<bool> RestoreSafely(StampCapability stamps, FileStampLibraryStore store)
+    {
+        #region restore-safely
+        try
+        {
+            await stamps.RestoreAsync(store);
+            return true;
+        }
+        catch (Exception failure)
+        {
+            // The folder couldn't be read, so nothing came back. The files are still there.
+            Console.WriteLine($"your saved stamps couldn't be loaded: {failure.Message}");
+            return false;
+        }
+        #endregion
+    }
+
+    public static async Task LibraryKinds(StampCapability stamps)
+    {
+        #region library-kinds
+        await stamps.CreateLibraryAsync("Logos", new StampCreateLibraryOptions { Kind = "logos" });
+
+        foreach (var library in await stamps.GetLibrariesAsync(["stamps", "logos"])) // no signatures
+        {
+            var assets = await stamps.GetAssetsAsync(new StampAssetFilter { LibraryId = library.Id });
+            Console.WriteLine($"{library.Name}: {assets.Count}");
+        }
+        #endregion
+    }
+
+    public static async Task<Registration> StampTool(AnnotationCapability annotations, byte[] png)
+    {
+        #region stamp-tool
+        using var tools = annotations.GetTools();
+        var registration = await tools.RegisterAsync($$"""
+            {
+                "id": "approved",
+                "extends": "stamp",
+                "source": { "kind": "bytes", "source": { "$bytes": "{{Convert.ToBase64String(png)}}" } }
+            }
+            """);
+
+        // Activate it like any other: ToolId approved = "approved";
+        #endregion
+        return registration;
+    }
+
     public static async Task Events(StampCapability stamps, CancellationToken stop)
     {
         #region events

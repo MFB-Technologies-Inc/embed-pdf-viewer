@@ -78,9 +78,12 @@ record in one list:
 | `Dropped` | It was left out, with a <xref:EmbedPDF.SyncDropReason>. |
 
 Of the drop reasons, only `WaitingFull` is worth sending again: the records waiting have reached
-[their limit](#size-limits). `PermissionDenied` and `ProtectedDocument` come only from an apply
-[with an author](#check-whose-change-it-is). The others mean the record itself is wrong. Two changes
-are lost without a place in these lists: an edited link arrives without its script, and deleting an
+[their limit](#size-limits). Read every entry before you do, because the same result can hold a
+refusal that a second attempt won't repeat. An entry doesn't say who sent its record, and with [name
+prefixes](#check-whose-change-it-is) it can be one that somebody else sent in an earlier call.
+`PermissionDenied` and `ProtectedDocument` come only from an apply [with an
+author](#check-whose-change-it-is). The others mean the record itself is wrong. Two changes are lost
+without a place in these lists: an edited link arrives without its script, and deleting an
 annotation of a kind the engine doesn't model isn't sent at all.
 
 An applied change keeps no undo step, so a user's undo never takes back somebody else's edit. It
@@ -120,11 +123,20 @@ doesn't allow. Here `text` is the change that arrived:
 Setting `Author` to `null` throws `ArgumentNullException`, so a lookup that found nobody can't fall
 through to the trusted apply. Leaving it out is the only way to get that.
 
-If an edit can reach a copy before the annotation it edits, give each person a name prefix. Set
-<xref:EmbedPDF.OpenDocumentOptions.AnnotationNamePrefix> when they open the document, to `alice:`
+If an edit can reach a copy before the annotation it edits, give each person a name prefix. Without
+one, whoever sent the early edit becomes the annotation's owner on that copy, and an early delete
+keeps it from ever showing there, also when its sender had no right to delete it. A server that
+passes changes on in the order it got them avoids this too.
+
+Set <xref:EmbedPDF.OpenDocumentOptions.AnnotationNamePrefix> when they open the document, to `alice:`
 for example, and pass the same value as their author's `NamePrefix` where you apply their changes.
 No prefix may start with another's. When the two values differ, a new annotation waits for an owner
 that may never arrive.
+
+With prefixes, an early change waits, and its sender's rights are checked when the annotation
+arrives. If they fall short, the call that brought the annotation lists the early change in
+`Dropped`, even when that call is a snapshot applied without an author. A snapshot doesn't hold
+changes that wait this way, so keep the ones you received and apply them again after you load one.
 
 ## Let a server order the edits
 
@@ -141,20 +153,55 @@ loop per document at a time.
 
 Your server answers with a <xref:EmbedPDF.SyncAnswer> for that id. It decides every key in the
 submission exactly once: the row it now holds goes in `Records`, and a key it has no row for goes in
-`None`. To accept an edit, answer with the records you were sent. To refuse it, answer with the row
-you already had, and the annotation goes back to that. Rows from other people's edits arrive through
+`None`. To accept an edit, answer with its record under [a revision of your
+own](#what-your-server-has-to-do). To refuse it, answer with the row you already had, and the
+annotation goes back to that. Rows from other people's edits arrive through
 <xref:EmbedPDF.DocumentSync.Server.ApplyAsync*>, which has no author because the server's rows are
 the record. `SnapshotAsync` holds the rows the server confirmed, without the edits that still wait.
-
-> [!NOTE]
-> The server is yours to write, and the packages have no helper that decides a submission for it.
-> The record text is the engine's own format: compare and store records by their `Key`, and pass
-> their `Json` on unchanged. The server has to check the sender's rights too, because the viewer
-> applies its rows without asking.
 
 While submissions wait, a page edit, a redaction or a signing throws `pending-submissions`. Closing
 the document doesn't wait for them. Without storage, they're gone when it closes. With 1,000 of them
 waiting, or 50 MiB with their files and images, the next edit throws `pending-full`.
+
+### What your server has to do
+
+The server is yours to write, and the .NET packages have no helper that decides a submission for it.
+Upstream's JavaScript package has one, `reconcileSyncChange` from `@embedpdf/engine-core/validation`,
+which reads and writes the same text without opening the PDF. We recommend it, though it costs you a
+Node service. [Upstream's server guide] shows a whole handler around it. In any language, handle each
+submission in one transaction, one at a time per document:
+
+1. Take the sender from their login, never from the records, also on a retry.
+2. Look the `SubmissionId` up under the document and its `Base`. If the same person sent the same text
+   before, return the answer you saved. Refuse the id with any other text or sender.
+3. Refuse a change whose `Base` isn't the file you hold, or that names a page the file doesn't have.
+4. Decide each record: do this person's scope, the PDF's own permissions and its signatures allow the
+   change? Judge an edit or a deletion by the owner in the row you hold, or in the file, never by the
+   one in the record you were sent. Refuse a record that puts an annotation, new or old, in a group
+   this person may not set, or takes its group away. Their own group is always allowed. Refuse a reply
+   whose parent you don't know, and decide linked records, such as a note and its popup, together.
+   The viewers apply your rows without asking.
+5. Number what you accept. In the record's JSON, set `rev.n` to one more than in the row it replaces,
+   or to 1 for a new one, and leave `rev.session` alone. Then write who it belongs to. A record with
+   `data` takes `importedBy` as `null`, `modifiedBy` as the sender's user id, and for a new annotation
+   also `userId` and `createdBy` as that id and `author` as their display name. For an edit, take those
+   three from the row you hold, or from the annotation in the file. A deletion has an `owner` instead
+   of `data`, with exactly `author`, `userId`, `createdBy` and `groupId`: copy it from the same place,
+   or fill in the sender when you know no such annotation. An edit that brings a deleted annotation
+   back finds its owner there. Change nothing else, and store rows by their `Key`, deletions included.
+6. Save the rows and the answer together. Send the accepted rows to the other copies after that, with
+   the files they name.
+
+Upstream keeps [JSON examples] of submissions with their expected results, for testing a server in
+another language.
+
+> [!IMPORTANT]
+> Don't pass an accepted record on with the number it came with. When two people edited the same
+> version, both records have the same number, and the viewers settle it by session. About half the
+> time they show the edit you accepted first, while your server holds the other, with no error.
+
+[JSON examples]: https://github.com/embedpdf/embed-pdf-viewer/tree/main/packages/engine/core/fixtures/sync
+[Upstream's server guide]: https://www.embedpdf.com/docs/engine/annotations/sync#on-your-server
 
 ### Keep unanswered edits across restarts
 
@@ -183,11 +230,20 @@ user, and returns `null` when another writer holds it, which fails the open with
 - `Release` gives the slot back. It isn't asynchronous and runs on the viewer's own thread, so don't
   block in it. Refuse a commit that comes after it.
 
+> [!IMPORTANT]
+> What you store can be sensitive: the text of comments, attached files and pictures, and the content
+> of a deleted annotation until the server has confirmed the deletion. Replies that went with it can
+> stay longer. Keep each slot where only its
+> user can read it. It can also hold the only copy of edits nobody else has, so don't delete it when
+> the person signs out or loses access. Ask them first, and close the document before you do.
+
 Within a list, an entry with a value replaces the one with its key in place, or goes last when the
 key is new. An entry with `null` removes it. Keep every list in that order, because it decides which
 annotation is on top, and store `Json` and `ChangeJson` unchanged. The library's own tests include
 [a storage that keeps each slot in a file], a starting point rather than a supported class: its
-reservation holds within one process only.
+reservation holds within one process only. No test suite for a storage ships with the packages. Test
+at least a retried commit, a stale one, a second writer, a commit after `Release`, and that every
+list comes back in its order.
 
 [a storage that keeps each slot in a file]: https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/0.0.0-dotnet.12/platforms/dotnet/EmbedPDF.Viewer.Tests/SyncStorageTests.cs
 
@@ -323,6 +379,11 @@ images, 16 MiB of record JSON and 50 MiB in all. `StringifySnapshot` throws `inv
 them, which is why the snapshot example splits first. `SplitSnapshot` itself throws only when a
 single record with its bytes doesn't fit. The same four numbers limit the records of one author that
 wait for an annotation they need.
+
+An apply can also throw `sync-too-complex`, when one author's records pass those limits and refusing
+one forces it to decide the others again, more than eight times over. Nothing of that change is
+applied. Go on with the next change, and apply this one again once the annotations it waits for have
+arrived, or have the sender split it into smaller ones.
 
 Applying gets slow long before those limits: in one test, a snapshot of 1,600 records took 4.5
 seconds and one of 3,200 took 22. Engine calls on other documents wait until it ends. Smaller

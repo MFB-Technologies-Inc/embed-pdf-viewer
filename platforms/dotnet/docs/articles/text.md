@@ -95,6 +95,14 @@ of the way down, smoothly. Change either with
 <xref:EmbedPDF.SearchCapability.UpdateSettingsAsync*>. The settings belong to the viewer, so they
 apply to every document in it.
 
+Your user can tap a hit to make it the active one. `tap` is the point in your viewport and `stage`
+the document's <xref:EmbedPDF.StageCapability>:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Text.cs#tap-hit)]
+
+The index counts in the list of every hit, so don't take it from the hits of one page. On a page with
+turned text, test against each segment's `Quad` instead of its `Rect`.
+
 Searching needs the `doc.text.search` permission, and
 <xref:EmbedPDF.SearchCapability.CanSearchAsync*> says whether you have it. Pass `snippets: true`
 to ask about snippets as well.
@@ -150,6 +158,19 @@ hub](plugins.md#the-pointer-hub), the default tool already selects text, with a 
 word and a triple click for a line, on a page whose [text is
 loaded](viewing.md#with-stagereadermodel). `StageReaderModel` passes on the drags but [not the
 double and triple clicks](viewing.md#with-stagereadermodel).
+
+#### Handles on a touch screen
+
+A finger selects a word first, with a long press, and then drags a handle at either end. The packages
+draw no handles. Put yours at `Start` and `End` of `GetSnapshotAsync`: each has the page, the first
+or last character's `Rect` and its [`Advance`](#turned-text-and-right-to-left-text). `moves` are the
+points under the finger, in page space:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Text.cs#selection-handles)]
+
+`ExtendToAsync` moves one end and leaves the other. The end that stays is where the selection began,
+which can be either one, so the sample starts a new selection at the other handle first. Either
+handle can be dragged past the other.
 
 ### Select from code
 

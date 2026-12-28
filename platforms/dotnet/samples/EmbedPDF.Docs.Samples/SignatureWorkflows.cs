@@ -337,6 +337,33 @@ public static class SignatureWorkflows
         #endregion
     }
 
+    public static async Task WhoSigned(SignatureCapability signatures)
+    {
+        #region who-signed
+        await signatures.RefreshAsync();
+        foreach (var verdict in await signatures.ValidateAsync())
+        {
+            // A changed file can still have a trusted path, and a document timestamp has its authority's.
+            if (verdict.Signature.Kind != SignatureKind.Signature || verdict.Summary != SignatureSummary.Valid) continue;
+            if (verdict.Path is not [var signer, ..]) continue;
+
+            using var certificate = X509CertificateLoader.LoadCertificate(signer.Span);
+            foreach (var part in certificate.SubjectName.EnumerateRelativeDistinguishedNames())
+            {
+                if (part.HasMultipleElements) continue;
+                switch (part.GetSingleElementType().Value)
+                {
+                    case "2.5.4.10": Console.WriteLine($"Organization: {part.GetSingleElementValue()}"); break;
+                    case "2.5.4.6": Console.WriteLine($"Country: {part.GetSingleElementValue()}"); break;
+                }
+            }
+
+            // Empty when the certificate has no address.
+            Console.WriteLine($"Email: {certificate.GetNameInfo(X509NameType.EmailName, forIssuer: false)}");
+        }
+        #endregion
+    }
+
     public static async Task DocumentLine(SignatureCapability signatures, CancellationToken stop)
     {
         #region document-line

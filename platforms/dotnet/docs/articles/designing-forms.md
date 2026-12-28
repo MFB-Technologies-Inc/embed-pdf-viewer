@@ -69,6 +69,7 @@ A field's settings and its look are apart. The look belongs to a widget, one box
 | `caption` | A push button's text |
 | `layout` | Where a push button's text sits: `caption`, `image`, `caption-below`, `caption-above`, `caption-right`, `caption-left` or `caption-over` |
 | `rect` | Where the widget stands: `x`, `y`, `width`, `height` |
+| `box` | The frame of the contents before the turn, with the same members as `rect`. For [turning a widget](#style-move-and-turn-a-widget) |
 | `rotation` | A quarter turn clockwise: 0, 90, 180 or 270 |
 | `actions` | What it does when it's used: see [Widget actions](#widget-actions) |
 
@@ -76,6 +77,14 @@ A field's settings and its look are apart. The look belongs to a widget, one box
 
 A field turns by quarter turns only, since that's all a PDF field can hold. If a page is stored
 sideways, turn the page with the page editor before you place fields.
+
+`{ "rotation": 90 }` turns the whole box about its middle, so a wide box stands upright and covers
+other things on the page. To turn only what's inside it, as Acrobat's Orientation does, send `rotation`
+and `box` together. `box` is the frame the contents are laid out in before the turn. For 90 and 270 it
+has the widget's own sides swapped, and for 180 and 0 it's the widget's `Bounds` as they are. A new
+`rect` can't come with a new `rotation`: that throws `invalid-input`.
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DesigningForms.cs#turn)]
 
 To restack a widget, use `ReorderAsync` on the document's <xref:EmbedPDF.AnnotationCapability> with
 the widget's ref. It works only while the `form-edit` tool is active and throws `not-found`
@@ -86,7 +95,13 @@ otherwise.
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DesigningForms.cs#change)]
 
 A property you leave out of a <xref:EmbedPDF.FormFieldPatch> stays as it is. To take a setting
-away, name it in `Clear`. `Name` renames the last part of the dotted path; the parts before it stay.
+away, name it in `Clear`. Setting and clearing the same one is refused with `invalid-input`.
+
+- `Name` renames the last part of the dotted path; the parts before it stay. A name with a dot in it
+  is refused.
+- `Options` replaces the whole list. A chosen value that's no longer in it is lost, with no error,
+  unless the field is a drop-down people can type in. Read the value first if you need it.
+- `MaxLength` below the length of the text already in the field is refused.
 
 ### What a field is for
 
@@ -121,8 +136,23 @@ Lowercase `mm` is the month and uppercase `MM` the minutes. Separate the parts w
 `-`, `.` or `,`, and the parts of a time with `:`. A pattern has up to 64 characters and each part
 once. A time is the hour, then `:MM`, then `:ss` and `tt` if you want them; `HH` alone is refused.
 `Date` needs a date and may add a time; `Time` holds a time only. `Other` is what you read
-for a format the viewer doesn't recognize, and you can't write it. The packages have no call that
-formats or parses a date with a pattern.
+for a format the viewer doesn't recognize, and you can't write it.
+
+The packages have no call that formats a date with a pattern, and a pattern isn't a .NET format
+string: there `MM` is the month and `mm` the minutes. Passed to `DateTime.ToString` as it is,
+`dd/mm/yyyy` writes the minutes where the month goes, and the field can take the wrong date without
+an error. Swap the two first:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DesigningForms.cs#date-text)]
+
+Here `picked` is what your date picker returned:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DesigningForms.cs#write-date)]
+
+The page then shows the date in the pattern, but the value keeps the text as it was written: `3-1-26`
+typed into a `dd/mm/yyyy` field is accepted and reads back as `3-1-26`. So don't expect
+`DateTime.ParseExact` with the pattern to read every value a person typed. Set the value from your own
+date picker when you need it exact.
 
 ### Scripts and calculations
 
@@ -260,6 +290,11 @@ such as `fields:fill:group=buyer` and `fields:sign:group=buyer`, in place of `do
 Groups decide who changes a field, not who sees it: everyone who may read the form sees every
 value.
 
+A total that a script calculates can belong to another group, or to nobody in particular. With [document
+JavaScript](actions.md#run-document-javascript) on, filling in the number it's calculated from writes
+both in one change, although the person can't set the total by hand. With JavaScript off the total
+stays as it was, and an entry for it in `SetValuesAsync` comes back in `Failed`.
+
 ## Copy and repeat
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DesigningForms.cs#copies)]
@@ -337,6 +372,16 @@ this document:
 `DroppedJson` lists what was left out and why: `name-conflict`, `no-field`, `unsupported-kind`,
 `script-not-allowed` or `unsupported-action`. A field whose name the document already has isn't
 copied.
+
+A bundle holds at most 10,000 fields and widgets together, 2,000 pages, 2,000 pictures, 16 MiB of
+JSON and 50 MiB in all, and a picture in it at most 40 million pixels. Past a limit the export or the
+import throws and names it. They can't be changed, so export a larger form in parts, by passing
+fields to `ExportAsync`.
+
+A bundle carries a version number, and an import takes only the one it knows, which is still 1.
+Bundles from earlier previews import: settings they don't have yet get their defaults. A
+bundle with another version throws `invalid-input`. Nothing promises that a later release reads
+today's bundles, so if you store them, keep the template PDF too.
 
 To move answers and not fields, use
 [`ExportValuesAsync`](forms-and-signatures.md#export-and-import-values). Bundles are the viewer's

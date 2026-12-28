@@ -45,7 +45,8 @@ before it. Read the page list again after an edit for the new order.
 
 Several pages move as one block, in the order you name them. An empty list throws `invalid-input`,
 and so does one that repeats a page, except in `DuplicateAsync`, or a move next to one of the pages
-that move. A page the document doesn't have throws `not-found`.
+that move. A page the document doesn't have throws `not-found`. An edit that throws leaves the
+document as it was and adds no undo step.
 
 A deleted page takes its annotations with it. A form field on it stays in the form with its value,
 but shows nowhere.
@@ -221,6 +222,10 @@ own list. `AttachmentHome.Page` is a file pinned to a page as an annotation, lis
 left out. `RevealAsync` selects that annotation and, with the stage plugin, scrolls to it. To make
 one, see [Attach a file to a page](stamps.md#attach-a-file-to-a-page).
 
+A panel can keep its selected rows in the plugin. `SelectAsync` replaces the selection, an empty list
+clears it, and `GetSelectedAsync` returns the files in the order you gave them, without any that were
+removed since. It isn't the page's selection: only `RevealAsync` selects the annotation.
+
 `DownloadAsync` throws `invalid-input` for a file that unpacks to more than 256 MB, and for an entry
 that names a file but holds no content.
 
@@ -286,10 +291,12 @@ throws `invalid-input` here: set it with `UpdateAsync`.
 
 ## Follow changes
 
-Your own edits, an undo and other sessions' edits all arrive as events. Page changes come on the
-viewer's document events, and every other part has an `ObserveEvents` of its own. Here `reloadPages`
-and `reloadOutline` read the lists again, and `stop` is a token you cancel when the view goes away.
-The outline reports nothing until it's loaded, your own edits included, so call its
+Your own edits and an undo arrive as events. Nobody else's do, because [sync](sync.md) carries
+annotations only. A file attached to a page is an annotation, so it does sync. It raises annotation
+events, not attachment events, and one from another person can appear in the list. Page changes come
+on the viewer's document events, and every other part has an `ObserveEvents` of its own. Here
+`reloadPages` and `reloadOutline` read the lists again, and `stop` is a token you cancel when the
+view goes away. The outline reports nothing until it's loaded, your own edits included, so call its
 `EnsureLoadedAsync` once you follow it:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DocumentStructure.cs#events)]

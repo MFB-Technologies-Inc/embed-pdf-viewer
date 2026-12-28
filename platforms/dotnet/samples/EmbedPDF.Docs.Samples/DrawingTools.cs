@@ -304,6 +304,53 @@ public static class DrawingTools
         #endregion
     }
 
+    public static async Task FeetAndInches(MeasurementCapability measurement, PageRef page)
+    {
+        #region feet-and-inches
+        // 1/4 inch on paper is 1 foot. The preset works out the feet in one point.
+        var here = new MeasurementPageTarget.Page(page);
+        await measurement.SetPresetAsync(here, "imperial-quarter");
+
+        if ((await measurement.GetPageScaleAsync(page)).Measure is { } scale)
+        {
+            await measurement.SetScaleAsync(here, scale with
+            {
+                // Whole feet, then what's left in inches, to the nearest 1/16.
+                Distance =
+                [
+                    new PdfNumberFormat("ft") { Conversion = 1 },
+                    new PdfNumberFormat("in") { Conversion = 12, Fraction = MeasureFraction.Fraction, Precision = 16 },
+                ],
+            });
+        }
+        #endregion
+    }
+
+    public static async Task OwnRatio(MeasurementCapability measurement, PageRef page)
+    {
+        #region own-ratio
+        // Paper and Real are lengths in the same unit. Unit is what the labels read in.
+        // The list replaces the built-in presets, so name those you want to keep.
+        await measurement.UpdateSettingsAsync(new MeasurementConfig
+        {
+            Presets = [new ScalePreset("detail-25", "1:25", Paper: 1, Real: 25, Unit: "mm")],
+        });
+        await measurement.SetPresetAsync(new MeasurementPageTarget.Page(page), "detail-25");
+        #endregion
+    }
+
+    public static async Task Caption(AnnotationCapability annotations, AnnotationRef distance)
+    {
+        #region caption
+        await annotations.UpdateAsync(distance, new LineAnnotationPatch
+        {
+            CaptionEnabled = true,
+            CaptionPosition = AnnotationCaptionPosition.Top,
+            Leader = new AnnotationLineLeader(20) { Extension = 5, Offset = 2 },
+        });
+        #endregion
+    }
+
     public static async Task Calibrate(
         MeasurementCapability measurement, Func<Task<(double Value, string Unit)?>> askLength, CancellationToken stop)
     {

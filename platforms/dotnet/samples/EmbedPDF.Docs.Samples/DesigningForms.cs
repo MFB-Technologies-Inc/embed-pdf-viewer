@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using EmbedPDF;
 
@@ -129,6 +130,49 @@ public static class DesigningForms
             Purpose = "date-signed",
             Format = new FormFieldFormat.Date("yyyy-mm-dd"),
         });
+        #endregion
+    }
+
+    #region date-text
+    /// <summary>Writes a date the way a field's pattern says, such as "dd/mm/yyyy".</summary>
+    public static string DateText(DateTime date, string pattern)
+    {
+        // In a PDF pattern mm is the month and MM the minutes. In .NET it's the other way round.
+        string format = string.Concat(pattern.Select(c => c switch { 'm' => 'M', 'M' => 'm', _ => c }));
+        // The form reads month names in English. A single letter alone needs the % in .NET.
+        return date.ToString(format.Length == 1 ? "%" + format : format, CultureInfo.InvariantCulture);
+    }
+    #endregion
+
+    public static async Task WriteDate(FormCapability form, FormField field, DateTime picked)
+    {
+        #region write-date
+        if (field.Format is FormFieldFormat.Date { Pattern: var pattern })
+        {
+            FormSetValueResult result = await form.SetValueAsync(field.FieldRef, new FormValueInput.Value(DateText(picked, pattern)));
+            Console.WriteLine(result.Status);
+        }
+        #endregion
+    }
+
+    public static async Task Turn(FormCapability form, AnnotationRef widget)
+    {
+        #region turn
+        if (await form.GetWidgetAnchorAsync(widget) is { Bounds: var at })
+        {
+            // The same middle, with the sides swapped: the box stays and the text in it turns.
+            await form.UpdateWidgetAsync(widget, JsonSerializer.Serialize(new
+            {
+                rotation = 90,
+                box = new
+                {
+                    x = at.X + (at.Width - at.Height) / 2,
+                    y = at.Y + (at.Height - at.Width) / 2,
+                    width = at.Height,
+                    height = at.Width,
+                },
+            }));
+        }
         #endregion
     }
 

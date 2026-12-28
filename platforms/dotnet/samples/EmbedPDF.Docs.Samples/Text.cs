@@ -201,4 +201,59 @@ public static class Text
         }
         #endregion
     }
+
+    public static async Task TapHit(StageCapability stage, SearchCapability search, PdfPoint tap)
+    {
+        #region tap-hit
+        if (await stage.GetPageAtAsync(tap) is { } on)
+        {
+            var hits = await search.GetHitsAsync();
+            for (var index = 0; index < hits.Count; index++)
+            {
+                if (hits[index].Page != on.Page || !hits[index].Segments.Any(s => Contains(s.Rect, on.Point))) continue;
+
+                await search.GoToHitAsync(index); // makes it the active hit and scrolls to it
+                break;
+            }
+        }
+
+        static bool Contains(PdfRect rect, PdfPoint point) =>
+            point.X >= rect.X && point.X <= rect.X + rect.Width
+            && point.Y >= rect.Y && point.Y <= rect.Y + rect.Height;
+        #endregion
+    }
+
+    public static async Task DragHandle(
+        SelectionCapability selection, bool startHandle, IAsyncEnumerable<(PageRef Page, PdfPoint Point)> moves)
+    {
+        #region selection-handles
+        var selected = await selection.GetSnapshotAsync();
+        if (selected is not { Start: { } start, End: { } end }) return;
+
+        // The other end has to stay put, so the drag starts a new selection there.
+        var stays = startHandle ? end : start;
+        var anchor = new PdfPoint(stays.Rect.X + (stays.Rect.Width / 2), stays.Rect.Y + (stays.Rect.Height / 2));
+        var begun = false;
+
+        try
+        {
+            await foreach (var (page, point) in moves)
+            {
+                await selection.EnsureLoadedAsync(page);
+                if (!begun)
+                {
+                    // Until the finger is over text, the old selection stays as it is.
+                    if (!await selection.IsOverTextAsync(page, point)) continue;
+                    if (!await selection.BeginGestureAtAsync(stays.Page, anchor)) return;
+                    begun = true;
+                }
+                await selection.ExtendToAsync(page, point);
+            }
+        }
+        finally
+        {
+            if (begun) await selection.EndGestureAsync(); // raises SelectionEvent.Committed: show the menu again
+        }
+        #endregion
+    }
 }

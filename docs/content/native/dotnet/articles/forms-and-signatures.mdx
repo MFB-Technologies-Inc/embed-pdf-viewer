@@ -104,8 +104,9 @@ they had when the file was saved.
 
 [FormField](/docs/native/dotnet/reference/embedpdf-viewer#api-fe1972bd2ab0cebb93a03d0a) also carries `Placeholder`, `Purpose`, `Format`, `Assignment`,
 `NoExport`, `AlternateName` (the tooltip) and `LockedBy`, the signature that locked it. For a date
-picker, read the pattern from `Format` and write the date as text in that pattern: the packages
-don't format or parse dates with a pattern for you. Who created the field and when is in
+picker, read the pattern from `Format` and write the date as text in that pattern.
+[Dates and times](/docs/native/dotnet/articles/designing-forms#dates-and-times) has the code, because a .NET format string
+means something else by `mm`. Who created the field and when is in
 `FieldsJson` only, as `createdBy` and `createdAt`.
 
 One field can show in several places. Each is a widget, with a page and a position. Here `name` is
@@ -122,6 +123,18 @@ foreach (var widget in await form.GetWidgetsAsync(name))
     Console.WriteLine($"page {widget.Page.PageObjectNumber}, {widget.Bounds}");
 }
 ```
+
+### A field that reads but won't change
+
+A few PDFs store a field inside another object, with no object number of its own. It has a value to
+read, and its `FieldRef` is an [FormFieldRef.Fqn](/docs/native/dotnet/reference/embedpdf-viewer#api-3a3d170f1385d6ac3ccccd11), its full name. `GetFillItemsAsync`
+leaves it out, though `CanFillAsync` can still say `true`. Setting or changing it throws `not-found`,
+and [repairing](/docs/native/dotnet/articles/designing-forms#repair-a-broken-form) the form can't fix it.
+
+It also takes other fields down with it. `SetValuesAsync` and `ImportValuesAsync` don't throw, but
+they change nothing and list every entry in `Failed`. `ResetAsync` without a list throws
+`invalid-input`. So pass the other fields only: those whose `FieldRef` is a
+[FormFieldRef.ObjectNumber](/docs/native/dotnet/reference/embedpdf-viewer#api-a50a00947e93eebdca600b62).
 
 ### Image fields
 
@@ -193,6 +206,21 @@ font.
 
 The rendered page already shows the saved values, so cover them or remove your control when it
 isn't in use.
+
+### Screen readers
+
+Narrator and other screen readers know only what your controls tell them. The rendered page is a
+picture to them. Pass on three members of [FormFillItem](/docs/native/dotnet/reference/embedpdf-viewer#api-0698968401a2113a6c43f225):
+
+| Member     | What it says                                                                                                                                                            | In WPF                                   | In WinUI and .NET MAUI                                                                     |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `Label`    | The field's `AlternateName`, or its full name without one. A radio button's adds its option, and a field of a named group, or one anyone may fill in, adds who it's for | `AutomationProperties.Name`              | `AutomationProperties.Name`; `SemanticProperties.Description`                              |
+| `Hint`     | A sentence about the field, in the viewer's language. Only a `date-signed` field this person may fill in has one, and it's `null` for the rest                          | `AutomationProperties.HelpText`          | `AutomationProperties.HelpText`; `SemanticProperties.Hint`                                 |
+| `Required` | The field has to be filled in                                                                                                                                           | `AutomationProperties.IsRequiredForForm` | `AutomationProperties.IsRequiredForForm`; MAUI has no member for it, so put it in the hint |
+
+`Placeholder` and the tint aren't enough: the first is gone once people type, and the second is only
+a color. A label can only be as good as the form. Where `Label` reads like `applicant.addr_2`, set an
+[`AlternateName`](/docs/native/dotnet/articles/designing-forms#change-a-field) in the design.
 
 ### Move between fields
 
@@ -375,12 +403,89 @@ limited to [their own group's fields](/docs/native/dotnet/articles/permissions#l
 Between two people, close the document and open a fresh copy. `ResetAsync` isn't enough: it leaves
 photos and drawn signatures in place.
 
+This class puts the pieces together. `send` hands the answers to your server:
+
+```csharp
+/// <summary>One form, filled in by one person after another, in a viewer with the scope above.</summary>
+public sealed class FormKiosk(PdfViewer viewer, byte[] blankForm, Func<string, Task> send)
+{
+    readonly SemaphoreSlim turn = new(1, 1); // one start or submit at a time
+    DocumentInfo? document;
+
+    /// <summary>The form on screen: draw its controls from here.</summary>
+    public FormCapability? Form { get; private set; }
+
+    /// <summary>Shows an empty form. Closing the one before drops everything typed in it.</summary>
+    public async Task StartAsync()
+    {
+        await turn.WaitAsync();
+        try { await OpenBlankAsync(); }
+        finally { turn.Release(); }
+    }
+
+    async Task OpenBlankAsync()
+    {
+        Form?.Dispose();
+        Form = null;
+        if (document is { } last)
+        {
+            document = null;
+            await viewer.CloseAsync(last);
+        }
+
+        document = await viewer.OpenAsync(blankForm);
+        Form = await viewer.GetFormAsync(document);
+        await Form.RefreshAsync();
+    }
+
+    /// <summary>Sends the answers and starts over, or moves to what's still wrong and answers false. Also false while another call runs.</summary>
+    public async Task<bool> SubmitAsync()
+    {
+        // A second tap must not send the next person's empty form.
+        if (!await turn.WaitAsync(0)) return false;
+        try { return await SendAsync(); }
+        finally { turn.Release(); }
+    }
+
+    async Task<bool> SendAsync()
+    {
+        if (Form is not { } form) return false;
+
+        FormValuesValidation check = await form.ValidateValuesAsync();
+        // A read-only field isn't the visitor's to fill in.
+        FormField? wrong = check.Missing.FirstOrDefault(field => !field.ReadOnly) ?? check.Invalid.FirstOrDefault()?.Field;
+        if (wrong is not null)
+        {
+            await form.FocusAsync(wrong.FieldRef);
+            return false;
+        }
+
+        // When sending throws, the answers are still on screen to try again.
+        await send(await form.ExportValuesAsync());
+        await OpenBlankAsync();
+        return true;
+    }
+}
+```
+
+Call `StartAsync` for each new person, and also when nobody has touched the form for a while: a
+visitor who walks away leaves their answers on the screen. Set the text of a control on its field
+before `SubmitAsync`, or the answer isn't sent. Disable your button and stop your idle timer while
+`SubmitAsync` runs, so that neither touches the form of the next person. Draw `Missing` and
+`Invalid` next to the fields too, because without `Stage` `FocusAsync` only reaches a field with a
+control attached.
+
+The JSON has no pictures. If the form has image fields, call `SaveAsync` in `SubmitAsync` where the
+answers are sent, because the document is closed when it returns. Add `doc.download` to the scope too:
+without it the save throws `permission-denied`.
+
 Signing can lock fields. `CanFillAsync` is `false` for a locked one, writing to it throws
 `permission-denied`, and `LockedBy` says which signature did it.
 
 `FormSnapshot.FormKind` is `Xfa` for an XFA form. The viewer never runs XFA: if the file also has
 regular fields, those work, and if it doesn't, there's nothing to fill in. A field whose
-`Recovered` is true was missing from the form's own list. It fills in like the others, and
+`Recovered` is true was missing from the form's own list. It fills in like the others, unless it's
+[stored inside another object](/docs/native/dotnet/articles/forms-and-signatures#a-field-that-reads-but-wont-change), and
 [repairing](/docs/native/dotnet/articles/designing-forms#repair-a-broken-form) fixes the file for other apps.
 
 ## Sign
@@ -503,6 +608,37 @@ foreach (var verdict in await signatures.ValidateAsync())
 > it was the person you expect, [compare the
 > certificate](/docs/native/dotnet/articles/signature-workflows#check-that-everyone-signed).
 
+For the organization, country or email address in the certificate, read `Path[0]` with .NET's own
+classes. `Path` is `null` unless you trust the signer, but a trusted path doesn't make the signature
+good: a changed file still has one. So check that `Summary` is `Valid` first. The sample also skips
+document timestamps, whose path is the timestamp authority's:
+
+```csharp
+await signatures.RefreshAsync();
+foreach (var verdict in await signatures.ValidateAsync())
+{
+    // A changed file can still have a trusted path, and a document timestamp has its authority's.
+    if (verdict.Signature.Kind != SignatureKind.Signature || verdict.Summary != SignatureSummary.Valid) continue;
+    if (verdict.Path is not [var signer, ..]) continue;
+
+    using var certificate = X509CertificateLoader.LoadCertificate(signer.Span);
+    foreach (var part in certificate.SubjectName.EnumerateRelativeDistinguishedNames())
+    {
+        if (part.HasMultipleElements) continue;
+        switch (part.GetSingleElementType().Value)
+        {
+            case "2.5.4.10": Console.WriteLine($"Organization: {part.GetSingleElementValue()}"); break;
+            case "2.5.4.6": Console.WriteLine($"Country: {part.GetSingleElementValue()}"); break;
+        }
+    }
+
+    // Empty when the certificate has no address.
+    Console.WriteLine($"Email: {certificate.GetNameInfo(X509NameType.EmailName, forIssuer: false)}");
+}
+```
+
+An authority checks what it puts there, so these are only as good as the authority you trust.
+
 By default `ValidateAsync` counts unsaved changes. `Summary` is then what a save would write,
 `PersistedSummary` what the opened file says, and `InvalidationPredicted` means that saving breaks
 the signature. Pass a [SignatureValidateRequest](/docs/native/dotnet/reference/embedpdf-viewer#api-eb035ffde99767db23a1272b) with `Until` set to `Persisted` to
@@ -515,7 +651,10 @@ signature itself invalid: only the time is the signer's word again.
 
 `Revocation` says whether a certificate was withdrawn, and `Unknown` leaves the summary as it was.
 Show "not revoked" only when it is `Good` and `RevocationAnswered` is `true`, because a certificate
-that needs no answer reads `Good` too. The answers come from the file. To fetch missing ones, set
+that needs no answer reads `Good` too. Some certificates say that they can't be withdrawn, such as
+the ones a signing service issues for a few minutes ("validity assured, short term", or `noRevAvail`
+with no address to ask). The viewer asks nobody about those, and `LongTerm` needs no answer for
+them. The answers come from the file. To fetch missing ones, set
 `SignatureConfig.ValidationRevocation`, a [transport](/docs/native/dotnet/articles/signature-workflows#timestamp-signatures)
 and [trust](/docs/native/dotnet/articles/forms-and-signatures#trust-from-your-own-server): without trusted certificates nothing is asked. The cost is
 privacy: each check, also the one when a document opens, then tells the issuer that someone is
@@ -687,3 +826,8 @@ so say "not checked", and look in `TrustGaps` for which source failed and why.
 > `Qualification` are always `null` here, because no native source reads the EU lists' service
 > records. A certificate from an EU list makes a signature trusted, not qualified. Ask your server
 > when you need the qualified answer.
+
+The packages have no test trust lists and no reader to try them with. To test the trusted-list path,
+build the entries your server would send from [certificates you made
+yourself](/docs/native/dotnet/articles/signature-workflows#test-without-a-certificate-authority), pass them to `SetTrust`, and
+check that `TrustedThrough` names your list. Test the reading of the real lists on your server.

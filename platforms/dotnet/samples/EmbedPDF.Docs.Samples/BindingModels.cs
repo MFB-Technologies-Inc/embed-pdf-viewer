@@ -101,6 +101,21 @@ public static class BindingModels
         #endregion
     }
 
+    public static void ThumbnailStrip(StageReaderModel stage, IReadOnlyList<PageInfo> pages, Action<int> markCurrent)
+    {
+        #region thumbnail-strip
+        stage.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(StageReaderModel.PageIndex)) markCurrent(stage.PageIndex);
+        };
+        markCurrent(stage.PageIndex);
+
+        // Call this when a thumbnail is clicked.
+        async Task GoToAsync(int index) => await stage.Stage.GoToPageAsync(pages[index].Page);
+        #endregion
+        _ = GoToAsync(0);
+    }
+
     public static async Task History(PdfViewer viewer, DocumentInfo document)
     {
         #region history-model

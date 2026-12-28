@@ -296,6 +296,20 @@ if (thumbnails.GetImage(pages[0].Page) is { } image)
 to the page as shown. Its page list is a snapshot, so make a new model after a page edit that
 rotates, inserts or removes pages.
 
+To mark the page your user is on and go to the one they click, add the `Stage` plugin. `stage` is the
+reader's [StageReaderModel](/docs/native/dotnet/reference/embedpdf-models#api-65804adcd4c8ff80011b1a7c) and `markCurrent` redraws your list:
+
+```csharp
+stage.PropertyChanged += (_, e) =>
+{
+    if (e.PropertyName == nameof(StageReaderModel.PageIndex)) markCurrent(stage.PageIndex);
+};
+markCurrent(stage.PageIndex);
+
+// Call this when a thumbnail is clicked.
+async Task GoToAsync(int index) => await stage.Stage.GoToPageAsync(pages[index].Page);
+```
+
 An edit doesn't replace a thumbnail by itself. `GetRevision` rises for the page, and you call
 `LoadAsync` again. Do the same when `GetImage` answers `null` for a page you loaded earlier: the
 model keeps a limited number of pictures and drops the oldest.

@@ -214,6 +214,11 @@ yourself: here `viewer` is a started <xref:EmbedPDF.PdfViewer> and `document` a
 to the page as shown. Its page list is a snapshot, so make a new model after a page edit that
 rotates, inserts or removes pages.
 
+To mark the page your user is on and go to the one they click, add the `Stage` plugin. `stage` is the
+reader's <xref:EmbedPDF.Models.StageReaderModel> and `markCurrent` redraws your list:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/BindingModels.cs#thumbnail-strip)]
+
 An edit doesn't replace a thumbnail by itself. `GetRevision` rises for the page, and you call
 `LoadAsync` again. Do the same when `GetImage` answers `null` for a page you loaded earlier: the
 model keeps a limited number of pictures and drops the oldest.
