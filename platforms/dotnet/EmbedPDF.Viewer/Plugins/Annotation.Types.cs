@@ -115,7 +115,8 @@ public sealed record AnnotationComment(AnnotationRef AnnotationRef, string? Auth
 /// <param name="Replies">Its replies, oldest first.</param>
 /// <param name="Status">Its review status, if any.</param>
 /// <param name="MarkedBy">Who marked it.</param>
-public sealed record AnnotationCommentThread(AnnotationComment Root, IReadOnlyList<AnnotationComment> Replies, string? Status, IReadOnlyList<string> MarkedBy);
+/// <param name="GroupedParts">The comments of the annotations grouped with one in the thread, such as the strikeout of a suggested replacement. They aren't replies.</param>
+public sealed record AnnotationCommentThread(AnnotationComment Root, IReadOnlyList<AnnotationComment> Replies, string? Status, IReadOnlyList<string> MarkedBy, IReadOnlyList<AnnotationComment> GroupedParts);
 
 /// <summary>What this session may do to a comment.</summary>
 /// <param name="CanReply">Reply to it.</param>
@@ -386,7 +387,7 @@ internal static partial class Ffi
     internal static AnnotationComment ToPublic(GA.AnnotationComment c) => new(ToPublic(c.AnnotationRef), c.Author, c.Contents, c.ModifiedAt);
 
     internal static AnnotationCommentThread ToPublic(GA.AnnotationCommentThread t) =>
-        new(ToPublic(t.Root), [.. t.Replies.Select(ToPublic)], t.Status, t.MarkedBy);
+        new(ToPublic(t.Root), [.. t.Replies.Select(ToPublic)], t.Status, t.MarkedBy, [.. t.GroupedParts.Select(ToPublic)]);
 
     internal static AnnotationCommentPermissions ToPublic(GA.AnnotationCommentPermissions p) =>
         new(p.CanReply, p.CanEditText, p.CanDelete, p.CanSetStatus, p.CanDeleteThread);

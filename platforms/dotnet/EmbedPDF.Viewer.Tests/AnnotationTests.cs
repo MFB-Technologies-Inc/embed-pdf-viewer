@@ -353,6 +353,26 @@ public sealed class AnnotationTests
     }
 
     [Fact]
+    public async Task AThreadHasTheCommentsOfItsGroupedParts()
+    {
+        var (viewer, document, annotations) = await Opened("report");
+        await using var _v = viewer;
+        var page = (await viewer.GetPagesAsync(document))[0].Page;
+        var root = await annotations.CreateAsync(new SquareAnnotationDraft(new PdfRect(72, 72, 100, 50)) { Contents = "Root" }, page);
+        AnnotationCommonFields Joined(AnnotationReplyType type) => new() { Reply = new AnnotationReply(root) { Type = type } };
+        var part = await annotations.CreateAsync(new SquareAnnotationDraft(new PdfRect(72, 140, 100, 50)) { Contents = "Part", Common = Joined(AnnotationReplyType.Group) }, page);
+        var reply = await annotations.CreateAsync(new NoteAnnotationDraft(new PdfRect(72, 72, 24, 24)) { Contents = "Reply", Common = Joined(AnnotationReplyType.Reply) }, page);
+        using var threads = annotations.GetThreads();
+
+        var thread = await threads.GetThreadAsync(part);
+
+        Assert.NotNull(thread);
+        Assert.Equal(root, thread.Root.AnnotationRef);
+        Assert.Equal((reply, "Reply"), Assert.Single(thread.Replies.Select(c => (c.AnnotationRef, c.Contents))));
+        Assert.Equal((part, "Part"), Assert.Single(thread.GroupedParts.Select(c => (c.AnnotationRef, c.Contents))));
+    }
+
+    [Fact]
     public async Task ADisposedCapabilitysSubCapabilitiesAreInstanceClosed()
     {
         var (viewer, _, annotations) = await Opened("report");

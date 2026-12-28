@@ -793,9 +793,11 @@ EmbedPDF.AnnotationCommentPermissions.Deconstruct(out bool CanReply, out bool Ca
 EmbedPDF.AnnotationCommentPermissions.Equals(EmbedPDF.AnnotationCommentPermissions? other) -> bool
 EmbedPDF.AnnotationCommentThread
 EmbedPDF.AnnotationCommentThread.<Clone>$() -> EmbedPDF.AnnotationCommentThread!
-EmbedPDF.AnnotationCommentThread.AnnotationCommentThread(EmbedPDF.AnnotationComment! Root, System.Collections.Generic.IReadOnlyList<EmbedPDF.AnnotationComment!>! Replies, string? Status, System.Collections.Generic.IReadOnlyList<string!>! MarkedBy) -> void
-EmbedPDF.AnnotationCommentThread.Deconstruct(out EmbedPDF.AnnotationComment! Root, out System.Collections.Generic.IReadOnlyList<EmbedPDF.AnnotationComment!>! Replies, out string? Status, out System.Collections.Generic.IReadOnlyList<string!>! MarkedBy) -> void
+EmbedPDF.AnnotationCommentThread.AnnotationCommentThread(EmbedPDF.AnnotationComment! Root, System.Collections.Generic.IReadOnlyList<EmbedPDF.AnnotationComment!>! Replies, string? Status, System.Collections.Generic.IReadOnlyList<string!>! MarkedBy, System.Collections.Generic.IReadOnlyList<EmbedPDF.AnnotationComment!>! GroupedParts) -> void
+EmbedPDF.AnnotationCommentThread.Deconstruct(out EmbedPDF.AnnotationComment! Root, out System.Collections.Generic.IReadOnlyList<EmbedPDF.AnnotationComment!>! Replies, out string? Status, out System.Collections.Generic.IReadOnlyList<string!>! MarkedBy, out System.Collections.Generic.IReadOnlyList<EmbedPDF.AnnotationComment!>! GroupedParts) -> void
 EmbedPDF.AnnotationCommentThread.Equals(EmbedPDF.AnnotationCommentThread? other) -> bool
+EmbedPDF.AnnotationCommentThread.GroupedParts.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.AnnotationComment!>!
+EmbedPDF.AnnotationCommentThread.GroupedParts.init -> void
 EmbedPDF.AnnotationCommentThread.MarkedBy.get -> System.Collections.Generic.IReadOnlyList<string!>!
 EmbedPDF.AnnotationCommentThread.MarkedBy.init -> void
 EmbedPDF.AnnotationCommentThread.Replies.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.AnnotationComment!>!
