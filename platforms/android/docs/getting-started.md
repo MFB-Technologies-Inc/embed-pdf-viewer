@@ -170,8 +170,7 @@ dependencyResolutionManagement {
 
 Keep `gpr.user`, your GitHub user name, and `gpr.key`, the token, in your `~/.gradle/gradle.properties`,
 not in the project. In CI, the Gradle block reads `GITHUB_ACTOR` and `GITHUB_TOKEN` instead. Set `GITHUB_TOKEN`
-from a secret that holds your own token: the one a workflow gets by itself is for the packages of its own
-repository.
+from a secret that holds your token.
 
 ## From source
 

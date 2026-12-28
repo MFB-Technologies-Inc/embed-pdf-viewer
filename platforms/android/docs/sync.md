@@ -276,8 +276,8 @@ What step 6 writes depends on the record:
 
 | Accepted record | What to write |
 |---|---|
-| A new annotation | In `data`: `userId`, `createdBy` and `modifiedBy` as the sender's user id, `author` as their display name, and `importedBy` as `null` |
-| An edit | In `data`: `modifiedBy` as the sender's user id and `importedBy` as `null`. Take `userId`, `createdBy` and `author` from the row you hold, or from the annotation in the file. |
+| A new annotation | In `data`: `userId`, `createdBy` and `modifiedBy` as the sender's user id, `author` as their display name, and `importedBy` as `null`. `groupId` as the group the record names, or else the sender's own group, or `null` without one. |
+| An edit | In `data`: `modifiedBy` as the sender's user id and `importedBy` as `null`. Take `userId`, `createdBy` and `author` from the row you hold, or from the annotation in the file, and `groupId` too when the record names no group. |
 | A deletion, which has no `data` | An `owner` with exactly `author`, `userId`, `createdBy` and `groupId`, copied from the same place. When you know no such annotation, fill in the sender's. |
 
 An edit that brings a deleted annotation back finds its owner in the deletion's `owner`.
@@ -334,7 +334,9 @@ return viewer
 
 To work offline, keep the PDF itself on the device too. The slot holds annotation edits only, and it belongs
 to one exact file, and to its layer if you opened one: the edits come back only when the same user opens the
-same bytes again. Save the PDF for any other change, such as a filled-in field.
+same bytes again. Any other change, such as a filled-in field, isn't in the slot. Save it as a separate file,
+and keep the original until every submission is answered. If you overwrite the original, the edits still
+waiting are neither restored nor sent.
 
 Storage is only for people who may edit. An open with it fails for a user without the sync permissions, and
 for a PDF whose signature forbids changing annotations, even when nothing is stored. `viewer.unlock` throws
