@@ -204,6 +204,10 @@ while [the page fits in the reader](/docs/native/android/viewing#keep-pages-insi
 * With `FORMS`, a tap on a field goes to the field, unless a tool other than the default is
   active.
 
+While a tool draws, one finger draws and two only zoom. A second finger cancels the stroke that was
+going on, and moving both without spreading them doesn't scroll. To move the page then, drag from the space
+between pages, give people page buttons, or go back to the default tool.
+
 > Note: With `SELECTION`, a pan begins only once the finger has moved 10 dp past the system's touch
 > slop, so a tap that moves a little doesn't cancel a double tap's zoom or the scroll to a link. The
 > pan starts from where the drag crossed, so the page doesn't jump, but a still touch no longer stops
@@ -318,6 +322,29 @@ suspend fun restorePosition(session: PdfReaderModel.Session, position: ReadingPo
     )
 }
 ```
+
+With `PdfReader` you move the view once the document is ready. With a viewer of your own you can also choose
+where a document opens. Do this after `open` and before you show it in `StageReader`:
+
+```kotlin
+val stage = viewer.stage(document)
+val last = viewer.pages(document).lastIndex.toUInt()
+// The settings the document would start with, at the top of its last page.
+val start = stage.viewState().copy(cursor = last, anchor = ViewAnchor(last, 0.0, 0.0))
+stage.provideInitialView(object : StageInitialViewProvider {
+    // Runs on the viewer's own thread: answer from what you hold. null leaves it to the next provider.
+    override fun initialView(): StageViewState? = start
+})
+```
+
+The provider with the highest `priority` that returns a view wins. It's asked once, when the document first
+gets a size on screen, and a page you went to before that wins over all of them. `StageViewState` holds every
+stage setting along with the place, and isn't serializable.
+
+> Important: With the `actions` plugin, a PDF's own opening action can move the view after yours. By default it
+> waits for a [UI handler](/docs/native/android/links-and-actions#know-when-actions-run-by-themselves) or the first action
+> the user sets off, so a tap on a button can take them away from the place you restored. If your app always
+> decides where a document opens, set `openSequence = OpenSequence.OFF`.
 
 Key the position by document. A page index stops matching once pages are added, moved or removed
 before it. If the user can change stage settings, such as the page layout, store the ones you

@@ -345,6 +345,17 @@ calculated field after it, or it uses the old result. Scripts run only in a view
 fails in this version. That includes a form with two or more calculated fields, and any text field with
 a date or time format or a `keystroke` script.
 
+A total can belong to another group than the fields it's worked out from, or to none. When a signer changes
+one of their own fields, the script's result is written along with it, even if they may not fill in the total.
+The total has to be in the calculation order for that. Setting it by itself still throws `permission-denied`.
+
+A signature can lock the total, and then a change that would write a new result throws `permission-denied` too.
+When the signature names no lock, the first one locks a filled-in total that's for anyone, and a total in a group
+is locked when that group's signer signs. An unassigned total, the default, is locked only by `finish` on a
+signature field in no group: see [Which fields finish locks](/docs/native/android/signing-flow#which-fields-finish-locks). If several
+people's fields feed the total, put it in the group of the one who signs last. It stays open until then, and their
+signature locks it.
+
 ### Build a settings panel
 
 `form.fieldSettings(ref)` lists the settings a field of its kind has, each with a label, the control
@@ -390,12 +401,16 @@ form.updateWidget(widget, """{"rotation":90}""")
 | `color`, `interiorColor`              | Border and background: `#rrggbb`, or `null` for none                                        |
 | `strokeWidth`                         | Border width in points                                                                      |
 | `borderStyle`                         | `solid`, `dashed`, `beveled`, `inset` or `underline`                                        |
+| `dashArray`                           | Dash and gap lengths in points for a dashed border, such as `[4, 2]`                        |
 | `fontColor`, `fontFamily`, `fontSize` | The text                                                                                    |
 | `textAlign`                           | `left`, `center` or `right`                                                                 |
 | `checkStyle`                          | `check`, `cross`, `star`, `circle`, `square` or `diamond`, for checkboxes and radio buttons |
 | `caption`, `layout`                   | A push button's text, and where its picture goes                                            |
 
-Any other angle is refused. The tools place a field upright on a page that's shown turned. If you
+Any other angle is refused. `rotation` by itself turns the whole box about its middle, so a wide field becomes a
+tall one. To turn only what's inside and leave the box where it is, send `box` along: the box before its turn,
+with the same middle and the sides swapped. For a field at 100, 100 that is 120 wide and 24 high, that's
+`{"rotation":90,"box":{"x":148,"y":52,"width":24,"height":120}}`. The tools place a field upright on a page that's shown turned. If you
 mean to turn the pages for good, do it before you place fields.
 
 To change which box is on top, stay in design mode and call

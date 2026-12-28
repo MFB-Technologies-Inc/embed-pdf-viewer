@@ -81,6 +81,36 @@ and sends every touch to the plugins that handle one, which is why selection, li
 form and measurement need it. `InteractionCapability` is its capability, and the guides and KDoc
 call it the hub.
 
+## What each plugin gives you
+
+| Plugin         | What it gives you                                          | Guide                                                                                               |
+| -------------- | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `render`       | Pictures of pages, thumbnails and snapshots                | [Render a page yourself](/docs/native/android/viewing#render-a-page-yourself)                       |
+| `stage`        | A view of many pages that scrolls, zooms and turns         | [Move around](/docs/native/android/viewing)                                                         |
+| `interaction`  | The active tool, and touches sent to whatever handles them | [Choose tools](/docs/native/android/commands-and-tools#choose-tools)                                |
+| `selection`    | Selecting and copying text                                 | [Text](/docs/native/android/text)                                                                   |
+| `search`       | Finding text                                               | [Text](/docs/native/android/text)                                                                   |
+| `link`         | Finding and following links                                | [Links and actions](/docs/native/android/links-and-actions)                                         |
+| `annotation`   | Highlights, shapes, ink, text boxes, notes and comments    | [Annotations](/docs/native/android/annotations)                                                     |
+| `stamp`        | Libraries of stamps to place                               | [Use stamps](/docs/native/android/stamps)                                                           |
+| `measurement`  | Scales, distances and areas                                | [Measure on a page](/docs/native/android/measurements)                                              |
+| `redaction`    | Removing content for good                                  | [Redact content](/docs/native/android/redaction)                                                    |
+| `form`         | Filling in and building forms                              | [Forms](/docs/native/android/forms-and-signatures), [Build forms](/docs/native/android/build-forms) |
+| `signature`    | Signing, and checking signatures                           | [Signatures](/docs/native/android/signatures)                                                       |
+| `page-edit`    | Turning, moving, inserting, removing and extracting pages  | [Document structure](/docs/native/android/document-structure)                                       |
+| `outline`      | The bookmarks                                              | [Document structure](/docs/native/android/document-structure)                                       |
+| `attachment`   | Files inside the PDF                                       | [Attachments](/docs/native/android/document-structure#read-and-add-attachments)                     |
+| `metadata`     | The title, the author and the other properties             | [Metadata](/docs/native/android/document-structure#update-metadata)                                 |
+| `history`      | Undo and redo                                              | [Undo a change](/docs/native/android/document-structure#undo-a-change)                              |
+| `view-manager` | Which documents are open in which pane                     | [Tabs](/docs/native/android/tabs)                                                                   |
+| `commands`     | Actions with an id, a label, a state and a shortcut        | [Commands](/docs/native/android/commands-and-tools)                                                 |
+| `shell`        | Which of your panels and menus are open                    | [Open panels by name](/docs/native/android/commands-and-tools#open-panels-by-name)                  |
+| `i18n`         | Command labels, and your own words, in several languages   | [Languages](/docs/native/android/appearance#choose-the-languages)                                   |
+| `actions`      | What a PDF's buttons, links and scripts do                 | [Links and actions](/docs/native/android/links-and-actions)                                         |
+| `feedback`     | Haptics                                                    | [Add haptics](/docs/native/android/compose-reader#add-haptics)                                      |
+
+Opening, saving and [sync](/docs/native/android/sync) belong to the viewer itself and need no plugin.
+
 ## Plugin settings
 
 | Plugin         | `PdfReaderModel` feature               | Kotlin                                                                                                      | `ViewerConfig`                                                                                                                                       |
@@ -191,6 +221,13 @@ class AppCommandsPlatform(
     }
 }
 ```
+
+`saveFile` gets the document as a PDF from `document:download`, and a picture of part of a page from
+`snapshot:save`. Look at `contentType` before you store the bytes as the document: it's
+`application/pdf` for the first and `image/png` for the second. Nothing says which document they came
+from, so with several open, save from your own code with `viewer.save(document)` instead. `saveFile` also
+can't report a failure. The command counts as done once it returns, so tell the user yourself when your
+write fails.
 
 Name the lists you want beside `commands()`, and pass your `platform` to the viewer.
 

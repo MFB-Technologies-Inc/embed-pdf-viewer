@@ -280,6 +280,16 @@ by side, open its bytes twice. That costs the memory twice, and an edit in one c
 the other. For two different documents, see
 [Show documents side by side](/docs/native/android/tabs#show-documents-side-by-side).
 
+### Leave room for floating controls
+
+A toolbar that floats over the reader covers the pages under it. `StageSettingsPatch(padding = 72.0)` keeps
+that much free around them, so the first page can scroll clear of the bar. It's the same on all four sides, so
+a phone loses width too. Up to 600 dp wide the built-in rule sets the padding to 4, whatever you ask for, so
+put yours in [a rule of your own](/docs/native/android/viewing#fit-the-layout-to-the-window). A bar above or below the reader costs less.
+
+Nothing hides your controls while someone reads. To do that, hide them on a `StageEventCameraChanged` from
+`stage.observeEvents()`, and show them again after a pause.
+
 ## Draw over the pages
 
 The `pageOverlay` of `PdfReader`, and the content of `StageReader`, are drawn on top of each page.
@@ -466,6 +476,10 @@ A page is measured in points, 72 to the inch. `scale` is pixels per point, so 1 
 is `300.0 / 72.0`. Or give `width` in pixels, which wins over `scale`. A bitmap takes 4 bytes a
 pixel: a Letter page at 300 DPI is 2550 by 3300 pixels, about 34 MB. A `RenderedPage` stays valid
 after the document closes.
+
+For a picture you show on screen, `width` is the size in dp times the display's density:
+`RenderPageOptions(width = 360.0 * resources.displayMetrics.density)` for one that's 360 dp wide. With 360
+pixels it looks blurry on most phones.
 
 `renderPage` ignores the page's own rotation unless you pass it as `rotation`, as here. That goes for a
 printed page and a part of a page, too.

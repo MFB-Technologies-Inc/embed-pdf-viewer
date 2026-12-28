@@ -328,7 +328,12 @@ included. Those can make `gpj.exe` read as something else, so clean a name befor
 | `createdAt`, `modifiedAt`         | [ISO 8601 text](/docs/native/android/document-structure#dates), or `null` |
 
 The document's own files come first, in the order the PDF lists them, then the files on pages. Sort them
-yourself to show them by name, and expect names to repeat in a PDF another app made. A file on a page is a
+yourself to show them by name, and expect names to repeat in a PDF another app made.
+
+`select(files)` remembers which rows the user picked, and `selectedFiles()` returns them, for a delete button
+say. It replaces the selection before it, changes nothing in the PDF, and an empty list clears it.
+
+A file on a page is a
 file attachment annotation, with an icon where it sits. [Annotation types](/docs/native/android/annotation-types)
 covers adding one.
 
@@ -515,6 +520,8 @@ If a part of a step has changed since, by another user's synced edit for example
 that part alone and `HistoryEventUndone.skipped` counts it. There's no way to make an edit
 conditional on nobody having changed the thing first, and no operation id for sending the same edit
 twice safely. After an error, read the document again before you repeat a call.
+
+An edit that arrives through [sync](/docs/native/android/sync) adds no step, so nobody can undo someone else's work here.
 
 Undoing is checked like any edit, against what the user may do now. It needs the permission the edit
 needed, except that undoing a new annotation takes the permission to delete it.

@@ -75,6 +75,13 @@ for your dependencies. The POMs pick `embedpdf-bindings` at its own engine versi
 > includes `tools:overrideLibrary="androidx.javascriptengine"`, so your `minSdk` 24 app can merge
 > it as-is. The viewer reports JavaScript unavailable below API 26.
 
+### Take an update
+
+This is a preview, so any release can rename or remove part of the API, or change what a call does. Pin one
+exact version, and read the notes of each release after yours before you move: they're on the [releases page](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/releases),
+and in the repository as `docs/releases/0.0.0-android.<n>.md`. Update all the `com.embedpdf` artifacts
+together. There's no migration guide besides those notes.
+
 ## From the release zip
 
 Download and verify the zip for your chosen [Android release](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/releases/tag/0.0.0-android.15). The zip's root is a Maven

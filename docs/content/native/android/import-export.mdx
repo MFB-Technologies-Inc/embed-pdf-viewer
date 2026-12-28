@@ -159,7 +159,8 @@ store annotations as JSON, try an import into a copy before you drop them from t
 | Files and pictures                         | 2,000             |
 | A PNG or JPEG                              | 40,000,000 pixels |
 
-They apply to an export, an import and a `duplicate`. If a document has more, export it in parts, by
+They apply to an export, an import and a `duplicate`. Past one, the call throws `invalid-input`, the same code
+as for a malformed text, and only `detail` names the limit. If a document has more, export it in parts, by
 page.
 
 Exporting needs `doc.download`. It doesn't check `doc.annotate.read`, so a user who may not see the
@@ -171,6 +172,13 @@ It's JSON, with every file and picture inside it, so a stamp makes it large. It 
 `"format": "embedpdf/annotations"` and a `version`. Store it unchanged. The import refuses a field
 or a version it doesn't know and a picture whose hash doesn't match, all with `invalid-input`. To
 add an annotation of your own, call `create` rather than writing this JSON.
+
+An import draws each annotation again from its data, and only a stamp keeps its own drawing. So a highlight, a
+drawing or a text box that another app made can look a little different, and the icon of a note or a file becomes
+this library's. To keep the looks, save the PDF.
+
+The `version` is 1 today, and an import takes no other. Nothing promises yet that a later release still reads
+what this one wrote, so for something you keep for years, store the PDF as well.
 
 ## Keep annotations in your own database
 
