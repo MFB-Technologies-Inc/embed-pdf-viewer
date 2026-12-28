@@ -55,9 +55,14 @@ public final class SearchModel {
   public private(set) var highlight = SearchModel.defaultHighlight
   private var pageHitCounts: [PageRef: Int] = [:]
   @ObservationIgnored private var query: SearchQuery?
-  /// Set by a submitted search and cleared only when a hit list is applied,
-  /// so a refresh that supersedes the submitted one still rereads it.
-  @ObservationIgnored private var hitsOutdated = false
+  /// Counts the times the hit list went out of date, as when a search is
+  /// submitted.
+  @ObservationIgnored private var hitsInvalidation: UInt64 = 0
+  /// The ``hitsInvalidation`` the applied hit list was read after. Only an
+  /// applied list moves it, so a refresh that supersedes the submitted one
+  /// still rereads the list, and one that read the list before a newer
+  /// invalidation leaves that one due.
+  @ObservationIgnored private var hitsReadAfter: UInt64 = 0
   /// Set by a refused ``searchSubmitted()``, so a background refresh keeps
   /// `status` at `.error` until the next submitted search or clear.
   @ObservationIgnored private var submissionRefused = false
@@ -68,6 +73,16 @@ public final class SearchModel {
   /// handles it. Tests throw here to stand in for a reveal that fails after
   /// the engine made the hit active.
   @_spi(Testing) @ObservationIgnored public var hitStepReturned: (@MainActor () throws(PDFError) -> Void)?
+  /// Runs in each refresh once it has read all but the hit list, before it
+  /// decides whether to reread the list. Tests hold a refresh here so an
+  /// older one can land first.
+  @_spi(Testing) @ObservationIgnored public var hitListCheckReached: (@MainActor () async -> Void)?
+  /// Runs after each refresh's reads and before they are applied or dropped.
+  /// Tests hold a refresh here so a newer one can start.
+  @_spi(Testing) public var refreshReadFinished: (@MainActor () async -> Void)? {
+    get { snapshots.readFinished }
+    set { snapshots.readFinished = newValue }
+  }
 
   /// The plugin's `SEARCH_DEFAULTS.highlight`, until the first refresh reads the setting.
   package static let defaultHighlight = SearchHighlightSettings(
@@ -154,7 +169,7 @@ public final class SearchModel {
         // A run started, finished or was cleared, the plugin's own rerun after
         // an edit included: the hit list may have moved even when its count
         // didn't.
-        if event.changesHits { self.hitsOutdated = true }
+        if event.changesHits { self.hitsInvalidation &+= 1 }
         await self.refresh()
       })
     if observation == session { await refresh() }
@@ -190,15 +205,17 @@ public final class SearchModel {
       // zoom included, for a setting that rarely changes. Reading it only
       // after a settings event, if the plugin emitted one, would remove it.
       let highlight = try await self.search.settings().highlight
+      await self.hitListCheckReached?()
       // Between searches the hit list changes only with the query, the count
       // or the status, and a revision is often a scroll or a zoom: keep the
       // list then. A submitted search always rereads it, since a rerun after
       // an edit can find as many hits in other places.
-      let unchanged = !self.hitsOutdated && query == self.query && hitCount == self.hits.count
+      let invalidation = self.hitsInvalidation
+      let unchanged = invalidation == self.hitsReadAfter && query == self.query && hitCount == self.hits.count
         && status == self.status
       // The second of the two reads noted at `activeHitIndex` above.
       let hits: [SearchHit]? = unchanged ? nil : try await self.search.hits()
-      return (status, activeHitIndex, hitCount, progress, query, hits, highlight)
+      return (status, activeHitIndex, hitCount, progress, query, hits, highlight, invalidation)
     }, apply: { snapshot in
       // Write only what changed, so the views reading these fields stay
       // valid through a scroll or a zoom.
@@ -210,7 +227,7 @@ public final class SearchModel {
       self.query = snapshot.4
       if self.highlight != snapshot.6 { self.highlight = snapshot.6 }
       if let hits = snapshot.5 {
-        self.hitsOutdated = false
+        self.hitsReadAfter = snapshot.7
         if self.hits != hits {
           self.hits = hits
           self.pageHitCounts = hits.reduce(into: [:]) { counts, hit in counts[hit.page, default: 0] += 1 }
@@ -254,7 +271,7 @@ public final class SearchModel {
       status = .error
       return
     }
-    hitsOutdated = true
+    hitsInvalidation &+= 1
     await refresh()
   }
 
@@ -315,14 +332,14 @@ public final class SearchModel {
       hit = try await call()
       try hitStepReturned?()
     } catch {
-      hitsOutdated = true
+      hitsInvalidation &+= 1
       self.error = error
       await stepRefresh()
       return
     }
     await stepRefresh()
     if let hit, activeHit != hit {
-      hitsOutdated = true
+      hitsInvalidation &+= 1
       await stepRefresh()
     }
   }
