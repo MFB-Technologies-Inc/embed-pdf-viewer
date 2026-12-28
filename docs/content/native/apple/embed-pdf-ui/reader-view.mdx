@@ -93,7 +93,10 @@ On a ready document, a drag pans, a pinch zooms and a double tap zooms.
   view. The reader doesn't mark links, and VoiceOver and the keyboard can't reach them. The `EmbedPDF`
   article on links and actions lays a button over each one.
 * With `.tools`, while a tool other than the default is active, a drag goes to that tool instead
-  of the pan, and text selection is off until the default tool is back.
+  of the pan, and text selection is off until the default tool is back. One finger draws, then, and
+  two fingers zoom but don't scroll. To let people scroll while they draw, offer the `pan` tool beside
+  the pen. The reader draws no handles, but a finger can still drag one from up
+  to 24 points away, twice the reach that `hitSize` sets.
 * With `.forms`, a tap on a field's box goes to the field, unless a tool other than the default
   is active.
 
@@ -369,7 +372,9 @@ The page image paints the fields. The layer draws only the viewer's highlighting
   menu on a dropdown and a popover on a list box. In a checkbox field with several boxes, such as
   "Yes" and "No", a tap on any of them checks the first, so give people a radio group instead.
 * Typed text commits on Return, on Done, or when the editor loses the cursor. In a single-line
-  box, Return ends the edit. Picking a tool mid-edit closes the editor and still commits its
+  box, Return ends the edit. The layer gives Tab and Escape no
+  meaning of their own: on iOS the Previous and Next buttons over the keyboard move between text boxes, and
+  from a hardware keyboard you can call [`FormLayerModel/focusNext(backward:)`](/docs/native/apple/reference/embedpdfui#api-dab665a1542fd0e4ff8d7b0b) yourself. Picking a tool mid-edit closes the editor and still commits its
   text, except the Pan tool and the form plugin's own `form-fill` tool, which leave the editor
   open.
 * A tap on a signature or image box makes it the target of the next mark or picture. The target

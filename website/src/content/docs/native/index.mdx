@@ -6,6 +6,39 @@ title: Native SDKs
 
 # Native SDKs
 
-- [Apple](/docs/native/apple)
-- [Android](/docs/native/android)
-- [.NET](/docs/native/dotnet)
+Show, edit, fill in and sign PDFs in a native app or a service, with the engine running in your own
+process. Documents open on the device, offline, and nothing is uploaded.
+
+## Choose a platform
+
+| | [Apple](/docs/native/apple) | [Android](/docs/native/android) | [.NET](/docs/native/dotnet) |
+| --- | --- | --- | --- |
+| Language | Swift | Kotlin | C# |
+| Runs on | iOS 17, macOS 14 or later | Android 7.0 (API 24) or later | Windows x64, macOS, Linux (glibc 2.35 or later) |
+| Ready-made reader | SwiftUI | Jetpack Compose | None: you draw the pages |
+| Without an interface | Yes | Yes | Yes, on a server too |
+
+.NET has no views. Its models hold what a reader needs, such as the pages, the search and the tools,
+and you draw them with the UI framework you use. That's more work than on the other two.
+
+For a web page, use the [web viewer](/docs) instead. These SDKs don't run in a browser.
+
+## Choose what to build on
+
+| You want | Apple | Android | .NET |
+| --- | --- | --- | --- |
+| A reader that works now | `EmbedPDFUI` | `embedpdf-compose` | None |
+| Your own interface | `EmbedPDFModels` | `embedpdf-models` | `EmbedPDF.Models` |
+| No interface: open, change, sign and save from code | `EmbedPDF` | `embedpdf` | `EmbedPDF` |
+| Only to read many PDFs on a server | None | None | `EmbedPDF.Engine` |
+
+Start at the top. Each row is built on the one below it, except the last, so you can move down later without
+starting over.
+
+All three are previews, and a new version can change the calls you use. Pin an exact version.
+
+## Start
+
+- [Apple: getting started](/docs/native/apple/getting-started)
+- [Android: getting started](/docs/native/android/getting-started)
+- [.NET: getting started](/docs/native/dotnet/articles/getting-started)

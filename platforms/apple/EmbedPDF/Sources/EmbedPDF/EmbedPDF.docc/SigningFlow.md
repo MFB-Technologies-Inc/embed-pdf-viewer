@@ -56,7 +56,7 @@ fields and signs:
 | `fields:sign:group=buyer` | Draw in and sign the buyer's signature fields. |
 | `doc.forms.modify` and `fields:set-group:group=buyer` | Place fields and assign them to the buyer. For a sender, who needs `doc.annotate.modify` too to move them. |
 | `doc.download` | Save the signed file. |
-| `doc.sign` | Sign any field, and store validation data, which the group scope doesn't cover. |
+| `doc.sign` | Store validation data, which the group scope doesn't cover. Beside a `fields:sign` entry it adds no field to sign; without one, it signs them all. |
 
 If you set `revocation` in ``SignatureConfig`` so signatures stay checkable for years, a signer
 without `doc.sign` can't store the answers, and the result doesn't say so: its `validationInfo` and
@@ -77,6 +77,10 @@ the fields it may and lists the others in `failed`, and `reset()` puts every fie
 this signer may fill in back to its default, or empties it, except pictures and drawn signatures. That includes read-only fields in the signer's group,
 such as terms you filled in for them, and `.anyone` fields that no signature has locked, whoever filled them in.
 To spare those, pass only the fields the signer types in.
+
+A total that a script calculates may belong to another group, or to none. With JavaScript on
+(<doc:LinksAndActions>), writing the price updates the total too, though the signer may not write the total itself. Without it
+nothing updates the total, and including it in `setValues(_:)` puts it in `failed`.
 
 There's no call that sums up a person's rights. Ask per field, as your interface needs it:
 ``FormCapability/canFill(_:)`` for a value, ``SignatureCapability/canSign(_:)`` for a signature and
@@ -127,6 +131,12 @@ locks the fields that belong to no group and hold a value. Pass `lock: .fields(l
 `SignatureFinishOptions` to choose others. `.without` doesn't unlock anything in a form with groups: it
 leaves the choice to `sign`, which locks the rest of the group and every filled `.anyone` field too. An empty `.anyone` field stays
 open for the next signer.
+
+> Warning: The lock that `finish` makes by itself is safe for the other signers. One of your own may not be.
+> `.all`, or an `.exclude` that leaves out a signature field, makes the earlier signatures `.invalid`,
+> and refuses every later signer and document timestamp. Use `.include` instead, for the last
+> person who signs too. See
+> <doc:Signatures>.
 
 | `finish` throws | What happened |
 |---|---|

@@ -86,7 +86,8 @@ nothing here converts, so get the box from the tool that gave you the numbers.
 ### Colors
 
 A color is a string, `#rrggbb` in lowercase, and opacity is a number of its own beside it. A gray or
-CMYK color in the file reads converted to RGB.
+CMYK color in the file reads converted to RGB. Writing the color you read leaves the file's own value alone,
+and a different one is written as RGB.
 
 ## Identity
 
@@ -258,7 +259,7 @@ A synced document has codes of its own:
 | [`PDFError/Code/otherVersion`](/docs/native/apple/reference/embedpdf#api-fcdb5881537252c2226ba9b0)                                                                                                          | The change is for another file. Get the file it was made on                                                                                            |
 | [`PDFError/Code/needsNewBase`](/docs/native/apple/reference/embedpdf#api-aebe94e8a8fe2da3fbb933ec)                                                                                                          | Save, share the new file, and open it again                                                                                                            |
 | [`PDFError/Code/mixedBaseChange`](/docs/native/apple/reference/embedpdf#api-33919d272cbc9a296a1407ec)                                                                                                       | One write would change records of two files. Open the saved file, then edit                                                                            |
-| [`PDFError/Code/syncTooComplex`](/docs/native/apple/reference/embedpdf#api-7cb584ab37b8b85afc8b051a)                                                                                                        | The change is past the engine's limits. Send it in smaller parts                                                                                       |
+| [`PDFError/Code/syncTooComplex`](/docs/native/apple/reference/embedpdf#api-7cb584ab37b8b85afc8b051a)                                                                                                        | The change is past the engine's limits, and nothing of it was applied. Go on with the next one, and apply this one again later                         |
 | [`PDFError/Code/pendingSubmissions`](/docs/native/apple/reference/embedpdf#api-9e7b6e968ba4d761649609df), [`PDFError/Code/pendingFull`](/docs/native/apple/reference/embedpdf#api-3595b2409d748cc19791f731) | Let the server answer what waits, then try again                                                                                                       |
 | [`PDFError/Code/recoveryRequired`](/docs/native/apple/reference/embedpdf#api-8296fe45403f44a6791e50f5)                                                                                                      | Use [`ServerDocumentSync/recovery()`](/docs/native/apple/reference/embedpdf#api-80114e160b7799fb2e3abc9a), or close and open again                     |
 | [`PDFError/Code/noStorageRetry`](/docs/native/apple/reference/embedpdf#api-7c96f63b1b4f288eaba8fbb0), [`PDFError/Code/noRecoveryCopy`](/docs/native/apple/reference/embedpdf#api-a629368f3e54a9e5d0264cb3)  | There's nothing to retry or copy. Read [`SyncRecovery/status()`](/docs/native/apple/reference/embedpdf#api-ac68b5d76d9b2cbb18cead1a) first             |

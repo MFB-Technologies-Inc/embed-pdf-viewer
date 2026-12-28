@@ -39,6 +39,12 @@ at the end of the previous page. Set `turnGestures` to `false` to leave turning 
 all four sides. `gap` is the space between pages. `.world(units:)` grows with the zoom, `.px(px:)`
 doesn't, and the default is `.world(units: 16)`.
 
+Controls that float over the pages need room, or they cover the first and last lines. Raise `padding` to the height
+of the bar. At 600 points wide or less the default `compact` rule sets it back to 4, so also pass `responsive: []`, or a rule
+of your own with the padding you need. The sides get the same space, which costs width on a phone, so a bar beside the reader is often better.
+Nothing hides your controls while someone reads. Do that yourself: hide them on `.cameraChanged`, but not on
+the one that comes as the document is first placed, and show them again on a tap.
+
 `pageFrame` keeps room around each page for a label, in view points that don't grow with the zoom:
 
 @Snippet(path: "EmbedPDF/Snippets/ViewingPages/PageControls", slice: "numbers")
@@ -123,8 +129,18 @@ to `.instant` for all of them.
 @Snippet(path: "EmbedPDF/Snippets/ViewingPages/GoToAPlace")
 
 ``StageCapability/reveal(_:options:)`` with only a `rect` scrolls just enough to show it, and
-doesn't move at all when it's already in view. A `zoom` fits the rect or sets a level, and an
-`anchor` says where in the view it lands, as a word or a fraction.
+doesn't move at all when it's already in view. An `anchor` says where in the view it lands, as a word or a
+fraction, and a `zoom` how large:
+
+| `zoom` | Use it for |
+| --- | --- |
+| `.keep`, or none | Something small, such as a word. The reader's zoom stays |
+| `.fitWidth` | A paragraph or a table: the rect spans the view |
+| `.fitHeight` | A tall column |
+| `.fit` | A figure that has to show whole |
+| `.level(level:)` | A zoom of your choice |
+
+A fit on a single word fills the view with it, so keep the zoom there.
 
 ``StageCapability/goToDestination(_:behavior:)`` takes a `StagePageDestination`, the form PDF links
 and outlines use: `.xyz(page:x:y:zoom:)` for a point, `.fit(page:)`, `.fitH(page:y:)` and
@@ -132,6 +148,18 @@ and outlines use: `.xyz(page:x:y:zoom:)` for a point, `.fit(page:)`, `.fitH(page
 place the reader is at, or `nil` before any page is laid out. To store one, save its page's
 `pageObjectNumber` with `x` and `y`; `RestoreAPosition` in the `EmbedPDFUI` reader guide saves the
 zoom too.
+
+### Choose where a document opens
+
+A provider picks the place before anything is drawn, so the reader never sees a jump:
+
+@Snippet(path: "EmbedPDF/Snippets/ViewingPages/ChooseWhereDocumentsOpen")
+
+The viewer asks when the document is first placed, the highest `priority` first, and a thrown error counts as
+`nil`. The call blocks the viewer's thread, so never wait in it for the viewer or the network. `settings` in the answer replaces
+every setting of the stage, which is why the sample passes the current ones. In a `PDFReaderView` the stage may be
+placed before you can register, so there restore a place with `goToPageIndex(_:options:)` as the `EmbedPDFUI`
+reader guide shows.
 
 ### Where things land
 
@@ -160,7 +188,8 @@ the rest:
 If your app adds or removes pages while the reader is open, these controls need two more things: the count from
 ``StageCapability/pageCount()``, and another read when `viewer.documentEvents` sends `.pagesChanged`. See <doc:Pages>.
 
-The current page is the one that fills most of the view, or the first page of its spread. After a jump to a page, link
+The current page is the one at the center of the view. In a spread it's the page nearest the center, and the first
+one when the spread sits in the middle. After a jump to a page, link
 or search match, it's the page you went to, even when that's the second of its spread.
 ``StageCapability/currentPages()`` lists the pages navigation steps past together.
 

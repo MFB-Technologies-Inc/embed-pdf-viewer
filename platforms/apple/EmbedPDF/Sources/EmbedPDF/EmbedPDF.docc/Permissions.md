@@ -63,7 +63,7 @@ the document's signatures too. `DocumentPermission` has a constant for each name
 | `doc.forms.modify` | Creating, changing and deleting fields. Moving or restyling their boxes needs `doc.annotate.modify` too. Includes `doc.forms.fill` | ``FormCapability/canDesign()`` |
 | `doc.forms.import` | Creating fields that keep who made them and when | ``FormCapability/canRestoreAttribution()`` |
 | `doc.forms.script` | Writing scripts, submit buttons and links into fields. It doesn't govern running them | ``FormCapability/canWriteScripts()`` |
-| `doc.forms.submit` | Delivering a submission | ``PDFViewer/allows(_:in:)`` |
+| `doc.forms.submit` | Nothing by itself: your ``ActionSubmitHandler`` is called without it. Check it there if you use it | ``PDFViewer/allows(_:in:)`` |
 | `doc.annotate.read` | Seeing annotations | ``AnnotationCapability/canRead()`` |
 | `doc.annotate.modify` | Creating, changing and deleting anyone's annotations. Includes `doc.annotate.read` | ``AnnotationCapability/canUpdate(_:)``, ``AnnotationCapability/canDelete(_:)`` |
 | `doc.annotate.import` | Importing annotations under their original authors | ``PDFViewer/allows(_:in:)`` |

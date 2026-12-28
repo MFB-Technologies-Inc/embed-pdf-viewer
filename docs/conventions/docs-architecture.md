@@ -345,10 +345,13 @@ The Markdown fidelity test also checks what the site's existing Markdown rendere
 edit, commit it, move `SOURCE_REF` to that commit, and regenerate (below); CI replays the import
 at `SOURCE_REF` and fails on any difference.
 
-The one exception is each platform's `package-readme.mdx`. It's edited by hand, and the
+One exception is each platform's `package-readme.mdx`. It's edited by hand, and the
 platform README (`platforms/<platform>/README.md`) is generated from it by `readmes.mjs`, so
 the importer leaves it alone and only lists it in the navigation. Importing it from the README
 would copy the generated README back over the page.
+
+The shared landing page, `docs/content/native/index.mdx`, has no source under `platforms/`. It's edited by
+hand as well, and the importer doesn't write it.
 
 ### GitHub Pages
 

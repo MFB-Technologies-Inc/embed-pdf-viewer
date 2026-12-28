@@ -44,7 +44,8 @@ the same.
 @Snippet(path: "EmbedPDF/Snippets/LinksAndActions/ReadLinks", slice: "follow")
 
 A tap follows a link under the `pointer`, `pan` and `form-fill` tools, and under a tool of yours that
-enables `link-nav`. ``LinkCapability/isNavigationEngaged()`` says whether one is active. If you draw
+enables `link-nav`. A link carried by another annotation, such as a stamp, is the exception: under a tool that can
+edit annotations, as `pointer` and `pan` can, the tap selects the annotation instead. ``LinkCapability/isNavigationEngaged()`` says whether one is active. If you draw
 your own pages, call ``LinkCapability/registerTapHandler()`` once per document; the reader does.
 
 ## Show where links are
@@ -68,6 +69,8 @@ A link is an annotation, so you make one with a draft. Any other annotation can 
 @Snippet(path: "EmbedPDF/Snippets/LinksAndActions/AddALink")
 
 <doc:Annotations> lists the targets, places in the document included.
+To let a tap follow the link on a shape, use a tool without `annotation-edit`, or call
+``LinkCapability/activate(_:)-(AnnotationLinkTarget)`` from a button of your own.
 ``AnnotationThreadsCapability/clearLink(_:)`` takes a link off a shape. The ``ToolID/link`` tool draws
 a link area by hand; give the new annotation its target with a ``LinkAnnotationPatch``.
 
@@ -109,6 +112,10 @@ Pass an ``ActionPolicyPatch`` in ``ActionsConfig``, or change it later with
 ``ActionsCapability/updatePolicy(_:)``, which applies to every open document. You name only the cells
 that differ.
 
+Actions have no permission of their own, and what they do keeps its usual one. Printing needs `doc.print`, setting,
+resetting or hiding a field needs the right to fill it in, and hiding an annotation needs `doc.annotate.modify`.
+A submission is the exception, as "Submit" below explains.
+
 ### Actions that run by themselves
 
 `openSequence` decides when the document's own open actions run. `.auto`, the default, waits for your
@@ -116,6 +123,13 @@ first ``ActionsCapability/setUIHandler(_:support:)`` or the first click, and run
 a print or ``ActionsCapability/prepareClose()`` if neither has happened. `.headless` runs them at open,
 and `.off` never does. `triggers` turns off the document, page or annotation events as a group; a click
 still works. `document: false` doesn't stop the open actions: only an `openSequence` of `.off` does.
+
+> Important: A document can name the page it opens at, and going there is part of the open actions. With `.auto`
+> that can come after your app has restored the reader's place, when you set the UI handler or at the first click,
+> and it moves the view away. Read ``ActionsCapability/events`` into a constant, then set the handler, wait
+> for `.openSequenceCompleted` on that stream, and restore the place. The event comes once, so a stream you ask for
+> afterwards can miss it. `.off` avoids it too, but skips the document's other
+> open actions.
 
 For the actions a document attaches to closing or saving, call ``ActionsCapability/prepareClose()``
 before you close it. ``PDFViewer/save(_:mode:)`` runs the save actions itself, before and after.
@@ -135,6 +149,9 @@ Without a handler, the action is `.blocked` with a `noSubmitSink` diagnostic. It
 plugin, which collects the values. `format` is what the PDF asked for, and turning the entries into
 that format is part of your request.
 
+The `doc.forms.submit` permission doesn't keep your handler from being called. To turn submissions off, install no
+handler, or set `submitForm` to `.block` in the policy.
+
 ### Print
 
 The package doesn't print. A print action, once allowed, calls your handler's `print`, and runs the
@@ -145,6 +162,12 @@ document's own print actions before and after it. <doc:OpeningAndSaving> shows h
 ``ActionsCapability/actionTree(for:)`` reads the actions behind a link, a field, a page, a bookmark or
 the document without running them, and ``ActionsCapability/execute(_:context:)`` runs a tree and
 returns each step's outcome. ``ActionsCapability/executeNamed(_:context:)`` runs one by name.
+
+@Snippet(path: "EmbedPDF/Snippets/LinksAndActions/RunAnAction")
+
+The `origin` you pass picks the policy's column. As `.lifecycle`, the opening action here can't print or open an
+address. As `.user` it could, so don't pass that for something the user didn't ask for. An opening page that the
+file names without an action has no tree.
 
 ``ActionsCapability/registerExecutor(for:_:)`` puts your own code behind `goto`, `named`, `reset-form` or
 `javascript` actions. It isn't called for the others, nor for the named `Print`. The last one
@@ -188,5 +211,28 @@ lifecycle column: `ActionPolicyPatch(javascript: PartialActionPolicyRow(lifecycl
 > before the first script that does, such as a field's own script at a form write, or the script of a link
 > or button at a click, and they can show an alert and change other fields. No policy stops them when a
 > form's fields have scripts. For a file you don't trust, leave `javascript` out.
+
+### What scripts know about the person
+
+A script can read a name, a login name, a company and an email address from `identity`, and it can write
+them into a field that a Submit action sends. The viewer fills them from the ``SyncIdentity`` of the
+viewer that opened the document:
+
+| A script reads | It gets |
+|---|---|
+| `identity.name` | `displayName`, or `userId` when there's no name |
+| `identity.loginName` | `userId` |
+| `identity.corporation`, `identity.email` | an empty string |
+
+Without an identity all four are empty. If your user IDs are private, such as an email address or a key in your
+database, give scripts something else:
+
+@Snippet(path: "EmbedPDF/Snippets/LinksAndActions/ScriptIdentity")
+
+An ``ActionsScriptIdentity`` counts from the next script that runs, in every document of the viewer, those you open
+later included. You can set it only once a document is open, so with an `openSequence` of `.headless` the first
+document's opening scripts can still read the values in the table. A member you leave out keeps the value from the
+table, so pass an empty string to hide one. `clearIdentity: true` in the patch goes back to
+the table.
 
 Scripts are a reason to be careful with files you don't know. <doc:Security> has the settings for those.

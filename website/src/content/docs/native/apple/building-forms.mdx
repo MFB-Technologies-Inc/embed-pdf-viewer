@@ -395,7 +395,17 @@ A key that doesn't fit the family throws [`PDFError/Code/invalidInput`](/docs/na
 
 `rotation` on its own turns the box about its middle. In design mode, `selection.rotate(by: 90)` on
 the document's [`AnnotationCapability`](/docs/native/apple/reference/embedpdf#api-74501b457f021bf55d8ff1c5) does the same for the selected fields. Fields turn in
-quarters only. The field tools place fields upright on a page that's shown turned, so turn the
+quarters only.
+
+To turn only what's inside the box, and leave the box where it stands, send `rotation` with a `box`. That's the frame
+the contents are laid out in before the turn. It has the same middle as the `rect`, and at 90 and 270 its width and height
+are swapped. For a `rect` of 120 by 24 points at (72, 200):
+
+```json
+{"rotation": 90, "box": {"x": 120, "y": 152, "width": 24, "height": 120}}
+```
+
+The field tools place fields upright on a page that's shown turned, so turn the
 pages before you place anything.
 
 To restack boxes, call [`AnnotationCapability/reorder(_:to:)`](/docs/native/apple/reference/embedpdf#api-e13ee295a5e7681ba17c8544) with their refs in design mode.
@@ -411,7 +421,26 @@ A box can act on a click (`activate`), on the pointer (`cursorEnter`, `cursorExi
 {"actions": {"activate": {"type": "reset-form", "fields": null, "exclude": false}}}
 ```
 
-The types are `javascript`, `goto`, `uri`, `named`, `hide`, `reset-form` and `submit-form`. An event
+The other types look like this. `fields` takes the same list of names as `targets`, or `null` for every
+field, and `next` on any action holds a list of actions to run after it:
+
+```json
+{"type": "goto", "destination": {"kind": "fit", "page": {"kind": "objectNumber", "objectNumber": 3}}}
+{"type": "named", "name": "NextPage"}
+{"type": "uri", "uri": "https://example.com"}
+{"type": "hide", "targets": [{"kind": "name", "name": "details"}], "hide": true}
+{"type": "submit-form", "url": "https://example.com/forms", "fields": null}
+{"type": "javascript", "script": "app.alert('Hello')"}
+```
+
+The page's `objectNumber` is the `pageObjectNumber` of its [`PageRef`](/docs/native/apple/reference/embedpdf#api-b959cf245b5f2f3f2086ed2b). The names that work are `NextPage`,
+`PrevPage`, `FirstPage`, `LastPage` and `Print`. A script, a submission or an address needs `doc.forms.script`.
+
+> Important: `next` doesn't run in the order you write it. Scripts, hiding and resetting go first, and submitting,
+> addresses, printing and moving to a page wait for the end. So a submission with a reset in its `next` sends
+> the form after the reset, not the answers. Reset from your [`ActionSubmitHandler`](/docs/native/apple/reference/embedpdf#api-c444253fd66abd973dff879d) instead, once the answers have arrived.
+
+An event
 you leave out keeps its action, and `null` removes it. Writing them only stores them: they run
 with the actions plugin (see [Links and actions](/docs/native/apple/links-and-actions)). A button with an action on its click can't
 become an image field until you remove the action.

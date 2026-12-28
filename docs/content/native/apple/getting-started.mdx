@@ -54,6 +54,11 @@ For a `Package.swift` dependency, replace `<tag>` with your chosen version.
 .product(name: "EmbedPDFUI", package: "embed-pdf-swift"),
 ```
 
+> Important: These are preview versions, numbered `0.0.0-swift.<n>`, and any of them can rename or remove a
+> call. That's why the version is exact. Before you move to a newer one, read `RELEASE_NOTES.md` in the package's
+> repository, at the tag of each version you skip as well: a "Breaking changes" section, when there is one, says what to
+> rewrite, and "Changed" and "Corrected" can matter too. Then build, since most breaks are compiler errors, and try your own documents.
+
 The package runs on iOS 17 and macOS 14 or later, and has three products:
 
 * `EmbedPDF`, the viewer and its typed capabilities. Every app imports it.

@@ -54,12 +54,22 @@ Unregistering takes the change back.
 | `clickCreate` | what a tap makes: `{"width":120,"height":40,"anchor":"center"}` (or `"top-left"`), `{"length":80,"rotation":0}` for a line, or `false` for nothing |
 | `upright` | `true` to make it read level on a page shown turned |
 | `ghost` | a preview before the tap: `true`, `false` or `{"opacity":0.3}` |
+| `source` | for a tool that extends `stamp`: the picture it places; see below |
 | `afterCreate` | what happens once it has drawn; see below |
 | `meta` | anything of yours. Read it back from `toolJson` |
 
 A definition the plugin can't use throws `operation-failed` with the reason, such as `tool 'x' extends
 'nope', which isn't defined before it`, or a default its kind doesn't take. A default can't be a place
 or an identity: `box`, `vertices` and `author` are refused.
+
+### A stamp tool with its own picture
+
+Give a tool a `source` of kind `bytes`, and each tap places that picture without asking for a file:
+
+@Snippet(path: "EmbedPDF/Snippets/AnnotationTools/AddAFixedStampTool")
+
+The definition carries the whole picture, so keep it small. For a set the user picks from, use the libraries in
+<doc:Stamps>.
 
 ## Change and remember the defaults
 
@@ -167,7 +177,8 @@ loaded ones can be selected.
 `update` and `delete` change what they may and answer an ``AnnotationBatchResult``.
 
 > Important: An annotation that's locked, that `editable` leaves out or that the user may not change is passed
-> over without an entry in `failed`, and still appears in `applied`. Check ``AnnotationInfo/canUpdate`` or
+> over without an entry in `failed`, and still appears in `applied`. A lock doesn't stop everything: `update` still
+> changes the flags of a `locked` annotation, and its text unless `lockedContents` is set. Check ``AnnotationInfo/canUpdate`` or
 > ``AnnotationInfo/canDelete`` before you tell the user it worked.
 >
 > `delete` still removes a locked reply or a locked member of a group along with what it belongs to. To keep
@@ -251,6 +262,13 @@ draw, so only the sizes and switches below change how the plugin behaves. The co
 | `chrome.rotationHandle.offset`, `chrome.rotationHandle.hitSize` | `32`, `24` | how far out it sits, and the area that grabs it |
 | `snap.alignment`, `snap.alignmentThresholdPx` | `true`, `6` | line up with other annotations and the page's edges and middle while moving, and from how close |
 | `snap.rotation`, `snap.rotationAngles`, `snap.rotationThresholdDeg` | `true`, `[0,90,180,270]`, `4` | stop at these angles while turning, and from how close |
+
+A touch grabs a handle from twice as far: the areas above double when the sample's `pointerType` is `.touch`, which
+is what `EmbedPDFUI`'s reader always sends.
+
+A box with a side shorter than six handles on screen, 48 points at the default size, is a small one. It has only its
+four corner handles. They stand outside the corners, half a handle out on each side, so that the inside still moves
+the box. Near the page's edge they come back in. Draw yours there, or they won't sit where the plugin takes the drag.
 
 ```swift
 try await annotations.updateSettings(

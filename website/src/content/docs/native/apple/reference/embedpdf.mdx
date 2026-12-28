@@ -11594,6 +11594,8 @@ Who a change is applied as, and who a viewer opens every document as ([identity(
 
 * [Comments and reviews](/docs/native/apple/comments)
 
+* [Links and actions](/docs/native/apple/links-and-actions)
+
 * [Permissions](/docs/native/apple/permissions)
 
 * [Signing with several people](/docs/native/apple/signing-flow)
@@ -11613,6 +11615,8 @@ Who a change is applied as, and who a viewer opens every document as ([identity(
 * [Annotations](/docs/native/apple/annotations)
 
 * [Comments and reviews](/docs/native/apple/comments)
+
+* [Links and actions](/docs/native/apple/links-and-actions)
 
 * [Permissions](/docs/native/apple/permissions)
 
@@ -26285,6 +26289,8 @@ Follows a typed target and fires `.activated` on [events](/docs/native/apple/ref
 
 * [Annotations](/docs/native/apple/annotations)
 
+* [Links and actions](/docs/native/apple/links-and-actions)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -26302,6 +26308,8 @@ Follows a typed target and fires `.activated` on [events](/docs/native/apple/ref
 ### Mentioned in
 
 * [Annotations](/docs/native/apple/annotations)
+
+* [Links and actions](/docs/native/apple/links-and-actions)
 
 ### Discussion
 
@@ -40198,6 +40206,10 @@ var events: AsyncStream<ActionsEvent> { get }
 
 Finishes when the document closes (at once if it already has) or the viewer is destroyed. Each read is a new subscription.
 
+### Mentioned in
+
+* [Links and actions](/docs/native/apple/links-and-actions)
+
 <a id="api-7db9e4667c0858b0a486a753" />
 
 ## events
@@ -40207,6 +40219,10 @@ var events: AsyncStream<ActionsEvent> { get }
 ```
 
 Finishes when the document closes (at once if it already has) or the viewer is destroyed. Each read is a new subscription.
+
+### Mentioned in
+
+* [Links and actions](/docs/native/apple/links-and-actions)
 
 <a id="api-9e7dfd8ed3b0eee1f254baa4" />
 
@@ -52476,7 +52492,11 @@ Takes a form’s submitted values, the first place a Submit action goes, set wit
 
 ### Mentioned in
 
+* [Building forms](/docs/native/apple/building-forms)
+
 * [Links and actions](/docs/native/apple/links-and-actions)
+
+* [Permissions](/docs/native/apple/permissions)
 
 * [Security](/docs/native/apple/security)
 
@@ -52496,7 +52516,11 @@ Takes a form’s submitted values, the first place a Submit action goes, set wit
 
 ### Mentioned in
 
+* [Building forms](/docs/native/apple/building-forms)
+
 * [Links and actions](/docs/native/apple/links-and-actions)
+
+* [Permissions](/docs/native/apple/permissions)
 
 * [Security](/docs/native/apple/security)
 
@@ -60208,9 +60232,9 @@ Seal your part as the last step, with one signature: pick the field (the first o
 
 ### Mentioned in
 
-* [Forms](/docs/native/apple/forms-and-signatures)
-
 * [Signatures](/docs/native/apple/signatures)
+
+* [Forms](/docs/native/apple/forms-and-signatures)
 
 * [Signing with several people](/docs/native/apple/signing-flow)
 
@@ -60232,9 +60256,9 @@ Seal your part as the last step, with one signature: pick the field (the first o
 
 ### Mentioned in
 
-* [Forms](/docs/native/apple/forms-and-signatures)
-
 * [Signatures](/docs/native/apple/signatures)
+
+* [Forms](/docs/native/apple/forms-and-signatures)
 
 * [Signing with several people](/docs/native/apple/signing-flow)
 
@@ -60612,6 +60636,8 @@ Whether `finish(_:with:)` has a field to sign: a signature field you may sign th
 
 ### Mentioned in
 
+* [Signatures](/docs/native/apple/signatures)
+
 * [Signing with several people](/docs/native/apple/signing-flow)
 
 <a id="api-b64b03d1e5cf5dfc9565f52a" />
@@ -60625,6 +60651,8 @@ func canFinish() async throws(PDFError) -> Bool
 Whether `finish(_:with:)` has a field to sign: a signature field you may sign that isn’t signed yet.
 
 ### Mentioned in
+
+* [Signatures](/docs/native/apple/signatures)
 
 * [Signing with several people](/docs/native/apple/signing-flow)
 
@@ -62978,6 +63006,8 @@ Whether the session may see annotations: the `doc.annotate.read` permission.
 
 * [Attachments and metadata](/docs/native/apple/attachments-and-metadata)
 
+* [Importing annotations](/docs/native/apple/importing-annotations)
+
 * [Permissions](/docs/native/apple/permissions)
 
 ### Discussion
@@ -62999,6 +63029,8 @@ Whether the session may see annotations: the `doc.annotate.read` permission.
 * [Annotations](/docs/native/apple/annotations)
 
 * [Attachments and metadata](/docs/native/apple/attachments-and-metadata)
+
+* [Importing annotations](/docs/native/apple/importing-annotations)
 
 * [Permissions](/docs/native/apple/permissions)
 
@@ -67776,6 +67808,10 @@ typealias ActionsScriptIdentity = EmbedPDFBindings.ActionsScriptIdentity
 
 Who scripts think the user is (`identity.name` and its siblings in PDF JavaScript’s `identity`): name, login name, corporation and email. A `nil` field keeps what the document’s user says.
 
+### Mentioned in
+
+* [Links and actions](/docs/native/apple/links-and-actions)
+
 <a id="api-a8e593b6b2b417525db5e81f" />
 
 ## ActionsScriptIdentity
@@ -67785,6 +67821,10 @@ typealias ActionsScriptIdentity = EmbedPDFBindings.ActionsScriptIdentity
 ```
 
 Who scripts think the user is (`identity.name` and its siblings in PDF JavaScript’s `identity`): name, login name, corporation and email. A `nil` field keeps what the document’s user says.
+
+### Mentioned in
+
+* [Links and actions](/docs/native/apple/links-and-actions)
 
 <a id="api-be675ff7020e529a85eeb11a" />
 
@@ -92052,6 +92092,8 @@ A page’s identity: its object number inside the PDF file, not its position.
 
 * [Pages](/docs/native/apple/pages)
 
+* [Building forms](/docs/native/apple/building-forms)
+
 * [Concepts](/docs/native/apple/concepts)
 
 * [Moving form data](/docs/native/apple/form-data)
@@ -92107,6 +92149,8 @@ A page’s identity: its object number inside the PDF file, not its position.
 ### Mentioned in
 
 * [Pages](/docs/native/apple/pages)
+
+* [Building forms](/docs/native/apple/building-forms)
 
 * [Concepts](/docs/native/apple/concepts)
 
@@ -93382,9 +93426,9 @@ static let invalidInput: PDFError.Code
 
 * [Attachments and metadata](/docs/native/apple/attachments-and-metadata)
 
-* [Text boxes and callouts](/docs/native/apple/free-text)
-
 * [Moving form data](/docs/native/apple/form-data)
+
+* [Text boxes and callouts](/docs/native/apple/free-text)
 
 * [Commands](/docs/native/apple/commands)
 
@@ -93432,9 +93476,9 @@ static let invalidInput: PDFError.Code
 
 * [Attachments and metadata](/docs/native/apple/attachments-and-metadata)
 
-* [Text boxes and callouts](/docs/native/apple/free-text)
-
 * [Moving form data](/docs/native/apple/form-data)
+
+* [Text boxes and callouts](/docs/native/apple/free-text)
 
 * [Commands](/docs/native/apple/commands)
 
@@ -95224,6 +95268,10 @@ typealias SyncDrop = EmbedPDFBindings.SyncDrop
 
 A record an `apply` left out, and why.
 
+### Mentioned in
+
+* [Syncing annotations](/docs/native/apple/syncing-annotations)
+
 <a id="api-f697710ad24482b350aef3af" />
 
 ## SyncDrop
@@ -95233,6 +95281,10 @@ typealias SyncDrop = EmbedPDFBindings.SyncDrop
 ```
 
 A record an `apply` left out, and why.
+
+### Mentioned in
+
+* [Syncing annotations](/docs/native/apple/syncing-annotations)
 
 <a id="api-b744ab685951215e1e9029c3" />
 

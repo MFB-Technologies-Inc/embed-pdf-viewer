@@ -175,6 +175,9 @@ the flag alone. It finishes that input, waits for edits that are still running a
 ``DocumentPermission/download`` permission: where ``PDFViewer/canDownload(_:)`` is `false`, go by the flag.
 Text in an editor of your own is yours to send first.
 
+Run the saves of one document one after another, as the sample does. Two that overlap can finish in either
+order, and then the older bytes replace the newer ones. An upload to your server needs the same queue.
+
 When `save(_:to:)` answers `false`, something couldn't be finished and isn't in the file. Say so before you
 close, because closing drops it. Of the form values that were refused or whose write failed, only the last
 is remembered, and only until the form takes another. A failed one is also forgotten when any box's action

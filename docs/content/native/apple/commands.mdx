@@ -116,6 +116,12 @@ menus by its id.
 > [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc), but `document:download` and `snapshot:save` report `.executed` and
 > save nothing.
 
+> Warning: `document:download` and `snapshot:save` both arrive at `saveFile(bytes:fileName:contentType:)`, and
+> no argument names the command or the document's ID. The `fileName` is only made from the document's name. Check `contentType` before you store the bytes as the
+> document: it's `application/pdf` for the document and `image/png` for a snapshot. Otherwise a snapshot can
+> overwrite the PDF. The command also counts as `.executed` once `saveFile` returns, so a write that fails
+> later is yours to report.
+
 ## Show a command
 
 [`CommandsCapability/commands(document:)`](/docs/native/apple/reference/embedpdf#api-752d7d5447144a8dbaf8896c) and [`CommandsCapability/resolve(_:document:)`](/docs/native/apple/reference/embedpdf#api-f6954a07ac061fe8a2e41949) give a

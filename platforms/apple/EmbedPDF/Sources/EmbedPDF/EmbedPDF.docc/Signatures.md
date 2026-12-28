@@ -116,6 +116,17 @@ Writing a locked field throws `permission-denied`, `canFill(_:)` answers `false`
 `FormField.lockedBy` says which signature locked it. A field whose PDF gives it a lock of its own
 (`SignatureInfo.lock`) applies that one, and a different `lock` in your call is refused.
 
+> Warning: `.all` covers signature fields too, and so does `.exclude` for each one you don't name. On a
+> document someone has already signed, such a lock makes their signature `.invalid`, although `sign`
+> succeeds. Nobody can sign after it either: a signature field it covers throws `permission-denied`, and
+> so does one added later. A document timestamp needs a field of its own, so that's refused as well.
+> Adding a signature field after such a lock is enough to make the signatures already there `.invalid`.
+
+When several people sign, use `.include` with the fields that matter, for the last signer too. `.exclude` that names every
+other signature field keeps those working, but still covers any field added later. A lock the PDF brings
+does the same harm, so look at `SignatureInfo.lock` before you sign. Use `.all` only
+for a document's one and only signature, with no document timestamp to follow.
+
 ## Timestamp a signature
 
 A timestamp authority vouches that the signature existed by a given time. Without one, a verdict has
@@ -200,6 +211,10 @@ size such as `Timestamp1`. There's no call that adds one alone: it only follows 
 no timestamp covers yet. So Swift can't renew a finished file before `expiresAt`, and a repeated
 `addValidationInfo` adds nothing. Renew on your server, with upstream's `@embedpdf/core-signature`.
 
+Three related calls of the web version don't exist here either. You can't pass in answers a signing service gave
+you, or store only some of them. You can't read the certificates and answers a file holds, only what `longTerm` says about them.
+And you can't timestamp anything but a signature or the document, or check such a timestamp later.
+
 A certificate names its issuer's address, which your app doesn't call directly. The engine posts
 JSON to your route instead: `kind` (`"ocsp"`, `"crl"` or `"issuer"`), the `url` to ask, and for
 `"ocsp"` the request in base64 as `body`. Answer `200` with the bytes you got, or an error status.
@@ -227,6 +242,11 @@ document.
 The default format, `ETSI.CAdES.detached`, refuses a CMS that carries the signing-time attribute
 or lacks `signing-certificate-v2`. For a service that always sends one like that, pass `subFilter: "adbe.pkcs7.detached"`.
 
+When your own server holds the key, it can build the CMS from the digest you send. On a JavaScript server,
+`buildDetachedCms({ digest, hash: 'sha256', profile: 'cades-b', signer })` from upstream's
+`@embedpdf/core-signature` returns one that fits the default format. Use the `pkcs7` profile for
+`adbe.pkcs7.detached`. Have the server decide for itself what it signs: a digest says nothing about the document.
+
 This is also how to run a last check before the key signs. `sign` has no hook for one, so prepare,
 read what you need from the document, then complete or cancel.
 
@@ -239,6 +259,13 @@ builds the CMS, and you use `sign` and `finish` as with a local key:
 
 Every call arrives on the viewer's thread, so return at once and finish later. An ECDSA answer is
 `r` and `s` side by side, not the DER that most services send.
+
+### Facts the key holder states
+
+`name`, `reason` and `location` are written by whoever has the document open. A signature can also hold facts its key
+signs, called claimed attributes, such as an email address your server checked. ``SignatureSigner`` can't add
+them, and no verdict lists the ones in a file. To write them, build the CMS on your server, where upstream's
+`buildDetachedCms()` takes them from the signer's `claimedAttributes`. Read them back there too.
 
 ## Draw a signature without a certificate
 
@@ -276,6 +303,22 @@ page as a stamp, and needs the annotation plugin.
 
 To add a signature field to a document that has none, create one of family `.signature`, as
 <doc:BuildingForms> shows.
+
+## Seal a document
+
+A company's seal over a finished document needs no place on a page, but `sign` always takes a field. Create a
+signature field with a `bounds` of zero width and height, on any page, and sign that. It shows nowhere, and the
+verdict is the same. The cost is the permission to change the form, `doc.forms.modify`, on top of `doc.sign`.
+In a document that's already signed, the new field makes the earlier signatures `.invalid` until you've signed it.
+
+> Warning: Don't add the field when an earlier signature locks with `.all` or `.exclude`. You can't sign it then, and the
+> earlier signatures stay `.invalid`. A certified document refuses the field. If you know a seal will follow, create
+> its field before anyone signs, and name it in any `.exclude`.
+
+A seal field that waits is an open signature field like any other. Leave it out of every group, and give the people who
+sign before it a `fields:sign` entry for their own group. For anyone who may sign every field, ``SignatureCapability/finish(_:with:)``
+without a `field` can pick the seal's field, which nobody can see, and answer `.incomplete`. Pass `field` there. For them
+``SignatureCapability/canFinish()`` also stays `true` until the seal is signed.
 
 ## Keep a person's signatures
 
@@ -381,6 +424,11 @@ makes the summary `.invalid`. `.unknown` changes nothing.
 
 Show "not revoked" only when it's `.good` and `revocationAnswered` is `true`. A self-signed
 certificate you trust reads `.good` with nobody asked, because nobody issued it.
+
+Some services issue a certificate for one signature, valid for minutes, that nobody can withdraw. Such a certificate
+says so itself, with "validity assured, short term", or with `noRevAvail` and no
+address to ask. Nobody is asked about it, so it can read
+`.good` while `revocationAnswered` is `false`.
 
 By default the answers come from the file. Set `validationRevocation` to ask for the ones it lacks.
 The cost is privacy: it tells the certificate's issuer that someone is checking that signature, each

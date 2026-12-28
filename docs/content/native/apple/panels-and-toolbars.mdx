@@ -539,6 +539,10 @@ do most of the work. SwiftUI shows an `.inspector` as a sheet on an iPhone, and 
 `NavigationSplitView` collapses. Sheets need nothing special: put an `OutlinePanel` or a
 `ThumbnailStrip` in one and dismiss it from `onActivation` or `onSelect`.
 
+No view here folds a toolbar that's too wide. Put yours in SwiftUI's `ViewThatFits`, with the full row first
+and a shorter one after it, and move the rest into a `Menu`. Keep search, undo and the active tool out of the
+menu: people look for those first.
+
 `ToolPicker`, `SearchBar` and `HistoryControls` stack vertically at the accessibility text sizes, so
 leave them room to grow.
 

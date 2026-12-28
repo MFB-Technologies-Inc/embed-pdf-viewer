@@ -50,6 +50,8 @@ actions plugin none of them runs, and a link is only reported to you.
   runs without a click:
   `ActionsConfig(triggers: TriggerGates(document: false, page: false, annotation: false), openSequence: .off)`.
   With `openSequence` alone, showing a page can still reset the form.
+- With `javascript` on, scripts can read the user's name and ID, and a form can send them along. Replace them as
+  <doc:LinksAndActions> shows.
 - Check every `.uri` before you open it, and show the user the address.
 - Don't send a Submit to the address in the file. Compare it with your own list.
 - Narrow the scope to what the screen does. <doc:Permissions> has the names.

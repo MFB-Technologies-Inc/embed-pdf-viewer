@@ -112,6 +112,9 @@ field names and skip them all, so export values for that.
 A bundle holds at most 10,000 fields and boxes together, 2,000 pages, 2,000 pictures, 16 MB of JSON and 50 MB in all.
 A very large form can reach the 16 MB first. Past a limit, the call throws ``PDFError/Code/invalidInput``.
 
+A bundle carries a format version, and an import takes exactly version 1. Any other throws
+``PDFError/Code/invalidInput``, so for storage over years keep the PDF beside the bundle.
+
 ### Permissions
 
 | Call | Needs |
