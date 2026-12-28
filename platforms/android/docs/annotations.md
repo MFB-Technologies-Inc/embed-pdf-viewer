@@ -819,18 +819,25 @@ before destroying the viewer.
 ```kotlin
 val stamps = viewer.stamps()
 val store = withContext(Dispatchers.IO) { FileStampLibraryStore(File(context.filesDir, "stamps")) }
-try {
+val restored = try {
     stamps.restore(store)
+    true
 } catch (e: PdfException) {
     Log.w("Stamps", e.detail) // go on without the kept ones
+    false
 }
 // Writes each changed library from now on, until the registration is unregistered or the viewer is destroyed.
-val saving = stamps.persist(store)
+// Only after a restore that worked: a new library with a kept one's id would replace its file.
+val saving = if (restored) stamps.persist(store) else null
 ```
 
-`restore` skips a library it can't import, without saying so. It throws when your store does, as
-`FileStampLibraryStore` does when the folder or a file in it can't be read. No kept library loads then, so catch
-it as here, or the stamps your app ships don't load either.
+`restore` throws when your store does, as `FileStampLibraryStore` does when the folder or a file in it can't be
+read. No kept library loads then. Catch it, so the stamps your app ships still load, but don't call `persist` in
+that run: importing a library under the same id, such as `standard`, would overwrite the kept file. New stamps
+aren't kept in that run, so tell your user.
+
+`restore` also skips a library it can't import, without saying so. Compare the ids it returns with those from
+`store.list()`, and pass the missing ones to `persist` as `except`.
 
 [Use stamps](stamps.md) places pictures, turns them, and shows a picker.
 

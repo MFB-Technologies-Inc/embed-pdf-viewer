@@ -126,7 +126,7 @@ stamps.deleteAsset(copy)
 
 A moved stamp gets a new `name` too, keeps its label, and is put away if it was armed. `deleteLibrary(id)`
 deletes a library with every stamp in it. Neither delete asks first or can be undone,
-and an id that doesn't exist is ignored. None of this touches stamps that are already on a page.
+and both ignore an id that doesn't exist. The other calls throw `not-found` for one. None of this touches stamps that are already on a page.
 
 > Note: A library without stamps doesn't survive a store or an export. It comes back with one blank stamp the
 > size of a page, named `Stamp1`. Delete the library along with its last stamp.

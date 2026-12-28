@@ -404,8 +404,10 @@ don't count. If they're still waiting when you save, print through `runDocumentV
 actions wait for the opening ones.
 
 An opening action often goes to a page, and it does so whenever it runs, also after your app has [put the
-reader back where they were](compose-reader.md#return-to-where-the-reader-was). Set your UI handler before you
-restore a place, or use `OFF`, which leaves the place alone and doesn't hold up the page actions.
+reader back where they were](compose-reader.md#return-to-where-the-reader-was). Setting a UI handler starts the
+opening actions but doesn't wait for them. So collect `observeEvents()` first, set the handler, and restore the
+place after `ActionsEventOpenSequenceCompleted`. Or use `OFF`, which leaves the place alone and doesn't hold up
+the page actions.
 
 The viewer doesn't run closing actions by itself. Ask before you close:
 

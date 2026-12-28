@@ -236,7 +236,7 @@ you already had, and the annotation goes back to that. Rows from other people's 
 The package has nothing to run on that server. The web version of EmbedPDF has a helper for one written
 in JavaScript, `reconcileSyncChange`, and its [sync guide] shows a whole handler around it. For a server
 in another language, the npm package `@embedpdf/engine-core` holds examples as JSON in `fixtures/sync`,
-each an input with the expected result.
+most of them an input with the expected result, and one a list of answers that must be refused.
 
 Whatever it's written in, for each submission your server:
 

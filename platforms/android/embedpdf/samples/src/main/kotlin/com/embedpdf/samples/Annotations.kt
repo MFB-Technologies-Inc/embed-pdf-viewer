@@ -159,17 +159,20 @@ suspend fun placeAStamp(viewer: PdfViewer, document: DocumentInfo, libraryPdf: B
 }
 
 /** Keeps the stamp libraries in the app's files between runs. */
-suspend fun keepStampLibraries(context: Context, viewer: PdfViewer): Registration {
+suspend fun keepStampLibraries(context: Context, viewer: PdfViewer): Registration? {
     // region stamp-store
     val stamps = viewer.stamps()
     val store = withContext(Dispatchers.IO) { FileStampLibraryStore(File(context.filesDir, "stamps")) }
-    try {
+    val restored = try {
         stamps.restore(store)
+        true
     } catch (e: PdfException) {
         Log.w("Stamps", e.detail) // go on without the kept ones
+        false
     }
     // Writes each changed library from now on, until the registration is unregistered or the viewer is destroyed.
-    val saving = stamps.persist(store)
+    // Only after a restore that worked: a new library with a kept one's id would replace its file.
+    val saving = if (restored) stamps.persist(store) else null
     // endregion
     return saving
 }

@@ -205,6 +205,8 @@ val config = ViewerConfigBuilder()
     .build()
 ```
 
+For Chinese, `language` is only `zh`, which doesn't match a `zh-CN` pack: compare the region or the script as well.
+
 A language has to be registered before `setLocale` can switch to it, a built-in one too. An empty
 `LocalePack` is enough. A language in `lazyLocales` loads when it's first chosen, with the plugin's
 loader. `AssetLocaleLoader` reads `assets/embedpdf/locales/<code>.json`:
