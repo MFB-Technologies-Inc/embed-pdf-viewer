@@ -23,14 +23,14 @@ You can start with the first and drop down later, since all three share the same
 ## Add the package
 
 Add `https://github.com/MFB-Technologies-Inc/embed-pdf-swift.git` in Xcode or in
-your `Package.swift`. Choose an exact version from the
-[Swift package tags](https://github.com/MFB-Technologies-Inc/embed-pdf-swift/tags).
+your `Package.swift`. Choose an exact version, such as `0.0.0-swift.22`. The
+[Swift package tags](https://github.com/MFB-Technologies-Inc/embed-pdf-swift/tags) list newer ones.
 
-For a `Package.swift` dependency, replace `<tag>` with your chosen version.
+In a `Package.swift`:
 
 ```swift
 // In the package's dependencies
-.package(url: "https://github.com/MFB-Technologies-Inc/embed-pdf-swift.git", exact: "<tag>")
+.package(url: "https://github.com/MFB-Technologies-Inc/embed-pdf-swift.git", exact: "0.0.0-swift.22")
 // In the target's dependencies
 .product(name: "EmbedPDF", package: "embed-pdf-swift"),
 .product(name: "EmbedPDFUI", package: "embed-pdf-swift"),
@@ -212,6 +212,33 @@ Here `data` holds the bytes of a PDF you've read, from a file or the network:
 @Snippet(path: "EmbedPDF/Snippets/Plugins/ConfigureAndNavigate")
 
 <doc:Plugins> lists every plugin, what it needs beside it, and what your app provides.
+
+## Run the sample app
+
+The project's repository has a small SwiftUI app for iOS around `PDFReaderView`, with a tool picker, notes, undo, an
+outline, attachments and metadata. The Swift package doesn't include it. [Tuist](https://tuist.dev) 4.218.5 makes its
+Xcode project:
+
+```sh
+git clone --depth 1 https://github.com/MFB-Technologies-Inc/embed-pdf-viewer.git
+cd embed-pdf-viewer/platforms/apple/EmbedPDFDemo
+tuist generate
+```
+
+Run the `EmbedPDFDemo` scheme on an iPhone simulator. The clone takes about 525 MB, and the app builds the package from
+the same checkout, which can be ahead of the latest release. For a device, set your team in `Project.swift`.
+
+## License and help
+
+The package is licensed under the
+[Apache License 2.0](https://github.com/MFB-Technologies-Inc/embed-pdf-swift/blob/main/LICENSE). Its engine contains PDFium,
+which has [its own license](https://github.com/MFB-Technologies-Inc/embed-pdf-runtime/blob/embedpdf/main/LICENSE). That
+notice isn't in the download, so copy it into your app's credits.
+
+Report a bug or ask a question in the
+[project's issues](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/issues). Name the version you use, and
+attach a small PDF that shows the problem if you may share it, since issues are public. For a security
+problem, <doc:Security> says what to do instead.
 
 ## Next steps
 
