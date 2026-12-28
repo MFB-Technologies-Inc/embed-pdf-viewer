@@ -15,14 +15,24 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import com.embedpdf.ActionsConfig
 import com.embedpdf.EmbedPdfTestRunner
 import com.embedpdf.Fixture
+import com.embedpdf.LinkActivation
+import com.embedpdf.LinkActivationDispatched
+import com.embedpdf.LinkActivationUri
+import com.embedpdf.OpenSequence
+import com.embedpdf.OutlineCreateOptions
+import com.embedpdf.OutlineItemInput
+import com.embedpdf.PageLinkTargetUri
 import com.embedpdf.ToolId
+import com.embedpdf.ViewerConfigBuilder
 import com.embedpdf.annotations
 import com.embedpdf.form
 import com.embedpdf.interaction
 import com.embedpdf.models.FormWidgetKey
 import com.embedpdf.models.PdfReaderModel
+import com.embedpdf.outline
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -264,6 +274,77 @@ class PdfReaderTest {
         compose.onNodeWithTag("readerPanel-thumbnails").performClick()
         compose.pumpUntil { runCatching { compose.onNodeWithTag("readerBottomSheet").assertDoesNotExist() }.isSuccess }
         compose.onNodeWithTag("readerPanel-thumbnails").assertIsOff()
+    }
+
+    /**
+     * What `onLinkActivation` gets for one tap on a bookmark to a web
+     * address, in a reader with [features] and the viewer [configure] makes.
+     */
+    private fun activationsOfAWebBookmark(
+        features: Set<PdfReaderModel.Feature>,
+        configure: (ViewerConfigBuilder) -> ViewerConfigBuilder = { it.outline() },
+    ): List<LinkActivation> {
+        val model = PdfReaderModel(features = features, configure = configure)
+        this.model = model
+        val reported = mutableListOf<LinkActivation>()
+        compose.setContent { PdfReader(model, onLinkActivation = { reported += it }) }
+        launchMain { model.open(Fixture.bytes("report")) }
+        ready(model)
+        val session = (model.phase.value as PdfReaderModel.Phase.Ready).session
+        engine {
+            val outline = session.viewer.outline(session.document)
+            outline.ensureLoaded()
+            outline.create(OutlineItemInput(title = "Site", target = PageLinkTargetUri("https://example.com/")), OutlineCreateOptions())
+        }
+        compose.pumpUntil { runCatching { compose.onNodeWithContentDescription("Bookmarks").assertExists() }.isSuccess }
+        compose.onNodeWithContentDescription("Bookmarks").performClick()
+        compose.pumpUntil { runCatching { compose.onNodeWithText("Site").assertExists() }.isSuccess }
+        compose.onNodeWithText("Site").performClick()
+        compose.pumpUntil { reported.isNotEmpty() }
+        // Long enough for a second report to come.
+        compose.pumpFor(1_000)
+        return reported
+    }
+
+    /** The link plugin reports the bookmark's address through the pages, so the panel's result is not reported again. */
+    @Config(qualifiers = "w840dp-h900dp")
+    @Test
+    fun aWebAddressInABookmarkIsReportedOnce() {
+        assertEquals(
+            listOf<LinkActivation>(LinkActivationUri("https://example.com/")),
+            activationsOfAWebBookmark(setOf(PdfReaderModel.Feature.LINKS)),
+        )
+    }
+
+    /** Without a link plugin the panel's result is the only report. */
+    @Config(qualifiers = "w840dp-h900dp")
+    @Test
+    fun aWebAddressInABookmarkIsReportedWithoutTheLinkPlugin() {
+        assertEquals(
+            listOf<LinkActivation>(LinkActivationUri("https://example.com/")),
+            activationsOfAWebBookmark(emptySet()),
+        )
+    }
+
+    /** A link plugin the app installs without the links feature reports to nobody, so the panel does. */
+    @Config(qualifiers = "w840dp-h900dp")
+    @Test
+    fun aWebAddressInABookmarkIsReportedWithoutTheLinksFeature() {
+        assertEquals(
+            listOf<LinkActivation>(LinkActivationUri("https://example.com/")),
+            activationsOfAWebBookmark(emptySet()) { it.outline().interaction().link() },
+        )
+    }
+
+    /** The actions plugin runs a bookmark's action past the link plugin, so the panel's result is the only report. */
+    @Config(qualifiers = "w840dp-h900dp")
+    @Test
+    fun aBookmarkTheActionsPluginRunsIsReportedOnce() {
+        val reported = activationsOfAWebBookmark(setOf(PdfReaderModel.Feature.LINKS)) {
+            it.outline().actions(ActionsConfig(openSequence = OpenSequence.OFF))
+        }
+        assertEquals("$reported", 1, reported.size)
+        assertTrue("$reported", reported.single() is LinkActivationDispatched)
     }
 
     /** A window 600 dp wide or more shows a panel beside the pages. */

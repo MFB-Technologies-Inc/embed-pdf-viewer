@@ -80,7 +80,12 @@ import kotlinx.coroutines.launch
  *
  * A row with children has an expand or collapse button whose state TalkBack
  * reads. Tapping a row activates its bookmark and passes the outcome to
- * [onActivation]; opening a `Uri` is the app's job. A long press on a row,
+ * [onActivation]; opening a `Uri` is the app's job. When the viewer has the
+ * link plugin, a bookmark's target goes through it, so a `StageReader` whose
+ * model has the `LinkCapability` reports the same activation to its
+ * `onLinkActivation`. Next to such a reader, act on [onActivation] only for a
+ * `LinkActivationDispatched`, which the reader doesn't report, or a web
+ * address opens twice. Without one, [onActivation] is the only report. A long press on a row,
  * or its actions button, opens a menu to select it and, while the model
  * `canEdit`, to edit it, add a child or a sibling, move it or delete it. The
  * current location and the selected bookmarks carry an icon with a label.

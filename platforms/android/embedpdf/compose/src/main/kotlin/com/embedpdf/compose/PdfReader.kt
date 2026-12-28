@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.window.core.layout.WindowSizeClass
 import com.embedpdf.DocumentInfo
 import com.embedpdf.LinkActivation
+import com.embedpdf.LinkActivationDispatched
 import com.embedpdf.PdfException
 import com.embedpdf.StageVisiblePage
 import com.embedpdf.ToolId
@@ -156,7 +157,7 @@ public fun PdfReader(
         // Keyed to the document, so a second locked document starts with an empty field.
         is PdfReaderModel.Phase.Locked -> key(current.document.id) { PasswordPrompt(model, current.document, modifier) }
         is PdfReaderModel.Phase.Ready -> ModelScope(current.session) { session ->
-            ReadyReader(session, modifier, tools, toolLabel, { activations(it) }, { errors(it) }, pageOverlay)
+            ReadyReader(session, PdfReaderModel.Feature.LINKS in model.features, modifier, tools, toolLabel, { activations(it) }, { errors(it) }, pageOverlay)
         }
         is PdfReaderModel.Phase.Failed -> {
             LaunchedEffect(current) { errors(current.error) }
@@ -216,6 +217,8 @@ internal suspend fun <T> optionalCapability(block: suspend () -> T): T? = try {
 @Composable
 private fun ReadyReader(
     session: PdfReaderModel.Session,
+    /** Whether the session's stage reader reports what the link plugin activates. */
+    reportsLinks: Boolean,
     modifier: Modifier,
     tools: List<ToolId>,
     toolLabel: @Composable (ToolId) -> String,
@@ -270,7 +273,10 @@ private fun ReadyReader(
             ReaderPanel.OUTLINE -> outline?.let {
                 OutlinePanel(it, panelModifier) { activation ->
                     if (!wide) closePanel()
-                    onLinkActivation(activation)
+                    // The link plugin follows a bookmark's target, and the stage
+                    // reader reports that. A bookmark's action goes to the actions
+                    // plugin instead, which only the panel's result tells of.
+                    if (!reportsLinks || activation is LinkActivationDispatched) onLinkActivation(activation)
                 }
             }
             ReaderPanel.ATTACHMENTS -> attachments?.let { AttachmentPanel(it, attachmentPickers, panelModifier) }
