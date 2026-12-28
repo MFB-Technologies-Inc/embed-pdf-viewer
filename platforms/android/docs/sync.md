@@ -391,7 +391,7 @@ An open, or the unlock, that can't use the storage throws one of these:
 | `storage-unavailable` | Your storage threw, or answered the claim with `ABORTED` | Fix the cause and open again |
 | `storage-timeout` | Your storage was too slow | Try again, or raise `storageTimeoutMs` |
 | `restore-timeout` | The restore was too slow | Try again, or raise `workerTimeoutMs` |
-| `missing-checkpoint` | The slot is empty, with `requireExisting` | The edits are gone from this device. Open without it. |
+| `missing-checkpoint` | The slot is empty, with `requireExisting` | If the PDF was replaced, open the original: its slot still has the edits. Otherwise they're gone from this device, so open without it. |
 | `invalid-checkpoint` | What's stored can't be read | Keep the slot for diagnosis, and open with an empty one |
 | `invalid-input` | A newer version of the SDK wrote what's stored, when `detail` says `unsupported version` | Keep the slot, and ask the user to update the app |
 | `other-version` | `load()` returned what was stored for another file | Return only what's in the slot of the `scope` you were given |

@@ -321,6 +321,9 @@ the document. It's used only if:
 
 Otherwise all of that text is drawn in another font, usually Helvetica, and no call tells you.
 
+A bold or italic run needs the bold or italic face of that font in the document too. If only the regular one is
+embedded, the run is drawn in that, neither bold nor italic.
+
 New text is drawn without kerning or ligatures, as Acrobat draws the text of annotations, and there's no setting to turn
 them on.
 
