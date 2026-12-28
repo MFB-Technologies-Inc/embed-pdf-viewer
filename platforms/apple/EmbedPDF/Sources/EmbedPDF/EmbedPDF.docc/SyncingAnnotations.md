@@ -233,7 +233,7 @@ When the storage stops an open, the code says why:
 |---|---|
 | ``PDFError/Code/storageBusy`` | Close the document's other window, or wait for it |
 | ``PDFError/Code/storageUnavailable``, ``PDFError/Code/storageTimeout``, ``PDFError/Code/restoreTimeout`` | Try again |
-| ``PDFError/Code/missingCheckpoint`` | You set `requireExisting` and there's no slot. Open without it to start empty |
+| ``PDFError/Code/missingCheckpoint`` | You set `requireExisting` and there's no slot. If the PDF was replaced, open the original: its slot has the edits. Otherwise open without it to start empty |
 | ``PDFError/Code/invalidCheckpoint`` | The stored data is damaged. Keep it for support, then remove it |
 | ``PDFError/Code/invalidInput`` | A newer version of the package wrote the stored data, the identity has no user id, or a limit above is out of range. Read `detail`. For a newer version, keep the data and update the app |
 | ``PDFError/Code/permissionDenied`` | It belongs to another user. Use a slot for each user |
