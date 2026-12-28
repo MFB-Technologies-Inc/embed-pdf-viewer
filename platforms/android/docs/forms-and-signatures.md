@@ -274,6 +274,18 @@ val form = viewer.form(document)
 return form.focusNext(FormFocusNextOptions(backward = backward, empty = true, wrap = true))
 ```
 
+It goes through the pages in order. Within a page the PDF decides, with the page's own tab order setting:
+
+| The PDF says | Order on the page |
+| --- | --- |
+| nothing, as annotations (`/A`) or as widgets (`/W`) | As the page lists its fields, from the one furthest back to the one on top. New fields go last, and [changing which box is on top](build-forms.md#style-a-widget) changes it |
+| rows (`/R`) | Top to bottom, and left to right in each row |
+| columns (`/C`) | Left to right, and top to bottom in each column |
+| structure (`/S`) | The tags for screen readers, then the fields without a tag |
+
+Rows and columns follow the page before its rotation. Fields the user can't fill in are passed over, and a radio group is one stop on
+each page. You can't read or change the setting here.
+
 In `PdfReader` only text fields take the cursor, so `focusNext` passes over checkboxes, choices,
 buttons, pictures and signatures. To take people to anything they still have to fill in, check the
 form and bring the first missing field into view:

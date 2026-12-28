@@ -546,6 +546,48 @@ A thumbnail is 512 pixels on its long side and isn't turned with the page, so th
 
 [`ThumbnailModel`]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/models/com.embedpdf.models/-thumbnail-model/index.html
 
+### Show a single page
+
+For one page in a card or a dialog, without a reader, use `PageImageView`. Give this the page's `PageInfo` from
+`viewer.pages(document)`, and a width such as `240.dp`:
+
+<!-- sample: Viewing.kt#single-page -->
+```kotlin
+val render by produceState<RenderCapability?>(null, viewer, document.id) {
+    value = try {
+        viewer.render(document)
+    } catch (e: PdfException) {
+        Log.w("PageCard", e.detail) // the document closed, say
+        null
+    }
+}
+val source = render ?: return
+val revisions = remember(source) { RenderRevisions(source) }
+LaunchedEffect(revisions) { revisions.run() }
+val counts by revisions.revisions.collectAsState()
+
+// The box has the shape of the page as shown, with its sides swapped for a page on its side.
+val shown = page.geometry.displaySize
+val dpPerPoint = width.value / shown.width
+Box(Modifier.size(width, (shown.height * dpPerPoint).dp), contentAlignment = Alignment.Center) {
+    PageImageView(
+        source,
+        page.page,
+        scale = dpPerPoint * LocalDensity.current.density,
+        // The view has the page's unturned shape, even where that's larger than the box. Then it turns.
+        modifier = Modifier
+            .requiredSize((page.width * dpPerPoint).dp, (page.height * dpPerPoint).dp)
+            .rotate(page.rotation.toFloat()),
+        revision = counts[page.page] ?: 0,
+    )
+}
+```
+
+It draws the page again after an edit, such as a new annotation. `page` is a snapshot, though: after a page edit such as a
+rotation, read `viewer.pages(document)` again and pass the new one. Only the `render` plugin is needed. The picture takes no
+touches, so links and form fields don't work in it. For many pages, make one `RenderRevisions` and share it between the cards, or use
+`ThumbnailStrip`. To show another document in the same place, wrap the code in `key(document.id)`.
+
 ### What the picture includes
 
 `includeAnnotations` and `includeFormFields` start as `null`: draw them if the user may see them.
