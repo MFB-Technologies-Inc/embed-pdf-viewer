@@ -1,5 +1,6 @@
 package com.embedpdf.compose
 
+import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -22,6 +23,8 @@ import androidx.compose.ui.unit.dp
 import com.embedpdf.EmbedPdfTestRunner
 import com.embedpdf.Point
 import com.embedpdf.RenderConfig
+import com.embedpdf.RenderPageOptions
+import com.embedpdf.RenderRotation
 import com.embedpdf.StageCapability
 import com.embedpdf.StageConfig
 import com.embedpdf.StageScrollToOptions
@@ -40,7 +43,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import kotlin.math.abs
 
-/** Each page's box against the stage's transform: its size and its place. */
+/** Each page's box against the stage's transform: its size, its place and its picture. */
 @RunWith(EmbedPdfTestRunner::class)
 @Config(sdk = [35], qualifiers = "w600dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -138,6 +141,98 @@ class StageReaderPageFrameTest {
             assertTrue(page.transform.viewWidth <= 320 && page.transform.viewHeight > 300)
             assertFrame(page)
             assertTapHitsThePagePoint(r, Offset(200f, 250f))
+        } finally {
+            r.o.destroy()
+        }
+    }
+
+    /** Where the ink is, as fractions of the picture: left, top, right, bottom. */
+    private fun Bitmap.inkBox(): List<Double> {
+        var left = width
+        var top = height
+        var right = -1
+        var bottom = -1
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                if ((getPixel(x, y) and 0xff) > 160) continue
+                left = minOf(left, x)
+                top = minOf(top, y)
+                right = maxOf(right, x)
+                bottom = maxOf(bottom, y)
+            }
+        }
+        assertTrue("no ink", right >= 0)
+        return listOf(left.toDouble() / width, top.toDouble() / height, (right + 1.0) / width, (bottom + 1.0) / height)
+    }
+
+    /** The mean difference of the two pictures' blue channel over the box [ink] of this one, 0 to 255. */
+    private fun Bitmap.differenceFrom(other: Bitmap, ink: List<Double>): Double {
+        val scaled = Bitmap.createScaledBitmap(other, width, height, true)
+        var sum = 0.0
+        var count = 0
+        for (y in (ink[1] * height).toInt() until (ink[3] * height).toInt()) {
+            for (x in (ink[0] * width).toInt() until (ink[2] * width).toInt()) {
+                sum += abs((getPixel(x, y) and 0xff) - (scaled.getPixel(x, y) and 0xff))
+                count++
+            }
+        }
+        return sum / count
+    }
+
+    /** The page's drawn picture is the engine's own render of it turned [turn]. */
+    private fun assertPicture(r: Reader, index: Int, turn: RenderRotation) {
+        val page = r.page(index)
+        assertFrame(page)
+        val drawn = compose.drawnImage("page-$index")
+        fun render(rotation: RenderRotation) = engine {
+            r.model.render.renderPage(page.page, RenderPageOptions(scale = page.transform.renderScale, rotation = rotation)).image.toBitmap()
+        }
+        val expected = render(turn)
+        assertEquals(expected.width > expected.height, drawn.width > drawn.height)
+        val ink = expected.inkBox()
+        val shown = drawn.inkBox()
+        ink.zip(shown).forEach { (want, got) -> assertEquals("ink at $shown, not $ink", want, got, 0.02) }
+        // Upside down in the same box would differ far more than resampling does.
+        val opposite = RenderRotation.entries[(turn.ordinal + 2) % 4]
+        val right = drawn.differenceFrom(expected, shown)
+        val flipped = drawn.differenceFrom(render(opposite), shown)
+        assertTrue("differs by $right, by $flipped from the opposite turn", right < 40 && right < flipped / 2)
+    }
+
+    @Test
+    fun aPageStoredTurnedShowsItsPictureTurned() {
+        val r = reader("rotated_pages", 560, 560)
+        try {
+            for ((index, turn) in RenderRotation.entries.withIndex()) {
+                engine {
+                    r.stage.fitPage()
+                    r.stage.goToPageIndex(index)
+                }
+                settle(r)
+                assertEquals(index * 90.0, r.page(index).transform.rotation, 0.0)
+                assertPicture(r, index, turn)
+            }
+        } finally {
+            r.o.destroy()
+        }
+    }
+
+    @Test
+    fun aTurnedViewTurnsThePicture() {
+        val r = reader("rotated_pages", 560, 560)
+        try {
+            engine { r.stage.fitPage() }
+            for (turn in listOf(RenderRotation.CLOCKWISE90, RenderRotation.CLOCKWISE180, RenderRotation.CLOCKWISE270)) {
+                engine { r.stage.rotateViewBy(90.0) }
+                settle(r)
+                engine { r.stage.goToPageIndex(0) }
+                settle(r)
+                assertPicture(r, 0, turn)
+            }
+            // On top of the page's own turn: 90 stored and 270 viewed is upright.
+            engine { r.stage.goToPageIndex(1) }
+            settle(r)
+            assertPicture(r, 1, RenderRotation.NONE)
         } finally {
             r.o.destroy()
         }

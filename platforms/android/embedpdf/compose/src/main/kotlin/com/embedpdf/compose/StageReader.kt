@@ -7,7 +7,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.absoluteOffset
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.runtime.Composable
@@ -22,8 +22,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.AbsoluteAlignment
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerInputChange
@@ -212,7 +214,13 @@ public fun StageReader(
                             reader.render,
                             page.page,
                             StageReaderModel.renderScale(transform.renderScale, transform.contentWidth, transform.contentHeight, zooming),
-                            Modifier.fillMaxSize(),
+                            // The render is unturned, so it is laid out in the page's
+                            // unturned shape and turned about the box's centre.
+                            // `requiredSize` centres the side the box is shorter on.
+                            Modifier
+                                .align(Alignment.Center)
+                                .requiredSize(transform.contentWidth.dp, transform.contentHeight.dp)
+                                .rotate(transform.rotation.toFloat()),
                             revision = revisions[page.page] ?: 0,
                             onPresented = { revision -> reader.pagePresented(page.page, revision) },
                         )
