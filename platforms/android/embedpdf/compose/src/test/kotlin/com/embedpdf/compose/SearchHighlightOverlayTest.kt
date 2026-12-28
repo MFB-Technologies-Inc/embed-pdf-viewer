@@ -75,12 +75,12 @@ class SearchHighlightOverlayTest {
         return Search(o, capability, model, info, active, other)
     }
 
-    private fun Search.show(geometry: PageGeometry, color: Color? = null) {
+    private fun Search.show(geometry: PageGeometry, color: Color? = null, page: Color = Color.White, blendMode: BlendMode? = null) {
         val shown = geometry.displaySize
         compose.setContent {
             LaunchedEffect(model) { model.run() }
-            Box(Modifier.size((shown.width / 2).dp, (shown.height / 2).dp).background(Color.White).testTag("page")) {
-                SearchHighlightOverlay(model, info.page, geometry, Modifier.fillMaxSize(), color = color)
+            Box(Modifier.size((shown.width / 2).dp, (shown.height / 2).dp).background(page).testTag("page")) {
+                SearchHighlightOverlay(model, info.page, geometry, Modifier.fillMaxSize(), color = color, blendMode = blendMode)
             }
         }
         compose.pumpFor(100)
@@ -171,6 +171,57 @@ class SearchHighlightOverlayTest {
         }
     }
 
+    /** Gray under a multiplied fill shows through it; under a plain fill it would be gone. */
+    private fun multipliesOverThePage() {
+        val s = search()
+        try {
+            val geometry = s.info.geometry
+            val gray = Color(0xFF808080)
+            s.show(geometry, page = gray)
+            val image = compose.drawnImage("page")
+            assertColor(DEFAULT_ACTIVE_COLOR.times(gray), image.middleOf(s.active, geometry))
+            assertColor(DEFAULT_COLOR.times(gray), image.middleOf(s.other, geometry))
+            assertColor(gray, image.getPixel(1, 1))
+        } finally {
+            s.o.destroy()
+        }
+    }
+
+    /** Half of the multiplied fill and half of the page, as a translucent multiply draws. */
+    private fun aTranslucentFillMultipliesByItsShare(blendMode: BlendMode? = null) {
+        val s = search()
+        try {
+            val geometry = s.info.geometry
+            val gray = Color(0xFF808080)
+            s.show(geometry, color = Color(1f, 0f, 0f, 0.5f), page = gray, blendMode = blendMode)
+            assertColor(Color(1f, 0.5f, 0.5f).times(gray), compose.drawnImage("page").middleOf(s.other, geometry))
+        } finally {
+            s.o.destroy()
+        }
+    }
+
+    private fun Color.times(other: Color) = Color(red * other.red, green * other.green, blue * other.blue)
+
+    @Test
+    fun aHitMultipliesOverThePage() = multipliesOverThePage()
+
+    /** The platform has no blend modes of its own below API 29. */
+    @Test
+    @Config(sdk = [28])
+    fun aHitMultipliesOverThePageBelowApi29() = multipliesOverThePage()
+
+    @Test
+    fun aTranslucentHitMultipliesByItsShare() = aTranslucentFillMultipliesByItsShare()
+
+    @Test
+    @Config(sdk = [28])
+    fun aTranslucentHitMultipliesByItsShareBelowApi29() = aTranslucentFillMultipliesByItsShare()
+
+    /** A mode the caller gives falls back as a setting's does. */
+    @Test
+    @Config(sdk = [28])
+    fun aModeGivenToTheOverlayFallsBackBelowApi29() = aTranslucentFillMultipliesByItsShare(BlendMode.Hardlight)
+
     /** Decoration only: the overlay adds no semantics node, so nothing in it can take focus. */
     @Test
     fun theOverlayHasNoSemantics() {
@@ -200,10 +251,10 @@ class SearchHighlightOverlayTest {
 
     @Test
     fun eachBlendModeHasItsComposeMode() {
-        assertEquals(BlendMode.Multiply, drawableBlendMode(SearchBlendMode.MULTIPLY))
-        assertEquals(BlendMode.SrcOver, drawableBlendMode(SearchBlendMode.NORMAL))
-        assertEquals(BlendMode.Hardlight, drawableBlendMode(SearchBlendMode.HARD_LIGHT))
-        assertEquals(BlendMode.Luminosity, drawableBlendMode(SearchBlendMode.LUMINOSITY))
-        assertEquals(SearchBlendMode.entries.size, SearchBlendMode.entries.map(::drawableBlendMode).toSet().size)
+        assertEquals(BlendMode.Multiply, composeBlendMode(SearchBlendMode.MULTIPLY))
+        assertEquals(BlendMode.SrcOver, composeBlendMode(SearchBlendMode.NORMAL))
+        assertEquals(BlendMode.Hardlight, composeBlendMode(SearchBlendMode.HARD_LIGHT))
+        assertEquals(BlendMode.Luminosity, composeBlendMode(SearchBlendMode.LUMINOSITY))
+        assertEquals(SearchBlendMode.entries.size, SearchBlendMode.entries.map(::composeBlendMode).toSet().size)
     }
 }

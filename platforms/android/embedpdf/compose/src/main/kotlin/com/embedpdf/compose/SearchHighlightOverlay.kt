@@ -11,6 +11,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.isSupported
 import androidx.compose.ui.unit.dp
 import com.embedpdf.PageGeometry
@@ -61,8 +62,8 @@ import com.embedpdf.Rect as PageRect
  * `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb()` and `rgba()`, the 16 basic
  * color names, `orange` and `transparent`. A color it can't read draws the
  * plugin's default for that slot, `#ffd500` or `#ff9632`. Below API 29 only
- * normal, screen, overlay, darken and lighten are drawn. Any other mode, the
- * default multiply included, paints the plain color over the text there.
+ * normal, multiply, screen, overlay, darken and lighten are drawn. Any other
+ * mode multiplies there, [blendMode] included.
  *
  * @param model the [SearchModel] whose hits are drawn.
  * @param page the page under the overlay.
@@ -89,13 +90,20 @@ public fun SearchHighlightOverlay(
     val pageHits = remember(hits, page) { hits.filter { it.page == page } }
     val fill = color ?: cssColor(highlight.color) ?: DEFAULT_COLOR
     val activeFill = activeColor ?: cssColor(highlight.activeColor) ?: DEFAULT_ACTIVE_COLOR
-    val blend = blendMode ?: drawableBlendMode(highlight.blendMode)
+    val wanted = blendMode ?: composeBlendMode(highlight.blendMode)
+    // Below API 29 the platform draws only the Porter-Duff modes, and Compose
+    // paints any other, multiply included, as a plain color over the text.
+    // Modulate is the platform's own multiply there. It multiplies the alpha
+    // too, so a translucent color is mixed with white first, which over an
+    // opaque page draws what multiply would.
+    val modulates = !wanted.isSupported()
+    val blend = if (modulates) BlendMode.Modulate else wanted
     Spacer(
         modifier.drawBehind {
             if (pageHits.isEmpty()) return@drawBehind
             val corner = CornerRadius(2.dp.toPx())
             for (hit in pageHits) {
-                val tint = if (hit == active) activeFill else fill
+                val tint = (if (hit == active) activeFill else fill).let { if (modulates) it.compositeOver(Color.White) else it }
                 for (segment in hit.segments) {
                     val quad = segment.quad
                     if (quad.isUpright()) {
@@ -152,30 +160,25 @@ private fun Quad.box(): PageRect =
 
 /**
  * The Compose blend mode for [mode]. Each setting has a Compose mode of the
- * same name, and `NORMAL` is source over. Below API 29 the platform draws
- * only the Porter-Duff modes, so another falls back to multiply. Compose
- * can't draw that there either, and paints the fill over the text.
+ * same name, and `NORMAL` is source over.
  */
-internal fun drawableBlendMode(mode: SearchBlendMode): BlendMode {
-    val wanted = when (mode) {
-        SearchBlendMode.NORMAL -> BlendMode.SrcOver
-        SearchBlendMode.MULTIPLY -> BlendMode.Multiply
-        SearchBlendMode.SCREEN -> BlendMode.Screen
-        SearchBlendMode.OVERLAY -> BlendMode.Overlay
-        SearchBlendMode.DARKEN -> BlendMode.Darken
-        SearchBlendMode.LIGHTEN -> BlendMode.Lighten
-        SearchBlendMode.COLOR_DODGE -> BlendMode.ColorDodge
-        SearchBlendMode.COLOR_BURN -> BlendMode.ColorBurn
-        SearchBlendMode.HARD_LIGHT -> BlendMode.Hardlight
-        SearchBlendMode.SOFT_LIGHT -> BlendMode.Softlight
-        SearchBlendMode.DIFFERENCE -> BlendMode.Difference
-        SearchBlendMode.EXCLUSION -> BlendMode.Exclusion
-        SearchBlendMode.HUE -> BlendMode.Hue
-        SearchBlendMode.SATURATION -> BlendMode.Saturation
-        SearchBlendMode.COLOR -> BlendMode.Color
-        SearchBlendMode.LUMINOSITY -> BlendMode.Luminosity
-    }
-    return if (wanted.isSupported()) wanted else BlendMode.Multiply
+internal fun composeBlendMode(mode: SearchBlendMode): BlendMode = when (mode) {
+    SearchBlendMode.NORMAL -> BlendMode.SrcOver
+    SearchBlendMode.MULTIPLY -> BlendMode.Multiply
+    SearchBlendMode.SCREEN -> BlendMode.Screen
+    SearchBlendMode.OVERLAY -> BlendMode.Overlay
+    SearchBlendMode.DARKEN -> BlendMode.Darken
+    SearchBlendMode.LIGHTEN -> BlendMode.Lighten
+    SearchBlendMode.COLOR_DODGE -> BlendMode.ColorDodge
+    SearchBlendMode.COLOR_BURN -> BlendMode.ColorBurn
+    SearchBlendMode.HARD_LIGHT -> BlendMode.Hardlight
+    SearchBlendMode.SOFT_LIGHT -> BlendMode.Softlight
+    SearchBlendMode.DIFFERENCE -> BlendMode.Difference
+    SearchBlendMode.EXCLUSION -> BlendMode.Exclusion
+    SearchBlendMode.HUE -> BlendMode.Hue
+    SearchBlendMode.SATURATION -> BlendMode.Saturation
+    SearchBlendMode.COLOR -> BlendMode.Color
+    SearchBlendMode.LUMINOSITY -> BlendMode.Luminosity
 }
 
 /**
