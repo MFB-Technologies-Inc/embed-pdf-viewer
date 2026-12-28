@@ -4,14 +4,39 @@
 //! verb succeed?" through the same fused predicates the gestures and chrome
 //! consume (permissions.md).
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
 use epdf_annotation_core::engine::copy::plan_annotation_copies;
 use epdf_annotation_core::flags::{annot_deletable, annot_transformable};
+use epdf_annotation_core::types::{ById, Id, Model, ModelAnnotation};
 use serde_json::Value;
 
 use crate::controller::Core;
-use crate::engine::deleted_with;
+use crate::engine::Relationships;
 use crate::js::key_or_none;
 use crate::read::view::owner_of;
+
+/// One page's records in drawing order, and what deleting each takes with it.
+#[derive(Default)]
+struct PageDeletes {
+    records: Vec<Rc<ModelAnnotation>>,
+    relationships: Relationships,
+}
+
+/// Every page's [`PageDeletes`], by the page's object number as the
+/// annotations carry it. Good for the records it was built from.
+struct DeletesMemo {
+    by_id: Rc<ById>,
+    order: Rc<Vec<Id>>,
+    pages: Rc<HashMap<Option<Value>, PageDeletes>>,
+}
+
+#[derive(Default)]
+pub struct AuthorityState {
+    deletes: RefCell<Option<DeletesMemo>>,
+}
 
 impl Core {
     /// `canRead()`: `doc.annotate.read`.
@@ -69,6 +94,33 @@ impl Core {
         model.by_id.get(&key_or_none(reference)).is_some_and(|r| annot_transformable(&**r))
     }
 
+    /// The records of each page and how they hang together, built once per
+    /// change of the records: a list asks `can_delete` for every row.
+    fn deletes_by_page(&self, model: &Model) -> Rc<HashMap<Option<Value>, PageDeletes>> {
+        if let Some(memo) = &*self.authority.deletes.borrow()
+            && Rc::ptr_eq(&memo.by_id, &model.by_id)
+            && Rc::ptr_eq(&memo.order, &model.order)
+        {
+            return memo.pages.clone();
+        }
+        let mut pages: HashMap<Option<Value>, PageDeletes> = HashMap::new();
+        for record in model.order.iter().filter_map(|id| model.by_id.get(id)) {
+            let page = record.annotation.get("page").and_then(|p| p.get("objectNumber")).cloned();
+            pages.entry(page).or_default().records.push(record.clone());
+        }
+        for page in pages.values_mut() {
+            page.relationships =
+                Relationships::of(page.records.iter().map(|r| &*r.annotation).enumerate());
+        }
+        let pages = Rc::new(pages);
+        *self.authority.deletes.borrow_mut() = Some(DeletesMemo {
+            by_id: model.by_id.clone(),
+            order: model.order.clone(),
+            pages: pages.clone(),
+        });
+        pages
+    }
+
     /// `blockersOf(ref)`: what keeps `ref` from being deleted; none when the
     /// delete goes through. Deleting an annotation deletes what goes with it
     /// (`deletedWith`), and the engine checks each of them: the annotation
@@ -80,18 +132,16 @@ impl Core {
         if !model.by_id.contains_key(&key) {
             return vec![reference.clone()];
         }
+        let pages = self.deletes_by_page(&model);
         let page = reference.get("page").and_then(|p| p.get("objectNumber")).cloned();
-        let annotations: Vec<Value> = model
-            .order
-            .iter()
-            .filter_map(|id| model.by_id.get(id))
-            .map(|r| Value::Object((*r.annotation).clone()))
-            .filter(|a| a.get("page").and_then(|p| p.get("objectNumber")).cloned() == page)
-            .collect();
-        let refs: Vec<&Value> = annotations.iter().collect();
-        deleted_with(&refs, reference)
+        let Some(page) = pages.get(&page) else { return Vec::new() };
+        // PERF: this visits everything that goes with `reference`, so asking
+        // for each member of one reply chain is quadratic in its length. A
+        // memo of the members that block, per annotation, would fix it.
+        page.relationships
+            .deleted_with(reference)
             .into_iter()
-            .map(|i| annotations[i].get("ref").cloned().unwrap_or(Value::Null))
+            .map(|i| page.records[i].annotation.get("ref").cloned().unwrap_or(Value::Null))
             .filter(|member| {
                 let member_key = key_or_none(member);
                 let Some(record) = model.by_id.get(&member_key) else { return true };

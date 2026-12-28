@@ -292,9 +292,6 @@ impl Core {
             let number = page_object_number(page);
             let engaged = self.engaged_ids_on(number);
             let model = self.model();
-            // `can_delete` walks the page's records for each ink (`blockers_of`),
-            // so this is quadratic in the page's annotations; it runs once per
-            // gesture, on the press.
             for id in model.order.iter() {
                 let Some(record) = model.by_id.get(id) else { continue };
                 if record.page_number() != Some(number)

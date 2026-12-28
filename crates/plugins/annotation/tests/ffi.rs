@@ -235,23 +235,37 @@ fn answer(op: &Value, op_id: &str) -> Result<(Value, Value), epdf_kernel::Error>
 
 /// The document with `annotations` listed and no `apply` responder.
 fn listing(annotations: Vec<Value>) -> TestSpec {
-    let page = json!({
-        "index": 0, "ref": page_json(), "label": null, "size": { "width": 600, "height": 800 },
-        "rotation": 0, "userUnit": 1, "tabOrder": null,
-        "pdfCropBox": { "left": 0, "bottom": 0, "right": 600, "top": 800 },
-        "boxes": { "media": { "x": 0, "y": 0, "width": 600, "height": 800 },
-                   "crop": { "x": 0, "y": 0, "width": 600, "height": 800 } }
-    });
+    listing_on(1, annotations)
+}
+
+/// `listing`, in a document of `pages` pages numbered from 1.
+fn listing_on(pages: u32, annotations: Vec<Value>) -> TestSpec {
+    let page = |n: u32| {
+        json!({
+            "index": n - 1, "ref": { "kind": "objectNumber", "objectNumber": n }, "label": null,
+            "size": { "width": 600, "height": 800 },
+            "rotation": 0, "userUnit": 1, "tabOrder": null,
+            "pdfCropBox": { "left": 0, "bottom": 0, "right": 600, "top": 800 },
+            "boxes": { "media": { "x": 0, "y": 0, "width": 600, "height": 800 },
+                       "crop": { "x": 0, "y": 0, "width": 600, "height": 800 } }
+        })
+    };
+    let pages: Vec<Value> = (1..=pages).map(page).collect();
     let listed = json!({ "annotations": annotations });
     TestSpec::new(json!({ "documents": { "a": {
-        "id": "a", "security": { "allows": "*" }, "pages": [page],
+        "id": "a", "security": { "allows": "*" }, "pages": pages,
         "objectNumbers": [10, 11, 12, 13, 14, 15]
     } } }))
     .respond("annotations.list", move |_| Ok(Reply::value(listed.clone())))
 }
 
 fn spec(annotations: Vec<Value>) -> TestSpec {
-    listing(annotations).respond("apply", |args| {
+    spec_on(1, annotations)
+}
+
+/// `spec`, in a document of `pages` pages numbered from 1.
+fn spec_on(pages: u32, annotations: Vec<Value>) -> TestSpec {
+    listing_on(pages, annotations).respond("apply", |args| {
         let ops = args[0]["ops"].as_array().cloned().unwrap_or_default();
         let op_id = "00000000-0000-7000-8000-000000000001";
         let mut items = Vec::new();
@@ -270,10 +284,18 @@ fn spec(annotations: Vec<Value>) -> TestSpec {
 }
 
 fn handle_over(annotations: Vec<Value>) -> (KernelThread<TestKernel>, Arc<AnnotationHandle>) {
+    handle_on(1, annotations)
+}
+
+/// `handle_over`, over a document of `pages` pages numbered from 1.
+fn handle_on(
+    pages: u32,
+    annotations: Vec<Value>,
+) -> (KernelThread<TestKernel>, Arc<AnnotationHandle>) {
     let thread = KernelThread::spawn(move |_| {
         TestKernel::open(
             vec![interaction_plugin(InteractionConfig::default()), annotation_plugin(None)],
-            spec(annotations),
+            spec_on(pages, annotations),
         )
     })
     .unwrap();
@@ -436,6 +458,109 @@ fn cancelling_a_create_before_it_runs_creates_nothing() {
     let error = block_on(create).unwrap_err();
     assert_eq!(code(&error), Some("operation-cancelled"), "{error:?}");
     assert!(block_on(annotations.list(None)).unwrap().is_empty());
+}
+
+// ── what a list says of deleting each row ───────────────────────────────────
+
+/// `square` on page `page`.
+fn square_on(page: u32, annot: u32, extra: Value) -> Value {
+    let page = json!({ "kind": "objectNumber", "objectNumber": page });
+    let mut dto = square(annot, extra);
+    dto["ref"]["page"] = page.clone();
+    dto["page"] = page;
+    dto
+}
+
+/// An annotation can be deleted when all that goes with it can: its replies,
+/// their replies, its grouped parts and its popup, on its own page.
+#[test]
+fn a_list_says_which_annotations_can_be_deleted_with_what_goes_with_them() {
+    let reply = |to: u32| json!({ "to": ref_json(to), "type": "reply" });
+    let part = |to: u32| json!({ "to": ref_json(to), "type": "group" });
+    let (_thread, annotations) = handle_on(
+        2,
+        vec![
+            // A thread listed out of order, its last reply locked.
+            square(7, json!({ "reply": reply(6), "locked": true })),
+            square(5, json!({})),
+            square(6, json!({ "reply": reply(5) })),
+            square(8, json!({ "reply": reply(5) })),
+            // A group with a locked part, and one without.
+            square(10, json!({})),
+            square(11, json!({ "reply": part(10), "locked": true })),
+            square(12, json!({})),
+            square(13, json!({ "reply": part(12) })),
+            // A locked popup.
+            square(14, json!({})),
+            square(15, json!({ "subtype": "popup", "parent": ref_json(14), "locked": true })),
+            // Locked on another page: it goes with nothing here.
+            square_on(2, 20, json!({ "reply": reply(13), "locked": true })),
+        ],
+    );
+    block_on(annotations.refresh(token())).unwrap();
+    let deletable = || -> Vec<(u32, bool)> {
+        block_on(annotations.list(None))
+            .unwrap()
+            .iter()
+            .map(|a| match a.annotation_ref {
+                AnnotationRef::ObjectNumber { annot_object_number, .. } => {
+                    (annot_object_number, a.can_delete)
+                }
+                ref other => panic!("{other:?}"),
+            })
+            .collect()
+    };
+    let rows = [
+        (7, false),
+        (5, false),
+        (6, false),
+        (8, true),
+        (10, false),
+        (11, false),
+        (12, true),
+        (13, true),
+        (14, false),
+        (15, false),
+        (20, false),
+    ];
+    assert_eq!(deletable(), rows);
+    for (annot, can) in rows.into_iter().filter(|(annot, _)| *annot != 20) {
+        assert_eq!(block_on(annotations.can_delete(obj(annot))).unwrap(), can, "{annot}");
+    }
+    // What blocks a thread, in the order the delete would take it.
+    let blocked = block_on(annotations.threads().delete_thread(obj(5), token())).unwrap().failed;
+    let blocked: Vec<AnnotationRef> = blocked.into_iter().map(|f| f.annotation_ref).collect();
+    assert_eq!(blocked, [obj(7)]);
+    // The answers follow a change of the records.
+    block_on(annotations.update(
+        obj(7),
+        json!({ "subtype": "square", "locked": false }).to_string(),
+        None,
+        token(),
+    ))
+    .unwrap();
+    assert_eq!(deletable()[..4], [(7, true), (5, true), (6, true), (8, true)]);
+}
+
+/// `list` of 4,000 annotations, over 100 pages and on one, finishes well
+/// inside a hang ceiling: how a page's annotations hang together is worked
+/// out once, not once per row. The ceiling catches a quadratic walk (minutes
+/// in a debug build), not a slow machine.
+#[test]
+fn listing_four_thousand_annotations_stays_linear() {
+    const COUNT: u32 = 4_000;
+    for pages in [100, 1] {
+        let all = (0..COUNT).map(|i| square_on(1 + i % pages, 1_000 + i, json!({}))).collect();
+        let (_thread, annotations) = handle_on(pages, all);
+        block_on(annotations.refresh(token())).unwrap();
+        let started = std::time::Instant::now();
+        let listed = block_on(annotations.list(None)).unwrap();
+        let took = started.elapsed();
+        println!("list of {COUNT} over {pages} pages: {took:?}");
+        assert_eq!(listed.len(), COUNT as usize);
+        assert!(listed.iter().all(|a| a.can_delete));
+        assert!(took < std::time::Duration::from_secs(10), "over {pages} pages: {took:?}");
+    }
 }
 
 #[test]

@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 use epdf_kernel::Error;
 use serde_json::{Value, json};
 
-use crate::js::{key_of, page_number};
+use crate::js::{Object, key_of, page_number};
 
 // ── list positions ──────────────────────────────────────────────────────────
 
@@ -121,61 +121,77 @@ pub fn reorder_part(
 
 // ── relationships ───────────────────────────────────────────────────────────
 
-/// `deletedWith(annotations, ref)`: an annotation and everything deleted
-/// with it, children before their parent and a popup before what it shows,
-/// the annotation last. Indexes into `annotations`; empty when `ref` names
-/// none of them.
-pub fn deleted_with(annotations: &[&Value], reference: &Value) -> Vec<usize> {
-    let mut by_key: HashMap<String, usize> = HashMap::new();
-    for (i, a) in annotations.iter().enumerate() {
-        if let Some(key) = a.get("ref").and_then(key_of) {
-            by_key.insert(key, i);
+/// How the annotations of one list hang together, for `deletedWith`: built
+/// once, then asked per annotation. Every index is a position in that list.
+#[derive(Default)]
+pub struct Relationships {
+    by_key: HashMap<String, usize>,
+    children: HashMap<usize, Vec<usize>>,
+    popups: HashMap<usize, Vec<usize>>,
+}
+
+impl Relationships {
+    /// The relationships among `annotations`, each with its position.
+    pub fn of<'a>(annotations: impl Iterator<Item = (usize, &'a Object)> + Clone) -> Relationships {
+        let is_popup = |a: &Object| a.get("subtype").and_then(Value::as_str) == Some("popup");
+        let mut by_key: HashMap<String, usize> = HashMap::new();
+        let mut popup_at: HashSet<usize> = HashSet::new();
+        for (i, a) in annotations.clone() {
+            if let Some(key) = a.get("ref").and_then(key_of) {
+                by_key.insert(key, i);
+            }
+            if is_popup(a) {
+                popup_at.insert(i);
+            }
         }
+        let mut children: HashMap<usize, Vec<usize>> = HashMap::new();
+        let mut popups: HashMap<usize, Vec<usize>> = HashMap::new();
+        let lookup = |v: Option<&Value>| v.and_then(key_of).and_then(|k| by_key.get(&k).copied());
+        for (i, a) in annotations {
+            let parent = a.get("reply").filter(|r| !r.is_null()).and_then(|r| lookup(r.get("to")));
+            if let Some(p) = parent
+                && p != i
+            {
+                children.entry(p).or_default().push(i);
+            }
+            let shows =
+                if is_popup(a) { lookup(a.get("parent").filter(|p| !p.is_null())) } else { None };
+            if let Some(s) = shows
+                && s != i
+            {
+                popups.entry(s).or_default().push(i);
+            }
+            let own = lookup(a.get("popup").filter(|p| !p.is_null()));
+            if let Some(o) = own
+                && o != i
+                && popup_at.contains(&o)
+            {
+                popups.entry(i).or_default().push(o);
+            }
+        }
+        Relationships { by_key, children, popups }
     }
-    let Some(target) = key_of(reference).and_then(|k| by_key.get(&k).copied()) else {
-        return Vec::new();
-    };
-    let mut children: HashMap<usize, Vec<usize>> = HashMap::new();
-    let mut popups: HashMap<usize, Vec<usize>> = HashMap::new();
-    let lookup = |v: Option<&Value>| v.and_then(key_of).and_then(|k| by_key.get(&k).copied());
-    for (i, a) in annotations.iter().enumerate() {
-        let parent = a.get("reply").filter(|r| !r.is_null()).and_then(|r| lookup(r.get("to")));
-        if let Some(p) = parent
-            && p != i
-        {
-            children.entry(p).or_default().push(i);
-        }
-        let is_popup = a.get("subtype").and_then(Value::as_str) == Some("popup");
-        let shows = if is_popup { lookup(a.get("parent").filter(|p| !p.is_null())) } else { None };
-        if let Some(s) = shows
-            && s != i
-        {
-            popups.entry(s).or_default().push(i);
-        }
-        let own = lookup(a.get("popup").filter(|p| !p.is_null()));
-        if let Some(o) = own
-            && o != i
-            && annotations[o].get("subtype").and_then(Value::as_str) == Some("popup")
-        {
-            popups.entry(i).or_default().push(o);
-        }
+
+    /// `deletedWith(annotations, ref)`: an annotation and everything deleted
+    /// with it, children before their parent and a popup before what it
+    /// shows, the annotation last; empty when `reference` names none.
+    pub fn deleted_with(&self, reference: &Value) -> Vec<usize> {
+        let Some(target) = key_of(reference).and_then(|k| self.by_key.get(&k).copied()) else {
+            return Vec::new();
+        };
+        let mut members = Vec::new();
+        self.visit(target, &mut HashSet::new(), &mut members);
+        members
     }
-    let mut members = Vec::new();
-    let mut seen = HashSet::new();
-    fn visit(
-        at: usize,
-        children: &HashMap<usize, Vec<usize>>,
-        popups: &HashMap<usize, Vec<usize>>,
-        seen: &mut HashSet<usize>,
-        members: &mut Vec<usize>,
-    ) {
+
+    fn visit(&self, at: usize, seen: &mut HashSet<usize>, members: &mut Vec<usize>) {
         if !seen.insert(at) {
             return;
         }
-        for child in children.get(&at).into_iter().flatten() {
-            visit(*child, children, popups, seen, members);
+        for child in self.children.get(&at).into_iter().flatten() {
+            self.visit(*child, seen, members);
         }
-        for popup in popups.get(&at).into_iter().flatten() {
+        for popup in self.popups.get(&at).into_iter().flatten() {
             if !seen.insert(*popup) {
                 continue;
             }
@@ -183,8 +199,13 @@ pub fn deleted_with(annotations: &[&Value], reference: &Value) -> Vec<usize> {
         }
         members.push(at);
     }
-    visit(target, &children, &popups, &mut seen, &mut members);
-    members
+}
+
+/// `deletedWith(annotations, ref)` over one list asked once
+/// ([`Relationships::deleted_with`]). Indexes into `annotations`.
+pub fn deleted_with(annotations: &[&Value], reference: &Value) -> Vec<usize> {
+    let objects = annotations.iter().enumerate().filter_map(|(i, a)| Some((i, a.as_object()?)));
+    Relationships::of(objects).deleted_with(reference)
 }
 
 // ── colors ──────────────────────────────────────────────────────────────────

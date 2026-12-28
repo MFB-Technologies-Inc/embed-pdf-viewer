@@ -30,6 +30,7 @@ use crate::read::chrome::ChromeState;
 use crate::read::properties::PropertiesState;
 use crate::read::render::RenderState;
 use crate::read::view::{View, ViewInputs};
+use crate::services::authority::AuthorityState;
 use crate::services::events::Events;
 use crate::services::lending::Lending;
 use crate::services::store::StoreState;
@@ -60,6 +61,7 @@ pub struct Core {
     pub(crate) tools: ToolsState,
     pub(crate) behaviors: RefCell<Vec<Rc<dyn Behavior>>>,
     pub(crate) file_picker: RefCell<Option<FilePickerProvider>>,
+    pub(crate) authority: AuthorityState,
     pub(crate) reads: ReadsState,
     pub(crate) chrome: ChromeState,
     pub(crate) properties: PropertiesState,
@@ -344,6 +346,7 @@ pub fn create_annotation_controller_with(
         tools: ToolsState::default(),
         behaviors: RefCell::new(Vec::new()),
         file_picker: RefCell::new(None),
+        authority: AuthorityState::default(),
         reads: ReadsState::default(),
         chrome: ChromeState::default(),
         properties: PropertiesState::default(),
