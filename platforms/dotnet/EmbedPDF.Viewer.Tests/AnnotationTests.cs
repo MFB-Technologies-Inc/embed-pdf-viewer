@@ -373,6 +373,19 @@ public sealed class AnnotationTests
     }
 
     [Fact]
+    public async Task ExportingWithoutTheRightToReadAnnotationsIsPermissionDenied()
+    {
+        await using var viewer = await PdfViewer.CreateAsync(new PdfViewerOptions { Scope = ["doc.open", "doc.download"], Interaction = true, Annotation = "" });
+        var document = await viewer.OpenAsync(Fixture.Data("annotation_kinds"));
+        using var annotations = await viewer.GetAnnotationAsync(document);
+        await annotations.RefreshAsync();
+        Assert.False(await annotations.CanReadAsync());
+        var error = await Assert.ThrowsAsync<PdfException>(() => annotations.ExportAsync());
+        Assert.Equal(PdfErrorCode.PermissionDenied, error.Code);
+        Assert.Contains("doc.annotate.read", error.Detail);
+    }
+
+    [Fact]
     public async Task ADisposedCapabilitysSubCapabilitiesAreInstanceClosed()
     {
         var (viewer, _, annotations) = await Opened("report");

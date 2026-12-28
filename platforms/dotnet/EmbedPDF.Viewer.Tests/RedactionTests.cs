@@ -126,6 +126,41 @@ public sealed class RedactionTests
         await redaction.GetPendingAsync();
     }
 
+    /// <summary>Without <c>doc.redact</c> no apply goes through, and the mark and the text stay.</summary>
+    [Fact]
+    public async Task ApplyingWithoutTheRightToRedactIsPermissionDenied()
+    {
+        await using var viewer = await PdfViewer.CreateAsync(new PdfViewerOptions
+        {
+            Scope = ["doc.open", "doc.pages.modify", "doc.annotate.modify", "doc.text.search", "doc.text.copy"],
+            Search = new SearchConfig(), Interaction = true, Annotation = "", Redaction = new RedactionConfig(),
+        });
+        var document = await viewer.OpenAsync(Fixture.Data("report"));
+        using var annotations = await viewer.GetAnnotationAsync(document);
+        await annotations.RefreshAsync();
+        using var redaction = await viewer.GetRedactionAsync(document);
+        using var search = await viewer.GetSearchAsync(document);
+        var before = (await search.FindAllAsync(new SearchQuery("Report"))).Count;
+        var page = (await viewer.GetPagesAsync(document))[0].Page;
+        var mark = await redaction.MarkPageAsync(page);
+        Assert.False(await redaction.CanApplyAsync());
+
+        Func<Task>[] calls =
+        [
+            () => redaction.ApplyAsync([mark.AnnotationRef]),
+            () => redaction.ApplyPagesAsync([page]),
+            () => redaction.ApplyAllAsync(),
+        ];
+        foreach (var call in calls)
+        {
+            var error = await Assert.ThrowsAsync<PdfException>(call);
+            Assert.Equal(PdfErrorCode.PermissionDenied, error.Code);
+            Assert.Contains("doc.redact", error.Detail);
+        }
+        Assert.Equal(1, await redaction.GetPendingCountAsync());
+        Assert.Equal(before, (await search.FindAllAsync(new SearchQuery("Report"))).Count);
+    }
+
     [Fact]
     public async Task ApplyAllCancelsWhenTheTaskIsCancelled()
     {

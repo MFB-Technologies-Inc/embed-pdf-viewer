@@ -116,7 +116,7 @@ public sealed class RedactionCapability : IDisposable
         return viewer.RunCancellable(async token => Ffi.ToPublic(await handle.UpdateLabel(Ffi.ToFfi(annotation), Ffi.ToFfi(patch), token).ConfigureAwait(false)), cancellationToken);
     }
 
-    /// <summary>Applies these pending marks. Irreversible. Doesn't check permission itself: ask <see cref="CanApplyAsync"/> first.</summary>
+    /// <summary>Applies these pending marks. Irreversible. Throws <see cref="PdfErrorCode.PermissionDenied"/> without <c>doc.pages.modify</c>, <c>doc.annotate.modify</c> and <c>doc.redact</c>, or when a signature forbids it; <see cref="CanApplyAsync"/> tells beforehand.</summary>
     public Task<RedactionApplyResult> ApplyAsync(IEnumerable<AnnotationRef> refs, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(refs);
@@ -124,7 +124,7 @@ public sealed class RedactionCapability : IDisposable
         return viewer.RunCancellable(async token => Ffi.ToPublic(await handle.Apply([.. list.Select(Ffi.ToFfi)], token).ConfigureAwait(false)), cancellationToken);
     }
 
-    /// <summary>Applies every mark on these pages. Irreversible. Doesn't check permission itself: ask <see cref="CanApplyAsync"/> first.</summary>
+    /// <summary>Applies every mark on these pages. Irreversible. Throws <see cref="PdfErrorCode.PermissionDenied"/> without <c>doc.pages.modify</c>, <c>doc.annotate.modify</c> and <c>doc.redact</c>, or when a signature forbids it; <see cref="CanApplyAsync"/> tells beforehand.</summary>
     public Task<RedactionApplyResult> ApplyPagesAsync(IEnumerable<PageRef> pages, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(pages);
@@ -132,7 +132,7 @@ public sealed class RedactionCapability : IDisposable
         return viewer.RunCancellable(async token => Ffi.ToPublic(await handle.ApplyPages([.. list.Select(Ffi.ToFfi)], token).ConfigureAwait(false)), cancellationToken);
     }
 
-    /// <summary>Applies every redaction in the document. Irreversible. Doesn't check permission itself: ask <see cref="CanApplyAsync"/> first.</summary>
+    /// <summary>Applies every redaction in the document. Irreversible. Throws <see cref="PdfErrorCode.PermissionDenied"/> without <c>doc.pages.modify</c>, <c>doc.annotate.modify</c> and <c>doc.redact</c>, or when a signature forbids it; <see cref="CanApplyAsync"/> tells beforehand.</summary>
     public Task<RedactionApplyResult> ApplyAllAsync(CancellationToken cancellationToken = default) =>
         viewer.RunCancellable(async token => Ffi.ToPublic(await handle.ApplyAll(token).ConfigureAwait(false)), cancellationToken);
 
