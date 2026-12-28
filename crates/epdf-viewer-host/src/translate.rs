@@ -370,6 +370,7 @@ pub fn translate(
                 "attribution".into(),
                 member(&options, "attribution").unwrap_or_else(|| "restore".into()),
             );
+            put(&mut body, "actor", actor_for_create(&client.authority));
             options
         }
         "apply" => {
@@ -743,6 +744,18 @@ fn resolve_page_extract(
         "includeFormFields": include_form_fields
             .unwrap_or(include_annotations != Some(false) && form_fields),
     })))
+}
+
+/// `ScopeGuard.actorForCreate()`: the identity an import acts for, or none
+/// for a handle without one. A field it doesn't have is left out.
+fn actor_for_create(authority: &Value) -> Option<Value> {
+    let identity = &authority["identity"];
+    let actor: Map<String, Value> = ["userId", "groupId", "displayName"]
+        .into_iter()
+        .filter_map(|key| Some((key.to_owned(), member(identity, key)?)))
+        .collect();
+    let named = actor.values().any(|value| value.as_str().is_some_and(|v| !v.is_empty()));
+    named.then_some(Value::Object(actor))
 }
 
 /// The `Bytes` JSON under `key`, as bytes.

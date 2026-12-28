@@ -966,3 +966,60 @@ fn a_field_repeats_onto_every_page_as_boxes_and_undoes_and_an_image_field_repeat
         );
     }
 }
+
+/// `LocalDocumentAnnotationsService.import` sends `guard.actorForCreate()`:
+/// a stamping import makes the annotations the viewer's own, as a create
+/// does, and a restoring one keeps their attribution and records who
+/// imported them.
+#[test]
+fn an_import_acts_for_the_viewers_identity() {
+    let plain = host(config());
+    let mine = host(ViewerConfig {
+        identity: Some(epdf_viewer_host::sync::SyncIdentity {
+            user_id: "reviewer".into(),
+            display_name: Some("Rae Viewer".into()),
+            group_id: Some("legal".into()),
+            groups: Vec::new(),
+        }),
+        ..config()
+    });
+    let open = |host: &ViewerHost| {
+        let bytes = test_support::fixture(test_support::REPORT);
+        let doc = block_on(host.open_document(bytes, options())).unwrap().id;
+        let page = block_on(host.pages(doc.clone())).unwrap()[0].page;
+        (block_on(host.annotation(doc)).unwrap(), page)
+    };
+    let square = json!({"subtype":"square","box":{"x":30,"y":60,"width":40,"height":20}});
+    let attribution = |record: &Value| {
+        ["author", "userId", "createdBy", "groupId", "importedBy"]
+            .map(|field| record[field].as_str().map(str::to_owned))
+    };
+    let says = |fields: [Option<&str>; 5]| fields.map(|field| field.map(str::to_owned));
+
+    let (source, page) = open(&plain);
+    let create = |handle: &epdf_plugin_annotation::ffi::AnnotationHandle, page| {
+        block_on(handle.create(page, square.to_string(), None, None, None, CancelToken::new()))
+            .unwrap()
+    };
+    let made = create(&source, page);
+    let bundle = block_on(source.export(Some(vec![made]), None, CancelToken::new())).unwrap();
+    let import = |handle: &epdf_plugin_annotation::ffi::AnnotationHandle, how: &str| {
+        let options = json!({ "pages": "by-position", "attribution": how }).to_string();
+        let result = block_on(handle.import(bundle.clone(), options, CancelToken::new())).unwrap();
+        assert_eq!(result.annotations.len(), 1, "{}", result.dropped_json);
+        value(&result.annotations[0].fields_json)
+    };
+
+    let (target, page) = open(&mine);
+    let created = create(&target, page);
+    let created = block_on(target.get(created)).unwrap().unwrap();
+    let own = says([Some("Rae Viewer"), Some("reviewer"), Some("reviewer"), Some("legal"), None]);
+    assert_eq!(attribution(&value(&created.fields_json)), own);
+    assert_eq!(attribution(&import(&target, "stamp")), own);
+    assert_eq!(
+        attribution(&import(&target, "restore")),
+        says([None, None, None, None, Some("reviewer")])
+    );
+    // No identity, no attribution.
+    assert_eq!(attribution(&import(&source, "stamp")), says([None; 5]));
+}
