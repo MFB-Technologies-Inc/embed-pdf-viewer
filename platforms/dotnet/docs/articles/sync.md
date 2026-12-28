@@ -111,8 +111,8 @@ included, so a late change from before the deletion can't bring one back. An edi
 hadn't seen the deletion [still can](#exchange-changes-in-client-order). The same text is a way to
 save a user's work: store it, and apply it after the same file opens again. Keep a saved PDF too, as
 a separate file beside the original: when somebody edited a malformed annotation, such as a highlight
-without an area, the whole snapshot fails later with `invalid-input`. For a transport with a smaller limit than [the viewer's
-own](#size-limits), cut the text up yourself.
+without an area, the whole snapshot fails later with `invalid-input`. For a transport with a smaller
+limit than [the viewer's own](#size-limits), cut the text up yourself.
 
 ### Check whose change it is
 

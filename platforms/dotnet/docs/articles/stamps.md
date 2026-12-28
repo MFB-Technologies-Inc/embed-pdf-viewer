@@ -19,6 +19,11 @@ stamp's middle. For a PNG or a JPEG the height follows the width. A PDF gets a s
 drawing in its middle, so set its `Box` to the right shape afterwards, or place it from a
 [library](#offer-a-library), which keeps its proportions.
 
+Some PDFs of one page are refused too, with `invalid-input`: those whose page has no `MediaBox` of its
+own and takes its size from the page tree. Add such a PDF to a library with `CreateAssetAsync`, as in
+[Make stamps](#make-stamps), and place it from there. A signature's mark and a push button's image
+refuse it the same way. Give them what `GetAssetBytesAsync` returns for that stamp.
+
 On a turned page, a stamp you place from code lies on its side, while one the user places with the
 tool stands upright. Set `Rotation` on the placement to 360 minus the page's rotation, so 270 on a
 page turned by 90.

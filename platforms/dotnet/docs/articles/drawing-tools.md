@@ -169,14 +169,15 @@ document only. A tool that extends one it can't find, or sets a default its kind
 | `afterCreate` | [What happens after drawing](#what-happens-after-drawing) | The base's, then the settings |
 | `source` | What a stamp or attachment tool places: `{"kind": "bytes", "source": {"$bytes": "…"}}` with the file as base64, or `{"kind": "prompt", "accept": "image/png,image/jpeg"}` to ask your app, with the file types to offer | The base's |
 | `ink` | `groupStrokesMs` and `straighten`, see [Join and straighten ink](#join-and-straighten-ink) | The base's |
-| `selection` | What it does with selected text: `{"kind": "markup"}`, or `{"kind": "text-edit"}` with an `operation` of `insert` or `replace` | The base's |
+| `selection` | What it does with selected text: `{"kind": "markup"}`, or `{"kind": "text-edit"}` with an `operation` of `insert` or `replace` | The base's, or none, and then the tool marks nothing |
 | `enables` | A list of behavior tags, which replaces the base's | The base's, or none, and then the tool does nothing |
 | `meta` | Anything of yours, such as a label for a toolbar | Nothing |
 
 An entry without `extends` whose `id` is taken changes that tool, and every member it leaves out keeps
 its value, `preset` and `meta` too. With `extends` it replaces the tool.
 
-Extend a built-in tool rather than start from nothing, and you never need `enables`.
+Extend a built-in tool rather than start from nothing, and you never need `enables`. A tool that marks
+text and starts from nothing needs `selection` as well as the tags `text-select` and `annotation-edit`.
 
 `clickCreate` takes one of two shapes, with lengths in points:
 
@@ -188,8 +189,8 @@ Extend a built-in tool rather than start from nothing, and you never need `enabl
 A box ignores `rotation`, and an anchor it doesn't know counts as `center`. What a click makes slides
 to stay on the page. A press that moves less than 3 points counts as a click.
 
-`upright` is on for the built-in shapes, lines, text boxes, stamps, notes, attached files, `Distance`
-and `Calibrate`, and for the form's field tools. It's off for `Polygon`, `Polyline`, `Perimeter`,
+`upright` is on for the built-in shapes, lines, text boxes, callouts, stamps, notes, attached files,
+`Distance` and `Calibrate`, and for the form's field tools. It's off for `Polygon`, `Polyline`, `Perimeter`,
 `Area`, ink, text marks, `Link` and `Redact`. With it on, the sides, the direction and the anchor of
 `clickCreate` are as your user sees the page.
 
