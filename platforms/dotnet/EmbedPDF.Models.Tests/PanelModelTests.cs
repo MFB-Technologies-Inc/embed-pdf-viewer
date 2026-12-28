@@ -98,4 +98,20 @@ public class PanelModelTests
         Assert.Null(model.Error);
         Assert.Same(activation, model.LastActivation);
     });
+
+    [Fact]
+    public Task ActivatingAnOutlineItemOffTheContextRecordsTheActivationOnIt() => SingleThreadContext.Run(async context =>
+    {
+        await using var viewer = await Fixture.StartedAsync(b => b.Outline().Stage(new StageConfig()));
+        var document = await viewer.OpenAsync(Fixture.Data());
+        using var outline = await viewer.GetOutlineAsync(document);
+        var model = context.Watch(new OutlineModel(viewer, outline));
+        await outline.EnsureLoadedAsync();
+        var created = await model.CreateAsync(new OutlineItemInput { Title = "Here" });
+        Assert.NotNull(created);
+        var activation = await Task.Run(() => model.ActivateAsync(created!.ItemRef));
+        Assert.Null(model.Error);
+        Assert.NotNull(activation);
+        Assert.Same(activation, model.LastActivation);
+    });
 }

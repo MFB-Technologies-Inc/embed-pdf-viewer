@@ -208,6 +208,7 @@ public sealed class OutlineModel : ObservableModel
     /// </summary>
     public async Task<LinkActivation?> ActivateAsync(OutlineItemRef item)
     {
+        await Home.SwitchTo();
         var result = await PerformAsync<LinkActivation?>(async () =>
         {
             await outline.SelectAsync([item]);
