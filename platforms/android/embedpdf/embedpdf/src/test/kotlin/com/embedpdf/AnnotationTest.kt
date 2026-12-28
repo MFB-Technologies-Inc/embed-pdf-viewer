@@ -68,6 +68,28 @@ class AnnotationTest {
     }
 
     @Test
+    fun aThreadHasTheCommentsOfItsGroupedParts() = viewerTest {
+        val (viewer, document, annotations) = opened("report")
+        val page = firstPage(viewer, document)
+        val root = annotations.create(SquareAnnotationDraft(Rect(72.0, 72.0, 100.0, 50.0), contents = Nullable.Value("Root")), page)
+        fun joined(type: AnnotationReplyType) = AnnotationCommonFields(reply = Nullable.Value(AnnotationReply(root, type)))
+        val part = annotations.create(
+            SquareAnnotationDraft(Rect(72.0, 140.0, 100.0, 50.0), contents = Nullable.Value("Part"), common = joined(AnnotationReplyType.GROUP)),
+            page,
+        )
+        val reply = annotations.create(
+            NoteAnnotationDraft(Rect(72.0, 72.0, 24.0, 24.0), contents = Nullable.Value("Reply"), common = joined(AnnotationReplyType.REPLY)),
+            page,
+        )
+        // Any member names the thread, the grouped part included.
+        val thread = checkNotNull(annotations.threads.thread(part))
+        assertEquals(root, thread.root.annotationRef)
+        assertEquals(listOf(reply to "Reply"), thread.replies.map { it.annotationRef to it.contents })
+        assertEquals(listOf(part to "Part"), thread.groupedParts.map { it.annotationRef to it.contents })
+        viewer.destroy()
+    }
+
+    @Test
     fun aStampFromPngBytesIsCreated() = viewerTest {
         val (viewer, document, annotations) = opened("report")
         val page = firstPage(viewer, document)
