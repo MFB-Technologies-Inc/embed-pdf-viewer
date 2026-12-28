@@ -77,6 +77,23 @@ extension BaseSuite {
       expectNoDifference(all, [thread])
     }
 
+    /// A session that may save the file but not see its annotations can't
+    /// export them either.
+    @Test func exportingWithoutTheRightToReadAnnotationsIsPermissionDenied() async throws {
+      let viewer = try PDFViewer(
+        ViewerConfig(scope: ["doc.open", "doc.download"], interaction: true, annotation: ""))
+      try await viewer.start()
+      let document = try await viewer.open(Fixture.data("annotation_kinds"))
+      let annotations = try await viewer.annotations(for: document)
+      #expect(try await !annotations.canRead())
+      await #expect {
+        _ = try await annotations.export()
+      } throws: { error in
+        let error = error as? PDFError
+        return error?.code == .permissionDenied && error?.detail.contains("doc.annotate.read") == true
+      }
+    }
+
     @Test func createUpdateDeleteIsObserved() async throws {
       let (viewer, document, annotations) = try await opened("report")
       let page = try await viewer.pages(of: document)[0].page

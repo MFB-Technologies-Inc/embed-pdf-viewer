@@ -270,9 +270,12 @@ public struct RedactionCapability: Sendable {
 
   /// Apply these pending marks. Irreversible.
   ///
-  /// It doesn't check permissions, so ask ``canApply()`` first.
+  /// ``canApply()`` tells beforehand whether the session may.
   ///
-  /// - Throws: ``PDFError/Code/notFound`` when none of `refs` is a pending
+  /// - Throws: ``PDFError/Code/permissionDenied`` without
+  ///   `doc.pages.modify`, `doc.annotate.modify` and `doc.redact`, or when a
+  ///   signature forbids the change;
+  ///   ``PDFError/Code/notFound`` when none of `refs` is a pending
   ///   mark; ``PDFError/Code/unsupported`` when the engine has no redaction
   ///   service;
   ///   ``PDFError/Code/operationCancelled`` when the task is cancelled; or
@@ -283,9 +286,12 @@ public struct RedactionCapability: Sendable {
 
   /// Apply every mark on these pages. Irreversible.
   ///
-  /// It doesn't check permissions, so ask ``canApply()`` first.
+  /// ``canApply()`` tells beforehand whether the session may.
   ///
-  /// - Throws: ``PDFError/Code/invalidInput`` for an empty `pages`;
+  /// - Throws: ``PDFError/Code/permissionDenied`` without
+  ///   `doc.pages.modify`, `doc.annotate.modify` and `doc.redact`, or when a
+  ///   signature forbids the change;
+  ///   ``PDFError/Code/invalidInput`` for an empty `pages`;
   ///   ``PDFError/Code/notFound`` for a page that isn't in the document;
   ///   ``PDFError/Code/unsupported`` when the engine has no redaction
   ///   service;
@@ -297,9 +303,12 @@ public struct RedactionCapability: Sendable {
 
   /// Apply every redaction in the document. Irreversible.
   ///
-  /// It doesn't check permissions, so ask ``canApply()`` first.
+  /// ``canApply()`` tells beforehand whether the session may.
   ///
-  /// - Throws: ``PDFError/Code/notReady`` when the document has no pages;
+  /// - Throws: ``PDFError/Code/permissionDenied`` without
+  ///   `doc.pages.modify`, `doc.annotate.modify` and `doc.redact`, or when a
+  ///   signature forbids the change;
+  ///   ``PDFError/Code/notReady`` when the document has no pages;
   ///   ``PDFError/Code/unsupported`` when the engine has no redaction
   ///   service;
   ///   ``PDFError/Code/operationCancelled`` when the task is cancelled; or

@@ -44,6 +44,42 @@ extension BaseSuite {
       #expect(after.allSatisfy { $0.page != page })
     }
 
+    /// Without `doc.redact` no apply goes through, and the mark and the text
+    /// stay.
+    @Test func applyingWithoutTheRightToRedactIsPermissionDenied() async throws {
+      let viewer = try PDFViewer(
+        ViewerConfig(
+          scope: ["doc.open", "doc.pages.modify", "doc.annotate.modify", "doc.text.search", "doc.text.copy"],
+          search: SearchConfig(), interaction: true, annotation: "", redaction: RedactionConfig()))
+      try await viewer.start()
+      let document = try await viewer.open(Fixture.data("report"))
+      try await viewer.annotations(for: document).refresh()
+      let redaction = try await viewer.redaction(for: document)
+      let search = try await viewer.search(for: document)
+      let before = try await search.findAll(SearchQuery(text: "Report")).count
+      #expect(before > 0)
+      let page = try await viewer.pages(of: document)[0].page
+      let mark = try await redaction.markPage(page)
+      #expect(try await !redaction.canApply())
+      let calls: [() async throws -> RedactionApplyResult] = [
+        { try await redaction.apply([mark.annotationRef]) },
+        { try await redaction.apply(pages: [page]) },
+        { try await redaction.applyAll() },
+      ]
+      for call in calls {
+        await #expect {
+          _ = try await call()
+        } throws: { error in
+          let error = error as? PDFError
+          return error?.code == .permissionDenied && error?.detail.contains("doc.redact") == true
+        }
+      }
+      let pending = try await redaction.pendingCount()
+      expectNoDifference(pending, 1)
+      let after = try await search.findAll(SearchQuery(text: "Report")).count
+      expectNoDifference(after, before)
+    }
+
     @Test func aClosedDocumentsCapabilityThrows() async throws {
       let (viewer, document, redaction, _) = try await opened()
       try await viewer.close(document)
