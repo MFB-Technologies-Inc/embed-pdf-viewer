@@ -219,7 +219,7 @@ public final class StageReaderModel {
   /// failed leaves it, and loads again the next time it comes into view.
   @ObservationIgnored private var linkPages: Set<PageRef> = []
   /// Runs as each pointer sample is handed to the hub. Tests record them.
-  @ObservationIgnored var pointerSampleDispatched: (@MainActor (PointerSample) -> Void)? {
+  @ObservationIgnored package var pointerSampleDispatched: (@MainActor (PointerSample) -> Void)? {
     didSet { pointer?.dispatched = pointerSampleDispatched }
   }
 

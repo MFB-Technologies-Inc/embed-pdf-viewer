@@ -37,9 +37,9 @@ public struct ToolID: RawRepresentable, Hashable, Sendable, Codable,
   /// such as ``pan``.
   public static let pointer = ToolID("pointer")
   /// `pan`: a drag scrolls, like a hand tool. It still edits annotations and
-  /// follows links, but a drag doesn't select text. In an `EmbedPDFUI` reader,
-  /// form fields take taps, and a long press selects text, only under the
-  /// default tool.
+  /// follows links and form fields still take taps, but a drag doesn't select
+  /// text. In an `EmbedPDFUI` reader, a long press selects text only under
+  /// the default tool.
   public static let pan = ToolID("pan")
   /// `zoom`: for a drag that draws a box and zooms to it. The package has no
   /// handler for it, so it does nothing until you register one for tools that
@@ -51,8 +51,7 @@ public struct ToolID: RawRepresentable, Hashable, Sendable, Codable,
   public static let snapshot = ToolID("snapshot")
   // The form plugin's.
   /// `form-fill`: fill-only mode. Form fields are fillable, links still work,
-  /// and annotations can't be edited. In an `EmbedPDFUI` reader, fields take
-  /// taps only under the default tool, so make this one the default.
+  /// and annotations can't be edited.
   public static let formFill = ToolID("form-fill")
   /// `form-edit`: form design mode's resting tool. Fields select, move and
   /// resize like annotations instead of taking input.

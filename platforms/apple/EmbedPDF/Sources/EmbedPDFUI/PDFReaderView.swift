@@ -31,8 +31,9 @@ import SwiftUI
 /// doesn't zoom. A long press there belongs to the field too and starts no
 /// text selection, except beside the editor of a text box that is being
 /// edited. While a text box is being edited, a tap in its tap area
-/// but outside the editor does nothing. While a tool other than the default
-/// is active, the form layer passes every touch on.
+/// but outside the editor does nothing. The fields take touches under a tool
+/// that fills forms, as `pointer`, `pan` and `form-fill` do. Under any other
+/// tool the form layer passes every touch on.
 ///
 /// With `.selection` the view sets the reader's `panBeginsOnMovement`, so a
 /// pan begins once the finger has moved more than 10 points. The first 10
@@ -108,8 +109,7 @@ public struct PDFReaderView<Overlay: View>: View {
         },
         overlayTakesTap: { page, point in
           guard let form = session.form, let info = session.pageInfo(for: page) else { return false }
-          return FormLayer.takesTap(
-            at: point, on: page, info: info, model: form, passesTouches: session.reader.forwardsDrags)
+          return FormLayer.takesTap(at: point, on: page, info: info, model: form, passesTouches: false)
         },
         onLinkActivation: onLinkActivation)
         // The long press above delays the reader's drag to the first move
@@ -162,11 +162,12 @@ public struct ReaderPageOverlay<Overlay: View>: View {
       if let selection = session.selection, !session.reader.forwardsDrags, let info {
         TextSelectionOverlay(model: selection, visiblePage: page, info: info, activation: .longPress)
       }
-      // Passes every touch on while the reader forwards drags to a tool.
+      // The layer's own mode says which tools it takes touches under: the
+      // ones that fill forms, whether or not the reader forwards their drags.
       if let form = session.form, let info {
         FormLayer(
           drawnRevision: session.reader.presentedRevision(for: page.page), info: info, model: form,
-          passesTouches: session.reader.forwardsDrags, visiblePage: page)
+          passesTouches: false, visiblePage: page)
       }
       if let annotations = session.overlay, let info {
         AnnotationOverlay(info: info, model: annotations, visiblePage: page)
