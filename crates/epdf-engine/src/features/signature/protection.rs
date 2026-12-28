@@ -24,8 +24,11 @@ use super::types::{
 /// recognizes equivalent catalog and resource dictionaries and the
 /// extension declaration accompanying a document timestamp. Version 8
 /// (06335b1f2d) checks their original revision when a later update adds
-/// validation data.
-pub const SIGNATURE_POLICY_VERSION: u32 = 8;
+/// validation data. Version 9 (545c9f8c4) adds the Acrobat observations in
+/// `fixtures/signature-later-changes`: a lock covers the names of signature
+/// fields that are added later, and an object a comment points at is judged
+/// as part of the comment only when nothing else uses it.
+pub const SIGNATURE_POLICY_VERSION: u32 = 9;
 
 /// `APPROVAL_BASELINE`.
 pub const APPROVAL_BASELINE: ModificationLevel = ModificationLevel::Annotate;
