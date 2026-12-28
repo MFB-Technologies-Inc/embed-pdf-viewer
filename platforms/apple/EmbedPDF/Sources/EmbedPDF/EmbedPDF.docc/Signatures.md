@@ -315,6 +315,11 @@ In a document that's already signed, the new field makes the earlier signatures 
 > earlier signatures stay `.invalid`. A certified document refuses the field. If you know a seal will follow, create
 > its field before anyone signs, and name it in any `.exclude`.
 
+A seal field that waits is an open signature field like any other. Leave it out of every group, and give the people who
+sign before it a `fields:sign` entry for their own group. For anyone who may sign every field, ``SignatureCapability/finish(_:with:)``
+without a `field` can pick the seal's field, which nobody can see, and answer `.incomplete`. Pass `field` there. For them
+``SignatureCapability/canFinish()`` also stays `true` until the seal is signed.
+
 ## Keep a person's signatures
 
 The package has no signature pad and no typed-signature picker: draw those yourself. It does store
