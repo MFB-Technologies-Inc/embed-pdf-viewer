@@ -79,10 +79,13 @@ These follow from the same limit:
 - The viewer has no call for the fonts a document uses, or whether their license allows new text.
 - `fontFamily` can't name a font the document embeds, but the `family` of a rich text run can, when it's a TrueType
   or OpenType font. It's used only if its license flags allow editing, it still has its Unicode character table, which many PDFs
-  leave out, and it has every character of the text that asks for it. Otherwise that text is drawn in a
-  standard font, and no call tells you.
-- A run whose `family` the engine doesn't know throws no error. It keeps the name and draws in a
-  standard font.
+  leave out, and it has every character of the text that asks for it. Otherwise that text is drawn in
+  Helvetica, and no call tells you. Give the font's family name, such as `Roboto`, not `Roboto-Regular`.
+- A bold or italic run in an embedded font needs the bold or italic face in the PDF too. When only the regular one is
+  there, the run draws regular.
+- A run whose `family` the engine doesn't know throws no error. It keeps the name and draws in
+  Helvetica, with its weight and slant.
+- New text is drawn without kerning or ligatures, as Acrobat draws annotation text, and you can't turn them on.
 - A typed name can become a signature's mark, but only in one of the 14 fonts: store it as a `.text` mark, as
   <doc:Signatures> does for initials. For a handwriting font, draw the name in your app and pass the image to
   ``SignatureCapability`` as a ``SignatureMark``.
@@ -124,7 +127,7 @@ A style is a `[String: JSONValue]` with these keys:
 
 | Key | Value |
 |---|---|
-| `family` | `Helvetica`, `Times` or `Courier` |
+| `family` | `Helvetica`, `Times`, `Courier`, `Symbol` or `Zapf Dingbats`, a common name for one, such as `Arial`, `Times New Roman` or `Courier New`, or a font the PDF embeds, as under Fonts, above |
 | `weight` | 100 to 900; 400 is regular and 700 is bold |
 | `italic` | `true` or `false` |
 | `size` | Points |

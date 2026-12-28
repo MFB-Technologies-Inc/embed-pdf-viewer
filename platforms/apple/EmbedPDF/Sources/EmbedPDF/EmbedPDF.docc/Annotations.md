@@ -133,15 +133,20 @@ try await annotations.update(
 A `rect` of another size stretches the drawing. One beside a new `box`, or another size on a drawing
 turned by anything but a quarter turn, throws ``PDFError/Code/invalidInput``.
 
+No call works out the `box` or the points that put an annotation at a rectangle of your choice. To place a
+copy somewhere, duplicate it, then set the copy's `rect` this way.
+
 ### Change the kind
 
 Highlight, underline, squiggly and strikeout can become one another, and so can square and circle. The
-annotation keeps its ref, replies, author and place in the order. Only the JSON update does it, because
+annotation keeps its ref, replies, author and place in the order. Only a JSON update does it, because
 a typed patch carries no subtype. A typed patch of a sibling kind changes the members it sets and leaves
 the kind alone.
 
 > Important: Send another field along with `subtype`, such as the `color` in the example. An update with
-> the `subtype` alone does nothing, and reports nothing.
+> the `subtype` alone does nothing, and reports nothing. ``AnnotationSelectionCapability/update(_:)-(String)`` does
+> take it alone, for what's selected. There, a strikeout that belongs to a replacement stays as it is and is still
+> listed in `applied`.
 
 A mark that becomes a highlight keeps its `normal` blend mode, so it paints over the text. Send
 `"blendMode":"multiply"` too. Any other change of kind throws ``PDFError/Code/invalidInput``, with the
@@ -263,12 +268,32 @@ Closed endings fill with the line's `interiorColor`. Endings grow with `strokeWi
 - Cloudy: `cloudyIntensity`, usually 1 or 2, on a square, circle or polygon. The bumps stick out past
   `box`, and `rect` makes room for them.
 - Turned: `rotation`, in degrees clockwise about the middle. Give the box or the points as they are
-  before the turn, and move a turned shape by those too. `.null` straightens it.
+  before the turn, and move a turned shape by those too. `.null` straightens it. See Turned shapes, below.
 - Highlighter: ink with `intent: .value(.inkHighlight)`, a wide `strokeWidth`, a light color and
   `blendMode: .multiply`. The intent is a label; the other three make the look.
 
 A shape from another app can read `beveled` or `inset` as its border style. It draws solid, and you can't
 set either one.
+
+### Turned shapes
+
+When you know the place on the page that a turned square, circle, text box or caret should fill, create it as
+JSON from its `rect` instead of its `box`:
+
+```swift
+// Fills 120 by 40 points on the page. Its box, before the turn, is 40 by 120.
+let turned = try await annotations.create(
+  #"{"subtype":"square","rect":{"x":100,"y":200,"width":120,"height":40},"rotation":90}"#, on: page)
+```
+
+That works for a `rotation` of 0, 90, 180 or 270. Any other angle throws ``PDFError/Code/invalidInput`` and asks
+for the `box`. When you send both, the `rect` is ignored. A stamp can't be created this way: place it, then set
+its `rotation` (<doc:Stamps>).
+
+The points of a turned line, polyline, polygon or ink drawing read back as they were before the turn, and no
+call gives them as the page shows them. To get those, turn each point clockwise by `rotation` about the middle of
+the box around all of them. With that middle at (cx, cy) and an angle r, a point (x, y) lands at
+cx + (x - cx) cos r - (y - cy) sin r and cy + (x - cx) sin r + (y - cy) cos r.
 
 ## Attach a file
 
@@ -394,7 +419,9 @@ threads part through ``AnnotationCapability/threads``. ``LinkCapability`` takes 
 ``LinkCapability/label(for:)-(AnnotationLinkTarget)``.
 
 A link that runs a script, opens another file or starts an app stays in the PDF as it was. You can't create
-one, and `linkTarget` throws ``PDFError/Code/operationFailed`` for it. Moving the annotation keeps what it
+one, and `linkTarget` throws ``PDFError/Code/operationFailed`` for it. ``AnnotationThreadsCapability/link(_:)`` reads
+it as JSON, such as `{"kind":"goto-remote","file":"other.pdf"}`. For a script that's only
+`{"kind":"javascript"}`, without its text. Moving the annotation keeps what it
 does; a new `target` replaces it. <doc:LinksAndActions> covers what happens when a user taps a link, and why a tap on a shape
 that carries one selects the shape.
 

@@ -29,6 +29,16 @@ Set `rect`, in page points, to draw only that part. Raise `scale` with it, and y
 detail without paying for the whole page at that scale. The rect is cut at the page's edges, and
 one that misses the page throws ``PDFError/Code/invalidInput``.
 
+## Match pixels to the page
+
+A search hit or an annotation is in page points, and a place on your picture is in pixels. The picture's width over the
+shown page's width is the scale between them, and ``PageGeometry`` handles the turn:
+
+@Snippet(path: "EmbedPDF/Snippets/Rendering/MatchPixelsToThePage")
+
+Both functions expect the whole page, rendered with `rotation: info.geometry.turn`. For an unturned part of a page
+that you rendered with `scale` and a `rect` inside the page, a pixel `(x, y)` is the page point `(rect.x + x / scale, rect.y + y / scale)`.
+
 ## Leave out annotations or form fields
 
 By default a render draws annotations and form fields when the session may read them.
@@ -38,6 +48,9 @@ throws ``PDFError/Code/permissionDenied`` instead of leaving out one it may not 
 `true`.
 
 The thumbnail and epoch calls take the same choice as a ``ContentInclusion``.
+
+A render follows the flags for the screen, not for paper: it draws an annotation whose `print` flag is off, and leaves
+out one with `noView`.
 
 ## Render several pages
 

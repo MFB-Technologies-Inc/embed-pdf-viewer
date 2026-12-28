@@ -225,7 +225,14 @@ are swapped. For a `rect` of 120 by 24 points at (72, 200):
 ```
 
 The field tools place fields upright on a page that's shown turned, so turn the
-pages before you place anything.
+pages before you place anything. To place them along the page instead, register the change with the annotation tools of
+each document you open. In the form's own `toolsJson`, `upright` is ignored:
+
+```swift
+try await annotations.tools.register(toolJSON: #"{"id":"form-text","upright":false}"#)
+```
+
+For a field tool of your own, declare it in `toolsJson` first and then register its id the same way.
 
 To restack boxes, call ``AnnotationCapability/reorder(_:to:)`` with their refs in design mode.
 Outside it that call doesn't know the boxes and throws ``PDFError/Code/notFound``.

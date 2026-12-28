@@ -116,8 +116,20 @@ field names and skip them all, so export values for that.
 A bundle holds at most 10,000 fields and boxes together, 2,000 pages, 2,000 pictures, 16 MB of JSON and 50 MB in all.
 A very large form can reach the 16 MB first. Past a limit, the call throws ``PDFError/Code/invalidInput``.
 
-A bundle carries a format version, and an import takes exactly version 1. Any other throws
-``PDFError/Code/invalidInput``, so for storage over years keep the PDF beside the bundle.
+You can keep bundles. One written before a release added something to the format is still version 1, and an import
+fills in what it lacks:
+
+| Missing | Filled in with |
+|---|---|
+| A field's purpose, placeholder or lock | None |
+| The format of a text field or dropdown | What its format scripts say, or none |
+| Who a field is for | Its group if it has one, or else unassigned |
+| A push button's layout | The caption alone |
+
+An import takes exactly version 1. Any other throws
+``PDFError/Code/invalidInput``, so for storage over years keep the PDF beside the bundle. Don't add members of your own
+to the bundle or to an entry of its `pages`, `fields` or `widgets` either, because an unknown one throws the same way.
+Wrap the bundle in an object of yours.
 
 ### Permissions
 

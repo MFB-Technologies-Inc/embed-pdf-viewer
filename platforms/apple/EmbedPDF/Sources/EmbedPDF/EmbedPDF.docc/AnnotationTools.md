@@ -43,20 +43,41 @@ Write a tool as JSON, in the `tools` list of the annotation settings or later th
 
 @Snippet(path: "EmbedPDF/Snippets/AnnotationTools/RegisterYourOwnTools")
 
-`extends` copies a tool defined earlier, all but its `meta`. An id that's taken changes that tool.
-Unregistering takes the change back.
+`extends` copies a tool defined earlier, all but its `meta` and `preset`. Without `extends`, an id that's taken
+changes that tool, and it keeps every member you leave out, those two included. With `extends`, the new tool replaces
+it. Unregistering takes either back.
 
-| Member | What it sets |
-|---|---|
-| `id`, `extends` | the tool's id, and the tool it starts from |
-| `defaults` | what it draws with: the fields of its kind, such as `color` and `strokeWidth` |
-| `cursor` | a CSS cursor name |
-| `clickCreate` | what a tap makes: `{"width":120,"height":40,"anchor":"center"}` (or `"top-left"`), `{"length":80,"rotation":0}` for a line, or `false` for nothing |
-| `upright` | `true` to make it read level on a page shown turned |
-| `ghost` | a preview before the tap: `true`, `false` or `{"opacity":0.3}` |
-| `source` | for a tool that extends `stamp`: the picture it places; see below |
-| `afterCreate` | what happens once it has drawn; see below |
-| `meta` | anything of yours. Read it back from `toolJson` |
+| Member | What it sets | When a new tool leaves it out |
+|---|---|---|
+| `id` | the tool's id | required |
+| `extends` | the tool it starts from | it starts from nothing |
+| `subtype` | the kind it makes, such as `line` | the base's, or the `id` |
+| `defaults` | what it draws with: the fields of its kind, such as `color` and `strokeWidth`, over the base's | the base's |
+| `flags` | the flags it starts with, such as `{"print":false}`, over the base's; see <doc:Annotations> | the base's |
+| `preset` | the name its defaults are kept under. Tools with the same one share them | the `id` |
+| `fieldsKind` | the kind whose properties a style panel shows for it | the base's, or the `subtype` |
+| `cursor` | a CSS cursor name | the base's, or `crosshair` |
+| `clickCreate` | what a tap makes, or `false` for nothing; see below | the base's, or `false` |
+| `upright` | `true` to make what it places read level on a page shown turned, `false` to lay it along the page; see Rotated pages, below | the base's, or `false` |
+| `ghost` | a preview before the tap: `true`, `false` or `{"opacity":0.3}` | the base's, or `false` |
+| `source` | what a tool that extends `stamp` or `attachment` places: `{"kind":"bytes","source":…}` for a file it carries, see below, or `{"kind":"prompt","accept":"image/png"}` to ask your file picker for one of these types | the base's |
+| `afterCreate` | what happens once it has drawn; see below | the base's, then the settings |
+| `ink` | `groupStrokesMs` and `straighten`: how long strokes wait for each other, and whether they straighten | the base's |
+| `selection` | what it does with selected text: `{"kind":"markup"}`, or `{"kind":"text-edit"}` with an `operation` of `insert` or `replace` | the base's, or none, and then it marks nothing |
+| `enables` | a list of behavior tags, which replaces the base's | the base's, or none, and then the tool does nothing |
+| `meta` | anything of yours. Read it back from `toolJson` | nothing |
+
+Extend a built-in tool rather than start from nothing, and you never need `enables`.
+
+`clickCreate` has one of two shapes, with lengths in points:
+
+| For | Members | `anchor`: what lands on the tap |
+|---|---|---|
+| A box | `width`, `height` | `center`, the default, or `top-left` |
+| A line | `length`, and `rotation` in degrees clockwise from pointing right, 0 by default | `center`, the default, `start` or `end` |
+
+A box ignores `rotation`, and an anchor the plugin doesn't know counts as `center`. What a tap makes slides to
+stay on the page. In an `upright` tool, the sides, the direction and the anchor are as your user sees the page.
 
 A definition the plugin can't use throws `operation-failed` with the reason, such as `tool 'x' extends
 'nope', which isn't defined before it`, or a default its kind doesn't take. A default can't be a place
@@ -229,6 +250,10 @@ keys whose values differ. Each ``AnnotationProperty`` names a field and its `con
 include the cloudy border. `valuesJson` can hold a companion field no property lists, such as `dashArray`
 beside `borderStyle`.
 
+When everything selected can change into the same kinds, the list starts with a choice called `subtype`: the four text
+marks, or square and circle. It isn't there for a strikeout that belongs to a replacement, and a tool's list never has
+it. Writing it changes the kind, as <doc:Annotations> describes. For `highlight`, send `"blendMode":"multiply"` along.
+
 To write a value back, pass `{key: value}` as the patch of
 ``AnnotationSelectionCapability/update(_:)-(String)``, except for these:
 
@@ -326,3 +351,17 @@ A lock isn't protection. ``AnnotationInfo/canUpdate`` reads `false` for a locked
 On a page shown turned, a text box, a note, an attachment or a stamp is placed so it reads level for the
 person placing it. So is what a tap with the square, circle or line tool makes. Pass `displayRotation` to the `drafts`
 calls that take a point. Everything else, a drag with those three included, draws along the page.
+
+A pointer sample from a view of your own carries the turn in the `rotation` of its `PointerPageHit`, which
+``StageCapability/page(at:)`` gives you. Without it, the page counts as unturned.
+
+The `upright` member of a tool decides which it is. It's on for the tools above, `.distance`, `.calibrate` and the
+form's field tools, and off for the others. A tool with `extends` takes the base's. To lay a built-in tool's
+results along the page, register the change:
+
+```swift
+try await annotations.tools.register(toolJSON: #"{"id":"line","upright":false}"#)
+```
+
+> Note: Don't read `upright` from ``AnnotationToolsCapability/tools()``. In this version it's `false` for every tool,
+> whatever is set, and `toolJson` leaves it out.
