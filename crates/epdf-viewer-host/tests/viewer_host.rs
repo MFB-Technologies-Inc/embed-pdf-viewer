@@ -1577,6 +1577,108 @@ fn applying_a_page_removes_its_marked_text() {
     assert!(block_on(redaction.pending(Some(page))).unwrap().is_empty());
 }
 
+/// `LocalDocumentRedactionService.apply` asserts `doc.pages.modify`,
+/// `doc.annotate.modify` and `doc.redact`, in that order. Without any one of
+/// them every apply is refused, and the marks and the text stay.
+#[test]
+fn applying_without_any_one_of_its_capabilities_is_refused_and_changes_nothing() {
+    const NEEDED: [&str; 3] = ["doc.pages.modify", "doc.annotate.modify", "doc.redact"];
+    for missing in NEEDED {
+        let scope = ["doc.open", "doc.annotate.read", "doc.text.search", "doc.text.copy"]
+            .into_iter()
+            .chain(["annotations:create:all"])
+            .chain(NEEDED.into_iter().filter(|c| *c != missing));
+        let config = ViewerConfig {
+            scope: Some(scope.map(str::to_owned).collect()),
+            interaction: true,
+            annotation: Some(String::new()),
+            search: Some(SearchConfig::default()),
+            redaction: Some(RedactionConfig::default()),
+            ..Default::default()
+        };
+        let host = ViewerHost::new(config, Arc::new(Delegate)).unwrap();
+        block_on(host.start()).unwrap();
+        let doc =
+            block_on(host.open_document(test_support::fixture(test_support::REPORT), options()))
+                .unwrap();
+        let search = block_on(host.search(doc.id.clone())).unwrap();
+        let annotations = block_on(host.annotation(doc.id.clone())).unwrap();
+        let redaction = block_on(host.redaction(doc.id)).unwrap();
+        block_on(annotations.refresh(CancelToken::new())).unwrap();
+        let query = || SearchQuery { text: "Report".into(), ..Default::default() };
+        let hits = || block_on(search.find_all(query(), None, CancelToken::new())).unwrap().len();
+        let before = hits();
+        assert!(before > 0, "report.pdf contains \"Report\"");
+        let marks =
+            block_on(redaction.mark_matches(query(), None, CancelToken::new())).expect(missing);
+        let page = marks[0].page;
+        let refs: Vec<_> = marks.iter().map(|mark| mark.annotation_ref.clone()).collect();
+        assert!(!block_on(redaction.can_apply()).unwrap(), "{missing}");
+        for (call, outcome) in [
+            ("apply", block_on(redaction.apply(refs, CancelToken::new()))),
+            ("apply_pages", block_on(redaction.apply_pages(vec![page], CancelToken::new()))),
+            ("apply_all", block_on(redaction.apply_all(CancelToken::new()))),
+        ] {
+            let Err(error) = outcome else { panic!("{call} went through without {missing}") };
+            assert_eq!(kernel_code(&error), Some("permission-denied"), "{call}: {error:?}");
+            assert!(kernel_detail(&error).contains(missing), "{call}: {error:?}");
+        }
+        block_on(annotations.refresh(CancelToken::new())).unwrap();
+        assert_eq!(block_on(redaction.pending(None)).unwrap().len(), marks.len(), "{missing}");
+        assert_eq!(hits(), before, "{missing}");
+    }
+}
+
+/// A mark made before the document was certified (P=1) is there after, but
+/// applying it is `ProtectedDocument`, whatever the scope grants.
+#[test]
+fn applying_a_mark_in_a_document_certified_since_is_refused() {
+    let host = ViewerHost::new(
+        ViewerConfig {
+            interaction: true,
+            annotation: Some(String::new()),
+            search: Some(SearchConfig::default()),
+            redaction: Some(RedactionConfig::default()),
+            form: Some(Default::default()),
+            signature: Some(SignatureConfig { allow_certify: Some(true), ..Default::default() }),
+            ..Default::default()
+        },
+        Arc::new(Delegate),
+    )
+    .unwrap();
+    block_on(host.start()).unwrap();
+    host.set_signature_signer(Some(Arc::new(common::TestSigner::load(false))));
+    let doc = open_signing(&host, "unsigned_sigfield.pdf");
+    let page = block_on(host.pages(doc.clone())).unwrap()[0].page;
+    let annotations = block_on(host.annotation(doc.clone())).unwrap();
+    let redaction = block_on(host.redaction(doc.clone())).unwrap();
+    block_on(annotations.refresh(CancelToken::new())).unwrap();
+    let mark = block_on(redaction.mark_page(page, CancelToken::new())).unwrap();
+    assert!(block_on(redaction.can_apply()).unwrap());
+
+    let s = block_on(host.signature(doc)).unwrap();
+    block_on(s.refresh(CancelToken::new())).unwrap();
+    let field = block_on(s.unsigned_fields()).unwrap()[0].field.clone();
+    let input = SignatureSignInput { certify: Some(1), ..sign_input(field) };
+    block_on(s.sign(input, None, CancelToken::new())).unwrap();
+
+    for (call, outcome) in [
+        ("apply", block_on(redaction.apply(vec![mark.annotation_ref.clone()], CancelToken::new()))),
+        ("apply_pages", block_on(redaction.apply_pages(vec![page], CancelToken::new()))),
+        ("apply_all", block_on(redaction.apply_all(CancelToken::new()))),
+    ] {
+        let Err(error) = outcome else { panic!("{call} went through") };
+        // `toPluginError` codes `ProtectedDocument` `permission-denied`; the
+        // message is `describeProtection`'s.
+        assert_eq!(kernel_code(&error), Some("permission-denied"), "{call}: {error:?}");
+        assert!(kernel_detail(&error).contains("certif"), "{call}: {error:?}");
+    }
+    block_on(annotations.refresh(CancelToken::new())).unwrap();
+    assert_eq!(block_on(redaction.pending(None)).unwrap().len(), 1);
+    let checked = block_on(s.signatures()).unwrap();
+    assert!(checked.iter().any(|info| info.signed));
+}
+
 #[test]
 fn without_its_config_the_redaction_plugin_is_not_installed() {
     let host = started();
@@ -1838,6 +1940,34 @@ fn a_library_created_natively_takes_a_pdf_asset() {
     assert!(block_on(stamp.read_asset_bytes(asset)).unwrap().unwrap().starts_with(b"%PDF"));
     let exported = block_on(stamp.export_library(library, CancelToken::new())).unwrap();
     assert!(exported.starts_with(b"%PDF"));
+}
+
+/// A raster asset is flattened into its page (`pages.flatten`) by the asset
+/// engine, whose documents hold every permission: the viewer's own scope is
+/// no reason to refuse it.
+#[test]
+fn a_raster_asset_is_flattened_whatever_the_viewers_scope() {
+    let config = ViewerConfig {
+        scope: Some(vec!["doc.open".into()]),
+        interaction: true,
+        annotation: Some(String::new()),
+        stamp: Some(StampConfig::default()),
+        ..Default::default()
+    };
+    let host = ViewerHost::new(config, Arc::new(Delegate)).unwrap();
+    block_on(host.start()).unwrap();
+    let stamp = block_on(host.stamp()).unwrap();
+    let library =
+        block_on(stamp.create_library("Mine".into(), Default::default(), CancelToken::new()))
+            .unwrap();
+    let input = StampAddAssetInput {
+        library_id: Some(library),
+        label: Some("Raster".into()),
+        source: Some(test_support::fixture("tooling/engine-conformance/fixtures/tiny.png")),
+        ..Default::default()
+    };
+    let asset = block_on(stamp.create_asset(input, CancelToken::new())).unwrap();
+    assert!(block_on(stamp.read_asset_bytes(asset)).unwrap().unwrap().starts_with(b"%PDF"));
 }
 
 #[test]

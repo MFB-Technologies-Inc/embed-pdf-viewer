@@ -1210,6 +1210,45 @@ fn a_native_create_or_import_takes_the_handles_collab_and_group_checks() {
 }
 
 #[test]
+fn a_native_redaction_or_flatten_takes_the_handles_page_and_annotation_rights() {
+    // `LocalDocumentRedactionService.apply` and
+    // `LocalDocumentPagesService.flatten`: each capability in upstream's
+    // order, after `opIdOf` and before the call is sent.
+    let calls = || {
+        vec![
+            ("redaction.apply", vec![json!({ "pages": [] })]),
+            ("pages.flatten", vec![json!([])]),
+            ("redaction.apply", vec![json!({ "pages": [] }), json!({ "opId": "" })]),
+            ("pages.flatten", vec![json!([]), json!({ "opId": "" })]),
+        ]
+    };
+    let answers = |scope: &[&str]| {
+        let mut answers = refusals_under(scope, calls());
+        for bad_op_id in answers.split_off(2) {
+            assert!(bad_op_id.contains("opId must be"), "{bad_op_id}");
+        }
+        answers
+    };
+    assert_eq!(answers(&["doc.open"]), ["doc.pages.modify", "doc.pages.modify"]);
+    assert_eq!(
+        answers(&["doc.open", "doc.pages.modify", "doc.redact"]),
+        ["doc.annotate.modify", "doc.annotate.modify"]
+    );
+    assert_eq!(
+        answers(&["doc.open", "doc.annotate.modify", "doc.redact"]),
+        ["doc.pages.modify", "doc.pages.modify"]
+    );
+    assert_eq!(
+        answers(&["doc.open", "doc.pages.modify", "doc.annotate.modify"]),
+        ["doc.redact", "sent"]
+    );
+    assert_eq!(
+        answers(&["doc.open", "doc.pages.modify", "doc.annotate.modify", "doc.redact"]),
+        ["sent", "sent"]
+    );
+}
+
+#[test]
 fn a_locked_open_without_a_password_is_not_incorrect() {
     let prompt = on_kernel(EngineWorker::spawn(), |engine, tx| {
         engine.open(open_input(test_support::ENCRYPTED), None).on_settle(move |doc| {

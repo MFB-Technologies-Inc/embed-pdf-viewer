@@ -1914,6 +1914,17 @@ impl NativeDocumentState {
                 self.assert_may_create([group.and_then(Value::as_str).map(str::to_owned)])?;
             }
             "annotations.import" => self.assert_may_import(args)?,
+            // Both rewrite page content and remove annotations; destroying
+            // information is a granted power of its own besides.
+            "pages.flatten" => {
+                self.assert_capability(DocCapability::DocPagesModify)?;
+                self.assert_capability(DocCapability::DocAnnotateModify)?;
+            }
+            "redaction.apply" => {
+                self.assert_capability(DocCapability::DocPagesModify)?;
+                self.assert_capability(DocCapability::DocAnnotateModify)?;
+                self.assert_capability(DocCapability::DocRedact)?;
+            }
             _ => {}
         }
         Ok(call)
@@ -1925,8 +1936,9 @@ impl NativeDocumentState {
     /// handle's right (`beginWrite`, `beginFieldWrite`, the signatures'
     /// `gate`), so a refused one draws no `opId`; the other writes take
     /// their `opId` before their right. The handle checks that right after
-    /// `translate` for `page.annotations.create` and `annotations.import`,
-    /// and the host checks it for the rest.
+    /// `translate` for `page.annotations.create`, `annotations.import`,
+    /// `pages.flatten` and `redaction.apply`; the host checks it for `apply`
+    /// and the metadata writes.
     fn check_before_op_id(&self, path: &str) -> Result<(), Error> {
         if !translate::writes(path) {
             return Ok(());
