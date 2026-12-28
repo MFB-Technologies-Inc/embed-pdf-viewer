@@ -46,18 +46,20 @@ pub struct AnnotationCommentThread {
     pub status: Option<String>,
     /// The reviewers who checked the thread off.
     pub marked_by: Vec<String>,
+    /// The comments of the annotations grouped with one in the thread, such as the strikeout of a
+    /// suggested replacement. They aren't replies.
+    #[uniffi(default = [])]
+    pub grouped_parts: Vec<AnnotationComment>,
 }
 
 fn thread(t: &Value) -> Result<AnnotationCommentThread, epdf_kernel::Error> {
     let review = t.get("review").unwrap_or(&Value::Null);
+    let comments = |list: &str| -> Result<Vec<AnnotationComment>, epdf_kernel::Error> {
+        t.get(list).and_then(Value::as_array).into_iter().flatten().map(comment).collect()
+    };
     Ok(AnnotationCommentThread {
         root: comment(t.get("root").unwrap_or(&Value::Null))?,
-        replies: t
-            .get("replies")
-            .and_then(Value::as_array)
-            .map(|r| r.iter().map(comment).collect::<Result<_, _>>())
-            .transpose()?
-            .unwrap_or_default(),
+        replies: comments("replies")?,
         status: review
             .get("lastChange")
             .and_then(|c| c.get("state"))
@@ -68,6 +70,7 @@ fn thread(t: &Value) -> Result<AnnotationCommentThread, epdf_kernel::Error> {
             .and_then(Value::as_array)
             .map(|m| m.iter().filter_map(Value::as_str).map(str::to_string).collect())
             .unwrap_or_default(),
+        grouped_parts: comments("groupedParts")?,
     })
 }
 

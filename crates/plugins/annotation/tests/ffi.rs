@@ -9,8 +9,8 @@ use epdf_ffi::{
     AnnotationRef, CancelToken, KernelThread, PageRef, Point, ResourceStatus, ViewerError,
 };
 use epdf_plugin_annotation::ffi::{
-    AnnotationDuplicateOptions, AnnotationEvent, AnnotationEventListener, AnnotationFilter,
-    AnnotationHandle, AnnotationRemeasureSkipReason, AnnotationStampPlacement,
+    AnnotationComment, AnnotationDuplicateOptions, AnnotationEvent, AnnotationEventListener,
+    AnnotationFilter, AnnotationHandle, AnnotationRemeasureSkipReason, AnnotationStampPlacement,
     AnnotationStampSource, AnnotationTextFormat, AnnotationThreadStatus,
 };
 use epdf_plugin_annotation::{ANNOTATION, annotation_plugin};
@@ -649,6 +649,31 @@ fn a_reply_lands_in_its_thread() {
     assert_eq!(reply, obj(10));
     assert!(block_on(threads.permissions(obj(5))).unwrap().can_reply);
     block_on(threads.set_status(obj(5), AnnotationThreadStatus::Accepted, token())).unwrap();
+}
+
+/// A thread carries the comments of its root's grouped parts, apart from the
+/// replies.
+#[test]
+fn a_thread_has_the_comments_of_its_grouped_parts() {
+    let to = |kind: &str| json!({ "to": ref_json(5), "type": kind });
+    let (_thread, annotations) = handle_over(vec![
+        square(5, json!({ "contents": "Root" })),
+        square(6, json!({ "contents": "Part", "author": "Grace", "reply": to("group") })),
+        square(7, json!({ "contents": "Reply", "reply": to("reply") })),
+    ]);
+    block_on(annotations.refresh(token())).unwrap();
+    let threads = block_on(annotations.threads().threads()).unwrap();
+    assert_eq!(threads.len(), 1);
+    let refs = |list: &[AnnotationComment]| -> Vec<AnnotationRef> {
+        list.iter().map(|c| c.annotation_ref.clone()).collect()
+    };
+    assert_eq!(refs(&threads[0].replies), [obj(7)]);
+    assert_eq!(refs(&threads[0].grouped_parts), [obj(6)]);
+    assert_eq!(threads[0].grouped_parts[0].contents.as_deref(), Some("Part"));
+    assert_eq!(threads[0].grouped_parts[0].author.as_deref(), Some("Grace"));
+    // Any member of the thread names it.
+    let of_part = block_on(annotations.threads().thread(obj(6))).unwrap();
+    assert_eq!(of_part.as_ref(), Some(&threads[0]));
 }
 
 #[test]
