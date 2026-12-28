@@ -1249,6 +1249,18 @@ fn a_native_redaction_or_flatten_takes_the_handles_page_and_annotation_rights() 
 }
 
 #[test]
+fn a_native_annotation_export_takes_the_right_to_read_then_to_download() {
+    // `LocalDocumentAnnotationsService.export`: `doc.annotate.read`, then
+    // `doc.download`, before the call is sent.
+    let answer =
+        |scope: &[&str]| refusals_under(scope, vec![("annotations.export", vec![json!({})])]);
+    assert_eq!(answer(&["doc.open"]), ["doc.annotate.read"]);
+    assert_eq!(answer(&["doc.open", "doc.download"]), ["doc.annotate.read"]);
+    assert_eq!(answer(&["doc.open", "doc.annotate.read"]), ["doc.download"]);
+    assert_eq!(answer(&["doc.open", "doc.annotate.read", "doc.download"]), ["sent"]);
+}
+
+#[test]
 fn a_locked_open_without_a_password_is_not_incorrect() {
     let prompt = on_kernel(EngineWorker::spawn(), |engine, tx| {
         engine.open(open_input(test_support::ENCRYPTED), None).on_settle(move |doc| {

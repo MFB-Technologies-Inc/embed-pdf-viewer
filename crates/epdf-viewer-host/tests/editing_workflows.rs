@@ -3,11 +3,13 @@ mod common;
 use common::{NullDelegate, options};
 use epdf_ffi::{CancelToken, FormFieldFamily, Point, Rect, ViewerError};
 use epdf_plugin_annotation::ffi::{
-    AnnotationAttachmentFile, AnnotationStampPlacement, AnnotationStampSource,
+    AnnotationAttachmentFile, AnnotationDuplicateOptions, AnnotationStampPlacement,
+    AnnotationStampSource,
 };
 use epdf_plugin_form::ffi::{
     FormCalculationPosition, FormConfig, FormCreateFieldInput, FormWidgetPlacement,
 };
+use epdf_plugin_stamp::ffi::{StampAddAssetInput, StampConfig};
 use epdf_viewer_host::{SaveMode, ViewerConfig, ViewerHost};
 use futures::executor::block_on;
 use serde_json::{Value, json};
@@ -1022,4 +1024,101 @@ fn an_import_acts_for_the_viewers_identity() {
     );
     // No identity, no attribution.
     assert_eq!(attribution(&import(&source, "stamp")), says([None; 5]));
+}
+
+const ANNOTATION_KINDS: &str = "tooling/engine-conformance/fixtures/annotation_kinds.pdf";
+
+/// The annotation-kinds document open under `scope`: its id, with the
+/// annotations read.
+fn kinds_under(scope: &[&str]) -> (Arc<ViewerHost>, String) {
+    let host = host(ViewerConfig {
+        scope: Some(scope.iter().map(|each| each.to_string()).collect()),
+        stamp: Some(StampConfig::default()),
+        ..config()
+    });
+    let doc =
+        block_on(host.open_document(test_support::fixture(ANNOTATION_KINDS), options())).unwrap();
+    let annotations = block_on(host.annotation(doc.id.clone())).unwrap();
+    block_on(annotations.refresh(CancelToken::new())).unwrap();
+    (host, doc.id)
+}
+
+/// `LocalDocumentAnnotationsService.export` asserts `doc.annotate.read` and
+/// `doc.download`: a session that can't see the annotations can't take them
+/// out either.
+#[test]
+fn an_annotation_export_needs_the_right_to_read_and_to_download() {
+    for (scope, missing) in [
+        (&["doc.open", "doc.download"][..], "doc.annotate.read"),
+        (&["doc.open", "doc.annotate.read"], "doc.download"),
+    ] {
+        let (host, doc) = kinds_under(scope);
+        let page = block_on(host.pages(doc.clone())).unwrap()[0].page;
+        let annotations = block_on(host.annotation(doc)).unwrap();
+        for pages in [None, Some(vec![page])] {
+            match block_on(annotations.export(None, pages, CancelToken::new())) {
+                Err(ViewerError::Kernel { code: Some(code), detail, .. }) => {
+                    assert_eq!(code, "permission-denied", "{detail}");
+                    assert!(detail.contains(missing), "{detail}");
+                }
+                other => panic!("without {missing}: {other:?}"),
+            }
+        }
+    }
+    let (host, doc) = kinds_under(&["doc.open", "doc.annotate.read", "doc.download"]);
+    let annotations = block_on(host.annotation(doc)).unwrap();
+    let bundle = value(&block_on(annotations.export(None, None, CancelToken::new())).unwrap());
+    assert!(!bundle["items"].as_array().unwrap().is_empty());
+}
+
+/// What upstream allows without the export's two rights still works: an
+/// import and a duplicate need no `doc.download`, and a stamp made from
+/// annotations (`exportAppearance`) needs no `doc.annotate.read`.
+#[test]
+fn importing_duplicating_and_stamping_keep_their_own_rights() {
+    let (source, doc) = kinds_under(&["doc.open", "doc.annotate.read", "doc.download"]);
+    let annotations = block_on(source.annotation(doc)).unwrap();
+    let square = block_on(annotations.list(None))
+        .unwrap()
+        .into_iter()
+        .find(|each| each.subtype == "square")
+        .unwrap()
+        .annotation_ref;
+    let bundle =
+        block_on(annotations.export(Some(vec![square.clone()]), None, CancelToken::new())).unwrap();
+
+    let (host, doc) = kinds_under(&["doc.open", "annotations:create:all"]);
+    let annotations = block_on(host.annotation(doc)).unwrap();
+    let options = json!({ "pages": "by-position", "attribution": "stamp" }).to_string();
+    let imported = block_on(annotations.import(bundle, options, CancelToken::new())).unwrap();
+    assert!(!imported.annotations.is_empty());
+    let made = imported.annotations[0].annotation_ref.clone();
+    let copies = block_on(annotations.duplicate(
+        vec![made],
+        AnnotationDuplicateOptions { page: None, offset: None, select: false },
+        CancelToken::new(),
+    ))
+    .unwrap();
+    assert!(!copies.annotations.is_empty());
+
+    let (host, doc) = kinds_under(&["doc.open", "doc.download"]);
+    let page = block_on(host.pages(doc.clone())).unwrap()[0].page;
+    let stamp = block_on(host.stamp()).unwrap();
+    let library =
+        block_on(stamp.create_library("Mine".into(), Default::default(), CancelToken::new()))
+            .unwrap();
+    let input = StampAddAssetInput {
+        library_id: Some(library),
+        label: Some("Square".into()),
+        ..Default::default()
+    };
+    let asset = block_on(stamp.create_asset_from_annotations(
+        doc,
+        page,
+        vec![square],
+        input,
+        CancelToken::new(),
+    ))
+    .unwrap();
+    assert!(block_on(stamp.read_asset_bytes(asset)).unwrap().unwrap().starts_with(b"%PDF"));
 }

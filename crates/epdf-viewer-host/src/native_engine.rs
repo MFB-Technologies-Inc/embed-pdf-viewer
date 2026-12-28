@@ -1913,6 +1913,11 @@ impl NativeDocumentState {
                 let group = args.first().and_then(|draft| draft.get("groupId"));
                 self.assert_may_create([group.and_then(Value::as_str).map(str::to_owned)])?;
             }
+            // The annotations and the bytes beside them.
+            "annotations.export" => {
+                self.assert_capability(DocCapability::DocAnnotateRead)?;
+                self.assert_capability(DocCapability::DocDownload)?;
+            }
             "annotations.import" => self.assert_may_import(args)?,
             // Both rewrite page content and remove annotations; destroying
             // information is a granted power of its own besides.
