@@ -45,6 +45,9 @@ European text. In any other script the letters can be missing: on a Linux contai
 Chinese text that isn't embedded comes out blank. For Chinese, Japanese and Korean, install a font
 for the script in your container image. Greek, Cyrillic and Hebrew can stay blank even then.
 
+The viewer also can't list the fonts a document uses, or say whether a font's embedding license
+allows new text in it. So a font picker offers the 14 names, not the document's own fonts.
+
 Only the separate [engine reader](/docs/native/dotnet/articles/engine-reader#fonts) takes fonts of yours, when it starts. It
 reads and renders, so it doesn't help with new text.
 
@@ -112,12 +115,17 @@ search, select or redact by search.
 * Controls. The packages draw no form controls. The form tells you what goes where, and
   [your app draws them](/docs/native/dotnet/articles/forms-and-signatures#draw-your-own-controls).
 * Dates. A field's date pattern is a string. No call formats or parses a date with it.
+  [Convert the pattern](/docs/native/dotnet/articles/designing-forms#dates-and-times) to a .NET one yourself.
 * XFA. The viewer never runs an XFA form. Regular fields in the same file still work.
 * FDF and XFDF. Neither is read or written. Form answers and annotations travel
   [in formats of their own](/docs/native/dotnet/articles/import-export).
-* Signature pad and typed signatures. There's no pad, no dialog and no handwriting font.
+* Signature pad. There's no pad, no dialog and no handwriting font.
   [Collect the mark yourself](/docs/native/dotnet/articles/signature-workflows#draw-a-signature-without-a-certificate) as
-  strokes or a picture.
+  strokes or a picture. A typed name works too, in one of the 14 fonts, as [a stamp you
+  keep](/docs/native/dotnet/articles/signature-workflows#keep-a-persons-signature).
+* Signing without a field, facts under the signer's key and timestamps on other data. None has a call.
+  [What a signing can't do on .NET](/docs/native/dotnet/articles/signature-workflows#what-a-signing-cant-do-on-net) says what
+  to do instead.
 * Test certificates. No test certificate authority or timestamp service is included.
   [Test without a certificate authority](/docs/native/dotnet/articles/signature-workflows#test-without-a-certificate-authority)
   shows how to make a certificate.

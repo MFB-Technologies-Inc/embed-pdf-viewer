@@ -54,6 +54,12 @@ await annotations.UpdateAsync(stamp, new StampAnnotationPatch
 box and cuts the rest, `Fill` stretches it. The picture itself can't be replaced. Delete the stamp and
 place another.
 
+`DuplicateAsync` on the capability [copies a stamp](/docs/native/dotnet/articles/annotations#copy-and-reorder) with its picture.
+The file holds the drawing once, however many copies show it, and the same goes for a stamp you place
+again.
+A stamp from another app can have a name and no picture. That one can't be copied: the call throws,
+although `CanDuplicateAsync` answers `true`. An attached file whose bytes are missing does the same.
+
 ## Offer a library
 
 The `Stamp` plugin keeps stamps to choose from. Install it with `Stamp = new StampConfig()`. A library
@@ -154,8 +160,22 @@ var pdf = await stamps.ExportLibraryAsync(library);
 ```
 
 `StampMark.Text` takes the [14 standard fonts](/docs/native/dotnet/articles/drawing-tools#fonts) and no others, so there's no
-handwriting font for typed initials. `Kind` on a library keeps signatures apart from stamps;
-[Keep a person's signature](/docs/native/dotnet/articles/signature-workflows#keep-a-persons-signature) uses that.
+handwriting font for typed initials.
+
+`Kind` on a library keeps signatures apart from stamps;
+[Keep a person's signature](/docs/native/dotnet/articles/signature-workflows#keep-a-persons-signature) uses that. It's `stamps`
+unless you say otherwise, and it can be a word of your own. List by kind so that signatures stay out
+of a stamp picker:
+
+```csharp
+await stamps.CreateLibraryAsync("Logos", new StampCreateLibraryOptions { Kind = "logos" });
+
+foreach (var library in await stamps.GetLibrariesAsync(["stamps", "logos"])) // no signatures
+{
+    var assets = await stamps.GetAssetsAsync(new StampAssetFilter { LibraryId = library.Id });
+    Console.WriteLine($"{library.Name}: {assets.Count}");
+}
+```
 
 ### Rename, move and delete
 
@@ -219,6 +239,24 @@ that was there before isn't stored until it changes. Keep `saving` and call `Unr
 stop. The files hold your users' signatures as they are, unencrypted, when a library has any. For
 another place to store them, implement [IStampLibraryStore](/docs/native/dotnet/reference/embedpdf-viewer#api-1a480434a85a0bb35c6e602a).
 
+A stored library that can't be imported is skipped, and the others still come back. When the store
+itself can't be read, because the disk or a permission fails, `RestoreAsync` throws and brings
+nothing back. Catch it, so that your app still starts and offers the stamps it imports itself:
+
+```csharp
+try
+{
+    await stamps.RestoreAsync(store);
+    return true;
+}
+catch (Exception failure)
+{
+    // The folder couldn't be read, so nothing came back. The files are still there.
+    Console.WriteLine($"your saved stamps couldn't be loaded: {failure.Message}");
+    return false;
+}
+```
+
 Create a library together with its first stamp. One that's empty when it's stored or exported comes
 back with a blank stamp named `Stamp1`.
 
@@ -253,6 +291,24 @@ public static Task UsePicker(AnnotationCapability annotations, Func<string?, Tas
 `request.Accept` lists MIME types for a stamp and is `null` for an attachment, which takes any file.
 An exception you throw cancels the placement, like `null`.
 
+A tool can also carry its picture, for a button that always places the same stamp. `png` is the
+picture's bytes:
+
+```csharp
+using var tools = annotations.GetTools();
+var registration = await tools.RegisterAsync($$"""
+    {
+        "id": "approved",
+        "extends": "stamp",
+        "source": { "kind": "bytes", "source": { "$bytes": "{{Convert.ToBase64String(png)}}" } }
+    }
+    """);
+
+// Activate it like any other: ToolId approved = "approved";
+```
+
+It needs no picker and no `Stamp` plugin.
+
 ## Attach a file to a page
 
 `csv` is the file's bytes:
@@ -271,10 +327,11 @@ await annotations.UpdateAsync(attachment, new FileAttachmentAnnotationPatch
 });
 ```
 
-The name is required, and the point is the icon's top left. When the user zooms in, [clicks can miss
-the icon](/docs/native/dotnet/articles/annotations#notes-and-formatted-comments). The icons are `Graph`, `PushPin`,
-`Paperclip` and `Tag`. A file over 50 MiB attaches, but `DuplicateAsync` refuses to copy it. To read
-it back:
+The name is required, and the point is the icon's top left. Without a patch, the icon is an opaque
+yellow paperclip of 24 by 24 points. `Opacity` in the patch takes 0 to 1. When the user zooms in,
+[clicks can miss the icon](/docs/native/dotnet/articles/annotations#notes-and-formatted-comments). The icons are `Graph`,
+`PushPin`, `Paperclip` and `Tag`, and any other icon another app wrote reads as `PushPin`. A file
+over 50 MiB attaches, but `DuplicateAsync` refuses to copy it. To read it back:
 
 ```csharp
 if (await annotations.GetAsync(attachment) is { FileAttachment.File: { } file })

@@ -160,6 +160,30 @@ of the way down, smoothly. Change either with
 [UpdateSettingsAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-3126d72bee45e91f3d9eb9c5). The settings belong to the viewer, so they
 apply to every document in it.
 
+Your user can tap a hit to make it the active one. `tap` is the point in your viewport and `stage`
+the document's [StageCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-699dfe694d5921e35b7a3c1d):
+
+```csharp
+if (await stage.GetPageAtAsync(tap) is { } on)
+{
+    var hits = await search.GetHitsAsync();
+    for (var index = 0; index < hits.Count; index++)
+    {
+        if (hits[index].Page != on.Page || !hits[index].Segments.Any(s => Contains(s.Rect, on.Point))) continue;
+
+        await search.GoToHitAsync(index); // makes it the active hit and scrolls to it
+        break;
+    }
+}
+
+static bool Contains(PdfRect rect, PdfPoint point) =>
+    point.X >= rect.X && point.X <= rect.X + rect.Width
+    && point.Y >= rect.Y && point.Y <= rect.Y + rect.Height;
+```
+
+The index counts in the list of every hit, so don't take it from the hits of one page. On a page with
+turned text, test against each segment's `Quad` instead of its `Rect`.
+
 Searching needs the `doc.text.search` permission, and
 [CanSearchAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-4e2476354822468fc188e1b9) says whether you have it. Pass `snippets: true`
 to ask about snippets as well.
@@ -257,6 +281,47 @@ hub](/docs/native/dotnet/articles/plugins#the-pointer-hub), the default tool alr
 word and a triple click for a line, on a page whose [text is
 loaded](/docs/native/dotnet/articles/viewing#with-stagereadermodel). `StageReaderModel` passes on the drags but [not the
 double and triple clicks](/docs/native/dotnet/articles/viewing#with-stagereadermodel).
+
+#### Handles on a touch screen
+
+A finger selects a word first, with a long press, and then drags a handle at either end. The packages
+draw no handles. Put yours at `Start` and `End` of `GetSnapshotAsync`: each has the page, the first
+or last character's `Rect` and its [`Advance`](/docs/native/dotnet/articles/text#turned-text-and-right-to-left-text). `moves` are the
+points under the finger, in page space:
+
+```csharp
+var selected = await selection.GetSnapshotAsync();
+if (selected is not { Start: { } start, End: { } end }) return;
+
+// The other end has to stay put, so the drag starts a new selection there.
+var stays = startHandle ? end : start;
+var anchor = new PdfPoint(stays.Rect.X + (stays.Rect.Width / 2), stays.Rect.Y + (stays.Rect.Height / 2));
+var begun = false;
+
+try
+{
+    await foreach (var (page, point) in moves)
+    {
+        await selection.EnsureLoadedAsync(page);
+        if (!begun)
+        {
+            // Until the finger is over text, the old selection stays as it is.
+            if (!await selection.IsOverTextAsync(page, point)) continue;
+            if (!await selection.BeginGestureAtAsync(stays.Page, anchor)) return;
+            begun = true;
+        }
+        await selection.ExtendToAsync(page, point);
+    }
+}
+finally
+{
+    if (begun) await selection.EndGestureAsync(); // raises SelectionEvent.Committed: show the menu again
+}
+```
+
+`ExtendToAsync` moves one end and leaves the other. The end that stays is where the selection began,
+which can be either one, so the sample starts a new selection at the other handle first. Either
+handle can be dragged past the other.
 
 ### Select from code
 
