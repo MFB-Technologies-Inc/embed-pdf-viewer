@@ -411,6 +411,31 @@ extension BaseSuite {
       await expectCancelledBeforeItStarts { try await annotations.drafts.finishCreationDraft() }
     }
 
+    /// Three clicks draw a polygon. Finishing it names the shape it made,
+    /// and with nothing being drawn there is none to name.
+    @Test func finishCreationDraftReturnsTheShapeItMade() async throws {
+      let (viewer, document, annotations) = try await opened("report")
+      let page = try await viewer.pages(of: document)[0].page
+      let interaction = try await viewer.interaction(for: document)
+      let nothing = try await annotations.drafts.finishCreationDraft()
+      expectNoDifference(nothing, nil)
+      try await interaction.activateTool(.polygon)
+      for corner in [Point(x: 100, y: 100), Point(x: 200, y: 100), Point(x: 150, y: 200)] {
+        for phase in [PointerPhase.down, .up] {
+          interaction.dispatchPointer(
+            PointerSample(
+              phase: phase, viewport: corner, page: PointerPageHit(page: page, point: corner),
+              modifiers: Modifiers(), pointerType: .mouse))
+        }
+      }
+      #expect(try await annotations.drafts.creationDraft() != nil)
+      let made = try #require(try await annotations.drafts.finishCreationDraft())
+      let shape = try await annotations.get(made)
+      expectNoDifference(shape?.subtype, .polygon)
+      let polygons = try await annotations.list().filter { $0.subtype == .polygon }
+      expectNoDifference(polygons.map(\.annotationRef), [made])
+    }
+
     @Test func updateOfContentsLeavesTheRecordWhenCancelled() async throws {
       let (annotations, ref, _) = try await cancellable()
       let before = try await annotations.get(ref)

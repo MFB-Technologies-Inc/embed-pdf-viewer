@@ -941,9 +941,9 @@ public struct AnnotationDraftsCapability: Sendable {
     try await bridged { try await handle.creationDraft() }
   }
 
-  /// Commit the polygon or polyline being drawn. It answers `nil` even when
-  /// it made the shape: `.created` on ``AnnotationCapability/events`` names
-  /// the new annotation.
+  /// Commit the polygon or polyline being drawn, and return the new
+  /// annotation's ref. `nil` when it made no shape, as when none is being
+  /// drawn.
   public func finishCreationDraft() async throws(PDFError) -> AnnotationRef? {
     try await bridgedCancellable { token in try await handle.finishCreationDraft(cancel: token) }
   }
