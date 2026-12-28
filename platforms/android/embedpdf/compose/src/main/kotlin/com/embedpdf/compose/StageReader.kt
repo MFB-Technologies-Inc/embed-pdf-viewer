@@ -65,6 +65,8 @@ import com.embedpdf.models.StageReaderModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
+import kotlin.math.min
+import kotlin.math.sqrt
 
 /**
  * A scrolling, zooming reader over a document's stage. Each visible page
@@ -232,7 +234,7 @@ public fun StageReader(
                                 PageImageView(
                                     reader.render,
                                     page.page,
-                                    StageReaderModel.renderScale(transform.renderScale, transform.contentWidth, transform.contentHeight, zooming),
+                                    pageRenderScale(page, zooming),
                                     // The render is unturned, so it is laid out in the page's
                                     // unturned shape and turned about the box's centre.
                                     // `requiredSize` centres the side the box is shorter on.
@@ -251,6 +253,26 @@ public fun StageReader(
             }
         }
     }
+}
+
+/** The most pixels a page renders at while none of it is on screen: 2560 by 2560, 25 MB of RGBA. */
+private const val MAX_OFF_SCREEN_PAGE_PIXELS: Double = 2560.0 * 2560.0
+
+/**
+ * The scale [page]'s picture renders at: [StageReaderModel.renderScale] for
+ * the page's size in points. The stage lists pages past each end of the
+ * viewport ahead of a scroll, with an empty visible rect. Those stay within
+ * [MAX_OFF_SCREEN_PAGE_PIXELS], so a deep zoom doesn't hold a full-size
+ * picture for each page nobody sees.
+ */
+internal fun pageRenderScale(page: StageVisiblePage, zooming: Boolean): Double {
+    val transform = page.transform
+    // The transform's content size is in view points.
+    val width = transform.contentWidth / transform.viewScale
+    val height = transform.contentHeight / transform.viewScale
+    val scale = StageReaderModel.renderScale(transform.renderScale, width, height, zooming)
+    if (page.visibleRect.width > 0 && page.visibleRect.height > 0) return scale
+    return min(scale, sqrt(MAX_OFF_SCREEN_PAGE_PIXELS / (width * height)))
 }
 
 /** The longest side of a page in layout pixels: Compose's constraints hold any two sides under 32767. */

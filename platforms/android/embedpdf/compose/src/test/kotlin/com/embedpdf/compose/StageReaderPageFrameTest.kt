@@ -1,6 +1,9 @@
 package com.embedpdf.compose
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -22,6 +25,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import com.embedpdf.EmbedPdfTestRunner
 import com.embedpdf.Point
+import com.embedpdf.Rect
 import com.embedpdf.RenderConfig
 import com.embedpdf.RenderPageOptions
 import com.embedpdf.RenderRotation
@@ -164,6 +168,100 @@ class StageReaderPageFrameTest {
                 assertFrame(page, tolerance = 8.0)
                 r.taps.clear()
                 assertTapHitsThePagePoint(r, Offset(70f, 25f))
+            }
+        } finally {
+            r.o.destroy()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w600dp-h800dp-xxhdpi")
+    fun aTurnedPageAtADeepZoomShowsItsPictureInPlace() {
+        val r = reader("rotated_pages", 300, 300)
+        try {
+            engine {
+                r.stage.goToPageIndex(1)
+                r.stage.zoomTo(StageZoomTargetLevel(20.0))
+            }
+            settle(r)
+            // To the middle of the text, by its place on the turned page.
+            val before = r.page(1)
+            engine {
+                r.stage.scrollBy(
+                    StageScrollToOptions(
+                        left = before.screenX + 0.894 * before.transform.viewWidth - 150,
+                        top = before.screenY + 0.218 * before.transform.viewHeight - 150,
+                    ),
+                )
+            }
+            settle(r)
+            val page = r.page(1)
+            assertFrame(page, tolerance = 8.0)
+            val frame = compose.drawnImage("reader")
+            val picture = engine {
+                val options = RenderPageOptions(scale = 5.0, rotation = RenderRotation.CLOCKWISE90)
+                r.model.render.renderPage(page.page, options).image.toBitmap()
+            }
+            val expected = Bitmap.createBitmap(frame.width, frame.height, Bitmap.Config.ARGB_8888)
+            val density = compose.density.density
+            val left = (page.screenX * density).toFloat()
+            val top = (page.screenY * density).toFloat()
+            val place = RectF(left, top, left + (page.transform.viewWidth * density).toFloat(), top + (page.transform.viewHeight * density).toFloat())
+            Canvas(expected).drawBitmap(picture, null, place, Paint(Paint.FILTER_BITMAP_FLAG))
+            assertTrue("no ink in view", expected.hasInk())
+            // The picture of the zoom before stays up until this one's render lands.
+            var difference = 255.0
+            compose.pumpUntil(message = { "differs by $difference" }) {
+                difference = expected.differenceFrom(compose.drawnImage("reader"), listOf(0.0, 0.0, 1.0, 1.0))
+                difference < 5
+            }
+        } finally {
+            r.o.destroy()
+        }
+    }
+
+    /** A page renders as many pixels as it shows, until the cap. */
+    @Test
+    fun aZoomedPageRendersAtTheSizeItIsShown() {
+        val r = reader("report", 320, 296)
+        try {
+            for (zoom in listOf(1.0, 2.0, 3.0)) {
+                engine { r.stage.zoomTo(StageZoomTargetLevel(zoom)) }
+                settle(r)
+                val page = r.page(0)
+                val image = engine { r.model.render.renderPage(page.page, RenderPageOptions(scale = pageRenderScale(page, zooming = false))).image }
+                val shown = page.transform.viewWidth * compose.density.density
+                assertEquals("at $zoom the page shows $shown px wide", shown, image.width.toDouble(), 1.0)
+            }
+        } finally {
+            r.o.destroy()
+        }
+    }
+
+    /** At any zoom a page's picture stays within the cap, and one out of view within the smaller one. */
+    @Test
+    @Config(qualifiers = "w600dp-h800dp-xxhdpi")
+    fun aDeepZoomKeepsEachPictureWithinItsBudget() {
+        val r = reader("report", 100, 90)
+        try {
+            engine { r.stage.zoomTo(StageZoomTargetLevel(64.0)) }
+            settle(r)
+            val page = r.page(0)
+            // A1 paper beside the document's own letter page.
+            val large = page.copy(
+                transform = page.transform.copy(
+                    contentWidth = 1684 * page.transform.viewScale,
+                    contentHeight = 2384 * page.transform.viewScale,
+                ),
+            )
+            for ((shown, width, height) in listOf(Triple(page, 612.0, 792.0), Triple(large, 1684.0, 2384.0))) {
+                for (zooming in listOf(false, true)) {
+                    val scale = pageRenderScale(shown, zooming)
+                    val pixels = width * scale * height * scale
+                    assertEquals(StageReaderModel.MAX_PAGE_PIXELS, pixels, 1_000.0)
+                    val away = pageRenderScale(shown.copy(visibleRect = Rect(0.0, 0.0, 0.0, 0.0)), zooming)
+                    assertEquals(2560.0 * 2560.0, width * away * height * away, 1_000.0)
+                }
             }
         } finally {
             r.o.destroy()
