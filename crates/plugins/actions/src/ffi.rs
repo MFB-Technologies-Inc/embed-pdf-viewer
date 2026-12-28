@@ -19,7 +19,7 @@ use epdf_ffi::{KernelBound, KernelPost, PageRef, Subscription, ViewerError};
 use epdf_kernel::Error;
 use epdf_kernel::error::{code, plugin_error};
 use epdf_kernel::store::Unsubscribe;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::ActionsCapability;
 use crate::contract::{
@@ -115,6 +115,19 @@ impl PdfObjectRef {
 impl PdfObjectRef {
     fn wrap(value: &Value) -> Arc<Self> {
         Arc::new(PdfObjectRef(value.clone()))
+    }
+
+    /// The annotation ref, on `page` when its JSON names no page: the
+    /// plugin reads the page from the ref, whose type requires one.
+    fn on_page(&self, page: PageRef) -> Value {
+        let mut reference = self.0.clone();
+        if let Value::Object(members) = &mut reference
+            && members.get("page").is_none_or(Value::is_null)
+        {
+            let page = json!({ "kind": "objectNumber", "objectNumber": page.page_object_number });
+            members.insert("page".into(), page);
+        }
+        reference
     }
 }
 
@@ -302,7 +315,7 @@ impl From<ActionTrigger> for plugin::ActionTrigger {
         match trigger {
             ActionTrigger::Activate { annotation, page, source } => {
                 plugin::ActionTrigger::Activate {
-                    annotation: annotation.0.clone(),
+                    annotation: annotation.on_page(page),
                     page: page.into(),
                     source: source.map(Into::into),
                 }
@@ -310,7 +323,7 @@ impl From<ActionTrigger> for plugin::ActionTrigger {
             ActionTrigger::Annotation { event, annotation, page, source } => {
                 plugin::ActionTrigger::Annotation {
                     event,
-                    annotation: annotation.0.clone(),
+                    annotation: annotation.on_page(page),
                     page: page.into(),
                     source: source.map(Into::into),
                 }
@@ -376,7 +389,7 @@ impl From<ActionTreeSource> for plugin::ActionTreeSource {
         match source {
             ActionTreeSource::Annotation { annotation, page, event } => {
                 plugin::ActionTreeSource::Annotation {
-                    annotation: annotation.0.clone(),
+                    annotation: annotation.on_page(page),
                     page: page.into(),
                     event: event.map(|e| match e {
                         ActionAnnotationTreeEvent::Activate => {

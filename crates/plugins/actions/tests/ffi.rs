@@ -3,10 +3,10 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use epdf_ffi::{KernelThread, ViewerError};
+use epdf_ffi::{KernelThread, PageRef, ViewerError};
 use epdf_plugin_actions::ffi::{
     ActionContext, ActionSource, ActionTreeSource, ActionTrigger, ActionsEvent,
-    ActionsEventListener, ActionsHandle, PdfActionTree,
+    ActionsEventListener, ActionsHandle, PdfActionTree, PdfObjectRef,
 };
 use epdf_plugin_actions::{
     ACTIONS, ActionDiagnosticCode, ActionOrigin, ActionPolicyDecision, ActionPolicyPatch,
@@ -54,6 +54,13 @@ pub fn page(pon: u32) -> Value {
 /// One page, the catalog's open and will-save trees, an empty form and no
 /// annotations: what the dispatcher and the script world read.
 pub fn spec() -> TestSpec {
+    without_annotations().respond_page("page.annotations.list", |_, _| {
+        Ok(Reply::value(json!({ "annotations": [] })))
+    })
+}
+
+/// [`spec`], the page's annotations left to the test.
+fn without_annotations() -> TestSpec {
     TestSpec::new(json!({
         "documents": {
             DOCUMENT: {
@@ -73,7 +80,6 @@ pub fn spec() -> TestSpec {
             "formKind": "none", "needsAppearances": false, "fields": [], "widgets": [], "calculationOrder": []
         })))
     })
-    .respond_page("page.annotations.list", |_, _| Ok(Reply::value(json!({ "annotations": [] }))))
 }
 
 fn quiet() -> ActionsConfig {
@@ -252,4 +258,63 @@ fn closing_the_document_ends_its_subscriptions() {
     let _late = actions.subscribe(late.clone());
     block_on(thread.call(|_| ())).unwrap();
     assert_eq!(late.1.load(Ordering::SeqCst), 1);
+}
+
+/// Page 1 with a link, object 100, whose click runs `NextPage`, and one without an object
+/// number, whose click runs `PrevPage`. As the engine does, it refuses a page that isn't there.
+fn link_handle() -> (KernelThread<TestKernel>, Arc<ActionsHandle>) {
+    let thread = KernelThread::spawn(|_| {
+        let spec = without_annotations().respond_page("page.annotations.list", |pon, _| {
+            if pon != 1 {
+                let why = format!("'pages' is not a PageRef: got {pon}");
+                return Err(epdf_kernel::Error::engine("InvalidArg", &why));
+            }
+            let page = json!({ "kind": "objectNumber", "objectNumber": 1 });
+            Ok(Reply::value(json!({ "annotations": [{
+                "ref": { "kind": "objectNumber", "page": page, "objectNumber": 100 },
+                "page": page, "subtype": "link", "actions": { "activate": named("NextPage") }
+            }, {
+                "ref": { "kind": "baseIndex", "page": page, "baseIndex": 1 },
+                "page": page, "subtype": "link", "actions": { "activate": named("PrevPage") }
+            }] })))
+        });
+        TestKernel::open(vec![actions_plugin(quiet())], spec)
+    })
+    .unwrap();
+    let post = thread.post();
+    let handle =
+        block_on(thread.call(move |k| ActionsHandle::new(k.capability(&ACTIONS).unwrap(), post)))
+            .unwrap();
+    (thread, handle)
+}
+
+fn object_ref(json: Value) -> Arc<PdfObjectRef> {
+    PdfObjectRef::from_json(json.to_string()).unwrap()
+}
+
+#[test]
+fn an_annotation_ref_without_a_page_is_read_on_the_page_beside_it() {
+    let (_thread, actions) = link_handle();
+    let page = PageRef { page_object_number: 1 };
+    for (reference, name) in [
+        (json!({ "kind": "objectNumber", "objectNumber": 100 }), "NextPage"),
+        (json!({ "kind": "baseIndex", "baseIndex": 1 }), "PrevPage"),
+    ] {
+        let source =
+            ActionTreeSource::Annotation { annotation: object_ref(reference), page, event: None };
+        let tree = block_on(actions.action_tree(source)).unwrap().expect("the link's tree");
+        assert!(tree.json().contains(name), "{}", tree.json());
+    }
+}
+
+#[test]
+fn an_annotation_ref_without_a_page_is_dispatched_on_the_page_beside_it() {
+    let (_thread, actions) = link_handle();
+    let trigger = ActionTrigger::Activate {
+        annotation: object_ref(json!({ "kind": "objectNumber", "objectNumber": 100 })),
+        page: PageRef { page_object_number: 1 },
+        source: None,
+    };
+    let result = block_on(actions.dispatch(trigger)).unwrap();
+    assert_eq!(result.steps.len(), 1, "{result:?}");
 }
