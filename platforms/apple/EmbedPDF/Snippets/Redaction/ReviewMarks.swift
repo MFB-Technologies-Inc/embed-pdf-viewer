@@ -1,0 +1,84 @@
+// List the marks, remove one or all, and confirm before applying them.
+
+import EmbedPDF
+import EmbedPDFUI
+import SwiftUI
+
+struct RedactionReview: View {
+  let session: PDFReaderModel.Session
+  /// `annotationsUnder` from the first sample, for this session's document.
+  let annotationsUnder: ([AnnotationRef]) async throws -> [AnnotationRef]
+  /// Applies these marks, for good, and shares the copy it makes.
+  let redact: ([AnnotationRef]) async throws -> Void
+  @State private var marks: [RedactionMark] = []
+  /// What the user is asked about, which is what gets applied.
+  @State private var confirmed: [AnnotationRef] = []
+  @State private var collateral = 0
+  @State private var failure: String?
+  @State private var isConfirming = false
+  @State private var isApplying = false
+
+  var body: some View {
+    List {
+      ForEach(marks, id: \.annotationRef) { mark in
+        HStack {
+          Text("Page \(mark.pageIndex.map { String($0 + 1) } ?? "?")")
+          Spacer()
+          Button("Remove") { run { _ = try await $0.unmark([mark.annotationRef]) } }
+        }
+      }
+      Button("Remove all") { run { _ = try await $0.clearPending() } }
+      Button("Redact…", role: .destructive) { run(prepare) }
+      if let failure { Text(failure) }
+    }
+    .disabled(isApplying || marks.isEmpty)
+    .task(id: session.document.id) { await follow() }
+    .confirmationDialog("Remove this content for good?", isPresented: $isConfirming, titleVisibility: .visible) {
+      Button("Redact \(confirmed.count) marks", role: .destructive) { run(apply) }
+    } message: {
+      Text(
+        """
+        This can't be undone. It also removes \(collateral) annotations that overlap a mark or the box around it, with \
+        their replies and anything grouped with them, any replies to a mark, and any form fields there.
+        """)
+    }
+  }
+
+  private func follow() async {
+    guard let redaction = try? await session.viewer.redaction(for: session.document),
+      let annotations = try? await session.viewer.annotations(for: session.document)
+    else { return }
+    let events = redaction.events
+    // Marks on pages the reader hasn't shown yet count too.
+    try? await annotations.refresh()
+    await load(from: redaction)
+    for await _ in events { await load(from: redaction) }
+  }
+
+  private func load(from redaction: RedactionCapability) async {
+    marks = (try? await redaction.pending()) ?? []
+  }
+
+  private func prepare(_: RedactionCapability) async throws {
+    confirmed = marks.map(\.annotationRef)
+    collateral = try await annotationsUnder(confirmed).count
+    isConfirming = true
+  }
+
+  private func apply(_: RedactionCapability) async throws {
+    isApplying = true
+    defer { isApplying = false }
+    try await redact(confirmed)
+  }
+
+  private func run(_ action: @escaping (RedactionCapability) async throws -> Void) {
+    Task {
+      failure = nil
+      do {
+        try await action(session.viewer.redaction(for: session.document))
+      } catch {
+        failure = "That didn't work: \(error.localizedDescription)"
+      }
+    }
+  }
+}

@@ -38,6 +38,9 @@ public typealias FormFieldSettingsPatch = EmbedPDFBindings.FormFieldSettingsPatc
 /// `.kinds(families:)`. It's for the people using your app: a field it
 /// leaves out draws as a read-only field does and takes no input, but your
 /// code can still fill it in with `FormCapability.setValue(_:for:)`.
+///
+/// > Note: Write `FormFillable.none` in full. In a ``FormSettingsPatch`` a
+/// > bare `.none` is `Optional.none`, which changes nothing.
 public typealias FormFillable = EmbedPDFBindings.FormFillable
 
 /// A field's settings panel, as `FormCapability.fieldSettings(_:)` gives
@@ -79,6 +82,10 @@ public typealias FormConfig = EmbedPDFBindings.FormConfig
 ///
 /// > Note: `.scripts` needs the actions plugin with JavaScript on. Without
 /// > it, only date and time formats are checked.
+///
+/// > Note: Write `FormValidation.none` in full. In a ``FormConfig`` or a
+/// > ``FormSettingsPatch`` a bare `.none` is `Optional.none`, which means
+/// > the default or no change.
 public typealias FormValidation = EmbedPDFBindings.FormValidation
 /// The kind of form a document holds: `.none`, `.acroform`, or `.xfa`.
 public typealias FormKind = EmbedPDFBindings.FormKind
@@ -240,7 +247,8 @@ public typealias FormSetValueStatus = EmbedPDFBindings.FormSetValueStatus
 ///
 /// A refused value is a result, not an error: `status` is `.rejected`, the
 /// field keeps its old value, and the form's events stream sends
-/// `.validationRejected` with the script's messages.
+/// `.validationRejected`. With JavaScript on, its messages are technical
+/// notes, if any: a script shows its own through `ActionUiHandler`.
 public typealias FormSetValueResult = EmbedPDFBindings.FormSetValueResult
 /// What a batch write did, field by field: the fields it wrote
 /// (`applied`), the names it passed over (`skipped`, from
@@ -321,8 +329,9 @@ public typealias FormActivationResult = EmbedPDFBindings.FormActivationResult
 /// `.valueChanged`, `.fieldCreated`, `.fieldUpdated` and `.fieldDeleted`
 /// carry the field and who made the change (`originJson`, as JSON).
 /// `.focusChanged` says which field and box the cursor is in now, `nil`
-/// when it left the form. `.validationRejected` carries the messages of
-/// the rule that refused a value. `.resynced` says the whole form was read
+/// when it left the form. `.validationRejected` names the field
+/// whose value was refused; without JavaScript its messages say why, and
+/// with it they hold technical notes, if any. `.resynced` says the whole form was read
 /// again. `.designGroupChanged` and `.groupsChanged` follow
 /// `FormCapability.setDesignGroup(_:)`,
 /// `FormCapability.setDesignAssignment(_:)` and
@@ -669,6 +678,10 @@ public struct FormCapability: Sendable {
   /// One field's value, in the shape `setValue(_:for:)` takes, so you can
   /// write it back as it is.
   ///
+  /// > Warning: A checkbox field with several boxes reads as checked or not,
+  /// > and writing that back checks its first box. Read each widget's
+  /// > `toggle` for the box that's checked.
+  ///
   /// - Parameter ref: The field to read.
   /// - Returns: The value, or `nil` for a field the form doesn't have or
   ///   one with no value to read.
@@ -715,8 +728,8 @@ public struct FormCapability: Sendable {
     try await bridged { try await handle.pageBox(page: page) }
   }
 
-  /// A text value (`.value`), a checkbox or radio (`.checked`, or `.value`
-  /// with a radio's export value) or a choice (`.selectedValues`).
+  /// A text value (`.value`), a checkbox (`.checked`), a radio's export
+  /// value (`.value`) or a choice (`.selectedValues`).
   public func setValue(_ value: FormValueInput, for ref: FormFieldRef) async throws(PDFError)
     -> FormSetValueResult
   {
@@ -729,7 +742,8 @@ public struct FormCapability: Sendable {
   /// Each field's own keystroke and validation scripts don't run, as when
   /// a script sets a field's value. An entry for a field the form doesn't
   /// have, one the session may not fill in, or a value its field can't
-  /// take fails on its own, in `failed`; the rest are written together.
+  /// take fails on its own, in `failed`; the rest are written together. A
+  /// field the PDF stores inside another object fails every entry.
   /// When the form hasn't been read yet, it waits for the read first.
   ///
   /// - Parameter entries: The fields and their values, in the order to
@@ -955,7 +969,8 @@ public struct FormCapability: Sendable {
   }
 
   /// Fix a form other apps read differently. Resolves the repair's result as
-  /// JSON (`FormRepairResult`).
+  /// JSON (`FormRepairResult`). It can't be undone, and it clears the undo
+  /// history.
   @discardableResult
   public func repair(bakeAppearances: Bool = false) async throws(PDFError) -> String {
     try await bridgedCancellable { token in try await handle.repair(bakeAppearances: bakeAppearances, cancel: token) }
@@ -1080,8 +1095,9 @@ public struct FormCapability: Sendable {
     try await bridged { try await handle.canFill(fieldRef: ref) }
   }
 
-  /// Whether the session has `doc.forms.modify`, which creating, changing,
-  /// moving and deleting fields needs.
+  /// Whether the session has `doc.forms.modify`, which creating, changing
+  /// and deleting fields needs. Moving or restyling a field's box needs
+  /// `doc.annotate.modify` too, which this doesn't check.
   ///
   /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func canDesign() async throws(PDFError) -> Bool {

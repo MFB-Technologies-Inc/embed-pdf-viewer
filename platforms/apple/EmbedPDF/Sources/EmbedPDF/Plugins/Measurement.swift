@@ -129,7 +129,8 @@ public typealias CreateMeasurementInput = EmbedPDFBindings.CreateMeasurementInpu
 public typealias ScaleChangeReport = EmbedPDFBindings.ScaleChangeReport
 /// One page's re-measurement after its scale changed.
 ///
-/// `scale` is the scale written (`nil` after a clear), `updatedJson` the
+/// `scale` is the scale written, or after a clear the default scale, also
+/// where another producer's takes over. `updatedJson` has the
 /// `AnnotationRef` records of the annotations re-measured, and `skipped`
 /// and `failed` the ones that weren't. `error` is set, and nothing is
 /// re-measured, when the document's annotations aren't loaded.
@@ -445,6 +446,10 @@ public struct MeasurementCapability: Sendable {
   }
 
   /// Removes EmbedPDF's scale; another producer's stays.
+  ///
+  /// Measurements on the pages are recalculated with the settings' default
+  /// scale, also where another producer's scale takes over. Pass
+  /// `recalculate: false` in `options` to keep the values they have now.
   public func clearScale(
     _ pages: MeasurementPageTarget, options: MeasurementScaleChangeOptions = MeasurementScaleChangeOptions()
   ) async throws(PDFError) -> [ScaleChangeReport] {

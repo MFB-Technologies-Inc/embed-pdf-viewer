@@ -1,0 +1,156 @@
+# Moving form data
+
+Take a form's values out as JSON, put them into another copy, copy the form itself between
+documents, and run a form for one person after another.
+
+## Values out and in
+
+@Snippet(path: "EmbedPDF/Snippets/FormData/MoveFormData", slice: "values")
+
+``FormCapability/exportValues()`` gives one JSON object with the full field names as keys. Text,
+dropdowns and radio groups are strings, checkboxes are `true` or `false`, and lists are arrays.
+Fields that never had a value aren't in it, and neither are buttons and signatures. A radio group that was
+emptied again is `null`. An emptied dropdown or list isn't in it, and neither is a text
+field that a reset emptied, so an import leaves what the other copy has. To clear it there, add the name
+yourself, with `null` for a dropdown or a text field and `[]` for a list. Pictures in image fields don't come
+along.
+
+``FormCapability/importValues(_:)`` takes the same shape, so it's also the way to fill in a form from
+your database: build an object with the names you know. It's one step to undo. Read the result,
+since a problem with one name isn't thrown:
+
+| Result | What it holds |
+|---|---|
+| `applied` | The fields that were written |
+| `skipped` | Names the form doesn't have, fields this user may not fill in, and values of a kind the field can't take, each with a reason |
+| `failed` | Entries that couldn't be written, with the error |
+
+Two things to watch. The import doesn't run the fields' own checks, so follow it with
+``FormCapability/validateValues()``. And if the document itself refuses one entry, the whole import
+fails and nothing is written; <doc:FormsAndSignatures> says which fields do that.
+
+The package doesn't read or write FDF or XFDF. To exchange values with a tool that speaks one of
+them, convert it to and from this JSON.
+
+### Checkboxes with several boxes
+
+> Warning: A checkbox field can have several boxes, such as "Yes" and "No". Every call that moves values
+> knows only that one is checked, not which, and importing that checks the first. So a "No" arrives as a
+> "Yes", and nothing reports it. That goes for `exportValues()`, for a bundle, for
+> ``FormCapability/value(of:)`` written back, and for a duplicate that keeps its values. A saved PDF keeps
+> the box that's checked.
+
+The form layer has the same trouble with a tap: a tap on "No" checks "Yes". So people can't fill in such a
+field in a `PDFReaderView`, and nothing below can repair an answer that was wrong from the start. Use a radio
+group for a question with several answers, or draw the field yourself: <doc:FormsAndSignatures>.
+
+When your code or another app fills in such a field, put the checked box's export value in the JSON, here and before you send
+values to a server. After importing a bundle, import these values too:
+
+@Snippet(path: "EmbedPDF/Snippets/FormData/MoveFormData", slice: "boxes")
+
+## Reset
+
+@Snippet(path: "EmbedPDF/Snippets/FormData/MoveFormData", slice: "reset")
+
+``FormCapability/reset(_:)`` puts back each field's default, or empties a field without one, and
+returns the fields whose value changed. Without an argument it resets every field this user may fill in,
+read-only ones included.
+Locked fields, signatures and the pictures in image fields stay as they are.
+
+## Fill in what you know
+
+``FormCapability/prefill()`` fills in empty text fields and dropdowns by their `purpose` (see
+<doc:BuildingForms>). The names come from the identity you gave the viewer:
+
+@Snippet(path: "EmbedPDF/Snippets/FormData/PrefillKnownValues")
+
+It knows two purposes: `name`, from the identity's `displayName`, and `date-signed`, which is today
+in the field's own pattern, or `yyyy-mm-dd`. The identity has no email or organization, so
+`email`, `organization` and `organization-title` come back skipped as `.noValue`. Write those
+yourself, as above. `prefill()` also skips fields that already hold something (`.filled`) and
+fields for anyone (`.forAnyone`).
+
+## Copy the form itself
+
+A bundle holds fields with their settings, scripts, boxes and values, as one JSON text you can
+store in a file or a database. The value of a `noExport` field stays behind, and nothing reports it:
+
+@Snippet(path: "EmbedPDF/Snippets/FormData/MoveFormData", slice: "design")
+
+``FormCapability/export(_:)`` takes the fields to copy, or none for the whole form.
+``FormCapability/import(_:optionsJSON:)`` adds them to another document as one step to undo. The
+options are JSON:
+
+| Option | Values |
+|---|---|
+| `pages` | `"same"` (default) needs the very same pages, as in two copies of one file. `"by-position"` puts page 3 on page 3. A list of `{"from": page, "to": page}` pairs says it exactly. Each page is `{"kind": "objectNumber", "objectNumber": 2}`, with the `pageObjectNumber` of a ``PageRef``: the bundle's own page in `from`, this document's in `to` |
+| `attribution` | `"restore"` (default) keeps who created each field. `"stamp"` makes them yours |
+| `values` | `false` leaves the values out. Default `true` |
+| `history` | `false` keeps the import out of undo |
+
+If a page of the bundle has no counterpart, the import throws ``PDFError/Code/invalidInput`` and
+adds nothing. A bundle carries only the fields' pages when you export some fields, but a repeated
+field brings all of its pages.
+
+What can't come along is left out and listed in `droppedJson`, and the rest is imported:
+
+| `reason` | What was left out |
+|---|---|
+| `name-conflict` | A field whose name the document already has. Importing twice adds nothing |
+| `script-not-allowed` | A script, a submit action or a link, without `doc.forms.script` |
+| `unsupported-action` | An action the engine can't write |
+| `unsupported-kind` | A field of a kind the engine doesn't know |
+| `no-field` | A box whose field isn't in the bundle |
+
+`refMapJson` maps each field's old ref to its new one. Calculated fields join the end of the
+document's calculation order, in the order they had.
+
+``FormCapability/importValues(_:)`` doesn't take a bundle. It would read the bundle's own keys as
+field names and skip them all, so export values for that.
+
+A bundle holds at most 10,000 fields and boxes together, 2,000 pages, 2,000 pictures, 16 MB of JSON and 50 MB in all.
+A very large form can reach the 16 MB first. Past a limit, the call throws ``PDFError/Code/invalidInput``.
+
+### Permissions
+
+| Call | Needs |
+|---|---|
+| ``FormCapability/exportValues()`` | `doc.forms.read` |
+| ``FormCapability/importValues(_:)``, ``FormCapability/reset(_:)``, ``FormCapability/prefill()`` | `doc.forms.fill`, or `fields:fill` for a group |
+| ``FormCapability/export(_:)`` | `doc.forms.read` and `doc.download` |
+| ``FormCapability/import(_:optionsJSON:)`` | `doc.forms.modify`; `doc.forms.import` to restore who created the fields; `doc.forms.script` to keep scripts; with `"attribution": "stamp"`, `fields:set-group` for the groups of its fields, and `fields:set-group:all` for an `.anyone` field |
+
+A viewer without a scope has them all, unless the PDF's own flags forbid filling in or changing its
+form (<doc:Permissions>).
+
+## A form-filling kiosk
+
+This view opens a blank form, lets a visitor fill it in and do nothing else, and hands the values
+to your server:
+
+@Snippet(path: "EmbedPDF/Snippets/FormData/FormKiosk")
+
+The scope is what makes it a kiosk: without `doc.forms.modify`, `doc.annotate.modify` or `doc.download`,
+nobody can redesign the form, draw on it or save it. The reader has no search, links or tools,
+because `features` names only `.forms`.
+
+Don't use this with a form that has a checkbox field with several boxes, such as "Yes" and "No": a visitor who
+taps "No" submits "Yes". See "Checkboxes with several boxes" above. A radio group works.
+
+Two steps in `send` are easy to miss. `commitDrafts()` writes the text that's still in an open
+editor, but it doesn't throw. Text that didn't land goes back into its box while the page is loaded, and is
+gone on a page that has scrolled away. So the kiosk keeps a list of refused answers itself and asks before
+it submits without them. Then the form opens again instead of
+resetting. That costs a moment, but ``FormCapability/reset(_:)`` would leave pictures in image fields and
+keep the page and zoom of the last visitor.
+
+"Next empty field" goes to text boxes only, since the layer's checkboxes and lists take no cursor.
+"Submit" reaches the others, because it scrolls to the first field that needs an answer.
+
+The kiosk can't fill in an image field, because a tap on one only asks your app for a picture, so leave
+required ones out of its form. <doc:Signatures> shows how to answer that tap, and the values you
+submit don't include pictures.
+
+A kiosk also needs things this package doesn't do: Guided Access or a managed single-app mode to
+keep people in your app, and a timer that raises `visitor` when somebody walks away.

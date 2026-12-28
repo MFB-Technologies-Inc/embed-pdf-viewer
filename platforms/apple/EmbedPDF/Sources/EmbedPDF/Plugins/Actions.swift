@@ -518,6 +518,11 @@ public struct ActionsCapability: Sendable {
   }
 
   /// The document's will- trees, then `operation`, then its did- trees.
+  /// For work of your own: `PDFViewer.save(_:mode:)` already does this
+  /// itself.
+  ///
+  /// > Warning: Don't call `save` in `operation`: each waits for the other,
+  /// > and neither returns.
   public func runDocumentVerb(_ verb: DocumentVerb, operation: @escaping @Sendable () async throws -> Void)
     async throws(PDFError)
   {

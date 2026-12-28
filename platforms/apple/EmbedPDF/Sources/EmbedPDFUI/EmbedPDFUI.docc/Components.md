@@ -61,9 +61,16 @@ model per page list and give the strip the same `pages`. A cell loads its thumbn
 appears and again when the engine invalidates its page. ``ThumbnailCell`` is the strip's cell, public
 for layouts of your own, such as an adaptive grid.
 
+Beside a reader, give the strip the session's pages and go to the page that's tapped:
+
+@Snippet(path: "EmbedPDF/Snippets/PanelsAndToolbars/PagesBesideTheReader")
+
 The strip doesn't scroll to `current` and doesn't show the model's `error`; both are yours to do
 where you need them. The page list is a snapshot, so after a page edit make a new model from the
 new list.
+
+There's no page organizer. `PageEditCapability` in `EmbedPDF` turns, moves and deletes pages; the
+selection, the drag and the buttons over the thumbnails are yours.
 
 ## Search
 
@@ -108,13 +115,17 @@ of your own all the time, not only in a selection mode. The cost is that draggin
 
 ## Tools
 
-``ToolPicker`` shows one toggle per tool you name, over a `ToolModel`. A `PDFReaderModel` session
+``ToolPicker`` shows one toggle per tool you name, over a `ToolModel`. Give it another list to change
+what's on offer, for a mode of your own. A `PDFReaderModel` session
 with `.tools` has one in `tools`. Without it, make one from the document's interaction plugin:
 `ToolModel(interaction: try await viewer.interaction(for: document))`, which needs
 `interaction()` in the viewer's config. Tapping a tool activates it, and tapping the active tool
 returns to the default one. `ToolModel.isSelected(_:)` and
 `isDisabled(_:)` give a picker of your own the same rules, and `buttonTapped(_:)` runs the same
 toggle from your own buttons.
+
+The pan tool scrolls a reader you put together yourself only after `registerScrollHandler()` on the document's
+`StageCapability`. A `PDFReaderModel` with `.tools` makes that call for you.
 
 A tool's annotation appears in the page image once its gesture commits. ``StageReaderView`` draws
 nothing before that. To show a stroke or shape while it's drawn, lay an ``AnnotationOverlay`` over
@@ -154,6 +165,9 @@ model drops what was pending.
   through ``AttachmentExportDocument`` as `.data`, with its original name and extension.
 - ``HistoryControls`` clears its "submitting" state as soon as an undo or redo call returns,
   which is before the engine confirms it.
+
+These three are all the panels there are. Comments, annotation styles, stamps, signatures, redaction
+and measurement have capabilities in `EmbedPDF` and no view here.
 
 Your app still owns closing documents, destroying the viewer, and locked documents and their
 passwords.

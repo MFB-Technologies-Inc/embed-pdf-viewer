@@ -3,9 +3,22 @@
 Add the package and show a PDF in a SwiftUI reader, then add a tool picker, an outline and form
 input one step at a time.
 
+The engine runs inside your app: documents open on the device, offline, and nothing is uploaded.
+<doc:Security> lists every address the package can contact.
+
 Here `url` is the file URL of the PDF to open:
 
 @Snippet(path: "EmbedPDF/Snippets/GettingStarted/ShowAReader")
+
+## Choose where to start
+
+| You want | Use | Your part |
+|---|---|---|
+| a reader that works now | `PDFReaderView`, as above | the toolbar and panels around it |
+| your own layout | `StageReaderView` and the other views in `EmbedPDFUI`, or the models in `EmbedPDFModels` with UIKit or AppKit | every view, and running the models |
+| no interface | ``PDFViewer`` from `EmbedPDF` | everything the user sees |
+
+You can start with the first and drop down later, since all three share the same viewer.
 
 ## Add the package
 
@@ -44,8 +57,8 @@ machine.
 
 > Important: The package needs Xcode 27.1 or later.
 
-> Note: The engine archive is about 332 MiB, with four slices: `ios-arm64`, `ios-sim-arm64`,
-> `darwin-static-arm64` and `darwin-static-x64`. There's no x86_64 simulator slice, so an iOS
+> Note: The engine archive is a download of about 124 MiB, with three slices: `ios-arm64`,
+> `ios-arm64-simulator` and `macos-arm64_x86_64`. There's no x86_64 simulator slice, so an iOS
 > simulator on an Intel Mac can't run it.
 
 ## Let a macOS app read the file
@@ -96,9 +109,21 @@ already has a `ToolModel`, so give it to a `ToolPicker`:
 yourself.
 
 `ToolPicker` shows one button per tool you name, with the label you give it. A tool that isn't
-registered, such as a form tool without `.forms`, shows a disabled button. ``ToolID/builtIn``
+registered, such as a form tool without `.forms`, shows a disabled button. If you make your own
+buttons over the `ToolModel` instead, run its `task()` in a `.task` of the view. Until it has run,
+`isDisabled(_:)` is `true` for every tool. ``ToolID/builtIn``
 lists every tool id the package names, which is more than any one reader registers, so name
 the tools you want to offer.
+
+## Add zoom and share buttons
+
+The session's viewer has the rest. ``PDFViewer/pageZoom(for:)`` gives the zoom steps and the level, and
+``PDFViewer/save(_:mode:)`` the edited PDF as bytes:
+
+@Snippet(path: "EmbedPDF/Snippets/PanelsAndToolbars/ZoomAndShareToolbar")
+
+<doc:PanelsAndToolbars> goes on from here, and <doc:Commands> gives an action of your own a label, a
+state and a shortcut.
 
 ## Add an outline
 
@@ -125,6 +150,20 @@ model; don't run `task()` a second time.
 Attachments follow the same steps: add `attachment()` in `configure:`, then make an
 `AttachmentModel(viewer:attachments:)` for `AttachmentPanel`. <doc:Plugins> has a table of
 every plugin, its model and its view.
+
+## Make it yours
+
+| Change | How |
+|---|---|
+| Your brand color | `AccentColor` in the asset catalog, and `.tint(_:)` for the controls (<doc:Theming>) |
+| Selection, search and field colors | <doc:Theming> |
+| The words in the controls | your app's string catalog (<doc:Translations>) |
+| What the reader can do | `features:` and `configure:` |
+| Something over each page | the reader's page overlay |
+| Buttons, panels and tools | your own, around the reader (<doc:PanelsAndToolbars>) |
+
+The search bar's place and its buttons are fixed. To move them, leave `.search` out and lay out a
+`SearchBar` yourself, as the `EmbedPDFUI` article on building your own reader describes.
 
 ## Take form input
 
@@ -173,5 +212,6 @@ Here `data` holds the bytes of a PDF you've read, from a file or the network:
 
 - <doc:OpeningAndSaving>: URLs, passwords, save modes and your own fetcher.
 - <doc:Concepts>: coordinates, identity, permissions, events, errors and cancelling.
+- <doc:LinksAndActions>: what a document's links, buttons and scripts may do.
 - <doc:Text>, <doc:Annotations>, <doc:FormsAndSignatures> and <doc:DocumentStructure> for each
   plugin family.

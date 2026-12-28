@@ -1,0 +1,142 @@
+---
+title: "Undo and redo"
+---
+
+# Undo and redo
+
+Undo and redo a document's changes, and know which changes can't be undone.
+
+Here `data` holds the bytes of a PDF you've read, from a file or the network:
+
+```swift
+let viewer = try PDFViewer(ViewerConfigBuilder().pageEdit().history())
+try await viewer.start()
+let document = try await viewer.open(data)
+let history = try await viewer.history(for: document)
+let pageEdit = try await viewer.pageEdit(for: document)
+
+if let page = try await viewer.page(at: 0, in: document)?.page {
+  _ = try await pageEdit.rotate([page], by: .clockwise)
+}
+
+if try await history.canUndo() {
+  // Subscribe first, so the answer can't arrive before you listen.
+  let events = history.events
+  try await history.undo()
+  waiting: for await event in events {
+    switch event {
+    case .undone(_, _, skipped: 0):
+      print("Undone")
+      break waiting
+    case let .undone(_, _, skipped):
+      print("Undone, except \(skipped) parts that changed since")
+      break waiting
+    case let .undoFailed(_, _, reason, error):
+      print(reason == .unavailable ? "This can't be undone any more" : error.message)
+      break waiting
+    case .settingsChanged:
+      continue
+    }
+  }
+}
+
+try await viewer.destroy()
+```
+
+[`HistoryCapability`](/docs/native/apple/reference/embedpdf#api-2557a4311829a8039357443e) needs `history()` in the viewer's configuration. Every plugin's changes to a
+document land in that document's one history.
+
+## Undo a step
+
+[`HistoryCapability/undo()`](/docs/native/apple/reference/embedpdf#api-e7905151a9c5684646af86ba) and [`HistoryCapability/redo()`](/docs/native/apple/reference/embedpdf#api-cd64a5895ffe40a0b332976a) return once the step is submitted, not
+once it's applied. The document shows most changes at once. What an import, or an insert, copy or deletion of
+pages, brought or took along comes later: the annotations and form fields, and the pages of a whole PDF you inserted.
+[`HistoryCapability/events`](/docs/native/apple/reference/embedpdf#api-ff848e6d56da9f4afe8511c0) delivers `.undone` when the engine applies it, or `.undoFailed` when it refuses.
+With nothing to undo, [`HistoryCapability/undo()`](/docs/native/apple/reference/embedpdf#api-e7905151a9c5684646af86ba) does nothing and no event arrives, so check
+[`HistoryCapability/canUndo()`](/docs/native/apple/reference/embedpdf#api-9d3d9e2c467080f17b5e710e) before you wait for one.
+
+A list can still be behind when `.undone` arrives, most of all with many annotations. Before you read one, wait for
+[`AnnotationCapability/whenSynced()`](/docs/native/apple/reference/embedpdf#api-821b68a7b097ee2031570510), call [`FormCapability/refresh()`](/docs/native/apple/reference/embedpdf#api-22049d64604b2fd49331e6d4) for the form's fields, [`SignatureCapability/refresh()`](/docs/native/apple/reference/embedpdf#api-69d44a781a800dd3e358965e) for signatures,
+and [`OutlineCapability/refresh()`](/docs/native/apple/reference/embedpdf#api-656976f195987680275e9388) for where bookmarks go.
+
+`.undone` has a `skipped` count. An undo puts back only what still shows what the step set. A part that
+someone changed since, through sync or a later change that isn't a step, is left as it is and counted.
+Tell the user when it isn't `0`.
+
+`.undoFailed` has a `reason`. After `.refused` the step is still there and you can try again.
+An undo needs the permission its change needs: someone who may add annotations but not delete them can't undo
+adding one, though [`HistoryCapability/canUndo()`](/docs/native/apple/reference/embedpdf#api-9d3d9e2c467080f17b5e710e) is `true`.
+`.unavailable` means the engine can't undo it any more, and the history has dropped it and every step
+before it.
+
+## What a step is
+
+One call is one step. A call that takes a list, such as deleting five pages or attaching three files,
+is one step for all of them. Typing in one place joins into one step. Scrolling, zooming and selecting
+aren't changes, so they aren't steps.
+
+A few calls make several steps:
+
+| Call                                                                                                                                                                                                                                             | Steps                                                         |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
+| [`AnnotationDraftsCapability/createFromSelection(tool:clear:)`](/docs/native/apple/reference/embedpdf#api-450c257aa71bcaff09aa4e56), [`RedactionCapability/markSelection()`](/docs/native/apple/reference/embedpdf#api-d1fa7c64989209f1a94fc528) | one for each page. `.insertText` makes one caret, so one step |
+| [`RedactionCapability/markMatches(_:on:)`](/docs/native/apple/reference/embedpdf#api-7d8f1cf927784e87889a473e)                                                                                                                                   | one for each match                                            |
+| [`RedactionCapability/unmark(_:)`](/docs/native/apple/reference/embedpdf#api-4505595f5736626775ea9b86), [`RedactionCapability/clearPending()`](/docs/native/apple/reference/embedpdf#api-648e6a82b07f24f691f314ec)                               | one for each mark                                             |
+| [`StampCapability/place(_:in:onPages:center:targetWidth:rotation:)`](/docs/native/apple/reference/embedpdf#api-6cf96b0fd8ec8d049e6927d7)                                                                                                         | one for each page                                             |
+
+So a highlight over three pages takes three undos. A call that makes 100 steps or more also pushes every
+earlier step out of a history with the default limit.
+
+You can't group calls into one step. When an edit of yours takes several calls, it takes as many undos,
+so prefer a call that does it in one step.
+
+## What can't be undone
+
+| Change                                                                                                          | What happens to the history         |
+| --------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| metadata, standard fields and your own keys                                                                     | not a step; earlier steps stay      |
+| [`FormCapability/setButtonImage(_:image:)`](/docs/native/apple/reference/embedpdf#api-c7d8b5add49d3492360d24f7) | not a step; earlier steps stay      |
+| an annotation change made with `history: false`                                                                 | not a step; earlier steps stay      |
+| applying redactions                                                                                             | ends it: every earlier step is gone |
+| completing a signature                                                                                          | ends it                             |
+| [`FormCapability/repair(bakeAppearances:)`](/docs/native/apple/reference/embedpdf#api-5cabab2c562de3bd9440d66b) | ends it                             |
+
+After the last three there's nothing to go back to: redaction takes content out of the document, a signature
+seals it and a repair rewrites the form's structure. Warn
+before you apply redactions. [`HistoryCapability/canUndo()`](/docs/native/apple/reference/embedpdf#api-9d3d9e2c467080f17b5e710e) is `false` right after, and changes you
+make later can be undone as usual.
+
+## How long it lasts
+
+The history lives as long as the document is open. Saving doesn't end it, closing does, and nothing of
+it is in the saved file.
+
+It keeps the last 100 steps. Change that with [`HistoryCapability/updateSettings(_:)`](/docs/native/apple/reference/embedpdf#api-b36f27e3a2aa3734cc65e1b7): the `limit` is
+shared by every document the viewer opens, a value below 1 counts as 1, and a lower one trims the
+history at the next change. A higher one costs memory, and it isn't a promise. For each document the
+engine keeps at most 64 MB of what your changes replaced and 4,096 changes, and lets the oldest go
+first. An undo is a change too, so about 2,048 steps can be undone in a row. Undoing one that's gone fails with
+`.unavailable`.
+
+[`HistoryCapability/clear()`](/docs/native/apple/reference/embedpdf#api-e7d5269f0feae091776445e6) forgets every step.
+
+## Who can undo
+
+The history holds only the changes made in this viewer. A change that arrives through sync isn't a step
+here, so nobody undoes someone else's work.
+
+## Show it
+
+[`HistoryCapability/undoLabel()`](/docs/native/apple/reference/embedpdf#api-c50f0e5f2b80344aeedf17aa) and [`HistoryCapability/redoLabel()`](/docs/native/apple/reference/embedpdf#api-12f5692dc4cadeb7c870a614) name the next step, for a
+tooltip. A [`HistoryChangeLabel`](/docs/native/apple/reference/embedpdf#api-a11a54b289fa593ccedae098) is a translation key with values, not text to show. Pass the
+i18n capability as `translator:` and `EmbedPDFModels`' `HistoryModel` translates it, once you add a string for each
+label's `key`, such as `annotation.create`, to your language packs: the package ships none, and shows "Undo change" instead. The model puts skipped parts
+in its `notice` and failures in its `error`. `EmbedPDFUI`'s `HistoryControls` are the two buttons, with Command-Z and
+Shift-Command-Z. [Getting started](/docs/native/apple/getting-started) adds them to a reader.
+
+## Conflicts and retries
+
+The last write wins. No edit takes the value you expect to find, so you can't have a change refused
+because someone else got there first: read again and compare before you write. There's no operation id
+to pass either. After an error that leaves you unsure whether an edit landed, read the document before
+you try again, or you may create the same thing twice.

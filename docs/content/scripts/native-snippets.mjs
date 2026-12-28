@@ -40,8 +40,11 @@ function regionOf(source, name, platform) {
   throw new Error('Unclosed sample region ' + name);
 }
 
-function swiftSnippet(source) {
+/** A Swift snippet's visible lines, or those of one slice: `// snippet.<name>` to `// snippet.end`. */
+function swiftSnippet(source, slice) {
   let visible = true;
+  let current;
+  let found = 0;
   const result = [];
   // SwiftPM treats the initial comment block as the snippet's explanation.
   const lines = source.split('\n');
@@ -49,14 +52,23 @@ function swiftSnippet(source) {
   while (
     start < lines.length &&
     /^\s*(?:\/\/|$)/.test(lines[start]) &&
-    !/^\s*\/\/\s*snippet\.(?:hide|show)\b/.test(lines[start])
+    !/^\s*\/\/\s*snippet\.[\w-]+\s*$/.test(lines[start])
   ) {
     start += 1;
   }
   for (const line of lines.slice(start)) {
     if (/^\s*\/\/\s*snippet\.hide\s*$/.test(line)) visible = false;
     else if (/^\s*\/\/\s*snippet\.show\s*$/.test(line)) visible = true;
-    else if (visible) result.push(line);
+    else if (/^\s*\/\/\s*snippet\.[\w-]+\s*$/.test(line)) {
+      const name = line.trim().split('.')[1];
+      current = name === 'end' ? undefined : name;
+      if (slice && current === slice) found += 1;
+    } else if (visible && (!slice || current === slice)) result.push(line);
+  }
+  if (slice) {
+    if (found !== 1)
+      throw new Error('Expected one Swift snippet slice ' + slice + ', found ' + found);
+    return deindent(result);
   }
   return result.join('\n').replace(/^\n+|\n+$/g, '');
 }
@@ -65,12 +77,12 @@ export function sampleFor(selector, page, read) {
   const [file, region] = selector.split('#');
   const { platform } = page;
   if (platform === 'apple') {
-    if (!file.startsWith('EmbedPDF/Snippets/') || region)
+    if (!file.startsWith('EmbedPDF/Snippets/'))
       throw new Error('Invalid Swift snippet path ' + selector);
     const source = path.posix.normalize(APPLE_ROOT + file.slice('EmbedPDF/'.length) + '.swift');
     if (!source.startsWith(APPLE_ROOT + 'Snippets/'))
       throw new Error('Snippet outside Swift sample root ' + selector);
-    return { language: 'swift', code: swiftSnippet(read(source)) };
+    return { language: 'swift', code: swiftSnippet(read(source), region) };
   }
   if (!region) throw new Error('Missing named region in ' + selector);
   const source =

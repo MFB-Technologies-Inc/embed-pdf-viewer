@@ -46,7 +46,8 @@ public typealias OutlineCreateOptions = EmbedPDFBindings.OutlineCreateOptions
 /// `created`, `updated`, `moved`, `deleted` or `restored`, and `items` are
 /// the items it touched; for a delete, the item first, then the items under
 /// it. `.resynced(outline:)` means the outline was read from the engine,
-/// first or again, and fires no per-item `.changed`.
+/// first or again, and fires no per-item `.changed`. Before the first read
+/// there's no `.changed` either, so call `ensureLoaded()` first.
 public typealias OutlineEvent = EmbedPDFBindings.OutlineEvent
 
 /// Outline reads, navigation and undoable edits for one open document.

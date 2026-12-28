@@ -1,0 +1,226 @@
+# Text boxes and callouts
+
+Put typed text on a page, point at something with a callout, style single words, and build the
+editor and toolbar your users type with.
+
+A text box is a free text annotation. Create one from a ``FreeTextAnnotationDraft`` like any other
+kind; <doc:Annotations> covers the calls and fields every annotation shares. A callout is the same
+annotation with a line that points at something:
+
+@Snippet(path: "EmbedPDF/Snippets/FreeText/CreateTextBoxes")
+
+## Fields
+
+`box` is the only member you have to give.
+
+| Member | What it sets | Default |
+|---|---|---|
+| `box` | The text box in page points, before it's turned | required |
+| `contents`, `richText` | The text, plain or styled | empty |
+| `fontFamily` | The font, one of the 14 names below | `helvetica` |
+| `fontSize` | Points, above 0 | 12 |
+| `fontColor` | The text | black |
+| `color` | The border | black |
+| `interiorColor` | The fill | none |
+| `textAlign` | `.left`, `.center`, `.right` or `.justify` | `.left` |
+| `verticalAlign` | `.top`, `.middle` or `.bottom` | `.top` |
+| `strokeWidth` | The border's width; 0 draws no border | 1 |
+| `borderStyle`, `dashArray`, `cloudyIntensity` | A dashed border, as on <doc:Annotations>. A cloudy one is saved in the PDF but drawn solid | solid |
+| `rotation` | Degrees clockwise about the middle of the box | none |
+| `calloutLine`, `lineEnding` | A callout's line, and what's drawn at the end that points | none |
+
+The three colors are easy to mix up: `color` is the border here, not the text.
+
+### Where the text sits
+
+Text starts twice the border's width inside the box on every side, so a 1-point border leaves 2
+points. Lines wrap at the box, and text that doesn't fit is cut off. Nothing grows the box or reports
+the cut, so give a box room for what your user may type.
+
+`.justify` is kept only in the rich text, because PDF's own alignment entry has no such value. An app
+that reads just the plain text shows the box left-aligned. `verticalAlign` is the engine's own field
+too: another app shows the box as the engine drew it, and may move the text to the top when it draws
+the box again.
+
+### Turned boxes
+
+Give `box` as it is before the turn, with `rotation`. To move or resize a turned box, change `box`.
+On a callout only the text box turns. The line's `from` end and its knee stay. When you turn or move a callout
+that exists, `to` follows the box. In a draft, give `to` where the turned box is.
+
+## Fonts
+
+`fontFamily` takes the 14 standard PDF fonts, by these exact names. Every PDF app has them, so
+nothing is embedded in the file.
+
+| Family | Names |
+|---|---|
+| Helvetica | `helvetica`, `helvetica-bold`, `helvetica-oblique`, `helvetica-bold-oblique` |
+| Times | `times-roman`, `times-bold`, `times-italic`, `times-bold-italic` |
+| Courier | `courier`, `courier-bold`, `courier-oblique`, `courier-bold-oblique` |
+| Symbols | `symbol`, `zapf-dingbats` |
+
+Any other name, `Helvetica` with a capital included, throws ``PDFError/Code/invalidInput``: "is not a
+standard font and this host has no font registry". There's no call that lists the names. For a font
+menu, take them from the table, or read the `options` of the `fontFamily` property as
+<doc:AnnotationTools> shows for a style panel.
+
+> Important: You can't add a font. The standard ones draw Western European text only: English, French,
+> German, Spanish and their neighbors, with `€` and curly quotes. Hebrew, Arabic, Greek, Cyrillic,
+> Chinese, Japanese, Thai, emoji, and letters such as `ł`, `ő` and `ế` draw as empty boxes. The write
+> succeeds and nothing reports it. `contents` keeps the right characters, so check the text before
+> you create the box if your users write in those scripts.
+
+If you need such text on the page, draw it yourself and place the picture as a stamp, which
+<doc:Stamps> covers. The cost is that nobody can edit it as text afterward.
+
+These follow from the same limit:
+
+- The viewer has no call for the fonts a document uses, or whether their license allows new text. A
+  text box can't use a font the document embeds.
+- A run whose `family` the engine doesn't know throws no error. It keeps the name and draws in a
+  standard font.
+- Nothing turns a typed name into a signature. Draw the name in your app and pass the image to
+  ``SignatureCapability`` as a ``SignatureMark``; see <doc:Signatures>.
+
+The pages of a PDF are a separate matter. Text in an embedded font of any script renders. When a PDF
+only names a font, the engine substitutes one the system has: on macOS, a page naming `STSong-Light`
+drew its Chinese text. iOS ships other fonts, so try your own documents on a device.
+
+## Callouts
+
+``AnnotationCalloutLine`` is `.straight(from:to:)` or `.kneed(from:knee:to:)`. `from` is the point it
+points at, and `to` is where the line meets the box. `lineEnding` draws an arrow or another mark at
+`from`; <doc:Annotations> lists the endings.
+
+`box` stays the text box. ``AnnotationInfo/rect`` takes in the line and its arrow as well. When you
+move `box`, the line's `to` end follows it and `from` keeps pointing at the same spot.
+
+A draft with a `calloutLine` gets the callout intent by itself. In a patch the two have to agree:
+
+| To do this | Set in ``FreeTextAnnotationPatch`` |
+|---|---|
+| Move the line | `calloutLine` |
+| Give a plain box a line | `intent: .value(.freeTextCallout)` and `calloutLine` |
+| Make a callout a plain box | `intent: .value(.freeText)`, `calloutLine: .null` and `lineEnding: .null` |
+
+A line without the callout intent throws ``PDFError/Code/invalidInput``.
+
+## Styled text
+
+``AnnotationRichText`` holds paragraphs of runs. A run is a stretch of text, and its `style` names only
+what differs from the body, the style of the whole box:
+
+@Snippet(path: "EmbedPDF/Snippets/FreeText/StyledText")
+
+`contents` always reads back as the plain text, with a `\n` between paragraphs. Every text box you
+read has rich text: one written plain has one unstyled run per line.
+
+A style is a `[String: JSONValue]` with these keys:
+
+| Key | Value |
+|---|---|
+| `family` | `Helvetica`, `Times` or `Courier` |
+| `weight` | 100 to 900; 400 is regular and 700 is bold |
+| `italic` | `true` or `false` |
+| `size` | Points |
+| `color` | `"#rrggbb"` |
+| `decoration` | An array of `underline` and `line-through` |
+| `script` | `normal`, `sub` or `super` |
+| `letterSpacing` | Extra points after each character |
+| `horizontalScale` | The width of the characters, 1 for normal |
+
+A key that isn't in the table, such as `bold`, is dropped without an error.
+
+The body, and a paragraph's `properties`, also take `align` (`left`, `center`, `right`, `justify`) and
+`dir` (`ltr`, `rtl`). You rarely write a `body`, because `fontFamily`, `fontSize`, `fontColor` and
+`textAlign` set the same style. When a draft gives both, the member wins over the body.
+
+### Change the text
+
+What an update does to the styles depends on what you send:
+
+| You send | What happens |
+|---|---|
+| `contents` | New plain text in the body style. Styled words lose their style. |
+| `richText` without a `body` | New text and runs. The body style stays. |
+| `richText` with a `body` | New text, runs and body style. Whatever the `body` leaves out goes back to its default. |
+| `fontFamily`, `fontSize`, `fontColor`, `textAlign` | A new body style. A run keeps what it set itself. |
+| `contents` and `richText` | They have to be the same text, or it throws ``PDFError/Code/invalidInput``. |
+
+> Important: A `body` replaces the whole body style. `["size": .number(18)]` on a blue Times box makes
+> it 18-point black Helvetica. To change one thing, use the member, `fontSize` here, and leave `body`
+> out.
+
+## Edit text on the page
+
+The engine keeps the state of a text edit, and your app supplies the editor. No view in `EmbedPDFUI`
+draws one, `PDFReaderView` included. Listen for `.editingChanged` on ``AnnotationCapability/events``:
+show an editor over the annotation it names, and take the editor down when it names none.
+
+@Snippet(path: "EmbedPDF/Snippets/Annotations/EditFreeText")
+
+An edit starts in one of two ways:
+
+- The user places a box with the `freeText` tool. The engine begins the edit itself, so a reader
+  that offers this tool needs an editor, or the user gets an empty box and nowhere to type.
+- Your app calls ``AnnotationDraftsCapability/beginTextEdit(_:)``, from a button for the selected
+  annotation, say. A double tap in the reader zooms and never starts an edit.
+
+> Important: Placing a box in an `EmbedPDFUI` reader with a quick tap can end the edit as soon as it
+> starts, because the reader can pass such a tap to the engine twice. The empty box stays, selected.
+> Keep a button that calls ``AnnotationDraftsCapability/beginTextEdit(_:)`` for the selected
+> annotation, as the snippet does. Dragging out the box, or a slightly longer press, keeps the edit
+> open.
+
+Send the whole text to ``AnnotationDraftsCapability/draftContents(_:of:)`` on each keystroke. The
+annotation takes it at once, and the engine writes it after a 250 ms pause in typing or when the edit
+ends. ``AnnotationDraftsCapability/endTextEdit()`` ends it, and so does any tap that reaches the page,
+inside the box or outside it.
+
+That's why the snippet lays its editor over the whole reader and not in the page overlay, whose taps
+go on to the page too: there, tapping to move the cursor would close the editor. In a
+`StageReaderView` of your own you can keep the editor in the overlay and claim its taps with
+`overlayTakesTap`.
+
+> Important: `draftContents` replaces the text as plain text. The next keystroke you send drops the
+> styling of single words, including styling the box had before the edit. A format on the whole box
+> stays. Style a range once the typing is done, or write styled text with
+> ``AnnotationCapability/update(_:_:history:)-(AnnotationRef,AnnotationPatch,Bool)`` and the `richText`
+> of a ``FreeTextAnnotationPatch``.
+
+> Note: The page image still draws the annotation while it's edited, so give the editor an opaque
+> background. The editor in the snippet uses the system font at its own size, not the annotation's.
+
+## Build a formatting toolbar
+
+``AnnotationSelectionCapability/toggle(_:)`` turns bold, italic or underline on and off, and
+``AnnotationSelectionCapability/update(_:)-(AnnotationPatch)`` sets the size, color or font. Both act
+on whatever is selected. ``AnnotationSelectionCapability/props()`` tells the buttons what to show:
+
+@Snippet(path: "EmbedPDF/Snippets/FreeText/FormatText")
+
+| What's selected | What a format changes |
+|---|---|
+| One or more text boxes | All of the text in each. Words with a style of their own take the new value too. |
+| A range of letters in the box being edited | Those letters only |
+| A bare cursor in the box being edited | Nothing you type next: `draftContents` sends plain text |
+
+For the second row, report your editor's selection with
+``AnnotationDraftsCapability/setTextSelection(_:in:)``, in UTF-16 units as `NSRange` counts them. A
+`UITextView` or `NSTextView` gives you the range directly. SwiftUI's `TextEditor` reports its
+selection only from iOS 18 and macOS 15.
+
+`mixed` in ``AnnotationSelectionProps`` names the properties the selection doesn't agree on, such as
+`bold` for a box with one bold word. `valuesJson` still holds a value for them, so check `mixed` first
+and show a neutral state. Toggling a mixed format turns it on everywhere.
+
+A bold box reads back `helvetica-bold` as its `fontFamily`, because the standard fonts keep their bold
+and italic as fonts of their own.
+
+## How it's stored
+
+For readers who know PDF: `contents` is `/Contents`, `richText` is `/RC` and `/DS`, the border color
+is in `/DA`, the fill is `/C`, `calloutLine` is `/CL` and `intent` is `/IT`. `fontColor` is the color of
+the rich text's body. `rotation` and the box before the turn are in `/EMBD_Metadata`, and a quarter turn is in
+`/Rotate` too.

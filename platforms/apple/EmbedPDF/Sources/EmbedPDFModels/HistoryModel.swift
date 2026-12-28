@@ -68,7 +68,8 @@ public final class HistoryModel {
   ///   - history: The capability to read and drive, from
   ///     `PDFViewer.history(for:)`.
   ///   - translator: Translates the step labels into ``undoTitle`` and
-  ///     ``redoTitle``. Without one, the titles stay "Undo" and "Redo".
+  ///     ``redoTitle``. Without one, the titles stay "Undo" and "Redo". A
+  ///     label whose key has no string in your language packs reads "change".
   public init(viewer: PDFViewer, history: HistoryCapability, translator: I18nCapability? = nil) {
     self.viewer = viewer
     self.history = history
@@ -128,7 +129,7 @@ public final class HistoryModel {
 
   /// Undoes the last step, and returns once the undo is submitted.
   ///
-  /// The document shows it undone at once. With nothing to undo, the engine
+  /// The document shows most changes undone at once. With nothing to undo, the engine
   /// does nothing. A refusal arrives later as a history event and lands in
   /// ``error``.
   public func undo() async { await submit { try await self.history.undo() } }

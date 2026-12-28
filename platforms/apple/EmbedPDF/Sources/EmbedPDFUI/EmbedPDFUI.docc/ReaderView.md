@@ -19,6 +19,13 @@ The model's `open`, `unlock(password:)` and `close()` never throw. The outcome i
 wrong password leaves the document locked and puts the reason in `unlockError`, which the prompt
 shows under its field. A call made while an earlier open is still loading supersedes it.
 
+The bar and the screens around it are fixed. ``PDFReaderView`` has no parameter that adds, removes or
+moves a control, and none for colors; the `EmbedPDF` article on theming has what you can recolor. Put
+your own controls around the view, or build the same screen from its parts (<doc:Components>).
+
+It looks the same at every width. There's no size class or breakpoint in it, so arrange your toolbar and
+panels for iPhone and iPad yourself. It stays inside the safe area unless you tell SwiftUI otherwise.
+
 ## Pick the features
 
 `PDFReaderModel(features:)` picks what the reader offers beyond showing and scrolling pages:
@@ -47,11 +54,14 @@ rather than keeping one.
 
 On a ready document, a drag pans, a pinch zooms and a double tap zooms.
 
-- With `.selection`, a long press and then a drag selects text, and a tap clears the selection.
+- With `.selection`, a long press and then a drag selects text, and a tap clears the selection under
+  the `pointer` tool.
 - With `.links`, a tap on a link activates it, and the outcome reaches `onLinkActivation`. The
-  reader moves to a link inside the document itself; opening a `.uri` is your app's job. `.links`
+  reader moves to a link inside the document itself; opening a `.uri` is your app's job, once you've
+  checked its scheme: the address is exactly what the PDF says. `.links`
   needs no other feature: the reader loads each page's links when the page first comes into
-  view.
+  view. The reader doesn't mark links, and VoiceOver and the keyboard can't reach them. The `EmbedPDF`
+  article on links and actions lays a button over each one.
 - With `.tools`, while a tool other than the default is active, a drag goes to that tool instead
   of the pan, and text selection is off until the default tool is back.
 - With `.forms`, a tap on a field's box goes to the field, unless a tool other than the default
@@ -106,6 +116,10 @@ The reader doesn't handle Command-C and has no context menu. Add both around it:
 
 The button is disabled while nothing is selected, so it leaves Command-C to the search field. While
 text is selected on the page, the button can take the shortcut from the field.
+
+On iOS there's no edit menu over selected text, and no place to add an item to one: the selection is
+the package's, not the system's. Show a button of your own while `session.selection?.rects` isn't
+empty.
 
 ## Return to where the reader was
 
@@ -167,7 +181,9 @@ viewer, as `session.viewer.history(for: session.document)`.
 ``PDFReaderView/init(model:pageOverlay:onLinkActivation:)`` lays your view over each visible page,
 above the text selection, the form layer and the annotation overlay, in the page's frame with its
 origin at the page's top left. Your overlay's own gestures take a touch before the reader's drag
-and before text selection.
+and before text selection. Convert a page rectangle with `localRect(_:info:)` on the
+`StageVisiblePage`, and a point back with `pagePoint(_:info:)`. A menu at a
+selected annotation is one use; the `EmbedPDF` article on annotation tools has it.
 
 ## Form input
 
@@ -184,7 +200,8 @@ The page image paints the fields. The layer draws only the viewer's highlighting
 (its tint, edge and placeholder) and a control over its box:
 
 - A tap toggles a checkbox or radio, runs a button's action, opens an editor on a text box, a
-  menu on a dropdown and a popover on a list box.
+  menu on a dropdown and a popover on a list box. In a checkbox field with several boxes, such as
+  "Yes" and "No", a tap on any of them checks the first, so give people a radio group instead.
 - Typed text commits on Return, on Done, or when the editor loses the cursor. In a single-line
   box, Return ends the edit. Picking a tool mid-edit closes the editor and still commits its
   text, except the Pan tool and the form plugin's own `form-fill` tool, which leave the editor

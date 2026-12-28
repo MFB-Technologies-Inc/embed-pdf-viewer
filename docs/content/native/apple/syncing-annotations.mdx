@@ -1,0 +1,378 @@
+---
+title: "Syncing annotations"
+---
+
+# Syncing annotations
+
+Exchange annotation edits between people who have the same PDF open.
+
+The viewer turns each edit into a change you can send as text, and applies the changes that arrive.
+Moving the text is your app's job: there's no transport here, no server, and no storage.
+
+Sync is off until you choose an order, and a document's order is fixed when it opens.
+
+|                    | Client order                                                                                  | Server order                                                                                                     |
+| ------------------ | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Open with          | `sync: .client`                                                                               | `sync: .server`                                                                                                  |
+| Who decides        | Each copy orders its own edits                                                                | Your server accepts or refuses each edit                                                                         |
+| You send           | Each [`SyncChange`](/docs/native/apple/reference/embedpdf#api-e989fff54c6639d9c0bfcb3a), once | Each [`SyncSubmission`](/docs/native/apple/reference/embedpdf#api-aa6bb67c8a8d82acf52e0655), until it's answered |
+| Survives a restart | What you save in the PDF or its layer                                                         | Unanswered edits too, with a [`SyncStorage`](/docs/native/apple/reference/embedpdf#api-53c8052dc2de77805169d5d1) |
+
+Start with client order. Server order can refuse an edit, and the price is a server that keeps every
+row and answers every submission.
+
+[`PDFViewer/sync(for:)`](/docs/native/apple/reference/embedpdf#api-aaf66368b048a16c0fc1b828) answers a document's order as a [`DocumentSync`](/docs/native/apple/reference/embedpdf#api-151f1ac18e7fd9e18656b06b). When you know it already,
+[`PDFViewer/clientSync(for:)`](/docs/native/apple/reference/embedpdf#api-af11f567ece4a8dd680f5514) and [`PDFViewer/serverSync(for:)`](/docs/native/apple/reference/embedpdf#api-27c5935e4078091f13dc78f6) return the type without asking, and a
+call that belongs to the other order throws [`PDFError/Code/wrongSyncOrder`](/docs/native/apple/reference/embedpdf#api-e34061c5175bf5ce8c4f03f7).
+
+## Exchange changes in client order
+
+Pass a document's [`ClientDocumentSync`](/docs/native/apple/reference/embedpdf#api-1b817878291029bcd4b4c229), the text arriving from other copies, and a function that
+sends:
+
+```swift
+/// Runs until the task is cancelled, or until sending or applying fails.
+func exchange(
+  _ sync: ClientDocumentSync,
+  incoming: AsyncStream<String>,
+  send: @escaping @Sendable (String) async throws -> Void
+) async throws {
+  // Subscribed before anyone edits: an earlier change is in snapshot() only.
+  let changes = try await sync.observeChanges()
+  try await withThrowingTaskGroup(of: Void.self) { group in
+    group.addTask {
+      for await change in changes { try await send(DocumentSync.stringifyChange(change)) }
+    }
+    group.addTask {
+      // Trusts what it's given: `incoming` holds changes your server already checked.
+      for await text in incoming { _ = try await sync.apply(DocumentSync.parseChange(text)) }
+    }
+    // Not `waitForAll()`, which would keep receiving after a send has failed.
+    while try await group.next() != nil {}
+  }
+}
+```
+
+A change whose send failed isn't sent again. When you're back online, subscribe again, then send the
+others a [`ClientDocumentSync/snapshot()`](/docs/native/apple/reference/embedpdf#api-9a683e3d28075f496c455bdb). In the other order, an edit made between the two reaches
+nobody.
+
+Every copy has to start from the same bytes. A change of another file throws
+[`PDFError/Code/otherVersion`](/docs/native/apple/reference/embedpdf#api-fcdb5881537252c2226ba9b0). A completed signature makes another file too: sync starts over on the
+signed one, and records from before it are refused the same way.
+
+Changes you apply arrive on [`AnnotationCapability/events`](/docs/native/apple/reference/embedpdf#api-01927b1f257117e632780324) like local ones, aren't sent on, and can't
+be undone here.
+
+### Bring a late copy up to date
+
+A copy that joins later applies a snapshot first:
+
+```swift
+// On a copy that's up to date. A snapshot past the size limits comes in several parts.
+let snapshot = try await viewer.clientSync(for: current).snapshot()
+let parts = try DocumentSync.splitSnapshot(snapshot).map(DocumentSync.stringifySnapshot)
+
+// On the copy that joins, opened from the same bytes.
+let joining = viewer.clientSync(for: late)
+for text in parts {
+  let result = try await joining.apply(DocumentSync.parseSnapshot(text))
+  print("\(result.applied.count) applied, \(result.superseded.count) already there")
+}
+```
+
+Subscribe the joining copy to incoming changes before you ask for the snapshot, and hold them until
+it's applied. A change the snapshot already contains does nothing the second time.
+
+The same text is a way to store a session: keep it, and apply it after the next open of the same
+file, before any live change. Keep it whole. A deleted annotation stays in it as a record, and that
+record is what stops an old copy from bringing the annotation back.
+
+### Check whose change it is
+
+> Important: `apply(_:origin:)` trusts what it's given and checks nobody's rights. Use it only for
+> changes your own server already checked.
+
+For a change or a snapshot that is one person's, pass their [`SyncAuthor`](/docs/native/apple/reference/embedpdf#api-e71731220ed7f8d60d2f7a4a). Take it from your app's
+authenticated session for the sender, never from the records, which can claim to be from anyone.
+
+```swift
+/// `sender` comes from your authenticated session, never from the change.
+func apply(_ text: String, from sender: Sender, to sync: ClientDocumentSync) async throws {
+  let author = SyncAuthor(
+    identity: SyncIdentity(userId: sender.userID, displayName: sender.name),
+    scope: sender.scope,
+    // The annotationNamePrefix this person opened the document with.
+    namePrefix: "\(sender.userID):")
+  let result = try await sync.apply(DocumentSync.parseChange(text), author: author)
+  for drop in result.dropped { print("left out: \(drop.reason)") }
+}
+```
+
+The author isn't optional, so a lookup that found nobody doesn't compile until you decide what it
+means.
+
+If an edit can reach a copy before the annotation it edits, open each person's document with an
+`annotationNamePrefix` of their own, such as `alice:`, and pass the same value as the `namePrefix`
+where you apply their changes. No prefix may start with another's. When the two values differ, a new
+annotation waits for an owner that may never arrive.
+
+### Read what became of each record
+
+`apply` returns a [`SyncApplyResult`](/docs/native/apple/reference/embedpdf#api-19cea8a2586a37faeee17163), and only `dropped` needs your attention:
+
+| Member       | The record                                                                                      |
+| ------------ | ----------------------------------------------------------------------------------------------- |
+| `applied`    | Was written                                                                                     |
+| `superseded` | Is as old as what the document has, or older                                                    |
+| `waiting`    | Needs an annotation that hasn't arrived, such as a reply's parent. It's applied when that comes |
+| `keptAside`  | Is for an annotation with a local edit your server hasn't answered                              |
+| `dropped`    | Was left out, with a `reason`                                                                   |
+
+[`SyncDropReason`](/docs/native/apple/reference/embedpdf#api-d0c9778c004b29c6fa55c51b) is `.permissionDenied` or `.protectedDocument` when the author may not make the
+edit, `.unsupportedKind` for a form field or a kind the engine doesn't write, and `.invalidRevision`,
+`.invalidKey`, `.invalidLink` or `.invalidOwner` for a record that's malformed. Don't send those again.
+`.waitingFull` is the exception: too many records are waiting, so send it again once their parents
+have arrived.
+
+Records name annotations by [`SyncKey`](/docs/native/apple/reference/embedpdf#api-ae5b859fdb9c59836d896d42). [`ClientDocumentSync/keyOf(_:)`](/docs/native/apple/reference/embedpdf#api-1707aadbb46be825ecf1b7b6) and
+[`ClientDocumentSync/refOf(_:)`](/docs/native/apple/reference/embedpdf#api-8a49acc5751de0ad7303f60d) translate to and from this document's [`AnnotationRef`](/docs/native/apple/reference/embedpdf#api-7725ad7d37a475d52fef4814).
+
+## Let a server order the edits
+
+In server order each local edit shows at once, and waits as a submission until your server answers.
+
+```swift
+/// `submit` posts one change under its id, and returns the server's answer as text.
+func sendPendingEdits(
+  of sync: ServerDocumentSync, submit: @Sendable (_ id: String, _ change: String) async throws -> String
+) async throws {
+  // Hints once at the start when an edit already waits, then after each local edit.
+  for await _ in try await sync.observePending() {
+    for submission in try await sync.pending() {
+      let change = try DocumentSync.stringifyChange(submission.change)
+      let answer = try await submit(submission.submissionId, change)
+      // .ignored: nothing waited under that id, as when an answer arrives twice.
+      let outcome = try await sync.answer(DocumentSync.parseAnswer(answer))
+      if outcome == .ignored { print("already answered: \(submission.submissionId)") }
+    }
+  }
+}
+```
+
+If `submit` throws, the submission keeps waiting. Run the function again when the connection is back:
+a retry sends the same id and the same change, even after later edits.
+
+The answer decides every key in the submission exactly once. The row the server now holds goes in
+`records`, and a key it has no row for goes in `none`. To accept an edit, answer with the records
+you were sent. To refuse it, answer with the row you already had, and the annotation goes back to
+that. Other people's rows arrive through `ServerDocumentSync.apply(_:origin:)`, which has no author
+because the server already decided.
+
+The package has nothing to run on that server. The web version of EmbedPDF ships a helper for one
+written in JavaScript, and its [sync guide](https://www.embedpdf.com/docs/engine/annotations/sync)
+describes the rules a server follows.
+
+While submissions wait, a page edit or a signing throws [`PDFError/Code/pendingSubmissions`](/docs/native/apple/reference/embedpdf#api-9e7b6e968ba4d761649609df). Closing
+doesn't wait for them, and without a storage they're gone.
+
+### Keep unanswered edits across restarts
+
+Pass a [`SyncStorage`](/docs/native/apple/reference/embedpdf#api-53c8052dc2de77805169d5d1) of your own as `syncStorage` when you open. The open restores what's stored
+before it returns, and each edit finishes only once it's stored. The slot belongs to one file and one
+user, so the viewer needs an [`ViewerConfigBuilder/identity(_:)`](/docs/native/apple/reference/embedpdf#api-8266273001b9d8aef88e50ae) whose `userId` isn't blank.
+
+You implement two protocols. [`SyncStorage/acquire(_:)`](/docs/native/apple/reference/embedpdf#api-c60761b3d85660d81bcd477f) reserves the slot, and returns `nil` when
+another writer holds it. The [`SyncStorageSession`](/docs/native/apple/reference/embedpdf#api-3b13d7974fed240b2585c884) it returns has three methods:
+
+* [`SyncStorageSession/load()`](/docs/native/apple/reference/embedpdf#api-87a9f4ac7fc3bf2b832eb1ed) returns the stored checkpoint, or `nil` for an empty slot. Never
+  return `nil` for one you failed to read: throw.
+* [`SyncStorageSession/commit(_:)`](/docs/native/apple/reference/embedpdf#api-6ac95672ba8204c0985ff8e5) compares the slot's version and generation with `version` and
+  `expected`, which is `nil` for an empty slot. A batch without `changes` claims the slot, whoever
+  owned it before. For one with `changes`, the owner must match too. Then store all of the batch or
+  none of it.
+* [`SyncStorageSession/release()`](/docs/native/apple/reference/embedpdf#api-896ef5232d7130f57df975be) gives the slot back. It isn't async, so don't block in it.
+
+What `commit` returns decides whether the edit stands:
+
+| Return     | When                                                                                      |
+| ---------- | ----------------------------------------------------------------------------------------- |
+| `.stored`  | The batch is in the slot, now or from an earlier try with the same `generation` and owner |
+| `.stale`   | Another version, generation or owner holds the slot                                       |
+| `.aborted` | You know nothing was written                                                              |
+| Throw      | You can't tell                                                                            |
+
+Keep every list in the order you got it, and store `json` and `changeJson` unchanged. The viewer
+cancels the task of a call it gives up on. [`SyncStorageOptions`](/docs/native/apple/reference/embedpdf#api-9eb2c6325f5aa7d73176dcdb) sets how long it waits:
+
+| Option                   | Limits                                                                                                                        | Default     |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| `storageTimeoutMs`       | Each call of yours                                                                                                            | 30 seconds  |
+| `workerTimeoutMs`        | Each write, restore or recovery copy                                                                                          | 120 seconds |
+| `retryDecisionTimeoutMs` | How long a failed edit waits for [`SyncRecovery/retry()`](/docs/native/apple/reference/embedpdf#api-ea5bbb69e3715fd7a3993a71) | 5 minutes   |
+
+When the storage stops an open, the code says why:
+
+| Code                                                                                                                                                                                                                                                                                                                 | What to do                                                                    |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| [`PDFError/Code/storageBusy`](/docs/native/apple/reference/embedpdf#api-409fd2dbd9c633a6201827de)                                                                                                                                                                                                                    | Close the document's other window, or wait for it                             |
+| [`PDFError/Code/storageUnavailable`](/docs/native/apple/reference/embedpdf#api-9c43f07371a468d60696f58f), [`PDFError/Code/storageTimeout`](/docs/native/apple/reference/embedpdf#api-673c5c7ab88208ee824d5a80), [`PDFError/Code/restoreTimeout`](/docs/native/apple/reference/embedpdf#api-dc93e7680ebff389910890d0) | Try again                                                                     |
+| [`PDFError/Code/missingCheckpoint`](/docs/native/apple/reference/embedpdf#api-57b0277a8e50f16c30d98b0e)                                                                                                                                                                                                              | You set `requireExisting` and there's no slot. Open without it to start empty |
+| [`PDFError/Code/invalidCheckpoint`](/docs/native/apple/reference/embedpdf#api-2d237c017c5e2b00549a9388)                                                                                                                                                                                                              | The stored data is damaged. Keep it for support, then remove it               |
+| [`PDFError/Code/permissionDenied`](/docs/native/apple/reference/embedpdf#api-a5df2646f917e64f6d8d0991)                                                                                                                                                                                                               | It belongs to another user. Use a slot for each user                          |
+| [`PDFError/Code/otherVersion`](/docs/native/apple/reference/embedpdf#api-fcdb5881537252c2226ba9b0)                                                                                                                                                                                                                   | It belongs to another file. Use a slot for each file                          |
+| [`PDFError/Code/staleCheckpoint`](/docs/native/apple/reference/embedpdf#api-08419daca590ff6e2ee3cbf0)                                                                                                                                                                                                                | Another writer took the slot. Open again                                      |
+
+A locked PDF opens without its storage, so there these come from
+[`PDFViewer/unlock(_:password:)`](/docs/native/apple/reference/embedpdf#api-659dc166df04f078c15b9919).
+
+### Recover from a storage failure
+
+A failed store is retried once on its own. If that fails too, the edit is refused, and every later
+engine call on the document throws [`PDFError/Code/recoveryRequired`](/docs/native/apple/reference/embedpdf#api-8296fe45403f44a6791e50f5), reads and
+[`PDFViewer/save(_:mode:)`](/docs/native/apple/reference/embedpdf#api-eb9730979cc0ddfa094930f6) included. Only closing the document and [`ServerDocumentSync/recovery()`](/docs/native/apple/reference/embedpdf#api-80114e160b7799fb2e3abc9a)
+still work.
+
+To give the user a chance first, listen to [`SyncRecovery/failures()`](/docs/native/apple/reference/embedpdf#api-7ae7a43433931db9e10af232) before they edit. The failed
+edit then waits for your [`SyncRecovery/retry()`](/docs/native/apple/reference/embedpdf#api-ea5bbb69e3715fd7a3993a71):
+
+```swift
+import EmbedPDF
+import Foundation
+
+/// Call it before the user edits: only then does a failed edit wait for retry().
+func watchStorage(
+  of sync: ServerDocumentSync, freeSomeSpace: () async -> Void, keepCopy: (Data) async -> Void
+) async throws {
+  // nil for a document opened without storage.
+  guard let recovery = try await sync.recovery() else { return }
+  for await _ in try await recovery.failures() {
+    await freeSomeSpace()
+    do {
+      try await recovery.retry()
+    } catch {
+      print("not stored: \(error.code)")
+    }
+    // Also after a retry that worked: one that came too late stores the edit but doesn't resume it.
+    let status = try await recovery.status()
+    if status.state == .reopen {
+      if status.canDownloadCopy { await keepCopy(try await recovery.downloadCopy()) }
+      print("close the document and open it again")
+    }
+  }
+}
+```
+
+A `.stale` commit can't be retried. It refuses the edit at once and `failures()` stays silent.
+
+## Connect every document
+
+Instead of wiring each document after it opens, give the viewer a [`SyncConnect`](/docs/native/apple/reference/embedpdf#api-715fb2b14c49b6fbf86410e5) with
+[`ViewerConfigBuilder/sync(_:connect:)`](/docs/native/apple/reference/embedpdf#api-eeeb394e257d309c08feeae0). It runs before the document's plugins exist, so no edit can
+come before it.
+
+```swift
+import EmbedPDF
+
+/// Your transport.
+protocol Room: Sendable {
+  /// The snapshot your server keeps, in its stored parts, or none for a new room.
+  func snapshot() async throws -> [String]
+  /// Changes your server has checked, from the moment you joined.
+  var incoming: AsyncStream<String> { get }
+  func send(_ text: String) async throws
+  func leave() async
+}
+
+func makeViewer(joinRoom: @escaping @Sendable (String) async throws -> any Room) throws -> PDFViewer {
+  let config = ViewerConfigBuilder().interaction().annotation().sync(.client) { connection in
+    guard case .client(let sync) = connection.sync else { return nil }
+    let sends = try await sync.observeSends()
+    // The document id is this viewer's own. The file's hash is the same on every copy.
+    let room = try await joinRoom(sync.snapshot().base.sha256)
+    // What the others did before this copy joined.
+    for part in try await room.snapshot() {
+      _ = try await sync.apply(DocumentSync.parseSnapshot(part))
+    }
+    let sending = Task {
+      for await send in sends {
+        do {
+          try await room.send(DocumentSync.stringifyChange(send.change))
+          send.sent()
+        } catch {
+          send.failed(error)  // Arrives on observeReportedErrors().
+        }
+      }
+    }
+    let receiving = Task {
+      for await text in room.incoming {
+        do {
+          // Trusts what it's given. To check a change here, pass the sender as `author:`.
+          _ = try await sync.apply(DocumentSync.parseChange(text))
+        } catch {
+          print("a change wasn't applied: \(error)")
+        }
+      }
+    }
+    return {
+      sending.cancel()
+      receiving.cancel()
+      await room.leave()
+    }
+  }
+  return try PDFViewer(config)
+}
+```
+
+The document stays loading until the closure returns. Wait only for the setup: one that waits for the
+open to finish never does. A throw fails the open with [`PDFError/Code/operationFailed`](/docs/native/apple/reference/embedpdf#api-f7d25e74a74d770ebd672d15).
+
+On a client-order document, the close waits for each [`SyncSend`](/docs/native/apple/reference/embedpdf#api-ea7157003e036612913a8c10) you haven't answered with
+[`SyncSend/sent()`](/docs/native/apple/reference/embedpdf#api-ae99d38a8285d81514d94b50) or [`SyncSend/failed(_:)`](/docs/native/apple/reference/embedpdf#api-19843598a9696d381d7181e3). The whole close has 10 seconds, your [`SyncCleanup`](/docs/native/apple/reference/embedpdf#api-51e590c7fd6766bc30547047)
+included. A server-order close doesn't wait for what you're sending.
+
+Pass `sync: .off` to an open to leave that document out. One you open in the other order isn't
+connected either, and nothing reports it, so wire that one yourself.
+
+## What isn't synced, and what pauses it
+
+Only annotations are exchanged. Form fields and their values aren't, and neither is the stacking order
+of annotations. Two changes to annotations don't arrive as you made them, and nothing reports it:
+
+* A link that runs a script or another action loses the action on the other copies once it's moved or
+  edited.
+* Deleting an annotation of a kind the package doesn't support, such as a watermark, isn't sent.
+
+> Warning: Changes to some annotations can't be applied. Edit, lock or move one, and applying the change or a
+> snapshot that holds it throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc). Nothing in that snapshot is applied. They're rare and
+> come from other software, and hold a value the engine wouldn't accept in a new annotation. Examples are a text box
+> whose PDF names no font, a highlight, underline, squiggly or strikeout without its lines, ink without strokes, a
+> polygon or polyline with too few points, and a negative border width. For the text box, `detail` has `fontFamily`,
+> and an edit that sets its `contents` works, as does locking it after that. For a border, set a valid `strokeWidth`.
+> Leave the others alone, or delete them: a deletion applies, even after such an edit.
+
+Adding, deleting, restoring, reordering or rotating pages pauses the exchange, and so do flattening
+and applying redactions. Undo doesn't lift the pause. Editing goes on, but `apply` and `snapshot()`
+throw [`PDFError/Code/needsNewBase`](/docs/native/apple/reference/embedpdf#api-aebe94e8a8fe2da3fbb933ec) until you save the document, share the new file and open it again.
+Filling in a form doesn't pause anything.
+
+With a [`SyncStorage`](/docs/native/apple/reference/embedpdf#api-53c8052dc2de77805169d5d1) the pause also gives the slot back: [`SyncRecovery/status()`](/docs/native/apple/reference/embedpdf#api-ac68b5d76d9b2cbb18cead1a) reads
+`.reopen`, and what the user changes from then on isn't stored until you open the new file.
+
+> Important: An open [`ClientDocumentSync/observeChanges()`](/docs/native/apple/reference/embedpdf#api-38a05d262923b774e280e944) stream doesn't end or throw when the
+> exchange pauses. It stays open and gives nothing more. Watch for `.pagesChanged` on
+> [`PDFViewer/documentEvents`](/docs/native/apple/reference/embedpdf#api-1d98601b36cfce1ca578bda6) and `.applied` on [`RedactionCapability/events`](/docs/native/apple/reference/embedpdf#api-dcf05cb6e84d585b14dc4bec), then call
+> [`ClientDocumentSync/snapshot()`](/docs/native/apple/reference/embedpdf#api-9a683e3d28075f496c455bdb) to see whether it throws.
+
+## Permissions and limits
+
+Sending, which is `observeChanges()`, `observeSends()`, `snapshot()` and `pending()`, needs
+`doc.annotate.read` and `doc.download`. Receiving, `apply` and `answer`, needs `doc.annotate.modify` and
+`doc.annotate.import`. So a viewer that may only read can't show other people's edits as they arrive.
+[Permissions](/docs/native/apple/permissions) has the scopes.
+
+One change or snapshot holds up to 10,000 records, 2,000 images and files, 16 MB of JSON and 50 MB
+in all. [`DocumentSync/splitSnapshot(_:)`](/docs/native/apple/reference/embedpdf#api-e20bbd339e8ed255aab378e4) cuts a snapshot into parts within those, each of which
+applies on its own; send them in order. It doesn't know your transport's limit. A document in server
+order holds up to 1,000 unanswered submissions or 50 MB, and refuses the next edit with
+[`PDFError/Code/pendingFull`](/docs/native/apple/reference/embedpdf#api-3595b2409d748cc19791f731) until the server answers some.

@@ -1529,7 +1529,7 @@ Undoes the last step, and returns once the undo is submitted.
 
 ### Discussion
 
-The document shows it undone at once. With nothing to undo, the engine does nothing. A refusal arrives later as a history event and lands in [error](/docs/native/apple/reference/embedpdfmodels#api-5796fc4c88073f03b7e88b2d).
+The document shows most changes undone at once. With nothing to undo, the engine does nothing. A refusal arrives later as a history event and lands in [error](/docs/native/apple/reference/embedpdfmodels#api-5796fc4c88073f03b7e88b2d).
 
 <a id="api-75a493cb0b6aad8f78cffa95" />
 
@@ -1543,7 +1543,7 @@ Undoes the last step, and returns once the undo is submitted.
 
 ### Discussion
 
-The document shows it undone at once. With nothing to undo, the engine does nothing. A refusal arrives later as a history event and lands in [error](/docs/native/apple/reference/embedpdfmodels#api-4d17c8a3e8a937a4dd1f37e5).
+The document shows most changes undone at once. With nothing to undo, the engine does nothing. A refusal arrives later as a history event and lands in [error](/docs/native/apple/reference/embedpdfmodels#api-4d17c8a3e8a937a4dd1f37e5).
 
 <a id="api-5796fc4c88073f03b7e88b2d" />
 
@@ -1613,7 +1613,7 @@ The capability to read and drive, from `PDFViewer.history(for:)`.
 
 ### translator
 
-Translates the step labels into [undoTitle](/docs/native/apple/reference/embedpdfmodels#api-5826b9eb182893bbc537525f) and [redoTitle](/docs/native/apple/reference/embedpdfmodels#api-7f7b9a09d24bf1b83e44c433). Without one, the titles stay “Undo” and “Redo”.
+Translates the step labels into [undoTitle](/docs/native/apple/reference/embedpdfmodels#api-5826b9eb182893bbc537525f) and [redoTitle](/docs/native/apple/reference/embedpdfmodels#api-7f7b9a09d24bf1b83e44c433). Without one, the titles stay “Undo” and “Redo”. A label whose key has no string in your language packs reads “change”.
 
 ### Discussion
 
@@ -1639,7 +1639,7 @@ The capability to read and drive, from `PDFViewer.history(for:)`.
 
 ### translator
 
-Translates the step labels into [undoTitle](/docs/native/apple/reference/embedpdfmodels#api-72d3b0416e48ea0cbe8d8edc) and [redoTitle](/docs/native/apple/reference/embedpdfmodels#api-28c31912b5d613e434c0b4c1). Without one, the titles stay “Undo” and “Redo”.
+Translates the step labels into [undoTitle](/docs/native/apple/reference/embedpdfmodels#api-72d3b0416e48ea0cbe8d8edc) and [redoTitle](/docs/native/apple/reference/embedpdfmodels#api-28c31912b5d613e434c0b4c1). Without one, the titles stay “Undo” and “Redo”. A label whose key has no string in your language packs reads “change”.
 
 ### Discussion
 
@@ -7763,6 +7763,10 @@ The capability that renders the pages, which a page view uses to draw each one i
 
 Sends a down and an up at `location`, each with a click count of 1: a tap for the active tool, and for a link under the default tool. A pointer gesture [pointerDown(at:)](/docs/native/apple/reference/embedpdfmodels#api-bbee18d9f266e97f225a59d6) opened and nothing closed is cancelled first, as [pointerCancelled()](/docs/native/apple/reference/embedpdfmodels#api-c7455faed5546150327d6200) does.
 
+### Mentioned in
+
+* [Using the models with UIKit and AppKit](/docs/native/apple/embed-pdf-models/using-models-with-ui-kit-and-app-kit)
+
 <a id="api-fd03d440bcfb407cf57fb305" />
 
 ## tapped(at:)
@@ -7772,6 +7776,10 @@ Sends a down and an up at `location`, each with a click count of 1: a tap for th
 ```
 
 Sends a down and an up at `location`, each with a click count of 1: a tap for the active tool, and for a link under the default tool. A pointer gesture [pointerDown(at:)](/docs/native/apple/reference/embedpdfmodels#api-3d5ee495932a1220e9c8a628) opened and nothing closed is cancelled first, as [pointerCancelled()](/docs/native/apple/reference/embedpdfmodels#api-ccc29b6226f506be81174ea0) does.
+
+### Mentioned in
+
+* [Using the models with UIKit and AppKit](/docs/native/apple/embed-pdf-models/using-models-with-ui-kit-and-app-kit)
 
 <a id="api-ba767b4877568ec8afdaec7d" />
 

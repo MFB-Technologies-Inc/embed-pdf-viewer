@@ -30,6 +30,8 @@ can't, like the network transport and the signer.
 ### Opening and saving
 
 * [Opening and saving documents](/docs/native/apple/opening-and-saving)
+* [Several documents](/docs/native/apple/several-documents)
+* [Syncing annotations](/docs/native/apple/syncing-annotations)
 * [`DocumentFetcher`](/docs/native/apple/reference/embedpdf#api-455f8352abdb666ef83fa7a5)
 * [`URLSessionDocumentFetcher`](/docs/native/apple/reference/embedpdf#api-927125e1281a2e91342eefc6)
 * [`DocumentInfo`](/docs/native/apple/reference/embedpdf#api-546bfb524eb876d37625ccd6)
@@ -51,6 +53,9 @@ can't, like the network transport and the signer.
 ### Concepts
 
 * [Concepts](/docs/native/apple/concepts)
+* [Permissions](/docs/native/apple/permissions)
+* [Security](/docs/native/apple/security)
+* [Known limits](/docs/native/apple/known-limits)
 * [`PageRef`](/docs/native/apple/reference/embedpdf#api-b959cf245b5f2f3f2086ed2b)
 * [`PageGeometry`](/docs/native/apple/reference/embedpdf#api-76de57b0653c609a94a3e1b5)
 * [`Point`](/docs/native/apple/reference/embedpdf#api-c6a094ccc9d175210859d629)
@@ -63,9 +68,28 @@ can't, like the network transport and the signer.
 * [`JSONValue`](/docs/native/apple/reference/embedpdf#api-fac1e3ce3f68292ef0f06f6c)
 * [`Nullable`](/docs/native/apple/reference/embedpdf#api-bf544b2a4441c713c572d28d)
 
-### Plugins
+### Plugins and interface
 
 * [Plugins](/docs/native/apple/plugins)
+* [Commands](/docs/native/apple/commands)
+* [Panels and toolbars](/docs/native/apple/panels-and-toolbars)
+* [Theming](/docs/native/apple/theming)
+* [Translations](/docs/native/apple/translations)
+* [Links and actions](/docs/native/apple/links-and-actions)
+* [`CommandsCapability`](/docs/native/apple/reference/embedpdf#api-94ae9a278954df44973c833e)
+* [`CommandHandler`](/docs/native/apple/reference/embedpdf#api-26988ae9967ce07f80afceca)
+* [`ShellCapability`](/docs/native/apple/reference/embedpdf#api-7203a8fe2ffa30e80a02977a)
+* [`I18nCapability`](/docs/native/apple/reference/embedpdf#api-d4e74200cc2cb499ced974cc)
+* [`BundleLocaleLoader`](/docs/native/apple/reference/embedpdf#api-efefd606b330923fbd3ef4d0)
+* [`LinkCapability`](/docs/native/apple/reference/embedpdf#api-a8632e394fb753efac743494)
+* [`ActionsCapability`](/docs/native/apple/reference/embedpdf#api-41f7fb09803e0855cd42bfb6)
+* [`JavaScriptCoreEngineFactory`](/docs/native/apple/reference/embedpdf#api-45280e942ac6c75b9bc2fffb)
+* [`FeedbackCapability`](/docs/native/apple/reference/embedpdf#api-daea7ded73e4506b3ca8de30)
+
+### Viewing
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
+* [Rendering](/docs/native/apple/rendering)
 * [`StageCapability`](/docs/native/apple/reference/embedpdf#api-941e511f10e24b4cea3a2a0d)
 * [`PageNavigator`](/docs/native/apple/reference/embedpdf#api-74ee7eb3d0586221c3087331)
 * [`PageZoom`](/docs/native/apple/reference/embedpdf#api-426196c1fce30228ab50642f)
@@ -76,16 +100,7 @@ can't, like the network transport and the signer.
 * [`InteractionCapability`](/docs/native/apple/reference/embedpdf#api-09144a896c7140fa50a9c011)
 * [`ToolSwitcher`](/docs/native/apple/reference/embedpdf#api-5b06ce47ab49dd4ebad1aa78)
 * [`ToolID`](/docs/native/apple/reference/embedpdf#api-3a5aafbe7e4ff830a537c798)
-* [`LinkCapability`](/docs/native/apple/reference/embedpdf#api-a8632e394fb753efac743494)
-* [`ActionsCapability`](/docs/native/apple/reference/embedpdf#api-41f7fb09803e0855cd42bfb6)
-* [`JavaScriptCoreEngineFactory`](/docs/native/apple/reference/embedpdf#api-45280e942ac6c75b9bc2fffb)
-* [`CommandsCapability`](/docs/native/apple/reference/embedpdf#api-94ae9a278954df44973c833e)
-* [`CommandHandler`](/docs/native/apple/reference/embedpdf#api-26988ae9967ce07f80afceca)
-* [`ShellCapability`](/docs/native/apple/reference/embedpdf#api-7203a8fe2ffa30e80a02977a)
 * [`ViewManagerCapability`](/docs/native/apple/reference/embedpdf#api-dc78743f407bebd2281b04f4)
-* [`FeedbackCapability`](/docs/native/apple/reference/embedpdf#api-daea7ded73e4506b3ca8de30)
-* [`I18nCapability`](/docs/native/apple/reference/embedpdf#api-d4e74200cc2cb499ced974cc)
-* [`BundleLocaleLoader`](/docs/native/apple/reference/embedpdf#api-efefd606b330923fbd3ef4d0)
 
 ### Text
 
@@ -96,6 +111,13 @@ can't, like the network transport and the signer.
 ### Annotations
 
 * [Annotations](/docs/native/apple/annotations)
+* [Annotation tools and editing](/docs/native/apple/annotation-tools)
+* [Text boxes and callouts](/docs/native/apple/free-text)
+* [Comments and reviews](/docs/native/apple/comments)
+* [Stamps](/docs/native/apple/stamps)
+* [Measurements](/docs/native/apple/measurements)
+* [Redaction](/docs/native/apple/redaction)
+* [Importing annotations](/docs/native/apple/importing-annotations)
 * [`AnnotationCapability`](/docs/native/apple/reference/embedpdf#api-74501b457f021bf55d8ff1c5)
 * [`AnnotationDraftsCapability`](/docs/native/apple/reference/embedpdf#api-5f5dd9bb006c8b40feefaaab)
 * [`AnnotationSelectionCapability`](/docs/native/apple/reference/embedpdf#api-01f2c9e7c6f3fc14d1136c58)
@@ -114,7 +136,11 @@ can't, like the network transport and the signer.
 
 ### Forms and signatures
 
-* [Forms and signatures](/docs/native/apple/forms-and-signatures)
+* [Forms](/docs/native/apple/forms-and-signatures)
+* [Building forms](/docs/native/apple/building-forms)
+* [Moving form data](/docs/native/apple/form-data)
+* [Signatures](/docs/native/apple/signatures)
+* [Signing with several people](/docs/native/apple/signing-flow)
 * [`FormCapability`](/docs/native/apple/reference/embedpdf#api-be61913ae70f125a28778ac2)
 * [`SignatureCapability`](/docs/native/apple/reference/embedpdf#api-a0822e943fa4d9e1e4990214)
 * [`KeychainSigner`](/docs/native/apple/reference/embedpdf#api-1c3dd0ea0e79be0abafbfe1e)
@@ -124,7 +150,11 @@ can't, like the network transport and the signer.
 
 ### Pages, outline, attachments, metadata, history
 
-* [Pages, outline, attachments, metadata and history](/docs/native/apple/document-structure)
+* [Document structure](/docs/native/apple/document-structure)
+* [Pages](/docs/native/apple/pages)
+* [Outline](/docs/native/apple/outline)
+* [Attachments and metadata](/docs/native/apple/attachments-and-metadata)
+* [Undo and redo](/docs/native/apple/undo-and-redo)
 * [`PageEditCapability`](/docs/native/apple/reference/embedpdf#api-35c8d68a4c11f0baa20f88c6)
 * [`OutlineCapability`](/docs/native/apple/reference/embedpdf#api-9537a1f3a95208d417f3d1dc)
 * [`AttachmentCapability`](/docs/native/apple/reference/embedpdf#api-0ec829e12fcfc5ce13d935a4)

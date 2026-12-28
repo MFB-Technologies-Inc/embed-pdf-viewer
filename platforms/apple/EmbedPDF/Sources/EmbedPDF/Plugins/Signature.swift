@@ -181,16 +181,19 @@ public typealias SignatureFindingVerdict = EmbedPDFBindings.SignatureFindingVerd
 /// the stamp plugin), or artwork bytes, a PDF, PNG or JPEG.
 public typealias SignatureMark = EmbedPDFBindings.SignatureMark
 /// What the signature dictionary says about the signer: name, reason,
-/// location and contact. Every member is optional, and `name` defaults to
-/// the certificate's common name. Readers see it as the signer's claim.
+/// location and contact. Every member is optional. When you
+/// `sign`, `name` defaults to the certificate's common name; when you
+/// `prepareSignature`, it stays empty unless you pass one. Readers see it as
+/// the signer's claim.
 public typealias SignatureSignerInput = EmbedPDFBindings.SignatureSignerInput
 /// What `SignatureCapability.sign(_:with:)` takes: the field, the mark
-/// drawn into it (`nil` signs with no appearance), what the signature
+/// drawn into it (`nil` keeps the box as it is), what the signature
 /// dictionary says about the signer, and the options below.
 ///
-/// `certify` is a DocMDP permission, 1 to 3: it needs `allowCertify`,
-/// `doc.sign.certify` and no earlier signature in the document. `lock` is
-/// a field lock for this signature, also written as the field's `/Lock`.
+/// `certify` is a DocMDP permission, 1 to 3: it needs
+/// `doc.sign.certify` and no earlier signature in the document. The
+/// `allowCertify` setting governs `canCertify()` and `place(_:at:)` only.
+/// `lock` is a field lock for this signature, also written as the field's `/Lock`.
 /// `timestampAuthority` overrides the setting for this call; `nil` uses
 /// it.
 ///
@@ -234,7 +237,8 @@ public typealias SignatureCompletionStatus = EmbedPDFBindings.SignatureCompletio
 /// left out.
 public typealias SignatureFinishOptions = EmbedPDFBindings.SignatureFinishOptions
 /// What `finish(_:with:)` locks over the signer's part: `.without`, no lock of
-/// its own, or `.fields(lock:)`. Left out, it is the signer's part.
+/// its own, which leaves the default lock of `sign(_:with:)`, or
+/// `.fields(lock:)`. Left out, it is the signer's part.
 public typealias SignatureFinishLock = EmbedPDFBindings.SignatureFinishLock
 /// What `finish(_:with:)` resolves: `.signed(field:result:)`, or
 /// `.incomplete(missing:invalid:)` with nothing signed.
@@ -685,8 +689,10 @@ public struct SignatureCapability: Sendable {
   /// field while no mark is drawn in it.
   ///
   /// Throws before anything is written for no field to sign, a field you may
-  /// not sign, another `finish` running, a pending two-step signing, or no
-  /// key. Cancelling the task throws `operation-cancelled`.
+  /// not sign, another `finish` running or a pending two-step signing. A
+  /// missing key throws `invalid-input` only after the form is checked, when
+  /// the day of signing is already written. Cancelling the task throws
+  /// `operation-cancelled`.
   ///
   /// "What is still typed" is the form plugin's drafts. The native form
   /// layer (`FormLayerModel` in EmbedPDFModels) keeps its own: finish through
@@ -751,8 +757,9 @@ public struct SignatureCapability: Sendable {
   /// setting's route whether its certificates were good at its timestamp,
   /// and store the answers in the file; `nil` for every signature. With
   /// `documentTimestamp` set, a document timestamp follows. All or nothing
-  /// for the answers. Needs `doc.sign`, the `revocation` setting and trust
-  /// anchors; without them it throws `invalid-input`.
+  /// for the answers. Needs `doc.sign`, without which it throws
+  /// `permission-denied`, and the `revocation` setting and trust anchors,
+  /// without which it throws `invalid-input`.
   public func addValidationInfo(_ field: FormFieldRef? = nil) async throws(PDFError)
     -> SignatureValidationInfoAdded
   {

@@ -1,0 +1,77 @@
+// A tab bar over one viewer, with a reader for the active tab.
+
+import EmbedPDF
+import EmbedPDFUI
+import Observation
+import SwiftUI
+
+/// The viewer needs the render and stage plugins.
+@MainActor
+@Observable
+final class TabsModel {
+  private(set) var tabs: [DocumentInfo] = []
+  private(set) var activeID: String?
+  private(set) var reader: StageReaderModel?
+  @ObservationIgnored private var readerID: String?
+  @ObservationIgnored let viewer: PDFViewer
+
+  init(viewer: PDFViewer) { self.viewer = viewer }
+
+  func observe() async {
+    let revisions = viewer.observeStateRevisions()
+    await refresh()
+    for await _ in revisions { await refresh() }
+  }
+
+  func select(_ tab: DocumentInfo) async { try? await viewer.setActive(tab) }
+  func close(_ tab: DocumentInfo) async { try? await viewer.close(tab) }
+
+  private func refresh() async {
+    do {
+      tabs = try await viewer.documents()
+      activeID = try await viewer.activeDocumentID()
+      let ready = tabs.first { $0.id == activeID && $0.status == .ready }
+      guard ready?.id != readerID else { return }
+      reader = nil
+      readerID = nil
+      guard let ready else { return }
+      // The stage keeps the tab's page and zoom, so a new model shows them again.
+      reader = StageReaderModel(
+        stage: try await viewer.stage(for: ready), render: try await viewer.render(for: ready))
+      readerID = ready.id
+    } catch {
+      // The viewer or the tab closed meanwhile. The next revision reads again.
+      reader = nil
+      readerID = nil
+    }
+  }
+}
+
+struct TabbedReader: View {
+  let model: TabsModel
+
+  var body: some View {
+    VStack(spacing: 0) {
+      ScrollView(.horizontal) {
+        HStack {
+          ForEach(model.tabs, id: \.id) { tab in
+            HStack {
+              Button(tab.name ?? "Untitled") { Task { await model.select(tab) } }
+                .fontWeight(tab.id == model.activeID ? .bold : .regular)
+              if tab.status == .loading { ProgressView() }
+              if tab.status == .locked { Image(systemName: "lock") }
+              Button("Close", systemImage: "xmark") { Task { await model.close(tab) } }
+                .labelStyle(.iconOnly)
+            }
+          }
+        }
+      }
+      if let reader = model.reader {
+        StageReaderView(model: reader).id(ObjectIdentifier(reader))
+      } else {
+        Spacer()
+      }
+    }
+    .task { await model.observe() }
+  }
+}

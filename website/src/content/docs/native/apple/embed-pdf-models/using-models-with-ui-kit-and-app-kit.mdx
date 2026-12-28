@@ -123,8 +123,12 @@ and your gestures with its drag, pinch and tap calls.
 
 Made with an `InteractionCapability`, it sends touches to the document's pointer hub, the
 interaction plugin, so the active tool draws. Under the default tool a drag pans; under any other tool the drag goes to the
-tool, and the route is chosen when the drag starts. A tap reaches the hub once either way. A
-pinch still zooms under a tool and cancels the drag its first finger opened, so a pinch draws
+tool, and the route is chosen when the drag starts.
+
+Send each tap one way only: with [`StageReaderModel/tapped(at:)`](/docs/native/apple/reference/embedpdfmodels#api-fd03d440bcfb407cf57fb305) when its touch pans, or as the drag's own down
+and up when it goes to a tool. The model doesn't drop a second one, and the tool would get the tap twice.
+
+A pinch still zooms under a tool and cancels the drag its first finger opened, so a pinch draws
 nothing. A tap selects the annotation under it. A drag never moves or resizes one under the default
 tool. Under `pan`, and under most tools that draw or place annotations, a drag that starts on an
 annotation moves it.
@@ -135,7 +139,8 @@ A tool's annotation reaches the page image once its gesture commits, and an ink 
 
 Made with a `LinkCapability` too, it activates the link under a tap, and each activation arrives
 on [`StageReaderModel/linkActivations`](/docs/native/apple/reference/embedpdfmodels#api-34e14f59aada09337ff8d197). A link to a place in the document moves the stage there
-and reports `.revealed`. A web link reports `.uri`, and the package never opens it. The model
+and reports `.revealed`. A web link reports `.uri`, and the package never opens it or
+checks it: open only the schemes you expect, such as `https`. The model
 loads a page's links when the page first comes into view, so there's nothing for you to load.
 That costs one engine call per page the first time it shows, and a tap that lands before its
 page's load has finished finds no link.

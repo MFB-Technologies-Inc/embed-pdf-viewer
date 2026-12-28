@@ -1,0 +1,70 @@
+// Create a text field, a dropdown, a radio group, a date and an image button.
+
+// snippet.hide
+import EmbedPDF
+import Foundation
+
+let arguments = Array(CommandLine.arguments.dropFirst())
+let data = try Data(contentsOf: URL(fileURLWithPath: arguments.first ?? "Sample.pdf"))
+let logo = try Data(contentsOf: URL(fileURLWithPath: arguments.dropFirst().first ?? "Logo.png"))
+// snippet.show
+
+// snippet.text
+let viewer = try PDFViewer(
+  ViewerConfigBuilder().interaction().annotation().history().form(FormConfig()))
+try await viewer.start()
+let document = try await viewer.open(data)
+let form = try await viewer.form(for: document)
+try await form.refresh()
+
+let page = try await viewer.pages(of: document)[0].page
+let name = try await form.create(
+  FormCreateFieldInput(
+    family: .text, name: "customer.name", page: page,
+    bounds: Rect(x: 72, y: 72, width: 200, height: 24)))
+// The settings `create` has no parameter for come in a patch.
+_ = try await form.update(
+  name.fieldRef, FormFieldPatch(required: true, alternateName: "Your name", maxLength: 60))
+// snippet.end
+
+// snippet.dropdown
+_ = try await form.create(
+  FormCreateFieldInput(
+    family: .combobox, name: "country", page: page,
+    bounds: Rect(x: 72, y: 108, width: 200, height: 24),
+    options: [
+      FormChoiceOptionInput(label: "Germany", value: "DE"),
+      FormChoiceOptionInput(label: "France", value: "FR"),
+    ]))
+// snippet.end
+
+// snippet.radio
+let plan = try await form.create(
+  FormCreateFieldInput(
+    family: .radio, name: "plan", page: page,
+    bounds: Rect(x: 72, y: 144, width: 18, height: 18), exportValue: "monthly"))
+// Without a place of its own, the next button lands under the last one.
+_ = try await form.addWidget(
+  to: plan.fieldRef, FormWidgetPlacement(exportValue: "yearly"))
+_ = try await form.setValue(.value(value: "yearly"), for: plan.fieldRef)
+// snippet.end
+
+// snippet.date
+_ = try await form.create(
+  FormCreateFieldInput(
+    family: .text, name: "delivery", page: page,
+    bounds: Rect(x: 72, y: 204, width: 120, height: 24),
+    format: .date(pattern: "yyyy-mm-dd"), placeholder: "Delivery date"))
+// snippet.end
+
+// snippet.image
+let picture = try await form.create(
+  FormCreateFieldInput(
+    family: .pushbutton, name: "logo", page: page,
+    bounds: Rect(x: 400, y: 72, width: 120, height: 90), takesImage: true, layout: .image))
+_ = try await form.setFieldImage(picture.fieldRef, image: logo)  // `nil` takes it out
+// snippet.end
+
+for field in try await form.fields() { print(field.name, field.family, field.widgets.count) }
+
+try await viewer.destroy()

@@ -1,0 +1,498 @@
+---
+title: "Text boxes and callouts"
+---
+
+{/* Generated from docs/content — edit there, then `pnpm docs:sync`. */}
+
+# Text boxes and callouts
+
+Put typed text on a page, point at something with a callout, style single words, and build the
+editor and toolbar your users type with.
+
+A text box is a free text annotation. Create one from a [`FreeTextAnnotationDraft`](/docs/native/apple/reference/embedpdf#api-b96a0d8d964364fbcce12a56) like any other
+kind; [Annotations](/docs/native/apple/annotations) covers the calls and fields every annotation shares. A callout is the same
+annotation with a line that points at something:
+
+```swift
+let viewer = try PDFViewer(ViewerConfigBuilder().interaction().annotation())
+try await viewer.start()
+let document = try await viewer.open(data)
+let page = try await viewer.pages(of: document)[0].page
+let annotations = try await viewer.annotations(for: document)
+try await annotations.refresh()
+
+_ = try await annotations.create(
+  FreeTextAnnotationDraft(
+    box: Rect(x: 72, y: 212, width: 200, height: 60), contents: "Approved",
+    fontFamily: "helvetica-bold", fontSize: 18,
+    fontColor: "#000000",  // the text
+    textAlign: .center,
+    color: "#006400",  // the border
+    interiorColor: "#e6ffe6"),  // the fill
+  on: page)
+
+let callout = try await annotations.create(
+  FreeTextAnnotationDraft(
+    box: Rect(x: 300, y: 132, width: 180, height: 60), contents: "This total is wrong",
+    calloutLine: .value(
+      .kneed(
+        from: Point(x: 200, y: 272),  // what it points at
+        knee: Point(x: 250, y: 162),
+        to: Point(x: 300, y: 162))),  // where the line meets the box
+    lineEnding: .value(.openArrow)),
+  on: page)
+print(try await annotations.get(callout)?.freeText?.intent.rawValue ?? "gone")
+
+// A plain box again. The intent and the line go together.
+try await annotations.update(
+  callout,
+  FreeTextAnnotationPatch(intent: .value(.freeText), calloutLine: .null, lineEnding: .null))
+print(try await annotations.get(callout)?.freeText?.calloutLine == nil ? "box" : "callout")
+
+try await viewer.destroy()
+```
+
+## Fields
+
+`box` is the only member you have to give.
+
+| Member                                        | What it sets                                                                                                           | Default     |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ----------- |
+| `box`                                         | The text box in page points, before it's turned                                                                        | required    |
+| `contents`, `richText`                        | The text, plain or styled                                                                                              | empty       |
+| `fontFamily`                                  | The font, one of the 14 names below                                                                                    | `helvetica` |
+| `fontSize`                                    | Points, above 0                                                                                                        | 12          |
+| `fontColor`                                   | The text                                                                                                               | black       |
+| `color`                                       | The border                                                                                                             | black       |
+| `interiorColor`                               | The fill                                                                                                               | none        |
+| `textAlign`                                   | `.left`, `.center`, `.right` or `.justify`                                                                             | `.left`     |
+| `verticalAlign`                               | `.top`, `.middle` or `.bottom`                                                                                         | `.top`      |
+| `strokeWidth`                                 | The border's width; 0 draws no border                                                                                  | 1           |
+| `borderStyle`, `dashArray`, `cloudyIntensity` | A dashed border, as on [Annotations](/docs/native/apple/annotations). A cloudy one is saved in the PDF but drawn solid | solid       |
+| `rotation`                                    | Degrees clockwise about the middle of the box                                                                          | none        |
+| `calloutLine`, `lineEnding`                   | A callout's line, and what's drawn at the end that points                                                              | none        |
+
+The three colors are easy to mix up: `color` is the border here, not the text.
+
+### Where the text sits
+
+Text starts twice the border's width inside the box on every side, so a 1-point border leaves 2
+points. Lines wrap at the box, and text that doesn't fit is cut off. Nothing grows the box or reports
+the cut, so give a box room for what your user may type.
+
+`.justify` is kept only in the rich text, because PDF's own alignment entry has no such value. An app
+that reads just the plain text shows the box left-aligned. `verticalAlign` is the engine's own field
+too: another app shows the box as the engine drew it, and may move the text to the top when it draws
+the box again.
+
+### Turned boxes
+
+Give `box` as it is before the turn, with `rotation`. To move or resize a turned box, change `box`.
+On a callout only the text box turns. The line's `from` end and its knee stay. When you turn or move a callout
+that exists, `to` follows the box. In a draft, give `to` where the turned box is.
+
+## Fonts
+
+`fontFamily` takes the 14 standard PDF fonts, by these exact names. Every PDF app has them, so
+nothing is embedded in the file.
+
+| Family    | Names                                                                        |
+| --------- | ---------------------------------------------------------------------------- |
+| Helvetica | `helvetica`, `helvetica-bold`, `helvetica-oblique`, `helvetica-bold-oblique` |
+| Times     | `times-roman`, `times-bold`, `times-italic`, `times-bold-italic`             |
+| Courier   | `courier`, `courier-bold`, `courier-oblique`, `courier-bold-oblique`         |
+| Symbols   | `symbol`, `zapf-dingbats`                                                    |
+
+Any other name, `Helvetica` with a capital included, throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc): "is not a
+standard font and this host has no font registry". There's no call that lists the names. For a font
+menu, take them from the table, or read the `options` of the `fontFamily` property as
+[Annotation tools and editing](/docs/native/apple/annotation-tools) shows for a style panel.
+
+> Important: You can't add a font. The standard ones draw Western European text only: English, French,
+> German, Spanish and their neighbors, with `€` and curly quotes. Hebrew, Arabic, Greek, Cyrillic,
+> Chinese, Japanese, Thai, emoji, and letters such as `ł`, `ő` and `ế` draw as empty boxes. The write
+> succeeds and nothing reports it. `contents` keeps the right characters, so check the text before
+> you create the box if your users write in those scripts.
+
+If you need such text on the page, draw it yourself and place the picture as a stamp, which
+[Stamps](/docs/native/apple/stamps) covers. The cost is that nobody can edit it as text afterward.
+
+These follow from the same limit:
+
+* The viewer has no call for the fonts a document uses, or whether their license allows new text. A
+  text box can't use a font the document embeds.
+* A run whose `family` the engine doesn't know throws no error. It keeps the name and draws in a
+  standard font.
+* Nothing turns a typed name into a signature. Draw the name in your app and pass the image to
+  [`SignatureCapability`](/docs/native/apple/reference/embedpdf#api-a0822e943fa4d9e1e4990214) as a [`SignatureMark`](/docs/native/apple/reference/embedpdf#api-4d50bea63d5a687bb7d4cdeb); see [Signatures](/docs/native/apple/signatures).
+
+The pages of a PDF are a separate matter. Text in an embedded font of any script renders. When a PDF
+only names a font, the engine substitutes one the system has: on macOS, a page naming `STSong-Light`
+drew its Chinese text. iOS ships other fonts, so try your own documents on a device.
+
+## Callouts
+
+[`AnnotationCalloutLine`](/docs/native/apple/reference/embedpdf#api-07d42cb9c50fe86585a2ae22) is `.straight(from:to:)` or `.kneed(from:knee:to:)`. `from` is the point it
+points at, and `to` is where the line meets the box. `lineEnding` draws an arrow or another mark at
+`from`; [Annotations](/docs/native/apple/annotations) lists the endings.
+
+`box` stays the text box. [`AnnotationInfo/rect`](/docs/native/apple/reference/embedpdf#api-fc8d6982e82e57d65b334a64) takes in the line and its arrow as well. When you
+move `box`, the line's `to` end follows it and `from` keeps pointing at the same spot.
+
+A draft with a `calloutLine` gets the callout intent by itself. In a patch the two have to agree:
+
+| To do this                 | Set in [`FreeTextAnnotationPatch`](/docs/native/apple/reference/embedpdf#api-32c9559022ae35c62dbb9a30) |
+| -------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Move the line              | `calloutLine`                                                                                          |
+| Give a plain box a line    | `intent: .value(.freeTextCallout)` and `calloutLine`                                                   |
+| Make a callout a plain box | `intent: .value(.freeText)`, `calloutLine: .null` and `lineEnding: .null`                              |
+
+A line without the callout intent throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc).
+
+## Styled text
+
+[`AnnotationRichText`](/docs/native/apple/reference/embedpdf#api-9770469c6da0524b9f257363) holds paragraphs of runs. A run is a stretch of text, and its `style` names only
+what differs from the body, the style of the whole box:
+
+```swift
+let viewer = try PDFViewer(ViewerConfigBuilder().interaction().annotation())
+try await viewer.start()
+let document = try await viewer.open(data)
+let page = try await viewer.pages(of: document)[0].page
+let annotations = try await viewer.annotations(for: document)
+try await annotations.refresh()
+
+let text = AnnotationRichText(paragraphs: [
+  .init(runs: [
+    .init(text: "Total is "),
+    .init(text: "wrong", style: ["weight": .number(700), "color": .string("#cc0000")]),
+    .init(text: ", see page 4."),
+  ])
+])
+let box = try await annotations.create(
+  FreeTextAnnotationDraft(
+    box: Rect(x: 72, y: 132, width: 300, height: 60), fontSize: 14, richText: text),
+  on: page)
+
+guard let info = try await annotations.get(box), let richText = info.freeText?.richText else {
+  fatalError("the box is gone")
+}
+print(info.contents ?? "")
+for paragraph in richText.paragraphs {
+  for run in paragraph.runs {
+    // Only what the run changes from the body style.
+    print(run.text, run.style?.keys.sorted() ?? [])
+  }
+}
+
+try await viewer.destroy()
+```
+
+`contents` always reads back as the plain text, with a `\n` between paragraphs. Every text box you
+read has rich text: one written plain has one unstyled run per line.
+
+A style is a `[String: JSONValue]` with these keys:
+
+| Key               | Value                                      |
+| ----------------- | ------------------------------------------ |
+| `family`          | `Helvetica`, `Times` or `Courier`          |
+| `weight`          | 100 to 900; 400 is regular and 700 is bold |
+| `italic`          | `true` or `false`                          |
+| `size`            | Points                                     |
+| `color`           | `"#rrggbb"`                                |
+| `decoration`      | An array of `underline` and `line-through` |
+| `script`          | `normal`, `sub` or `super`                 |
+| `letterSpacing`   | Extra points after each character          |
+| `horizontalScale` | The width of the characters, 1 for normal  |
+
+A key that isn't in the table, such as `bold`, is dropped without an error.
+
+The body, and a paragraph's `properties`, also take `align` (`left`, `center`, `right`, `justify`) and
+`dir` (`ltr`, `rtl`). You rarely write a `body`, because `fontFamily`, `fontSize`, `fontColor` and
+`textAlign` set the same style. When a draft gives both, the member wins over the body.
+
+### Change the text
+
+What an update does to the styles depends on what you send:
+
+| You send                                           | What happens                                                                                                                                    |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `contents`                                         | New plain text in the body style. Styled words lose their style.                                                                                |
+| `richText` without a `body`                        | New text and runs. The body style stays.                                                                                                        |
+| `richText` with a `body`                           | New text, runs and body style. Whatever the `body` leaves out goes back to its default.                                                         |
+| `fontFamily`, `fontSize`, `fontColor`, `textAlign` | A new body style. A run keeps what it set itself.                                                                                               |
+| `contents` and `richText`                          | They have to be the same text, or it throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc). |
+
+> Important: A `body` replaces the whole body style. `["size": .number(18)]` on a blue Times box makes
+> it 18-point black Helvetica. To change one thing, use the member, `fontSize` here, and leave `body`
+> out.
+
+## Edit text on the page
+
+The engine keeps the state of a text edit, and your app supplies the editor. No view in `EmbedPDFUI`
+draws one, `PDFReaderView` included. Listen for `.editingChanged` on [`AnnotationCapability/events`](/docs/native/apple/reference/embedpdf#api-01927b1f257117e632780324):
+show an editor over the annotation it names, and take the editor down when it names none.
+
+```swift
+import EmbedPDF
+import EmbedPDFUI
+import SwiftUI
+
+struct FreeTextReaderScreen: View {
+  let data: Data
+  @State private var model = PDFReaderModel()
+  @State private var annotations: AnnotationCapability?
+  @State private var edited: AnnotationInfo?
+  @State private var text = ""
+  /// The latest text on its way to the viewer.
+  @State private var sending: Task<Void, Never>?
+  @FocusState private var isTyping: Bool
+
+  var body: some View {
+    NavigationStack {
+      PDFReaderView(model: model) { page, session in
+        // Marks where the box is. The editor itself goes over the reader, below.
+        if let edited, edited.page == page.page, let info = session.pageInfo(for: page) {
+          let box = page.localRect(edited.rect, info: info)
+          Color.clear
+            .frame(width: box.width, height: box.height)
+            .anchorPreference(key: EditedBoxKey.self, value: .bounds) { $0 }
+            .offset(x: box.minX, y: box.minY)
+            .allowsHitTesting(false)
+        }
+      }
+      // Not in the page overlay: a tap there also reaches the page, which ends the edit.
+      .overlayPreferenceValue(EditedBoxKey.self) { anchor in
+        GeometryReader { geometry in
+          if let edited, let anchor {
+            let box = geometry[anchor]
+            editor(for: edited)
+              .frame(width: box.width, height: box.height)
+              .offset(x: box.minX, y: box.minY)
+          }
+        }
+      }
+      .toolbar {
+        if edited == nil {
+          Button("Edit Text") { Task { await editSelected() } }
+        } else {
+          Button("Done") {
+            Task {
+              await sending?.value
+              try? await annotations?.drafts.endTextEdit()
+            }
+          }
+        }
+      }
+    }
+    .task { await model.open(data) }
+    .task(id: session?.document.id) {
+      edited = nil
+      annotations = nil
+      guard let session else { return }
+      guard let capability = try? await session.viewer.annotations(for: session.document) else { return }
+      annotations = capability
+      // The freeText tool, beginTextEdit(_:) and a tap outside the box all report here.
+      for await event in capability.events {
+        guard case let .editingChanged(ref) = event else { continue }
+        if let ref, let info = try? await capability.get(ref) {
+          text = info.contents ?? ""
+          edited = info
+        } else {
+          edited = nil
+        }
+      }
+    }
+  }
+
+  private func editor(for edited: AnnotationInfo) -> some View {
+    TextEditor(text: $text)
+      .focused($isTyping)
+      // Opaque: the page image under the editor still shows the text.
+      .scrollContentBackground(.hidden)
+      .foregroundStyle(.black)
+      .background(.white)
+      .onAppear { isTyping = true }
+      .onChange(of: text) {
+        // One after the other, so an older text can't land on a newer one.
+        sending = Task { [previous = sending, text] in
+          await previous?.value
+          try? await annotations?.drafts.draftContents(text, of: edited.annotationRef)
+        }
+      }
+      .id(edited.annotationRef)
+  }
+
+  private func editSelected() async {
+    guard let annotations, let selected = try? await annotations.selected().first,
+      selected.subtype == .freeText
+    else { return }
+    try? await annotations.drafts.beginTextEdit(selected.annotationRef)
+  }
+
+  private var session: PDFReaderModel.Session? {
+    if case let .ready(session) = model.phase { session } else { nil }
+  }
+}
+
+private struct EditedBoxKey: PreferenceKey {
+  static var defaultValue: Anchor<CGRect>? { nil }
+  static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+    value = value ?? nextValue()
+  }
+}
+```
+
+An edit starts in one of two ways:
+
+* The user places a box with the `freeText` tool. The engine begins the edit itself, so a reader
+  that offers this tool needs an editor, or the user gets an empty box and nowhere to type.
+* Your app calls [`AnnotationDraftsCapability/beginTextEdit(_:)`](/docs/native/apple/reference/embedpdf#api-a40512a1ca730590565af8d4), from a button for the selected
+  annotation, say. A double tap in the reader zooms and never starts an edit.
+
+> Important: Placing a box in an `EmbedPDFUI` reader with a quick tap can end the edit as soon as it
+> starts, because the reader can pass such a tap to the engine twice. The empty box stays, selected.
+> Keep a button that calls [`AnnotationDraftsCapability/beginTextEdit(_:)`](/docs/native/apple/reference/embedpdf#api-a40512a1ca730590565af8d4) for the selected
+> annotation, as the snippet does. Dragging out the box, or a slightly longer press, keeps the edit
+> open.
+
+Send the whole text to [`AnnotationDraftsCapability/draftContents(_:of:)`](/docs/native/apple/reference/embedpdf#api-75676a9575be136e27309915) on each keystroke. The
+annotation takes it at once, and the engine writes it after a 250 ms pause in typing or when the edit
+ends. [`AnnotationDraftsCapability/endTextEdit()`](/docs/native/apple/reference/embedpdf#api-7391c2063dd71773c2274c32) ends it, and so does any tap that reaches the page,
+inside the box or outside it.
+
+That's why the snippet lays its editor over the whole reader and not in the page overlay, whose taps
+go on to the page too: there, tapping to move the cursor would close the editor. In a
+`StageReaderView` of your own you can keep the editor in the overlay and claim its taps with
+`overlayTakesTap`.
+
+> Important: `draftContents` replaces the text as plain text. The next keystroke you send drops the
+> styling of single words, including styling the box had before the edit. A format on the whole box
+> stays. Style a range once the typing is done, or write styled text with
+> [`AnnotationCapability/update(_:_:history:)-(AnnotationRef,AnnotationPatch,Bool)`](/docs/native/apple/reference/embedpdf#api-c8c1d305877d76e69bc4c129) and the `richText`
+> of a [`FreeTextAnnotationPatch`](/docs/native/apple/reference/embedpdf#api-32c9559022ae35c62dbb9a30).
+
+> Note: The page image still draws the annotation while it's edited, so give the editor an opaque
+> background. The editor in the snippet uses the system font at its own size, not the annotation's.
+
+## Build a formatting toolbar
+
+[`AnnotationSelectionCapability/toggle(_:)`](/docs/native/apple/reference/embedpdf#api-2592c804c41e8fed792a32c4) turns bold, italic or underline on and off, and
+[`AnnotationSelectionCapability/update(_:)-(AnnotationPatch)`](/docs/native/apple/reference/embedpdf#api-9cc5323a172df03a5a8ede68) sets the size, color or font. Both act
+on whatever is selected. [`AnnotationSelectionCapability/props()`](/docs/native/apple/reference/embedpdf#api-c20e47a73056c360b291e649) tells the buttons what to show:
+
+```swift
+import EmbedPDF
+import SwiftUI
+
+struct TextFormatBar: View {
+  let annotations: AnnotationCapability
+  @State private var style: TextStyle?
+
+  var body: some View {
+    HStack {
+      ForEach([AnnotationTextFormat.bold, .italic, .underline], id: \.self) { format in
+        Button(label(format)) {
+          Task { await change { try await annotations.selection.toggle(format) } }
+        }
+        .fontWeight(style?.isOn(format) == true ? .bold : .regular)
+      }
+      Button("14 pt") {
+        Task {
+          await change {
+            _ = try await annotations.selection.update(FreeTextAnnotationPatch(fontSize: 14))
+          }
+        }
+      }
+      // The boxes, or the letters in one, don't agree on a size.
+      Text(style?.mixed.contains("fontSize") == true ? "Mixed" : size)
+    }
+    .disabled(style == nil)
+    .task {
+      let events = annotations.events
+      await read()
+      for await event in events {
+        switch event {
+        case .selectionChanged, .updated, .editingChanged: await read()
+        default: break
+        }
+      }
+    }
+  }
+
+  private func change(_ edit: () async throws -> Void) async {
+    do { try await edit() } catch { print("The change was refused: \(error)") }
+    await read()
+  }
+
+  private func read() async {
+    guard let props = try? await annotations.selection.props(),
+      props.properties.contains(where: { $0.control == "textFormat" })
+    else {
+      style = nil
+      return
+    }
+    style = try? TextStyle(props)
+  }
+
+  private var size: String { style?.values.fontSize.map { "\($0) pt" } ?? "" }
+
+  private func label(_ format: AnnotationTextFormat) -> String {
+    switch format {
+    case .bold: "Bold"
+    case .italic: "Italic"
+    case .underline: "Underline"
+    }
+  }
+}
+
+struct TextStyle {
+  struct Values: Decodable {
+    var bold: Bool?
+    var italic: Bool?
+    var underline: Bool?
+    var fontSize: Double?
+  }
+
+  var values: Values
+  var mixed: [String]
+
+  init(_ props: AnnotationSelectionProps) throws {
+    values = try JSONDecoder().decode(Values.self, from: Data(props.valuesJson.utf8))
+    mixed = props.mixed
+  }
+
+  func isOn(_ format: AnnotationTextFormat) -> Bool {
+    switch format {
+    case .bold: values.bold == true
+    case .italic: values.italic == true
+    case .underline: values.underline == true
+    }
+  }
+}
+```
+
+| What's selected                            | What a format changes                                                            |
+| ------------------------------------------ | -------------------------------------------------------------------------------- |
+| One or more text boxes                     | All of the text in each. Words with a style of their own take the new value too. |
+| A range of letters in the box being edited | Those letters only                                                               |
+| A bare cursor in the box being edited      | Nothing you type next: `draftContents` sends plain text                          |
+
+For the second row, report your editor's selection with
+[`AnnotationDraftsCapability/setTextSelection(_:in:)`](/docs/native/apple/reference/embedpdf#api-f7f5a0f6f1b58f73021eb4ee), in UTF-16 units as `NSRange` counts them. A
+`UITextView` or `NSTextView` gives you the range directly. SwiftUI's `TextEditor` reports its
+selection only from iOS 18 and macOS 15.
+
+`mixed` in [`AnnotationSelectionProps`](/docs/native/apple/reference/embedpdf#api-91afe8e4ab189d84d560c8ca) names the properties the selection doesn't agree on, such as
+`bold` for a box with one bold word. `valuesJson` still holds a value for them, so check `mixed` first
+and show a neutral state. Toggling a mixed format turns it on everywhere.
+
+A bold box reads back `helvetica-bold` as its `fontFamily`, because the standard fonts keep their bold
+and italic as fonts of their own.
+
+## How it's stored
+
+For readers who know PDF: `contents` is `/Contents`, `richText` is `/RC` and `/DS`, the border color
+is in `/DA`, the fill is `/C`, `calloutLine` is `/CL` and `intent` is `/IT`. `fontColor` is the color of
+the rich text's body. `rotation` and the box before the turn are in `/EMBD_Metadata`, and a quarter turn is in
+`/Rotate` too.

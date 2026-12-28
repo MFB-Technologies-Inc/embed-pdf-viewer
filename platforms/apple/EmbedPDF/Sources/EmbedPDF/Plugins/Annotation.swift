@@ -665,8 +665,9 @@ public struct AnnotationSelectionCapability: Sendable {
   /// One annotation turns about its own middle; several turn together
   /// about the middle of the box around them. An annotation that can't
   /// turn by that angle is left as it is: a form widget turns only by
-  /// quarter turns, and one that's locked or read-only doesn't turn. What
-  /// turned is then moved the least that keeps it on its page.
+  /// quarter turns, and one that's locked, read-only or not yours to change
+  /// doesn't turn. What turned is then moved the least that keeps it on its
+  /// page.
   ///
   /// - Throws: The engine's refusal of the change, such as
   ///   ``PDFError/Code/permissionDenied``;
@@ -692,8 +693,8 @@ public struct AnnotationSelectionCapability: Sendable {
   /// Other selected kinds are left as they are.
   ///
   /// The style turns on unless every selected annotation already has it.
-  /// While text is being edited it applies to the selected range, or, at a
-  /// bare caret, to what's typed next.
+  /// While text is being edited it applies to the selected range. At a
+  /// bare caret it changes nothing.
   ///
   /// - Throws: The engine's refusal of the change;
   ///   ``PDFError/Code/operationCancelled`` when the task is cancelled; or
@@ -863,8 +864,8 @@ public struct AnnotationToolsCapability: Sendable {
   /// removing them in any order ends with the tool as it was before the first.
   /// Dropping the result keeps the registration.
   ///
-  /// - Throws: ``PDFError/Code/invalidInput`` when `toolJSON` isn't JSON or
-  ///   the engine refuses the entry.
+  /// - Throws: ``PDFError/Code/invalidInput`` when `toolJSON` isn't JSON, or
+  ///   ``PDFError/Code/operationFailed`` when the engine refuses the entry.
   @discardableResult
   public func register(toolJSON: String) async throws(PDFError) -> Registration {
     let handle = handle
@@ -934,8 +935,9 @@ public struct AnnotationDraftsCapability: Sendable {
     try await bridged { try await handle.creationDraft() }
   }
 
-  /// Commit the polygon or polyline being drawn. `nil` when there was
-  /// nothing to finish.
+  /// Commit the polygon or polyline being drawn. It answers `nil` even when
+  /// it made the shape: `.created` on ``AnnotationCapability/events`` names
+  /// the new annotation.
   public func finishCreationDraft() async throws(PDFError) -> AnnotationRef? {
     try await bridgedCancellable { token in try await handle.finishCreationDraft(cancel: token) }
   }
@@ -1125,8 +1127,12 @@ public struct AnnotationDraftsCapability: Sendable {
   }
 
   /// Mark the current text selection (needs `ViewerConfig.selection`) with
-  /// a markup tool, one annotation per page. Empty when nothing is
-  /// selected. `clear` drops the text selection afterwards; leaving it out
+  /// a markup tool, one annotation per page (`.insertText` makes one caret
+  /// after the whole selection). Empty when nothing is
+  /// selected. Pages whose text isn't loaded are skipped without an error, so
+  /// call ``SelectionCapability/ensureLoaded(_:)`` for each page before you
+  /// mark a selection made in code. With dozens of pages the result can leave
+  /// out annotations that were made. `clear` drops the text selection afterwards; leaving it out
   /// is `true`, as in the engine (`AnnotationDraftsHandle::create_from_selection`
   /// in `crates/plugins/annotation/src/ffi/drafts.rs`).
   public func createFromSelection(tool toolID: ToolID, clear: Bool = true)

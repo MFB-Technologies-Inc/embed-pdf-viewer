@@ -1,0 +1,61 @@
+# Theming
+
+Which colors in the reader you can change, where each one is set, and what dark mode does.
+
+There's no theme type. The controls are SwiftUI's own, so they take your app's accent color, its fonts
+and light or dark by themselves, and each thing drawn over a page has a setting:
+
+@Snippet(path: "EmbedPDF/Snippets/Theming/ThemeTheReader")
+
+## Every color
+
+| What | Default | Change it with |
+|---|---|---|
+| Buttons, toggles and progress | the accent color | `.tint(_:)`, or the app's accent color |
+| Selected text | the accent color at 30% | the app's accent color; `tint:` on a `TextSelectionOverlay` of your own |
+| Search hits | `#ffd500`, and `#ff9632` for the active one, multiplied with the page | `highlight` in ``SearchSettingsPatch``; `color:`, `activeColor:` and `blendMode:` on a `SearchHighlightOverlay` of your own |
+| Behind the pages | nothing: what's under the reader shows | `.background(_:)` on the reader, which is also behind the search bar, the password prompt and messages |
+| Under a page while it renders | a spinner | `pageBackground(_:)` on a `StageReaderView` of your own |
+| The current thumbnail's outline | the accent color | the app's accent color; `outline:` on a `ThumbnailCell` |
+| A form field's tint, edge, placeholder and typed text | no tint color for the user's own fields, `#0891b2` for one anyone fills, a color for each group, and `#1f2a44` for typed text | `fields` in ``FormSettingsPatch``; a group's color with ``FormCapability/setGroups(_:)`` |
+| The box of a field being edited | white | nothing |
+| Errors | red. The messages for a PDF that can't be opened and a page that can't be drawn are in the text colors | nothing |
+
+> Important: `.tint(_:)` reaches the controls but not selected text or the thumbnail outline. Those
+> draw SwiftUI's `Color.accentColor`, which comes from the `AccentColor` in your asset catalog. Set
+> your brand color there and both follow, except on a Mac whose user has picked an accent color in System
+> Settings: theirs wins.
+
+Fonts are the system's text styles, such as `.headline` and `.caption`, and follow Dynamic Type.
+
+`PDFReaderView` takes no color parameters of its own. For those marked "of your own" in the table,
+compose the reader from its parts instead; the `EmbedPDFUI` article on building your own reader shows
+how. The cost is that you then run the models yourself.
+
+## Change colors while the app runs
+
+``SearchCapability/updateSettings(_:)`` and ``FormCapability/updateSettings(_:)`` apply at once, to
+every document in the viewer, and `resetSettings()` on the same capability goes back to what the
+viewer started with. A form on screen needs a ``FormCapability/refresh()`` before it shows a new tint. The colors are CSS strings: `#7c3aed`, or `rgb(124 58 237 / 0.5)`.
+
+``PDFViewer/updateSettings(_:)`` has an `accent`, a `pageBackground` and a `pageShadow`. They're hints
+for an interface you draw yourself, and no view in the package reads them.
+
+## Dark mode
+
+The controls follow the system. The pages don't: a page is drawn with the colors in the file, so
+white paper stays white, and there's no setting that inverts it. The search colors stay the same too,
+because they're drawn on that paper. Form fields open a white editor in both modes.
+
+A background behind the pages is yours to set, as in the snippet. Use one that switches with the
+appearance, such as a color from your asset catalog: the search bar and messages have it behind them too,
+and their text is dark in light mode.
+
+## Colors saved in the PDF
+
+A highlight, a drawing or a text box carries its color in the file, and everyone who opens the PDF
+sees it. No theme setting touches those. Set the color a tool starts with through its defaults
+(<doc:AnnotationTools>), and change an existing annotation with an update (<doc:Annotations>).
+
+The accent color, search colors and field tints are the other kind. They're only on screen, never
+saved and never in a rendered page image.

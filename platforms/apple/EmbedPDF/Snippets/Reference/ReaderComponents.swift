@@ -81,7 +81,12 @@ struct BookmarksSheet: View {
 
   var body: some View {
     OutlinePanel(model: model) { activation in
-      if case let .uri(uri) = activation, let url = URL(string: uri) { openURL(url) }
+      // The PDF wrote this address, so open only the kinds a reader expects.
+      if case let .uri(uri) = activation, let url = URL(string: uri),
+        ["http", "https", "mailto", "tel"].contains(url.scheme?.lowercased())
+      {
+        openURL(url)
+      }
     }
   }
 }
@@ -122,7 +127,12 @@ struct ReaderWithLinks: View {
 
   var body: some View {
     StageReaderView(model: session.reader, onLinkActivation: { activation in
-      if case let .uri(uri) = activation, let url = URL(string: uri) { openURL(url) }
+      // The PDF wrote this address, so open only the kinds a reader expects.
+      if case let .uri(uri) = activation, let url = URL(string: uri),
+        ["http", "https", "mailto", "tel"].contains(url.scheme?.lowercased())
+      {
+        openURL(url)
+      }
     })
   }
 }

@@ -1,0 +1,257 @@
+---
+title: "Stamps"
+---
+
+{/* Generated from docs/content — edit there, then `pnpm docs:sync`. */}
+
+# Stamps
+
+Place a picture or a PDF page on a document, and keep libraries of stamps to pick from.
+
+There are two ways in. [`AnnotationDraftsCapability/placeStamp(_:at:targetWidth:)`](/docs/native/apple/reference/embedpdf#api-2489cb4c2fd0622afa299a1d) places bytes you have,
+with the annotation plugin alone. [`StampCapability`](/docs/native/apple/reference/embedpdf#api-dee098b8d39769043f3a3604) adds libraries: named stamps with previews, which the
+user picks and you can keep between launches.
+
+## Place an image or a PDF
+
+```swift
+let viewer = try PDFViewer(ViewerConfigBuilder().interaction().annotation())
+try await viewer.start()
+let document = try await viewer.open(data)
+let pages = try await viewer.pages(of: document)
+let annotations = try await viewer.annotations(for: document)
+try await annotations.refresh()
+
+let stamp = try await annotations.drafts.placeStamp(
+  AnnotationStampSource(bytes: logo, name: "Logo", subject: "Company logo"),
+  at: AnnotationStampPlacement(page: pages[0].page, center: Point(x: 300, y: 200)),
+  targetWidth: 120)
+
+try await annotations.update(
+  stamp,
+  StampAnnotationPatch(
+    box: Rect(x: 72, y: 72, width: 150, height: 50), opacity: 0.8, rotation: .value(15), fit: .value(.cover)))
+if let info = try await annotations.get(stamp), let details = info.stamp {
+  print("Box:", details.box, "on the page:", info.rect)
+}
+
+if let last = pages.last {
+  let copy = try await annotations.duplicate([stamp], options: AnnotationDuplicateOptions(page: last.page))
+  print("Copies:", copy.annotations.count)
+}
+
+try await viewer.destroy()
+```
+
+The bytes are a PNG, a JPEG or a one-page PDF. Anything else throws `invalid-input`, a PDF of several
+pages included. Without `targetWidth` the stamp takes the picture's own size, so pass one for a photo.
+It's kept inside the page's edges. Annotations and form fields on the PDF's page don't come along.
+
+| On the stamp | What it is                                                                                                                                                              |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `box`        | the box before any turn, in points. `rect` on [`AnnotationInfo`](/docs/native/apple/reference/embedpdf#api-116dd0e075116554b486debd) is the box around the turned stamp |
+| `rotation`   | degrees clockwise. `.null` puts it upright                                                                                                                              |
+| `fit`        | how the picture fills the box: `.contain` keeps it whole, `.cover` fills the box and crops, `.fill` stretches                                                           |
+| `opacity`    | 0 to 1                                                                                                                                                                  |
+| `name`       | the name saved in the PDF, such as `Approved`                                                                                                                           |
+
+To let the user choose where it goes, arm it with [`AnnotationDraftsCapability/armStamp(_:targetWidth:)`](/docs/native/apple/reference/embedpdf#api-4e7b1c75f96e374686624b04).
+Each tap then places one, until you call [`AnnotationDraftsCapability/disarmStamp()`](/docs/native/apple/reference/embedpdf#api-d2ab1e94655cf468e20cec4b) or another tool
+becomes active. With nothing armed, the stamp tool asks your file picker; see [Annotation tools and editing](/docs/native/apple/annotation-tools).
+
+You can't create a stamp with a draft and `create(_:on:)`, because it needs its picture. Nor can you
+replace the picture of a stamp that's placed: delete it and place another in its `box`.
+
+[`AnnotationCapability/duplicate(_:options:)`](/docs/native/apple/reference/embedpdf#api-bcd42dc60d2f37fd0a5351f8) copies a stamp, onto another page too, and that works for a
+stamp from another app, as long as the file holds the stamp's picture. A PDF can name a standard stamp without one, and
+then the copy throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc).
+
+## Libraries
+
+A library is a PDF with one stamp, called an asset, on each page. Install the plugin with
+`stamp(StampConfig())` and get [`StampCapability`](/docs/native/apple/reference/embedpdf#api-dee098b8d39769043f3a3604) from [`PDFViewer/stamps()`](/docs/native/apple/reference/embedpdf#api-f101289d2cea9a9987c79691). Libraries belong to the viewer,
+not to a document, so every open document can use them.
+
+```swift
+let viewer = try PDFViewer(ViewerConfigBuilder().interaction().annotation().stamp(StampConfig()))
+try await viewer.start()
+let stamps = try await viewer.stamps()
+
+// `folder` is a directory in your app's container.
+let store = try FileStampLibraryStore(directory: folder)
+let restored = try await stamps.restore(from: store)
+// Every change from here on is written to the store, until you call `unregister()`.
+let persistence = try await stamps.persist(to: store)
+
+if restored.isEmpty {
+  let library = try await stamps.createLibrary("Review marks")
+  _ = try await stamps.createAsset(
+    StampAddAssetInput(
+      libraryId: library, label: "Tick",
+      mark: .ink(
+        strokes: [[Point(x: 0, y: 10), Point(x: 6, y: 16), Point(x: 20, y: 0)]], color: "#15803d", strokeWidth: 3)))
+  _ = try await stamps.createAsset(
+    StampAddAssetInput(
+      libraryId: library, label: "Paid",
+      mark: .text(text: "PAID", fontFamily: "helvetica", color: "#b91c1c", fontSize: 24)))
+}
+
+let document = try await viewer.open(data)
+if let paid = try await stamps.assets().first(where: { $0.label == "Paid" }) {
+  let placed = try await stamps.place(paid.id, in: document, onPages: nil, center: Point(x: 300, y: 80))
+  print("Placed: \(placed.applied.count), skipped: \(placed.skipped.count), failed: \(placed.failed.count)")
+}
+
+try await persistence.unregister()
+try await viewer.destroy()
+```
+
+[`StampCapability/persist(to:except:)`](/docs/native/apple/reference/embedpdf#api-8e5541f1285cee5ca4f077ef) writes each change to a [`StampLibraryStore`](/docs/native/apple/reference/embedpdf#api-38c55a9fe008bf4fcb898a76), and
+[`StampCapability/restore(from:)`](/docs/native/apple/reference/embedpdf#api-dc60fb4933f3480b94aa2857) reads them back at launch. [`FileStampLibraryStore`](/docs/native/apple/reference/embedpdf#api-e1aa9e3349b1f5fdcb5b8a3d) keeps a file per
+library in a folder. Implement the protocol yourself to keep them elsewhere. Persist after the restore,
+and list in `except` a library you ship with the app, so it isn't stored twice.
+
+[`StampCapability/importLibrary(_:options:)`](/docs/native/apple/reference/embedpdf#api-9642f4bb1dbe973c9d1860cb) takes any PDF that opens without a password. One made as a stamp library keeps its names, and
+in any other PDF each page becomes a stamp called `Stamp1`, `Stamp2` and so on. An imported id that's
+taken gets a new one, so importing the same file at every launch makes copies of a library you also persist. List
+its id in `except` to avoid that. Annotations on a page show in the preview but not on the placed stamp,
+unless the page also has form fields that are filled in as it's placed (see the dynamic stamps below).
+[`StampCapability/exportLibrary(_:)`](/docs/native/apple/reference/embedpdf#api-a58e970ad97d874d157346c4) gives the PDF back.
+
+### Kinds of library
+
+A library has a `kind`: `stamps` by default, `signatures`, or a name of your own such as `review`.
+[`StampCapability/libraries(kinds:)`](/docs/native/apple/reference/embedpdf#api-fc127202d3f8f6ce57fcc616) lists only the ones you name. Each asset also has a
+[`StampAssetKind`](/docs/native/apple/reference/embedpdf#api-97ae6799cad1b562aa69f077), `.stamp`, `.signature` or `.initials`. Saved signatures live here too, so filter by
+kind in a stamp picker; [Signatures](/docs/native/apple/signatures) uses the others.
+
+### Draw or type a stamp
+
+[`StampCapability/createAsset(_:)`](/docs/native/apple/reference/embedpdf#api-7423bca4240c5d993aaa05a4) takes PNG, JPEG or PDF bytes in `source`, or a [`StampMark`](/docs/native/apple/reference/embedpdf#api-0de9882435ac20f297c0e1ae):
+
+| [`StampMark`](/docs/native/apple/reference/embedpdf#api-0de9882435ac20f297c0e1ae) | What it makes                      |
+| --------------------------------------------------------------------------------- | ---------------------------------- |
+| `.ink(strokes:color:strokeWidth:)`                                                | a drawing, from points with y down |
+| `.text(text:fontFamily:color:fontSize:)`                                          | a line of text                     |
+| `.image(bytes:)`                                                                  | a picture                          |
+| `.pdf(bytes:pageIndex:)`                                                          | one page of a PDF                  |
+
+Colors are `#rrggbb`. `fontFamily` takes only the standard PDF fonts, such as `helvetica` or
+`times-italic`; any other name throws `invalid-input`. For a handwriting font, draw the text yourself with
+Core Text and pass the image or PDF.
+
+### Make a stamp from annotations
+
+[`StampCapability/createAsset(from:in:on:input:)`](/docs/native/apple/reference/embedpdf#api-c3b089a101ebe5d5bb10e787) turns annotations on one page into a stamp as they look.
+It needs the `doc.download` permission, which [`StampCapability/canCreateFromAnnotations(in:)`](/docs/native/apple/reference/embedpdf#api-cc663e4035d54fd1e1ecaf49) checks. It's
+also how you get the drawing of a stamp that's already placed, if the file holds one: make an asset from it, then read
+[`StampCapability/assetBytes(_:)`](/docs/native/apple/reference/embedpdf#api-ea6f1d69f1b14517d1fc87c5), a one-page PDF. Without a `libraryId` in the input, each call makes a new
+library for its asset.
+
+## Show a picker
+
+```swift
+import EmbedPDF
+import EmbedPDFUI
+import SwiftUI
+
+struct StampPickerView: View {
+  let session: PDFReaderModel.Session
+  @State private var assets: [StampAsset] = []
+  @State private var previews: [String: CGImage] = [:]
+  @State private var armed: String?
+
+  var body: some View {
+    ScrollView(.horizontal) {
+      HStack {
+        ForEach(assets, id: \.id) { asset in
+          Button { Task { await arm(asset) } } label: {
+            if let preview = previews[asset.id] {
+              Image(decorative: preview, scale: 1).resizable().scaledToFit().frame(width: 96, height: 40)
+            } else {
+              Text(asset.label)
+            }
+          }
+          .accessibilityLabel(asset.label)
+          .buttonStyle(.bordered)
+          .tint(armed == asset.id ? .accentColor : .secondary)
+        }
+      }
+    }
+    .task { await follow() }
+  }
+
+  private func follow() async {
+    guard let stamps = try? await session.viewer.stamps() else { return }
+    let events = stamps.events
+    await load(from: stamps)
+    for await event in events {
+      switch event {
+      case let .armChanged(_, asset): armed = asset?.id
+      case .libraryChanged: await load(from: stamps)
+      default: break
+      }
+    }
+  }
+
+  private func load(from stamps: StampCapability) async {
+    assets = (try? await stamps.assets(StampAssetFilter(kind: .stamp))) ?? []
+    for asset in assets where previews[asset.id] == nil {
+      previews[asset.id] = try? await stamps.assetPreview(asset.id)?.image
+    }
+  }
+
+  private func arm(_ asset: StampAsset) async {
+    do {
+      let stamps = try await session.viewer.stamps()
+      if armed == asset.id {
+        try await stamps.disarm(in: session.document)
+      } else {
+        try await stamps.arm(asset.id, in: session.document)
+      }
+    } catch {
+      print("Couldn't arm \(asset.label):", error)
+    }
+  }
+}
+```
+
+The cached preview is 256 pixels wide, which `previewWidth` in [`StampConfig`](/docs/native/apple/reference/embedpdf#api-97f3e9680c5e8658b1251b9a) changes.
+[`StampCapability/renderAssetPreview(_:width:)`](/docs/native/apple/reference/embedpdf#api-b124fefd05cf59e090c7a8c7) draws a sharper one.
+
+For the reader, install the plugin with `PDFReaderModel(configure: { $0.stamp(StampConfig()) })`.
+
+## Place from code
+
+[`StampCapability/place(_:in:on:center:targetWidth:rotation:)`](/docs/native/apple/reference/embedpdf#api-b3817dbb03821f048da9786e) puts an asset on a page.
+[`StampCapability/place(_:in:onPages:center:targetWidth:rotation:)`](/docs/native/apple/reference/embedpdf#api-6cf96b0fd8ec8d049e6927d7) puts it on the pages you list, or on
+every page for `nil`, and answers which were applied, skipped and failed instead of throwing for one page.
+A page that isn't in the document throws `not-found`, and nothing is placed.
+Each page is its own undo step: [Undo and redo](/docs/native/apple/undo-and-redo).
+
+## Standard stamps
+
+The Swift package ships no stamps. The npm package `@embedpdf/default-stamps` holds a standard set
+(Approved, Draft, Confidential and others) as plain PDFs, one for each of eight languages: `de`, `en`, `es`,
+`fr`, `ja`, `nl`, `sv` and `zh-CN`. Copy the `stamps.pdf` of the languages you need into your app, choose
+one by the user's locale, and import it.
+
+## Dynamic stamps
+
+A stamp page can carry form fields that a script fills in, such as the user's name and today's date. That
+happens as it's armed, or placed from code, when the actions plugin runs with JavaScript on; see [Links and actions](/docs/native/apple/links-and-actions). Without
+it, or with `StampConfig(dynamic: false)`, nothing is filled in and the placed stamp loses its fields, with any
+text drawn in them. The preview still shows that text, so draw what must always appear on the page itself.
+
+One arming fills the fields once. Every stamp placed with it shows the same time, so arm again for a new one.
+
+## Follow changes
+
+[`StampCapability/events`](/docs/native/apple/reference/embedpdf#api-f125453764957a6dbf2a3f9c) delivers `.libraryChanged` for any change to a library, a finer event for each
+library and asset created, updated or deleted, and `.armChanged` when a stamp is armed or dropped.
+
+## Permissions
+
+Placing needs the permission to create annotations, which [`StampCapability/canPlace(in:)`](/docs/native/apple/reference/embedpdf#api-85b5dc1a0ac9141523a27f46) checks. Changing or
+deleting a placed stamp follows the annotation rules in [Permissions](/docs/native/apple/permissions). The libraries themselves have
+no permissions.

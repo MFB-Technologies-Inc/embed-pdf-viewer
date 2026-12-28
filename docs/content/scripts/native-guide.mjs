@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { parseNativeMarkdown, writeNativeMdx } from '../../kit/mdx/native-markdown.mjs';
 
-const swiftSnippet = /^@Snippet\(path: "([^"]+)"\)$/;
+const swiftSnippet = /^@Snippet\(path: "([^"#]+)"(?:, slice: "([\w-]+)")?\)$/;
 const csSnippet = /^\[!code-csharp\[\]\(([^)]+)\)\]$/;
 const androidSnippet = /^<!-- sample: ([\w.-]+\.kt#[\w-]+) -->$/;
 const ticks = String.fromCharCode(96);
@@ -73,7 +73,10 @@ export function guideTree(page, source, inputs) {
             : page.platform === 'dotnet'
               ? literal.match(csSnippet)
               : null;
-        if (directive) return [fencedCode(resolve(node, inputs.snippet, directive[1], page))];
+        if (directive) {
+          const selector = directive[2] ? directive[1] + '#' + directive[2] : directive[1];
+          return [fencedCode(resolve(node, inputs.snippet, selector, page))];
+        }
         if (/^@(?:Snippet|Tutorial|TabNavigator)\b|^\[!code-/.test(literal)) {
           throw new Error('line ' + node.position.start.line + ': unsupported include ' + literal);
         }

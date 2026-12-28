@@ -1,0 +1,283 @@
+---
+title: "Importing annotations"
+---
+
+{/* Generated from docs/content — edit there, then `pnpm docs:sync`. */}
+
+# Importing annotations
+
+Take annotations out of one PDF and put them into another, or keep them in your own database apart
+from the file.
+
+[`AnnotationCapability/export(refs:pages:)`](/docs/native/apple/reference/embedpdf#api-4039341741d19145487446a0) returns a bundle: JSON text with the annotations and the
+images and files they use. Save it as it is, and pass it to
+[`AnnotationCapability/import(_:optionsJSON:)`](/docs/native/apple/reference/embedpdf#api-ac508a2b024306e7326f03d2) later.
+
+```swift
+struct Dropped: Decodable {
+  var reason: String
+  // Set when only this field was left out and the annotation itself arrived.
+  var field: String?
+}
+
+let bundle = try await viewer.annotations(for: draft).export()
+
+let target = try await viewer.annotations(for: final)
+let result = try await target.import(bundle, optionsJSON: #"{"pages": "by-position"}"#)
+print("\(result.annotationInfos.count) imported")
+for drop in try JSONDecoder().decode([Dropped].self, from: Data(result.droppedJson.utf8)) {
+  print("left out \(drop.field ?? "an annotation"): \(drop.reason)")
+}
+```
+
+Treat the bundle as opaque. An import refuses text that isn't a bundle, or whose images don't match
+their hashes, with [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc). To make annotations from your own data, call
+[`AnnotationCapability/create(_:on:tool:select:history:)-(String,_,_,_,_)`](/docs/native/apple/reference/embedpdf#api-8d49d5915e3c3fed37f978af) instead. To copy within one document, use
+[`AnnotationCapability/duplicate(_:options:)`](/docs/native/apple/reference/embedpdf#api-bcd42dc60d2f37fd0a5351f8), which can also move the copies.
+
+## Choose what to export
+
+With neither argument the bundle holds every annotation. `refs` picks annotations, `pages` picks
+pages, and with both you get the union. Threads stay whole: exporting a comment brings its replies,
+and exporting a reply brings the comments above it. You can't turn that off.
+
+Form fields aren't in the bundle. [Moving form data](/docs/native/apple/form-data) covers moving their values. Exporting needs
+`doc.annotate.read` and `doc.download`, and an unknown ref or page throws
+[`PDFError/Code/notFound`](/docs/native/apple/reference/embedpdf#api-70d46cb113d01922c92d46a3).
+
+## Match the pages
+
+The `pages` option says where each annotation goes:
+
+| `pages`               | Use it for                                                                                                                                 |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `"same"`, the default | The same file, or a saved copy of it. Pages match by their [`PageRef`](/docs/native/apple/reference/embedpdf#api-b959cf245b5f2f3f2086ed2b) |
+| `"by-position"`       | Another file with the same layout: page 1 to page 1                                                                                        |
+| A list of pairs       | Anything else, one pair per page                                                                                                           |
+
+A pair names two pages by object number:
+
+```json
+{"pages": [{"from": {"kind": "objectNumber", "objectNumber": 2},
+            "to": {"kind": "objectNumber", "objectNumber": 14}}]}
+```
+
+When a page in the bundle has no match, the import throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc); a `to` page
+the document doesn't have is [`PDFError/Code/notFound`](/docs/native/apple/reference/embedpdf#api-70d46cb113d01922c92d46a3). Annotations keep their position on the page.
+Nothing is scaled, so a page of another size can leave them in the wrong place.
+
+> Warning: `"same"` compares object numbers, not files. Two unrelated PDFs can both have a page 2, and
+> then the import succeeds onto a page that has nothing to do with the original.
+
+The options have no Swift type. A misspelled option name is ignored without an error, and a value the
+engine can't read throws [`PDFError/Code/operationFailed`](/docs/native/apple/reference/embedpdf#api-f7d25e74a74d770ebd672d15).
+
+## Keep the authors, or become the author
+
+By default an import restores who wrote each annotation, and when. That needs `doc.annotate.modify`
+and `doc.annotate.import`, because it writes comments in other people's names.
+
+Pass `{"attribution": "stamp"}` to leave the old names out and date the annotations now. That's right for
+pasting or for reusing a set of marks, and needs only the right to create annotations. An annotation that
+belongs to a group still takes the right to use that group.
+
+> Important: Stamped annotations have no author, even with an [`ViewerConfigBuilder/identity(_:)`](/docs/native/apple/reference/embedpdf#api-8266273001b9d8aef88e50ae) on
+> the viewer. Under a rule such as `annotations:update:self` the person who pasted them can't change
+> them. To make someone the author, create each annotation from a draft instead.
+
+## Read the result
+
+An import that throws has changed nothing. One that returns can still have left things out, so read
+all three members of [`AnnotationImportResult`](/docs/native/apple/reference/embedpdf#api-0cc9c45c4c8c56e7127d73fa):
+
+* `annotationInfos` are the annotations as they are now in the document.
+* `refMap` pairs each ref in the bundle with the new one. Use it to update refs you stored.
+* `droppedJson` is a JSON list of what was left out. An entry with a `field` lost only that field; the
+  annotation itself arrived.
+
+| Reason                                                                     | What it means                                                         |
+| -------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `name-conflict`                                                            | The document already has an annotation with this name                 |
+| `parent-missing`, `parent-dropped`                                         | A reply whose comment isn't in the bundle, or was left out            |
+| `popup-taken`                                                              | The comment already has a popup                                       |
+| `unsupported-kind`, `widget`                                               | A kind the engine doesn't write, or a form field                      |
+| `unsupported-action`, `unsupported-value`, `unknown-measure`, `geospatial` | A link action, a value or a measurement scale this engine can't write |
+
+> Important: An annotation from another app that the engine can't make again isn't left out like that. One of them
+> makes the whole import throw [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc). The usual ones are a text box in a font outside the
+> standard set, such as Calibri or Verdana, or that names none ([Text boxes and callouts](/docs/native/apple/free-text)), a stamp without a picture (its
+> appearance), a file attachment without its file, and a highlight or underline without its lines. `detail` gives
+> the item's position in the bundle, counted from 0, and what's wrong with it. Export again
+> with `refs`, and leave out that annotation, every popup, and everything joined to it through `inReplyTo`, in
+> either direction: replies, review states, group members, and the link on it. Any of those can bring it back. The
+> popups of the annotations you do export come along anyway.
+
+Names are why a second import does no harm. Every annotation made here has one, so importing the same
+bundle twice adds nothing the second time, and `droppedJson` lists each as `name-conflict`. With
+`"stamp"` they get new names, and a second import adds a second copy.
+
+An import is one step to undo, and each annotation arrives as `.created` on
+[`AnnotationCapability/events`](/docs/native/apple/reference/embedpdf#api-01927b1f257117e632780324). Pass `{"history": false}` for annotations the user didn't add.
+
+## Limits
+
+A bundle past one of these is refused with [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc), and `detail` names the
+limit: 50 MiB in all, 16 MiB of JSON, 10,000 annotations, 2,000 pages, 2,000 images and files of up to
+50 MiB each, and 40 million pixels in one image. Export page by page to stay under them.
+
+## Keep annotations in your own database
+
+The file stays as it was, and your database holds what people added. There are three ways.
+
+One snapshot per document is the simplest. Open the document with `sync: .client`, apply the stored
+snapshot, and store a new one when something changes. Nothing is sent anywhere:
+
+```swift
+/// The annotations no longer fit the file you have. Store a new file with `close(replacingFile:)`.
+struct NeedsNewFile: Error {}
+
+/// What people added to one document. Open the document with `sync: .client`, and close it with
+/// one of the two `close` calls, so an edit made just before is stored too.
+struct StoredAnnotations {
+  let document: DocumentInfo
+  let viewer: PDFViewer
+  /// Replaces what's stored for this file.
+  let store: @Sendable ([String]) async throws -> Void
+  /// Replaces the file, and deletes what's stored for the old one, in one step.
+  let replaceFile: @Sendable (Data) async throws -> Void
+  /// The file the stored parts belong to.
+  private let file: SyncBase
+  private let storing: Task<Void, Never>
+
+  init(
+    of document: DocumentInfo, in viewer: PDFViewer, stored: [String],
+    store: @escaping @Sendable ([String]) async throws -> Void,
+    replaceFile: @escaping @Sendable (Data) async throws -> Void
+  ) async throws {
+    let sync = viewer.clientSync(for: document)
+    // Applied changes aren't undo steps, so the user's first undo doesn't take them away. If this
+    // throws, keep what's stored: it's still all there.
+    for part in stored { _ = try await sync.apply(DocumentSync.parseSnapshot(part)) }
+    let events = try await viewer.annotations(for: document).events
+    self.document = document
+    self.viewer = viewer
+    self.store = store
+    self.replaceFile = replaceFile
+    file = try await sync.snapshot().base
+    storing = Task { [file] in
+      for await event in events {
+        switch event {
+        case .created, .updated, .deleted, .resynced:
+          do {
+            try await store(Self.parts(of: sync, for: file))
+          } catch {
+            // `close()` cancelled this one, and stores for itself.
+            if Task.isCancelled { return }
+            // Not lost while the document is open: closing stores everything again.
+            print("not stored yet:", error)
+          }
+        default: break
+        }
+      }
+    }
+  }
+
+  /// Stores the last edits, then closes. When it throws, the document stays open and nothing is lost:
+  /// call it again, or `close(replacingFile:)` after `NeedsNewFile`. Don't let people edit meanwhile.
+  func close() async throws {
+    await stopStoring()
+    // A pen stroke or typing from the last moment isn't in a snapshot yet. A save writes it out.
+    _ = try await viewer.save(document)
+    try await store(Self.parts(of: viewer.clientSync(for: document), for: file))
+    try await viewer.close(document)
+  }
+
+  /// Stores `data` as the file from now on, then closes. That's `viewer.save(document)`, or after a
+  /// redaction the copy `redact` returns: a save still holds what was removed.
+  func close(replacingFile data: Data) async throws {
+    await stopStoring()
+    try await replaceFile(data)
+    try await viewer.close(document)
+  }
+
+  /// One store at a time, so an older snapshot can't land on top of the last one.
+  private func stopStoring() async {
+    storing.cancel()
+    await storing.value
+  }
+
+  /// A snapshot past the size limits comes in several parts. Store them together, in order.
+  private static func parts(of sync: ClientDocumentSync, for file: SyncBase) async throws -> [String] {
+    let snapshot: SyncSnapshot
+    do {
+      snapshot = try await sync.snapshot()
+    } catch PDFError.Code.needsNewBase {
+      // Pages were edited or redactions applied.
+      throw NeedsNewFile()
+    }
+    // Somebody signed, and the snapshot belongs to the signed file.
+    guard snapshot.base == file else { throw NeedsNewFile() }
+    do {
+      return try DocumentSync.splitSnapshot(snapshot).map(DocumentSync.stringifySnapshot)
+    } catch PDFError.Code.invalidInput {
+      // One annotation is too big for a part, such as an attached file of over 50 MB.
+      throw NeedsNewFile()
+    }
+  }
+}
+
+func finish(_ stored: StoredAnnotations) async throws {
+  do {
+    try await stored.close()
+  } catch is NeedsNewFile {
+    // Not after a redaction: pass the copy `redact` returns then.
+    try await stored.close(replacingFile: stored.viewer.save(stored.document))
+  }
+}
+```
+
+A snapshot holds the annotations that differ from the file as you opened it: what people added, and what
+they changed or deleted of the file's own. [Syncing annotations](/docs/native/apple/syncing-annotations) lists the few changes it leaves out and
+the permissions it needs. It applies only to the same bytes.
+
+Form values, metadata and any other edits aren't in it. If people make those, close with
+`close(replacingFile:)` every time, which stores the whole file and drops the snapshot. Never store a new
+file yourself while the old one's snapshot is still there, or the next open throws
+[`PDFError/Code/otherVersion`](/docs/native/apple/reference/embedpdf#api-fcdb5881537252c2226ba9b0).
+
+A snapshot also stops fitting once somebody signs, edits pages, applies redactions or attaches a file of
+over 50 MB. Nothing more is stored then until you close, and `close()` throws `NeedsNewFile` and leaves the
+document open for you to pick the new file. After a redaction that's the copy [Redaction](/docs/native/apple/redaction) makes, since a
+plain save keeps what was removed.
+
+An edit to an odd annotation from another app can make a snapshot that no longer applies, with everyone's edits in
+it. [Syncing annotations](/docs/native/apple/syncing-annotations) gives examples. In a file you didn't make, have `store` apply each snapshot to a second
+copy of the file before it replaces the last good one. Open that copy with `sync: .client` and `activate: false`, and
+close it afterwards. If that throws, throw `NeedsNewFile` from `store`, so that
+closing stores the whole file and no edits are lost.
+
+Each store writes the whole snapshot, so with many annotations wait for a pause in the edits. Always store
+once more before you close, as the sample's `close()` does: an edit whose store hasn't finished is
+gone otherwise. The last writer wins: two people with the same document overwrite each other.
+
+> Warning: Don't use an export bundle for this when the file has annotations of its own. An import
+> leaves out an annotation whose name the document already has, so a change to one is dropped, a reply to one is
+> dropped with it, and a deleted one is back. If you then export and store again, the edits are lost
+> for good.
+
+One row per annotation fits when you query them on the server. Write from the events: `.created` and
+`.updated` carry the annotation, and `.deleted` its refs. An event means the engine applied the
+change. When `.resynced` arrives, after a load, a flatten, applied redactions, or an undo or redo that
+brings an annotation back, read
+[`AnnotationCapability/list(_:)`](/docs/native/apple/reference/embedpdf#api-fa38b8b0c00555736ac01157) again. Events don't say who made a change: one that sync applied
+looks like the user's own.
+
+For several people at once, use [Syncing annotations](/docs/native/apple/syncing-annotations), which merges edits instead of replacing
+them.
+
+### Which id to store
+
+Store the annotation's name, `nm` in [`AnnotationInfo/fieldsJSON`](/docs/native/apple/reference/embedpdf#api-f40203a5e3b2977a0b4fa356), with your document's id. It's in the
+file, it survives every save, and it's the same in every copy. An annotation from another app may have
+none, and importing one of those again adds it twice. An [`AnnotationRef`](/docs/native/apple/reference/embedpdf#api-7725ad7d37a475d52fef4814) identifies the
+annotation in this file only: [Concepts](/docs/native/apple/concepts) says how long it holds.

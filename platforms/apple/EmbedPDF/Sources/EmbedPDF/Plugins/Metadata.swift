@@ -114,6 +114,14 @@ public struct MetadataCapability: Sendable {
   }
 
   /// Returns once the confirmed change has reached the snapshot and `events`.
+  ///
+  /// - Throws: ``PDFError/Code/permissionDenied`` without
+  ///   `doc.metadata.modify`, ``PDFError/Code/invalidInput`` for a patch
+  ///   that sets and clears the same field,
+  ///   ``PDFError/Code/operationFailed`` for a date the engine can't read,
+  ///   ``PDFError/Code/operationCancelled`` when the
+  ///   task is cancelled, or ``PDFError/Code/instanceClosed`` when the
+  ///   document is closed.
   public func update(_ patch: MetadataPatch) async throws(PDFError) -> DocumentMetadata {
     try await bridgedCancellable { token in try await handle.update(patch: patch, cancel: token) }
   }

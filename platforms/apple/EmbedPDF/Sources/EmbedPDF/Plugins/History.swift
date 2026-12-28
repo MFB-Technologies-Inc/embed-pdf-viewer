@@ -50,7 +50,8 @@ public struct HistoryCapability: Sendable {
   ///
   /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func redoLabel() async throws(PDFError) -> HistoryChangeLabel? { try await bridged { try await handle.redoLabel() } }
-  /// Undoes the last step. The document shows it undone at once, and the
+  /// Undoes the last step. The document shows most changes undone at once;
+  /// what an import or a page edit brought or took along follows later. The
   /// engine is asked after everything staged before it. This returns once
   /// the undo is submitted: ``events`` delivers `.undone` when the engine
   /// applies it, or `.undoFailed` when it refuses. With nothing to undo, it

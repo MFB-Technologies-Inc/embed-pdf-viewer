@@ -9,6 +9,9 @@ title: "Getting started"
 Add the package and show a PDF in a SwiftUI reader, then add a tool picker, an outline and form
 input one step at a time.
 
+The engine runs inside your app: documents open on the device, offline, and nothing is uploaded.
+[Security](/docs/native/apple/security) lists every address the package can contact.
+
 Here `url` is the file URL of the PDF to open:
 
 ```swift
@@ -26,6 +29,16 @@ struct ReaderScreen: View {
   }
 }
 ```
+
+## Choose where to start
+
+| You want                | Use                                                                                                           | Your part                          |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| a reader that works now | `PDFReaderView`, as above                                                                                     | the toolbar and panels around it   |
+| your own layout         | `StageReaderView` and the other views in `EmbedPDFUI`, or the models in `EmbedPDFModels` with UIKit or AppKit | every view, and running the models |
+| no interface            | [`PDFViewer`](/docs/native/apple/reference/embedpdf#api-a6d100c0e726ade4e1a484ca) from `EmbedPDF`             | everything the user sees           |
+
+You can start with the first and drop down later, since all three share the same viewer.
 
 ## Add the package
 
@@ -64,8 +77,8 @@ machine.
 
 > Important: The package needs Xcode 27.1 or later.
 
-> Note: The engine archive is about 332 MiB, with four slices: `ios-arm64`, `ios-sim-arm64`,
-> `darwin-static-arm64` and `darwin-static-x64`. There's no x86\_64 simulator slice, so an iOS
+> Note: The engine archive is a download of about 124 MiB, with three slices: `ios-arm64`,
+> `ios-arm64-simulator` and `macos-arm64_x86_64`. There's no x86\_64 simulator slice, so an iOS
 > simulator on an Intel Mac can't run it.
 
 ## Let a macOS app read the file
@@ -148,9 +161,89 @@ struct AnnotatingReaderScreen: View {
 yourself.
 
 `ToolPicker` shows one button per tool you name, with the label you give it. A tool that isn't
-registered, such as a form tool without `.forms`, shows a disabled button. [`ToolID/builtIn`](/docs/native/apple/reference/embedpdf#api-250528ba565422ebb6cbd8c5)
+registered, such as a form tool without `.forms`, shows a disabled button. If you make your own
+buttons over the `ToolModel` instead, run its `task()` in a `.task` of the view. Until it has run,
+`isDisabled(_:)` is `true` for every tool. [`ToolID/builtIn`](/docs/native/apple/reference/embedpdf#api-250528ba565422ebb6cbd8c5)
 lists every tool id the package names, which is more than any one reader registers, so name
 the tools you want to offer.
+
+## Add zoom and share buttons
+
+The session's viewer has the rest. [`PDFViewer/pageZoom(for:)`](/docs/native/apple/reference/embedpdf#api-12e3d2aa1aa730e92b195d10) gives the zoom steps and the level, and
+[`PDFViewer/save(_:mode:)`](/docs/native/apple/reference/embedpdf#api-eb9730979cc0ddfa094930f6) the edited PDF as bytes:
+
+```swift
+import CoreTransferable
+import EmbedPDF
+import EmbedPDFModels
+import EmbedPDFUI
+import SwiftUI
+
+/// The document as a PDF, saved only when the user picks where it goes.
+struct SharedPDF: Transferable {
+  let viewer: PDFViewer
+  let document: DocumentInfo
+  let form: FormLayerModel?
+
+  static var transferRepresentation: some TransferRepresentation {
+    DataRepresentation(exportedContentType: .pdf) { pdf in
+      // Text in an open form field isn't in the document yet.
+      await pdf.form?.commitDrafts()
+      return try await pdf.viewer.save(pdf.document)
+    }
+    .suggestedFileName("Shared.pdf")
+  }
+}
+
+struct ToolbarReaderScreen: View {
+  let url: URL
+  @State private var model = PDFReaderModel()
+  @State private var level = 1.0
+  @State private var canShare = false
+
+  var body: some View {
+    NavigationStack {
+      PDFReaderView(model: model)
+        .toolbar {
+          Button("Zoom out", systemImage: "minus.magnifyingglass") { zoom { try await $0.zoomOut() } }
+          Text(level, format: .percent.precision(.fractionLength(0))).monospacedDigit()
+          Button("Zoom in", systemImage: "plus.magnifyingglass") { zoom { try await $0.zoomIn() } }
+          if let session {
+            ShareLink(
+              item: SharedPDF(
+                viewer: session.viewer, document: session.document, form: session.form),
+              preview: SharePreview("Shared.pdf")
+            )
+            .disabled(!canShare)
+          }
+        }
+    }
+    .task { await model.open(url) }
+    .task(id: session?.document.id) {
+      guard let session else { return }
+      // Saving needs `doc.download`.
+      canShare = (try? await session.viewer.canDownload(session.document)) ?? false
+    }
+    // The camera changes with every zoom, so read the level again when it does.
+    .task(id: session?.reader.camera) {
+      guard let session, let zoom = try? await session.viewer.pageZoom(for: session.document) else { return }
+      level = (try? await zoom.zoomLevel()) ?? level
+    }
+  }
+
+  private func zoom(_ step: @escaping @Sendable (PageZoom) async throws -> Void) {
+    guard let session else { return }
+    Task { try? await step(session.viewer.pageZoom(for: session.document)) }
+  }
+
+  private var session: PDFReaderModel.Session? {
+    if case let .ready(session) = model.phase { session } else { nil }
+  }
+}
+```
+
+[Panels and toolbars](/docs/native/apple/panels-and-toolbars) goes on from here, and [Commands](/docs/native/apple/commands) gives an action of your own a label, a
+state and a shortcut.
 
 ## Add an outline
 
@@ -249,6 +342,20 @@ Attachments follow the same steps: add `attachment()` in `configure:`, then make
 `AttachmentModel(viewer:attachments:)` for `AttachmentPanel`. [Plugins](/docs/native/apple/plugins) has a table of
 every plugin, its model and its view.
 
+## Make it yours
+
+| Change                             | How                                                                                                          |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Your brand color                   | `AccentColor` in the asset catalog, and `.tint(_:)` for the controls ([Theming](/docs/native/apple/theming)) |
+| Selection, search and field colors | [Theming](/docs/native/apple/theming)                                                                        |
+| The words in the controls          | your app's string catalog ([Translations](/docs/native/apple/translations))                                  |
+| What the reader can do             | `features:` and `configure:`                                                                                 |
+| Something over each page           | the reader's page overlay                                                                                    |
+| Buttons, panels and tools          | your own, around the reader ([Panels and toolbars](/docs/native/apple/panels-and-toolbars))                  |
+
+The search bar's place and its buttons are fixed. To move them, leave `.search` out and lay out a
+`SearchBar` yourself, as the `EmbedPDFUI` article on building your own reader describes.
+
 ## Take form input
 
 `PDFReaderModel(features: [.all, .forms])` gives a reader that fills form fields and takes
@@ -337,5 +444,6 @@ try await viewer.destroy()
 
 * [Opening and saving documents](/docs/native/apple/opening-and-saving): URLs, passwords, save modes and your own fetcher.
 * [Concepts](/docs/native/apple/concepts): coordinates, identity, permissions, events, errors and cancelling.
-* [Text](/docs/native/apple/text), [Annotations](/docs/native/apple/annotations), [Forms and signatures](/docs/native/apple/forms-and-signatures) and [Pages, outline, attachments, metadata and history](/docs/native/apple/document-structure) for each
+* [Links and actions](/docs/native/apple/links-and-actions): what a document's links, buttons and scripts may do.
+* [Text](/docs/native/apple/text), [Annotations](/docs/native/apple/annotations), [Forms](/docs/native/apple/forms-and-signatures) and [Document structure](/docs/native/apple/document-structure) for each
   plugin family.

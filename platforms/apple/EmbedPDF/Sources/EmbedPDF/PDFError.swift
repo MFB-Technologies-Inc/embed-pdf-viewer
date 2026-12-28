@@ -94,7 +94,7 @@ public struct PDFError: Error, Sendable, Equatable {
     /// or a signing while submissions wait for the server's answer.
     public static let pendingSubmissions = Code("pending-submissions")
     /// `recovery-required`: a storage failure left the document refusing
-    /// every edit. ``SyncRecovery`` says what can still be done.
+    /// edits, reads and saves. ``SyncRecovery`` says what can still be done.
     public static let recoveryRequired = Code("recovery-required")
     /// `storage-unavailable`: the ``SyncStorage`` failed to reserve or read
     /// the slot, so the open failed.
@@ -120,8 +120,8 @@ public struct PDFError: Error, Sendable, Equatable {
     /// `missing-checkpoint`: the storage has no slot, and its options say
     /// one must exist.
     public static let missingCheckpoint = Code("missing-checkpoint")
-    /// `invalid-checkpoint`: the stored checkpoint doesn't read, or belongs
-    /// to another file or user.
+    /// `invalid-checkpoint`: the stored checkpoint doesn't read. One of another
+    /// file is ``otherVersion``, and one of another user ``permissionDenied``.
     public static let invalidCheckpoint = Code("invalid-checkpoint")
     /// `stale-checkpoint`: another generation holds the storage slot.
     public static let staleCheckpoint = Code("stale-checkpoint")

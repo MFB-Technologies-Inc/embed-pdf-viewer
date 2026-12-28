@@ -43,15 +43,170 @@ Step through the hits the way a find bar does, with [`SearchCapability/nextHit(r
 [`SearchCapability/activeHit()`](/docs/native/apple/reference/embedpdf#api-fda580693ad863c321f9f763) is the hit the session is on. With the stage plugin installed
 too, search reveals each hit it moves to, and the scan starts from the stage's current page.
 
-Each [`SearchHit`](/docs/native/apple/reference/embedpdf#api-089b6087cd43870790678cfe) carries its page and its bounds in page space, ready to draw over a render.
+Pass `from` to start at another page. The first hit from there becomes the active one, and the
+hits that come before it follow at the end of the list. Starting a search doesn't move the view.
 
 When you want every match without touching the session, for an index or an export, use
 [`SearchCapability/findAll(_:snippets:)`](/docs/native/apple/reference/embedpdf#api-daa896d04e43e2dc2889ec84).
+
+Search needs the `doc.text.search` permission, which [`SearchCapability/canSearch(snippets:)`](/docs/native/apple/reference/embedpdf#api-b81f232a94b2667c699469f7)
+checks.
 
 > Note: A hit's snippet, the text around the match, needs the `doc.text.copy` permission. With
 > [`ContentInclusion/whenPermitted`](/docs/native/apple/reference/embedpdf#api-f07c1d6181b7279df7168001), the default, a document that forbids copying gives you hits
 > without snippets. With [`ContentInclusion/always`](/docs/native/apple/reference/embedpdf#api-d63ecc4833262b11e18df4db) the same document throws
 > [`PDFError/Code/permissionDenied`](/docs/native/apple/reference/embedpdf#api-a5df2646f917e64f6d8d0991) instead.
+
+### Options
+
+A `SearchQuery` is forgiving by default. It ignores case and accents, and it matches across line
+breaks and soft hyphens. Every option is off until you turn it on:
+
+| Option             | What it does                                                 |
+| ------------------ | ------------------------------------------------------------ |
+| `matchCase`        | "PDF" no longer matches "pdf"                                |
+| `wholeWord`        | "form" no longer matches "format"                            |
+| `matchDiacritics`  | "resume" no longer matches "résumé"                          |
+| `ignoreWhitespace` | Spaces and line breaks in the text and the query don't count |
+| `regex`            | `text` is a regular expression                               |
+
+```swift
+let search = try await viewer.search(for: document)
+
+let events = search.events
+let progress = Task {
+  for await event in events {
+    if case let .progressChanged(change) = event {
+      print("\(Int(change.pagesSearched)) of \(Int(change.pageCount)) pages searched")
+    }
+  }
+}
+
+do {
+  // A four-digit year, starting from the first page.
+  let years = SearchQuery(text: #"\b(19|20)\d{2}\b"#, regex: true)
+  let result = try await search.search(years, from: viewer.pages(of: document).first?.page)
+  print("\(result.hitCount) years on \(try await search.pagesWithHits().count) pages")
+} catch where error.code == .invalidInput {
+  print("Not a pattern search can run: \(error.detail)")
+}
+progress.cancel()
+```
+
+A regular expression uses JavaScript's syntax in Unicode mode, without lookaround and
+backreferences, in at most 512 characters. `\d`, `\w` and `\b` know only ASCII. `matchCase` and `wholeWord` work with it;
+`matchDiacritics` and `ignoreWhitespace` don't. Any of these that search can't run, and a pattern
+with a mistake in it, throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc) with the reason in `detail`. There's
+no call that checks a pattern first, so run the search and show the error.
+
+### Progress and results
+
+`.progressChanged` in [`SearchCapability/events`](/docs/native/apple/reference/embedpdf#api-e0b373663fecf99d64f58442) reports a long scan, as above, and
+[`SearchCapability/status()`](/docs/native/apple/reference/embedpdf#api-ff98f593eec5966c1d69d4a5) and [`SearchCapability/progress()`](/docs/native/apple/reference/embedpdf#api-196bd747e58faff6338d55dc) answer at any time. Hits arrive as
+pages are scanned: [`SearchCapability/hits(on:)`](/docs/native/apple/reference/embedpdf#api-fa9da7abbde53819316f37df) lists them, for one page or all, and
+[`SearchCapability/pagesWithHits()`](/docs/native/apple/reference/embedpdf#api-7419ee0e3b675314e3993b3e) has the pages. In SwiftUI, `SearchModel` in `EmbedPDFModels`
+mirrors all of it:
+
+```swift
+struct SearchResults: View {
+  let model: SearchModel
+
+  var body: some View {
+    List(Array(model.hits.enumerated()), id: \.offset) { index, hit in
+      Button {
+        Task { await model.goToHit(index) }
+      } label: {
+        VStack(alignment: .leading) {
+          if let snippet = hit.snippet {
+            Text(snippet.before) + Text(snippet.matched).bold() + Text(snippet.after)
+          }
+          Text("Page \(hit.pageIndex + 1)").font(.caption).foregroundStyle(.secondary)
+        }
+      }
+    }
+    .overlay(alignment: .bottom) {
+      if model.status == .searching, model.progress.pageCount > 0 {
+        ProgressView(value: model.progress.pagesSearched, total: model.progress.pageCount).padding()
+      }
+    }
+  }
+}
+```
+
+`SearchModel` searches with the default options. For the others, call
+[`SearchCapability/search(_:from:)`](/docs/native/apple/reference/embedpdf#api-fc814eae0717a410bb6f2757) on the same document, and the model follows the session.
+
+The plugin searches again by itself after an edit made through the package. Call
+[`SearchCapability/refresh()`](/docs/native/apple/reference/embedpdf#api-4ee275a19dca256740922963) only for a change it can't see.
+
+### Draw the matches
+
+A match that wraps covers part of two lines. Draw one box per entry in the [`SearchHit`](/docs/native/apple/reference/embedpdf#api-089b6087cd43870790678cfe)'s
+`segments`, not one around its `bounds`, which would cover both lines from edge to edge. Each
+segment has a `rect`, and a `quad` that follows turned text, both in page space.
+
+`SearchHighlightOverlay` in `EmbedPDFUI` does this, and `PDFReaderView` includes it. It takes no
+touches. To let people tap a match, lay clear shapes over the segments from the reader's
+`pageOverlay`:
+
+```swift
+struct TappableMatches: View {
+  let search: SearchModel
+  let page: StageVisiblePage
+  let info: PageInfo
+
+  var body: some View {
+    ForEach(Array(search.hits.enumerated()), id: \.offset) { index, hit in
+      if hit.page == page.page {
+        ForEach(Array(hit.segments.enumerated()), id: \.offset) { _, segment in
+          let frame = page.localRect(segment.rect, info: info)
+          Color.clear
+            .contentShape(.rect)
+            .frame(width: frame.width, height: frame.height)
+            .onTapGesture { Task { await search.goToHit(index) } }
+            .position(x: frame.midX, y: frame.midY)
+        }
+      }
+    }
+  }
+}
+```
+
+### Where a match lands
+
+Moving to a hit scrolls it to 35% from the top of the view, animated, and leaves the zoom alone.
+`SearchConfig(reveal:)` changes that for every move, and the `reveal` argument for one. The `reveal`
+and `highlight` settings can also change later, with [`SearchCapability/updateSettings(_:)`](/docs/native/apple/reference/embedpdf#api-1e1a59ffcd43a16f58321a30). The
+highlight's colors are `#ffd500`, and `#ff9632` for the active hit.
+
+## Read text
+
+[`SelectionCapability/readText(in:)`](/docs/native/apple/reference/embedpdf#api-966c882d012c25a6247850bb) reads a range and leaves the user's selection alone, so it's
+the call for an export or an index:
+
+```swift
+let selection = try await viewer.selection(for: document)
+let pages = try await viewer.pages(of: document)
+
+var text: [String] = []
+for info in pages {
+  // An index past the page's last character stops at the end of the page.
+  let wholePage = SelectionTextRange(
+    start: SelectionTextPosition(page: info.page, index: 0),
+    end: SelectionTextPosition(page: info.page, index: .max))
+  text.append(try await selection.readText(in: wholePage))
+  print("Read \(text.count) of \(pages.count) pages")
+}
+```
+
+Going page by page keeps memory low and gives you progress to show. For a short document,
+[`SelectionCapability/selectAll()`](/docs/native/apple/reference/embedpdf#api-f82beac17762b97abc53f989) and [`SelectionCapability/readText()`](/docs/native/apple/reference/embedpdf#api-ef8e33c34339364eaa7d8783) do it in two calls, at
+the cost of replacing the selection.
+
+Both reads need `doc.text.copy`; [`SelectionCapability/canCopy()`](/docs/native/apple/reference/embedpdf#api-cd19140d5282b968ff054522) checks it.
+
+> Warning: That check guards your interface, not the file. Anyone who has the PDF's bytes can read
+> its text with another program. See [Security](/docs/native/apple/security).
 
 ## Select text
 
@@ -60,11 +215,130 @@ the selection's geometry and text. [`SelectionCapability/select(_:)-(SearchHit)`
 search hit's characters, as the snippet above does.
 
 [`SelectionCapability/rects(on:)`](/docs/native/apple/reference/embedpdf#api-8d76227418d8217f3978b8ed) gives the selection's boxes on one page, in page space, to
-draw a highlight. [`SelectionCapability/readText()`](/docs/native/apple/reference/embedpdf#api-ef8e33c34339364eaa7d8783) reads the selected text, pages joined with
+draw a highlight. The boxes need the page's text to be loaded, and
+showing the page doesn't load it. Until then `rects(on:)`, `segments(on:)`, `anchor()` and the ends in
+`snapshot()` can be empty right after a select, so call [`SelectionCapability/ensureLoaded(_:)`](/docs/native/apple/reference/embedpdf#api-cfd2835343a439512173a986) for the
+page first. [`SelectionCapability/readText()`](/docs/native/apple/reference/embedpdf#api-ef8e33c34339364eaa7d8783) doesn't need that. It reads the selected text, pages joined with
 a newline. Reading text needs `doc.text.copy`; selecting needs `doc.text.select`.
 
 Indices are PDFium character indices, the space search hits use, not offsets into a Swift
-`String`.
+`String`. The two drift apart at emoji, line breaks and hyphens that split a word. To get part of
+a page's text, pass the indices to [`SelectionCapability/readText(in:)`](/docs/native/apple/reference/embedpdf#api-966c882d012c25a6247850bb) instead of slicing a string
+you read earlier.
+
+### Select from code
+
+[`SelectionCapability/select(_:)-(SelectionInput)`](/docs/native/apple/reference/embedpdf#api-af25d52048c03b521d01489e) takes `.range(range:)`, which can cross pages,
+or `.span(page:start:count:)` on one page. [`SelectionCapability/selectPage(_:)`](/docs/native/apple/reference/embedpdf#api-2574c6e9631ed5502ac3693d) and
+[`SelectionCapability/selectAll()`](/docs/native/apple/reference/embedpdf#api-f82beac17762b97abc53f989) need no indices.
+
+For a double or triple tap, use [`SelectionCapability/selectWord(at:on:)`](/docs/native/apple/reference/embedpdf#api-7d92f637235c4a60411162da) and
+[`SelectionCapability/selectLine(at:on:)`](/docs/native/apple/reference/embedpdf#api-660859e177e4b98f403aa2b5) with a point in page space. They work on pages whose
+text is loaded and return `false` on others, so load it first:
+
+```swift
+try await selection.ensureLoaded(page)
+if try await selection.selectWord(at: point, on: page) {
+  print(try await selection.readText())
+}
+```
+
+### Turned and right-to-left text
+
+[`SelectionCapability/rects(on:)`](/docs/native/apple/reference/embedpdf#api-8d76227418d8217f3978b8ed) gives upright boxes, which are too large for text set at an
+angle. [`SelectionCapability/segments(on:)`](/docs/native/apple/reference/embedpdf#api-4ccef1a92ffa5b50b3e52686) has a `quad` per run of text that follows the angle.
+Its `advance` is 1 when the text runs along the quad's top edge from left to right, and -1 for
+Arabic and Hebrew, whose text starts at the right end.
+
+That's all the layout there is: the package doesn't give you the box of each character, or the
+page's fonts and runs.
+
+### Show a menu at the selection
+
+[`SelectionCapability/anchor()`](/docs/native/apple/reference/embedpdf#api-0a28e6184daed9452366c236) has the page and the bounds to place a menu by:
+
+```swift
+import EmbedPDF
+import EmbedPDFUI
+import SwiftUI
+
+struct ReaderWithSelectionMenu: View {
+  let model: PDFReaderModel
+  let copy: (String) -> Void
+
+  var body: some View {
+    PDFReaderView(model: model) { page, session in
+      SelectionMenu(session: session, page: page, copy: copy)
+    }
+  }
+}
+
+struct SelectionMenu: View {
+  let session: PDFReaderModel.Session
+  let page: StageVisiblePage
+  let copy: (String) -> Void
+  @State private var anchor: SelectionAnchor?
+
+  var body: some View {
+    ZStack {
+      if let anchor, anchor.page == page.page, session.selection?.isSelecting == false,
+        let info = session.pageInfo(for: page)
+      {
+        let frame = page.localRect(anchor.bounds, info: info)
+        HStack {
+          Button("Copy") { Task { await copyText() } }
+          Button("Highlight") { Task { await highlight() } }
+        }
+        .buttonStyle(.bordered)
+        .padding(6)
+        .background(.regularMaterial, in: .capsule)
+        .fixedSize()
+        .position(x: frame.midX, y: frame.minY - 28)
+      }
+    }
+    .task(id: session.selection?.rects) {
+      let selection = try? await session.viewer.selection(for: session.document)
+      anchor = try? await selection?.anchor()
+    }
+  }
+
+  private func copyText() async {
+    // Throws `permission-denied` when the document forbids copying.
+    guard let selection = try? await session.viewer.selection(for: session.document),
+      let text = try? await selection.readText()
+    else { return }
+    copy(text)
+  }
+
+  private func highlight() async {
+    let annotations = try? await session.viewer.annotations(for: session.document)
+    // One highlight per page the selection covers. It clears the selection afterwards.
+    _ = try? await annotations?.drafts.createFromSelection(tool: .highlight)
+  }
+}
+```
+
+## Highlight text for good
+
+A selection or a search match is only drawn on screen. To write it into the PDF, make it an
+annotation, with the annotation plugin installed.
+[`AnnotationDraftsCapability/createFromSelection(tool:clear:)`](/docs/native/apple/reference/embedpdf#api-450c257aa71bcaff09aa4e56) marks the selection, as the menu
+above does, with one annotation per page. It skips pages whose text isn't loaded, so after `selectAll()` or another
+select in code, call [`SelectionCapability/ensureLoaded(_:)`](/docs/native/apple/reference/embedpdf#api-cfd2835343a439512173a986) for each page first. On a long document, the list it
+returns can miss some of the new annotations ([Annotations](/docs/native/apple/annotations)). It takes the other text markup tools too, such as
+[`ToolID/underline`](/docs/native/apple/reference/embedpdf#api-df59fde99da8ccfe94376344). For search matches, build the highlight from the segments:
+
+```swift
+let search = try await viewer.search(for: document)
+let annotations = try await viewer.annotations(for: document)
+for hit in try await search.findAll(SearchQuery(text: "page")) {
+  // One quad per line of the match.
+  let highlight = HighlightAnnotationDraft(quadPoints: hit.segments.map(\.quad), color: "#ffd500")
+  _ = try await annotations.create(highlight, on: hit.page)
+}
+```
+
+[Annotations](/docs/native/apple/annotations) covers changing them afterwards.
 
 ## Gestures and events
 
@@ -81,3 +355,14 @@ selection.
 For a find bar or a drag-to-select overlay in your own interface, `EmbedPDFModels` has
 `SearchModel` and `TextSelectionModel`, and `EmbedPDFUI` has `SearchBar`,
 `SearchHighlightOverlay` and `TextSelectionOverlay` built on them.
+
+The overlay draws no handles at the ends of a selection. To add them, take the ends from
+[`SelectionCapability/snapshot()`](/docs/native/apple/reference/embedpdf#api-bbfeebaa894e23e61d0ed570), whose `start` and `end` each have a `rect`, and call
+[`SelectionCapability/extend(to:on:)`](/docs/native/apple/reference/embedpdf#api-5ce85985e5f9777c83be1fb0) as the end handle is dragged. That moves the end the selecting
+finished at, which is the `start` after a drag backward. When the snapshot's `direction` isn't
+`.forward`, select its range again with [`SelectionCapability/select(_:)-(SelectionInput)`](/docs/native/apple/reference/embedpdf#api-af25d52048c03b521d01489e) first.
+
+The overlay also takes its color as `tint`, and ignores the `color` and `handles` in
+`SelectionSettings`; those are for a view of your own. The third setting, `dragThresholdPx`, is how
+far a press moves before it starts to select, 4 by default. It counts only for pointer samples you
+send through [`InteractionCapability/dispatchPointer(_:)`](/docs/native/apple/reference/embedpdf#api-da9bd9dea9c0c5e012a462d6), not for the overlay's gestures.

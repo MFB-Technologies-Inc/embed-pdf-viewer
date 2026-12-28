@@ -194,7 +194,7 @@ extension AnnotationInfo {
     public let box: Rect
     /// `free-text`, `free-text-callout` or `free-text-typewriter`.
     public let intent: AnnotationIntent
-    /// The body font, reported as a standard name, a registered font key, or its family name.
+    /// The body font, reported as a standard name or its family name.
     public let fontFamily: String
     /// The body text size in points. Defaults to 12 when the file has no positive size.
     public let fontSize: Double

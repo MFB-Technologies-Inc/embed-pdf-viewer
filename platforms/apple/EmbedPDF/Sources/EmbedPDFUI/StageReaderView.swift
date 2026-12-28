@@ -11,9 +11,10 @@ import SwiftUI
 /// touches as pointer input. A drag pans under the default tool and goes to
 /// the active tool under any other
 /// (``StageReaderModel/forwardsDrags``); the route is chosen when the drag
-/// starts and holds until it ends. A tap goes to the hub once either way: as
+/// starts and holds until it ends. A tap goes to the hub as
 /// ``StageReaderModel/tapped(at:)`` when its touch pans, and as the
-/// forwarded drag's own down and up when it does not. A forwarded drag the
+/// forwarded drag's own down and up when it does not; a quick tap under a
+/// tool can arrive both ways. A forwarded drag the
 /// system cancels is cancelled at the hub too, so the tool does not commit
 /// it, and so is one a pinch joins: its first finger draws nothing.
 ///

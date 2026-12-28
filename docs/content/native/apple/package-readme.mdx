@@ -25,7 +25,7 @@ For a `Package.swift` dependency, replace `<tag>` with your chosen version.
 Depend on `EmbedPDF` for the viewer, `EmbedPDFModels` for observable models,
 and `EmbedPDFUI` for the SwiftUI views.
 
-SwiftPM downloads the prebuilt engine, about 332 MiB, so nothing builds Rust. It needs Xcode 27.1
+SwiftPM downloads the prebuilt engine, about 124 MiB, so nothing builds Rust. It needs Xcode 27.1
 or later.
 
 ## Quick start
@@ -53,7 +53,7 @@ struct ReaderScreen: View {
 
 The full documentation, with the API reference, is at
 [https://mfb-technologies-inc.github.io/embed-pdf-viewer/swift/](/docs/native/apple). Its source is the three DocC
-catalogs under `EmbedPDF/Sources/`, and these are its articles:
+catalogs under `EmbedPDF/Sources/`. Start with these articles:
 
 * [Getting started](/docs/native/apple/getting-started)
 * [Opening and saving documents](/docs/native/apple/opening-and-saving)
@@ -61,8 +61,8 @@ catalogs under `EmbedPDF/Sources/`, and these are its articles:
   permissions, events, errors, cancelling and profiling
 * [Plugins](/docs/native/apple/plugins)
 * [Text](/docs/native/apple/text): search and selection
-* [Annotations](/docs/native/apple/annotations): drafts, links,
-  measurement, stamps and redaction
+* [Annotations](/docs/native/apple/annotations): drafts and
+  links, and from there tools, comments, stamps, measurements and redaction
 * [Forms and signatures](/docs/native/apple/forms-and-signatures)
 * [Pages, outline, attachments, metadata and history](/docs/native/apple/document-structure)
 * [Using the models with UIKit and AppKit](/docs/native/apple/embed-pdf-models/using-models-with-ui-kit-and-app-kit)
@@ -79,7 +79,7 @@ The rest of this file is for people changing the package in this repository.
 
 ### The engine pin and local modes
 
-Both manifests pin the engine release `apple-engine-d180c7cfc165e8bc`:
+Both manifests pin the same `apple-engine-<hash>` release:
 `platforms/apple/EmbedPDF/Package.swift:9` and the repository-root
 `Package.swift:16`. SwiftPM downloads that binary by default, so nothing builds
 Rust, and the package's tests and the demo run on it.
@@ -112,7 +112,7 @@ concurrency clean. The handwritten targets use Swift 6 mode.
 `Package.swift` and the handwritten sources and tests are tracked. The
 XCFramework, `Sources/EmbedPDFBindings/` and every `Tests/*/Fixtures/` are
 generated, and `platforms/apple/.gitignore` keeps them out of the repository.
-The packaged engine ZIP is approximately 332 MiB with all four slices.
+The packaged engine ZIP is approximately 124 MiB with all three slices.
 Generated bindings and binaries are verified build outputs, not reviewable
 handwritten sources.
 
@@ -127,9 +127,9 @@ take the engine's own payload: `ViewerConfigBuilder.annotation(settingsJSON:)`, 
 and `addWidget(to:placementJSON:)` overloads. Needing the raw generated API means asking us for a
 typed member, not importing the bindings.
 
-We decided against an `EmbedPDFBindings` library product, on 2026-11-10. It would make all 710
-public generated types API. Every Rust change to a record, method or callback interface would then
-be a break consumers see, where today only the 539 types that `EmbedPDF` re-exports are. It would
+We decided against an `EmbedPDFBindings` library product, on 2026-11-10. It would make every
+public generated type API. Every Rust change to a record, method or callback interface would then
+be a break consumers see, where today only the types that `EmbedPDF` re-exports are. It would
 also leave the module half-usable: the linker settings (`c++`, `CoreFoundation`, `CoreGraphics`,
 `Foundation`, and `AppKit` on macOS) live on the `EmbedPDFBindings` target in the source layout
 (`platforms/apple/EmbedPDF/Package.swift:36-42`), but in the binary layouts that target is a
@@ -141,17 +141,15 @@ if a typed member can't cover a real use.
 
 This isn't a hard wall. `EmbedPDF` writes `public import EmbedPDFBindings` in the files that
 re-export, so a client that imports only `EmbedPDF` sees the generated types below, and
-`ProductsTests` fails if either manifest gains a `.library`. We checked by compiling a file that
-imports only `EmbedPDF` and names each of the 710 generated public types unqualified:
+`ProductsTests` fails if either manifest gains a `.library`:
 
-* 539 resolve, through the same-name `public typealias X = EmbedPDFBindings.X` lines in
+* Most resolve, through the same-name `public typealias X = EmbedPDFBindings.X` lines in
   `Sources/EmbedPDF/Exports.swift` and `Sources/EmbedPDF/Plugins/*.swift`. `RenderSnapshot`
-  also resolves, but to the handwritten `EmbedPDF.RenderSnapshot` (`Plugins/Render.swift:58`),
+  also resolves, but to the handwritten `EmbedPDF.RenderSnapshot` (`Plugins/Render.swift`),
   not the generated type.
-* 170 don't: `ViewerHost`, `CancelToken`, `Subscription` and `PdfError`, 60 `*Handle` and
-  `*HandleProtocol` types, 22 `*EventListener` types, 45 `*Impl` types, 17 other `*Protocol`
-  types, and 22 more records and callback types such as `PdfEngine`, `RenderBatch` and
-  `ViewerDelegate`.
+* The rest don't: `ViewerHost`, `CancelToken`, `Subscription` and `PdfError`, the `*Handle`,
+  `*HandleProtocol`, `*EventListener` and `*Impl` types, most other `*Protocol` types, and some
+  records and callback types such as `PdfEngine`, `RenderBatch` and `ViewerDelegate`.
 
 Three of the names that resolve are there so you can write your own fetcher: `DocumentFetcher`,
 `DocumentFetchCompletion` and `DocumentFetchCancellation`, aliased in
@@ -162,7 +160,7 @@ are generated types, so their shape follows the engine's interface, not a protoc
 
 Could UniFFI hide the generated layer instead, so we'd get this by construction? Not with 0.32.0,
 the version pinned as `=0.32.0` in `crates/uniffi-bindgen/Cargo.toml:14`, each plugin crate
-(for example `crates/plugins/form/Cargo.toml:44`) and `Cargo.lock:2343-2344`. The Swift `Config`
+(for example `crates/plugins/form/Cargo.toml`) and `Cargo.lock`. The Swift `Config`
 (`uniffi_bindgen-0.32.0/src/bindings/swift/gen_swift/mod.rs:167-189`) has `module_name`,
 `ffi_module_name`, `generate_immutable_records`, `omit_argument_labels`, `exclude`, `rename` and
 the conformance switches, but no access-level option. The templates write `public` literally
@@ -210,8 +208,8 @@ node scripts/publish-engine-payload.mjs --only apple
 
 It wants a clean, committed tree, since the release notes record `HEAD`. It first checks
 `APPLE_CRATES` in `apple-engine-hash.sh` against what `epdf-viewer-host` links according to
-`cargo metadata`, and stops on a mismatch. On exit 1 it builds the fork's `ios-arm64` and
-`ios-sim-arm64` slices (cached under `perf-compare/.work`, or `PERF_WORK_DIR`), then runs
+`cargo metadata`, and stops on a mismatch. On exit 1 it builds the fork's `ios-arm64`,
+`ios-sim-arm64`, `darwin-static-arm64` and `darwin-static-x64` slices (cached under `perf-compare/.work`, or `PERF_WORK_DIR`), then runs
 `build-xcframework.sh` and `package-engine-framework.sh`. Then it runs the `EmbedPDF-Package`
 tests against the packaged framework with `EMBEDPDF_PREBUILT_ENGINE=local`, so a broken framework
 never reaches a release. Last, it creates `apple-engine-<hash>` with the zip and its `.sha256`, and
@@ -269,8 +267,6 @@ The articles state behaviour these tests hold in place:
   opens a URL document through it.
 * `AnnotationKindDraftTests` writes every typed draft and patch member through the engine and
   fails if one doesn't come back.
-* `AliasRemovalTests` fails if `PDFDocument` or `Annotation` is deleted early or its message
-  stops saying it will be removed.
 * `Tests/EmbedPDFUITests/StageReaderModelTests.swift` pins the long-press pan:
   `aTapThatMovesWithinTenPointsLeavesADoubleTapZooming` and
   `withPanBeginsOnMovementThePanStartsAtTheCrossingWithNoJump` with
@@ -280,7 +276,7 @@ The articles state behaviour these tests hold in place:
   `Tests/EmbedPDFModelsTests/StagePointerForwarderTests.swift` pins one ink annotation after the
   lift.
 * `neighboursShareTheGapBetweenThem` in `Tests/EmbedPDFUITests/FormLayerTests.swift` pins the
-  form layer's halfway rule. `FormLayer.hitOutsets(of:minimum:)`, which is `package` access, sets
+  form layer's halfway rule. `FormLayer.hitOutsets(of:within:minimum:)`, which is `package` access, sets
   the reach.
 * `EmbedPDFDemoUITests/FormLayerTests.swift` drives the form layer in the demo, which opens
   `form_fields.pdf` with `.forms` when launched with `--form-fields`.
@@ -372,9 +368,8 @@ in `Exports.swift`, and Swift rejects that over an `internal import`: with
 declared public because its underlying type uses an internal type", and a public
 signature in `PDFViewer.swift` that uses an alias reports "'DocumentInfo' aliases
 'EmbedPDFBindings.DocumentInfo' and cannot be used here because
-'EmbedPDFBindings' was not imported publicly". So `Exports.swift` and
-`PDFViewer.swift` use `public import EmbedPDFBindings`, and every other file
-keeps `internal import`.
+'EmbedPDFBindings' was not imported publicly". So a file whose public
+declarations name a generated type uses `public import EmbedPDFBindings`.
 
 The cost is that the generated records, enums and callback protocols
 re-exported by `Exports.swift` and `Plugins/*.swift` become API. `ViewerHost` and the plugin
@@ -416,7 +411,7 @@ in `Project.swift`.
 ### Profiling the demo app
 
 `EmbedPDF` emits `os_signpost` intervals under Points of Interest (subsystem
-`com.embedpdf`): `open`, `pages`, `search`, `hits`, and `renderPage` split into
+`com.embedpdf`): `open`, `save`, `pages`, `search`, `hits`, and `renderPage` split into
 `renderPage.rust` (the call into Rust, including the kernel and engine threads) and
 `renderPage.cgImage` (wrapping the pixels). They show up in any Instruments template that
 has the Points of Interest track, Time Profiler included.
@@ -443,8 +438,9 @@ signpost durations; don't trust its frame times or hitch counts.
 
 ### Audited API coverage
 
-`swift-api-coverage.json` accounts for 873 public members across 31 Rust plugin-directory
-crates and the kernel: 737 mapped members and 136 explicit exclusions. The nine
+`swift-api-coverage.json` accounts for the public members of the Rust plugin-directory
+crates and the kernel, each mapped or explicitly excluded.
+`check-swift-api-coverage.py` prints the counts. The
 pure libraries are classified as owner-consumed code without fictional plugin APIs.
 The checker inventories public kernel `Documents` operations and `Kernel` methods,
 including viewer settings; internal kernel types are classified separately.
@@ -453,7 +449,7 @@ of Swift methods. Open form payload overloads are checked alongside typed conven
 matched by Swift argument label so removing one overload cannot hide behind the other.
 
 Delivered workflows include document lookup/order/retry/URL loading and layer
-save/open, live settings/read/update/reset for 13 plugins, command disabling and
+save/open, live settings/read/update/reset for 15 plugins, command disabling and
 refusal details, named-action permission checks, annotation bundle import/export
 and selected-link edits, independent form widget edits/deletion and calculation
 order, snapshots with cancellable owned images, and native zoom boxes. Rust owns
