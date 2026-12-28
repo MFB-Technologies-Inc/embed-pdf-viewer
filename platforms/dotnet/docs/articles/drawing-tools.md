@@ -155,8 +155,8 @@ document only. A tool that extends one it can't find, or sets a default its kind
 
 | Member | What it sets | Left out |
 |---|---|---|
-| `id` | The tool's id. One that's taken changes that tool | Required |
-| `extends` | The tool to start from, defined earlier. Everything but its `meta` is copied | Starts from nothing |
+| `id` | The tool's id | Required |
+| `extends` | The tool to start from, defined earlier. Everything but its `meta` and `preset` is copied | Starts from nothing |
 | `subtype` | The kind of annotation it makes, such as `line` | The base's, or the `id` |
 | `defaults` | The fields a new annotation starts with, over the base's | The base's |
 | `flags` | The [flags](annotations.md#flags) it starts with, such as `{"print": false}` | The base's |
@@ -167,11 +167,14 @@ document only. A tool that extends one it can't find, or sets a default its kind
 | `ghost` | A preview under the pointer: `true`, `false` or `{"opacity": 0.3}`. .NET [can't read it](#what-the-packages-dont-draw), so it shows nothing until you draw one | The base's, or `false` |
 | `upright` | `true` turns what it places to read level on a page that's shown turned; `false` lays it along the page | The base's, or `false` |
 | `afterCreate` | [What happens after drawing](#what-happens-after-drawing) | The base's, then the settings |
-| `source` | What a stamp or attachment tool places: `{"kind": "bytes", "source": {"$bytes": "…"}}` with the file as base64, or `{"kind": "prompt"}` to ask your app | The base's |
+| `source` | What a stamp or attachment tool places: `{"kind": "bytes", "source": {"$bytes": "…"}}` with the file as base64, or `{"kind": "prompt", "accept": "image/png,image/jpeg"}` to ask your app, with the file types to offer | The base's |
 | `ink` | `groupStrokesMs` and `straighten`, see [Join and straighten ink](#join-and-straighten-ink) | The base's |
 | `selection` | What it does with selected text: `{"kind": "markup"}`, or `{"kind": "text-edit"}` with an `operation` of `insert` or `replace` | The base's |
 | `enables` | A list of behavior tags, which replaces the base's | The base's, or none, and then the tool does nothing |
 | `meta` | Anything of yours, such as a label for a toolbar | Nothing |
+
+An entry without `extends` whose `id` is taken changes that tool, and every member it leaves out keeps
+its value, `preset` and `meta` too. With `extends` it replaces the tool.
 
 Extend a built-in tool rather than start from nothing, and you never need `enables`.
 
@@ -473,9 +476,12 @@ repeating the first point. When there's no value, `Reason` says why:
 | `NoDistanceFormat`, `NoAreaFormat`, `InvalidFormat` | Its scale lacks a usable unit |
 | `InvalidGeometry` | The shape has no area, such as one whose edges cross |
 
-No call formats a number of your own, such as the total of several walls, the way a scale does. Add
-up each `Readout.Value`, which is in the first unit of the scale's `Distance` or `Area` formats, and
-write the text yourself. The formats are in the `Measure` that `GetPageScaleAsync` returns.
+No call formats a number of your own, such as the total of several walls, the way a scale does, so
+write that text yourself. Each `Readout.Value` is in the unit of that annotation's own scale, which
+can differ from the page's and from the next annotation's. Its scale is `Measure` in the details,
+such as `Line` or `Polygon` on <xref:EmbedPDF.AnnotationInfo>, and the unit is the `Unit` of the first
+entry in `Distance`, or in `Area` for an area. Add up only values with the same unit: a sum of meters
+and centimeters is wrong, and no error says so.
 
 The label is the annotation's `Contents`. The engine writes it, and rewrites it when the shape or the
 scale changes, so text you set there doesn't stay. A patch says how it's shown. Here `distance` is

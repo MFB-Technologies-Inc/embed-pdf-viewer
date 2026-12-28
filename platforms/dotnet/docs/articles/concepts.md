@@ -169,10 +169,11 @@ To follow whether the document has unsaved edits, count these events, as
 shows. [What an undo covers](document-structure.md#what-an-undo-covers) says which changes can be
 taken back.
 
-Outline and attachment `Changed` events carry a <xref:EmbedPDF.DocumentEventOrigin>: who made the
-change and when, which transaction it belongs to, and which change it undoes. Its `Kind` is always
-`Local` in these events, because [sync](sync.md) carries only annotations. Form events have the same
-as JSON, in `OriginJson`. Annotation and metadata events have no origin.
+Outline and attachment `Changed` events carry a <xref:EmbedPDF.DocumentEventOrigin>: when the
+change was made, which transaction it belongs to, and which change it undoes. In these events its
+`Kind` is always `Local`, because [sync](sync.md) carries only annotations, and its `Subject`, meant
+for who made the change, is always `null`. Form events have the same as JSON, in `OriginJson`.
+Annotation and metadata events have no origin.
 
 The streams don't all buffer the same way, and it matters for a reader that falls behind:
 
