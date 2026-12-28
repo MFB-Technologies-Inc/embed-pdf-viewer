@@ -1284,6 +1284,55 @@ struct FormLayerModelTests {
     try await viewer.destroy()
   }
 
+  /// A settings change sends no form event, but the state revision it makes
+  /// reads the loaded boxes again: an app that locks its form this way gets
+  /// disabled boxes without a call of its own.
+  @Test
+  func aSettingsChangeReachesTheLoadedBoxes() async throws {
+    let opened = try await opened()
+    let observing = try await started(opened)
+    defer { observing.cancel() }
+    await opened.model.load(opened.page0)
+    let boxes = { @MainActor @Sendable in opened.model.items(on: opened.page0) }
+    #expect(boxes().contains { !$0.disabled })
+    try await expectObserved({ boxes().allSatisfy(\.disabled) }, equals: true) {
+      try await opened.form.updateSettings(FormSettingsPatch(fillable: FormFillable.none))
+    }
+    // A press on the box as the layer shows it now leaves it checked.
+    let box = try await item("subscribe", in: opened)
+    await opened.model.press(box)
+    #expect(try await opened.form.value(of: box.fieldRef) == .checked(checked: true))
+
+    try await expectObserved({ boxes().contains { !$0.disabled } }, equals: true) {
+      try await opened.form.updateSettings(FormSettingsPatch(fillable: .all))
+    }
+    try await expectObserved({ boxes().contains { $0.accent?.color == "#00ff00" } }, equals: true) {
+      try await opened.form.updateSettings(
+        FormSettingsPatch(fields: FormFieldSettingsPatch(tintColor: "#00ff00", clearAnyoneTintColor: true)))
+    }
+    try await opened.viewer.destroy()
+  }
+
+  /// A settings change made while nothing follows the form reaches the
+  /// loaded boxes when `start()` runs again.
+  @Test
+  func aSettingsChangeBetweenSessionsReachesTheLoadedBoxes() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    let first = try await started(opened)
+    first.cancel()
+    await first.value
+    try await opened.form.updateSettings(FormSettingsPatch(fillable: FormFillable.none))
+    var second: Task<Void, Never>?
+    try await expectObserved(
+      { opened.model.items(on: opened.page0).allSatisfy(\.disabled) }, equals: true
+    ) {
+      second = Task { await opened.model.start() }
+    }
+    second?.cancel()
+    try await opened.viewer.destroy()
+  }
+
   /// A reload reads the loaded pages one by one; a page unloaded while an
   /// earlier one is read stays out.
   @Test
