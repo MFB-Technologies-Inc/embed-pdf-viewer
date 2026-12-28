@@ -122,9 +122,10 @@ Writing a locked field throws `permission-denied`, `canFill(_:)` answers `false`
 > so does one added later. A document timestamp needs a field of its own, so that's refused as well.
 > Adding a signature field after such a lock is enough to make the signatures already there `.invalid`.
 
-While others still have to sign, use `.include` with the fields that matter. `.exclude` that names every
+When several people sign, use `.include` with the fields that matter, for the last signer too. `.exclude` that names every
 other signature field keeps those working, but still covers any field added later. A lock the PDF brings
-does the same harm, so look at `SignatureInfo.lock` before you sign, and keep `.all` for the last signature.
+does the same harm, so look at `SignatureInfo.lock` before you sign. Use `.all` only
+for a document's one and only signature, with no document timestamp to follow.
 
 ## Timestamp a signature
 

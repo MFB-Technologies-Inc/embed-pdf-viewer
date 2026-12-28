@@ -163,8 +163,10 @@ cancels the task of a call it gives up on. ``SyncStorageOptions`` sets how long 
 | `retryDecisionTimeoutMs` | How long a failed edit waits for ``SyncRecovery/retry()`` | 5 minutes |
 
 The package has no test suite for a storage. Test yours for what loses edits: a second `acquire` of a slot in use
-returns `nil`, a `commit` with an old generation returns `.stale` and changes nothing, the same `commit` twice returns
-`.stored`, and what you load after killing the app is the last batch you answered `.stored` for.
+returns `nil`, a `commit` with an old generation, or one with `changes` from another owner, returns `.stale` and
+changes nothing, and the same `commit` twice returns `.stored`. Then kill the app after several edits. `acquire` has to
+work again, and `load()` has to return the slot with every batch you answered `.stored` for applied in order,
+not only the last: a batch holds just what changed.
 
 When the storage stops an open, the code says why:
 

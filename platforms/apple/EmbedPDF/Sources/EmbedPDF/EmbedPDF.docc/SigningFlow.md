@@ -134,7 +134,8 @@ open for the next signer.
 
 > Warning: The lock that `finish` makes by itself is safe for the other signers. One of your own may not be.
 > `.all`, or an `.exclude` that leaves out a signature field, makes the earlier signatures `.invalid`,
-> and refuses every later signer and document timestamp. Until the last person signs, use `.include`. See
+> and refuses every later signer and document timestamp. Use `.include` instead, for the last
+> person who signs too. See
 > <doc:Signatures>.
 
 | `finish` throws | What happened |

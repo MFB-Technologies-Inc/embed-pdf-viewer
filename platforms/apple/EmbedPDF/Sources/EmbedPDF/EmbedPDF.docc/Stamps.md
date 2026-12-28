@@ -47,8 +47,9 @@ library in a folder. Implement the protocol yourself to keep them elsewhere. Per
 and list in `except` a library you ship with the app, so it isn't stored twice.
 
 A stored file that isn't a usable library is skipped, but `restore` throws when the store can't list its libraries,
-such as when the folder or one of its files can't be read. Catch that on its own, so the rest of your stamps still load. Then tell the
-user their own ones are missing, and that what they make now may not be kept.
+such as when the folder or one of its files can't be read. Catch that on its own, so the stamps you ship still load. Don't persist to that store until a restore succeeds, and don't take the failure for an empty
+store: a library made again with the same `id` would replace the stored one. Tell the user their own stamps are missing, and
+that new ones won't be kept.
 
 ``StampCapability/importLibrary(_:options:)`` takes any PDF that opens without a password. One made as a stamp library keeps its names, and
 in any other PDF each page becomes a stamp called `Stamp1`, `Stamp2` and so on. An imported id that's

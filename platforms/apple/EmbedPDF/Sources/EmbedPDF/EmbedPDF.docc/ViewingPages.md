@@ -40,8 +40,10 @@ all four sides. `gap` is the space between pages. `.world(units:)` grows with th
 doesn't, and the default is `.world(units: 16)`.
 
 Controls that float over the pages need room, or they cover the first and last lines. Raise `padding` to the height
-of the bar. The sides get the same space, which costs width on a phone, so a bar beside the reader is often better.
-Nothing hides your controls while someone reads. Do that yourself: hide them on `.cameraChanged` and show them again on a tap.
+of the bar. At 600 points wide or less the default `compact` rule sets it back to 4, so also pass `responsive: []`, or a rule
+of your own with the padding you need. The sides get the same space, which costs width on a phone, so a bar beside the reader is often better.
+Nothing hides your controls while someone reads. Do that yourself: hide them on `.cameraChanged`, but not on
+the one that comes as the document is first placed, and show them again on a tap.
 
 `pageFrame` keeps room around each page for a label, in view points that don't grow with the zoom:
 
