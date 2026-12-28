@@ -53,6 +53,38 @@ class RedactionTest {
         viewer.destroy()
     }
 
+    /** Without `doc.redact` no apply goes through, and the mark and the text stay. */
+    @Test
+    fun applyingWithoutTheRightToRedactIsPermissionDenied() = viewerTest {
+        val viewer = started(
+            ViewerConfig(
+                scope = listOf("doc.open", "doc.pages.modify", "doc.annotate.modify", "doc.text.search", "doc.text.copy"),
+                search = SearchConfig(), interaction = true, annotation = "", redaction = RedactionConfig(),
+            ),
+        )
+        val document = viewer.open(Fixture.bytes("report"))
+        viewer.annotations(document).refresh()
+        val redaction = viewer.redaction(document)
+        val search = viewer.search(document)
+        val before = search.findAll(SearchQuery(text = "Report")).size
+        assertTrue(before > 0)
+        val page = viewer.pages(document)[0].page
+        val mark = redaction.markPage(page)
+        assertFalse(redaction.canApply())
+        val calls = mapOf<String, suspend () -> Unit>(
+            "applyAll" to { redaction.applyAll() },
+            "apply" to { redaction.apply(listOf(mark.annotationRef)) },
+            "applyPages" to { redaction.applyPages(listOf(page)) },
+        )
+        for ((name, call) in calls) {
+            val error = expectCode(PdfException.Code.PERMISSION_DENIED, name, call)
+            assertTrue("$name: ${error.detail}", "doc.redact" in error.detail)
+        }
+        assertEquals(1, redaction.pendingCount())
+        assertEquals(before, search.findAll(SearchQuery(text = "Report")).size)
+        viewer.destroy()
+    }
+
     @Test
     fun aClosedDocumentsCapabilityThrows() = viewerTest {
         val (viewer, document, redaction, _) = opened()

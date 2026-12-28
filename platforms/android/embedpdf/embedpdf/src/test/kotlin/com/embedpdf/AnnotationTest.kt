@@ -315,6 +315,16 @@ class AnnotationTest {
     }
 
     @Test
+    fun exportingWithoutTheRightToReadAnnotationsIsPermissionDenied() = viewerTest {
+        val config = ViewerConfig(scope = listOf("doc.open", "doc.download"), interaction = true, annotation = "")
+        val (viewer, _, annotations) = opened(config = config)
+        assertFalse(annotations.canRead())
+        val error = expectCode(PdfException.Code.PERMISSION_DENIED) { annotations.export() }
+        assertTrue(error.detail, "doc.annotate.read" in error.detail)
+        viewer.destroy()
+    }
+
+    @Test
     fun deleteLeavesTheAnnotationAndSelectionWhenCancelled() = viewerTest {
         val (annotations, ref, _) = cancellable()
         annotations.selection.select(listOf(ref))

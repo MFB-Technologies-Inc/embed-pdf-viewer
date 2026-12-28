@@ -499,8 +499,7 @@ public class PdfViewer(
      * The answer is the document's security as the engine enforces it: the
      * viewer's `scope`, and the PDF's own permission flags where the scope
      * grants through `pdf.permissions`. Use it to enable or hide controls.
-     * A call the user may not make is refused as well, except the ones that
-     * apply redactions: ask [RedactionCapability.canApply] before those.
+     * A call the user may not make is refused as well.
      * Signing a field that asks for a certification certifies the document
      * even when `doc.sign.certify` isn't allowed.
      *

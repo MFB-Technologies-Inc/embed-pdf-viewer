@@ -407,6 +407,10 @@ public class AnnotationCapability internal constructor(
      * `$bytes`. Leaving out both filters selects all. Supplied pages and refs
      * contribute their union; an empty list contributes no members and does
      * not override the other filter.
+     *
+     * Needs `doc.annotate.read` ([canRead]) and `doc.download`.
+     *
+     * @throws PdfException with [PdfException.Code.PERMISSION_DENIED] when the user lacks one of them.
      */
     public suspend fun export(refs: List<AnnotationRef>? = null, pages: List<PageRef>? = null): String =
         viewer.callCancellable { token -> handle.export(refs, pages, token) }
