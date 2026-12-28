@@ -91,12 +91,5 @@ export function nativeNavigation(guides, dotnetToc) {
     );
   }
 
-  const links = Object.entries(platforms).map(
-    ([id, name]) => '- [' + name + '](/docs/native/' + id + ')',
-  );
-  files.set(
-    'index.mdx',
-    ['---', 'title: Native SDKs', '---', '', '# Native SDKs', '', ...links, ''].join('\n'),
-  );
   return files;
 }
