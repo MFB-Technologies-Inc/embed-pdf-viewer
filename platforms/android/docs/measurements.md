@@ -283,6 +283,11 @@ val label = (reading as? MeasurementReadingValue)?.readout?.label
 
 There's no such call for a perimeter. Add up the `value` of each segment.
 
+Nor does a call format a number of your own, such as that sum, the way the scale does. Write the text yourself. The
+units are in the scale's `distance` and `area` lists, and a `value` is in the first one of its list. For `measureDistance` and
+`measureArea` the scale is `pageScale(page).measure`. A measurement on the page has its own, such as
+`info.line?.measure`, and that can differ from the page's. So add up only values that are in the same unit.
+
 ## Work with labels
 
 The label is the annotation's `contents`, and it's written for you: it follows the points and the

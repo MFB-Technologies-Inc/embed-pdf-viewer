@@ -149,21 +149,25 @@ public static class Stamps
         return saving;
     }
 
-    public static async Task<bool> RestoreSafely(StampCapability stamps, FileStampLibraryStore store)
+    public static async Task<Registration?> RestoreSafely(StampCapability stamps, FileStampLibraryStore store)
     {
         #region restore-safely
+        Registration? saving = null;
         try
         {
-            await stamps.RestoreAsync(store);
-            return true;
+            var restored = await stamps.RestoreAsync(store);
+
+            // A library that was skipped keeps its file.
+            var skipped = store.List().Select(library => library.Id).Except(restored);
+            saving = await stamps.PersistAsync(store, except: skipped);
         }
         catch (Exception failure)
         {
-            // The folder couldn't be read, so nothing came back. The files are still there.
-            Console.WriteLine($"your saved stamps couldn't be loaded: {failure.Message}");
-            return false;
+            // The folder couldn't be read, so nothing came back. The files are still there: don't write over them.
+            Console.WriteLine($"your saved stamps couldn't be loaded, and new ones won't be kept: {failure.Message}");
         }
         #endregion
+        return saving;
     }
 
     public static async Task LibraryKinds(StampCapability stamps)

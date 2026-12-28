@@ -193,6 +193,12 @@ give a value without creating anything, for a label that follows a drag. For an 
 [`MeasurementCapability/readout(_:)-(AnnotationInfo)`](/docs/native/apple/reference/embedpdf#api-6bb9032450245a54ca544d6a). A [`MeasurementReadout`](/docs/native/apple/reference/embedpdf#api-5e37e0714a731ce58cebfc40) has the `value`, the written
 `label`, and for an area the label of its `perimeter`.
 
+No call writes a number of your own, such as the total of several walls, the way a scale does. Add up the `value`s
+and write the text yourself, but only for measurements with the same unit. Each `value` is in the first unit of that
+measurement's own scale, not the page's, and one page can mix them. The unit is in the `measure` of the
+[`AnnotationInfo`](/docs/native/apple/reference/embedpdf#api-116dd0e075116554b486debd)'s `line`, `polyline` or `polygon`: the `unit` of the first `distance` format, or of the first
+`area` format for an area.
+
 A [`MeasurementReading`](/docs/native/apple/reference/embedpdf#api-fb57ba3007797064af10f8fb) with no value says why:
 
 | Reason                               | What it means                                                                  |

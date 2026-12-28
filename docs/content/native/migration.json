@@ -1,5 +1,5 @@
 {
-  "source": "6d7e9d7cf61e9f59c1eb1ce9d3261328675429cb",
+  "source": "1546927dd788dec0fee9b8227ed9b0a046038d85",
   "pages": [
     {
       "platform": "android",
@@ -13,7 +13,7 @@
     {
       "platform": "android",
       "source": "platforms/android/docs/annotation-types.md",
-      "blob": "b0c6464affc4f412713bb37c0e28c9ae74b3057f",
+      "blob": "70ef95bad80a3c383bb7c6710c538dcc47187fd5",
       "destination": "android/annotation-types.mdx",
       "legacyRoutes": [
         "/android/guides/annotation-types.html"
@@ -22,7 +22,7 @@
     {
       "platform": "android",
       "source": "platforms/android/docs/annotations.md",
-      "blob": "bcb5ce85a998e3b3def662b319ea5480ad174dc3",
+      "blob": "cea5cf0fd6d2fe4e47bf3f4a08f27e3fdea0a601",
       "destination": "android/annotations.mdx",
       "legacyRoutes": [
         "/android/guides/annotations.html"
@@ -40,7 +40,7 @@
     {
       "platform": "android",
       "source": "platforms/android/docs/build-forms.md",
-      "blob": "54aeebed00074fe6ea2c485c9b27787680b97fef",
+      "blob": "3cfced1350bf1c4931a7f4a1016eefb25dbad3fa",
       "destination": "android/build-forms.mdx",
       "legacyRoutes": [
         "/android/guides/build-forms.html"
@@ -85,7 +85,7 @@
     {
       "platform": "android",
       "source": "platforms/android/docs/document-structure.md",
-      "blob": "94385f239249c6017213a9f1d3a5710b40de8913",
+      "blob": "59690a030dbef6e6ff25618e7511f5eab3a19d79",
       "destination": "android/document-structure.mdx",
       "legacyRoutes": [
         "/android/guides/document-structure.html"
@@ -94,7 +94,7 @@
     {
       "platform": "android",
       "source": "platforms/android/docs/forms-and-signatures.md",
-      "blob": "ecb67dba8340616fb566e6aa6fd8031236901c50",
+      "blob": "199e4bc3d5d0812ec4f1d89e5a22c5719f052738",
       "destination": "android/forms-and-signatures.mdx",
       "legacyRoutes": [
         "/android/guides/forms-and-signatures.html"
@@ -103,7 +103,7 @@
     {
       "platform": "android",
       "source": "platforms/android/docs/getting-started.md",
-      "blob": "0df2c9a630a6fe707eec861541c3765779437f10",
+      "blob": "2935a72a650128a4234a07bd7a0e35608c5bc7c9",
       "destination": "android/getting-started.mdx",
       "legacyRoutes": [
         "/android/guides/getting-started.html"
@@ -121,7 +121,7 @@
     {
       "platform": "android",
       "source": "platforms/android/docs/links-and-actions.md",
-      "blob": "73ae1a382304813696c650a50e7dcd0d5e9dd047",
+      "blob": "406c36ecd2d312a8cceabecdc65beece868e83a5",
       "destination": "android/links-and-actions.mdx",
       "legacyRoutes": [
         "/android/guides/links-and-actions.html"
@@ -139,7 +139,7 @@
     {
       "platform": "android",
       "source": "platforms/android/docs/measurements.md",
-      "blob": "8b157d9d2737732e437e6b684f07905a26f162f5",
+      "blob": "6406046ebd1623a1ad8c8e9becfe05ca91c58b45",
       "destination": "android/measurements.mdx",
       "legacyRoutes": [
         "/android/guides/measurements.html"
@@ -148,7 +148,7 @@
     {
       "platform": "android",
       "source": "platforms/android/docs/opening-and-saving.md",
-      "blob": "ae4e4e20f741156284b940faa316b8a475f13a90",
+      "blob": "da0045e723c09a64f2ccdd186f69bdb7d77d4ddf",
       "destination": "android/opening-and-saving.mdx",
       "legacyRoutes": [
         "/android/guides/opening-and-saving.html"
@@ -166,7 +166,7 @@
     {
       "platform": "android",
       "source": "platforms/android/docs/plugins.md",
-      "blob": "0f0e0bf8ecd5c9c20b7ab95a4792bc734da6dfce",
+      "blob": "6c00a0cd0863b72db7119e9bcda393a681493b82",
       "destination": "android/plugins.mdx",
       "legacyRoutes": [
         "/android/guides/plugins.html"
@@ -184,7 +184,7 @@
     {
       "platform": "android",
       "source": "platforms/android/docs/signatures.md",
-      "blob": "1eb8a89cfa97292444aa24ee270553218eee9813",
+      "blob": "808930495661a54ef136ee4165b68edb33d46ca6",
       "destination": "android/signatures.mdx",
       "legacyRoutes": [
         "/android/guides/signatures.html"
@@ -202,7 +202,7 @@
     {
       "platform": "android",
       "source": "platforms/android/docs/stamps.md",
-      "blob": "c3995c75dab3466d54050b66b5fc7463c5c195ed",
+      "blob": "d8c3a3fdbf977967f79dc430574676369302071f",
       "destination": "android/stamps.mdx",
       "legacyRoutes": [
         "/android/guides/stamps.html"
@@ -211,7 +211,7 @@
     {
       "platform": "android",
       "source": "platforms/android/docs/sync.md",
-      "blob": "510974d6db9a0b8603dfd183f61de3a68ca50543",
+      "blob": "1246c6c192adae7d6d190f399aca3329c2373b0d",
       "destination": "android/sync.mdx",
       "legacyRoutes": [
         "/android/guides/sync.html"
@@ -238,7 +238,7 @@
     {
       "platform": "android",
       "source": "platforms/android/docs/viewing.md",
-      "blob": "3dfbaf974df2ea16749a1912e9d23ff821dae238",
+      "blob": "d3ffb2d65ece23be44ffc02fcc0b86ff9df1f373",
       "destination": "android/viewing.mdx",
       "legacyRoutes": [
         "/android/guides/viewing.html"
@@ -291,7 +291,7 @@
     {
       "platform": "apple",
       "source": "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/AnnotationTools.md",
-      "blob": "3e46a137c1209a554c1b18ebd6d277252078e68e",
+      "blob": "bad11975c1798063d1d88dc3ed1297bfb73b9ce8",
       "destination": "apple/annotation-tools.mdx",
       "legacyRoutes": [
         "/swift/documentation/embedpdf/annotationtools"
@@ -300,7 +300,7 @@
     {
       "platform": "apple",
       "source": "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/Annotations.md",
-      "blob": "cbb46a82dce0943c76aa9a958944da2216494633",
+      "blob": "a2e91e007fbd32b2d99d20cfbe2eb4b709bd0a70",
       "destination": "apple/annotations.mdx",
       "legacyRoutes": [
         "/swift/documentation/embedpdf/annotations"
@@ -318,7 +318,7 @@
     {
       "platform": "apple",
       "source": "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/BuildingForms.md",
-      "blob": "b8548e83850bea78148db267343ed9948938025a",
+      "blob": "0df90b4ebe99545ba308b768b2c00f707829d64f",
       "destination": "apple/building-forms.mdx",
       "legacyRoutes": [
         "/swift/documentation/embedpdf/buildingforms"
@@ -345,7 +345,7 @@
     {
       "platform": "apple",
       "source": "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/Concepts.md",
-      "blob": "db3dd7acc4948d3ca29f8f331e9287e8df8cf2ce",
+      "blob": "94c8b628832f85cda572dfa31d2e99bce2dac6c9",
       "destination": "apple/concepts.mdx",
       "legacyRoutes": [
         "/swift/documentation/embedpdf/concepts"
@@ -374,7 +374,7 @@
     {
       "platform": "apple",
       "source": "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/FormData.md",
-      "blob": "f2d7f05f0620c3f9d2b5651a7af2d54fb03a847c",
+      "blob": "560a589f9d456af4db510cd8eaf0ecefe1af57df",
       "destination": "apple/form-data.mdx",
       "legacyRoutes": [
         "/swift/documentation/embedpdf/formdata"
@@ -383,7 +383,7 @@
     {
       "platform": "apple",
       "source": "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/FormsAndSignatures.md",
-      "blob": "bc2dec0b1d321f43102864d986cedc332b0f7646",
+      "blob": "c77f8e48485a4269869116fda7d5a3bb0b275f8b",
       "destination": "apple/forms-and-signatures.mdx",
       "legacyRoutes": [
         "/swift/documentation/embedpdf/formsandsignatures"
@@ -392,7 +392,7 @@
     {
       "platform": "apple",
       "source": "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/FreeText.md",
-      "blob": "96768a18dd70a3ff49de0e7672ee0a72a3c5b708",
+      "blob": "16318eb0855c3a4259ee5e1e3fe38a51f7ef883b",
       "destination": "apple/free-text.mdx",
       "legacyRoutes": [
         "/swift/documentation/embedpdf/freetext"
@@ -401,7 +401,7 @@
     {
       "platform": "apple",
       "source": "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/GettingStarted.md",
-      "blob": "d6fa1f6f20bea39597c9df739e048a97d86bcabe",
+      "blob": "25ede3dfffaffc3dc0dd528387a03e943a9b877d",
       "destination": "apple/getting-started.mdx",
       "legacyRoutes": [
         "/swift/documentation/embedpdf/gettingstarted"
@@ -419,7 +419,7 @@
     {
       "platform": "apple",
       "source": "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/KnownLimits.md",
-      "blob": "4d406411358f9ce00ee1c5103b49d78d0ac6c49b",
+      "blob": "91fd6dd42a2adca2e3a2833b4ae98954a83c65a6",
       "destination": "apple/known-limits.mdx",
       "legacyRoutes": [
         "/swift/documentation/embedpdf/knownlimits"
@@ -428,7 +428,7 @@
     {
       "platform": "apple",
       "source": "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/LinksAndActions.md",
-      "blob": "07df12527bfc3fb12398df08b8fee3954c3936d3",
+      "blob": "c74a9be0283f59705758e85810ae2c1ae75cbba0",
       "destination": "apple/links-and-actions.mdx",
       "legacyRoutes": [
         "/swift/documentation/embedpdf/linksandactions"
@@ -437,7 +437,7 @@
     {
       "platform": "apple",
       "source": "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/Measurements.md",
-      "blob": "c25486b061ce577a5be7d2cc323dba1e485dc0e0",
+      "blob": "16008734d8f323862269d828e5d75f1920b831cb",
       "destination": "apple/measurements.mdx",
       "legacyRoutes": [
         "/swift/documentation/embedpdf/measurements"
@@ -446,7 +446,7 @@
     {
       "platform": "apple",
       "source": "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/OpeningAndSaving.md",
-      "blob": "17ac862cb61b91d9dbe879a2a54806bfd9ff8abb",
+      "blob": "dd2e6512d5d89793b8562d33bb2e34d2aecd1737",
       "destination": "apple/opening-and-saving.mdx",
       "legacyRoutes": [
         "/swift/documentation/embedpdf/openingandsaving"
@@ -464,7 +464,7 @@
     {
       "platform": "apple",
       "source": "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/Pages.md",
-      "blob": "7f388e19adc7b75868777235e8f1fb50bf06e46f",
+      "blob": "3b4715c16471f04a6cf4da41faeff55e848f6ccc",
       "destination": "apple/pages.mdx",
       "legacyRoutes": [
         "/swift/documentation/embedpdf/pages"
@@ -482,7 +482,7 @@
     {
       "platform": "apple",
       "source": "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/Permissions.md",
-      "blob": "ccaee43e52c21875f13b2ac662a05c8d7ea5c0ee",
+      "blob": "ab8993ac9806f37e5fe6d0ed9c74ef1e5c4b0d64",
       "destination": "apple/permissions.mdx",
       "legacyRoutes": [
         "/swift/documentation/embedpdf/permissions"
@@ -500,7 +500,7 @@
     {
       "platform": "apple",
       "source": "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/Redaction.md",
-      "blob": "14844c7878e746b58aadb136f2700532094e996f",
+      "blob": "ad0a2be280716827d5bfd7a73f093e94fa31e4b2",
       "destination": "apple/redaction.mdx",
       "legacyRoutes": [
         "/swift/documentation/embedpdf/redaction"
@@ -509,7 +509,7 @@
     {
       "platform": "apple",
       "source": "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/Rendering.md",
-      "blob": "d25605ad86253b48556111c603113fde51edd621",
+      "blob": "e1ddf649e249e63719083f3cfe77799e997f78bd",
       "destination": "apple/rendering.mdx",
       "legacyRoutes": [
         "/swift/documentation/embedpdf/rendering"
@@ -518,7 +518,7 @@
     {
       "platform": "apple",
       "source": "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/Security.md",
-      "blob": "8b1b357f010cd20056c26db611fa81f6a2284f17",
+      "blob": "61b70e96478793cd89df20d2a77c00e17f1e0ce1",
       "destination": "apple/security.mdx",
       "legacyRoutes": [
         "/swift/documentation/embedpdf/security"
@@ -536,7 +536,7 @@
     {
       "platform": "apple",
       "source": "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/Signatures.md",
-      "blob": "a5bdbcdf36f5b72eac803eaa821c1ef026979fed",
+      "blob": "4ecd1bdc7d22856be15fec29dabd246cff7f02cd",
       "destination": "apple/signatures.mdx",
       "legacyRoutes": [
         "/swift/documentation/embedpdf/signatures"
@@ -545,7 +545,7 @@
     {
       "platform": "apple",
       "source": "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/SigningFlow.md",
-      "blob": "9f2370e6ffc489789eb4fb80ab2db90807769d87",
+      "blob": "b0a91c7b48ad82dabd13316b099e81d886dd07dd",
       "destination": "apple/signing-flow.mdx",
       "legacyRoutes": [
         "/swift/documentation/embedpdf/signingflow"
@@ -554,7 +554,7 @@
     {
       "platform": "apple",
       "source": "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/Stamps.md",
-      "blob": "4069a17e0a74452196eca4638a733b25f48064e8",
+      "blob": "4b6f2e8f3d101a9209659fe3875c1564038bca10",
       "destination": "apple/stamps.mdx",
       "legacyRoutes": [
         "/swift/documentation/embedpdf/stamps"
@@ -563,7 +563,7 @@
     {
       "platform": "apple",
       "source": "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/SyncingAnnotations.md",
-      "blob": "2511e4bd18465837c4021d710ce393c87afa6600",
+      "blob": "2ad25a532adf1ced1c780b4157cbb70a8e57e9e6",
       "destination": "apple/syncing-annotations.mdx",
       "legacyRoutes": [
         "/swift/documentation/embedpdf/syncingannotations"
@@ -608,7 +608,7 @@
     {
       "platform": "apple",
       "source": "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/ViewingPages.md",
-      "blob": "a66255a6c5b7e4963f36315a1e50564805b5ccc4",
+      "blob": "d8df02c23310e938564ed7aff6019b231fb00289",
       "destination": "apple/viewing-pages.mdx",
       "legacyRoutes": [
         "/swift/documentation/embedpdf/viewingpages"
@@ -662,7 +662,7 @@
     {
       "platform": "dotnet",
       "source": "platforms/dotnet/docs/articles/actions.md",
-      "blob": "78a33767c6c23139421e41d7c10280f9a8c1ac8a",
+      "blob": "4340b1768a39405cd6d1792e646cf495e1aa243f",
       "destination": "dotnet/articles/actions.mdx",
       "legacyRoutes": [
         "/dotnet/articles/actions.html"
@@ -671,7 +671,7 @@
     {
       "platform": "dotnet",
       "source": "platforms/dotnet/docs/articles/annotations.md",
-      "blob": "85c435bc9ef95cf2cc626de96a434d4a11971838",
+      "blob": "cadfa0897c40ce420a164f0dc9c828836dcbbef9",
       "destination": "dotnet/articles/annotations.mdx",
       "legacyRoutes": [
         "/dotnet/articles/annotations.html"
@@ -689,7 +689,7 @@
     {
       "platform": "dotnet",
       "source": "platforms/dotnet/docs/articles/commands-and-panels.md",
-      "blob": "82cf692f32e764063fbb3fcd602b5df6b05dcc2d",
+      "blob": "d62248f6055407ca655a0e95ebc1fc866ccad6ed",
       "destination": "dotnet/articles/commands-and-panels.mdx",
       "legacyRoutes": [
         "/dotnet/articles/commands-and-panels.html"
@@ -698,7 +698,7 @@
     {
       "platform": "dotnet",
       "source": "platforms/dotnet/docs/articles/concepts.md",
-      "blob": "e4ac2da006d19d849e65ddac4c21d1509e4effca",
+      "blob": "131dcf65718447f9c770530d9e72a202b1028170",
       "destination": "dotnet/articles/concepts.mdx",
       "legacyRoutes": [
         "/dotnet/articles/concepts.html"
@@ -716,7 +716,7 @@
     {
       "platform": "dotnet",
       "source": "platforms/dotnet/docs/articles/designing-forms.md",
-      "blob": "f9366f7303d8e3e3355324fa4decd8da42df2b28",
+      "blob": "57551f35085827f07ea0bdb5cc71ccd564b575b0",
       "destination": "dotnet/articles/designing-forms.mdx",
       "legacyRoutes": [
         "/dotnet/articles/designing-forms.html"
@@ -725,7 +725,7 @@
     {
       "platform": "dotnet",
       "source": "platforms/dotnet/docs/articles/document-structure.md",
-      "blob": "3bb1b0161d4ab6facdbe265f127e2e7459468293",
+      "blob": "1f0ff3d4a9360f514974952a0998b484f8ef60e8",
       "destination": "dotnet/articles/document-structure.mdx",
       "legacyRoutes": [
         "/dotnet/articles/document-structure.html"
@@ -734,7 +734,7 @@
     {
       "platform": "dotnet",
       "source": "platforms/dotnet/docs/articles/drawing-tools.md",
-      "blob": "f49f17df413bd9f35a84e7424002532767bf14b9",
+      "blob": "2f262e3a86f65241b2ee3681dbe8678b6c464af4",
       "destination": "dotnet/articles/drawing-tools.mdx",
       "legacyRoutes": [
         "/dotnet/articles/drawing-tools.html"
@@ -752,7 +752,7 @@
     {
       "platform": "dotnet",
       "source": "platforms/dotnet/docs/articles/forms-and-signatures.md",
-      "blob": "6c7ab0242417fc7261d16a8d8b360e0d58eaac70",
+      "blob": "8d31b3b4009534fdc9501e566a5e8aad78eaa0e1",
       "destination": "dotnet/articles/forms-and-signatures.mdx",
       "legacyRoutes": [
         "/dotnet/articles/forms-and-signatures.html"
@@ -761,7 +761,7 @@
     {
       "platform": "dotnet",
       "source": "platforms/dotnet/docs/articles/getting-started.md",
-      "blob": "790f38afadca4c506636c294b0906bfd81aab1d6",
+      "blob": "f6fcdd9d144764e3f45aac8d5b3aee02ba906c1c",
       "destination": "dotnet/articles/getting-started.mdx",
       "legacyRoutes": [
         "/dotnet/articles/getting-started.html"
@@ -779,7 +779,7 @@
     {
       "platform": "dotnet",
       "source": "platforms/dotnet/docs/articles/installing.md",
-      "blob": "7e7c4ad947473c26c8d62339d74ca60183804c11",
+      "blob": "8ae658218d9d36b679629406869d55cbafb38b4a",
       "destination": "dotnet/articles/installing.mdx",
       "legacyRoutes": [
         "/dotnet/articles/installing.html"
@@ -788,7 +788,7 @@
     {
       "platform": "dotnet",
       "source": "platforms/dotnet/docs/articles/known-gaps.md",
-      "blob": "6cda7d89ba689ec5b2916cc447d209589ea4b12f",
+      "blob": "c5fe6a8e5b3edc2e4915b9b7a54cafc28ad41293",
       "destination": "dotnet/articles/known-gaps.mdx",
       "legacyRoutes": [
         "/dotnet/articles/known-gaps.html"
@@ -797,7 +797,7 @@
     {
       "platform": "dotnet",
       "source": "platforms/dotnet/docs/articles/opening-and-saving.md",
-      "blob": "00fb09f377899c89a1c0d7cb66f66425fb43ec38",
+      "blob": "ed6b625e23a5c5adfdd08d40ef30d267822cf1ea",
       "destination": "dotnet/articles/opening-and-saving.mdx",
       "legacyRoutes": [
         "/dotnet/articles/opening-and-saving.html"
@@ -833,7 +833,7 @@
     {
       "platform": "dotnet",
       "source": "platforms/dotnet/docs/articles/rendering.md",
-      "blob": "62bd696b602677a2ce595ae238f89776b3e67e84",
+      "blob": "2b11ce60ae67e0bb8daac960f1636095e56f1761",
       "destination": "dotnet/articles/rendering.mdx",
       "legacyRoutes": [
         "/dotnet/articles/rendering.html"
@@ -842,7 +842,7 @@
     {
       "platform": "dotnet",
       "source": "platforms/dotnet/docs/articles/signature-workflows.md",
-      "blob": "c54f0aea6bcfae6ac4c493fb60369ab790648fda",
+      "blob": "40bf95803754cc60965d8c6ba8b0c5cddeeedc42",
       "destination": "dotnet/articles/signature-workflows.mdx",
       "legacyRoutes": [
         "/dotnet/articles/signature-workflows.html"
@@ -851,7 +851,7 @@
     {
       "platform": "dotnet",
       "source": "platforms/dotnet/docs/articles/stamps.md",
-      "blob": "3b200242f44f6eabeb9b25a5c02b2ff26ce314c9",
+      "blob": "1be7c652cc115d80fdbbcf354f690ab3342665db",
       "destination": "dotnet/articles/stamps.mdx",
       "legacyRoutes": [
         "/dotnet/articles/stamps.html"
@@ -860,7 +860,7 @@
     {
       "platform": "dotnet",
       "source": "platforms/dotnet/docs/articles/sync.md",
-      "blob": "c9d35a67de68c76f4efde1c69ae1c8a6d6d09985",
+      "blob": "9c5444a1ebf4ee82e2b86e3a7f551d1066be7e16",
       "destination": "dotnet/articles/sync.mdx",
       "legacyRoutes": [
         "/dotnet/articles/sync.html"
@@ -887,7 +887,7 @@
     {
       "platform": "dotnet",
       "source": "platforms/dotnet/docs/index.md",
-      "blob": "864d806d6d23a7db1bad1510a49689bc04b1d584",
+      "blob": "c77497f2b26919df66f5eec82a214f01d49108f9",
       "destination": "dotnet/index.mdx",
       "legacyRoutes": [
         "/dotnet",

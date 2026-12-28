@@ -32,6 +32,9 @@ An open also makes its tab the active one, unless you pass `activate = false`. T
 viewer becomes active either way. Calls that take an
 optional document act on the active tab when you leave it out.
 
+The viewer gives each document its `id`, and no `open` takes one of yours. To find a document by your own key, keep a map
+from that key to the `id`. Put the new `id` in it after a [retry](#open-a-url-or-a-content-uri), which can change it.
+
 There's no call that opens a list. Open the files in a loop, and decide what a failure means for
 the rest:
 

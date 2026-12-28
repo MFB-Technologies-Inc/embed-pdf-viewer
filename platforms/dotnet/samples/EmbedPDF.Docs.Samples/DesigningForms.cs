@@ -238,6 +238,15 @@ public static class DesigningForms
         #endregion
     }
 
+    public static async Task AlongPage(PdfViewer viewer, DocumentInfo document)
+    {
+        #region along-page
+        using var annotations = await viewer.GetAnnotationAsync(document);
+        using var tools = annotations.GetTools();
+        await tools.RegisterAsync("""{ "id": "form-text", "upright": false }""");
+        #endregion
+    }
+
     public static async Task Groups(FormCapability form, IReadOnlyList<FormFieldRef> buyerFields)
     {
         #region groups

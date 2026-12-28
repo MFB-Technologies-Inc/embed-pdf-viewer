@@ -67,10 +67,17 @@ what is about to be signed, [sign in two steps](#sign-with-a-service-in-two-step
 ### Room for the signature
 
 The file reserves room before the key signs, and a signature that doesn't fit is refused. `sign`
-and `finish` measure your key's certificate chain and work it out. Set `contentsSizeBytes`, from
-256 bytes to 4 MiB, when a refusal's message asks for a size or when a signing service returns
-large signatures. For an authority with large tokens, set `maxCmsBytes` on it instead. The room is
+and `finish` measure your key's certificate chain and work it out. Set `contentsSizeBytes`,
+from 256 bytes, when a refusal's message asks for a size or when a signing service returns
+large signatures. For an authority with large tokens, set `maxCmsBytes` on it instead: it's the largest token
+to allow for, 10 KB when you leave it out. The room is
 written whether it's used or not, at two characters a byte: 32 KiB of room adds 64 KiB to the file.
+
+> Important: Stay at 1 MiB (1,048,576 bytes) or less, with either setting. The engine takes up to 4 MiB, but from
+> about 2 MiB the signing fails with `operation-failed` [after the key was used][issue 201]. The field stays
+> unsigned and you can sign it again with less room, but a paid service or a token has spent a signature.
+
+[issue 201]: https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/issues/201
 
 ### Certify a document
 
@@ -195,6 +202,12 @@ or a route of yours that adds its credentials. `setSignatureTransport` is requir
 what it does. `timeoutMs` is 10 seconds and `retries` 1 when you leave them out. Only a request that
 got no answer is retried: a network failure, a timeout, a reply over the size limit, HTTP 429 or
 5xx.
+
+Two more members of `SignatureTimestampAuthority` say what to ask for. `hash` is the hash to stamp with:
+`SignatureDigest.SHA256`, the default, `SHA384` or `SHA512`. `policy` is the authority's timestamp policy, an
+OID as text such as `"1.3.6.1.4.1.99999.1"`, for an authority that offers several. Leave it out and the
+authority chooses. Nothing checks the OID before the request, and a timestamp that comes back under another
+policy or hash is refused.
 
 A timestamp is never skipped. When the authority doesn't answer, refuses, or isn't one you trust,
 the signing throws `operation-failed` and nothing is signed. Every authority must lead to your trust
@@ -565,6 +578,21 @@ time `at` which it's judged. Three things to get right:
   you can answer them all from one version of your list.
 - Return anchors that have expired. A signature with an old timestamp is judged at that time. The
   viewer applies `uses`, `signers`, `policies` and `periods` itself.
+
+### Require a certificate policy
+
+An authority can issue under several policies, each named by an OID in the certificate. To trust only
+some of them, list those in `policies` on a `SignatureTrustAnchor`. `policiesOn` says which certificates have to
+name one:
+
+| `policiesOn` | Which certificates must name a policy from the list |
+|---|---|
+| `SignaturePoliciesOn.PATH`, the default | The signer's and every one between it and the anchor. Those in between may say "any policy" (`2.5.29.32.0`) instead. The signer's may not. |
+| `SignaturePoliciesOn.SIGNER` | Only the signer's |
+
+The anchor's own certificate isn't checked. A signer that falls short is `UNTRUSTED`, with `OUTSIDE_LIMITS`
+as the `trustProblem`. Leave `policies` out to allow any: an empty list matches nothing.
+`trustedCertificates` has no policies, so use a source of your own for this too.
 
 ### Use a trust list from your server
 

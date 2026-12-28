@@ -99,6 +99,25 @@ kept apart: duplicate a page with a field called `notes`, or insert the same for
 copy is `notes_2`. Filling in one leaves the other alone. The cost is that a script looking a field
 up by name finds the original, not the copy.
 
+A web link still works on a copied page. A link to a page works only when it leads to its own page or to one copied
+earlier in the same call, and then it points to the copy. So when a contents page comes first, the "back to
+contents" links work and the contents page's own links lead nowhere. A duplicate breaks them too, although the pages
+they went to are in the document.
+A link to a named place depends on the call:
+
+| Copied with | A link to a named place |
+|---|---|
+| `duplicate` | goes to the place in the original pages, not in the copy |
+| `insert` | goes to this document's place of that name, if it has one, which can be the wrong page. Otherwise it's broken |
+| `extract` | is broken |
+
+A broken link stays on the page and does nothing, and no call throws for it. Look for `{"kind":"unsupported"}` in the
+`targetJson` of ``LinkCapability/links(on:)``. That finds most of them, but some broken links aren't in the list at all.
+
+An insert or a duplicate also changes the document's `producer` to `PDFium`, if the document has any metadata. No
+event tells you, a snapshot you loaded before still shows the old value, and an undo doesn't put it back. To keep it,
+read it with ``MetadataCapability`` before the edit and write it back with `MetadataPatch(producer:)`.
+
 Deleting a page doesn't delete the form fields shown on it. They stay in the form with their values
 and show nowhere, so delete a field you no longer want too. Outline items that go to the page
 stay as well, and stop working (<doc:Outline>).
@@ -108,7 +127,8 @@ stay as well, and stop working (<doc:Outline>).
 > to the page, such as an outline item, a link, a named destination, a form field on it, or the
 > accessibility tags. When a page has to be gone, hand out pictures of the pages you keep, which <doc:Redaction>
 > shows how to make. An ``PageEditCapability/extract(_:)`` of those pages leaves the deleted page out, but can
-> keep pictures, drawings and words from it. It keeps the document's title, and nothing else of the metadata. If the title
+> keep pictures, drawings and words from it. It keeps the document's title, and nothing else of the metadata: its
+> `creator` and `producer` are `PDFium`, and its creation date is new. If the title
 > has to go too, open the extract, clear it with ``MetadataCapability/update(_:)`` and
 > `MetadataPatch(clear: [.title])`, and save with `.rewrite`. The cost of an extract is that it has no
 > outline, and none of the files attached to the document. Files attached to the pages you keep come along,

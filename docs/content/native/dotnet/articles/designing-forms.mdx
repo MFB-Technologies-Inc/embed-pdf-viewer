@@ -427,6 +427,19 @@ and `clickCreate` the size a tap makes. An entry with a built-in tool's `id` and
 changes that tool. The list is read when a document opens, and [FormConfig](/docs/native/dotnet/reference/embedpdf-viewer#api-981588299e57c821fdc29dc8) has no
 member for it, so a viewer needs one open document before you can set it.
 
+On a page that's shown turned, a field tool turns the field so that what's typed into it reads
+upright there. To lay the fields along the page instead, set `upright` to `false`. This list ignores
+that member, and so does the `tools` list of the annotation settings. Register it with the annotation
+tools, after each open and before the tool is used:
+
+```csharp
+using var annotations = await viewer.GetAnnotationAsync(document);
+using var tools = annotations.GetTools();
+await tools.RegisterAsync("""{ "id": "form-text", "upright": false }""");
+```
+
+For a tool of your own, keep its entry in the list above and register its `id` here in the same way.
+
 ### Build a settings panel
 
 `GetFieldSettingsAsync` describes the settings a field takes: a label, the kind of control, and its
@@ -614,7 +627,9 @@ fields to `ExportAsync`.
 A bundle carries a version number, and an import takes only the one it knows, which is still 1.
 Bundles from earlier previews import: settings they don't have yet get their defaults. A
 bundle with another version throws `invalid-input`. Nothing promises that a later release reads
-today's bundles, so if you store them, keep the template PDF too.
+today's bundles, so if you store them, keep the template PDF too. Don't add members of your own to the
+bundle, or to an entry of its `fields` or `widgets` beside the entry's `data`: that throws
+`invalid-input` too. Store your notes beside the bundle.
 
 To move answers and not fields, use
 [`ExportValuesAsync`](/docs/native/dotnet/articles/forms-and-signatures#export-and-import-values). Bundles are the viewer's

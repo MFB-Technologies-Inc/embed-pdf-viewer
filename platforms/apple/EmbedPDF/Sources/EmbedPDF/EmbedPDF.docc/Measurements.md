@@ -80,6 +80,12 @@ give a value without creating anything, for a label that follows a drag. For an 
 ``MeasurementCapability/readout(_:)-(AnnotationInfo)``. A ``MeasurementReadout`` has the `value`, the written
 `label`, and for an area the label of its `perimeter`.
 
+No call writes a number of your own, such as the total of several walls, the way a scale does. Add up the `value`s
+and write the text yourself, but only for measurements with the same unit. Each `value` is in the first unit of that
+measurement's own scale, not the page's, and one page can mix them. The unit is in the `measure` of the
+``AnnotationInfo``'s `line`, `polyline` or `polygon`: the `unit` of the first `distance` format, or of the first
+`area` format for an area.
+
 A ``MeasurementReading`` with no value says why:
 
 | Reason | What it means |

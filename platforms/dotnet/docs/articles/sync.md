@@ -38,6 +38,13 @@ to end the exchange:
 The code runs until you cancel `stop`, or until `send` fails or a change can't be applied. After
 the document closes, the next change that comes in throws.
 
+A newer version of the packages can write a format this one doesn't read. `ParseChange`,
+`ParseAnswer` and `ParseSnapshot` then throw `invalid-input` before anything is applied. Don't skip
+the message, or this copy misses an edit for good. Keep your place in the stream, stop applying, log
+the exception's `Detail` and ask the user to update the app, which then reads on from there. A
+damaged message throws the same code, so it stops the stream too, and only `Detail` tells the two
+apart. Update every app before your server starts to send a newer format.
+
 A change whose `send` failed isn't sent again. Once you're connected, call
 <xref:EmbedPDF.DocumentSync.Client.ObserveChangesAsync*> again, and then send the other copies a
 [snapshot](#bring-a-late-copy-up-to-date) of the document, which is still open. In the other order,
@@ -102,10 +109,10 @@ Subscribe the joining copy to incoming changes before you ask for the snapshot, 
 it's applied. A snapshot has every annotation that differs from the file as opened, deleted ones
 included, so a late change from before the deletion can't bring one back. An edit by someone who
 hadn't seen the deletion [still can](#exchange-changes-in-client-order). The same text is a way to
-save a user's work: store it, and apply it after the same file opens again. Keep a saved PDF too:
-when somebody edited a malformed annotation, such as a highlight without an area, the whole snapshot
-fails later with `invalid-input`. For a transport with a smaller limit than [the viewer's
-own](#size-limits), cut the text up yourself.
+save a user's work: store it, and apply it after the same file opens again. Keep a saved PDF too, as
+a separate file beside the original: when somebody edited a malformed annotation, such as a highlight
+without an area, the whole snapshot fails later with `invalid-input`. For a transport with a smaller
+limit than [the viewer's own](#size-limits), cut the text up yourself.
 
 ### Check whose change it is
 
@@ -185,7 +192,9 @@ submission in one transaction, one at a time per document:
    or to 1 for a new one, and leave `rev.session` alone. Then write who it belongs to. A record with
    `data` takes `importedBy` as `null`, `modifiedBy` as the sender's user id, and for a new annotation
    also `userId` and `createdBy` as that id and `author` as their display name. For an edit, take those
-   three from the row you hold, or from the annotation in the file. A deletion has an `owner` instead
+   three from the row you hold, or from the annotation in the file. Fill in `groupId` too:
+   the sender's own group for a new annotation that names none, and the group from the row or the file
+   for an edit that leaves it out. A deletion has an `owner` instead
    of `data`, with exactly `author`, `userId`, `createdBy` and `groupId`: copy it from the same place,
    or fill in the sender when you know no such annotation. An edit that brings a deleted annotation
    back finds its owner there. Change nothing else, and store rows by their `Key`, deletions included.
@@ -213,7 +222,13 @@ this returns.
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Sync.cs#storage)]
 
 Keep the PDF itself on the device too: the slot belongs to one exact file and its layer, and only
-the same two open it again. Only annotations are stored, so save the PDF for any other change.
+the same two open it again. Only annotations are stored, so save the PDF for any other change, such as
+a filled-in field, but as a separate file. Keep the original until every submission is answered, and
+don't overwrite it before. Another file, a saved copy included, has another slot, so it opens with no
+error and the waiting edits are neither restored nor sent. A saved copy still shows them, which hides
+the loss. Set `RequireExisting` when you know edits are waiting: the open then throws
+`missing-checkpoint` if that file has no slot yet. The edits are still in the original's slot, and
+opening the original brings them back.
 
 You implement two interfaces. `ISyncStorage.AcquireAsync` reserves the slot for one file and one
 user, and returns `null` when another writer holds it, which fails the open with `storage-busy`. The
@@ -267,7 +282,7 @@ unlock throws them, and you close the document before you try again.
 |---|---|
 | `storage-unavailable`, `storage-timeout` | Your storage threw, didn't answer in time, or answered the first commit with `Aborted`. Check it and open again. |
 | `storage-busy` | Another writer holds the slot. Close that one first. |
-| `missing-checkpoint` | The slot is empty and `RequireExisting` said it shouldn't be. |
+| `missing-checkpoint` | The slot is empty and `RequireExisting` said it shouldn't be. If the PDF was replaced, open the original: its slot has the edits. |
 | `restore-timeout` | The restore ran past `WorkerTimeout`. Raise it and open again. |
 | `stale-checkpoint` | The slot changed between your load and the first commit. Open again. |
 | `other-version` | The checkpoint belongs to another file. Check how your storage picks the slot. |

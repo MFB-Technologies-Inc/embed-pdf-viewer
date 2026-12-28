@@ -229,9 +229,24 @@ a snapshot of your server's rows, and then apply what you held.
 
 Your server answers with a [`SyncAnswer`] for that `submissionId`. It decides every key in the
 submission exactly once: the row it now holds goes in `records`, and a key it has no row for goes in
-`none`. To accept an edit, answer with the records you were sent. To refuse it, answer with the row
-you already had, and the annotation goes back to that. Rows from other people's edits arrive through
+`none`. To accept an edit, answer with its record under [a revision number of your
+own](#what-your-server-has-to-do). To refuse it, answer with the row you already had, and the
+annotation goes back to that. Rows from other people's edits arrive through
 `apply`, which has no author here because the server's rows are the record.
+
+At most 1,000 submissions can wait, or 50 MiB of them with their files and pictures. The next edit
+then throws `pending-full`, so tell the user they're offline before that.
+
+`pending()` needs `doc.annotate.read` and `doc.download`. `answer` needs `doc.annotate.modify` and
+`doc.annotate.import`. Every edit needs all four. Without one of them, creating, changing or deleting an
+annotation throws `permission-denied` in a document opened with `OpenSync.SERVER`, also for a user who may
+edit it otherwise.
+
+> Note: While submissions wait, a page edit, a signing or applying redactions throws
+> `pending-submissions`. Closing the
+> document doesn't wait for them either. Without storage, they're gone when it closes.
+
+### What your server has to do
 
 The package has nothing to run on that server. The web version of EmbedPDF has a helper for one written
 in JavaScript, `reconcileSyncChange`, and its [sync guide] shows a whole handler around it. For a server
@@ -243,10 +258,36 @@ Whatever it's written in, for each submission your server:
 1. Works out who sent it from your own login, on a retry too. The records can claim to be from anyone.
 2. Looks for an answer it saved under that `submissionId`, for this document and file. If the sender and the
    body are the same as before, it returns that answer unchanged. If either differs, it refuses.
-3. Decides each key against the rows it holds and what the sender may do.
-4. Saves the accepted rows and the answer in one transaction, handling one submission at a time for each
-   document. Otherwise a crash can leave rows without an answer, and two people can both win.
-5. After that commit, sends the accepted rows to the other devices, in the order it accepted them.
+3. Refuses a change whose `base` isn't the file it holds, or that names a page the file doesn't have.
+4. Decides each record: do the sender's scope, the PDF's own permissions and its signatures allow the
+   change? It judges an edit or a deletion by the owner in the row it holds, or in the file, never by the
+   one in the record it was sent. It refuses a record that puts an annotation, new or old, in a group the
+   sender may not set, or takes its group away. The sender's own group is always allowed.
+5. Numbers what it accepts. In the record's JSON, it sets `rev.n` to one more than in the row it replaces,
+   or to 1 for a new one, and leaves `rev.session` alone.
+6. Writes who the accepted record belongs to, and changes nothing else in it. The fields are below.
+7. Saves the accepted rows by their `key`, deletions included, and the answer in one transaction, handling
+   one submission at a time for each document. Otherwise a crash can leave rows without an answer, and two
+   people can both win.
+8. After that commit, sends the accepted rows to the other devices with the files they name, in the order it
+   accepted them. The devices apply them without checking anyone's rights.
+
+What step 6 writes depends on the record:
+
+| Accepted record | What to write |
+|---|---|
+| A new annotation | In `data`: `userId`, `createdBy` and `modifiedBy` as the sender's user id, `author` as their display name, and `importedBy` as `null`. `groupId` as the group the record names, or else the sender's own group, or `null` without one. |
+| An edit | In `data`: `modifiedBy` as the sender's user id and `importedBy` as `null`. Take `userId`, `createdBy` and `author` from the row you hold, or from the annotation in the file, and `groupId` too when the record names no group. |
+| A deletion, which has no `data` | An `owner` with exactly `author`, `userId`, `createdBy` and `groupId`, copied from the same place. When you know no such annotation, fill in the sender's. |
+
+An edit that brings a deleted annotation back finds its owner in the deletion's `owner`.
+
+> Important: Don't pass an accepted record on with the number it came with. When two people edited the same
+> version, both records have the same number, and the devices settle it by session. About half the time they
+> show the edit you accepted first, while your server holds the other, with no error.
+
+A row you refuse with can name files the sender doesn't have. Put those in the answer's `resources`. The ones
+the submission brought itself can stay out.
 
 These are the reasons the web helper has for refusing a record, so your server needs a check for each:
 
@@ -261,18 +302,6 @@ These are the reasons the web helper has for refusing a record, so your server n
 The rest of the submission can still be accepted. An answer has no place for the reason, so tell the
 sender why yourself. Nothing limits how many annotations a document collects either: check a limit of
 your own in that same transaction.
-
-At most 1,000 submissions can wait, or 50 MiB of them with their files and pictures. The next edit
-then throws `pending-full`, so tell the user they're offline before that.
-
-`pending()` needs `doc.annotate.read` and `doc.download`. `answer` needs `doc.annotate.modify` and
-`doc.annotate.import`. Every edit needs all four. Without one of them, creating, changing or deleting an
-annotation throws `permission-denied` in a document opened with `OpenSync.SERVER`, also for a user who may
-edit it otherwise.
-
-> Note: While submissions wait, a page edit, a signing or applying redactions throws
-> `pending-submissions`. Closing the
-> document doesn't wait for them either. Without storage, they're gone when it closes.
 
 [sync guide]: https://www.embedpdf.com/docs/engine/annotations/sync
 [`SyncAnswer`]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-sync-answer/index.html
@@ -302,6 +331,12 @@ try {
 }
 return viewer
 ```
+
+To work offline, keep the PDF itself on the device too. The slot holds annotation edits only, and it belongs
+to one exact file, and to its layer if you opened one: the edits come back only when the same user opens the
+same bytes again. Any other change, such as a filled-in field, isn't in the slot. Save it as a separate file,
+and keep the original until every submission is answered. If you overwrite the original, the edits still
+waiting are neither restored nor sent.
 
 Storage is only for people who may edit. An open with it fails for a user without the sync permissions, and
 for a PDF whose signature forbids changing annotations, even when nothing is stored. `viewer.unlock` throws
@@ -356,8 +391,9 @@ An open, or the unlock, that can't use the storage throws one of these:
 | `storage-unavailable` | Your storage threw, or answered the claim with `ABORTED` | Fix the cause and open again |
 | `storage-timeout` | Your storage was too slow | Try again, or raise `storageTimeoutMs` |
 | `restore-timeout` | The restore was too slow | Try again, or raise `workerTimeoutMs` |
-| `missing-checkpoint` | The slot is empty, with `requireExisting` | The edits are gone from this device. Open without it. |
+| `missing-checkpoint` | The slot is empty, with `requireExisting` | If the PDF was replaced, open the original: its slot still has the edits. Otherwise they're gone from this device, so open without it. |
 | `invalid-checkpoint` | What's stored can't be read | Keep the slot for diagnosis, and open with an empty one |
+| `invalid-input` | A newer version of the SDK wrote what's stored, when `detail` says `unsupported version` | Keep the slot, and ask the user to update the app |
 | `other-version` | `load()` returned what was stored for another file | Return only what's in the slot of the `scope` you were given |
 | `stale-checkpoint` | Somebody else claimed the slot during the open | Open again |
 
@@ -431,8 +467,10 @@ val config = ViewerConfigBuilder().interaction().annotation().sync(SyncOrder.CLI
     work.launch {
         try {
             room.incoming.collect { text ->
+                // Outside the inner try: skipping a text this version can't read would lose its edits.
+                val change = parseSyncChange(text)
                 try {
-                    sync.apply(parseSyncChange(text))
+                    sync.apply(change)
                 } catch (e: PdfException) {
                     println("a change wasn't applied: ${e.code}")
                 }
@@ -440,7 +478,7 @@ val config = ViewerConfigBuilder().interaction().annotation().sync(SyncOrder.CLI
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            println("the room stopped: $e") // reconnect here
+            println("the room stopped: $e") // reconnect here, but not after `invalid-input`
         }
     }
     SyncCleanup {
@@ -471,6 +509,21 @@ To leave one document out, open it with `sync = OpenSync.OFF`. A document you op
 the other order isn't connected either, so wire that one yourself.
 
 [`SyncConnect`]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-sync-connect/index.html
+
+## Stop at a format you can't read
+
+Each change, answer and snapshot says which version of the format it's in. All three are at version 1
+today. A device that gets a newer one can't read it: `parseSyncChange`, `parseSyncAnswer` and
+`parseSyncSnapshot` throw `invalid-input`, with a `detail` such as `sync change: unsupported version 2`.
+Nothing has been applied then, and a submission whose answer couldn't be read is still pending.
+
+Don't skip that message and go on, or this copy misses its edits for good. Keep your place in the stream,
+stop applying, log the `detail` and ask the user to update the app. After the update, read on from the same
+place. If your transport can't replay what came in since, [apply a snapshot](#bring-a-late-copy-up-to-date)
+first. Better still, update every app before your server, or the first device, sends a newer format.
+
+This has a cost: one damaged message stops the exchange the same way, because it has the same code. Only the
+text in `detail` tells the two apart. It's written for logs and can change, so don't branch on it.
 
 ## What pauses the exchange
 

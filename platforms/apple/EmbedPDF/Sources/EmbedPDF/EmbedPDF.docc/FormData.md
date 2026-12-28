@@ -15,6 +15,10 @@ field that a reset emptied, so an import leaves what the other copy has. To clea
 yourself, with `null` for a dropdown or a text field and `[]` for a list. Pictures in image fields don't come
 along.
 
+> Warning: What people type in password fields is in the JSON as plain text, and in a bundle too. Take it out before
+> you store, log or send the values, unless you need it. The `detail` of such a field is `.text` with `password` set to
+> `true`.
+
 ``FormCapability/importValues(_:)`` takes the same shape, so it's also the way to fill in a form from
 your database: build an object with the names you know. It's one step to undo. Read the result,
 since a problem with one name isn't thrown:
@@ -112,8 +116,20 @@ field names and skip them all, so export values for that.
 A bundle holds at most 10,000 fields and boxes together, 2,000 pages, 2,000 pictures, 16 MB of JSON and 50 MB in all.
 A very large form can reach the 16 MB first. Past a limit, the call throws ``PDFError/Code/invalidInput``.
 
-A bundle carries a format version, and an import takes exactly version 1. Any other throws
-``PDFError/Code/invalidInput``, so for storage over years keep the PDF beside the bundle.
+You can keep bundles. One written before a release added something to the format is still version 1, and an import
+fills in what it lacks:
+
+| Missing | Filled in with |
+|---|---|
+| A field's purpose, placeholder or lock | None |
+| The format of a text field or dropdown | What its format scripts say, or none |
+| Who a field is for | Its group if it has one, or else unassigned |
+| A push button's layout | The caption alone |
+
+An import takes exactly version 1. Any other throws
+``PDFError/Code/invalidInput``, so for storage over years keep the PDF beside the bundle. Don't add members of your own
+to the bundle or to an entry of its `pages`, `fields` or `widgets` either, because an unknown one throws the same way.
+Wrap the bundle in an object of yours.
 
 ### Permissions
 

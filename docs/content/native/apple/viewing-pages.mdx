@@ -188,7 +188,8 @@ supply that.
 To zoom into a box the user drags, call [`StageCapability/beginZoomDrag(at:)`](/docs/native/apple/reference/embedpdf#api-bd4dcf124f2c4294171ca99d),
 [`StageCapability/moveZoomDrag(to:)`](/docs/native/apple/reference/embedpdf#api-48f351b104bb92830b6b8dcf) and [`StageCapability/endZoomDrag(zoomOut:)`](/docs/native/apple/reference/embedpdf#api-c731c0d2f3caf878f3afabcf) from a gesture of your own, with
 points in the reader's view, and [`StageCapability/cancelZoomDrag()`](/docs/native/apple/reference/embedpdf#api-2836e7f0a887f65844a76ca1) when it's interrupted. A drag that didn't move
-zooms one step. No view draws the box: read it with [`StageCapability/zoomBox()`](/docs/native/apple/reference/embedpdf#api-f1c0bdb5bef6a62edb9686f4), in view points, and draw it over
+zooms one step. A box ignores `minZoom` and `maxZoom` and stops only at 0.05 and 64, so a small one can zoom past your
+limit. No view draws the box: read it with [`StageCapability/zoomBox()`](/docs/native/apple/reference/embedpdf#api-f1c0bdb5bef6a62edb9686f4), in view points, and draw it over
 the reader.
 
 The zoom tool ([`ToolID/zoom`](/docs/native/apple/reference/embedpdf#api-694e8d3ebdd82bd74fd8cc1a)) doesn't make those calls by itself, so it does nothing as it comes. To make it work,
@@ -203,6 +204,16 @@ in order. Skip a repeated tap, as that sample does, or one quick tap can zoom tw
 tap. The reader's pinch has none. Setting `minZoom` and `maxZoom` to the same level holds the zoom
 there, and it stops your zoom buttons too. The `interaction`, `zoomGestures` and `panFallback`
 stage settings are stored but don't change what the reader views do.
+
+### Inside a view that scrolls
+
+On a Mac, a reader inside a `ScrollView` of yours hands a scroll on when the pages can't move that way: a
+scroll that starts at the end of the document moves your view. One that reaches the end on the way stops there, and
+the next one goes on. Set `scrollChaining` to `false` to keep every scroll over the reader in the reader. The setting
+covers wheels and trackpads, which only the Mac reader listens to, so on iOS it changes nothing.
+
+A view of your own sends its wheel events to [`StageCapability/wheelBy(dx:dy:timeMs:)`](/docs/native/apple/reference/embedpdf#api-6e76f4239afb84478bab4d09). When that answers `false`,
+pass the event to the view around yours.
 
 ## Move through the pages
 

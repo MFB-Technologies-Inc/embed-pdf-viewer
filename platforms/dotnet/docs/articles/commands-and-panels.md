@@ -36,6 +36,12 @@ Name the lists you want, and pass your `platform` to the viewer:
 > `snapshot:save` report that they ran and save nothing. What your `SaveFile` throws is logged and
 > dropped, so report a failed save yourself.
 
+`SaveFile` gets the document as a PDF from `document:download`, and a picture of part of a page from
+`snapshot:save`. Look at `contentType` before you store the bytes as the document, or a snapshot can
+overwrite it: it's `application/pdf` for the first and `image/png` for the second. Nothing but the
+suggested file name says which document they came from, so with several open, save from your own code
+with `viewer.SaveAsync(document)` instead.
+
 `Mod` in a shortcut is Command on a Mac and Ctrl elsewhere. The platform column says which member
 of your platform the command calls.
 

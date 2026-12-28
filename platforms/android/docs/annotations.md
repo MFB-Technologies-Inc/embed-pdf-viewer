@@ -117,7 +117,9 @@ it. If the engine refuses, the change is taken back and the call throws. `isPend
 in between. `whenSynced()` waits for annotations being loaded or read again, not for your changes. To
 know that a change is confirmed, wait for the call that made it.
 
-Each call is its own undo step. You can't combine several creates or updates into one.
+Each call is its own undo step, except that marking selected text makes one for each page the selection covers.
+[What one step holds](document-structure.md#what-one-step-holds) has the other exceptions. You can't combine
+several creates or updates into one.
 `history = false` leaves a call out of undo.
 
 [`AnnotationInfo`]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-annotation-info/index.html
@@ -173,7 +175,8 @@ size yourself.
 
 The four marks on text turn into each other, and so do a rectangle and an ellipse. Any other change
 of kind throws `invalid-input`. Send another field along, such as the color: a patch with only `subtype` changes
-nothing and doesn't throw. Another change that throws is a strikeout made by `REPLACE_TEXT` while it has its
+nothing and doesn't throw. A mark that becomes a highlight keeps its `NORMAL` blend mode and paints over the text, so send
+`"blendMode": "multiply"` along. Another change that throws is a strikeout made by `REPLACE_TEXT` while it has its
 intent: clear that first, in a call of its own, with
 `annotations.update(ref, StrikeoutAnnotationPatch(intent = Nullable.Clear))`. That makes two undo steps.
 
@@ -212,6 +215,10 @@ if (annotations.canDuplicate(listOf(ref))) {
 
 `reorder` keeps the annotations on their page, so the neighbour for `Before` and `After` has to be
 on it too. The order isn't synced.
+
+To put the copies elsewhere, set `offset` in the options. To make one land in a rectangle you choose, [give it a
+`rect`](#move-convert-and-delete) with an update after that, which is a second undo step. No call works out which `box` or points a
+`rect` stands for.
 
 `duplicate` is one undo step. A copy has its own ref and name, and keeps its look, file and link. A
 reply is copied only if you name it, and `droppedJson` lists what couldn't be copied, with the
@@ -505,6 +512,13 @@ Those three make one border, so write all three when the user picks an option. `
 
 Leave `cloudyIntensity` out for a kind whose `cloudy` member is `false`.
 
+The kind itself is a choice as well. When everything selected is a mark on text, or everything is a rectangle or an
+ellipse, the first property is `subtype`, with the kinds they can become. Write it like the others, as in
+`selection.update("""{"subtype": "underline"}""")`: here it works without another field beside it, unlike in
+`annotations.update`. For `highlight`, send `"blendMode": "multiply"` with it, or the mark paints over the text.
+`subtype` isn't in the list when the selection has a strikeout that's part of a replacement, because
+that one keeps its kind. The `editable` [setting](#change-the-settings) also limits which kinds it offers.
+
 > Important: This JSON is the engine's, so a release can add a control or a member. Skip a
 > `control` you don't know instead of failing on it.
 
@@ -594,6 +608,11 @@ under the pointer. [`AnnotationOverlay`](compose-reader.md#compose-the-pieces) d
 reaches the document's pointer hub. From your own pointer code, call
 `drafts.hoverGhost(tool, point, page)`, and `drafts.clearGhost()` when the pointer leaves.
 
+Shapes, lines and text boxes start without a preview. Turn it on with the tool's `ghost` member:
+`tools.register("""{"id": "square", "ghost": true}""")`. `true` draws it at half opacity, `{"opacity": 0.3}` at another
+one, and `false` turns it off, for `note` too. It shows what a tap would make, and
+a shape's tool needs a `clickCreate` for that, so `POLYGON` and `INK` have none. It goes away during a drag. `STAMP` never shows one on Android, whatever its `ghost` says.
+
 ### Make your own tool
 
 A tool can start from another one:
@@ -621,6 +640,34 @@ checks it when you register the tool, and with a picture it can't read a tap pla
 hold as bytes, [`drafts.armStamp`](stamps.md#place-a-picture) is simpler. The tool belongs to one document, so register it after each open, or list it under `tools`
 in the [settings](#change-the-settings) for all of them. For a tool that isn't an annotation, see
 [Make a tool of your own](commands-and-tools.md#make-a-tool-of-your-own).
+
+An entry can also set these. With `extends`, a member you leave out comes from the other tool, except `preset` and
+`meta`. An entry that changes a tool keeps every member it leaves out, those two included.
+
+| Member | What it sets | Without it and without `extends` |
+|---|---|---|
+| `subtype` | The kind of annotation the tool makes, such as `square` | The `id` |
+| `preset` | The name its defaults are kept under. Tools with the same one share them, so `updateDefaults` on one changes both | The `id` |
+| `cursor` | The cursor for a mouse or a stylus, as a CSS name. Your app [shows it](commands-and-tools.md#read-the-cursor) | `crosshair` |
+| `ghost` | The [preview under the pointer](#show-where-it-lands): `true`, `false` or `{"opacity": 0.3}` | `false` |
+| `upright` | `true` turns what the tool places so that it reads level on a page that's shown turned. `false` places it along the page before its rotation | `false` |
+| `afterCreate` | `select`, `editText` and `tool`, as in the [settings](#change-the-settings), for this tool alone. A key that neither it nor the tool it extends has follows the setting | The setting |
+| `source` | The picture a tap places, as above, or `{"kind": "prompt", "accept": "image/png"}` to ask your [file picker](#let-the-user-pick-a-file). The picker gets `accept`, and `null` when you leave it out | No file |
+| `enables` | What the tool does with a touch, as a list of tags. Yours replaces the whole list | Nothing, so the tool does nothing |
+| `selection` | What the tool makes of selected text. `{"kind": "markup"}` marks it with the tool's `subtype`, `{"kind": "text-edit", "operation": "insert"}` puts a caret after it, and `"replace"` strikes it out and adds the caret | Nothing |
+| `ink` | How a pen [joins and straightens strokes](#join-and-straighten-ink-strokes): `{"groupStrokesMs": 800}` for the wait, and `"straighten": {"deviationThreshold": 0.15, "axisSnapDegrees": 15}` | Neither |
+| `fieldsKind` | The kind whose properties `tools.properties(id)` lists for a style panel | The `subtype` |
+| `meta` | An object of your own, for a toolbar say. Read it back from `toolJson` of `tools.tool(id)` | None |
+
+Extending a built-in tool saves you the tags. If you start from nothing, give `annotation-draw` and `annotation-edit` to
+draw, `annotation-place` and `annotation-edit` to place an icon or a stamp, or `text-select` and `annotation-edit` to mark text.
+A tool that marks text also needs `selection`. With the tags alone it selects text and marks nothing, and
+`drafts.createFromSelection` throws `not-found` for it.
+
+`upright` is `true` in the built-in tools for rectangles, ellipses, lines, distances, calibration, text boxes, callouts,
+stamps, notes and attached files, and in every form field tool. It's `false` in the others. Set it if you need the other way, but don't
+read it: `AnnotationTool.upright` is `false` for every tool in this version, even for one that turns what it places, and
+`toolJson` leaves it out.
 
 ## Select and group
 

@@ -4,14 +4,104 @@ title: "Installing"
 
 # Installing
 
-The viewer packages are published to the GitHub Packages NuGet feed of the account that releases
-them, not to nuget.org. You add one feed entry with a token, then one package reference.
+The viewer packages aren't on nuget.org. Each release tagged `0.0.0-dotnet.<n>`, titled "C# viewer",
+has them attached as `.nupkg` files, which anyone can download without an account. Put them in a
+folder, name the folder in your `nuget.config`, and add one package reference. There's [a package
+feed](/docs/native/dotnet/articles/installing#use-the-package-feed-instead) too, for GitHub accounts that have been given access to it.
 
-## Add the feed
+You need the .NET 10 SDK or later. If you don't have a project yet, make one:
 
-GitHub Packages needs a token even to read a public package, so the feed entry carries
-credentials. Create a personal access token with the `read:packages` scope, keep it out of source
-control, and pass it in through an environment variable:
+```shell
+dotnet new console -o ReadPdf
+cd ReadPdf
+```
+
+## Download the packages
+
+You need two files from one release: `EmbedPDF`, and the `EmbedPDF.Runtime` it brings along,
+which has a version of its own. These are the ones of
+[`0.0.0-dotnet.12`](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/releases/tag/0.0.0-dotnet.12).
+In the project's folder, on macOS or Linux:
+
+```shell
+mkdir embedpdf-packages
+cd embedpdf-packages
+release=https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/releases/download/0.0.0-dotnet.12
+for package in EmbedPDF.0.0.0-dotnet.12 EmbedPDF.Runtime.0.0.0-engine.a16512672583905c; do
+  curl -fLO "$release/$package.nupkg"
+  curl -fLO "$release/$package.nupkg.sha256"
+done
+shasum -a 256 -c *.sha256
+cd ..
+```
+
+On Windows, download the two `.nupkg` files from [that release's
+page](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/releases/tag/0.0.0-dotnet.12) into a
+folder of the same name. For a newer version, look on the [releases
+page](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/releases) for the highest
+`0.0.0-dotnet.<n>`: the tag is the version, and the page lists other platforms' releases as well. Take
+both files from the same release.
+
+Then add the folder as a package source, in a `nuget.config` beside the project:
+
+```xml
+<!-- nuget.config -->
+<configuration>
+  <packageSources>
+    <clear />
+    <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
+    <add key="embedpdf" value="embedpdf-packages" />
+  </packageSources>
+  <packageSourceMapping>
+    <packageSource key="embedpdf"><package pattern="EmbedPDF" /><package pattern="EmbedPDF.*" /></packageSource>
+    <packageSource key="nuget.org"><package pattern="*" /></packageSource>
+  </packageSourceMapping>
+</configuration>
+```
+
+The path is relative to the `nuget.config` file. The mapping takes `EmbedPDF` and `EmbedPDF.*` from
+the folder and everything else from nuget.org. If your project already has a `nuget.config`, add the
+`embedpdf` source and its mapping to it.
+
+> \[!IMPORTANT]
+> Every machine that restores your project needs the folder, CI included. `EmbedPDF.Runtime` is about
+> 110 MB, more than GitHub accepts for a file in a repository, so let CI run the download instead of
+> committing the files.
+
+## Reference the packages
+
+```xml
+<PackageReference Include="EmbedPDF" Version="0.0.0-dotnet.12" />
+```
+
+`EmbedPDF` brings `EmbedPDF.Runtime` with it. Add the others at the same version when you use them, and
+put their files from the same release in the folder too:
+
+| Package                                   | Add it when                                                                                                                                                                                                                                                                                  |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `EmbedPDF`                                | Always. The viewer: [PdfViewer](/docs/native/dotnet/reference/embedpdf-viewer#api-544758d91311132bdea30465), every plugin and [PixelBuffer](/docs/native/dotnet/reference/embedpdf-viewer#api-8444cf4344d76c07fee16ffd). Its assembly is `EmbedPDF.Viewer.dll` and its namespace `EmbedPDF`. |
+| `EmbedPDF.Models`                         | Your UI binds to observable state. See [Binding the models to your UI](/docs/native/dotnet/articles/binding-models).                                                                                                                                                                         |
+| `EmbedPDF.Extensions.DependencyInjection` | You register the viewer with a service collection. See [Dependency injection](/docs/native/dotnet/articles/dependency-injection).                                                                                                                                                            |
+| `EmbedPDF.Scripting.Jint`                 | Your documents run JavaScript actions. Pass [JintScriptEngineFactory](/docs/native/dotnet/reference/embedpdf-scripting-jint#api-9b2e6235810d9b345c8a878a) to the actions plugin.                                                                                                             |
+| `EmbedPDF.Runtime`                        | Never directly. It holds the native engine and no managed code.                                                                                                                                                                                                                              |
+
+`EmbedPDF.Models` depends on exactly the `EmbedPDF` version it was built with, `[x.y.z]`, because
+it calls the viewer's internals and any other version may lack them. Keep the two on the same
+version.
+
+The facade's assembly is `EmbedPDF.Viewer.dll` rather than `EmbedPDF.dll` because the second name
+would collide with the Windows PDFium library, `embedpdf.dll`, on a case-insensitive file system.
+
+### Use the package feed instead
+
+The same packages are on a GitHub Packages NuGet feed, which saves you the downloads. It works only for
+GitHub accounts that have been given access to the packages. For any other account a restore fails,
+whatever its token allows.
+
+With access, create a [personal access token
+(classic)](https://github.com/settings/tokens/new?scopes=read:packages) with the `read:packages` scope.
+GitHub Packages doesn't take a fine-grained token. Keep it out of source control, and pass it in
+through an environment variable:
 
 ```xml
 <!-- nuget.config -->
@@ -39,33 +129,7 @@ mapping sends `EmbedPDF` and `EmbedPDF.*` to that feed and everything else to nu
 token is never offered to another source.
 
 > \[!IMPORTANT]
-> Every machine that restores your project needs the token, CI included. That's the cost of this
-> feed over nuget.org, which would need a reserved package prefix and package signing that these
-> packages don't have yet.
-
-## Reference the packages
-
-```xml
-<PackageReference Include="EmbedPDF" Version="0.0.0-dotnet.<n>" />
-```
-
-Each release tag names its version, `0.0.0-dotnet.<n>`. `EmbedPDF` brings `EmbedPDF.Runtime`
-with it. Add the others at the same version when you use them:
-
-| Package                                   | Add it when                                                                                                                                                                                                                                                                                  |
-| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `EmbedPDF`                                | Always. The viewer: [PdfViewer](/docs/native/dotnet/reference/embedpdf-viewer#api-544758d91311132bdea30465), every plugin and [PixelBuffer](/docs/native/dotnet/reference/embedpdf-viewer#api-8444cf4344d76c07fee16ffd). Its assembly is `EmbedPDF.Viewer.dll` and its namespace `EmbedPDF`. |
-| `EmbedPDF.Models`                         | Your UI binds to observable state. See [Binding the models to your UI](/docs/native/dotnet/articles/binding-models).                                                                                                                                                                         |
-| `EmbedPDF.Extensions.DependencyInjection` | You register the viewer with a service collection. See [Dependency injection](/docs/native/dotnet/articles/dependency-injection).                                                                                                                                                            |
-| `EmbedPDF.Scripting.Jint`                 | Your documents run JavaScript actions. Pass [JintScriptEngineFactory](/docs/native/dotnet/reference/embedpdf-scripting-jint#api-9b2e6235810d9b345c8a878a) to the actions plugin.                                                                                                             |
-| `EmbedPDF.Runtime`                        | Never directly. It holds the native engine and no managed code.                                                                                                                                                                                                                              |
-
-`EmbedPDF.Models` depends on exactly the `EmbedPDF` version it was built with, `[x.y.z]`, because
-it calls the viewer's internals and any other version may lack them. Keep the two on the same
-version.
-
-The facade's assembly is `EmbedPDF.Viewer.dll` rather than `EmbedPDF.dll` because the second name
-would collide with the Windows PDFium library, `embedpdf.dll`, on a case-insensitive file system.
+> Every machine that restores your project needs the token, CI included.
 
 ### Install without a network
 
@@ -95,18 +159,12 @@ SDK's own. Copy it over, and make it the only source in the `nuget.config` there
 Then build and publish with the same `-r`. Repeat this for each new version and each runtime.
 `packageSourceMapping` has to go, or map `*` to the folder.
 
-The connected machine doesn't need a token if you take the packages from a
-[release](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/releases) instead: each one has
-the `.nupkg` files attached, with a `.sha256` beside each. Put them in a folder, add it as a source
-beside nuget.org, and restore as above. A `packageSourceMapping` on that machine has to send
-`EmbedPDF` and `EmbedPDF.*` to this folder. `EmbedPDF.Runtime` has a version of its own, so take the
-file that's in the same release.
-
 ## Move to a newer version
 
 These are previews, and any one of them may change or remove what you call. The number after
 `dotnet.` only counts releases and doesn't tell you which do. Name an exact version in your
-`PackageReference`, not a range or `*`, and move every EmbedPDF package at once.
+`PackageReference`, not a range or `*`, and move every EmbedPDF package at once. If you restore from a
+folder, download all of them again, `EmbedPDF.Runtime` included.
 
 Before you do, read the notes of each release between yours and the new one, on the [releases
 page](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/releases). What can stop your code from
@@ -161,3 +219,21 @@ inner exception. To find out before you create a viewer, call
 > Each package family bundles its own PDFium. An app that references both the viewer and
 > `EmbedPDF.Engine` loads two copies and pays their memory twice. [The engine
 > reader](/docs/native/dotnet/articles/engine-reader) explains when to pick which.
+
+## License
+
+All five packages are under the [Apache License
+2.0](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/0.0.0-dotnet.12/LICENSE).
+`EmbedPDF.Runtime` also contains PDFium, which has its own license and asks that its notice goes with
+every copy. Include that notice in your app's credits. Its text is the file `PDFIUM_LICENSE`, beside
+the native library in `runtimes/<rid>/native` of the package.
+
+## Report a problem
+
+Open an [issue](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/issues) for a bug or a
+question. Give the package version, the runtime identifier, the exception's `Code` and `Detail`, and a
+PDF that shows it. Issues are public, so don't attach a file with somebody's data in it.
+
+Don't open an issue for a security problem. [The security
+policy](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/HEAD/SECURITY.md) says how to
+report one in private.

@@ -433,8 +433,14 @@ public static class SignatureWorkflows
     }
 
     #region trust-provider
+    public sealed record ListedService(
+        byte[] Der, string Name, string List, IReadOnlyList<SignatureTrustUse> Uses, IReadOnlyList<SignatureTrustPeriod> Periods);
+
+    /// <summary>The services that could vouch, and the lists that could have but are past their next update.</summary>
+    public sealed record ServerAnswer(IReadOnlyList<ListedService> Services, IReadOnlyList<string> OutOfDateLists);
+
     /// <summary>Asks your server which certificates could vouch for a signer.</summary>
-    public sealed class ServerTrust(Func<SignatureTrustRequest, Task<IReadOnlyList<ListedCertificate>>> lookUp) : ISignatureTrustProvider
+    public sealed class ServerTrust(Func<SignatureTrustRequest, Task<ServerAnswer>> lookUp) : ISignatureTrustProvider
     {
         // Nothing is trusted without asking the server.
         public IReadOnlyList<ReadOnlyMemory<byte>> GetAnchors() => [];
@@ -442,9 +448,16 @@ public static class SignatureWorkflows
         public async Task<SignatureTrustAnswer> TrustAnchorsAsync(SignatureTrustRequest request)
         {
             // A throw here becomes one of the verdict's TrustGaps. The check goes on.
-            var listed = await lookUp(request);
-            return new SignatureTrustAnswer([.. listed.Select(entry =>
-                new SignatureTrustAnchor(entry.Der, entry.Uses, new SignatureTrustSource.TrustList(entry.ServiceName, "our server")))]);
+            var answer = await lookUp(request);
+            return new SignatureTrustAnswer([.. answer.Services.Select(service =>
+                new SignatureTrustAnchor(service.Der, service.Uses, new SignatureTrustSource.TrustList(service.Name, service.List))
+                {
+                    Periods = service.Periods,
+                })])
+            {
+                Missing = [.. answer.OutOfDateLists.Select(list => new SignatureTrustSourceGap(
+                    new SignatureTrustSource.TrustList(list, list), SignatureTrustGapReason.OutOfDate, "past its next update"))],
+            };
         }
     }
     #endregion
@@ -470,6 +483,41 @@ public static class SignatureWorkflows
         }
         #endregion
     }
+
+    #region personal-signer
+    /// <summary>The person's own key: made the first time, and the same one from then on.</summary>
+    static X509CertificateSigner PersonalSigner(string path, string password, string displayName)
+    {
+        if (!File.Exists(path))
+        {
+            var name = new X500DistinguishedNameBuilder();
+            name.AddCommonName(displayName);
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            var request = new CertificateRequest(name.Build(), key, HashAlgorithmName.SHA256);
+            request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.NonRepudiation, critical: true));
+            using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddYears(10));
+            var bytes = certificate.ExportPkcs12(Pkcs12ExportPbeParameters.Pbes2Aes256Sha256, password);
+
+            // Only this user may read the file. On Windows, the folder decides that.
+            var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+            if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+
+            // Written whole under another name first: a half-written file at path would block every later start.
+            var partial = path + ".partial";
+            File.Delete(partial);
+            using (var file = new FileStream(partial, options))
+            {
+                file.Write(bytes);
+                file.Flush(flushToDisk: true);
+            }
+            File.Move(partial, path);
+        }
+        return X509CertificateSigner.FromPkcs12File(path, password);
+    }
+    #endregion
+
+    public static void UsePersonalSigner(PdfViewer viewer, string path, string password, string displayName) =>
+        viewer.SetSigner(PersonalSigner(path, password, displayName));
 
     public static X509CertificateSigner TestSigner()
     {

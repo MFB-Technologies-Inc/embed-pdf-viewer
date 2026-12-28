@@ -215,8 +215,10 @@ fun connectedViewer(joinRoom: suspend (fileSha256: String) -> SyncRoom): PdfView
         work.launch {
             try {
                 room.incoming.collect { text ->
+                    // Outside the inner try: skipping a text this version can't read would lose its edits.
+                    val change = parseSyncChange(text)
                     try {
-                        sync.apply(parseSyncChange(text))
+                        sync.apply(change)
                     } catch (e: PdfException) {
                         println("a change wasn't applied: ${e.code}")
                     }
@@ -224,7 +226,7 @@ fun connectedViewer(joinRoom: suspend (fileSha256: String) -> SyncRoom): PdfView
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                println("the room stopped: $e") // reconnect here
+                println("the room stopped: $e") // reconnect here, but not after `invalid-input`
             }
         }
         SyncCleanup {

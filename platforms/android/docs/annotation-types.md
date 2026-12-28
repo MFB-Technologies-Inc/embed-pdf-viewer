@@ -231,8 +231,29 @@ viewer.annotations(document).create(
 ### Turned shapes
 
 `rotation` turns a shape clockwise about its middle, as it shows on the page. `box` is the shape
-before the turn. `rect`, which you read but don't set, is the upright rectangle around the result,
+before the turn. `rect`, which the typed drafts and patches don't take, is the upright rectangle around the result,
 line width and cloud included. So use `box` to resize, and `rect` to place something beside it.
+
+At a quarter turn you can also create a rectangle, an ellipse, a text box or a caret by where it stands:
+
+<!-- sample: AnnotationTypes.kt#turned-box -->
+```kotlin
+// Stands 40 wide and 160 high. JSON only: the typed drafts take the `box` before the turn.
+viewer.annotations(document).create(
+    """{"subtype": "square", "rect": {"x": 100, "y": 100, "width": 40, "height": 160}, "rotation": 90}""",
+    page,
+)
+```
+
+The engine works out the `box`. At any other angle than 0, 90, 180 or 270 a create without a `box` throws
+`invalid-input`, because many boxes stand in the same `rect`. When you give both, the `box` counts. A stamp can't be created from
+JSON: [`placeStamp`](stamps.md#place-a-picture) takes a center and a `rotation`.
+
+Lines, polylines, polygons and ink read back with their points before the turn, and no call gives the points as the page
+shows them. To get those, turn each point clockwise by `rotation` about the middle of the box around all of the
+annotation's points, the strokes of an ink drawing taken together. With that middle at (cx, cy) and the angle r, a point
+(x, y) lands at cx + (x - cx) cos r - (y - cy) sin r and cy + (x - cx) sin r + (y - cy) cos r. `cos` and `sin` in
+Kotlin take radians, so convert the degrees first.
 
 ## Text boxes
 
@@ -299,6 +320,12 @@ the document. It's used only if:
 - it has every character of all the text in the box that asks for that font in the same weight and slant
 
 Otherwise all of that text is drawn in another font, usually Helvetica, and no call tells you.
+
+A bold or italic run needs the bold or italic face of that font in the document too. If only the regular one is
+embedded, the run is drawn in that, neither bold nor italic.
+
+New text is drawn without kerning or ligatures, as Acrobat draws the text of annotations, and there's no setting to turn
+them on.
 
 Text that's already on the page is another matter. An embedded font draws as it should. For one the
 PDF only names, the viewer uses a built-in font for the standard names, and otherwise a device font

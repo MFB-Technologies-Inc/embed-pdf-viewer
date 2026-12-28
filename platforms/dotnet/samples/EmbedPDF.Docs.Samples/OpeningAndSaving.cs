@@ -281,9 +281,24 @@ public static class OpeningAndSaving
     }
     #endregion
 
+    #region ready-to-close
+    /// <summary>Finishes what the user was drawing or typing. False when they want to go back to it.</summary>
+    static async Task<bool> ReadyToCloseAsync(AnnotationCapability annotations, Func<Task<bool>> askToDropShape)
+    {
+        using var drafts = annotations.GetDrafts();
+        await drafts.FinishInkDraftAsync();
+        await drafts.EndTextEditAsync();
+        await drafts.FinishCreationDraftAsync();
+
+        // A callout or distance line still waits for its click here. Only that click finishes it.
+        return !await drafts.HasCreationAwaitingClickAsync() || await askToDropShape();
+    }
+    #endregion
+
     public static async Task FollowChanges(
         PdfViewer viewer, DocumentInfo document, AnnotationCapability annotations, FormCapability form,
-        HistoryCapability history, string path, Func<Task<bool>> askToSave)
+        HistoryCapability history, string path, Func<Task> closeRequested, Func<Task<bool>> askToDropShape,
+        Func<Task<bool>> askToSave)
     {
         #region follow-changes
         // Right after the open: only changes made from here on are counted.
@@ -293,15 +308,14 @@ public static class OpeningAndSaving
             viewer.ObserveDocumentEvents(stop.Token), annotations.ObserveEvents(stop.Token),
             form.ObserveEvents(stop.Token), history.ObserveEvents(stop.Token));
 
-        // ... the user edits, then closes the window ...
-
-        // A fresh ink stroke, typed text or an open polygon isn't an edit yet. Commit it, and let its event arrive.
-        using (var drafts = annotations.GetDrafts())
+        // The user edits, then closes the window. If they go back to a shape, wait for the next close.
+        do
         {
-            await drafts.FinishInkDraftAsync();
-            await drafts.EndTextEditAsync();
-            await drafts.FinishCreationDraftAsync();
+            await closeRequested();
         }
+        while (!await ReadyToCloseAsync(annotations, askToDropShape));
+
+        // What that finished is an edit now. Let its event arrive.
         await Task.Delay(TimeSpan.FromMilliseconds(250));
 
         if (unsaved.HasChanges && await askToSave())

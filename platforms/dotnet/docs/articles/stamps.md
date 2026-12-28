@@ -19,6 +19,13 @@ stamp's middle. For a PNG or a JPEG the height follows the width. A PDF gets a s
 drawing in its middle, so set its `Box` to the right shape afterwards, or place it from a
 [library](#offer-a-library), which keeps its proportions.
 
+Some PDFs of one page are refused too, with `invalid-input`: those whose page has no `MediaBox` of its
+own and takes its size from the page tree. Add such a PDF to a library with `CreateAssetAsync`, as in
+[Make stamps](#make-stamps), and place it from there. A signature's mark and a push button's image
+refuse it the same way. Give them what `GetAssetBytesAsync` returns for that stamp. With such a PDF an
+armed stamp, or a tool that has it as its `source`, places nothing on a click and throws nothing.
+<xref:EmbedPDF.AnnotationEvent.WriteFailed> comes instead.
+
 On a turned page, a stamp you place from code lies on its side, while one the user places with the
 tool stands upright. Set `Rotation` on the placement to 360 minus the page's rotation, so 270 on a
 page turned by 90.
@@ -33,7 +40,7 @@ place another.
 
 `DuplicateAsync` on the capability [copies a stamp](annotations.md#copy-and-reorder) with its picture.
 The file holds the drawing once, however many copies show it, and the same goes for a stamp you place
-again.
+again. Changing or deleting one leaves the others as they are.
 A stamp from another app can have a name and no picture. That one can't be copied: the call throws,
 although `CanDuplicateAsync` answers `true`. An attached file whose bytes are missing does the same.
 
@@ -121,9 +128,15 @@ another place to store them, implement <xref:EmbedPDF.IStampLibraryStore>.
 
 A stored library that can't be imported is skipped, and the others still come back. When the store
 itself can't be read, because the disk or a permission fails, `RestoreAsync` throws and brings
-nothing back. Catch it, so that your app still starts and offers the stamps it imports itself:
+nothing back. Catch it, so that your app still starts and offers the stamps it imports itself, and
+don't call `PersistAsync` on that store until a restore succeeds. A library made or imported under an
+id that the store already has would replace the stored one. The same goes for a library that was
+skipped, so name it in `except`:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Stamps.cs#restore-safely)]
+
+When `saving` is `null`, new stamps last only until the app closes, so tell the user. A library named
+in `except` isn't stored at all: give the one that takes its place another id.
 
 Create a library together with its first stamp. One that's empty when it's stored or exported comes
 back with a blank stamp named `Stamp1`.

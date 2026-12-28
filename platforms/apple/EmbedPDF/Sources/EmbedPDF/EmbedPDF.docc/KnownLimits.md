@@ -17,10 +17,12 @@ Each row names the article with the details, and the workaround when there is on
 | A signed document refuses a `.rewrite` save | Extract the pages: <doc:Pages> |
 | A redacted document can still hold some of what was removed, also after a rewrite | Delete the annotations and replies under the marks before you apply, then share an extracted copy: <doc:Redaction> |
 | In some files, redacted words, pictures or drawings stay where the page no longer shows them, also in an extracted copy | Share pictures of the pages: <doc:Redaction> |
+| Marking a page for redaction leaves the margins the PDF crops off, with what's in them | Share pictures of the pages: <doc:Redaction> |
 | Marking search matches can miss some when another search starts meanwhile | Don't let the user search until ``RedactionCapability/markMatches(_:on:)`` returns: <doc:Redaction> |
 | Marking a selection for redaction skips pages whose text isn't loaded, and on a long document returns only some of the marks | Load the text of every selected page first, then apply what ``RedactionCapability/pending(on:)`` returns: <doc:Redaction> |
 | Applying redactions doesn't check the person's permissions | Ask ``RedactionCapability/canApply()`` first: <doc:Redaction> |
 | Copied pages show the layers their PDF hides | Look through the result: <doc:Pages> |
+| Most links from page to page break in copied pages | Test the links in the result: <doc:Pages> |
 | A rewrite keeps a deleted page that an outline item, link, form field or tag still points to, and an extract or an insert can bring along pictures, drawings and words from pages you left out | Share pictures of the pages you keep: <doc:Pages> |
 | A rewrite keeps some removed attachments | Extract the pages: <doc:AttachmentsAndMetadata> |
 
@@ -28,6 +30,7 @@ Each row names the article with the details, and the workaround when there is on
 
 No call registers a font, sets a fallback, or lists the fonts a document uses. In the standard fonts, a text box
 draws Western European characters. Others, Hebrew and Arabic included, become empty boxes, and nothing reports it.
+New text has no kerning or ligatures, and no setting adds them.
 Text in the PDF whose font isn't embedded depends on the fonts of the system, so check yours on a
 device. <doc:FreeText> has the names you can use.
 
@@ -53,6 +56,7 @@ The zoom tool does nothing until you add a handler for it: <doc:ViewingPages>.
 | An attached file's bytes and a placed stamp's picture can't be replaced | Delete it and add another: <doc:Annotations>, <doc:Stamps> |
 | No way to draw an annotation yourself in place of the engine | Lay a view over the page: <doc:ViewingPages> |
 | No standard stamps in the package | Import a library: <doc:Stamps> |
+| No call writes a total the way a scale does | Add up the values and write the text yourself: <doc:Measurements> |
 | Clearing a scale can put wrong values on measurements | Undo the scale instead: <doc:Measurements> |
 
 ## Forms and signing

@@ -38,6 +38,10 @@ val added = edit.insertBlank(PageEditBlankOptions(size = Size(612.0, 792.0), pla
 val extract = edit.extract(listOf(pages.first()) + added.inserted)
 ```
 
+`insertBlank` adds one page, or as many as `count` says, from 1 to 100. Without a `size`, a new page is as large as the page it goes
+next to, before that page's rotation: the last page at the end, the first at the start. Without a `placement` it goes
+at the end. A `count` or a size out of range throws `invalid-input`.
+
 Every edit needs `doc.pages.assemble`, which `canEdit()` asks about, and the engine refuses to
 delete every page. An empty list throws `invalid-input`. So does one that repeats a page, except in
 `duplicate`, which copies the page once for each time you name it.
@@ -138,7 +142,9 @@ for (page in viewer.pages(document)) {
 
 Each file has the fields and annotations of its own pages, and the original's title. Links between pages
 can break without an error: one to a page that comes later in the same `extract`, `insert` or `duplicate` call, or that
-isn't in the call, is usually lost, and after an `insert` a link by name can go to the wrong page.
+isn't in the call, is usually lost. A link by name is lost in an `extract`. After an `insert` it can go to the wrong
+page, and in a `duplicate` it goes to the original page, not to the copy. An extracted file's `creator` and `producer` are
+`PDFium`.
 
 > Important: The copy shows layers that are hidden in the original, such as an answer key or an old version
 > of a drawing. The setting that hides them isn't copied. The same goes for pages you `insert`. The viewer has
@@ -253,6 +259,17 @@ val added = outline.create(OutlineItemInput(title = "Read this", color = "#d0021
 // A member you leave out keeps its value; `clear` removes one.
 outline.update(added.itemRef, OutlineItemPatch(bold = true, clear = listOf(OutlinePatchKey.COLOR)))
 ```
+
+A bookmark you make or change can go to three kinds of `target`:
+
+| Target                                     | Goes to                                                                                                       |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| `PageLinkTargetGoto(destination)`          | A place in this document. The [destinations](/docs/native/android/annotation-types#links) are those of a link |
+| `PageLinkTargetUri("https://example.com")` | A web address                                                                                                 |
+| `PageLinkTargetNamed("NextPage")`          | `NextPage`, `PrevPage`, `FirstPage` or `LastPage`. Another name throws                                        |
+
+The other kinds of `PageLinkTarget` are for reading, and writing one throws `invalid-input`. So does a title of more than
+32,767 characters.
 
 An update leaves action data the engine doesn't understand on the item. To make a bookmark with no
 destination, set `clearTarget`. `move` and `delete` take several items
@@ -382,6 +399,9 @@ A `DocumentMetadata` has `title`, `author`, `subject`, `keywords`, `creator` (th
 was written in), `producer` (the software that made the PDF), `createdAt`, `modifiedAt` and
 `trapped`. A field the PDF doesn't have is `null`, except `trapped`, which is then unknown. Changing any of them needs
 `doc.metadata.modify`, which `canUpdate()` asks about.
+
+An empty string is a value: `title = ""` leaves an empty title in the PDF. To remove a field, name it in `clear`. If a text
+box in your app edits the title, turn empty text into a `clear`. A custom key works the same way, with `null` to remove it.
 
 A metadata change, custom keys included, isn't in the undo history: `undo()` takes back the edit before
 it. Keep the old values if you want to offer an undo.

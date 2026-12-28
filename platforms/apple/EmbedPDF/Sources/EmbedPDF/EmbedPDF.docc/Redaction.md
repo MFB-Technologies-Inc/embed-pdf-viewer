@@ -29,9 +29,12 @@ marks an area. From code:
 | Call | What it marks |
 |---|---|
 | ``RedactionCapability/markArea(_:on:)`` | a rectangle on a page |
-| ``RedactionCapability/markPage(_:)`` | the whole page. Marking it twice makes two marks |
+| ``RedactionCapability/markPage(_:)`` | the whole visible page. Marking it twice makes two marks |
 | ``RedactionCapability/markSelection()`` | the selected text, one mark per page. It clears the selection |
 | ``RedactionCapability/markMatches(_:on:)`` | every search match, one mark each |
+
+> Warning: `markPage(_:)` covers what the page shows. Text and pictures in margins the PDF crops off aren't
+> removed, and stay in the file. When they matter, share pictures of the pages.
 
 > Warning: `markSelection()` marks only the pages whose text is loaded, and skips the rest without an error. After
 > `selectAll()`, or any selection you make in code, that can be no page at all. Load every page first. Don't

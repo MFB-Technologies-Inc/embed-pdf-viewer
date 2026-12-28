@@ -12,7 +12,8 @@ file URL to write the copy to:
 
 Each open makes a tab in the viewer and returns its ``DocumentInfo``. A tab is loading, locked,
 ready or failed, and `status` says which. The viewer keeps failed and locked tabs, so
-``PDFViewer/documents()`` lists them beside the ready ones.
+``PDFViewer/documents()`` lists them beside the ready ones. The viewer makes up the `id`, and no open takes one of
+yours, so keep a table from your own key to the `id` if you need one.
 
 There are three ways in:
 
@@ -112,7 +113,9 @@ your app keeps files. ``SaveMode`` picks how:
 > or an attached file can survive it. <doc:Redaction>, <doc:Pages> and <doc:AttachmentsAndMetadata> show
 > how to get each out.
 
-A document you haven't changed saves incrementally as the exact bytes you opened.
+A document you haven't changed saves incrementally as the exact bytes you opened, unless the file has stray bytes
+before its `%PDF-` header: the save leaves those out. A `.rewrite` never gives the same bytes, not even twice in a row,
+so don't compare its bytes or hashes to find changes.
 
 Saving needs the ``DocumentPermission/download`` permission, which
 ``PDFViewer/canDownload(_:)`` asks about. Cancelling the task throws
@@ -225,6 +228,14 @@ Check first: the system doesn't know your scope, and an extract no longer carrie
 ``DocumentPermission/printHigh`` allows full quality, and printing the PDF itself takes
 ``DocumentPermission/download`` as well. Where a document grants less than that, render the pages
 (<doc:Rendering>) and print the images.
+
+To print some of the pages, pass only those to ``PageEditCapability/extract(_:)`` and print the PDF it returns. They
+come out in the order you list them. To print without the annotations, render the pages with
+`includeAnnotations: false`, and `includeFormFields: true` to keep the form, and print the images. That costs the sharpness
+of real text.
+
+A rendered picture shows what the screen does. An annotation whose `print` flag is off is in it, and a print-only one,
+with `noView`, isn't. No render option changes that, so print the PDF when those flags matter.
 
 > Important: An extract shows layers the PDF hides, such as an answer layer or an older revision of a
 > drawing. If your protected documents have layers, print rendered pages instead.

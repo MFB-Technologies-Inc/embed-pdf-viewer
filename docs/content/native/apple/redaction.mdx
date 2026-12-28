@@ -152,9 +152,12 @@ marks an area. From code:
 | Call                                                                                                           | What it marks                                                 |
 | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
 | [`RedactionCapability/markArea(_:on:)`](/docs/native/apple/reference/embedpdf#api-bf2c7cdba831c67c7df194e9)    | a rectangle on a page                                         |
-| [`RedactionCapability/markPage(_:)`](/docs/native/apple/reference/embedpdf#api-657a6a3643dd81dadba1f4ee)       | the whole page. Marking it twice makes two marks              |
+| [`RedactionCapability/markPage(_:)`](/docs/native/apple/reference/embedpdf#api-657a6a3643dd81dadba1f4ee)       | the whole visible page. Marking it twice makes two marks      |
 | [`RedactionCapability/markSelection()`](/docs/native/apple/reference/embedpdf#api-d1fa7c64989209f1a94fc528)    | the selected text, one mark per page. It clears the selection |
 | [`RedactionCapability/markMatches(_:on:)`](/docs/native/apple/reference/embedpdf#api-7d8f1cf927784e87889a473e) | every search match, one mark each                             |
+
+> Warning: `markPage(_:)` covers what the page shows. Text and pictures in margins the PDF crops off aren't
+> removed, and stay in the file. When they matter, share pictures of the pages.
 
 > Warning: `markSelection()` marks only the pages whose text is loaded, and skips the rest without an error. After
 > `selectAll()`, or any selection you make in code, that can be no page at all. Load every page first. Don't

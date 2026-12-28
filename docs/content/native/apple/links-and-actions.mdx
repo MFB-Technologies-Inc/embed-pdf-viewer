@@ -106,6 +106,29 @@ enables `link-nav`. A link carried by another annotation, such as a stamp, is th
 edit annotations, as `pointer` and `pan` can, the tap selects the annotation instead. [`LinkCapability/isNavigationEngaged()`](/docs/native/apple/reference/embedpdf#api-9224d8a61b2daaffa614f776) says whether one is active. If you draw
 your own pages, call [`LinkCapability/registerTapHandler()`](/docs/native/apple/reference/embedpdf#api-a4a9babc8b69494fe45bf1f0) once per document; the reader does.
 
+### Hear every followed link
+
+[`LinkCapability/events`](/docs/native/apple/reference/embedpdf#api-6f4f4848df4fde67e0e26294) delivers `.activated` for each link followed through the plugin, by a tap, by a button of yours
+or from code, so it's the one place to count them:
+
+```swift
+import EmbedPDF
+
+/// Runs until the document closes or the task is cancelled. Start it right after the open.
+func reportFollowedLinks(_ link: LinkCapability, record: (_ targetJSON: String) async -> Void) async {
+  for await event in link.events {
+    // The other case, `.loaded`, says a page's links were read.
+    guard case .activated(let followed) = event else { continue }
+    await record(followed.targetJson)
+  }
+}
+```
+
+`targetJson` is the link's target, such as `{"kind":"uri","uri":"https://example.com"}`, and `activation` is what
+became of it, as in the table above. With the actions plugin that's `.dispatched` for most links, but the target is
+still there. The event only reports the link and can't stop it. An address can hold a name or a token: decide what
+you keep of it.
+
 ## Show where links are
 
 The reader doesn't mark links. It follows a tap on one, but gives VoiceOver and the keyboard nothing
@@ -341,6 +364,46 @@ before you close it. [`PDFViewer/save(_:mode:)`](/docs/native/apple/reference/em
 > the other, and neither returns. That call is for work of your own that the viewer doesn't know is a
 > save or a print, such as printing with the system.
 
+### Report pages you draw yourself
+
+Only the stage plugin reports pages. Without it the actions a PDF attaches to a page never run, except the first
+page's under `.headless`, and no diagnostic says so. If your app draws the pages, report them with
+[`ActionsCapability/dispatch(_:)`](/docs/native/apple/reference/embedpdf#api-3db6c1842b008d129c4c263e):
+
+```swift
+import EmbedPDF
+import Foundation
+
+/// Call it when another page becomes the one on screen. `old` is `nil` for the first page.
+func pageChanged(from old: PageRef?, to new: PageRef, in actions: ActionsCapability) async throws {
+  var triggers: [ActionTrigger] = []
+  if let old {
+    triggers += [.page(event: .close, page: old), .page(event: .invisible, page: old)]
+  }
+  triggers += [.page(event: .visible, page: new), .page(event: .open, page: new)]
+
+  for trigger in triggers {
+    // Never throws for an action that failed: the result says so.
+    let result = try await actions.dispatch(trigger)
+    for step in result.steps { print("ran a page action:", step.result.status) }
+  }
+}
+```
+
+The actions run as `lifecycle` in the policy. Don't do this beside the stage plugin, or each action runs twice.
+
+What you do for the first page depends on `openSequence`, so that the document's own open actions come first:
+
+* `.auto`: reporting a page doesn't start them. Read [`ActionsCapability/events`](/docs/native/apple/reference/embedpdf#api-7db9e4667c0858b0a486a753) into a constant, set the UI handler,
+  wait for `.openSequenceCompleted` on that stream, and then report the page. Without a handler, that event waits for the
+  user's first click, a save, a print or [`ActionsCapability/prepareClose()`](/docs/native/apple/reference/embedpdf#api-3292069039d9f73031b23966).
+* `.headless`: the viewer runs the first page's `.open` actions itself. Report only `.visible` for that page, or they
+  run twice.
+* `.off`: report the page right away.
+
+`dispatch` also takes `.activate` for a click on an annotation you draw yourself, and `.annotation` for its pointer and
+focus events. [`ActionsCapability/canDispatch(_:)`](/docs/native/apple/reference/embedpdf#api-a60370b285dcf3c886f3a60b) says whether `triggers` has that group on.
+
 ### Submit
 
 The viewer never sends a form anywhere. A Submit action hands the values and the address to your
@@ -469,6 +532,13 @@ lifecycle column: `ActionPolicyPatch(javascript: PartialActionPolicyRow(lifecycl
 > before the first script that does, such as a field's own script at a form write, or the script of a link
 > or button at a click, and they can show an alert and change other fields. No policy stops them when a
 > form's fields have scripts. For a file you don't trust, leave `javascript` out.
+
+### Scripts can't open websites
+
+`app.launchURL`, `getURL` and `mailDoc` do nothing in a script, and no setting turns them on. The script goes on, and
+each call gives a `.scriptDiagnosticReported` event with the code `.blockedNetwork`. The event names the function but not
+the address, so your app can't open it instead. An ordinary web link still works, and so does a button whose action
+is a web address.
 
 ### What scripts know about the person
 

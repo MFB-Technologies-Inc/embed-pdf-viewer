@@ -83,7 +83,9 @@ on a selected annotation that can move.
 > [!IMPORTANT]
 > .NET can't read the shape that a tool is drawing, the ghost of a stamp before the click or the
 > selection's handles. Your user sees a new annotation once the page is rendered again. To show
-> feedback during a drag, draw it from the pointer events you forward.
+> feedback during a drag, draw it from the pointer events you forward. The guide lines and the angle
+> while a drag or a turn snaps can't be read either. If a jump nobody can explain is worse than no
+> snapping, turn `snap` off in the [settings](#what-happens-after-drawing).
 
 The handles are there even though nothing draws them, also while a drawing tool is active. Draw yours
 where a press finds them. A press anywhere else on the selection moves it, if it can move:
@@ -92,7 +94,7 @@ where a press finds them. A press anywhere else on the selection moves it, if it
 |---|---|
 | Square, circle, text box, stamp | At the corners and the middle of the sides of the `Box` in its details, turned clockwise by `Rotation` about the middle. A callout's line has them too, on its tip and its knee |
 | Link, area redaction mark | At the corners and the middle of the sides of its `Rect` |
-| Line, polyline, polygon | On each point, where it's drawn |
+| Line, polyline, polygon | On each point, [where it's drawn](annotations.md#draw-shapes) |
 | Ink, note, attached file | None: they move but don't resize |
 | Highlight and other text marks, caret, redaction mark over text | None: they stay on their text |
 | Several annotations | Around the one rectangle that holds them all, when every one of them can be resized in a group: notes, attached files, text marks, carets, callouts, links and redaction marks can't |
@@ -102,9 +104,10 @@ text box without a callout, or several of those together. It's 32 units on scree
 of the top edge, and turns with the box. When that spot is off the page, it's as far below the bottom
 edge, and when both are, at the page's edge. `chrome.rotationHandle` turns it off or moves it.
 
-When the shorter side of a box is at most six handles on screen, 48 units by default, its handles
-stand half a handle outside it, and a press on the corner itself moves the annotation. The handle
-sizes are in the [settings](#what-happens-after-drawing).
+When a side of a box is shorter than six handles on screen, 48 units by default, the box has only its
+four corner handles. They stand half a handle outside it, or less at the edge of the page, and a press
+on the corner itself moves the annotation. The handle sizes are in the
+[settings](#what-happens-after-drawing).
 
 A polygon or polyline lasts over many clicks, so give it Done and Cancel buttons. Here
 `showDoneAndCancel` takes whether to show them and whether to enable Done, and `stop` ends the loop:
@@ -146,8 +149,53 @@ A tool of your own extends a built-in one. This is a red arrow:
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DrawingTools.cs#register)]
 
 To have it in every document from the start, put the same object in the `tools` list of the settings
-JSON you pass as `Annotation` in <xref:EmbedPDF.PdfViewerOptions>. `clickCreate` is what a click
-makes: a `length` for a line, a `width` and `height` for a box, or `false` for nothing.
+JSON you pass as `Annotation` in <xref:EmbedPDF.PdfViewerOptions>. `RegisterAsync` reaches one
+document only. A tool that extends one it can't find, or sets a default its kind doesn't have, throws
+`operation-failed`.
+
+| Member | What it sets | Left out |
+|---|---|---|
+| `id` | The tool's id | Required |
+| `extends` | The tool to start from, defined earlier. Everything but its `meta` and `preset` is copied | Starts from nothing |
+| `subtype` | The kind of annotation it makes, such as `line` | The base's, or the `id` |
+| `defaults` | The fields a new annotation starts with, over the base's | The base's |
+| `flags` | The [flags](annotations.md#flags) it starts with, such as `{"print": false}` | The base's |
+| `preset` | The name its defaults are kept under. Tools with the same one share them | The `id` |
+| `fieldsKind` | The kind whose properties a style panel shows | The base's, or the `subtype` |
+| `cursor` | The CSS name `GetCursorAsync` answers while it's active | The base's, or `crosshair` |
+| `clickCreate` | What a click makes, see below | The base's, or `false` for nothing |
+| `ghost` | A preview under the pointer: `true`, `false` or `{"opacity": 0.3}`. .NET [can't read it](#what-the-packages-dont-draw), so it shows nothing until you draw one | The base's, or `false` |
+| `upright` | `true` turns what it places to read level on a page that's shown turned; `false` lays it along the page | The base's, or `false` |
+| `afterCreate` | [What happens after drawing](#what-happens-after-drawing) | The base's, then the settings |
+| `source` | What a stamp or attachment tool places: `{"kind": "bytes", "source": {"$bytes": "…"}}` with the file as base64, or `{"kind": "prompt", "accept": "image/png,image/jpeg"}` to ask your app, with the file types to offer | The base's |
+| `ink` | `groupStrokesMs` and `straighten`, see [Join and straighten ink](#join-and-straighten-ink) | The base's |
+| `selection` | What it does with selected text: `{"kind": "markup"}`, or `{"kind": "text-edit"}` with an `operation` of `insert` or `replace` | The base's, or none, and then the tool marks nothing |
+| `enables` | A list of behavior tags, which replaces the base's | The base's, or none, and then the tool does nothing |
+| `meta` | Anything of yours, such as a label for a toolbar | Nothing |
+
+An entry without `extends` whose `id` is taken changes that tool, and every member it leaves out keeps
+its value, `preset` and `meta` too. With `extends` it replaces the tool.
+
+Extend a built-in tool rather than start from nothing, and you never need `enables`. A tool that marks
+text and starts from nothing needs `selection` as well as the tags `text-select` and `annotation-edit`.
+
+`clickCreate` takes one of two shapes, with lengths in points:
+
+| For | Members | `anchor`: what lands on the click |
+|---|---|---|
+| A box | `width`, `height` | `center`, the default, or `top-left` |
+| A line | `length`, and `rotation` in degrees clockwise from pointing right, 0 by default | `center`, the default, `start` or `end` |
+
+A box ignores `rotation`, and an anchor it doesn't know counts as `center`. What a click makes slides
+to stay on the page. A press that moves less than 3 points counts as a click.
+
+`upright` is on for the built-in shapes, lines, text boxes, callouts, stamps, notes, attached files,
+`Distance` and `Calibrate`, and for the form's field tools. It's off for `Polygon`, `Polyline`, `Perimeter`,
+`Area`, ink, text marks, `Link` and `Redact`. With it on, the sides, the direction and the anchor of
+`clickCreate` are as your user sees the page.
+
+`GetToolsAsync` lists the tools with their `Cursor` and `Subtype`, and `ToolJson` holds `meta` and
+`ghost`. Don't read `Upright` there: in this version it's `false` for every tool, whatever is set.
 
 A tool that isn't a drawing at all, with a handler you write, is [a tool of your
 own](commands-and-panels.md#make-a-tool-of-your-own).
@@ -166,7 +214,7 @@ active. `afterCreate` changes that for one tool, as above, or for all of them:
 | `afterCreate.editText` | `true` | Opens a new text box for typing |
 | `snap.alignment` | `true` | A dragged annotation lines up with others |
 | `snap.rotation` | `true` | A turn stops at `snap.rotationAngles`, the quarters |
-| `editable` | `true` | Which kinds the user may change: a list of subtypes, or `false` for none |
+| `editable` | `true` | Which kinds the user may change: a list of subtypes, or `false` for none. A measurement counts by its intent: `line-dimension`, `polyline-dimension` or `polygon-dimension`, so `line` leaves distances out |
 | `chrome.handles.hitSize` | `24` | How large the area around a handle is that grabs it |
 | `chrome.rotationHandle` | on, `offset` 32 | The handle that turns the selection |
 
@@ -232,10 +280,18 @@ doesn't grow. A text box can have a `Rotation`, but some PDF readers show quarte
 
 ### Fonts
 
-`FontFamily` takes one of the 14 fonts every PDF reader has: `helvetica`, `times-roman` and
-`courier`, each with bold and italic variants such as `helvetica-bold-oblique` and
-`times-bold-italic`, plus `symbol` and `zapf-dingbats`. Any other name throws `invalid-input`, and
-the viewer has no way to register a font.
+`FontFamily` takes one of the 14 fonts every PDF reader has, spelled as here:
+
+| Font | Names |
+|---|---|
+| Helvetica | `helvetica`, `helvetica-bold`, `helvetica-oblique`, `helvetica-bold-oblique` |
+| Times | `times-roman`, `times-bold`, `times-italic`, `times-bold-italic` |
+| Courier | `courier`, `courier-bold`, `courier-oblique`, `courier-bold-oblique` |
+| Symbols | `symbol`, `zapf-dingbats` |
+
+Any other name throws `invalid-input`, `Arial` and `times` included, and the viewer has no way to
+register a font. Text is drawn without kerning or ligatures, as Acrobat draws annotation text, and no
+setting turns them on.
 
 > [!IMPORTANT]
 > These fonts cover Western European text. Letters outside it, such as Polish `ł`, Czech `ř`, Greek,
@@ -271,9 +327,15 @@ text box's ref:
 | `lineHeight`, `textIndent` | Points, on `Body` and a paragraph's `Properties` only |
 | `margins` | An object with `top`, `right`, `bottom` and `left` in points, on `Body` and a paragraph's `Properties` only |
 
-`family` takes the fonts `FontFamily` does. Another name isn't refused here: it's stored. `Times New
-Roman` and `serif` draw as Times, `Courier New` and `monospace` as Courier, and a name the engine
-doesn't know as Helvetica.
+`family` takes the names `FontFamily` does, common names for the same fonts, and the family name of a
+font the PDF embeds. `Arial` draws as Helvetica, `Times New Roman` and `serif` as Times, and `Courier
+New` and `monospace` as Courier. `Roboto` draws in Roboto when the document embeds it. Any other name
+is stored and draws as Helvetica, and no error says so.
+
+An embedded font has limits. Its license has to allow editing, and it needs every character of the
+text, or all of the text draws as Helvetica. Many PDFs embed only the characters they use, so a word
+can work and the next one not. When only its regular face is embedded, bold and italic runs draw as
+regular. No call lists the fonts a document embeds.
 
 > [!NOTE]
 > The keys aren't CSS. `font-weight` and other names the engine doesn't know are dropped without an
@@ -414,6 +476,13 @@ repeating the first point. When there's no value, `Reason` says why:
 | `ForeignMeasure` | Its scale is of a kind the engine keeps but can't compute, such as a map's |
 | `NoDistanceFormat`, `NoAreaFormat`, `InvalidFormat` | Its scale lacks a usable unit |
 | `InvalidGeometry` | The shape has no area, such as one whose edges cross |
+
+No call formats a number of your own, such as the total of several walls, the way a scale does, so
+write that text yourself. Each `Readout.Value` is in the unit of that annotation's own scale, which
+can differ from the page's and from the next annotation's. Its scale is `Measure` in the details,
+such as `Line` or `Polygon` on <xref:EmbedPDF.AnnotationInfo>, and the unit is the `Unit` of the first
+entry in `Distance`, or in `Area` for an area. Add up only values with the same unit: a sum of meters
+and centimeters is wrong, and no error says so.
 
 The label is the annotation's `Contents`. The engine writes it, and rewrites it when the shape or the
 scale changes, so text you set there doesn't stay. A patch says how it's shown. Here `distance` is

@@ -118,6 +118,19 @@ on. `FormFocusNextOptions` can go `backward`, stop only at `empty` fields, `wrap
 ``FormCapability/focus(_:options:)`` goes to one field, and ``FormCapability/focusedField()`` says where
 the cursor is.
 
+The order is page by page, and on each page the one its `/Tabs` entry in the PDF names:
+
+| `/Tabs` | Order on the page |
+|---|---|
+| None, `A`, `W` or a value the engine doesn't know | As the page lists its fields, usually the order they were added |
+| `R` | Rows from the top, each from left to right |
+| `C` | Columns from the left, each from top to bottom |
+| `S` | The document's tags, then the fields without a tag as the page lists them |
+
+Rows and columns are those of the page before its rotation. Fields this person can't fill in are passed over, and a
+radio group is one stop on each page. No call reads or changes `/Tabs`. For an order of your own, call
+``FormCapability/focus(_:options:)`` with the field you want next.
+
 All of them need a control on screen to take the cursor. Without one they return `false`, or `true` when
 the stage plugin is on and scrolls to a page whose control isn't there yet; `focusedField()` says whether
 the cursor arrived. In the
