@@ -59,14 +59,23 @@ for your dependencies. The POMs pick `embedpdf-bindings` at its own engine versi
 | `minSdk` | 24 or later |
 | `compileSdk` | 36 or later |
 | ABIs | `arm64-v8a`, `x86_64` |
+| JDK that runs Gradle | 17 or later. Tested with 21 |
+| Android Gradle Plugin | 8.9.1 or later. Tested with 9.5.3 |
+| Gradle | 8.11.1 or later. Tested with 9.9.3 |
 | Compose BOM in your app | 2026.06.01 or earlier (Compose UI 1.11.4, Material 3 1.4.0) |
 
 > Note: The Kotlin standard library comes in through the POMs. Your app needs Kotlin 2.3 or
 > later to read the libraries' metadata.
 >
+> The lowest JDK, plugin and Gradle versions are what the libraries, their dependencies and
+> `compileSdk` 36 ask for. We haven't built an app with them, or with anything below the tested ones. A newer
+> plugin needs a newer Gradle, as [Google's table][agp] says.
+>
 > Compose BOM 2026.08.00 and later resolve Compose 1.12 or later and raise your `compileSdk`
 > floor to 37. The Compose module's BOM can raise the Compose versions on your runtime classpath,
 > while your app's own BOM controls its compile classpath.
+
+[agp]: https://developer.android.com/build/releases/about-agp
 
 > Note: The JavaScript sandbox library declares `minSdk` 26. The `embedpdf-javascript` manifest
 > includes `tools:overrideLibrary="androidx.javascriptengine"`, so your `minSdk` 24 app can merge
@@ -136,13 +145,11 @@ dependencies {
 
 ## From GitHub Packages
 
-Check the release notes for the registry that received the artifacts. The release train chooses it
-with `android_packages_repository`. Give each machine resolving the packages a classic personal
-access token with `read:packages`, or use the job's `GITHUB_TOKEN` in a workflow of the repository
-that holds them. GitHub Packages requires a token even for public packages.
+All five artifacts are in this repository's registry, `0.0.0-android.15` included. They're public, but
+GitHub Packages requires a token even so: give each machine resolving the packages a classic personal
+access token with `read:packages`. The zip needs none, but you keep its files yourself.
 
-In `settings.gradle.kts`, replace `OWNER/REPO` with the owner and repository holding the
-packages. Use the same dependency coordinates as for the zip.
+Add the registry to `settings.gradle.kts`. Use the same dependency coordinates as for the zip.
 
 ```gradle
 dependencyResolutionManagement {
@@ -150,7 +157,7 @@ dependencyResolutionManagement {
         google()
         mavenCentral()
         maven {
-            url = uri("https://maven.pkg.github.com/OWNER/REPO")
+            url = uri("https://maven.pkg.github.com/MFB-Technologies-Inc/embed-pdf-viewer")
             content { includeGroup("com.embedpdf") }
             credentials {
                 username = providers.gradleProperty("gpr.user").orNull ?: System.getenv("GITHUB_ACTOR")
@@ -161,8 +168,9 @@ dependencyResolutionManagement {
 }
 ```
 
-Keep `gpr.user` and `gpr.key` in your `~/.gradle/gradle.properties`. The Gradle block also reads
-`GITHUB_ACTOR` and `GITHUB_TOKEN` when the job supplies them.
+Keep `gpr.user`, your GitHub user name, and `gpr.key`, the token, in your `~/.gradle/gradle.properties`,
+not in the project. In CI, the Gradle block reads `GITHUB_ACTOR` and `GITHUB_TOKEN` instead. Set `GITHUB_TOKEN`
+from a secret that holds your token.
 
 ## From source
 
@@ -536,3 +544,24 @@ dependencies {
 
 Upload the zip to your store console, or unzip it and run `ndk-stack -sym <dir>/<abi>` on the
 crash tombstone.
+
+### Licenses and credits
+
+All five packages are under the [Apache License 2.0][license]. The engine inside `embedpdf-bindings` contains
+PDFium, which has [a license of its own][pdfium license] that asks for its notice to go with the binary. The
+packages don't include that text, so add it to your app's credits. Other libraries the packages bring in, such
+as JNA, have their own licenses too.
+
+[license]: https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/0.0.0-android.15/LICENSE
+[pdfium license]: https://github.com/MFB-Technologies-Inc/embed-pdf-runtime/blob/e7735d39292448b5ab725bf468625a9ec4eeb2da/LICENSE
+
+## Report a problem
+
+Open an [issue] for a bug or a question. Say which `0.0.0-android.<n>` you use, the device and its Android
+version, and the `code` and `detail` of the `PdfException`. Attach a PDF that shows the problem only if
+anyone may see it: issues are public.
+
+Don't report a security problem there. [SECURITY.md] says how to do that privately.
+
+[issue]: https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/issues
+[SECURITY.md]: https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/0.0.0-android.15/SECURITY.md

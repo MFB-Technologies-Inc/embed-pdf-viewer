@@ -125,6 +125,17 @@ suspend fun drawInk(viewer: PdfViewer, document: DocumentInfo, page: PageRef, st
     // endregion
 }
 
+/** Creates a turned rectangle by where it stands on the page. */
+suspend fun drawAStandingBox(viewer: PdfViewer, document: DocumentInfo, page: PageRef) {
+    // region turned-box
+    // Stands 40 wide and 160 high. JSON only: the typed drafts take the `box` before the turn.
+    viewer.annotations(document).create(
+        """{"subtype": "square", "rect": {"x": 100, "y": 100, "width": 40, "height": 160}, "rotation": 90}""",
+        page,
+    )
+    // endregion
+}
+
 /** Puts a text box on a page. */
 suspend fun addATextBox(viewer: PdfViewer, document: DocumentInfo, page: PageRef): AnnotationRef {
     // region text-box

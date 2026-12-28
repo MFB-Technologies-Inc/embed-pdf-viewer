@@ -1,6 +1,8 @@
 package com.embedpdf.samples
 
 import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
 import com.embedpdf.AndroidKeyStoreSigner
 import com.embedpdf.DocumentInfo
 import com.embedpdf.FormConfig
@@ -39,6 +41,9 @@ import com.embedpdf.signatures
 import com.embedpdf.trustedCertificates
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.security.KeyPairGenerator
+import java.security.spec.ECGenParameterSpec
+import javax.security.auth.x500.X500Principal
 
 // Forms and signatures: filling fields, checking values, signing with a key
 // in the Android Keystore and validating signatures.
@@ -104,6 +109,33 @@ fun useTheKeystore(viewer: PdfViewer, alias: String) {
     // The alias names a key the app generated or imported into the Keystore, with its certificate chain.
     // It throws `not-found` when the alias holds no private key.
     viewer.setSigner(AndroidKeyStoreSigner(alias))
+    // endregion
+}
+
+/** A signing key of one person's own, made on this device the first time. Returns its certificate. */
+suspend fun usePersonalKey(viewer: PdfViewer, alias: String, name: String): ByteArray {
+    // region personal-key
+    // Making a key can take a while, so it runs off the main thread.
+    val certificate = withContext(Dispatchers.IO) {
+        val store = AndroidKeyStoreSigner.androidKeyStore()
+        if (!store.containsAlias(alias)) {
+            // The quotes let the name hold a comma.
+            val subject = X500Principal("CN=\"${name.filter { it != '"' && it != '\\' }}\"")
+            val spec = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY)
+                .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
+                .setDigests(KeyProperties.DIGEST_SHA256)
+                .setCertificateSubject(subject)
+                .build()
+            KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore").run {
+                initialize(spec)
+                generateKeyPair()
+            }
+        }
+        store.getCertificate(alias).encoded
+    }
+    viewer.setSigner(AndroidKeyStoreSigner(alias))
+    // DER, for whoever should trust this person's signatures.
+    return certificate
     // endregion
 }
 

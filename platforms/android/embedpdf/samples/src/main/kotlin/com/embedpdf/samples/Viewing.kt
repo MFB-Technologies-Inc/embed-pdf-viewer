@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -21,11 +22,15 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.AbsoluteAlignment
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.embedpdf.AnnotationEventCreated
 import com.embedpdf.AnnotationEventDeleted
@@ -73,11 +78,13 @@ import com.embedpdf.ToolId
 import com.embedpdf.ZoomMode
 import com.embedpdf.ZoomSpecMode
 import com.embedpdf.annotations
+import com.embedpdf.compose.PageImageView
 import com.embedpdf.compose.PdfReader
 import com.embedpdf.compose.StageReader
 import com.embedpdf.geometry
 import com.embedpdf.interaction
 import com.embedpdf.models.PdfReaderModel
+import com.embedpdf.models.RenderRevisions
 import com.embedpdf.models.localRect
 import com.embedpdf.pageNavigator
 import com.embedpdf.pageZoom
@@ -305,6 +312,41 @@ suspend fun coverPicture(viewer: PdfViewer, document: DocumentInfo): Bitmap? {
     if (!render.canRenderThumbnail()) return null
     val first = viewer.pages(document).firstOrNull() ?: return null
     return first.geometry.toDisplay(render.renderThumbnail(first.page).image.toBitmap())
+    // endregion
+}
+
+/** One page on its own, turned as the document has it and drawn again after an edit. */
+@Composable
+fun PageCard(viewer: PdfViewer, document: DocumentInfo, page: PageInfo, width: Dp) {
+    // region single-page
+    val render by produceState<RenderCapability?>(null, viewer, document.id) {
+        value = try {
+            viewer.render(document)
+        } catch (e: PdfException) {
+            Log.w("PageCard", e.detail) // the document closed, say
+            null
+        }
+    }
+    val source = render ?: return
+    val revisions = remember(source) { RenderRevisions(source) }
+    LaunchedEffect(revisions) { revisions.run() }
+    val counts by revisions.revisions.collectAsState()
+
+    // The box has the shape of the page as shown, with its sides swapped for a page on its side.
+    val shown = page.geometry.displaySize
+    val dpPerPoint = width.value / shown.width
+    Box(Modifier.size(width, (shown.height * dpPerPoint).dp), contentAlignment = Alignment.Center) {
+        PageImageView(
+            source,
+            page.page,
+            scale = dpPerPoint * LocalDensity.current.density,
+            // The view has the page's unturned shape, even where that's larger than the box. Then it turns.
+            modifier = Modifier
+                .requiredSize((page.width * dpPerPoint).dp, (page.height * dpPerPoint).dp)
+                .rotate(page.rotation.toFloat()),
+            revision = counts[page.page] ?: 0,
+        )
+    }
     // endregion
 }
 
