@@ -269,9 +269,10 @@ This class puts the pieces together. `send` hands the answers to your server:
 
 Call `StartAsync` for each new person, and also when nobody has touched the form for a while: a
 visitor who walks away leaves their answers on the screen. Set the text of a control on its field
-before `SubmitAsync`, or the answer isn't sent. Stop your idle timer while `SubmitAsync` runs, so that
-it doesn't clear the form of the next person. Draw `Missing` and `Invalid` next to the fields too,
-because without `Stage` `FocusAsync` only reaches a field with a control attached.
+before `SubmitAsync`, or the answer isn't sent. Disable your button and stop your idle timer while
+`SubmitAsync` runs, so that neither touches the form of the next person. Draw `Missing` and
+`Invalid` next to the fields too, because without `Stage` `FocusAsync` only reaches a field with a
+control attached.
 
 The JSON has no pictures. If the form has image fields, call `SaveAsync` in `SubmitAsync` where the
 answers are sent, because the document is closed when it returns. Add `doc.download` to the scope too:
@@ -372,7 +373,8 @@ signature itself invalid: only the time is the signer's word again.
 Show "not revoked" only when it is `Good` and `RevocationAnswered` is `true`, because a certificate
 that needs no answer reads `Good` too. Some certificates say that they can't be withdrawn, such as
 the ones a signing service issues for a few minutes ("validity assured, short term", or `noRevAvail`
-with no address to ask). The viewer asks nobody about those, and `LongTerm` needs no answer for them. The answers come from the file. To fetch missing ones, set
+with no address to ask). The viewer asks nobody about those, and `LongTerm` needs no answer for
+them. The answers come from the file. To fetch missing ones, set
 `SignatureConfig.ValidationRevocation`, a [transport](signature-workflows.md#timestamp-signatures)
 and [trust](#trust-from-your-own-server): without trusted certificates nothing is asked. The cost is
 privacy: each check, also the one when a document opens, then tells the issuer that someone is

@@ -184,7 +184,7 @@ app state:
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/CommandsAndPanels.cs#command-permission)]
 
 Then ask for each document you open and put the answer there. `mayApprove` is your own list of
-document ids:
+document ids. Change it from one thread only, and take an id out when its document closes:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/CommandsAndPanels.cs#command-permission-document)]
 

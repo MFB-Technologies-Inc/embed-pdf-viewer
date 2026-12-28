@@ -230,22 +230,29 @@ public static class Text
         var selected = await selection.GetSnapshotAsync();
         if (selected is not { Start: { } start, End: { } end }) return;
 
-        // The other end has to stay put, so start a new selection there.
+        // The other end has to stay put, so the drag starts a new selection there.
         var stays = startHandle ? end : start;
         var anchor = new PdfPoint(stays.Rect.X + (stays.Rect.Width / 2), stays.Rect.Y + (stays.Rect.Height / 2));
-        if (!await selection.BeginGestureAtAsync(stays.Page, anchor)) return;
+        var begun = false;
 
         try
         {
             await foreach (var (page, point) in moves)
             {
                 await selection.EnsureLoadedAsync(page);
+                if (!begun)
+                {
+                    // Until the finger is over text, the old selection stays as it is.
+                    if (!await selection.IsOverTextAsync(page, point)) continue;
+                    if (!await selection.BeginGestureAtAsync(stays.Page, anchor)) return;
+                    begun = true;
+                }
                 await selection.ExtendToAsync(page, point);
             }
         }
         finally
         {
-            await selection.EndGestureAsync(); // raises SelectionEvent.Committed: show the menu again
+            if (begun) await selection.EndGestureAsync(); // raises SelectionEvent.Committed: show the menu again
         }
         #endregion
     }

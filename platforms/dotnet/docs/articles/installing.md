@@ -72,8 +72,9 @@ same .NET SDK, restore your project for the runtime you publish for, into a fold
 dotnet restore -r linux-x64 --packages offline-packages
 ```
 
-If you publish self-contained or with NativeAOT, set `SelfContained` or `PublishAot` in the project
-file before you restore: each needs more packages, and the publish command is too late to fetch them.
+If you publish self-contained, trimmed, ReadyToRun or with NativeAOT, set `SelfContained`,
+`PublishTrimmed`, `PublishReadyToRun` or `PublishAot` in the project file before you restore. Each
+can need more packages, and on the closed network it's too late to fetch them.
 
 The folder has everything the project needs, including the packages that EmbedPDF depends on and the
 SDK's own. Copy it over, and make it the only source in the `nuget.config` there:

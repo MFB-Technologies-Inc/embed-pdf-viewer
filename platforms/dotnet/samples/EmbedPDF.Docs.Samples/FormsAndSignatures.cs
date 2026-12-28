@@ -220,10 +220,11 @@ public static class FormsAndSignatures
             await Form.RefreshAsync();
         }
 
-        /// <summary>Sends the answers and starts over, or moves to what's still wrong and answers false.</summary>
+        /// <summary>Sends the answers and starts over, or moves to what's still wrong and answers false. Also false while another call runs.</summary>
         public async Task<bool> SubmitAsync()
         {
-            await turn.WaitAsync();
+            // A second tap must not send the next person's empty form.
+            if (!await turn.WaitAsync(0)) return false;
             try { return await SendAsync(); }
             finally { turn.Release(); }
         }

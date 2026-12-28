@@ -79,10 +79,11 @@ record in one list:
 
 Of the drop reasons, only `WaitingFull` is worth sending again: the records waiting have reached
 [their limit](#size-limits). Read every entry before you do, because the same result can hold a
-refusal that a second attempt won't repeat. An entry doesn't say who sent its record, and with
-[name prefixes](#check-whose-change-it-is) it can be one that somebody else sent in an earlier call. `PermissionDenied` and `ProtectedDocument` come only from an apply
-[with an author](#check-whose-change-it-is). The others mean the record itself is wrong. Two changes
-are lost without a place in these lists: an edited link arrives without its script, and deleting an
+refusal that a second attempt won't repeat. An entry doesn't say who sent its record, and with [name
+prefixes](#check-whose-change-it-is) it can be one that somebody else sent in an earlier call.
+`PermissionDenied` and `ProtectedDocument` come only from an apply [with an
+author](#check-whose-change-it-is). The others mean the record itself is wrong. Two changes are lost
+without a place in these lists: an edited link arrives without its script, and deleting an
 annotation of a kind the engine doesn't model isn't sent at all.
 
 An applied change keeps no undo step, so a user's undo never takes back somebody else's edit. It
@@ -176,15 +177,18 @@ submission in one transaction, one at a time per document:
 3. Refuse a change whose `Base` isn't the file you hold, or that names a page the file doesn't have.
 4. Decide each record: do this person's scope, the PDF's own permissions and its signatures allow the
    change? Judge an edit or a deletion by the owner in the row you hold, or in the file, never by the
-   one in the record you were sent. The viewers apply your rows without asking. Refuse a reply whose parent you don't know, and
-   decide linked records, such as a note and its popup, together.
+   one in the record you were sent. Refuse a record that puts an annotation, new or old, in a group
+   this person may not set, or takes its group away. Their own group is always allowed. Refuse a reply
+   whose parent you don't know, and decide linked records, such as a note and its popup, together.
+   The viewers apply your rows without asking.
 5. Number what you accept. In the record's JSON, set `rev.n` to one more than in the row it replaces,
-   or to 1 for a new one, and leave `rev.session` alone. For a new annotation, set `author`, `userId`,
-   `createdBy` and `modifiedBy` in its `data` from the login. For an edit, take the first three from
-   the row you hold, or from the annotation in the file, and set only `modifiedBy` from the login.
-   Keep `groupId` as it was unless this person may change it. A deletion keeps the same owner in
-   `owner`. Set `importedBy` to `null`. Change nothing else, and store rows by their `Key`, deletions
-   included.
+   or to 1 for a new one, and leave `rev.session` alone. Then write who it belongs to. A record with
+   `data` takes `importedBy` as `null`, `modifiedBy` as the sender's user id, and for a new annotation
+   also `userId` and `createdBy` as that id and `author` as their display name. For an edit, take those
+   three from the row you hold, or from the annotation in the file. A deletion has an `owner` instead
+   of `data`, with exactly `author`, `userId`, `createdBy` and `groupId`: copy it from the same place,
+   or fill in the sender when you know no such annotation. An edit that brings a deleted annotation
+   back finds its owner there. Change nothing else, and store rows by their `Key`, deletions included.
 6. Save the rows and the answer together. Send the accepted rows to the other copies after that, with
    the files they name.
 
