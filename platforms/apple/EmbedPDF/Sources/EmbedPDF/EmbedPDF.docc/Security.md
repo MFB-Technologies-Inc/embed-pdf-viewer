@@ -31,6 +31,7 @@ whatever opens it (<doc:LinksAndActions>).
 These never happen:
 
 - A link, an action or a script fetching something by itself.
+- A script opening a website. `app.launchURL` and `getURL` do nothing: <doc:LinksAndActions>.
 - Validation following an address in a certificate. It sends that address to your route, and your
   route decides whether to fetch it.
 - A download of trust lists, fonts, stamps or languages. You supply the first, and the others are built
@@ -62,6 +63,11 @@ run. <doc:Signatures> has what a verdict covers.
 
 Redaction marks remove nothing until you apply them, and an incremental save keeps the old bytes in the
 file. <doc:Redaction> has the steps.
+
+## Report a security problem
+
+Follow [`SECURITY.md`](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/main/SECURITY.md) in the project's
+repository, which says where to write. Don't open a public issue for it.
 
 ## Build without a network
 

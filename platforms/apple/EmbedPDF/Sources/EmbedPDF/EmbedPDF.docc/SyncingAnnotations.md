@@ -111,23 +111,82 @@ If `submit` throws, the submission keeps waiting. Run the function again when th
 a retry sends the same id and the same change, even after later edits.
 
 The answer decides every key in the submission exactly once. The row the server now holds goes in
-`records`, and a key it has no row for goes in `none`. To accept an edit, answer with the records
-you were sent. To refuse it, answer with the row you already had, and the annotation goes back to
-that. Other people's rows arrive through `ServerDocumentSync.apply(_:origin:)`, which has no author
+`records`, and a key it has no row for goes in `none`. To accept an edit, answer with its record
+under a revision of your own, as step 5 below says. To refuse it, answer with the row you already had, and the annotation
+goes back to that. Other people's rows arrive through `ServerDocumentSync.apply(_:origin:)`, which has no author
 because the server already decided.
-
-The package has nothing to run on that server. The web version of EmbedPDF ships a helper for one
-written in JavaScript, and its [sync guide](https://www.embedpdf.com/docs/engine/annotations/sync)
-describes the rules a server follows.
 
 While submissions wait, a page edit or a signing throws ``PDFError/Code/pendingSubmissions``. Closing
 doesn't wait for them, and without a storage they're gone.
+
+### What your server has to do
+
+The server is yours to write, and the package has nothing to run on it. The web version of EmbedPDF has a helper that
+decides a submission, `reconcileSyncChange` from `@embedpdf/engine-core/validation`. It reads and writes the same text
+without opening the PDF. We recommend it, though it costs you a Node service. [Its server
+guide](https://www.embedpdf.com/docs/engine/annotations/sync#on-your-server) shows a whole handler around it. In any
+language, handle each submission in one transaction, one at a time per document:
+
+1. Take the sender from their login, never from the records, also on a retry.
+2. Look the `submissionId` up under the document and its `base`. If the same person sent the same text before, return
+   the answer you saved. Refuse the id with any other text or sender.
+3. Refuse a change whose `base` isn't the file you hold, or that names a page the file doesn't have.
+4. Decide each record: do this person's scope, the PDF's own permissions and its signatures allow the change? Judge an
+   edit or a deletion by the owner in the row you hold, or in the file, never by the one in the record you were sent.
+   Refuse a record that puts an annotation, new or old, in a group this person may not set, or takes its group away.
+   Their own group is always allowed. Refuse a reply whose parent you don't know, and decide linked records, such as a
+   note and its popup, together. The viewers apply your rows without asking.
+5. Number what you accept. In the record's JSON, set `rev.n` to one more than in the row it replaces, or to 1 for a new
+   one, and leave `rev.session` alone. Then write who it belongs to, as the table below says. Change nothing else, and
+   store rows by their `key`, deletions included.
+6. Save the rows and the answer together. Send the accepted rows to the other copies after that, with the files they
+   name.
+
+What step 5 writes in a record's `data`:
+
+| Member | New annotation | Edit |
+|---|---|---|
+| `userId`, `createdBy` | The sender's user id | As in the row you hold, or in the file |
+| `author` | The sender's display name | As in the row you hold, or in the file |
+| `groupId` | The one in the record. If it has none, the sender's group, or `null` | The one in the record. If it has none, as in the row you hold, or in the file |
+| `modifiedBy` | The sender's user id | The sender's user id |
+| `importedBy` | `null` | `null` |
+
+A deletion has an `owner` instead of `data`, with exactly `author`, `userId`, `createdBy` and `groupId`. Copy it from the
+row you hold or the file, or fill in the sender when you know no such annotation. An edit that brings a deleted annotation
+back finds its owner there.
+
+> Important: Don't pass an accepted record on with the number it came with. When two people edited the same version, both
+> records have the same number, and the viewers settle it by session. About half the time they show the edit you
+> accepted first, while your server holds the other, with no error.
+
+The helper also says why it refused a record:
+
+| Reason | What happened |
+|---|---|
+| `permission-denied` | The sender's scope doesn't allow it |
+| `protected-document` | A signature in the document forbids changing annotations |
+| `name-prefix` | A new annotation's name doesn't start with the sender's prefix |
+| `missing-parent` | It's a reply or a popup whose parent neither the server nor the change has |
+| `linked-refusal` | It was decided together with a refused record, such as a note and its popup |
+
+An answer has no place for the reason, so the app sees only that the annotation went back. If people should know why, send
+it beside the answer. The rest of the same change can still be accepted. For testing a server in another language, there
+are [JSON examples](https://github.com/embedpdf/embed-pdf-viewer/tree/main/packages/engine/core/fixtures/sync) of
+submissions with the results they should give.
 
 ### Keep unanswered edits across restarts
 
 Pass a ``SyncStorage`` of your own as `syncStorage` when you open. The open restores what's stored
 before it returns, and each edit finishes only once it's stored. The slot belongs to one file and one
 user, so the viewer needs an ``ViewerConfigBuilder/identity(_:)`` whose `userId` isn't blank.
+
+To let people work offline, keep the PDF itself on the device too, and its layer if you open one. The slot holds only
+annotation edits, and opens again only over those exact bytes.
+
+> Warning: Don't overwrite that PDF with a saved one. A saved copy with any change in it is another file, so the edits
+> still waiting in the slot would be neither restored nor sent. Save what the slot doesn't hold, such as a filled-in
+> field or a new title, as a separate file, and keep the original at least until every submission is answered.
 
 > Important: The slot can hold sensitive text, deleted content and attached files, long after they've left the
 > page. Keep it readable by the signed-in user only. When that user loses access, keep it until they have access
@@ -176,6 +235,7 @@ When the storage stops an open, the code says why:
 | ``PDFError/Code/storageUnavailable``, ``PDFError/Code/storageTimeout``, ``PDFError/Code/restoreTimeout`` | Try again |
 | ``PDFError/Code/missingCheckpoint`` | You set `requireExisting` and there's no slot. Open without it to start empty |
 | ``PDFError/Code/invalidCheckpoint`` | The stored data is damaged. Keep it for support, then remove it |
+| ``PDFError/Code/invalidInput`` | A newer version of the package wrote the stored data, the identity has no user id, or a limit above is out of range. Read `detail`. For a newer version, keep the data and update the app |
 | ``PDFError/Code/permissionDenied`` | It belongs to another user. Use a slot for each user |
 | ``PDFError/Code/otherVersion`` | It belongs to another file. Use a slot for each file |
 | ``PDFError/Code/staleCheckpoint`` | Another writer took the slot. Open again |
@@ -214,6 +274,21 @@ included. A server-order close doesn't wait for what you're sending.
 
 Pass `sync: .off` to an open to leave that document out. One you open in the other order isn't
 connected either, and nothing reports it, so wire that one yourself.
+
+## When a message is in a newer format
+
+Changes, answers and snapshots say which version of the format they're in. When another copy or your server writes a
+newer one than this package reads, ``DocumentSync/parseChange(_:)``, ``DocumentSync/parseAnswer(_:)`` and
+``DocumentSync/parseSnapshot(_:)`` throw ``PDFError/Code/invalidInput``, with a `detail` such as "sync change: unsupported
+version 2". Nothing was applied, and an edit whose answer you couldn't read goes on waiting.
+
+Don't skip the message. Stop applying, keep your place in the stream, log `detail` and ask the user to update the app.
+After the update, read on from there. The cost is that a damaged message stops the stream too: it has the same code, and
+only `detail`, whose wording can change, tells them apart. To spare people the stop, update every app before anything
+sends the newer format.
+
+This is about the parse. When `apply` throws the same code, it could read the message but not write what's in it: see
+the warning below.
 
 ## What isn't synced, and what pauses it
 

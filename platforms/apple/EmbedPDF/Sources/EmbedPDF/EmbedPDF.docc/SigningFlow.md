@@ -58,6 +58,9 @@ fields and signs:
 | `doc.download` | Save the signed file. |
 | `doc.sign` | Store validation data, which the group scope doesn't cover. Beside a `fields:sign` entry it adds no field to sign; without one, it signs them all. |
 
+Leave `doc.forms.modify` and `pdf.permissions` out of a signer's scope. The first lets them delete any field or take it out
+of its group, and the second grants the first for most files. <doc:Permissions> has the details.
+
 If you set `revocation` in ``SignatureConfig`` so signatures stay checkable for years, a signer
 without `doc.sign` can't store the answers, and the result doesn't say so: its `validationInfo` and
 `validationInfoError` are both `nil`. Store them where you hold that permission, with
