@@ -245,7 +245,7 @@ The other two don't:
   whatever the policy says. One from a click script does go through the policy.
 
 Refuse the print in your handler, and leave JavaScript off for a file whose resets you can't accept.
-A script can't reach the network: `app.launchURL` and `mailDoc` do nothing and report
+A script can't reach the network: `app.launchURL`, `getURL` and `mailDoc` do nothing and report
 `BlockedNetwork`. It has no file access and no .NET types. The API is the part of Acrobat's
 JavaScript that forms use. A few calls outside it, such as `app.beep`, report `UnsupportedApi` and
 the script goes on. Any other missing call throws, which stops the script and raises `ScriptFailed`.

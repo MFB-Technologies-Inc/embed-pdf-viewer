@@ -89,6 +89,11 @@ Set `Color` to `JsonNullable<AnnotationColor>.Null` for a shape with no line. `C
 takes a number above 0, usually 1 or 2, on rectangles, ellipses and polygons, and
 `JsonNullable<double>.Null` for no clouds.
 
+`BlendMode` says how an annotation's colors mix with the page under it. A highlight you create starts
+as `Multiply`, which keeps the text readable, and every other kind as `Normal`, which paints over the
+page. The `InkHighlight` tool draws with `Multiply` too. <xref:EmbedPDF.AnnotationBlendMode> has the
+16 modes a PDF knows. A link and a stamp have no `BlendMode`.
+
 `LineEndings` on a line or a polyline takes one ending for each end: `None`, `Square`, `Circle`,
 `Diamond`, `OpenArrow`, `ClosedArrow`, `ReversedOpenArrow`, `ReversedClosedArrow`, `Butt` or `Slash`.
 A reversed arrow points back along the line. Of these, the arrows drawn as triangles, the
@@ -96,6 +101,20 @@ square, the circle and the diamond are filled with `InteriorColor`.
 
 `Rotation` is in degrees, clockwise as the user sees it. `Box` is the shape before the turn, and
 `Rect` on the created annotation is the upright rectangle that holds the result.
+
+When you know the place on the page that a turned square, ellipse, text box or caret should fill,
+create it as JSON from its `rect` instead of its `box`:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#quarter-turn)]
+
+That works for a `rotation` of 0, 90, 180 or 270. Any other angle throws `invalid-input` and asks
+for the `box`, and when you send both, the `rect` is ignored. A stamp takes a `Rotation` in [its own
+call](stamps.md).
+
+The points of a turned line, polyline, polygon or ink drawing read back as they were before the turn,
+and no call gives them as the page shows them. To get those, turn each point clockwise by `Rotation`
+about the middle of the box around all of them. With that middle at (cx, cy) and y pointing down, a
+point (x, y) lands at cx + (x - cx) cos r - (y - cy) sin r and cy + (x - cx) sin r + (y - cy) cos r.
 
 ### Author
 
@@ -161,8 +180,9 @@ A patch moves an annotation through the member that holds its geometry: `Box`, `
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#move)]
 
-On a drawing with a `Rotation`, `rect` can move it but not resize it. A `rect` of another size throws
-`invalid-input`, so resize it by its `Box`.
+A `rect` of another size stretches the drawing into it. With a `Rotation`, that works only for a kind
+with a `Box`, turned by 90, 180 or 270 degrees. On any other turned drawing a `rect` can move it but
+not resize it, and another size throws `invalid-input`: change its `Box` or its points instead.
 
 ### Change its kind
 
@@ -173,6 +193,18 @@ own JSON update ignores a `subtype` that comes alone, without an error, and take
 sets another field too. Any other kind stays what it is, and a patch that asks for one along with
 other fields is refused whole: create a new annotation and delete the old one.
 
+A mark that becomes a highlight keeps its `Normal` blend mode and paints over the text, so send
+`"blendMode":"multiply"` along with the `subtype`.
+
+A strikeout that belongs to a suggested replacement stays a strikeout until you clear its `Intent`,
+in an update of its own. Until then the call on the selection changes nothing and still lists it in
+`Applied`, and the capability's own update throws `invalid-input`. Here `strikeout` is its ref:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#replacement-kind)]
+
+That makes two undo steps. The highlight stays in the group with the caret, so deleting the caret
+still deletes it.
+
 ### Copy and reorder
 
 `first` and `second` are two annotations on the same page:
@@ -182,6 +214,9 @@ other fields is refused whole: create a new annotation and delete the old one.
 A copy has its own identity, dates and author, the user who made it. Set `Page` to copy to another
 page. Replies are copied only when you name them too, and `DroppedJson` lists what a copy couldn't
 carry. `CanDuplicateAsync` answers `false` for a locked annotation.
+
+No call works out the `Box` or the points that put an annotation at a rectangle of your choice. To
+place a copy somewhere, duplicate it and then set the copy's `rect`, as under [Move](#move).
 
 ### Delete
 

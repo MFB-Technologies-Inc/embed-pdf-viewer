@@ -97,7 +97,7 @@ you create it.
 | `Certify` | The [certification](#certify-a-document) level, 1 to 3. | An ordinary approval signature, unless [the field asks for more](#certify-a-document). |
 | `Lock` | The fields this signature [freezes](#lock-fields). | The rest of the field's group, and every filled-in field that anyone may fill. |
 | `TimestampAuthority` | This signing's authority, or `SignatureCallAuthority.Without`. | The one in the settings. |
-| `ContentsSizeBytes` | The room the file reserves for the signature, from 256 bytes. Stay at 1 MiB or less: the engine takes up to 4 MiB, but from 2 MiB the signing [fails after the key was used](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/issues/201). | Worked out from the key and the authority. |
+| `ContentsSizeBytes` | The room the file reserves for the signature, from 256 bytes. Stay at 1 MiB or less: the engine takes up to 4 MiB, but from just under 2 MiB the signing [fails after the key was used](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/issues/201). | Worked out from the key and the authority. |
 
 Unsaved changes become part of what is signed, so you don't have to save first. Text that sits only
 in a control of yours isn't known to the viewer: set it on the field before you sign.
@@ -386,9 +386,13 @@ signed. Once trust is set, an authority it doesn't cover fails the signing too.
 <xref:EmbedPDF.PdfViewer.SetTimestampTrust*> judges authorities apart from the rest, which you want
 when your trust holds more than your own certificates.
 
-<xref:EmbedPDF.SignatureTimestampAuthority> also takes a `Policy`, the `Hash` to stamp with, a
-`TimeoutMs` of 10000 by default, and `Retries`, 1 by default. A retry follows only when no answer
-came or the service was busy (429 or 5xx). `MaxCmsBytes`, 10240 by default, sizes the room for the
+<xref:EmbedPDF.SignatureTimestampAuthority> also takes the `Hash` to stamp with: `Sha256`, the
+default, `Sha384` or `Sha512`. `Policy` is the object identifier of the authority's policy to ask for,
+as text such as `1.2.3.4.1`. Nothing checks it before the request, and without one the authority
+chooses. A token under another policy or over another hash than you asked for fails the signing.
+
+It has a `TimeoutMs` of 10000 by default, and `Retries`, 1 by default. A retry follows only when no
+answer came or the service was busy (429 or 5xx). `MaxCmsBytes`, 10240 by default, sizes the room for the
 token: raise it if your authority's are larger. <xref:EmbedPDF.HttpClientSignatureTransport> takes
 an `HttpClient` of yours for a proxy or client certificates, and <xref:EmbedPDF.ISignatureTransport>
 is the interface to implement for anything else.

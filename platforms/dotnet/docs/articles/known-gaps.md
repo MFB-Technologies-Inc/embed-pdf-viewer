@@ -27,7 +27,9 @@ mention a limit where you'd meet it; this page has the ones that decide what you
 
 The viewer has no way to register a font, set a fallback font or list the fonts it can draw with.
 New text in a text box, a form field or a redaction label uses the 14 fonts every PDF reader has,
-and any other `FontFamily` throws `invalid-input`.
+and any other `FontFamily` throws `invalid-input`. The exception is a run of rich text, which can
+name [a font the PDF embeds](drawing-tools.md#style-words). Kerning and ligatures are never applied
+to new text, and there's no setting for them.
 
 > [!IMPORTANT]
 > Those fonts cover Western European text only. Hebrew, Arabic, Chinese, Japanese, Korean, Greek,
@@ -103,7 +105,8 @@ search, select or redact by search.
 - Standard stamps. No "Approved" or "Draft" stamps ship with the packages. Import a PDF whose pages
   are your stamps, as [Stamps](stamps.md#offer-a-library) shows.
 - Feedback during a gesture. The shape a tool is drawing, a stamp's ghost and the selection's handles
-  aren't data you can read. [What the packages don't draw](drawing-tools.md#what-the-packages-dont-draw)
+  aren't data you can read, and neither are the guide lines and the angle while something snaps.
+  [What the packages don't draw](drawing-tools.md#what-the-packages-dont-draw)
   says how to show your own.
 
 ## Forms and signing

@@ -254,6 +254,8 @@ Nothing reads the fields until you ask, so a viewer that never shows them never 
 read. `UpdateAsync` returns once the change has reached the snapshot and the plugin's events. A
 member you leave `null` in the <xref:EmbedPDF.MetadataPatch> keeps its value; to remove a field,
 name it in the patch's `Clear`. A patch that sets and clears the same field throws `invalid-input`.
+An empty string isn't a clear: the field stays in the file, empty, and reads back as `""`. When you
+fill a patch from text boxes, turn an empty one into a `Clear`.
 
 | Field | What it is |
 |---|---|

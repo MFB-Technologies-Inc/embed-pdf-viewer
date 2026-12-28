@@ -14,7 +14,9 @@ Here `path` is a file, `stream` a stream you own and `bytes` a PDF already in me
 
 Each open makes a tab in the viewer and returns its <xref:EmbedPDF.DocumentInfo>. A new tab
 becomes the active document unless you set `Activate = false` and another one is already active. Set
-`Name` in the options to name the tab. When you omit it, `OpenFileAsync` uses the file name.
+`Name` in the options to name the tab. When you omit it, `OpenFileAsync` uses the file name. The
+viewer always picks the document's `Id`; you can't pass one. To get from a tab to a record of your
+own, keep a dictionary with that `Id` as the key.
 
 The stream stays open after the call: the viewer reads it to its end and leaves disposal to you.
 When the file or stream can't be read, you get the reader's own exception, such as a
@@ -297,6 +299,13 @@ rather than text, with the annotations the screen shows whatever their `Print` f
 <xref:EmbedPDF.DocumentPermission.PrintHigh> is refused, the PDF's author allows only a
 low-resolution print. The example prints nothing then, because `lp` prints at full quality: render
 at 150 dpi or less instead.
+
+To print only some pages, add `-P` and a list such as `2-4,7` to the arguments of `lp`. For any other
+print path, hand over the bytes of [`ExtractAsync`](document-structure.md#extract-pages) instead of
+the save. That PDF has just the pages you name, but it shows every layer, also one the source hides,
+and has no password, so delete the file afterwards as the example does. To print without annotations,
+render the pages with `IncludeAnnotations = ContentInclusion.Never`. Form fields have [a setting of
+their own](rendering.md#annotations-and-form-fields).
 
 For a print button inside the PDF itself, see
 [Handle web links, alerts and printing](actions.md#handle-web-links-alerts-and-printing).

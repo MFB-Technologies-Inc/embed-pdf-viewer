@@ -161,6 +161,19 @@ without `Stage`, when the next field has no control attached. It doesn't skip th
 a target to each one. For a field Tab should pass over, attach one whose `TakesCursor` returns
 `false`.
 
+The order is page by page, and on each page the one its `/Tabs` entry in the PDF names:
+
+| `/Tabs` | Order on the page |
+|---|---|
+| None, `A`, `W` or a value it doesn't know | As the page lists its fields, which is usually the order they were added |
+| `R` | Rows from the top, each from left to right |
+| `C` | Columns from the left, each from top to bottom |
+| `S` | The document's tags, then the fields without a tag as the page lists them |
+
+Rows and columns are those of the page before its rotation. Fields this person can't fill in are
+passed over, and a radio group is one stop on each page. The viewer has no call that reads or changes
+`/Tabs`. For an order of your own, call `FocusAsync` with the field you want next.
+
 `MoveInGroupAsync` is for the arrow keys in a radio group. It moves to the next button, selects it
 and runs its click action, so don't do either again yourself. Without `Stage` it answers `false`
 when that button has no control attached.
