@@ -201,8 +201,9 @@ public abstract record CommandsEvent
 /// every resolve: answer from state you already have, and never block
 /// waiting for the viewer there: a viewer call queues behind the hook, so
 /// waiting for it deadlocks. Disposing the viewer there throws
-/// <see cref="InvalidOperationException"/>. What they throw reaches the
-/// kernel as a host error, which leaves the command out of that resolve.</para>
+/// <see cref="InvalidOperationException"/>. A hook that throws
+/// counts as a no for that resolve: a throwing <c>enabled</c> disables the
+/// command, and a throwing <c>visible</c> hides it.</para>
 /// </remarks>
 public sealed class CommandHandler
 {

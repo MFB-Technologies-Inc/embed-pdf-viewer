@@ -95,7 +95,7 @@ public sealed class LinkCapability : IDisposable
     public async Task<LinkItem?> GetLinkAtAsync(PageRef page, PdfPoint point, CancellationToken cancellationToken = default) =>
         await viewer.Run(() => handle.LinkAt(Ffi.ToFfi(page), Ffi.ToFfi(point)), cancellationToken).ConfigureAwait(false) is { } item ? Ffi.ToPublic(item) : null;
 
-    /// <summary>The links of every loaded page.</summary>
+    /// <summary>The links of every page. With the annotation plugin installed, await <see cref="AnnotationCapability.WhenSyncedAsync"/> first, or links can be missing.</summary>
     public async Task<IReadOnlyList<LinkItem>> GetAllLinksAsync(CancellationToken cancellationToken = default) =>
         [.. (await viewer.Run(() => handle.AllLinks(), cancellationToken).ConfigureAwait(false)).Select(Ffi.ToPublic)];
 
@@ -173,7 +173,7 @@ public sealed class LinkCapability : IDisposable
         return await GetLabelAsync(json, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Whether a tap on a link is in flight.</summary>
+    /// <summary>Whether the active tool lets taps follow links.</summary>
     public Task<bool> IsNavigationEngagedAsync(CancellationToken cancellationToken = default) => viewer.Run(() => handle.IsNavigationEngaged(), cancellationToken);
 
     /// <summary>

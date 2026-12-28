@@ -138,7 +138,7 @@ public sealed class PageEditCapability : IDisposable
         }, cancellationToken);
     }
 
-    /// <summary>Moves pages to <paramref name="placement"/>; several pages keep their order as one block.</summary>
+    /// <summary>Moves pages to <paramref name="placement"/>; several pages land as one block, in the order you name them.</summary>
     public Task<PageEditLayout> MovePagesAsync(IEnumerable<PageRef> pages, PageEditPlacement placement, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(pages);
@@ -196,7 +196,7 @@ public sealed class PageEditCapability : IDisposable
         }, cancellationToken);
     }
 
-    /// <summary>Duplicates pages, by default right after them.</summary>
+    /// <summary>Duplicates pages; by default the copies go after the last page named.</summary>
     public Task<PageEditInsertion> DuplicateAsync(IEnumerable<PageRef> pages, PageEditPlacement? placement = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(pages);

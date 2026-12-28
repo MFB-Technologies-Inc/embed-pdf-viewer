@@ -763,7 +763,7 @@ public sealed record FormFieldPatch
     public bool? ReadOnly { get; init; }
     /// <summary>Required.</summary>
     public bool? Required { get; init; }
-    /// <summary>Left out of exports.</summary>
+    /// <summary>Left out of the PDF's submit actions. <see cref="FormCapability.ExportValuesAsync"/> still includes it.</summary>
     public bool? NoExport { get; init; }
     /// <summary>The alternate name (tooltip).</summary>
     public string? AlternateName { get; init; }
@@ -859,8 +859,8 @@ public abstract record FormActivationResult
 {
     private protected FormActivationResult() { }
 
-    /// <summary>The widget's value changed (a checkbox or radio button).</summary>
-    /// <param name="Result">The commit.</param>
+    /// <summary>A check box or radio button: its click script ran, if it has one. The click itself doesn't change the value; set that with <see cref="FormCapability.SetValueAsync"/>.</summary>
+    /// <param name="Result">What the script changed; <see cref="FormCommitStatus.Unchanged"/> without one.</param>
     public sealed record Committed(FormCommitResult Result) : FormActivationResult;
 
     /// <summary>The click went to the widget's actions.</summary>

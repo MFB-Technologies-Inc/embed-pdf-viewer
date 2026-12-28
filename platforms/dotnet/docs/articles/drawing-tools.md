@@ -1,0 +1,358 @@
+# Drawing tools
+
+The `Annotation` plugin brings the tools your users draw, type and measure with. The packages ship no
+views, so your app draws the toolbar and forwards the pointer, and the plugin does the rest.
+Install `Interaction` beside `Annotation`.
+
+The examples take `viewer`, a started <xref:EmbedPDF.PdfViewer>, `document`, an open
+<xref:EmbedPDF.DocumentInfo>, `annotations`, its <xref:EmbedPDF.AnnotationCapability>, and `page`, the
+<xref:EmbedPDF.PageRef> of one of its pages.
+
+## Activate a tool
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DrawingTools.cs#activate)]
+
+<xref:EmbedPDF.Models.ToolModel> does the same for a toolbar you bind to, with the active tool and
+the usable ones as properties.
+
+| Tool | A drag makes | A click makes |
+|---|---|---|
+| `Square`, `Circle` | A shape of that size | One of 80 by 60 points |
+| `Line` | A line | One 80 points long |
+| `Polygon`, `Polyline` | | One corner; a double-click finishes |
+| `Ink`, `InkHighlight` | A stroke | |
+| `InkEraser` | [Erases ink](annotations.md#erasing-ink) | The same |
+| `FreeText` | A text box, open for typing | One of 180 by 40 points, open for typing |
+| `FreeTextCallout` | | Three clicks: what it points at, the bend, the text box |
+| `Highlight`, `Underline`, `Strikeout`, `Squiggly` | A mark on the text it passes | A double-click marks a word |
+| `InsertText`, `ReplaceText` | A caret after the text, with a strikeout for a replacement | A double-click does the same for a word |
+| `Note`, `Stamp`, `Attachment` | The same as a click | An icon, a picture or a file |
+| `Link` | A link area | |
+| `Redact` | A mark, see [Redaction](redaction.md) | A double-click marks a word |
+| `Distance`, `Perimeter`, `Area`, `Calibrate` | See [Measure](#measure) | |
+
+A press on an annotation that's already there selects or moves it instead, so a shape can't be
+started on top of one. A shape with no fill counts only on its line, until it's selected. The
+exceptions are `InkEraser`, `Calibrate`, `Zoom` and `Snapshot`, and the later clicks of a shape
+that's already begun.
+
+A link drawn with the `Link` tool leads nowhere yet: its `Target` is `null`. Ask your user for the
+target when `Created` comes, and set it with `UpdateLinkAsync` on the selection.
+
+Activating a tool that marks text, such as `Underline`, marks the text that's selected at that
+moment, and clears the selection. The button then changes the document as it's pressed.
+
+The text markup tools need the `Selection` plugin. `Stamp` and `Attachment` ask your app for the
+bytes, see [Let the tool ask for a file](stamps.md#let-the-tool-ask-for-a-file).
+
+### Forward the pointer
+
+A tool sees only what your view sends it. <xref:EmbedPDF.Models.StageReaderModel> forwards presses,
+moves and releases when you [report them to it](viewing.md#with-stagereadermodel), but never a
+double-click. For those, and in a view of your own, send every press, move and release to the hub,
+moves with no button down included. The text markup tools also need each page's [text
+loaded](viewing.md#with-stagereadermodel) before the press. `onPage` is the point in page space and
+`pixelsPerPoint` how large the page is drawn:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DrawingTools.cs#forward-pointer)]
+
+Give `Scale`, `Zoom` and `Rotation`. The tools use them to size what can be grabbed, and to place
+text and stamps upright on a page that's shown turned.
+
+`GetCursorAsync` on <xref:EmbedPDF.InteractionCapability> names the pointer shape to show, by its CSS
+name such as `crosshair`. Map it to your framework's cursors, and ask again on
+<xref:EmbedPDF.InteractionEvent.CursorChanged>.
+
+### What the packages don't draw
+
+> [!IMPORTANT]
+> .NET can't read the shape that a tool is drawing, the ghost of a stamp before the click or the
+> selection's handles. Your user sees a new annotation once the page is rendered again. To show
+> feedback during a drag, draw it from the pointer events you forward.
+
+The handles are there even though nothing draws them, also while a drawing tool is active. Draw yours
+where a press finds them. A press anywhere else on the selection moves it, if it can move:
+
+| Selected | Where its resize handles are |
+|---|---|
+| Square, circle, text box, stamp | At the corners and the middle of the sides of the `Box` in its details, turned clockwise by `Rotation` about the middle. A callout's line has them too, on its tip and its knee |
+| Link, area redaction mark | At the corners and the middle of the sides of its `Rect` |
+| Line, polyline, polygon | On each point, where it's drawn |
+| Ink, note, attached file | None: they move but don't resize |
+| Highlight and other text marks, caret, redaction mark over text | None: they stay on their text |
+| Several annotations | Around the one rectangle that holds them all, when every one of them can be resized in a group: notes, attached files, text marks, carets, callouts, links and redaction marks can't |
+
+One more handle turns the selection: a square, circle, line, polyline, polygon, ink drawing, stamp or
+text box without a callout, or several of those together. It's 32 units on screen beyond the middle
+of the top edge, and turns with the box. When that spot is off the page, it's as far below the bottom
+edge, and when both are, at the page's edge. `chrome.rotationHandle` turns it off or moves it.
+
+When the shorter side of a box is at most six handles on screen, 48 units by default, its handles
+stand half a handle outside it, and a press on the corner itself moves the annotation. The handle
+sizes are in the [settings](#what-happens-after-drawing).
+
+A polygon or polyline lasts over many clicks, so give it Done and Cancel buttons. Here
+`showDoneAndCancel` takes whether to show them and whether to enable Done, and `stop` ends the loop:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DrawingTools.cs#draft-buttons)]
+
+And when your user presses one:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DrawingTools.cs#finish-draft)]
+
+> [!IMPORTANT]
+> A polygon can finish from three corners and a polyline from two. Finishing earlier drops the
+> corners. In this version `FinishCreationDraftAsync` returns `null` even when it made the shape, so
+> don't go by the result: a new shape arrives as <xref:EmbedPDF.AnnotationEvent.Created>. Switching
+> to another tool drops an unfinished shape too, and a save leaves it out.
+
+## Change what a tool draws
+
+A tool has defaults, the style of the next annotation it makes:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DrawingTools.cs#defaults)]
+
+Every document has its own, and they're gone when it closes. To remember them, store the JSON. Here
+`tools` is `annotations.GetTools()`:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DrawingTools.cs#remember-defaults)]
+
+No event reports a change of defaults, so save them where you change them. Set style only: a box or
+an id in the JSON is accepted without an error and has no use there.
+
+`CreateAsync` ignores the tools unless you name one:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DrawingTools.cs#create-with-tool)]
+
+### Make a tool
+
+A tool of your own extends a built-in one. This is a red arrow:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DrawingTools.cs#register)]
+
+To have it in every document from the start, put the same object in the `tools` list of the settings
+JSON you pass as `Annotation` in <xref:EmbedPDF.PdfViewerOptions>. `clickCreate` is what a click
+makes: a `length` for a line, a `width` and `height` for a box, or `false` for nothing.
+
+A tool that isn't a drawing at all, with a handler you write, is [a tool of your
+own](commands-and-panels.md#make-a-tool-of-your-own).
+
+### What happens after drawing
+
+By default the new annotation is selected, a new text box opens for typing, and the tool stays
+active. `afterCreate` changes that for one tool, as above, or for all of them:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DrawingTools.cs#settings)]
+
+| Setting | Default | What it does |
+|---|---|---|
+| `afterCreate.select` | `true` | Selects what was drawn |
+| `afterCreate.tool` | `"stay"` | `"default"` goes back to the default tool |
+| `afterCreate.editText` | `true` | Opens a new text box for typing |
+| `snap.alignment` | `true` | A dragged annotation lines up with others |
+| `snap.rotation` | `true` | A turn stops at `snap.rotationAngles`, the quarters |
+| `editable` | `true` | Which kinds the user may change: a list of subtypes, or `false` for none |
+| `chrome.handles.hitSize` | `24` | How large the area around a handle is that grabs it |
+| `chrome.rotationHandle` | on, `offset` 32 | The handle that turns the selection |
+
+The rest of `chrome` is colors and sizes for an app that draws its own handles.
+
+`editable` holds back the user and the calls on the selection, not the capability's own
+`UpdateAsync` and `DeleteAsync`. A selection call that updates, turns, deletes or links skips a kind
+that isn't editable and still lists it in `Applied`; duplicating and grouping skip nothing.
+`CanUpdateAsync` and `CanDeleteAsync` don't look at the setting, so check it yourself.
+
+### Join and straighten ink
+
+Strokes drawn within 800 ms of each other become one annotation. The highlighter also straightens
+strokes that are nearly straight, and the pen doesn't. Change the wait or the straightening for
+either:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DrawingTools.cs#ink-behavior)]
+
+A longer wait keeps a signature or a word in one piece. The cost is that the stroke isn't an
+annotation until the wait is over; `FinishInkDraftAsync` on the drafts ends it early.
+
+## Build a style panel
+
+The selection tells you which controls fit it and what they show:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DrawingTools.cs#style-panel)]
+
+`Mixed` names the properties on which the selected annotations differ. `Label` is English; look
+`LabelKey` up in your own translations. `UpdateAsync` doesn't restyle [a locked
+annotation](annotations.md#flags), and doesn't list it in `Failed`.
+
+| `Control` | In `PropertyJson` | Value |
+|---|---|---|
+| `color` | `allowsNone`: the color can be removed | A string such as `"#e5484d"`, or `null` for none |
+| `number` | `min`, `max`, `step` | A number |
+| `choice` | `options`, each a `value`, `label` and `labelKey` | An option's `value`. `lineEndings` has a `start` and an `end` |
+| `flag` | | `true` or `false` |
+| `text` | | A string |
+| `textFormat` | `format`: `bold`, `italic` or `underline` | `true` or `false`. Change it with `ToggleAsync` |
+| `link` | | The link target, or `null`. Change it with `UpdateLinkAsync` |
+
+`UpdateAsync` ignores the last two and still reports success, so send them to the call the table
+names. They can't be set as a tool's defaults either: for bold or italic new text boxes, choose a
+bold or italic `FontFamily`.
+
+One option of `borderStyle` can be read but not written: `cloudy`. Set `cloudyIntensity` instead, as
+in `{"borderStyle":"solid","cloudyIntensity":1}`, and take the clouds away with
+`"cloudyIntensity":null`. As a tool's default `cloudy` is accepted without an error, and then every
+shape the tool draws is refused with a `WriteFailed`.
+
+`{"$undefined":true}` is the value of a property nobody has set. Skip a control you don't know: a
+release can add one. With nothing selected, `GetPropertiesAsync` on the tools gives the same for a
+tool's defaults, and `UpdateDefaultsAsync` takes the change.
+
+## Text boxes
+
+A text box is a free text annotation. It has three colors, which are easy to mix up:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DrawingTools.cs#text-box)]
+
+The text starts twice the border's width inside the box. Text that doesn't fit is cut off; the box
+doesn't grow. A text box can have a `Rotation`, but some PDF readers show quarter turns only.
+
+### Fonts
+
+`FontFamily` takes one of the 14 fonts every PDF reader has: `helvetica`, `times-roman` and
+`courier`, each with bold and italic variants such as `helvetica-bold-oblique` and
+`times-bold-italic`, plus `symbol` and `zapf-dingbats`. Any other name throws `invalid-input`, and
+the viewer has no way to register a font.
+
+> [!IMPORTANT]
+> These fonts cover Western European text. Letters outside it, such as Polish `ł`, Czech `ř`, Greek,
+> Cyrillic, Hebrew, Arabic and Chinese, are stored in the annotation but don't draw as letters on
+> the page. No error tells you. [Known gaps](known-gaps.md#fonts) says what you can do instead.
+
+### Callouts
+
+A callout is a text box with a line to what it's about:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DrawingTools.cs#callout)]
+
+A straight line has no bend: <xref:EmbedPDF.AnnotationCalloutLine.Straight>. To turn a callout into a
+plain box, patch `CalloutLine` to `JsonNullable<AnnotationCalloutLine>.Null` and `Intent` to
+`FreeText` together.
+
+### Style words
+
+`RichText` holds paragraphs, and each paragraph runs of text that share a style. Here `box` is the
+text box's ref:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DrawingTools.cs#rich-text)]
+
+| Key | Value |
+|---|---|
+| `weight` | 100 to 900; 400 is regular and 700 bold |
+| `italic` | `true` or `false` |
+| `family`, `size`, `color` | A font name, points, `"#rrggbb"` |
+| `decoration` | A list of `"underline"` and `"line-through"` |
+| `letterSpacing`, `horizontalScale` | Extra points between letters; 1 is normal width |
+| `script` | `"sub"`, `"super"` or `"normal"` |
+| `align`, `dir` | On `Body` and a paragraph's `Properties` only |
+| `lineHeight`, `textIndent` | Points, on `Body` and a paragraph's `Properties` only |
+| `margins` | An object with `top`, `right`, `bottom` and `left` in points, on `Body` and a paragraph's `Properties` only |
+
+`family` takes the fonts `FontFamily` does. Another name isn't refused here: it's stored. `Times New
+Roman` and `serif` draw as Times, `Courier New` and `monospace` as Courier, and a name the engine
+doesn't know as Helvetica.
+
+> [!NOTE]
+> The keys aren't CSS. `font-weight` and other names the engine doesn't know are dropped without an
+> error.
+
+`Body` is the style of the whole box, and a run holds what differs from it. Setting `FontFamily`,
+`FontSize` or `FontColor` changes the body, so a word with its own color keeps it. Setting `Contents`
+replaces the text and drops the style of every word.
+
+### Edit text on the page
+
+Your app shows the editor, and the plugin says when. With the default tool, a double-click on a text
+box starts editing, and so does drawing a new one. `showEditor` puts your framework's text box over
+the annotation and `hideEditor` takes it away. If your view goes through `StageReaderModel`, which
+[can't send a double-click](viewing.md#with-stagereadermodel), call `BeginTextEditAtAsync` with the
+point instead:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DrawingTools.cs#text-editing)]
+
+`drafts` is `annotations.GetDrafts()`. While your user types:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DrawingTools.cs#type-text)]
+
+The plugin writes the text after a quarter of a second without typing, when editing ends, and before a
+save. Pressing elsewhere on the page ends editing.
+
+For a formatting toolbar, report what's selected in your editor. `selection` is
+`annotations.GetSelection()`:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DrawingTools.cs#format-words)]
+
+With a range, `ToggleAsync` styles those words, and with no text selection the whole box.
+
+> [!IMPORTANT]
+> `DraftContentsAsync` sends plain text and drops the style of every word, so the next key your user
+> presses undoes the formatting. A style toggled at a bare caret is lost the same way. Let your
+> users format once they've finished typing, or keep the runs in your own editor and write them
+> with `RichText`.
+
+## Measure
+
+Install the `Measurement` plugin with `Measurement = new MeasurementConfig()`. The `Distance`,
+`Perimeter`, `Area` and `Calibrate` tools need it. They're in the tool list without it too, and
+`CanUseToolAsync` allows them, but they draw nothing: leave them out of your toolbar then.
+
+`Distance` takes a drag along the length and then a click
+where its line should sit; the drag alone makes nothing. `Perimeter` and `Area` take a click for each
+corner and a double-click to finish.
+
+### Set the scale
+
+A page has a scale: how long a length on paper is in reality. Without one the measurements use
+`DefaultScale` from the options, 1:1 unless you set it.
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DrawingTools.cs#scale)]
+
+`GetPresetsAsync` lists the presets: `metric-1` to `metric-200`, `imperial-quarter` and
+`imperial-eighth`, or your own from <xref:EmbedPDF.MeasurementConfig>. `GetUnitsAsync` and
+`GetAreaUnitsAsync` list the units. `ClearScaleAsync` takes a scale away. `GetPageScaleAsync` reads
+the one a page has, for a label in your toolbar, and `SetScaleAsync` writes a
+<xref:EmbedPDF.PdfMeasurement> to other pages, such as the `Measure` it read.
+
+The scale is saved in the PDF, where other readers find it. A new scale recalculates the page's
+measurements in the same undo step, and the report lists those it skipped. To leave them as they
+are, pass options with `Recalculate = false`.
+
+To let your user draw the known length, start the calibration tool. `askLength` shows your dialog and
+returns `null` when they cancel:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DrawingTools.cs#calibration-tool)]
+
+### Read and make measurements
+
+`measurement` is the capability from above:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DrawingTools.cs#measure)]
+
+`CreateMeasurementAsync` returns the new annotation's ref as JSON, which only `ReadoutAsync` takes.
+To change or delete the annotation, find it with `ListAsync` or on its `Created` event.
+`ReadoutAsync` also takes the <xref:EmbedPDF.AnnotationRef> or <xref:EmbedPDF.AnnotationInfo> of a
+measurement that's already there. A perimeter is the length of the open path; close it yourself by
+repeating the first point. When there's no value, `Reason` says why:
+
+| `Reason` | Meaning |
+|---|---|
+| `NotDimension` | The annotation isn't a measurement |
+| `NoMeasure`, `NoScale` | It has no scale |
+| `ForeignMeasure` | Its scale is of a kind the engine keeps but can't compute, such as a map's |
+| `NoDistanceFormat`, `NoAreaFormat`, `InvalidFormat` | Its scale lacks a usable unit |
+| `InvalidGeometry` | The shape has no area, such as one whose edges cross |
+
+The label is the annotation's `Contents`. The engine writes it, and rewrites it when the shape or the
+scale changes, so text you set there doesn't stay. `CaptionEnabled` draws it on the page,
+`CaptionOffset` and `CaptionCenter` move it, and `Leader` adds leader lines to a distance.
+
+`CanMeasureAsync` answers whether the user may draw a measurement on a page. `CanCalibrateAsync` needs
+`doc.annotate.modify`, since a scale changes the page and not one annotation.

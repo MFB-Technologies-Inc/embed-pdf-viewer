@@ -81,7 +81,7 @@ public enum StageSizingMode
 {
     /// <summary>Each at its own size.</summary>
     Intrinsic,
-    /// <summary>All to one width.</summary>
+    /// <summary>All to one width, or to one height in a horizontal layout.</summary>
     Uniform,
 }
 
@@ -146,7 +146,7 @@ public enum StageSettingKey
 #pragma warning restore CS1591
 }
 
-/// <summary>A zoom: a level, a fraction of the page width or height on screen, or a named fit.</summary>
+/// <summary>A zoom: a level, a page width or height in viewport units, or a named fit.</summary>
 public abstract record ZoomSpec
 {
     private protected ZoomSpec() { }
@@ -154,10 +154,10 @@ public abstract record ZoomSpec
     /// <summary>A zoom level.</summary>
     public sealed record Level(double Value) : ZoomSpec;
 
-    /// <summary>The page width as this fraction of the viewport width.</summary>
+    /// <summary>The zoom at which the page, or a whole spread, is this wide, in viewport units.</summary>
     public sealed record PageWidth(double Value) : ZoomSpec;
 
-    /// <summary>The page height as this fraction of the viewport height.</summary>
+    /// <summary>The zoom at which the page is this high, in viewport units.</summary>
     public sealed record PageHeight(double Value) : ZoomSpec;
 
     /// <summary>A named fit.</summary>

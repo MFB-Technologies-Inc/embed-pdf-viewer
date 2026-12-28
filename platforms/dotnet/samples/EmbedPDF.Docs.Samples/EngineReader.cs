@@ -27,7 +27,7 @@ public static class EngineReader
     {
         #region startup-font
         // The Linux packages bundle DejaVu Sans as 000-DejaVuSans.ttf beside your app. The engine
-        // registers no font on its own: pass the ones you want when you create it.
+        // doesn't pick it up on its own: pass it, and any other you want, when you create it.
         var font = await File.ReadAllBytesAsync(Path.Combine(AppContext.BaseDirectory, "000-DejaVuSans.ttf"));
         await using var engine = await PdfEngine.CreateAsync(new PdfEngineOptions
         {
@@ -35,7 +35,8 @@ public static class EngineReader
         });
 
         await using var document = await engine.OpenAsync(pdf);
-        var image = await document.RenderAsync(new PageIndex(0), new RenderOptions { Scale = 1.5 });
+        var page = (await document.GetPagesAsync())[0];
+        var image = await document.RenderAsync(page.Index, new RenderOptions { Scale = 1.5, Rotation = page.Rotation });
         #endregion
     }
 
@@ -47,7 +48,7 @@ public static class EngineReader
         var text = await document.GetTextAsync(new PageIndex(0));
         var geometry = await document.GetGeometryAsync(new PageIndex(0));
 
-        var range = TextGeometry.GetCharacterRange(text, new Utf16Offset(0), new Utf16Offset(5));
+        var range = TextGeometry.GetCharacterRange(text, new Utf16Offset(0), new Utf16Offset((uint)Math.Min(5, text.Text.Length)));
         Console.WriteLine(TextGeometry.SliceText(text, range));
         foreach (var segment in TextGeometry.GetSegments(geometry, range))
         {
@@ -60,7 +61,13 @@ public static class EngineReader
     {
         #region render
         // Straight-alpha RGBA8. The bytes stay valid after the document and engine are disposed.
-        var image = await document.RenderAsync(new PageIndex(0), new RenderOptions { Scale = 2, Background = RenderBackground.White });
+        var page = (await document.GetPagesAsync())[0];
+        var image = await document.RenderAsync(page.Index, new RenderOptions
+        {
+            Scale = 2,
+            Rotation = page.Rotation,
+            Background = RenderBackground.White,
+        });
         Console.WriteLine($"{image.Width}x{image.Height}, {image.Stride} bytes a row");
         #endregion
     }

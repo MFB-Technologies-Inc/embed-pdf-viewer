@@ -10,7 +10,10 @@ namespace EmbedPDF;
 /// </summary>
 /// <remarks>
 /// Called on the thread pool, never on the kernel thread, so it may take its
-/// time and may call the viewer. An exception or a faulted task fails the
+/// time and may call the viewer. The exceptions are
+/// <see cref="PdfViewer.SaveAsync"/>, <see cref="ActionsCapability.PrepareCloseAsync"/>
+/// and running another action: they wait for this one, so awaiting them here
+/// never ends. An exception or a faulted task fails the
 /// node with the exception's message.
 /// </remarks>
 public interface IActionExecutor
@@ -24,11 +27,14 @@ public interface IActionExecutor
 /// The kernel calls every member on its own thread, synchronously, inside the
 /// dispatch: return at once and do the work elsewhere. Never block waiting
 /// for the viewer here: a viewer call queues behind this callback, so waiting
-/// for it deadlocks. <see cref="PdfViewer.Dispose"/> throws here. An exception fails the whole
+/// for it deadlocks. <see cref="PdfViewer.Dispose"/> throws here. An exception from
+/// <see cref="OpenUri"/>, or from a <see cref="Print"/> that an action asked for, fails the whole
 /// dispatch, not one node: the <see cref="ActionsCapability.ExecuteAsync"/> or
-/// <see cref="ActionsCapability.DispatchAsync"/> that reached the handler
+/// <see cref="ActionsCapability.ExecuteNamedAsync"/> that reached the handler
 /// throws <see cref="PdfException"/> named <c>HostError</c> with the
-/// exception's message.
+/// exception's message, while <see cref="ActionsCapability.DispatchAsync"/> returns
+/// a refused result and reports <see cref="ActionDiagnosticCode.TriggerFailed"/>. One from <see cref="Alert"/>, <see cref="GotoPage"/> or a script's
+/// own <c>print()</c> fails only that script.
 /// </remarks>
 public interface IActionUiHandler
 {
@@ -62,7 +68,7 @@ public interface IActionSubmitHandler
 }
 
 /// <summary>Document JavaScript settings for <see cref="ActionsConfig.JavaScript"/>.</summary>
-/// <param name="Enabled">Whether document JavaScript runs. Enabled with no engine, every script fails with <c>NO_DEFAULT_SANDBOX</c>.</param>
+/// <param name="Enabled">Whether document JavaScript runs. Enabled with no engine, every script fails.</param>
 public sealed partial record ActionsJavaScriptConfig(bool Enabled)
 {
     /// <summary>Script limits; <see langword="null"/> is the engine's default budget (50 ms, 16 MiB).</summary>
@@ -207,7 +213,7 @@ public sealed class ActionsCapability : IDisposable
     public async Task<ActionTriggerResult> PrepareCloseAsync(CancellationToken cancellationToken = default) =>
         Ffi.ToPublic(await viewer.Run(() => handle.PrepareClose(), cancellationToken).ConfigureAwait(false));
 
-    /// <summary>Runs nodes of <paramref name="actionType"/> with <paramref name="executor"/>. The last registration per type wins. The viewer keeps it until the registration is unregistered or the document closes, and with it anything it captures: one that captures the viewer or this capability keeps the viewer alive until then.</summary>
+    /// <summary>Runs nodes of <paramref name="actionType"/> with <paramref name="executor"/>: <c>goto</c>, <c>named</c> except Print, <c>reset-form</c> or <c>javascript</c>. One for any other type is never asked. The last registration per type wins. The viewer keeps it until the registration is unregistered or the document closes, and with it anything it captures: one that captures the viewer or this capability keeps the viewer alive until then.</summary>
     public async Task<Registration> RegisterExecutorAsync(string actionType, IActionExecutor executor, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(actionType);
@@ -234,7 +240,9 @@ public sealed class ActionsCapability : IDisposable
     /// <summary>
     /// The document's will- trees, then <paramref name="operation"/> on the
     /// thread pool, then its did- trees. A <see cref="PdfException"/> the
-    /// operation throws keeps its code.
+    /// operation throws keeps its code. Never save or run another action
+    /// inside the operation: it waits for this call, and both hang.
+    /// <see cref="PdfViewer.SaveAsync"/> runs the save trees by itself.
     /// </summary>
     public Task RunDocumentVerbAsync(DocumentVerb verb, Func<Task> operation, CancellationToken cancellationToken = default)
     {

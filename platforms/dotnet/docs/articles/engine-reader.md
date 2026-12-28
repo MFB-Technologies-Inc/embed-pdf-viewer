@@ -18,7 +18,8 @@ PDFium, so an app that loads both loads two copies and pays their memory twice.
 Pick the engine reader when you only read. It's small, it has no plugins to choose, and it
 bounds its own work: a full queue refuses a call at once instead of growing without limit.
 
-Pick [the viewer](getting-started.md) for anything else. The engine reader can't:
+Pick [the viewer](getting-started.md) for anything else. It reads text too: see
+[Read a page's text](text.md#read-a-pages-text). The engine reader can't:
 
 - write anything: no annotations, form filling, page edits, metadata changes or saves;
 - search the whole document in one call, search by regular expression, or keep a search's state;
@@ -41,9 +42,9 @@ tag starts `dotnet-engine-0.0.0-local-`, with one package per runtime identifier
 | `osx-arm64` | `EmbedPDF.Engine.0.0.0-local.osx-arm64.nupkg` |
 | `win-x64` | `EmbedPDF.Engine.0.0.0-local.win-x64.nupkg` |
 
-`osx-x64` isn't built. Each package carries the managed `net10.0` library and the native
-libraries for its RID, and needs no other package. Every package has a `.sha256` file beside it;
-check it before you use the package.
+`osx-x64` isn't built. The Linux ones need glibc 2.35 or later, so they don't load on Alpine. Each
+package carries the managed `net10.0` library and the native libraries for its RID, and needs no
+other package. Every package has a `.sha256` file beside it; check it before you use the package.
 
 All four have the same id and version, `EmbedPDF.Engine 0.0.0-local`, and only the file name
 names the RID. NuGet can't tell them apart, so put only the package for the RID you build for in
@@ -74,21 +75,28 @@ You don't set `LD_LIBRARY_PATH`.
 
 ## Fonts
 
-The engine registers no font on its own. Text in a font the PDF doesn't embed draws with a fallback
-font, and you pass that font when you create the engine. The Linux packages bundle DejaVu Sans for
-this; the macOS and Windows packages bundle none, so read a font of your own there. Here `pdf` is
-the document's bytes:
+Text in a font the PDF doesn't embed draws with a font installed on the machine, or with the
+engine's built-in ones, which cover Western European text. For characters neither can draw, pass a
+fallback font when you create the engine. The Linux packages bundle DejaVu Sans for this; the macOS
+and Windows packages bundle none, so read a font of your own there. Here `pdf` is the document's
+bytes:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/EngineReader.cs#startup-font)]
 
 Fonts are registered before `CreateAsync` returns, and the engine copies their bytes, so you can
 reuse the memory once it has. There's no way to add a font to a running engine.
 
+`Fallback = true` puts a font among those tried for characters nothing else can draw, and without it
+the font isn't used for them. Add one font for each script you expect, such as a Chinese one. An
+installed font can still be used instead, so the same page can look different on two machines. Leave
+`FamilyName` empty and `Weight` at 0 to read both from the file. Each `Key` must be different.
+
 ## Coordinates and indexes
 
 Page geometry is in PDF points from the top left of the page's crop box, with y growing
 downward, and in `double` throughout. A page's size is never swapped for its `/Rotate`: rotation
-and `UserUnit` stay separate values on <xref:EmbedPDF.Engine.PageInfo>.
+and `UserUnit` stay separate values on <xref:EmbedPDF.Engine.PageInfo>. The same type has the page's
+`Label`, its `TabOrder`, and `PdfCropBox` in the file's own numbers.
 
 A page has two names. <xref:EmbedPDF.Engine.PageIndex> is its position from 0, and
 `PageInfo.Reference` is its PDF object number, which doesn't shift when pages before it move.
@@ -111,7 +119,7 @@ doesn't apply it for you.
 ## Render
 
 This renders the first page of `document`, an open <xref:EmbedPDF.Engine.PdfDocument>, on a white
-background:
+background. A render leaves out the page's own rotation unless you pass it:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/EngineReader.cs#render)]
 
@@ -128,7 +136,9 @@ This finds `revenue` in `document`, one slice at a time:
 One call searches until it has covered `MaxPages` pages or found `MaxMatches` matches. Keep
 calling with `NextCursor` until it's `null`. A cursor belongs to its document and query. By
 default the comparison folds case, accents, ligatures and whitespace, so `Cafe` finds `Café`;
-<xref:EmbedPDF.Engine.SearchOptions> has flags to turn each off.
+`MatchCase` and `MatchDiacritics` on <xref:EmbedPDF.Engine.SearchOptions> turn the first two off.
+Any run of whitespace counts as one space, and `IgnoreWhitespace` drops it altogether, so `foo bar`
+also finds `foobar`.
 
 ## When the engine is busy
 
@@ -142,6 +152,10 @@ bytes:
 
 Change the limits with <xref:EmbedPDF.Engine.PdfEngineOptions>. The native engine's own budgets,
 such as the largest PDF it opens and the most pixels one render may have, are in its `Limits`.
+
+A call that's larger than the limit by itself, such as opening a PDF of 256 MiB or more, is `Busy`
+on an idle engine too, and waiting never helps. Raise `MaxQueuedBytes`, and `MaxPayloadBytes` and
+`MaxQueuedInputBytes` in `Limits`, for files that large.
 
 ## Errors and cancellation
 

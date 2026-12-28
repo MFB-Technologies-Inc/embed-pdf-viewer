@@ -26,8 +26,8 @@ var fromBytes = await viewer.OpenAsync(bytes, new OpenDocumentOptions { Activate
 ```
 
 Each open makes a tab in the viewer and returns its [DocumentInfo](/docs/native/dotnet/reference/embedpdf-viewer#api-29ef643090f687f696142882). A new tab
-becomes the active document unless you set `Activate = false`. Set `Name` in the options to name the tab.
-When you omit it, `OpenFileAsync` uses the file name.
+becomes the active document unless you set `Activate = false` and another one is already active. Set
+`Name` in the options to name the tab. When you omit it, `OpenFileAsync` uses the file name.
 
 The stream stays open after the call: the viewer reads it to its end and leaves disposal to you.
 When the file or stream can't be read, you get the reader's own exception, such as a
@@ -39,6 +39,21 @@ that failed, not the engine.
 > and the open still leaves a tab behind. Its [Status](/docs/native/dotnet/reference/embedpdf-viewer#api-2debc6cf45032295f841444a) is `Failed` and
 > its `Error` says why. You'll find it in [GetDocumentsAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-43e1dec5d222a71b4b126532), and
 > [CloseAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-262be5148221eac0a3f6d526) removes it.
+
+What a person may do in the document, and whose name goes on their annotations, comes from the
+viewer's options rather than from the open. For another scope or another person, make another
+viewer. See [Permissions](/docs/native/dotnet/articles/permissions).
+
+### Large files
+
+Every open reads the whole file before the first page shows. There's no way to open part of a
+file, or to show pages while the rest of a URL still downloads. The engine keeps its own copy of
+the bytes for as long as the document is open, so a 100 MB file takes about 100 MB of native
+memory, plus your array until you let go of it. Your edits and the rendered pages come on top of
+that. Closing the document frees the engine's copy.
+
+A save returns the whole file as one `byte[]` too; there's no call that writes to a stream.
+[Known gaps](/docs/native/dotnet/articles/known-gaps#output) lists the other limits on output.
 
 ## Open from a URL
 
@@ -52,65 +67,517 @@ default, [HttpClientDocumentFetcher](/docs/native/dotnet/reference/embedpdf-view
 reads `file:` URLs. Give it your own `HttpClient`, or implement [IDocumentFetcher](/docs/native/dotnet/reference/embedpdf-viewer#api-8592a33fa2faa82388b49ef8),
 when you need control of the request. The tab's status is `Loading` while the bytes arrive.
 
+> \[!IMPORTANT]
+> The default fetcher opens any address you pass it, and a `file:` URL reads any file your app can
+> read. Check the scheme and the host first when the address comes from a user. Its `HttpClient` is
+> shared by every viewer in the process, cookies included, so a session cookie set for one viewer
+> goes out with the requests of the next. When one process serves several people, give each viewer a
+> fetcher over an `HttpClient` of its own.
+
 Cancelling the token closes the loading tab and cancels the download. An HTTP failure or a
 response that isn't a PDF leaves a failed tab and throws a [PdfException](/docs/native/dotnet/reference/embedpdf-viewer#api-a734a2a0c87d4ab0fa42c148); a `404`,
 for example, throws `not-found`. [RetryAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-0c1ea2dfd1b61384692f0e8c) fetches the failed tab
 again in the same position. Use the document `RetryAsync` returns: the engine may give the tab
 a new id.
 
+`RetryAsync` doesn't make the tab active, and its token can't cancel a retry that's under way.
+Close the loading tab to stop one.
+
+### Files that need a sign-in
+
+Put the token in an `HttpClient` handler. Here `getToken` is your app's own way to a current
+token, and `server` the address of the server the token is for:
+
+```csharp
+// Asks for a token on every request, so a retry after a refresh sends the new one.
+sealed class BearerTokenHandler(Uri server, Func<CancellationToken, Task<string>> getToken) : DelegatingHandler
+{
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        // Only your own server gets the token, whatever URL is opened.
+        if (request.RequestUri is { } url && Uri.Compare(url, server, UriComponents.SchemeAndServer, UriFormat.Unescaped, StringComparison.OrdinalIgnoreCase) == 0)
+        {
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await getToken(cancellationToken));
+        }
+        return await base.SendAsync(request, cancellationToken);
+    }
+}
+```
+
+Then give the viewer a fetcher over that client:
+
+```csharp
+using var http = new HttpClient(new BearerTokenHandler(server, getToken) { InnerHandler = new SocketsHttpHandler() });
+await using var viewer = await PdfViewer.CreateAsync(new PdfViewerOptions
+{
+    DocumentFetcher = new HttpClientDocumentFetcher(http),
+});
+var document = await viewer.OpenAsync(new Uri(server, "/files/report.pdf"));
+```
+
+The client has to live as long as the viewer, and you dispose it. A `401` or a `403` throws
+`permission-denied` and leaves a failed tab. Once the person has signed in again,
+[RetryAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-0c1ea2dfd1b61384692f0e8c) sends the request again, and this handler asks for the new
+token.
+
+The client follows a redirect without the token. That keeps it from a storage server your own server
+redirects to, but a redirect to another protected address on your server ends in a `401`, so open
+the final address there.
+
+> \[!NOTE]
+> A server that answers an expired session with its sign-in page and a `200` sends HTML, not a
+> PDF. That throws `invalid-input`.
+
+### Fetch the bytes yourself
+
+Implement [IDocumentFetcher](/docs/native/dotnet/reference/embedpdf-viewer#api-8592a33fa2faa82388b49ef8) when a handler isn't enough, such as for a cache or
+an address that isn't HTTP. This one keeps each PDF in `directory`, a folder that exists, and gets
+what it doesn't have from `inner`, another fetcher. `WriteWholeAsync` is the helper from [Save](/docs/native/dotnet/articles/opening-and-saving#save):
+
+```csharp
+sealed class CachingFetcher(IDocumentFetcher inner, string directory) : IDocumentFetcher
+{
+    public async Task<DocumentFetchResponse> FetchAsync(string url, CancellationToken cancellationToken)
+    {
+        var name = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(url)));
+        var file = Path.Combine(directory, name);
+        if (File.Exists(file))
+        {
+            return new DocumentFetchResponse(200, await File.ReadAllBytesAsync(file, cancellationToken));
+        }
+
+        // Pass every status on with its body: the viewer turns a refusal into a failed tab.
+        var response = await inner.FetchAsync(url, cancellationToken);
+        // A sign-in page can come with a 200 too. Keep only a PDF, or every later open gets that page.
+        var start = response.Content.AsMemory(0, Math.Min(1024, response.Content.Length));
+        if (response.StatusCode == 200 && start.Span.IndexOf("%PDF-"u8) >= 0)
+        {
+            try
+            {
+                await WriteWholeAsync(file, response.Content, cancellationToken);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // The document is here all the same: a full disk only costs the cache.
+                Console.WriteLine($"not cached: {e.Message}");
+            }
+        }
+        return response;
+    }
+}
+```
+
+Return every HTTP status with its body, and `200` for a source that has no status. Throw only
+when no response arrived. The token fires when the open is cancelled or the loading tab closes.
+This cache never expires and writes documents to disk unencrypted, so decide what may be in it and
+clear it when the person signs out. The viewer itself keeps nothing on disk.
+
 ## Open a password-protected document
 
 A wrong password, or none, doesn't fail the open. The document opens with the status `Locked`,
-and you unlock it once you have the password. Here `bytes` is the PDF and `password` what your
-user typed:
+and you unlock it once you have the password. This method keeps asking until the password is right
+or the person gives up. Its `askForPassword` shows your prompt and returns what was typed, or
+`null` to cancel; its argument says whether the last password was wrong:
 
 ```csharp
-var document = await viewer.OpenAsync(bytes);
-if (document.Status is DocumentStatus.Locked)
+public static async Task<DocumentInfo?> OpenProtectedAsync(
+    PdfViewer viewer, byte[] bytes, Func<bool, Task<string?>> askForPassword)
 {
-    // A wrong password throws PdfException with PdfErrorCode.PermissionDenied, and the
-    // document stays locked.
-    await viewer.UnlockAsync(document, password);
+    var document = await viewer.OpenAsync(bytes);
+    var wrongBefore = false;
+    while (document.Status is DocumentStatus.Locked)
+    {
+        if (await askForPassword(wrongBefore) is not { } password)
+        {
+            await viewer.CloseAsync(document);
+            return null;
+        }
+        try
+        {
+            await viewer.UnlockAsync(document, password);
+        }
+        catch (PdfException e) when (e.Code == PdfErrorCode.PermissionDenied)
+        {
+            // A wrong password. The document stays locked, so ask again.
+            wrongBefore = true;
+            continue;
+        }
+
+        // A DocumentInfo is a snapshot: read the tab again to see it unlocked.
+        if (await viewer.GetDocumentAsync(document.Id) is not { } unlocked)
+        {
+            return null;
+        }
+        document = unlocked;
+    }
+    return document;
 }
 ```
 
 When you know the password before you open, pass it with the options instead:
 
 ```csharp
-// When you already know the password, pass it with the open.
+// A wrong password doesn't throw here: the document opens Locked, as it does with none.
 var document = await viewer.OpenAsync(bytes, new OpenDocumentOptions { Password = password });
+var unlocked = document.Status is DocumentStatus.Ready;
 ```
+
+Until it's unlocked, the document has no pages, [AllowsAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-d680f71fed265c523c5828de) answers
+`false`, and a save or a plugin call throws `not-ready`. On
+[ObserveDocumentEvents](/docs/native/dotnet/reference/embedpdf-viewer#api-15239cb24886bf92fb798d46) it arrives as
+[DocumentEvent.Locked](/docs/native/dotnet/reference/embedpdf-viewer#api-4428c2ea422a6f9ae9a1bb51), whose `PasswordProvided` is `true` when the open had a
+password and it was wrong.
+
+A PDF can have two passwords. The user password opens it with [the restrictions its author
+set](/docs/native/dotnet/articles/permissions#the-pdfs-own-restrictions), and the owner password opens it without them. Either
+one unlocks the document, and nothing in the API says which it was. To go from the user password to
+the owner password, close the document and open it again: [UnlockAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-e2c9aab3f9202df366061301)
+throws `invalid-input` for a document that's already open.
+
+A protected PDF stays protected, with the same passwords, when you save it in either mode. No call
+adds, changes or removes a password.
+
+> \[!IMPORTANT]
+> Pages you take out with [`ExtractAsync`](/docs/native/dotnet/articles/document-structure#extract-pages) come as a PDF
+> without a password, whatever the source had.
+
+## Work with several documents
+
+One viewer holds many documents, and one of them is active. Calls whose document is optional, such
+as `AllowsAsync`, use the active one when you leave it out. This opens every file in `paths`, then
+shows the first that opened:
+
+```csharp
+DocumentInfo? first = null;
+foreach (var path in paths)
+{
+    try
+    {
+        var opened = await viewer.OpenFileAsync(path, new OpenDocumentOptions { Activate = false });
+        first ??= opened;
+    }
+    catch (Exception e) when (e is PdfException or IOException or UnauthorizedAccessException)
+    {
+        // One bad file doesn't stop the rest.
+        Console.WriteLine($"{path}: {e.Message}");
+    }
+}
+
+if (first is not null)
+{
+    await viewer.SetActiveAsync(first);
+}
+```
+
+There's no call that opens several at once. A file that isn't a PDF leaves a failed tab, as any
+open does, so close it or show it as failed.
+
+For a tab bar, list the documents in tab order, and move, rename or activate them:
+
+```csharp
+await viewer.RenameAsync(document, "Signed contract");
+await viewer.MoveAsync(document, 0); // to the front
+await viewer.SetActiveAsync(document);
+
+var active = await viewer.GetActiveDocumentIdAsync();
+foreach (var tab in await viewer.GetDocumentsAsync())
+{
+    Console.WriteLine($"{(tab.Id == active ? "*" : " ")} {tab.Name} ({tab.Status})");
+}
+```
+
+[SwapAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-91a274d43955371297f81504) swaps two tabs and
+[SetDocumentOrderAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-9fc8576c3c740e3df45a92b7) sets the whole order. `RenameAsync` changes only
+the tab's name, not the file's.
+
+Each document keeps its own zoom, scroll position, selection, search and undo history, so a
+person who switches tabs comes back to where they were. When the active tab changes, also because
+it closed, [DocumentEvent.ActiveChanged](/docs/native/dotnet/reference/embedpdf-viewer#api-6d7081a70d8d77d9cf253d8a) says which one is active now, or `null` when
+none is left.
+
+A [PdfReaderModel](/docs/native/dotnet/reference/embedpdf-models#api-d8e603c00f4f68174e21c549) shows one document. For panes with tabs of their own, see
+[Show documents side by side](/docs/native/dotnet/articles/commands-and-panels#show-documents-side-by-side).
 
 ## Save
 
 `SaveAsync` returns the whole document as PDF bytes. Here `path` is where you want them:
 
 ```csharp
-// Incremental (the default) appends your changes after the original bytes and keeps every
-// signature valid. Rewrite writes a smaller file without the revision history; a signed
-// document refuses it with permission-denied.
-byte[] incremental = await viewer.SaveAsync(document);
-byte[] rewritten = await viewer.SaveAsync(document, SaveMode.Rewrite);
-await File.WriteAllBytesAsync(path, incremental);
+if (!await viewer.CanDownloadAsync(document))
+{
+    return;
+}
+
+// Incremental, the default, keeps the original bytes and adds your changes after them.
+// SaveMode.Rewrite writes a new file from the document as it is now.
+byte[] bytes = await viewer.SaveAsync(document, SaveMode.Incremental);
+await WriteWholeAsync(path, bytes);
 ```
 
-Pick the [SaveMode](/docs/native/dotnet/reference/embedpdf-viewer#api-d3de8f27f0fdfed2d579ba50) by what the document carries. `Incremental` appends your edits
-after the original bytes, so every existing signature stays valid; the file grows with each save.
-`Rewrite` writes a smaller file without the revision history, and a signed document refuses it.
+`WriteWholeAsync` replaces the file only once the new one is complete, so a full disk doesn't cost
+the person their last save. On macOS and Linux the new file keeps the old one's permissions. On
+Windows it gets the folder's:
+
+```csharp
+static async Task WriteWholeAsync(string path, byte[] bytes, CancellationToken cancellationToken = default)
+{
+    // The old file stays in place until the new one is complete.
+    // For a symbolic link, that's the file it points to.
+    path = Path.GetFullPath(path);
+    if (File.Exists(path)) path = File.ResolveLinkTarget(path, returnFinalTarget: true)?.FullName ?? path;
+    var partial = $"{path}.{Guid.NewGuid():N}.new";
+    try
+    {
+        await using (var file = new FileStream(partial, FileMode.CreateNew, FileAccess.Write))
+        {
+            // A private file stays private: a new one would get the default permissions.
+            if (!OperatingSystem.IsWindows() && File.Exists(path))
+            {
+                File.SetUnixFileMode(file.SafeFileHandle, File.GetUnixFileMode(path));
+            }
+            await file.WriteAsync(bytes, cancellationToken);
+            file.Flush(flushToDisk: true);
+        }
+        File.Move(partial, path, overwrite: true);
+    }
+    catch
+    {
+        File.Delete(partial);
+        throw;
+    }
+}
+```
+
+Pick the [SaveMode](/docs/native/dotnet/reference/embedpdf-viewer#api-d3de8f27f0fdfed2d579ba50) by what the document carries and who gets the file:
+
+| `SaveMode`    | What you get                                                       | When                                                                                                                                                            |
+| ------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Incremental` | The original bytes, untouched, with your changes added at the end. | The default. Every existing signature stays valid.                                                                                                              |
+| `Rewrite`     | A new file, written from the document as it is now.                | After you remove something that mustn't be read again, with the exceptions below, or for a smaller file. A signed document refuses it with `permission-denied`. |
+
+> \[!WARNING]
+> An incremental save still holds everything you removed. Redacted text, a deleted attachment, a
+> deleted page and the old title or author are all in the original bytes at the front of the file,
+> and anyone can get them back by cutting the end off. Save with `SaveMode.Rewrite` before you
+> share a file you removed something from.
+>
+> In this version a rewrite isn't always enough. A deleted page, annotation, form field or
+> attachment stays in the file, unseen, when something else in it still refers to it, such as a
+> bookmark to the page. A picture or drawing stays when something else in the file lists it too,
+> such as another page. No error tells you. [When a rewrite isn't
+> enough](/docs/native/dotnet/articles/redaction#when-a-rewrite-isnt-enough) says what to share instead.
 
 > \[!IMPORTANT]
 > Saving needs the `doc.download` permission in the document's scope. A scope without it throws
 > `permission-denied`; ask [CanDownloadAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-8ebe4ad01745b6df830819db) first if you show a save
 > button. [Concepts](/docs/native/dotnet/articles/concepts#permissions) explains scopes.
 
-[SaveLayerAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-796d2f771a8744ab06ef0027) is the other way out: an artifact that holds only your
-edits. [OpenLayerAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-cf8f84be65aa243004057241) restores it over the exact original PDF it was
-made from, so store the two together. It's smaller than a full save when you keep the original
-anyway. The cost is that the artifact is useless without that original.
+A save doesn't end the editing. The document stays open with its undo history, and saves don't
+stack: each one appends everything changed since the open to the bytes you opened, not to the file
+you saved last. The file does grow by one revision each time you open it, edit it and save it
+incrementally. A document you haven't edited saves incrementally as the exact bytes you opened.
 
 Nothing saves on its own, and the viewer never writes back to the file, stream or URL a document
-came from: edits you don't save are gone when the document closes. Both calls return a `byte[]`,
-and your app sends it to wherever the document lives, on disk or on your server.
+came from: edits you don't save are gone when the document closes. `SaveAsync` and
+`SaveLayerAsync` both return a `byte[]`, and your app sends it to wherever the document lives, on
+disk or on your server.
+
+### Save only the edits
+
+[SaveLayerAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-796d2f771a8744ab06ef0027) is the other way out: an artifact that holds only your
+edits. [OpenLayerAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-cf8f84be65aa243004057241) restores it over the exact original PDF it was
+made from. Here `original` is the bytes `document` was opened from:
+
+```csharp
+// The layer holds only the edits, and needs the original PDF to open again.
+byte[] layer = await viewer.SaveLayerAsync(document);
+
+// Later, in this viewer or another one:
+var restored = await viewer.OpenLayerAsync(original, layer, new OpenDocumentOptions { Name = "report.pdf" });
+```
+
+It's smaller than a full save when you keep the original anyway. The cost is that the artifact is
+useless without that original, so store the two together. Any other base, a saved copy of the same
+document included, throws `invalid-input` and leaves a failed tab. The restored document starts
+with an empty undo history, and a protected original needs its password in the options again.
+
+### Finish what's in progress
+
+A save first waits for changes already on their way to the engine. It also finishes an ink drawing
+that waits for its next stroke, and writes text you sent to a text box with
+[DraftContentsAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-3b010694f66907f5db58419e). Use that call for text boxes only:
+what you send to a note or another annotation is dropped, with no error. Two things aren't in the
+file unless you commit them first:
+
+* Text in an editor of your own, for a form field or a note, that you haven't sent yet.
+* A polygon or polyline that's still being clicked. Call
+  [FinishCreationDraftAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-dfa395181903c94e96f629f6) on `GetDrafts()`, or leave
+  the shape out.
+
+> \[!NOTE]
+> A change the engine refuses doesn't fail the save. The file is written without it, and an
+> annotation's refusal arrives as [AnnotationEvent.WriteFailed](/docs/native/dotnet/reference/embedpdf-viewer#api-8a1207e1e12d76ff44c1cc91).
+
+## Know when there's something to save
+
+There's no unsaved-changes flag. [ObserveStateRevisions](/docs/native/dotnet/reference/embedpdf-viewer#api-231366d9564dce4cacc8e78a) isn't one, because
+a scroll is a revision too. Neither is `CanUndoAsync` on the history capability, which stays `true`
+after a save. Count the edits yourself, from the events of the plugins you install:
+
+```csharp
+public sealed class UnsavedChanges(PdfViewer viewer, DocumentInfo document)
+{
+    readonly SemaphoreSlim saving = new(1, 1);
+    int changes;
+    int saved;
+
+    public bool HasChanges => Volatile.Read(ref changes) != Volatile.Read(ref saved);
+
+    /// <summary>Counts an edit that raises no event.</summary>
+    public void MarkChanged() => Interlocked.Increment(ref changes);
+
+    /// <summary>Counts the edits on these streams until each one ends.</summary>
+    public Task FollowAsync(params IAsyncEnumerable<object>[] streams) => Task.WhenAll(streams.Select(CountAsync));
+
+    async Task CountAsync(IAsyncEnumerable<object> stream)
+    {
+        await foreach (var change in stream)
+        {
+            if (IsEdit(change)) MarkChanged();
+        }
+    }
+
+    bool IsEdit(object change) => change switch
+    {
+        DocumentEvent.PagesChanged pages => pages.DocumentId == document.Id,
+        HistoryEvent.Undone => true, // A redo too.
+        AnnotationEvent.Created or AnnotationEvent.Updated or AnnotationEvent.Deleted or AnnotationEvent.Reordered => true,
+        FormEvent.ValueChanged or FormEvent.FieldCreated or FormEvent.FieldUpdated or FormEvent.FieldDeleted => true,
+        OutlineEvent.Changed or AttachmentEvent.Changed or MetadataEvent.Updated or MetadataEvent.CustomUpdated => true,
+        MeasurementEvent.ScaleChanged or RedactionEvent.Applied => true,
+        SignatureEvent.Signed or SignatureEvent.Filled or SignatureEvent.Cleared => true,
+        _ => false,
+    };
+
+    public async Task SaveAsync(string path)
+    {
+        // One at a time, or an older save could finish last and replace a newer one.
+        await saving.WaitAsync();
+        try
+        {
+            // Read first, so a change made while the save runs still counts as unsaved.
+            var covered = Volatile.Read(ref changes);
+            await WriteWholeAsync(path, await viewer.SaveAsync(document));
+            Volatile.Write(ref saved, covered);
+        }
+        finally
+        {
+            saving.Release();
+        }
+    }
+}
+```
+
+Start following right after the open, since it sees only changes made from then on. Here
+`annotations`, `form` and `history` are the document's capabilities, and `askToSave` your own prompt:
+
+```csharp
+// Right after the open: only changes made from here on are counted.
+var unsaved = new UnsavedChanges(viewer, document);
+using var stop = new CancellationTokenSource();
+var following = unsaved.FollowAsync(
+    viewer.ObserveDocumentEvents(stop.Token), annotations.ObserveEvents(stop.Token),
+    form.ObserveEvents(stop.Token), history.ObserveEvents(stop.Token));
+
+// ... the user edits, then closes the window ...
+
+// A fresh ink stroke, typed text or an open polygon isn't an edit yet. Commit it, and let its event arrive.
+using (var drafts = annotations.GetDrafts())
+{
+    await drafts.FinishInkDraftAsync();
+    await drafts.EndTextEditAsync();
+    await drafts.FinishCreationDraftAsync();
+}
+await Task.Delay(TimeSpan.FromMilliseconds(250));
+
+if (unsaved.HasChanges && await askToSave())
+{
+    await unsaved.SaveAsync(path);
+}
+await viewer.CloseAsync(document);
+
+stop.Cancel();
+try
+{
+    await following;
+}
+catch (OperationCanceledException)
+{
+}
+```
+
+Pass the `ObserveEvents` stream of every other plugin that edits as well: outline, attachments,
+metadata, measurement, redaction and signatures. Always pass the history's: undoing a deleted
+annotation or form field raises no other event that says so. Undoing back to the saved state counts
+as a change too, so the prompt can come up with nothing new to save.
+
+The outline reports edits only once it's loaded, so call `EnsureLoadedAsync` on it before you follow
+it.
+
+Four calls change the file without an event you can count: `UpdateWidgetAsync`, `RepairAsync` and
+`ReorderCalculationsAsync` on the form capability, and `AddValidationInfoAsync` on the signature
+capability. Call `MarkChanged` after each.
+
+A drawing or text that's still in progress raises no event until it's committed, which is why the
+example finishes it before it reads `HasChanges`. Text in an editor of your own isn't known to the
+viewer at all: send it first.
+
+## Print
+
+The packages have no print call. Whether the PDF's author and your scope allow printing is
+[Print](/docs/native/dotnet/reference/embedpdf-viewer#api-bbc9b136203c67e6f74193cc), and the check is yours to make. After it, save the
+document and hand the bytes to the operating system. On macOS and Linux that's one command:
+
+```csharp
+// lp prints at full quality, and the bytes come from a save, so this needs all three permissions.
+if (!await viewer.AllowsAsync(DocumentPermission.Print, document)
+    || !await viewer.AllowsAsync(DocumentPermission.PrintHigh, document)
+    || !await viewer.CanDownloadAsync(document))
+{
+    return;
+}
+
+var file = Path.GetTempFileName();
+try
+{
+    await File.WriteAllBytesAsync(file, await viewer.SaveAsync(document));
+
+    // lp is the print command of macOS and of Linux with CUPS. It has its own copy when it exits.
+    using var lp = Process.Start(new ProcessStartInfo("lp") { ArgumentList = { file } })
+        ?? throw new InvalidOperationException("lp didn't start.");
+    await lp.WaitForExitAsync();
+    if (lp.ExitCode != 0)
+    {
+        throw new InvalidOperationException($"lp failed with exit code {lp.ExitCode}.");
+    }
+}
+finally
+{
+    File.Delete(file);
+}
+```
+
+`lp` can't open a password-protected document, and a save stays protected. Windows has no such
+command: it prints a PDF only through an app that's installed for it. In both cases, [render the
+pages](/docs/native/dotnet/articles/rendering#render-a-page) at your printer's resolution and draw the pictures with your UI
+framework's print support. That needs `doc.render` instead of `doc.download`, and it prints pictures
+rather than text, with the annotations the screen shows whatever their `Print` flag says. When
+[PrintHigh](/docs/native/dotnet/reference/embedpdf-viewer#api-42446b2e23f98e8a1d59ff67) is refused, the PDF's author allows only a
+low-resolution print. The example prints nothing then, because `lp` prints at full quality: render
+at 150 dpi or less instead.
+
+For a print button inside the PDF itself, see
+[Handle web links, alerts and printing](/docs/native/dotnet/articles/actions#handle-web-links-alerts-and-printing).
 
 ## Close
 
@@ -124,3 +591,5 @@ await viewer.CloseAllAsync();
 Closing a document ends its event streams and makes the capabilities you took for it stop
 working. Closing every document leaves the viewer running, ready for the next open. Disposing the
 viewer closes everything and shuts the engine down.
+
+Unsaved edits are gone when a document closes, and the viewer doesn't ask.

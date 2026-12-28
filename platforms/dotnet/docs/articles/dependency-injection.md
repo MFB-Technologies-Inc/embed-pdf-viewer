@@ -18,6 +18,15 @@ disposes it with the container.
 > A resolved viewer isn't started. Call <xref:EmbedPDF.PdfViewer.StartAsync*> once before any
 > other call on it, for example from a hosted service's `StartAsync`.
 
+Only the viewer is registered. Take a document's capabilities from the viewer, and dispose them
+yourself. Construct [the models](binding-models.md#threads) on your UI thread, because a container
+that resolves one elsewhere gives it the wrong thread. Callbacks you set on the viewer, such as
+<xref:EmbedPDF.PdfViewer.SetCommandsPlatform*>, go beside `StartAsync`.
+
+> [!NOTE]
+> <xref:EmbedPDF.Models.PdfReaderModel> starts a viewer of its own and never uses this one. Pick one
+> or the other for a window.
+
 ## Register options you built elsewhere
 
 When the options come from your own configuration code, pass them in whole. Here `services` is

@@ -63,14 +63,14 @@ public sealed class RedactionCapability : IDisposable
     public Task<int> GetPendingCountAsync(PageRef? page = null, CancellationToken cancellationToken = default) =>
         viewer.Run(async () => WireInteger.ToInt(await handle.PendingCount(page is { } p ? Ffi.ToFfi(p) : null).ConfigureAwait(false), "pending count"), cancellationToken);
 
-    /// <summary>What applying <paramref name="refs"/> (every pending mark when <see langword="null"/>) would also remove.</summary>
+    /// <summary>What applying <paramref name="refs"/> (every pending mark when <see langword="null"/>) would also remove. Form fields, and popups outside the mark, aren't counted.</summary>
     public Task<RedactionCollateral> EstimateCollateralAsync(IEnumerable<AnnotationRef>? refs = null, CancellationToken cancellationToken = default)
     {
         var list = refs is null ? null : Arguments.NoNullElements(refs, nameof(refs));
         return viewer.Run(async () => Ffi.ToPublic(await handle.EstimateCollateral(list is null ? null : [.. list.Select(Ffi.ToFfi)]).ConfigureAwait(false)), cancellationToken);
     }
 
-    /// <summary>Marks the text selection, one mark per page.</summary>
+    /// <summary>Marks the text selection, one mark per page; empty when nothing is selected. A page that code selected gets none until <see cref="SelectionCapability.EnsureLoadedAsync"/> has loaded it.</summary>
     public Task<IReadOnlyList<RedactionMark>> MarkSelectionAsync(CancellationToken cancellationToken = default) =>
         viewer.RunCancellable(async token => Marks(await handle.MarkSelection(token).ConfigureAwait(false)), cancellationToken);
 
@@ -78,7 +78,7 @@ public sealed class RedactionCapability : IDisposable
     public Task<RedactionMark> MarkAreaAsync(PdfRect bounds, PageRef page, CancellationToken cancellationToken = default) =>
         viewer.RunCancellable(async token => Ffi.ToPublic(await handle.MarkArea(Ffi.ToFfi(page), Ffi.ToFfi(bounds), token).ConfigureAwait(false)), cancellationToken);
 
-    /// <summary>Marks the whole of <paramref name="page"/>.</summary>
+    /// <summary>Marks all that <paramref name="page"/> shows. Content outside its crop box isn't marked.</summary>
     public Task<RedactionMark> MarkPageAsync(PageRef page, CancellationToken cancellationToken = default) =>
         viewer.RunCancellable(async token => Ffi.ToPublic(await handle.MarkPage(Ffi.ToFfi(page), token).ConfigureAwait(false)), cancellationToken);
 
@@ -116,7 +116,7 @@ public sealed class RedactionCapability : IDisposable
         return viewer.RunCancellable(async token => Ffi.ToPublic(await handle.UpdateLabel(Ffi.ToFfi(annotation), Ffi.ToFfi(patch), token).ConfigureAwait(false)), cancellationToken);
     }
 
-    /// <summary>Applies these pending marks. Irreversible.</summary>
+    /// <summary>Applies these pending marks. Irreversible. Doesn't check permission itself: ask <see cref="CanApplyAsync"/> first.</summary>
     public Task<RedactionApplyResult> ApplyAsync(IEnumerable<AnnotationRef> refs, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(refs);
@@ -124,7 +124,7 @@ public sealed class RedactionCapability : IDisposable
         return viewer.RunCancellable(async token => Ffi.ToPublic(await handle.Apply([.. list.Select(Ffi.ToFfi)], token).ConfigureAwait(false)), cancellationToken);
     }
 
-    /// <summary>Applies every mark on these pages. Irreversible.</summary>
+    /// <summary>Applies every mark on these pages. Irreversible. Doesn't check permission itself: ask <see cref="CanApplyAsync"/> first.</summary>
     public Task<RedactionApplyResult> ApplyPagesAsync(IEnumerable<PageRef> pages, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(pages);
@@ -132,7 +132,7 @@ public sealed class RedactionCapability : IDisposable
         return viewer.RunCancellable(async token => Ffi.ToPublic(await handle.ApplyPages([.. list.Select(Ffi.ToFfi)], token).ConfigureAwait(false)), cancellationToken);
     }
 
-    /// <summary>Applies every redaction in the document. Irreversible.</summary>
+    /// <summary>Applies every redaction in the document. Irreversible. Doesn't check permission itself: ask <see cref="CanApplyAsync"/> first.</summary>
     public Task<RedactionApplyResult> ApplyAllAsync(CancellationToken cancellationToken = default) =>
         viewer.RunCancellable(async token => Ffi.ToPublic(await handle.ApplyAll(token).ConfigureAwait(false)), cancellationToken);
 

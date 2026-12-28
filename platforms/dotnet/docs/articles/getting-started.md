@@ -5,6 +5,16 @@ There's no UI package for .NET, so there are two ways in. A server or a batch jo
 binds its views to <xref:EmbedPDF.Models.PdfReaderModel>, which starts the viewer and builds the
 models a reader needs: steps 4 to 6 build that up one feature at a time.
 
+| You want | Use |
+|---|---|
+| A reader in your app, with your own views | `EmbedPDF.Models` on top of `EmbedPDF` |
+| To open, change, fill in, sign or save PDFs from code | `EmbedPDF` |
+| Only to read many PDFs on a server | [`EmbedPDF.Engine`](engine-reader.md), a separate package |
+
+The engine is a native library in your app's process. A PDF is never uploaded, and everything here
+works offline. The network is used only for what you ask for, such as opening a URL:
+[What the viewer contacts](actions.md#what-the-viewer-contacts) has the whole list.
+
 ## 1. Install
 
 The packages come from a GitHub Packages NuGet feed, which needs a token even to read. Add the
@@ -46,6 +56,8 @@ different byte order than the engine renders, so convert once and copy:
 > yourself. [Binding the models to your UI](binding-models.md) explains why, and what the models
 > in `EmbedPDF.Models` do for you.
 
+To write a page to a PNG file instead, see [Save a picture](rendering.md#save-a-picture).
+
 ## 4. Back a reader view
 
 Add `EmbedPDF.Models` at the same version as `EmbedPDF`. <xref:EmbedPDF.Models.PdfReaderModel>
@@ -63,11 +75,15 @@ contract.
 
 `ReaderFeatures.Tools` fills `Session.Tools`, a <xref:EmbedPDF.Models.ToolModel>, so you never
 make one yourself. It registers `Pointer`, `Pan` and `Zoom`, and the annotation tools such as
-`Ink`, `Highlight`, `Square`, `FreeText` and `Note`:
+`Ink`, `Square`, `FreeText` and `Note`. `Highlight` and the others that mark text need
+`ReaderFeatures.Selection` as well. The model is empty until it has read them:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/ReaderSteps.cs#reader-tools)]
 
 `ToolId.BuiltIn` lists every tool id the SDK names, which is more than any one reader registers.
+
+Zoom buttons and a page number come from the stage, which every reader has:
+[Viewing](viewing.md#zoom) shows both.
 
 ## 6. Add an outline
 
@@ -77,8 +93,8 @@ and history models work this way:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/ReaderSteps.cs#reader-outline)]
 
-The model doesn't dispose the capability, and the session's viewer stops with the next open or
-close, so make the model again for each session.
+The model doesn't dispose the capability. The session's document closes with the next open, and its
+viewer stops with a close, so make the model again for each session.
 
 ## 7. Choose plugins yourself
 
@@ -92,7 +108,8 @@ Without the reader model, install plugins by setting more options. The chained
 ## 8. Talk to the viewer
 
 The viewer tells you what changed through event streams. Each one is an `IAsyncEnumerable<T>`
-that you read with `await foreach` and end by cancelling its token. Here `viewer` is the viewer
+that you read with `await foreach` and end by cancelling its token, which throws
+`OperationCanceledException` out of the loop. Here `viewer` is the viewer
 from step 2, and `stop` is a token you cancel when you no longer want events:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Concepts.cs#document-events)]
@@ -101,6 +118,9 @@ from step 2, and `stop` is a token you cancel when you no longer want events:
 
 - [Opening and saving](opening-and-saving.md): streams, URLs, passwords and save modes.
 - [Concepts](concepts.md): coordinates, identity, permissions, events, errors and threading.
+- [Permissions](permissions.md): what a person may do, and how to limit it.
+- [Commands and panels](commands-and-panels.md): a toolbar, shortcuts and buttons of your own.
 - [Binding the models to your UI](binding-models.md): the observable models a view binds to.
 - [Dependency injection](dependency-injection.md): `services.AddEmbedPdf(...)`.
 - [The engine reader](engine-reader.md): a narrower package for servers that only read PDFs.
+- [Known gaps](known-gaps.md): what the packages can't do yet.

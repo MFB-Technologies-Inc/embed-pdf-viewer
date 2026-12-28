@@ -12,11 +12,21 @@ Start with [Getting started](articles/getting-started.md). It reads a PDF with t
 then backs a reader view with `PdfReaderModel` and adds tools and an outline one step at a time.
 [Installing](articles/installing.md) covers the package feed and its token.
 
-To back a UI, read [binding the models to your UI](articles/binding-models.md) and
-[dependency injection](articles/dependency-injection.md). To work with a PDF's content, read
-[opening and saving](articles/opening-and-saving.md), [text](articles/text.md),
-[annotations](articles/annotations.md), [forms and signatures](articles/forms-and-signatures.md)
-and [document structure](articles/document-structure.md). [Concepts](articles/concepts.md) has the
-rules every plugin shares, [plugins](articles/plugins.md) maps each one to its reader feature and
-model, and [the engine reader](articles/engine-reader.md) covers the narrower read-only package.
-[Known gaps](articles/known-gaps.md) lists what isn't there yet.
+To back a UI, read [binding the models to your UI](articles/binding-models.md),
+[dependency injection](articles/dependency-injection.md) and
+[commands and panels](articles/commands-and-panels.md).
+
+To work with a PDF's content, start with [opening and saving](articles/opening-and-saving.md),
+[viewing](articles/viewing.md), [rendering](articles/rendering.md), [text](articles/text.md) and
+[document structure](articles/document-structure.md). [Annotations](articles/annotations.md) leads
+on to [drawing tools](articles/drawing-tools.md), [stamps](articles/stamps.md),
+[export and import](articles/import-export.md) and [syncing](articles/sync.md) them.
+[Forms and signatures](articles/forms-and-signatures.md) leads on to
+[designing forms](articles/designing-forms.md), [signature workflows](articles/signature-workflows.md)
+and [actions and scripts](articles/actions.md). Read [redaction](articles/redaction.md) before you
+redact anything.
+
+[Concepts](articles/concepts.md) has the rules every plugin shares,
+[permissions](articles/permissions.md) covers who may do what, [plugins](articles/plugins.md) maps
+each one to its reader feature and model, and [the engine reader](articles/engine-reader.md) covers
+the narrower read-only package. [Known gaps](articles/known-gaps.md) lists what isn't there yet.

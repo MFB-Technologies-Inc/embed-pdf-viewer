@@ -23,6 +23,8 @@ open [DocumentInfo](/docs/native/dotnet/reference/embedpdf-viewer#api-29ef643090
 
 ```csharp
 using var form = await viewer.GetFormAsync(document);
+// The fields load in the background. Wait for them.
+await form.RefreshAsync();
 
 foreach (var field in await form.GetFieldsAsync())
 {
@@ -35,16 +37,255 @@ var result = await form.SetValueAsync(name, new FormValueInput.Value("Sample App
 Console.WriteLine(result.Status);
 
 await form.SetValueAsync(new FormFieldRef.Fqn("agree"), new FormValueInput.Checked(true));
-await form.SetValueAsync(new FormFieldRef.Fqn("country"), new FormValueInput.SelectedValues(["NZ"]));
+await form.SetValueAsync(new FormFieldRef.Fqn("country"), new FormValueInput.Value("NZ"));
 ```
 
 A [FormFieldRef](/docs/native/dotnet/reference/embedpdf-viewer#api-b58ca0acc2c84a52867868db) names a field by its fully qualified name, the dotted path a form
-designer gave it, or by its object number. The value you set matches the field's family: text for
-a text field, `Checked` for a check box, `SelectedValues` for a list or combo box. To set several
-fields as one change, use `SetValuesAsync`.
+designer gave it, or by its object number. The field names here, `applicant.name`, `agree` and
+`country`, are examples. List the fields of your own document with `GetFieldsAsync` to find its
+names.
 
-The field names here, `applicant.name`, `agree` and `country`, are examples. List the fields of
-your own document with `GetFieldsAsync` to find its names.
+The fields load in the background after the document opens. Until they have, the list is empty and
+`GetSnapshotAsync` returns `null`, so wait for `RefreshAsync` first. The rest of the form examples
+take `form`, the [FormCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-05c88d8fb8ab700efbc5894d) from above.
+
+### Values for each kind of field
+
+The value you set depends on the field's `Family`, and what it holds is in its `Detail`:
+
+| `Family`     | Set it with [FormValueInput](/docs/native/dotnet/reference/embedpdf-viewer#api-d4a27c04b99267eb30536061) | Read it from [FormFieldDetail](/docs/native/dotnet/reference/embedpdf-viewer#api-7b640f65ec5711aa67fa7bd5)                                    |
+| ------------ | -------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Text`       | `Value`                                                                                                  | `Value`, with `MaxLength`, `Multiline`, `Password`, `Comb`                                                                                    |
+| `Checkbox`   | `Checked`, or `Value` with the export value of one box                                                   | `Checked`, `ExportValue`. When its boxes have different export values, `Toggle.Checked` on each of the field's `Widgets` says which one is on |
+| `Radio`      | `Value`, the export value of one button                                                                  | `Value`, which is `Off` when none is chosen                                                                                                   |
+| `Combobox`   | `Value`, one option's value                                                                              | `Value`, `Options`, `Edit`                                                                                                                    |
+| `Listbox`    | `SelectedValues`, more than one only with `MultiSelect`                                                  | `SelectedValues`, `Options`, `MultiSelect`                                                                                                    |
+| `Pushbutton` | A picture, if it's an [image field](/docs/native/dotnet/articles/forms-and-signatures#image-fields)      | `HasImage`, `TakesImage`                                                                                                                      |
+| `Signature`  | [Sign it](/docs/native/dotnet/articles/forms-and-signatures#sign)                                        | `Signed`                                                                                                                                      |
+
+An option has a label for people and a value the field holds. Set the value, `NZ`, and not the
+label, `New Zealand`. A drop-down whose `Edit` is true also takes text that isn't an option.
+Anything else, or the wrong kind of input for the field, throws `invalid-input`.
+
+To clear a field, set `Value(null)`, `Checked(false)` or an empty `SelectedValues`. A radio group
+can refuse to be cleared (`NoToggleToOff`).
+
+`SetValuesAsync` sets several fields as one change and one undo step:
+
+```csharp
+FormBatchResult batch = await form.SetValuesAsync(
+[
+    new(new FormFieldRef.Fqn("applicant.name"), new FormValueInput.Value("Dana Smith")),
+    new(new FormFieldRef.Fqn("languages"), new FormValueInput.SelectedValues(["en", "nl"])),
+    // Clear a field.
+    new(new FormFieldRef.Fqn("applicant.notes"), new FormValueInput.Value(null)),
+]);
+foreach (var failure in batch.Failed) Console.WriteLine($"{failure.FieldRef}: {failure.Error.Message}");
+```
+
+### What a set does
+
+`SetValueAsync` answers with a status: `Applied`, `Unchanged` when the field already held the
+value, or `Rejected` when the form's own script or date format refused it. A field that doesn't
+exist, or that a signature locked, throws [PdfException](/docs/native/dotnet/reference/embedpdf-viewer#api-a734a2a0c87d4ab0fa42c148).
+
+Text past `MaxLength` is cut to fit. `ReadOnly` on a field stops the person, not your code.
+`SetValuesAsync` and `ImportValuesAsync` skip the scripts that check each value, and calculations
+run once at the end, so check the result with
+[`ValidateValuesAsync`](/docs/native/dotnet/articles/forms-and-signatures#check-the-form).
+
+Calculated totals, number formats and custom checks are JavaScript in the PDF. They run only when
+you [turn on document JavaScript](/docs/native/dotnet/articles/actions#run-document-javascript). Without it, dates and times
+are still checked against their pattern, but loosely: `99` and `junk` pass for `yyyy-mm-dd`, so
+parse the date yourself before you use it. Everything else is accepted, and totals keep the value
+they had when the file was saved.
+
+### More about a field
+
+[FormField](/docs/native/dotnet/reference/embedpdf-viewer#api-fe1972bd2ab0cebb93a03d0a) also carries `Placeholder`, `Purpose`, `Format`, `Assignment`,
+`NoExport`, `AlternateName` (the tooltip) and `LockedBy`, the signature that locked it. For a date
+picker, read the pattern from `Format` and write the date as text in that pattern: the packages
+don't format or parse dates with a pattern for you. Who created the field and when is in
+`FieldsJson` only, as `createdBy` and `createdAt`.
+
+One field can show in several places. Each is a widget, with a page and a position. Here `name` is
+a [FormFieldRef](/docs/native/dotnet/reference/embedpdf-viewer#api-b58ca0acc2c84a52867868db):
+
+```csharp
+if (await form.GetFieldAsync(name) is { Detail: FormFieldDetail.Text text })
+{
+    Console.WriteLine($"{text.Value} (at most {text.MaxLength?.ToString() ?? "any number of"} characters)");
+}
+
+foreach (var widget in await form.GetWidgetsAsync(name))
+{
+    Console.WriteLine($"page {widget.Page.PageObjectNumber}, {widget.Bounds}");
+}
+```
+
+### Image fields
+
+An image field is a push button whose `TakesImage` is true. It takes the bytes of a picture, such
+as a photo or drawn initials:
+
+```csharp
+await form.SetFieldImageAsync(photo, png);
+
+// Take it out again.
+await form.SetFieldImageAsync(photo, null);
+```
+
+## Check the form
+
+```csharp
+FormValuesValidation check = await form.ValidateValuesAsync();
+Console.WriteLine($"{check.Required.Count - check.Missing.Count} of {check.Required.Count} required fields filled in");
+foreach (var invalid in check.Invalid) Console.WriteLine($"{invalid.Field.Name}: {invalid.Message}");
+
+if (check.Missing is [var first, ..])
+{
+    bool moved = await form.FocusAsync(first.FieldRef);
+}
+```
+
+`Missing` has the required fields that are still empty, in page order. `Invalid` has the values the
+form's own rules refuse, with the rule's message if it has one. Both cover only the fields this
+person's scope lets them fill in. A required field that's `ReadOnly`, or that `Fillable` leaves out,
+can still be in `Missing`, though the person can't fill it in. `Invalid` leaves out the date of
+signing. Nothing is written. `ValidateAsync` checks the required fields only.
+
+`FocusAsync` puts the cursor in the control you [attached](/docs/native/dotnet/articles/forms-and-signatures#move-between-fields) to the field. With
+the `Stage` plugin installed, it first brings the field into view, answers `true`, and waits up to
+2 seconds for a control that isn't attached yet. Without `Stage`, a field with no attached control
+answers `false`.
+
+## Draw your own controls
+
+The .NET packages have no form layer, so your app draws the controls. `GetFillItemsAsync` lists
+what to put on a page. Here `page` is a [PageRef](/docs/native/dotnet/reference/embedpdf-viewer#api-5e795f1fc1cfc7500cb7ac5c):
+
+```csharp
+foreach (var item in await form.GetFillItemsAsync(page))
+{
+    string control = item.Control switch
+    {
+        FormFillControl.Text { Multiline: true } => "a text box of several lines",
+        FormFillControl.Text => "a text box",
+        FormFillControl.Toggle { Radio: true } => "a radio button",
+        FormFillControl.Toggle => "a check box",
+        FormFillControl.Choice { List: true } => "a list",
+        FormFillControl.Choice => "a drop-down",
+        FormFillControl.Image => "a picture box",
+        FormFillControl.Signature => "a signature box",
+        _ => "a button",
+    };
+    Console.WriteLine($"{item.Label}: {control} at {item.Bounds}, enabled: {!item.Disabled}");
+}
+```
+
+Place each control at `Bounds`, converted from page points as in
+[Coordinates](/docs/native/dotnet/articles/concepts#coordinates). For a turned field, lay the control out in `Frame` and turn
+it by `Rotation` degrees clockwise about the middle of `Frame`. Take no input when `Disabled` is
+true. `Checked` on a check box is the whole field's: for one with several export values, read the
+field's `Widgets` instead. `Yours` says the field is this person's to fill in now: only then show
+`Placeholder` and the tint in `Accent`. `LookJson` has the field's saved border, background and
+font.
+
+The rendered page already shows the saved values, so cover them or remove your control when it
+isn't in use.
+
+### Move between fields
+
+The form knows the tab order, and your controls take the cursor. Attach a target to each control's
+widget. This one hands the call to the UI thread:
+
+```csharp
+public sealed class FocusTarget(SynchronizationContext ui, Action<bool> focusControl) : IFormFocusTarget
+{
+    public bool Focus(bool select)
+    {
+        // Called on the kernel thread: hand over to the UI thread and return.
+        ui.Post(_ => focusControl(select), null);
+        return true;
+    }
+}
+```
+
+Here `item` is one of the items above and `target` a `FocusTarget` for its control:
+
+```csharp
+if (item.AnnotationRef is not { } widget) return;
+Registration attached = await form.AttachFocusTargetAsync(widget, target);
+
+// In your control's own focus events:
+await form.NotifyWidgetEventAsync(item.FieldRef, widget, FormWidgetEvent.Focus);
+await form.NotifyWidgetEventAsync(item.FieldRef, widget, FormWidgetEvent.Blur);
+
+// For Tab and Shift+Tab, and a button that goes to the next empty field:
+await form.FocusNextAsync();
+await form.FocusNextAsync(new FormFocusNextOptions { Backward = true });
+await form.FocusNextAsync(new FormFocusNextOptions { Empty = true, Wrap = true });
+
+// When the control goes away:
+attached.Unregister();
+```
+
+`NotifyWidgetEventAsync` tells the form where the cursor is, which `GetFocusedFieldAsync` and
+`FocusNextAsync` start from. `FocusNextAsync` answers `false` when there's no field to go to or,
+without `Stage`, when the next field has no control attached. It doesn't skip that field, so attach
+a target to each one. For a field Tab should pass over, attach one whose `TakesCursor` returns
+`false`.
+
+`MoveInGroupAsync` is for the arrow keys in a radio group. It moves to the next button, selects it
+and runs its click action, so don't do either again yourself. Without `Stage` it answers `false`
+when that button has no control attached.
+
+For a click on a check box or a radio button, set the value yourself with `SetValueAsync`: a
+`Checked` for a check box, and a `Value` with the button's export value for a radio button. Then, as
+for any button, call `ActivateAsync`, which runs the widget's click action and never changes the
+value by itself. Actions need the [`Actions` plugin](/docs/native/dotnet/articles/actions); without it the call does nothing.
+A widget can also have actions for the press and the release, which `ActivateAsync` doesn't run.
+Send those with `NotifyWidgetEventAsync` as `MouseDown` and `MouseUp`, and the pointer entering and
+leaving the widget as `CursorEnter` and `CursorExit`.
+
+### Settings
+
+```csharp
+await form.UpdateSettingsAsync(new FormSettingsPatch
+{
+    Fields = new FormFieldSettingsPatch { Required = "#dc2626" },
+    // Take input in these kinds only. Your code still fills in the others.
+    Fillable = new FormFillable.Kinds([FormFieldFamily.Text, FormFieldFamily.Checkbox]),
+});
+```
+
+| [FormSettings](/docs/native/dotnet/reference/embedpdf-viewer#api-0c95152afca73a84870ecfd3) | Default                | What it does                                                                                              |
+| ------------------------------------------------------------------------------------------ | ---------------------- | --------------------------------------------------------------------------------------------------------- |
+| `Validation`                                                                               | `Scripts`              | `None` accepts any value as it's set, dates included. `ValidateValuesAsync` and `FinishAsync` still check |
+| `Fillable`                                                                                 | `All`                  | The kinds people may fill in; `None` makes the form read-only to them                                     |
+| `Fields.Tint`                                                                              | 0.16                   | How strongly a field that's yours is tinted; 0 turns it off                                               |
+| `Fields.TintColor`                                                                         | none                   | The tint of a field in no group                                                                           |
+| `Fields.AnyoneTintColor`                                                                   | `#0891b2`              | The tint of a field anyone may fill in                                                                    |
+| `Fields.Placeholder`                                                                       | `rgb(31 42 68 / 0.55)` | The color of placeholder text                                                                             |
+| `Fields.Required`                                                                          | none                   | The edge of a required field that's still empty                                                           |
+
+`Fields.Border`, `Fields.Background`, `Fields.Color` and `Focus.Color` style the controls too. None
+of these colors is saved in the PDF: they're for the controls you draw.
+
+## Fill in what you know
+
+A form can mark what a field is for, such as a name or the date of signing
+([Purpose](/docs/native/dotnet/articles/designing-forms#what-a-field-is-for)). `PrefillAsync` fills in the empty ones:
+
+```csharp
+FormPrefillResult prefilled = await form.PrefillAsync();
+Console.WriteLine($"{prefilled.Applied.Count} fields filled in");
+```
+
+It writes the `DisplayName` of the viewer's [Identity](/docs/native/dotnet/reference/embedpdf-viewer#api-3131d97e49901dd48c4081c6) into `name`
+fields and today's date into `date-signed` fields. [SyncIdentity](/docs/native/dotnet/reference/embedpdf-viewer#api-fa56f6a2c632f659c9739519) has no email
+address, organization or job title, so set those fields yourself with `SetValuesAsync`. `Skipped`
+says why a field was left alone: it was filled, there was no value for it, or it's for anyone.
 
 ## Export and import values
 
@@ -53,45 +294,144 @@ Here `form` is the [FormCapability](/docs/native/dotnet/reference/embedpdf-viewe
 ```csharp
 // Every exportable value as JSON, and the same JSON set back.
 string values = await form.ExportValuesAsync();
-await form.ImportValuesAsync(values);
+FormBatchResult result = await form.ImportValuesAsync(values);
+foreach (var skip in result.Skipped) Console.WriteLine($"{skip.Name} left alone: {skip.Reason}");
 
 await form.ResetAsync();
 ```
 
 `ExportValuesAsync` writes every exportable value as JSON, and `ImportValuesAsync` takes the same
 JSON back, so you can keep a user's answers apart from the PDF and fill a fresh copy later.
-`ResetAsync` returns every field to its default, or only the fields you name.
+`ResetAsync` returns every field in this person's scope to its default, or only the fields you name.
+It returns the fields it reset. With JavaScript on, an empty list can mean that [the scripts failed
+and every answer is still there](/docs/native/dotnet/articles/actions#run-document-javascript). It clears `ReadOnly` fields
+and the ones `Fillable` leaves out too, so name the fields when your app filled some in itself.
+Another signer's fields and locked ones keep their values, and naming one throws
+`permission-denied`. You set the default of a text field or a drop-down with `DefaultValue` in a
+[FormFieldPatch](/docs/native/dotnet/reference/embedpdf-viewer#api-1986d68ae545198e81a8eaa5), and of a list with the JSON `{"defaultValue":["b"]}` in
+`UpdateAsync`. A check box or a radio group can't be given one. The reset skips image fields and
+signature fields, even when you name them, so a photo or a drawn signature stays. Clear a picture
+with `SetFieldImageAsync(field, null)`, and a drawn mark with
+[ClearFieldAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-e695eff4b04675dd642ed1d2).
+
+The JSON is an object of values by field name. An import is one undo step. A name the document
+doesn't have, or a field that doesn't take the value, is skipped or failed, and the rest go in. Both
+lists are in the [FormBatchResult](/docs/native/dotnet/reference/embedpdf-viewer#api-b631e2a0a9fbd4db04c08e53). Signatures and push buttons are left out of the
+export. So is a drop-down or a list with nothing chosen, so a choice the person cleared comes back
+as the template's when you import into a fresh copy: clear the ones missing from the JSON yourself.
+The same goes for a text field that holds no value, because it was never filled in or was reset with
+no default. Fields marked `NoExport` are in it: that mark only keeps a field out of the PDF's own
+submit actions. A check box is only `true` or `false` in the JSON, so when its boxes have different
+export values, an import ticks the first one: put the export value in the JSON yourself, such as
+`"c": "two"`. What people type in a password field is in it as plain text, so keep the JSON as safe
+as the PDF. FDF and XFDF aren't supported. To move the fields themselves to another document, see
+[Move a design between documents](/docs/native/dotnet/articles/designing-forms#move-a-design-between-documents).
+
+## Save answers as they change
+
+Here `save` stores the JSON wherever you keep it:
+
+```csharp
+await foreach (var e in form.ObserveEvents(cancellationToken))
+{
+    switch (e)
+    {
+        case FormEvent.ValueChanged:
+            await save(await form.ExportValuesAsync());
+            break;
+        case FormEvent.ValidationRejected rejected:
+            Console.WriteLine($"{rejected.Field.Name}: {string.Join(" ", rejected.Messages)}");
+            break;
+    }
+}
+```
+
+| [FormEvent](/docs/native/dotnet/reference/embedpdf-viewer#api-cfd43e1b013ac08750c6ba8d) | When                                                                                                                                                                                                                                                                |
+| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ValueChanged`                                                                          | A field's value was set, even to the value it had. Don't set a value from this event without comparing first                                                                                                                                                        |
+| `ValidationRejected`                                                                    | The form refused a value. `Messages` says why, but it's empty when a script of the document refused: that text goes to [your UI handler's](/docs/native/dotnet/articles/actions#handle-web-links-alerts-and-printing) `Alert`, and `ValidateValuesAsync` returns it |
+| `FocusChanged`                                                                          | The cursor moved to another field, or out of the fields                                                                                                                                                                                                             |
+| `Resynced`                                                                              | The whole form was read again                                                                                                                                                                                                                                       |
+| `FieldCreated`, `FieldUpdated`, `FieldDeleted`                                          | The [design](/docs/native/dotnet/articles/designing-forms) changed. `FieldUpdated` also comes when a picture is put in an image field or taken out, or `SetValueAsync` sets a value in a field with a date or time format                                           |
+
+The JSON holds no pictures. If your form has image fields, save the PDF as well, which needs `doc.download` in the scope.
+
+## Limit what people can do
+
+Reading needs `doc.forms.read`, filling in needs `doc.forms.fill`, and changing the fields needs
+`doc.forms.modify`. A kiosk that only fills in forms opens its documents like this:
+
+```csharp
+await using var viewer = await PdfViewer.CreateAsync(new PdfViewerOptionsBuilder()
+    .Interaction()
+    .Form(new FormConfig())
+    .Scope(["doc.open", "doc.render", "doc.forms.read", "doc.forms.fill"])
+    .Identity(new SyncIdentity("u_381") { DisplayName = "Dana Smith" })
+    .Build());
+```
+
+Ask with `CanReadAsync`, `CanFillAsync` for one field, and `CanDesignAsync`. A person can also be
+limited to [their own group's fields](/docs/native/dotnet/articles/permissions#let-each-signer-fill-in-their-own-fields).
+Between two people, close the document and open a fresh copy. `ResetAsync` isn't enough: it leaves
+photos and drawn signatures in place.
+
+Signing can lock fields. `CanFillAsync` is `false` for a locked one, writing to it throws
+`permission-denied`, and `LockedBy` says which signature did it.
+
+`FormSnapshot.FormKind` is `Xfa` for an XFA form. The viewer never runs XFA: if the file also has
+regular fields, those work, and if it doesn't, there's nothing to fill in. A field whose
+`Recovered` is true was missing from the form's own list. It fills in like the others, and
+[repairing](/docs/native/dotnet/articles/designing-forms#repair-a-broken-form) fixes the file for other apps.
 
 ## Sign
 
-Here `pfxPath` is a PKCS #12 file holding a certificate and its private key, and `pfxPassword`
-its password:
+Here `pfxPath` is a PKCS #12 file holding a certificate and its private key, `pfxPassword` its
+password, and `artwork` the picture the field shows, as a PNG, a JPEG or a one-page PDF:
 
 ```csharp
 using var signatures = await viewer.GetSignaturesAsync(document);
+await signatures.RefreshAsync();
 
-// The signer holds the private key. Pass it to the call, or set one for every document
-// with viewer.SetSigner.
+// The first field that is unsigned and yours to sign.
+FormFieldRef? field = null;
+foreach (var unsigned in await signatures.GetUnsignedFieldsAsync())
+{
+    if (await signatures.CanSignAsync(unsigned.Field)) { field = unsigned.Field; break; }
+}
+if (field is null) return null;
+
 using var signer = X509CertificateSigner.FromPkcs12File(pfxPath, pfxPassword);
-var completion = await signatures.SignAsync(new SignatureSignInput(new FormFieldRef.Fqn("Signature1")), signer);
+var completion = await signatures.SignAsync(
+    new SignatureSignInput(field)
+    {
+        Mark = new SignatureMark.Source(artwork),
+        Signer = new SignatureSignerInput { Reason = "Approved", Location = "Amsterdam" },
+    },
+    signer);
 Console.WriteLine($"{completion.Status}: {completion.Signature.FieldName}");
 
-// An incremental save preserves the previously signed bytes.
-byte[] signed = await viewer.SaveAsync(document, SaveMode.Incremental);
+// An incremental save appends after the signed bytes and keeps them as they are.
+return await viewer.SaveAsync(document, SaveMode.Incremental);
 ```
 
-The signer holds the private key. Pass one to `SignAsync`, or set one
-for every document with [SetSigner](/docs/native/dotnet/reference/embedpdf-viewer#api-ad023747af5a81674f874abf). [X509CertificateSigner](/docs/native/dotnet/reference/embedpdf-viewer#api-baf65254aa654a0f5c6a453e)
-signs with a certificate you load. For a key in a hardware token or a remote service, implement
-[ISignatureSigner](/docs/native/dotnet/reference/embedpdf-viewer#api-4272d0d1d8efb94351238cb7): its `SignAsync` runs on the thread pool, so it may take its
-time.
+Leave `Mark` out and the field keeps what it shows, which may be nothing.
 
-When the signer throws, `SignAsync` fails with the signer's own error and leaves nothing pending.
+The signer holds the private key. Pass one to `SignAsync`, or set one for every document with
+[SetSigner](/docs/native/dotnet/reference/embedpdf-viewer#api-ad023747af5a81674f874abf). [X509CertificateSigner](/docs/native/dotnet/reference/embedpdf-viewer#api-baf65254aa654a0f5c6a453e) signs with a certificate
+you load. For a key in a hardware token or a remote service, implement
+[ISignatureSigner](/docs/native/dotnet/reference/embedpdf-viewer#api-4272d0d1d8efb94351238cb7): its `SignAsync` runs on the thread pool, so it may take its time.
+
+When the signer throws, `SignAsync` fails with a [PdfException](/docs/native/dotnet/reference/embedpdf-viewer#api-a734a2a0c87d4ab0fa42c148) that has the signer's
+message, and leaves nothing pending.
 
 > \[!IMPORTANT]
 > Save a signed document with `SaveMode.Incremental`. An incremental save appends after the signed
 > bytes. Each signature still needs to pass validation, including any limits on later changes.
 > A signed document refuses `SaveMode.Rewrite` with `permission-denied`.
+
+[Signature workflows](/docs/native/dotnet/articles/signature-workflows) has the rest: creating a signature field, drawing a
+mark without a certificate, certifying, several signers in order, keys in a remote service,
+timestamps, and what each error means.
 
 ## Validate
 
@@ -117,13 +457,137 @@ and sums them up in `Summary`.
 > [SetTrust](/docs/native/dotnet/reference/embedpdf-viewer#api-2535e5b8630cc03dec7ddb01), or implement [ISignatureTrust](/docs/native/dotnet/reference/embedpdf-viewer#api-384df90648151296c27bf3db) to answer
 > from your own store.
 
+### Read a verdict
+
+The summary is one word, and a person needs more than that. This sample says who signed, whether
+that holds, and when:
+
+```csharp
+await signatures.RefreshAsync();
+foreach (var verdict in await signatures.ValidateAsync())
+{
+    // "Signed by" only when both the file as opened and the file a save would write are valid.
+    var valid = verdict.Summary == SignatureSummary.Valid && verdict.PersistedSummary == SignatureSummary.Valid;
+    var who = $"{(valid ? "Signed by" : "Certificate holder")}: {verdict.SignerName ?? "unknown"}";
+
+    var state = verdict.ShownSummary switch
+    {
+        _ when verdict.InvalidationPredicted => "invalid once saved",
+        SignatureSummary.Valid => "valid",
+        SignatureSummary.ValidUntrusted when verdict.Trust == SignatureTrustStatus.Untrusted => "intact, signer not trusted",
+        SignatureSummary.ValidUntrusted => "intact, signer not checked",
+        SignatureSummary.Invalid => "invalid",
+        _ => "couldn't be checked",
+    };
+
+    // A trusted timestamp proves the time. The signer's own clock proves nothing.
+    var when = verdict.Timestamp is { Summary: SignatureSummary.Valid } stamp
+        ? $"{stamp.StampedAt}, confirmed by {stamp.AuthorityName}"
+        : $"{verdict.Signature.Signer.SignedAt ?? "no time given"}, by the signer's clock";
+
+    Console.WriteLine($"{verdict.Signature.FieldName}: {who} ({state}), {when}");
+}
+```
+
+| `Summary`        | What it means                                                                                             |
+| ---------------- | --------------------------------------------------------------------------------------------------------- |
+| `Valid`          | The signed bytes are intact, nothing changed that the signature forbids, and you trust the signer.        |
+| `ValidUntrusted` | The same, but the signer isn't one you trust (`Trust` is `Untrusted`) or couldn't be checked (`Unknown`). |
+| `Invalid`        | There is proof against it: changed bytes, a forbidden change, or a withdrawn certificate.                 |
+| `Indeterminate`  | Something needed for the check can't be read.                                                             |
+
+> \[!IMPORTANT]
+> `Signature.Signer.Name` is what the file claims, and anyone can write any name there. `SignerName`
+> comes from the certificate, but anyone can make a certificate too. Say "signed by" only when the
+> signature is valid. Even then, two people can have certificates with the same name: to know that
+> it was the person you expect, [compare the
+> certificate](/docs/native/dotnet/articles/signature-workflows#check-that-everyone-signed).
+
+By default `ValidateAsync` counts unsaved changes. `Summary` is then what a save would write,
+`PersistedSummary` what the opened file says, and `InvalidationPredicted` means that saving breaks
+the signature. Pass a [SignatureValidateRequest](/docs/native/dotnet/reference/embedpdf-viewer#api-eb035ffde99767db23a1272b) with `Until` set to `Persisted` to
+check the opened file alone.
+
+A signature with a trusted timestamp is judged at that time, so it stays valid after the signer's
+certificate expires. Without one it is judged now. `ValidationTime` says which it was, and
+`SignatureRequestedTime.Now` in the request forces the present. A broken timestamp never makes the
+signature itself invalid: only the time is the signer's word again.
+
+`Revocation` says whether a certificate was withdrawn, and `Unknown` leaves the summary as it was.
+Show "not revoked" only when it is `Good` and `RevocationAnswered` is `true`, because a certificate
+that needs no answer reads `Good` too. The answers come from the file. To fetch missing ones, set
+`SignatureConfig.ValidationRevocation`, a [transport](/docs/native/dotnet/articles/signature-workflows#timestamp-signatures)
+and [trust](/docs/native/dotnet/articles/forms-and-signatures#trust-from-your-own-server): without trusted certificates nothing is asked. The cost is
+privacy: each check, also the one when a document opens, then tells the issuer that someone is
+looking at that signature.
+
+`LongTerm` says whether the file alone is enough to check the signature
+[years from now](/docs/native/dotnet/articles/signature-workflows#keep-a-signature-checkable-for-years), and `Missing` what
+stands in the way.
+
+### Keep the verdicts current
+
+The viewer checks signatures when a document opens and after each change. `GetVerdictsAsync` and
+`GetDocumentVerdictAsync` return the last results. The document verdict is the one line to show for
+the whole file, and `null` when nothing is signed. It's the worst of the signatures made so far, so
+it can be valid while [fields are still
+unsigned](/docs/native/dotnet/articles/signature-workflows#check-that-everyone-signed). Here `stop` ends the loop:
+
+```csharp
+await foreach (var change in signatures.ObserveEvents(stop))
+{
+    switch (change)
+    {
+        case SignatureEvent.Validated { DocumentVerdict: { } verdict }:
+            // ShownSummary alone still reads as the opened file does when a save would break it.
+            var line = verdict.InvalidationPredicted ? "Invalid once saved" : verdict.ShownSummary.ToString();
+            Console.WriteLine($"{line}, decided by {verdict.DecidedBy.Signature.FieldName}");
+            if (!verdict.Coverage.Complete) Console.WriteLine("Something was added after the last signature.");
+            break;
+        case SignatureEvent.InvalidationPredicted predicted:
+            Console.WriteLine($"Saving this change breaks a signature: {predicted.Detail}");
+            break;
+    }
+}
+```
+
+While `HasPendingVerdictsAsync` is `true` the held verdicts are out of date, so show "checking"
+instead. `HasValidationFailedAsync` is `true` when a check broke off with no verdicts to show: offer
+`ValidateAsync` again. The stream also has `Signed`, `Filled`, `Cleared` and `ProtectionChanged`.
+
+### See what changed after signing
+
+As with the form, the signatures load in the background, so the sample waits for them first:
+
+```csharp
+await signatures.RefreshAsync();
+foreach (var signature in await signatures.GetSignaturesAsync())
+{
+    var changes = await signatures.AnalyzeChangesAsync(signature.Index);
+    Console.WriteLine($"{signature.FieldName}: {changes.Verdict}, {changes.LaterRevisions} later revisions");
+    if (changes.Primary is { } finding) Console.WriteLine($"  {finding.Rule}: {finding.Detail}");
+
+    if (await signatures.CanReadRevisionAsync())
+    {
+        // The file exactly as this signature sealed it, a complete PDF.
+        ReadOnlyMemory<byte> sealedPdf = await signatures.ReadRevisionAsync(signature.Field);
+        Console.WriteLine($"  sealed {sealedPdf.Length} bytes");
+    }
+}
+```
+
+`Unchanged` and `Permitted` keep the signature valid, `Forbidden` breaks it, and `Indeterminate`
+means the file can't be read well enough to tell. `ReadRevisionAsync` needs the `doc.download`
+permission, and its bytes open like any other PDF, for an audit trail or a "view signed version"
+button. The raw CMS bytes and the digest of a signature aren't exposed.
+
 ## Trust from your own server
 
-The EU trusted lists and Adobe's AATL are signed XML and PDF files that change every few weeks.
-The .NET viewer doesn't read them itself. Read them on your server, for example with
-`readEuTrustedLists` or `trustListRoute` from `@embedpdf/core-trust-lists`, and send the app the
-certificates they list. Then hand those certificates to the viewer as trusted certificates, each
-named for the list it came from:
+The EU trusted lists and Adobe's AATL are signed XML and PDF files that change every few weeks. The
+.NET viewer doesn't read them itself. Read them on your server, for example with
+`readEuTrustedLists` from `@embedpdf/core-trust-lists/eu` and `readAdobeTrustList` from
+`@embedpdf/core-trust-lists/adobe`, and send the app the certificates they list. Then hand those
+certificates to the viewer as trusted certificates, each named for the list it came from:
 
 ```csharp
 var port = SignatureTrustPort.Combine([
@@ -131,22 +595,92 @@ var port = SignatureTrustPort.Combine([
     SignatureTrustPort.TrustedCertificates(fromServer.Select(entry => new SignatureTrustedCertificate(entry.Der)
     {
         Name = entry.ServiceName,
-        Uses = [SignatureTrustUse.Signatures, SignatureTrustUse.Certification],
+        Uses = entry.Uses,
     })),
 ]);
 viewer.SetTrust(port);
 ```
 
 Here `ourRoots` is a list of DER certificates the app ships, and `fromServer` the entries your
-server sent. A verdict names the source that vouched in `TrustedThrough`, and lists the sources
-that couldn't answer in `TrustGaps`. When the list must be asked per signature, implement
-[ISignatureTrustProvider](/docs/native/dotnet/reference/embedpdf-viewer#api-67a373d0b95657e91de88ea9) instead: its `TrustAnchorsAsync` runs on the thread pool
-for each signature and timestamp checked, and a throw shows up as a gap rather than a failed check.
+server sent, each with its `Der`, `ServiceName` and `Uses`. A verdict names the source that vouched
+in `TrustedThrough`, and lists the sources that couldn't answer in `TrustGaps`. When the list must
+be asked per signature, implement [ISignatureTrustProvider](/docs/native/dotnet/reference/embedpdf-viewer#api-67a373d0b95657e91de88ea9) instead: its
+`TrustAnchorsAsync` runs on the thread pool for each signature and timestamp checked, and a throw
+shows up as a gap rather than a failed check.
+
+Your server decides which entries to send. From an EU list, take the granted `CA/QC` services for
+signatures or seals and give them the uses `Signatures` and `Certification`. Take the granted
+`TSA/QTST` services for `Timestamps`. An entry you sent stays trusted until you call `SetTrust`
+again, so a service that was withdrawn since still counts: fetch daily, and stop trusting a list
+past its own next-update date.
 
 `SetTrust` marks every open document's verdicts pending and checks its signatures again;
 [HasPendingVerdictsAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-6f1acf97aad8478be48ca228) is `true` until a
 `SignatureEvent.Validated` brings the new verdicts. To limit which timestamp authorities may stamp
 what this viewer signs, set a separate port with [SetTimestampTrust](/docs/native/dotnet/reference/embedpdf-viewer#api-ad2183099b74a7afdf893077).
+
+### Limit what a certificate vouches for
+
+A [SignatureTrustedCertificate](/docs/native/dotnet/reference/embedpdf-viewer#api-2749db08f53757bdc362fbbe) vouches for signers, certifications and timestamps
+unless `Uses` says less. `Signers` narrows it to certain certificates. An authority that issued your
+company's seal issued other companies' seals too, so trust it for yours alone:
+
+```csharp
+viewer.SetTrust(SignatureTrustPort.TrustedCertificates([
+    new SignatureTrustedCertificate(sealIssuer) { Signers = [sealCertificate], Name = "Our seal" },
+]));
+```
+
+Here `sealIssuer` is the issuing certificate and `sealCertificate` your own, both DER. List the
+issuer, not the seal by itself: with nobody above it, nobody could say whether the seal was
+withdrawn, and it reads `Untrusted`. A renewed seal is a new certificate, so add it when you get it.
+
+### Ask your server for each signature
+
+```csharp
+/// <summary>Asks your server which certificates could vouch for a signer.</summary>
+public sealed class ServerTrust(Func<SignatureTrustRequest, Task<IReadOnlyList<ListedCertificate>>> lookUp) : ISignatureTrustProvider
+{
+    // Nothing is trusted without asking the server.
+    public IReadOnlyList<ReadOnlyMemory<byte>> GetAnchors() => [];
+
+    public async Task<SignatureTrustAnswer> TrustAnchorsAsync(SignatureTrustRequest request)
+    {
+        // A throw here becomes one of the verdict's TrustGaps. The check goes on.
+        var listed = await lookUp(request);
+        return new SignatureTrustAnswer([.. listed.Select(entry =>
+            new SignatureTrustAnchor(entry.Der, entry.Uses, new SignatureTrustSource.TrustList(entry.ServiceName, "our server")))]);
+    }
+}
+```
+
+Here `lookUp` calls your server. Install the class with `viewer.SetTrust(new ServerTrust(lookUp))`,
+or make it one source among several with `SignatureTrustPort.FromTrust` and `Combine`. The request
+carries the certificate that signed, the other certificates at hand, what is being judged (`Use`)
+and the time it is judged at (`At`). The same signature can be asked about more than once in a
+check, and every request of one check has the same `Check` number, so you can cache by it.
+
+Don't drop an anchor because it has expired since: `At` may lie in the past. When only part of your
+data is missing, return what you have and name the rest in `Missing`, because an empty answer means
+that nobody vouches for the signer. An anchor can also carry `Periods` in which it counted and
+certificate `Policies` it requires.
+
+### Why a signer isn't trusted
+
+`TrustProblem` is the reason as a value, and `TrustReason` the same in words for a log:
+
+| `TrustProblem`                         | `Trust`     | What happened                                                                                                                                                                                                                                               |
+| -------------------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NoneConfigured`                       | `Unknown`   | No trust is set, or your [ISignatureTrust](/docs/native/dotnet/reference/embedpdf-viewer#api-384df90648151296c27bf3db), such as an empty [TrustAnchors](/docs/native/dotnet/reference/embedpdf-viewer#api-c4d766a0f2ee6f354d20e6cc), gives no certificates. |
+| `SourceUnavailable`, `SourceOutOfDate` | `Unknown`   | Nobody vouches, and a source that might have couldn't answer.                                                                                                                                                                                               |
+| `NoPath`                               | `Untrusted` | The certificate doesn't lead to one you trust, or an [ISignatureTrustProvider](/docs/native/dotnet/reference/embedpdf-viewer#api-67a373d0b95657e91de88ea9) or a `TrustedCertificates` list has none.                                                        |
+| `OutsideDates`                         | `Untrusted` | A certificate wasn't valid at the time judged.                                                                                                                                                                                                              |
+| `OutsideLimits`                        | `Untrusted` | The anchor's uses, signers, policies or periods rule it out.                                                                                                                                                                                                |
+| `NotForSigning`, `NotForTimestamping`  | `Untrusted` | The certificate was issued for something else, such as a web server.                                                                                                                                                                                        |
+| `Other`                                | either      | Anything else.                                                                                                                                                                                                                                              |
+
+Keep `Unknown` and `Untrusted` apart in your interface. The first can change once a source is back,
+so say "not checked", and look in `TrustGaps` for which source failed and why.
 
 > \[!NOTE]
 > Native verdicts carry no qualified status. `SignatureVerdict.Qualification` and the timestamp's

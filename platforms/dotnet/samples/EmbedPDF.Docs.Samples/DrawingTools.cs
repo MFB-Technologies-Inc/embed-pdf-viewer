@@ -1,0 +1,353 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using EmbedPDF;
+
+namespace DocsSamples;
+
+public static class DrawingTools
+{
+    public static async Task Activate(PdfViewer viewer, DocumentInfo document)
+    {
+        #region activate
+        using var interaction = await viewer.GetInteractionAsync(document);
+
+        // False when the document or your scope doesn't let the user create annotations.
+        if (await interaction.CanUseToolAsync(ToolId.Square))
+        {
+            await interaction.ActivateToolAsync(ToolId.Square);
+        }
+
+        // Back to selecting.
+        await interaction.ActivateDefaultToolAsync();
+        #endregion
+    }
+
+    public static void Forward(
+        InteractionCapability interaction, PageRef page, PdfPoint onPage, PdfPoint inViewport,
+        PointerPhase phase, PointerModifiers modifiers, int clicks, double pixelsPerPoint, double zoom, int rotation)
+    {
+        #region forward-pointer
+        interaction.DispatchPointer(new PointerSample(phase, inViewport, modifiers)
+        {
+            Page = new PointerPageHit(page, onPage) { Scale = pixelsPerPoint, Zoom = zoom, Rotation = rotation },
+            ClickCount = clicks, // 2 on a double-click, which ends a polygon and opens a text box
+            PointerType = PointerKind.Mouse,
+        });
+        #endregion
+    }
+
+    public static async Task Defaults(AnnotationCapability annotations)
+    {
+        #region defaults
+        using var tools = annotations.GetTools();
+
+        // Merged over what the tool has. The next annotation it draws starts from them.
+        await tools.UpdateDefaultsAsync(
+            new InkAnnotationPatch { Color = new AnnotationColor(31, 111, 235), StrokeWidth = 3 },
+            ToolId.Ink);
+
+        var defaults = await tools.GetDefaultsAsync<InkAnnotationPatch>(ToolId.Ink);
+        Console.WriteLine($"{defaults.Color?.Value}, {defaults.StrokeWidth}");
+        #endregion
+    }
+
+    public static async Task<string> RememberDefaults(AnnotationToolsCapability tools, string? saved)
+    {
+        #region remember-defaults
+        // At start, saved is what the last run stored, or null.
+        if (saved is not null)
+        {
+            await tools.UpdateDefaultsAsync(saved, ToolId.Ink);
+        }
+
+        // After your color picker or slider changes them, store this string.
+        var changed = await tools.GetDefaultsAsync(ToolId.Ink);
+        #endregion
+        return changed;
+    }
+
+    public static async Task CreateWithTool(AnnotationCapability annotations, PageRef page)
+    {
+        #region create-with-tool
+        // The tool's current defaults fill in what the draft leaves out, and the result is selected.
+        await annotations.CreateAsync(
+            new SquareAnnotationDraft(new PdfRect(72, 72, 144, 72)),
+            page,
+            new AnnotationCreateOptions { Tool = ToolId.Square, Select = true });
+        #endregion
+    }
+
+    public static async Task<Registration> Register(AnnotationToolsCapability tools)
+    {
+        #region register
+        var registration = await tools.RegisterAsync("""
+            {
+                "id": "red-arrow",
+                "extends": "line",
+                "defaults": {
+                    "color": "#dc143c",
+                    "strokeWidth": 2,
+                    "lineEndings": { "start": "none", "end": "closed-arrow" }
+                },
+                "clickCreate": { "length": 80, "anchor": "end" },
+                "afterCreate": { "select": false, "tool": "default" }
+            }
+            """);
+
+        // Activate it like any other: ToolId redArrow = "red-arrow";
+        // registration.Unregister() takes it away again.
+        #endregion
+        return registration;
+    }
+
+    public static async Task Settings(AnnotationCapability annotations)
+    {
+        #region settings
+        // Members you leave out keep their values. ResetSettingsAsync goes back to the options'.
+        await annotations.UpdateSettingsAsync("""
+            {
+                "afterCreate": { "tool": "default" },
+                "snap": { "alignment": false },
+                "editable": ["highlight", "ink"]
+            }
+            """);
+        #endregion
+    }
+
+    public static async Task StylePanel(AnnotationCapability annotations)
+    {
+        #region style-panel
+        using var selection = annotations.GetSelection();
+        var panel = await selection.GetPropsAsync();
+        using var values = JsonDocument.Parse(panel.ValuesJson);
+
+        foreach (var property in panel.Properties)
+        {
+            var value = panel.Mixed.Contains(property.Key) ? "mixed"
+                : values.RootElement.TryGetProperty(property.Key, out var current) ? current.GetRawText()
+                : "not set";
+            Console.WriteLine($"{property.Label} ({property.Control}): {value}");
+        }
+
+        // What a control does when the user picks a value.
+        var result = await selection.UpdateAsync(new JsonObject { ["opacity"] = 0.5 }.ToJsonString());
+        foreach (var failure in result.Failed)
+        {
+            Console.WriteLine($"{failure.AnnotationRef}: {failure.Error.Message}");
+        }
+        #endregion
+    }
+
+    public static async Task Polygon(AnnotationCapability annotations, Action<bool, bool> showDoneAndCancel, CancellationToken stop)
+    {
+        #region draft-buttons
+        await foreach (var change in annotations.ObserveEvents(stop))
+        {
+            if (change is AnnotationEvent.DraftChanged { Draft: var draft })
+            {
+                // Done stays disabled until there are enough corners for the shape.
+                var canFinish = draft is not null && (bool)JsonNode.Parse(draft.DraftJson)!["canFinish"]!;
+                showDoneAndCancel(draft is not null, canFinish);
+            }
+        }
+        #endregion
+    }
+
+    public static async Task FinishOrCancel(AnnotationCapability annotations, bool done)
+    {
+        #region finish-draft
+        using var drafts = annotations.GetDrafts();
+        if (done)
+        {
+            // A finished shape arrives as AnnotationEvent.Created.
+            await drafts.FinishCreationDraftAsync();
+        }
+        else
+        {
+            await drafts.CancelAsync();
+        }
+        #endregion
+    }
+
+    public static async Task InkBehavior(AnnotationToolsCapability tools)
+    {
+        #region ink-behavior
+        var behavior = await tools.SetInkBehaviorAsync(
+            new InkToolBehavior(JoinWindow: TimeSpan.FromSeconds(2), Straightens: true),
+            ToolId.Ink);
+        #endregion
+    }
+
+    public static async Task<AnnotationRef> TextBox(AnnotationCapability annotations, PageRef page)
+    {
+        #region text-box
+        var box = await annotations.CreateAsync(
+            new FreeTextAnnotationDraft(new PdfRect(72, 212, 200, 60))
+            {
+                Contents = "Approved",
+                FontFamily = "helvetica",
+                FontSize = 18,
+                TextAlign = AnnotationTextAlignment.Center,
+                VerticalAlign = AnnotationVerticalAlignment.Middle,
+                FontColor = new AnnotationColor(0, 0, 0), // the text
+                Color = new AnnotationColor(0, 100, 0), // the border
+                InteriorColor = new AnnotationColor(230, 255, 230), // the background
+            },
+            page);
+        #endregion
+        return box;
+    }
+
+    public static async Task Callout(AnnotationCapability annotations, PageRef page)
+    {
+        #region callout
+        await annotations.CreateAsync(
+            new FreeTextAnnotationDraft(new PdfRect(300, 132, 180, 60))
+            {
+                Contents = "This total is wrong",
+                Intent = AnnotationFreeTextIntent.FreeTextCallout,
+                // From what it points at, by way of a bend, to the edge of the box.
+                CalloutLine = new AnnotationCalloutLine.Kneed(new(200, 272), new(250, 162), new(300, 162)),
+                LineEnding = AnnotationLineEnding.OpenArrow,
+            },
+            page);
+        #endregion
+    }
+
+    public static async Task RichText(AnnotationCapability annotations, AnnotationRef box)
+    {
+        #region rich-text
+        await annotations.UpdateAsync(box, new FreeTextAnnotationPatch
+        {
+            RichText = new AnnotationRichText(
+            [
+                new([
+                    new("Total is "),
+                    new("wrong") { Style = new() { ["weight"] = 700, ["color"] = "#cc0000" } },
+                    new(", see page 4."),
+                ]),
+            ]),
+        });
+        #endregion
+    }
+
+    public static async Task EditText(
+        AnnotationCapability annotations, Action<AnnotationInfo> showEditor, Action hideEditor, CancellationToken stop)
+    {
+        #region text-editing
+        // Subscribe before you ask, so no change falls between the two.
+        var events = annotations.ObserveEvents(stop);
+        using var drafts = annotations.GetDrafts();
+        if (await drafts.GetEditingRefAsync(stop) is { } open && await annotations.GetAsync(open, stop) is { } current)
+        {
+            showEditor(current);
+        }
+
+        await foreach (var change in events)
+        {
+            if (change is not AnnotationEvent.EditingChanged editing) continue;
+            var info = editing.AnnotationRef is { } edited ? await annotations.GetAsync(edited, stop) : null;
+            if (info is null) hideEditor();
+            else showEditor(info); // over info.Rect, holding info.Contents
+        }
+        #endregion
+    }
+
+    public static async Task TypeText(AnnotationDraftsCapability drafts, AnnotationRef box, string wholeText)
+    {
+        #region type-text
+        // From a double-click of your own or an Edit button. The pointer tool starts one by itself.
+        await drafts.BeginTextEditAsync(box);
+
+        // On each change in your editor, with all of its text.
+        await drafts.DraftContentsAsync(box, wholeText);
+
+        // When the editor closes.
+        await drafts.EndTextEditAsync();
+        #endregion
+    }
+
+    public static async Task FormatWords(
+        AnnotationDraftsCapability drafts, AnnotationSelectionCapability selection, AnnotationRef box, int start, int end)
+    {
+        #region format-words
+        // On each selection change in your editor. Offsets count .NET chars.
+        await drafts.SetTextSelectionAsync(box, start, end);
+
+        // When the user presses Bold.
+        await selection.ToggleAsync(AnnotationTextFormat.Bold);
+        #endregion
+    }
+
+    public static async Task Scale(PdfViewer viewer, DocumentInfo document, PageRef page)
+    {
+        #region scale
+        using var measurement = await viewer.GetMeasurementAsync(document);
+        if (!await measurement.CanCalibrateAsync()) return;
+
+        // From the list: 1:100 on every page.
+        await measurement.SetPresetAsync(new MeasurementPageTarget.All(), "metric-100");
+
+        // From a length you know: these two points are 90 centimeters apart in reality.
+        var reports = await measurement.CalibrateAsync(
+            new MeasurementCalibrateInput(page, new PdfPoint(72, 100), new PdfPoint(216, 100), 90, "cm"));
+        foreach (var failed in reports.OfType<ScaleChangeReport.ScaleFailed>())
+        {
+            Console.WriteLine($"no scale written: {failed.Error.Detail}");
+        }
+
+        // Another unit or number of decimals at the same scale.
+        var here = new MeasurementPageTarget.Page(page);
+        await measurement.SetUnitAsync(here, "m");
+        await measurement.SetAreaUnitAsync(here, "m2");
+        await measurement.SetPrecisionAsync(here, 100);
+        #endregion
+    }
+
+    public static async Task Calibrate(
+        MeasurementCapability measurement, Func<Task<(double Value, string Unit)?>> askLength, CancellationToken stop)
+    {
+        #region calibration-tool
+        var events = measurement.ObserveEvents(stop);
+        await measurement.StartCalibrationAsync(stop); // the next line the user draws is the known length
+
+        await foreach (var change in events)
+        {
+            if (change is not MeasurementEvent.CalibrationRequested { Request: var drawn }) continue;
+            if (await askLength() is { Value: > 0 } length)
+            {
+                await measurement.CalibrateAsync(
+                    new MeasurementCalibrateInput(drawn.Page, drawn.From, drawn.To, length.Value, length.Unit),
+                    cancellationToken: stop);
+            }
+            else
+            {
+                await measurement.DismissCalibrationAsync(stop);
+            }
+            break;
+        }
+        #endregion
+    }
+
+    public static async Task Measure(MeasurementCapability measurement, AnnotationCapability annotations, PageRef page)
+    {
+        #region measure
+        if (!await measurement.CanMeasureAsync(page)) return;
+
+        // Draws an annotation, as the tool would, and labels it.
+        var room = await measurement.CreateMeasurementAsync(new CreateMeasurementInput(
+            MeasurementKind.Area, page, [new(100, 100), new(300, 100), new(300, 250), new(100, 250)]));
+        Print(await measurement.ReadoutAsync(room));
+
+        // Draws nothing: for a label that follows the pointer.
+        Print(await measurement.MeasureDistanceAsync(page, new PdfPoint(72, 100), new PdfPoint(216, 100)));
+
+        static void Print(MeasurementReading reading) => Console.WriteLine(reading switch
+        {
+            MeasurementReading.Value value => value.Readout.Label,
+            MeasurementReading.Unavailable none => $"no value: {none.Reason}",
+            _ => "",
+        });
+        #endregion
+    }
+}

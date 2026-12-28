@@ -46,10 +46,10 @@ public sealed class CommandsCapability : IDisposable
 
     /// <summary>
     /// Registers a command. Throws <see cref="PdfErrorCode.Conflict"/> for a
-    /// duplicate id unless <paramref name="replace"/>. Disposing or dropping
-    /// the registration keeps the command only if you never call
-    /// <see cref="Registration.Unregister"/>; the viewer holds the definition's
-    /// handler until then.
+    /// duplicate id unless <paramref name="replace"/>. Disposing the
+    /// registration or calling <see cref="Registration.Unregister"/> removes
+    /// the command. Dropping the registration without either keeps it, and the
+    /// viewer holds the definition's handler.
     /// </summary>
     public async Task<Registration> RegisterAsync(CommandDefinition definition, bool replace = false, CancellationToken cancellationToken = default)
     {
@@ -113,7 +113,7 @@ public sealed class CommandsCapability : IDisposable
     public async Task<IReadOnlyList<ResolvedCommand>> GetCommandsAsync(DocumentInfo? document = null, CancellationToken cancellationToken = default) =>
         [.. (await viewer.Run(() => handle.Commands(document?.Id), cancellationToken).ConfigureAwait(false)).Select(Ffi.ToPublic)];
 
-    /// <summary>Commands whose label matches <paramref name="query"/>.</summary>
+    /// <summary>Visible commands whose label or id matches <paramref name="query"/>.</summary>
     public async Task<IReadOnlyList<ResolvedCommand>> SearchAsync(string query, DocumentInfo? document = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(query);

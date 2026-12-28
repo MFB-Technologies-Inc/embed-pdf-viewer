@@ -39,6 +39,15 @@ disposes it with the container.
 > A resolved viewer isn't started. Call [StartAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-7f125e11e7014185b67a1245) once before any
 > other call on it, for example from a hosted service's `StartAsync`.
 
+Only the viewer is registered. Take a document's capabilities from the viewer, and dispose them
+yourself. Construct [the models](/docs/native/dotnet/articles/binding-models#threads) on your UI thread, because a container
+that resolves one elsewhere gives it the wrong thread. Callbacks you set on the viewer, such as
+[SetCommandsPlatform](/docs/native/dotnet/reference/embedpdf-viewer#api-b8b7da306cc6fcd5cfda40cc), go beside `StartAsync`.
+
+> \[!NOTE]
+> [PdfReaderModel](/docs/native/dotnet/reference/embedpdf-models#api-d8e603c00f4f68174e21c549) starts a viewer of its own and never uses this one. Pick one
+> or the other for a window.
+
 ## Register options you built elsewhere
 
 When the options come from your own configuration code, pass them in whole. Here `services` is

@@ -28,9 +28,13 @@ public static class ReaderSteps
     {
         #region reader-tools
         // Tools installs the interaction and annotation plugins and fills Session.Tools.
-        await using var reader = new PdfReaderModel(ReaderFeatures.Search | ReaderFeatures.Tools);
+        // The tools that mark text, such as Highlight, need Selection too.
+        await using var reader = new PdfReaderModel(ReaderFeatures.Selection | ReaderFeatures.Tools);
         await reader.OpenAsync(pdf);
         if (reader.Phase is not ReaderPhase.Ready { Session.Tools: { } tools }) return;
+
+        // Reads the tools once. A toolbar on screen calls RunAsync instead, which keeps them current.
+        await tools.RefreshAsync();
 
         // A toolbar shows a button per tool it offers, enabled while the tool is in Usable.
         foreach (var id in new[] { ToolId.Pointer, ToolId.Pan, ToolId.Ink, ToolId.Highlight })

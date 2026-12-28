@@ -60,7 +60,7 @@ public sealed record SignatureFailure(string Name, string? Code, string Detail);
 /// <param name="Fields">Fully qualified names; a name covers its descendants. Empty for All.</param>
 public sealed record SignatureFieldLock(SignatureFieldLockAction Action, IReadOnlyList<string> Fields)
 {
-    /// <summary>The permission.</summary>
+    /// <summary>The most the whole document may change afterwards, 1, 2 or 3 as in <see cref="SignatureSignInput.Certify"/>. When you sign with it, the engine enforces it on the document's first signature and drops it, with no error, on a later one.</summary>
     public int? Permission { get; init; }
 }
 
@@ -129,7 +129,7 @@ public sealed record SignaturePrepareInput(FormFieldRef Field)
     public SignatureDigest? Digest { get; init; }
     /// <summary>The authority complete_signature will timestamp with; prepare reserves room for its token. <see langword="null"/> is the setting.</summary>
     public SignatureCallAuthority? TimestampAuthority { get; init; }
-    /// <summary>The room the file reserves for the signature, in bytes, from 256 to 4 MiB. <see langword="null"/> is the engine's 8192, or 16384 with a timestamp authority.</summary>
+    /// <summary>The room the file reserves for the signature, in bytes, from 256 to 1 MiB. <see langword="null"/> is the engine's 8192, or 16384 with a timestamp authority.</summary>
     public int? ContentsSizeBytes { get; init; }
 }
 
@@ -223,13 +223,13 @@ public sealed record SignatureSignInput(FormFieldRef Field)
     public SignatureMark? Mark { get; init; }
     /// <summary>The signer.</summary>
     public SignatureSignerInput? Signer { get; init; }
-    /// <summary>The DocMDP permission (1, 2 or 3) to certify with. Needs allow_certify and doc.sign.certify, and no earlier signature.</summary>
+    /// <summary>The DocMDP permission (1, 2 or 3) to certify with. Needs <c>doc.sign.certify</c> and no earlier signature. <see cref="SignatureConfig.AllowCertify"/> isn't checked here; it decides what <see cref="SignatureCapability.CanCertifyAsync"/> answers.</summary>
     public int? Certify { get; init; }
     /// <summary>A FieldMDP for this signature, mirrored as the field's /Lock.</summary>
     public SignatureFieldLock? Lock { get; init; }
     /// <summary>This call's timestamp authority. <see langword="null"/> is the setting.</summary>
     public SignatureCallAuthority? TimestampAuthority { get; init; }
-    /// <summary>The room the file reserves for the signature, in bytes, from 256 to 4 MiB. <see langword="null"/> works it out from the key and the authority. A room the key's signature can't fit is refused before the key signs.</summary>
+    /// <summary>The room the file reserves for the signature, in bytes, from 256 to 1 MiB. <see langword="null"/> works it out from the key and the authority. A room the key's signature can't fit is refused before the key signs.</summary>
     public int? ContentsSizeBytes { get; init; }
 }
 
@@ -250,7 +250,7 @@ public sealed record SignatureFinishOptions
     public SignatureFinishLock? Lock { get; init; }
     /// <summary>This call's timestamp authority. <see langword="null"/> is the setting.</summary>
     public SignatureCallAuthority? TimestampAuthority { get; init; }
-    /// <summary>The room the file reserves for the signature, in bytes, from 256 to 4 MiB. <see langword="null"/> works it out from the key and the authority. A room the key's signature can't fit is refused before the key signs.</summary>
+    /// <summary>The room the file reserves for the signature, in bytes, from 256 to 1 MiB. <see langword="null"/> works it out from the key and the authority. A room the key's signature can't fit is refused before the key signs.</summary>
     public int? ContentsSizeBytes { get; init; }
 }
 
@@ -398,7 +398,7 @@ public sealed record SignatureValidationInfoCounts(int Certificates, int OcspRes
 /// <param name="Summary">The one answer, for what a save would write.</param>
 /// <param name="PersistedSummary"><paramref name="Summary"/> for the loaded file alone. The two differ only when unsaved edits were judged and change the answer.</param>
 /// <param name="InvalidationPredicted">A save would invalidate this signature: <paramref name="Summary"/> is invalid and <paramref name="PersistedSummary"/> isn't.</param>
-/// <param name="ShownSummary">The answer to show: the worse of <paramref name="Summary"/> and <paramref name="PersistedSummary"/>, so it never reads better than the loaded file.</param>
+/// <param name="ShownSummary">The answer to show: the worse of <paramref name="Summary"/> and <paramref name="PersistedSummary"/>, so it never reads better than the loaded file. A predicted invalidation doesn't lower a file that is <see cref="SignatureSummary.Valid"/> or <see cref="SignatureSummary.ValidUntrusted"/> now, so show <paramref name="InvalidationPredicted"/> too.</param>
 /// <param name="Revocation">The signer's certificates at validation_time, from the answers the file holds and those the revocation setting fetched.</param>
 /// <param name="RevocationAnswered">Whether a revocation answer contributed to this result. <see langword="false"/> when none was needed.</param>
 /// <param name="RevocationReason">The revocation reason.</param>

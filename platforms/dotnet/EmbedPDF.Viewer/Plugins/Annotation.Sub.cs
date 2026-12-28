@@ -27,7 +27,7 @@ public sealed class AnnotationSelectionCapability : IDisposable
     public Task SelectAllAsync(PageRef? page = null, CancellationToken cancellationToken = default) =>
         viewer.Run(() => handle.SelectAll(page is { } p ? Ffi.ToFfi(p) : null), cancellationToken);
 
-    /// <summary>Selects the annotations inside a page-space rectangle.</summary>
+    /// <summary>Selects the annotations a page-space rectangle touches. One that touches none leaves the selection as it was.</summary>
     public Task SelectInRectAsync(PageRef page, PdfRect rect, CancellationToken cancellationToken = default) =>
         viewer.Run(() => handle.SelectInRect(Ffi.ToFfi(page), Ffi.ToFfi(rect)), cancellationToken);
 
@@ -245,7 +245,7 @@ public sealed class AnnotationDraftsCapability : IDisposable
     public async Task<AnnotationCreationDraft?> GetCreationDraftAsync(CancellationToken cancellationToken = default) =>
         await viewer.Run(() => handle.CreationDraft(), cancellationToken).ConfigureAwait(false) is { } d ? Ffi.ToPublic(d) : null;
 
-    /// <summary>Commits the polygon or polyline being drawn; <see langword="null"/> when there was nothing to finish.</summary>
+    /// <summary>Commits the polygon or polyline being drawn, or drops it when it has too few corners. In this version the answer is <see langword="null"/> even when a shape was made: watch for <see cref="AnnotationEvent.Created"/>.</summary>
     public async Task<AnnotationRef?> FinishCreationDraftAsync(CancellationToken cancellationToken = default) =>
         await viewer.RunCancellable(token => handle.FinishCreationDraft(token), cancellationToken).ConfigureAwait(false) is { } r ? Ffi.ToPublic(r) : null;
 
@@ -276,7 +276,7 @@ public sealed class AnnotationDraftsCapability : IDisposable
     public async Task<AnnotationRef?> GetEditingRefAsync(CancellationToken cancellationToken = default) =>
         await viewer.Run(() => handle.EditingRef(), cancellationToken).ConfigureAwait(false) is { } r ? Ffi.ToPublic(r) : null;
 
-    /// <summary>Keystroke-level text, sent once typing pauses or at <see cref="EndTextEditAsync"/>.</summary>
+    /// <summary>Keystroke-level plain text for a free text annotation, sent once typing pauses or at <see cref="EndTextEditAsync"/>. It replaces the runs, so every word's own style is lost. Text for any other kind of annotation is dropped without an error.</summary>
     public Task DraftContentsAsync(AnnotationRef annotationRef, string text, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(annotationRef);
@@ -330,7 +330,8 @@ public sealed class AnnotationDraftsCapability : IDisposable
     /// <summary>
     /// Marks the current text selection (needs <see cref="PdfViewerOptions.Selection"/>)
     /// with a markup tool, one annotation per page; empty when nothing is
-    /// selected. <paramref name="clear"/> drops the text selection afterwards.
+    /// selected. A page that code selected gets none until
+    /// <see cref="SelectionCapability.EnsureLoadedAsync"/> has loaded it. <paramref name="clear"/> drops the text selection afterwards.
     /// </summary>
     public async Task<IReadOnlyList<AnnotationRef>> CreateFromSelectionAsync(ToolId toolId, bool clear = true, CancellationToken cancellationToken = default)
     {
@@ -472,7 +473,7 @@ public sealed class AnnotationThreadsCapability : IDisposable
         return viewer.RunCancellable(token => handle.SetMarked(Ffi.ToFfi(annotationRef), marked, token), cancellationToken);
     }
 
-    /// <summary>Deletes one comment.</summary>
+    /// <summary>Deletes a reply. The thread's first comment deletes the annotation itself and every reply.</summary>
     public Task DeleteAsync(AnnotationRef annotationRef, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(annotationRef);

@@ -99,7 +99,7 @@ public sealed class SignatureCapability : IDisposable
     /// <summary>Whether a sign or fill is in flight.</summary>
     public Task<bool> IsBusyAsync(CancellationToken cancellationToken = default) => viewer.Run(() => handle.IsBusy(), cancellationToken);
 
-    /// <summary>What placing a mark on a field does: <see cref="SignatureMode.Sign"/> while a signer is set, else <see cref="SignatureMode.Visual"/>, unless the settings name a mode.</summary>
+    /// <summary>What placing a mark on a field does: the mode the settings name, else <see cref="SignatureMode.Sign"/>, with or without a signer.</summary>
     public Task<SignatureMode> GetModeAsync(CancellationToken cancellationToken = default) =>
         viewer.Run(async () => (SignatureMode)(int)await handle.Mode().ConfigureAwait(false), cancellationToken);
 
@@ -196,9 +196,10 @@ public sealed class SignatureCapability : IDisposable
     /// </summary>
     /// <remarks>
     /// Throws before anything is written for no field to sign, a field you
-    /// may not sign, another finish running, a pending two-step signing, or
-    /// no key (<see cref="PdfErrorCode.InvalidInput"/>). Cancelling
-    /// <paramref name="cancellationToken"/> throws
+    /// may not sign, another finish running, or a pending two-step signing.
+    /// With no key it throws <see cref="PdfErrorCode.InvalidInput"/> only once
+    /// the form is complete, after the day of signing is written. Cancelling
+    /// <paramref name="cancellationToken"/> before the seal throws
     /// <see cref="OperationCanceledException"/> and seals nothing, even when
     /// the signer answers after the cancel.
     /// </remarks>
@@ -277,8 +278,9 @@ public sealed class SignatureCapability : IDisposable
     /// route whether its certificates were good at its timestamp and stores
     /// the answers in the file; every signature when <paramref name="field"/>
     /// is <see langword="null"/>. All or nothing. Needs the revocation
-    /// setting, trust anchors and the session's signing permission; without
-    /// them it throws <see cref="PdfErrorCode.InvalidInput"/>.
+    /// setting and trust anchors; without them it throws
+    /// <see cref="PdfErrorCode.InvalidInput"/>. Without the session's signing
+    /// permission it throws <see cref="PdfErrorCode.PermissionDenied"/>.
     /// </summary>
     public Task<SignatureValidationInfoAdded> AddValidationInfoAsync(FormFieldRef? field = null, CancellationToken cancellationToken = default) =>
         viewer.RunCancellable(async token => Ffi.ToPublic(await handle.AddValidationInfo(field is null ? null : Ffi.ToFfi(field), token).ConfigureAwait(false)), cancellationToken);

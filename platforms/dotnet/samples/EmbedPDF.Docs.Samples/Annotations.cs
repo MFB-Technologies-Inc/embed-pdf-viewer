@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using EmbedPDF;
 
 namespace DocsSamples;
@@ -30,14 +31,121 @@ public static class Annotations
     public static async Task HighlightHit(AnnotationCapability annotations, SearchHit hit)
     {
         #region highlight-hit
-        // Highlight a search hit by turning its bounds into a quad.
-        if (hit.Bounds is { } bounds)
+        // One quad for each line of the match, so a match that wraps marks its own words only.
+        // A segment's Quad follows turned text; its Rect is the upright box around it.
+        if (hit.Segments.Count > 0)
         {
             await annotations.CreateAsync(
-                new HighlightAnnotationDraft([new PdfQuad(bounds)]) { Color = new AnnotationColor(255, 220, 0) },
+                new HighlightAnnotationDraft([.. hit.Segments.Select(segment => segment.Quad)])
+                {
+                    Color = new AnnotationColor(255, 220, 0),
+                    Contents = "Check this total",
+                },
                 hit.Page);
         }
         #endregion
+    }
+
+    public static async Task MarkSelection(AnnotationCapability annotations)
+    {
+        #region mark-selection
+        using var drafts = annotations.GetDrafts();
+
+        // One annotation per page the selection covers; empty when no text is selected,
+        // or when the text layout of the selected pages wasn't loaded.
+        // This clears the text selection. Pass clear: false to keep it.
+        var marks = await drafts.CreateFromSelectionAsync(ToolId.Underline);
+        #endregion
+    }
+
+    public static async Task SuggestReplacement(AnnotationCapability annotations, string replacement)
+    {
+        #region suggest-replacement
+        using var drafts = annotations.GetDrafts();
+
+        // Strikes the selected text out and puts a caret after it: one group per page it covers.
+        var parts = await drafts.CreateFromSelectionAsync(ToolId.ReplaceText);
+        foreach (var part in parts)
+        {
+            // The caret carries the suggestion: its comment is the new text.
+            if (await annotations.GetAsync(part) is { Caret: not null })
+            {
+                await annotations.UpdateAsync(part, new CaretAnnotationPatch { Contents = replacement });
+                break; // Once is enough when the selection runs over two pages.
+            }
+        }
+        #endregion
+    }
+
+    public static async Task Shapes(AnnotationCapability annotations, PageRef page)
+    {
+        #region shapes
+        await annotations.CreateAsync(
+            new LineAnnotationDraft(new PdfPoint(100, 400), new PdfPoint(320, 300))
+            {
+                Color = new AnnotationColor(220, 40, 40),
+                StrokeWidth = 2,
+                LineEndings = new AnnotationLineEndings(AnnotationLineEnding.None, AnnotationLineEnding.ClosedArrow),
+                InteriorColor = new AnnotationColor(220, 40, 40), // fills the arrowhead
+            },
+            page);
+
+        // A cloud around part of a drawing.
+        await annotations.CreateAsync(
+            new PolygonAnnotationDraft([new(70, 330), new(170, 330), new(120, 250)]) { CloudyIntensity = 2.0 },
+            page);
+
+        // Ink takes one list of points per stroke.
+        await annotations.CreateAsync(
+            new InkAnnotationDraft([[new(70, 700), new(120, 610), new(180, 690)], [new(200, 690), new(260, 630)]])
+            {
+                StrokeWidth = 3,
+            },
+            page);
+
+        // A dashed ellipse with a fill, turned 30 degrees clockwise about the middle of its box.
+        await annotations.CreateAsync(
+            new CircleAnnotationDraft(new PdfRect(300, 100, 160, 80))
+            {
+                BorderStyle = AnnotationBorderStyle.Dashed,
+                DashArray = new double[] { 6, 3 },
+                InteriorColor = new AnnotationColor(255, 235, 150),
+                Rotation = 30.0,
+            },
+            page);
+        #endregion
+    }
+
+    public static async Task<PdfViewer> Author(string userId, string displayName)
+    {
+        #region author
+        var viewer = await PdfViewer.CreateAsync(new PdfViewerOptions
+        {
+            Interaction = true,
+            Annotation = "",
+            // DisplayName is the author. UserId decides which annotations are the user's own.
+            Identity = new SyncIdentity(userId) { DisplayName = displayName },
+        });
+        #endregion
+        return viewer;
+    }
+
+    public static async Task<PdfViewer> OwnOnly(string userId, string displayName)
+    {
+        #region own-only
+        var viewer = await PdfViewer.CreateAsync(new PdfViewerOptions
+        {
+            Interaction = true,
+            Annotation = "",
+            Identity = new SyncIdentity(userId) { DisplayName = displayName },
+            Scope =
+            [
+                "doc.open", "doc.render", "doc.annotate.read",
+                "annotations:create:self", "annotations:update:self", "annotations:delete:self",
+            ],
+        });
+        #endregion
+        return viewer;
     }
 
     public static async Task List(AnnotationCapability annotations, PageRef page)
@@ -63,6 +171,256 @@ public static class Annotations
         });
 
         await annotations.DeleteAsync(square);
+        #endregion
+    }
+
+    public static async Task Flags(AnnotationCapability annotations, AnnotationRef square)
+    {
+        #region flags
+        await annotations.UpdateAsync(square, new SquareAnnotationPatch
+        {
+            Common = new AnnotationCommonFields { Locked = true, Print = false, Subject = "Question" },
+        });
+        #endregion
+    }
+
+    public static async Task Move(AnnotationCapability annotations, AnnotationRef square)
+    {
+        #region move
+        if (await annotations.GetAsync(square) is { Square.Box: var box })
+        {
+            // 40 points right and 20 down.
+            await annotations.UpdateAsync(square, new SquareAnnotationPatch
+            {
+                Box = box with { X = box.X + 40, Y = box.Y + 20 },
+            });
+        }
+
+        // Any kind moves by its rect, sent as JSON at the size it already has.
+        if (await annotations.GetAsync(square) is { Rect: var rect })
+        {
+            var moved = new JsonObject
+            {
+                ["rect"] = new JsonObject
+                {
+                    ["x"] = rect.X + 40, ["y"] = rect.Y, ["width"] = rect.Width, ["height"] = rect.Height,
+                },
+            };
+            await annotations.UpdateAsync(square, moved.ToJsonString());
+        }
+        #endregion
+    }
+
+    public static async Task CopyAndReorder(AnnotationCapability annotations, AnnotationRef first, AnnotationRef second)
+    {
+        #region copy-reorder
+        if (await annotations.CanDuplicateAsync([first]))
+        {
+            var copies = await annotations.DuplicateAsync(
+                [first],
+                new AnnotationDuplicateOptions { Offset = new PdfPoint(10, 10), Select = true });
+            Console.WriteLine($"{copies.Annotations.Count} copied, left out: {copies.DroppedJson}");
+        }
+
+        await annotations.ReorderAsync([first], new AnnotationPosition.Start()); // behind the rest
+        await annotations.ReorderAsync([first], new AnnotationPosition.After(second)); // just above second
+        #endregion
+    }
+
+    public static async Task Comments(AnnotationCapability annotations)
+    {
+        #region threads
+        await annotations.WhenSyncedAsync();
+        using var threads = annotations.GetThreads();
+
+        foreach (var thread in await threads.GetThreadsAsync())
+        {
+            if (string.IsNullOrEmpty(thread.Root.Contents) && thread.Replies.Count == 0) continue;
+
+            Console.WriteLine($"{thread.Root.Author}: {thread.Root.Contents} [{thread.Status}]");
+            foreach (var reply in thread.Replies)
+            {
+                Console.WriteLine($"  {reply.Author}: {reply.Contents}");
+            }
+        }
+        #endregion
+    }
+
+    public static async Task Review(AnnotationCapability annotations, AnnotationRef comment)
+    {
+        #region review
+        using var threads = annotations.GetThreads();
+        var allowed = await threads.GetPermissionsAsync(comment);
+
+        if (allowed.CanReply)
+        {
+            var reply = await threads.ReplyAsync(comment, "Checked, looks right.");
+            await threads.SetTextAsync(reply, "Checked against the invoice, looks right.");
+        }
+
+        if (allowed.CanSetStatus)
+        {
+            await threads.SetStatusAsync(comment, AnnotationThreadStatus.Accepted);
+            await threads.SetMarkedAsync(comment, true);
+        }
+        #endregion
+    }
+
+    public static async Task DeleteThread(AnnotationCapability annotations, AnnotationRef comment)
+    {
+        #region delete-thread
+        using var threads = annotations.GetThreads();
+
+        // All of it or none. Failed names what stood in the way, such as somebody else's reply.
+        var result = await threads.DeleteThreadAsync(comment);
+        foreach (var failure in result.Failed)
+        {
+            // Message can be empty, so show a text of your own.
+            Console.WriteLine($"{failure.AnnotationRef} can't be deleted: {failure.Error.Code}");
+        }
+        #endregion
+    }
+
+    public static async Task FormattedComment(AnnotationCapability annotations, PageRef page)
+    {
+        #region formatted-comment
+        var comment = new AnnotationRichText(
+        [
+            new([
+                new("Is this total "),
+                new("right") { Style = new() { ["weight"] = 700 } },
+                new("?"),
+            ]),
+            new([new("It looks low.") { Style = new() { ["italic"] = true } }]),
+        ]);
+
+        await annotations.CreateAsync(
+            new NoteAnnotationDraft(new PdfRect(500, 72, 20, 20)) { RichText = comment, Icon = AnnotationNoteIcon.Help },
+            page);
+        #endregion
+    }
+
+    public static async Task Popup(AnnotationCapability annotations, AnnotationRef note, PageRef page)
+    {
+        #region popup
+        if (await annotations.GetAsync(note) is { } info)
+        {
+            // A popup names the annotation it shows by the ref in that annotation's own record.
+            var parent = JsonNode.Parse(info.FieldsJson)!["ref"]!.DeepClone();
+            var popup = new JsonObject
+            {
+                ["subtype"] = "popup",
+                ["parent"] = parent,
+                ["rect"] = new JsonObject { ["x"] = 320, ["y"] = 92, ["width"] = 180, ["height"] = 100 },
+                ["open"] = true,
+            };
+            await annotations.CreateAsync(popup.ToJsonString(), page);
+        }
+        #endregion
+    }
+
+    public static async Task Links(AnnotationCapability annotations, PageRef page, PageRef target)
+    {
+        #region links
+        // To the top of another page, keeping the reader's zoom.
+        var link = await annotations.CreateAsync(
+            new LinkAnnotationDraft(
+                new PdfRect(72, 77, 128, 15),
+                new AnnotationLinkTarget.GoTo(new PageDestination.Xyz(target, null, 0, null))),
+            page);
+
+        // Point it at a website instead. JsonNullable<AnnotationLinkTarget>.Null would remove the target.
+        await annotations.UpdateAsync(link, new LinkAnnotationPatch
+        {
+            Target = new AnnotationLinkTarget.Uri("https://example.com/pricing"),
+        });
+        #endregion
+    }
+
+    public static async Task AttachLink(AnnotationCapability annotations, AnnotationRef square, PageRef target)
+    {
+        #region attach-link
+        using var threads = annotations.GetThreads();
+        await threads.SetLinkAsync(square, new AnnotationLinkTarget.GoTo(new PageDestination.Fit(target)));
+
+        await threads.ClearLinkAsync(square);
+        #endregion
+    }
+
+    public static async Task FollowLink(
+        AnnotationCapability annotations, AnnotationRef annotation, Func<PageDestination, Task> goTo, Func<Uri, Task> open)
+    {
+        #region follow-link
+        using var threads = annotations.GetThreads();
+        try
+        {
+            switch (await threads.GetLinkTargetAsync(annotation))
+            {
+                case AnnotationLinkTarget.GoTo there:
+                    await goTo(there.Destination);
+                    break;
+                case AnnotationLinkTarget.Uri { Value: var value }
+                    when Uri.TryCreate(value, UriKind.Absolute, out var uri)
+                        && uri.Scheme is "http" or "https" or "mailto" or "tel":
+                    await open(uri); // ask first: the document chose this address
+                    break;
+                case AnnotationLinkTarget.Uri refused:
+                    Console.WriteLine($"not opened: {refused.Value}");
+                    break;
+                case AnnotationLinkTarget.Named named:
+                    Console.WriteLine($"page command: {named.Verb}");
+                    break;
+            }
+        }
+        catch (PdfException error) when (error.Code == PdfErrorCode.OperationFailed)
+        {
+            // Another file, a program or a script. Read it if you need to, but don't run it.
+            Console.WriteLine(await threads.GetLinkAsync(annotation));
+        }
+        #endregion
+    }
+
+    public static async Task Selecting(AnnotationCapability annotations, PageRef page)
+    {
+        #region selection
+        using var selection = annotations.GetSelection();
+        await selection.ClearAsync(); // a rectangle that touches nothing keeps the old selection
+        await selection.SelectInRectAsync(page, new PdfRect(50, 50, 300, 200));
+
+        if (await selection.CanGroupAsync())
+        {
+            await selection.GroupAsync(); // selects and moves as one from now on
+        }
+
+        await selection.RotateByAsync(90); // clockwise
+        await selection.ResetRotationAsync();
+
+        if (await selection.CanDuplicateAsync())
+        {
+            await selection.DuplicateAsync(); // the copies become the selection
+        }
+
+        // This doesn't throw for an annotation the engine refuses to delete: that one is in Failed.
+        // One that's locked, or that the user may not delete, is skipped and is in Applied all the same,
+        // unless it hangs off one that is deleted: a group member or a reply goes along.
+        var deleted = await selection.DeleteAsync();
+        foreach (var failure in deleted.Failed)
+        {
+            Console.WriteLine($"{failure.AnnotationRef}: {failure.Error.Message}");
+        }
+
+        await selection.ClearAsync();
+        #endregion
+    }
+
+    public static async Task HitTest(AnnotationCapability annotations, PageRef page, PdfPoint point)
+    {
+        #region hit-test
+        if (await annotations.HitTestAsync(page, point) is { } hit)
+        {
+            using var selection = annotations.GetSelection();
+            await selection.SelectAsync([hit.AnnotationRef]);
+        }
         #endregion
     }
 

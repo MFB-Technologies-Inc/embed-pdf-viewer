@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Net.Http.Headers;
 using EmbedPDF;
 
 namespace DocsSamples;
@@ -24,36 +26,330 @@ public static class OpeningAndSaving
         #endregion
     }
 
-    public static async Task Password(PdfViewer viewer, byte[] bytes, string password)
+    #region sign-in-handler
+    // Asks for a token on every request, so a retry after a refresh sends the new one.
+    sealed class BearerTokenHandler(Uri server, Func<CancellationToken, Task<string>> getToken) : DelegatingHandler
     {
-        #region password
-        var document = await viewer.OpenAsync(bytes);
-        if (document.Status is DocumentStatus.Locked)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            // A wrong password throws PdfException with PdfErrorCode.PermissionDenied, and the
-            // document stays locked.
-            await viewer.UnlockAsync(document, password);
+            // Only your own server gets the token, whatever URL is opened.
+            if (request.RequestUri is { } url && Uri.Compare(url, server, UriComponents.SchemeAndServer, UriFormat.Unescaped, StringComparison.OrdinalIgnoreCase) == 0)
+            {
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await getToken(cancellationToken));
+            }
+            return await base.SendAsync(request, cancellationToken);
         }
+    }
+    #endregion
+
+    public static async Task SignIn(Uri server, Func<CancellationToken, Task<string>> getToken)
+    {
+        #region sign-in
+        using var http = new HttpClient(new BearerTokenHandler(server, getToken) { InnerHandler = new SocketsHttpHandler() });
+        await using var viewer = await PdfViewer.CreateAsync(new PdfViewerOptions
+        {
+            DocumentFetcher = new HttpClientDocumentFetcher(http),
+        });
+        var document = await viewer.OpenAsync(new Uri(server, "/files/report.pdf"));
         #endregion
     }
+
+    #region custom-fetcher
+    sealed class CachingFetcher(IDocumentFetcher inner, string directory) : IDocumentFetcher
+    {
+        public async Task<DocumentFetchResponse> FetchAsync(string url, CancellationToken cancellationToken)
+        {
+            var name = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(url)));
+            var file = Path.Combine(directory, name);
+            if (File.Exists(file))
+            {
+                return new DocumentFetchResponse(200, await File.ReadAllBytesAsync(file, cancellationToken));
+            }
+
+            // Pass every status on with its body: the viewer turns a refusal into a failed tab.
+            var response = await inner.FetchAsync(url, cancellationToken);
+            // A sign-in page can come with a 200 too. Keep only a PDF, or every later open gets that page.
+            var start = response.Content.AsMemory(0, Math.Min(1024, response.Content.Length));
+            if (response.StatusCode == 200 && start.Span.IndexOf("%PDF-"u8) >= 0)
+            {
+                try
+                {
+                    await WriteWholeAsync(file, response.Content, cancellationToken);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    // The document is here all the same: a full disk only costs the cache.
+                    Console.WriteLine($"not cached: {e.Message}");
+                }
+            }
+            return response;
+        }
+    }
+    #endregion
+
+    #region password
+    public static async Task<DocumentInfo?> OpenProtectedAsync(
+        PdfViewer viewer, byte[] bytes, Func<bool, Task<string?>> askForPassword)
+    {
+        var document = await viewer.OpenAsync(bytes);
+        var wrongBefore = false;
+        while (document.Status is DocumentStatus.Locked)
+        {
+            if (await askForPassword(wrongBefore) is not { } password)
+            {
+                await viewer.CloseAsync(document);
+                return null;
+            }
+            try
+            {
+                await viewer.UnlockAsync(document, password);
+            }
+            catch (PdfException e) when (e.Code == PdfErrorCode.PermissionDenied)
+            {
+                // A wrong password. The document stays locked, so ask again.
+                wrongBefore = true;
+                continue;
+            }
+
+            // A DocumentInfo is a snapshot: read the tab again to see it unlocked.
+            if (await viewer.GetDocumentAsync(document.Id) is not { } unlocked)
+            {
+                return null;
+            }
+            document = unlocked;
+        }
+        return document;
+    }
+    #endregion
 
     public static async Task PasswordUpFront(PdfViewer viewer, byte[] bytes, string password)
     {
         #region password-up-front
-        // When you already know the password, pass it with the open.
+        // A wrong password doesn't throw here: the document opens Locked, as it does with none.
         var document = await viewer.OpenAsync(bytes, new OpenDocumentOptions { Password = password });
+        var unlocked = document.Status is DocumentStatus.Ready;
+        #endregion
+    }
+
+    public static async Task Several(PdfViewer viewer, IEnumerable<string> paths)
+    {
+        #region several
+        DocumentInfo? first = null;
+        foreach (var path in paths)
+        {
+            try
+            {
+                var opened = await viewer.OpenFileAsync(path, new OpenDocumentOptions { Activate = false });
+                first ??= opened;
+            }
+            catch (Exception e) when (e is PdfException or IOException or UnauthorizedAccessException)
+            {
+                // One bad file doesn't stop the rest.
+                Console.WriteLine($"{path}: {e.Message}");
+            }
+        }
+
+        if (first is not null)
+        {
+            await viewer.SetActiveAsync(first);
+        }
+        #endregion
+    }
+
+    public static async Task Tabs(PdfViewer viewer, DocumentInfo document)
+    {
+        #region tabs
+        await viewer.RenameAsync(document, "Signed contract");
+        await viewer.MoveAsync(document, 0); // to the front
+        await viewer.SetActiveAsync(document);
+
+        var active = await viewer.GetActiveDocumentIdAsync();
+        foreach (var tab in await viewer.GetDocumentsAsync())
+        {
+            Console.WriteLine($"{(tab.Id == active ? "*" : " ")} {tab.Name} ({tab.Status})");
+        }
         #endregion
     }
 
     public static async Task Save(PdfViewer viewer, DocumentInfo document, string path)
     {
         #region save
-        // Incremental (the default) appends your changes after the original bytes and keeps every
-        // signature valid. Rewrite writes a smaller file without the revision history; a signed
-        // document refuses it with permission-denied.
-        byte[] incremental = await viewer.SaveAsync(document);
-        byte[] rewritten = await viewer.SaveAsync(document, SaveMode.Rewrite);
-        await File.WriteAllBytesAsync(path, incremental);
+        if (!await viewer.CanDownloadAsync(document))
+        {
+            return;
+        }
+
+        // Incremental, the default, keeps the original bytes and adds your changes after them.
+        // SaveMode.Rewrite writes a new file from the document as it is now.
+        byte[] bytes = await viewer.SaveAsync(document, SaveMode.Incremental);
+        await WriteWholeAsync(path, bytes);
+        #endregion
+    }
+
+    #region write-whole
+    static async Task WriteWholeAsync(string path, byte[] bytes, CancellationToken cancellationToken = default)
+    {
+        // The old file stays in place until the new one is complete.
+        // For a symbolic link, that's the file it points to.
+        path = Path.GetFullPath(path);
+        if (File.Exists(path)) path = File.ResolveLinkTarget(path, returnFinalTarget: true)?.FullName ?? path;
+        var partial = $"{path}.{Guid.NewGuid():N}.new";
+        try
+        {
+            await using (var file = new FileStream(partial, FileMode.CreateNew, FileAccess.Write))
+            {
+                // A private file stays private: a new one would get the default permissions.
+                if (!OperatingSystem.IsWindows() && File.Exists(path))
+                {
+                    File.SetUnixFileMode(file.SafeFileHandle, File.GetUnixFileMode(path));
+                }
+                await file.WriteAsync(bytes, cancellationToken);
+                file.Flush(flushToDisk: true);
+            }
+            File.Move(partial, path, overwrite: true);
+        }
+        catch
+        {
+            File.Delete(partial);
+            throw;
+        }
+    }
+    #endregion
+
+    public static async Task SaveLayer(PdfViewer viewer, DocumentInfo document, byte[] original)
+    {
+        #region save-layer
+        // The layer holds only the edits, and needs the original PDF to open again.
+        byte[] layer = await viewer.SaveLayerAsync(document);
+
+        // Later, in this viewer or another one:
+        var restored = await viewer.OpenLayerAsync(original, layer, new OpenDocumentOptions { Name = "report.pdf" });
+        #endregion
+    }
+
+    #region unsaved-changes
+    public sealed class UnsavedChanges(PdfViewer viewer, DocumentInfo document)
+    {
+        readonly SemaphoreSlim saving = new(1, 1);
+        int changes;
+        int saved;
+
+        public bool HasChanges => Volatile.Read(ref changes) != Volatile.Read(ref saved);
+
+        /// <summary>Counts an edit that raises no event.</summary>
+        public void MarkChanged() => Interlocked.Increment(ref changes);
+
+        /// <summary>Counts the edits on these streams until each one ends.</summary>
+        public Task FollowAsync(params IAsyncEnumerable<object>[] streams) => Task.WhenAll(streams.Select(CountAsync));
+
+        async Task CountAsync(IAsyncEnumerable<object> stream)
+        {
+            await foreach (var change in stream)
+            {
+                if (IsEdit(change)) MarkChanged();
+            }
+        }
+
+        bool IsEdit(object change) => change switch
+        {
+            DocumentEvent.PagesChanged pages => pages.DocumentId == document.Id,
+            HistoryEvent.Undone => true, // A redo too.
+            AnnotationEvent.Created or AnnotationEvent.Updated or AnnotationEvent.Deleted or AnnotationEvent.Reordered => true,
+            FormEvent.ValueChanged or FormEvent.FieldCreated or FormEvent.FieldUpdated or FormEvent.FieldDeleted => true,
+            OutlineEvent.Changed or AttachmentEvent.Changed or MetadataEvent.Updated or MetadataEvent.CustomUpdated => true,
+            MeasurementEvent.ScaleChanged or RedactionEvent.Applied => true,
+            SignatureEvent.Signed or SignatureEvent.Filled or SignatureEvent.Cleared => true,
+            _ => false,
+        };
+
+        public async Task SaveAsync(string path)
+        {
+            // One at a time, or an older save could finish last and replace a newer one.
+            await saving.WaitAsync();
+            try
+            {
+                // Read first, so a change made while the save runs still counts as unsaved.
+                var covered = Volatile.Read(ref changes);
+                await WriteWholeAsync(path, await viewer.SaveAsync(document));
+                Volatile.Write(ref saved, covered);
+            }
+            finally
+            {
+                saving.Release();
+            }
+        }
+    }
+    #endregion
+
+    public static async Task FollowChanges(
+        PdfViewer viewer, DocumentInfo document, AnnotationCapability annotations, FormCapability form,
+        HistoryCapability history, string path, Func<Task<bool>> askToSave)
+    {
+        #region follow-changes
+        // Right after the open: only changes made from here on are counted.
+        var unsaved = new UnsavedChanges(viewer, document);
+        using var stop = new CancellationTokenSource();
+        var following = unsaved.FollowAsync(
+            viewer.ObserveDocumentEvents(stop.Token), annotations.ObserveEvents(stop.Token),
+            form.ObserveEvents(stop.Token), history.ObserveEvents(stop.Token));
+
+        // ... the user edits, then closes the window ...
+
+        // A fresh ink stroke, typed text or an open polygon isn't an edit yet. Commit it, and let its event arrive.
+        using (var drafts = annotations.GetDrafts())
+        {
+            await drafts.FinishInkDraftAsync();
+            await drafts.EndTextEditAsync();
+            await drafts.FinishCreationDraftAsync();
+        }
+        await Task.Delay(TimeSpan.FromMilliseconds(250));
+
+        if (unsaved.HasChanges && await askToSave())
+        {
+            await unsaved.SaveAsync(path);
+        }
+        await viewer.CloseAsync(document);
+
+        stop.Cancel();
+        try
+        {
+            await following;
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        #endregion
+    }
+
+    public static async Task Print(PdfViewer viewer, DocumentInfo document)
+    {
+        #region print
+        // lp prints at full quality, and the bytes come from a save, so this needs all three permissions.
+        if (!await viewer.AllowsAsync(DocumentPermission.Print, document)
+            || !await viewer.AllowsAsync(DocumentPermission.PrintHigh, document)
+            || !await viewer.CanDownloadAsync(document))
+        {
+            return;
+        }
+
+        var file = Path.GetTempFileName();
+        try
+        {
+            await File.WriteAllBytesAsync(file, await viewer.SaveAsync(document));
+
+            // lp is the print command of macOS and of Linux with CUPS. It has its own copy when it exits.
+            using var lp = Process.Start(new ProcessStartInfo("lp") { ArgumentList = { file } })
+                ?? throw new InvalidOperationException("lp didn't start.");
+            await lp.WaitForExitAsync();
+            if (lp.ExitCode != 0)
+            {
+                throw new InvalidOperationException($"lp failed with exit code {lp.ExitCode}.");
+            }
+        }
+        finally
+        {
+            File.Delete(file);
+        }
         #endregion
     }
 

@@ -34,13 +34,35 @@ Any binding engine reads a model through the interface alone. Here `model` is an
 model.PropertyChanged += (sender, e) => Console.WriteLine($"{sender?.GetType().Name}.{e.PropertyName} changed");
 ```
 
+## The models
+
+| Model                                                                                            | A view uses it for                                                                                       | Follows changes                        | Dispose        |
+| ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- | -------------------------------------- | -------------- |
+| [PdfReaderModel](/docs/native/dotnet/reference/embedpdf-models#api-d8e603c00f4f68174e21c549)     | [A whole reader](/docs/native/dotnet/articles/binding-models#open-a-document)                            | by itself                              | `await using`  |
+| [StageReaderModel](/docs/native/dotnet/reference/embedpdf-models#api-65804adcd4c8ff80011b1a7c)   | [The pages](/docs/native/dotnet/articles/binding-models#show-the-pages)                                  | `RunAsync`                             | yes            |
+| [TiledPageModel](/docs/native/dotnet/reference/embedpdf-models#api-8ad51fd74783d676a8fd46a4)     | [A sharp page at a high zoom](/docs/native/dotnet/articles/rendering#zoom-in-far)                        | no: call `UpdateAsync`                 | `ReleaseAsync` |
+| [RenderRevisions](/docs/native/dotnet/reference/embedpdf-models#api-fa80239e1e648df5f385de85)    | [Which pages to draw again](/docs/native/dotnet/articles/binding-models#draw-a-page-again-after-an-edit) | by itself                              | yes            |
+| [ThumbnailModel](/docs/native/dotnet/reference/embedpdf-models#api-51d012826fa4c8eae0e6e9b6)     | [Thumbnails](/docs/native/dotnet/articles/binding-models#show-thumbnails)                                | counts edits by itself; you load again | yes            |
+| [SearchModel](/docs/native/dotnet/reference/embedpdf-models#api-aaceae1eb2f697230d52735e)        | [A find bar](/docs/native/dotnet/articles/binding-models#bind-a-find-bar)                                | `RunAsync`                             | no             |
+| [TextSelectionModel](/docs/native/dotnet/reference/embedpdf-models#api-5f414037957298a80de1541d) | [Selected text](/docs/native/dotnet/articles/binding-models#bind-a-text-selection)                       | by itself                              | yes            |
+| [ToolModel](/docs/native/dotnet/reference/embedpdf-models#api-8374590c797fdfedc48de4bc)          | [A tool picker](/docs/native/dotnet/articles/binding-models#bind-a-tool-picker)                          | `RunAsync`                             | no             |
+| [AnnotationModel](/docs/native/dotnet/reference/embedpdf-models#api-e053b0c08f89c8e8d397046a)    | [Whether to offer annotation tools](/docs/native/dotnet/articles/binding-models#bind-a-tool-picker)      | `RunAsync`                             | no             |
+| [HistoryModel](/docs/native/dotnet/reference/embedpdf-models#api-53d22f59ff96da82059ed383)       | [Undo and redo](/docs/native/dotnet/articles/binding-models#bind-undo-and-redo)                          | `RunAsync`                             | no             |
+| [OutlineModel](/docs/native/dotnet/reference/embedpdf-models#api-bc7ddc896e6326dabe857599)       | [An outline panel](/docs/native/dotnet/articles/binding-models#bind-an-outline-or-attachments-panel)     | `RunAsync`                             | no             |
+| [AttachmentModel](/docs/native/dotnet/reference/embedpdf-models#api-1d16e4e12325c09bfe3e9590)    | [An attachments panel](/docs/native/dotnet/articles/binding-models#bind-an-outline-or-attachments-panel) | `RunAsync`                             | no             |
+| [ViewerModel](/docs/native/dotnet/reference/embedpdf-models#api-c42c874daf12ab92d1841bfa)        | [The active document](/docs/native/dotnet/articles/binding-models#bind-the-open-document)                | `RunAsync`                             | no             |
+
+There's no model for commands, panels or languages. [Commands and panels](/docs/native/dotnet/articles/commands-and-panels)
+shows how to follow those from their capabilities.
+
 ## Threads
 
 A model has one home `SynchronizationContext`: the one you pass its constructor, or else the one
 current when you construct it. It keeps its state there and raises every `PropertyChanged` there,
-including the ones a plugin event or an engine callback causes. So construct your models on the
-UI thread and every notification arrives where your view can apply it. You may call a model from
-any thread; it moves to its home context before it touches state.
+including the ones a plugin event or an engine callback causes. So construct your models on the UI
+thread and every notification arrives where your view can apply it. You may call a model from any
+thread; it moves to its home context before it touches state. The exception is
+`OutlineModel.ActivateAsync`: call it on the model's home context.
 
 Without a context, as in a console app, the model makes a private one that runs its work one item
 at a time on the thread pool. Notifications then arrive on pool threads, never two at once.
@@ -94,8 +116,10 @@ property of the ready session. Every reader also installs the render and stage p
 | `Links`     | interaction, link       | none: a tap activates a link, and the outcome arrives on `Session.Reader.ObserveLinkActivations`                |
 
 With `Tools`, the interaction plugin registers `Pointer`, `Pan` and `Zoom`, and the annotation
-plugin registers its drawing and markup tools, such as `Ink`, `Highlight`, `Square`, `FreeText`
-and `Note`. The default is `ReaderFeatures.All`, every flag above.
+plugin registers its drawing tools, such as `Ink`, `Square`, `FreeText` and `Note`. The tools that
+mark text, such as `Highlight`, are registered only when `Selection` is on too. The four measuring
+tools are listed but draw nothing until you add the [`Measurement`
+plugin](/docs/native/dotnet/articles/drawing-tools#measure). The default is `ReaderFeatures.All`, every flag above.
 
 For a plugin no feature installs, pass `configure`, which adds to the reader's options. Then make
 its model from `Session.Viewer` and `Session.Document`, as
@@ -108,6 +132,41 @@ appears and cancel its token when the view goes; it returns without throwing. A 
 properties are snapshots that `RunAsync` keeps fresh, so until its first read lands they hold
 their starting values: [HistoryModel](/docs/native/dotnet/reference/embedpdf-models#api-53d22f59ff96da82059ed383)'s `CanUndo`, for example, starts
 `false`.
+
+### When something fails
+
+A model's actions and reads don't throw for a failure in the viewer. They set the model's `Error`,
+a [PdfException](/docs/native/dotnet/reference/embedpdf-viewer#api-a734a2a0c87d4ab0fa42c148), and your view shows it. In most models a later success clears it.
+Three keep it longer:
+
+* `SearchModel`, until a successful `SubmitSearchAsync` or `ClearAsync`.
+* `TextSelectionModel`, until the next `DragBegan` or `ClearAsync`.
+* `ThumbnailModel`, until the page that failed loads.
+
+`PdfReaderModel` reports through `Phase` and `UnlockError` instead, and `RenderRevisions` and
+`TiledPageModel` report nothing. An action whose token you cancel ends as an `operation-cancelled`
+error there too, except `ThumbnailModel.LoadAsync`, which a scrolling list cancels all the time and
+which leaves `Error` alone.
+
+The tool, history, outline and attachment models run one action at a time and ignore a second one
+asked for meanwhile. Disable their buttons while `Submitting`, or `Performing` on the last two, is
+`true`.
+
+## Dispose what you made
+
+A model never disposes the viewer or the capabilities you pass it, so those stay yours. How to stop
+one depends on how it follows changes, as [the table](/docs/native/dotnet/articles/binding-models#the-models) says:
+
+* Cancel the token of a `RunAsync` model. There's nothing else to release.
+* Dispose one that follows by itself. It also ends when the document closes or the garbage collector
+  takes it, so a forgotten one doesn't leak, but it does the work until then.
+* `StageReaderModel` needs both, because its `Revisions` count by themselves.
+* Call `ReleaseAsync` on a `TiledPageModel` when its page scrolls away. Pages can share one
+  [RenderViewDemand](/docs/native/dotnet/reference/embedpdf-viewer#api-3e362209727f4b7be650b4bd), and whoever created that disposes it.
+
+`PdfReaderModel` made its viewer, so disposing it shuts all of that down, its session's models
+included. Take the session from `Phase` each time rather than keeping it: after another open, the old
+one's models are dead.
 
 ## Show the pages
 
@@ -124,7 +183,7 @@ pages.PropertyChanged += (_, e) =>
 {
     if (e.PropertyName == nameof(StageReaderModel.VisiblePages))
     {
-        Console.WriteLine($"{pages.VisiblePages.Count} pages in view");
+        Console.WriteLine($"{pages.VisiblePages.Count} pages to draw");
     }
 };
 
@@ -139,22 +198,42 @@ await following;
 
 The stage owns the scroll position. Your view never sets an offset: it reports its size and its
 gestures, and draws `VisiblePages`, each at its `ScreenX` and `ScreenY`, rendered at
-`StageReaderModel.RenderScale(...)`. Everything is in viewport units, with the origin at the top
-left and y growing downward.
+`StageReaderModel.RenderScale(...)`. Turn each page's picture by its `Transform.Rotation` degrees
+clockwise, which holds the page's own rotation and the view's. Everything is in viewport units, with
+the origin at the top left and y growing downward.
 
-| When your view sees                                          | It calls                                                                                               |
-| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
-| Its size, and device pixels per unit                         | `SizeChangedAsync(width, height, displayScale)`                                                        |
-| A drag's total translation, then its end velocity per second | `DragChangedAsync(x, y)`, `DragEndedAsync(vx, vy)`, `DragCancelledAsync()`                             |
-| A pinch's total magnification around a point, then its end   | `MagnifyChanged(scale, x, y)`, `MagnifyEndedAsync()`                                                   |
-| A double tap                                                 | `DoubleTappedAsync(x, y)`                                                                              |
-| Pointer events while `ForwardsDrags` is true, and taps       | `PointerDown`, `PointerMoved`, `PointerUp(PointerInput)`, `PointerCancelled()`, `Tapped(PointerInput)` |
+With the `Continuous` flow in a `Vertical` or `Horizontal` layout, `VisiblePages` also holds up to
+two pages, or two spreads, on each side of the ones on screen, so you can have them ready before
+they scroll in. In a grid or with `Paged` it holds what's shown, the other page of a spread that's
+partly in view, and in a grid sometimes pages just beside the view. A page off screen has an empty
+`VisibleRect`. Render those last, or at a lower scale, to save memory.
+
+| When your view sees                                                                                      | It calls                                                                       |
+| -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Its size, and device pixels per unit                                                                     | `SizeChangedAsync(width, height, displayScale)`                                |
+| A finger's drag: its total translation, then its end velocity per second                                 | `DragChangedAsync(x, y)`, `DragEndedAsync(vx, vy)`, `DragCancelledAsync()`     |
+| A pinch's total magnification around a point, then its end                                               | `MagnifyChanged(scale, x, y)`, `MagnifyEndedAsync()`                           |
+| A double tap                                                                                             | `DoubleTappedAsync(x, y)`                                                      |
+| A tap                                                                                                    | `Tapped(PointerInput)`                                                         |
+| A mouse's drags, clicks and moves with no button down, and a finger's drag while `ForwardsDrags` is true | `PointerDown`, `PointerMoved`, `PointerUp(PointerInput)`, `PointerCancelled()` |
+| The wheel                                                                                                | `Stage.WheelByAsync(...)`                                                      |
+
+For a mouse, set `IsPanEnabled` to `false`. [With
+StageReaderModel](/docs/native/dotnet/articles/viewing#with-stagereadermodel) has the reasons, what the model can't pass on,
+such as a double-click, and why each page's text has to be loaded before a press can select it.
 
 A point on a page overlay maps to page space with
 [PagePoint](/docs/native/dotnet/reference/embedpdf-models#api-cdc784ebdad775d25fd94964). Given an
 [InteractionCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-fd73ee158445c921866f1555), the stage also sends pointer events to the active tool, and
 given a [LinkCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-110ecab5d1e57ada53364a19) too, a tap on a link activates it. `PdfReaderModel` passes
 both when its features install them.
+
+### Draw a page again after an edit
+
+`StageReaderModel.Revisions` is a [RenderRevisions](/docs/native/dotnet/reference/embedpdf-models#api-fa80239e1e648df5f385de85), a counter per page that
+rises when an edit changes how the page looks. Keep the number you drew with and render again when
+it differs. Without a stage, make one yourself from the document's
+[RenderCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-71b15594209ec57a38377663).
 
 ## Bind a find bar
 
@@ -176,7 +255,8 @@ var following = model.RunAsync(shown.Token);
 
 model.Text = "revenue";
 await model.SubmitSearchAsync();
-await model.NextHitAsync();
+// The first hit is active now. This scrolls to it; the next button calls NextHitAsync.
+await model.RevealActiveHitAsync();
 
 // When the find bar closes. RunAsync returns without throwing.
 shown.Cancel();
@@ -186,6 +266,10 @@ await following;
 [SearchModel](/docs/native/dotnet/reference/embedpdf-models#api-aaceae1eb2f697230d52735e)'s properties are snapshots, refreshed after every change while
 `RunAsync` runs. Read right after an action, a property can still hold the value from before it;
 bind to it and the next notification brings the new value.
+
+`SubmitSearchAsync` searches for the plain text. For match case, whole words or a pattern, call
+[SearchAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-5b2d5fc69f79da585d1cd253) yourself with the [query](/docs/native/dotnet/articles/text#search-options) you want. The model
+shows that search's hits all the same.
 
 ## Show thumbnails
 
@@ -198,7 +282,7 @@ using var render = await viewer.GetRenderAsync(document);
 var pages = await viewer.GetPagesAsync(document);
 using var thumbnails = new ThumbnailModel(render, pages);
 
-// Load the thumbnails a list shows; Images updates as each one lands.
+// Load the thumbnails a list shows; Images updates as each one lands. After an edit, load a page again.
 foreach (var page in pages.Take(8))
 {
     await thumbnails.LoadAsync(page.Page);
@@ -213,6 +297,10 @@ if (thumbnails.GetImage(pages[0].Page) is { } image)
 [ThumbnailModel](/docs/native/dotnet/reference/embedpdf-models#api-51d012826fa4c8eae0e6e9b6) renders each page 512 pixels on its long side and turns it
 to the page as shown. Its page list is a snapshot, so make a new model after a page edit that
 rotates, inserts or removes pages.
+
+An edit doesn't replace a thumbnail by itself. `GetRevision` rises for the page, and you call
+`LoadAsync` again. Do the same when `GetImage` answers `null` for a page you loaded earlier: the
+model keeps a limited number of pictures and drops the oldest.
 
 ## Bind undo and redo
 
@@ -243,8 +331,143 @@ shown.Cancel();
 await following;
 ```
 
-[HistoryModel](/docs/native/dotnet/reference/embedpdf-models#api-53d22f59ff96da82059ed383)'s `UndoTitle` and `RedoTitle` are English. To word them
-yourself, build your own text from `UndoLabel` and `RedoLabel`.
+[HistoryModel](/docs/native/dotnet/reference/embedpdf-models#api-53d22f59ff96da82059ed383)'s `UndoTitle` and `RedoTitle` are English. Without a
+translator they're only "Undo" and "Redo". To name the change, pass the viewer's
+[I18nCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-ea0fe93ef2e2bbf0c279ec0d) as `translator` and add a text for each change's key. The language
+you add to has to be [registered](/docs/native/dotnet/articles/commands-and-panels#translate-your-interface) first:
+
+```csharp
+// The viewer needs I18n, with an "en" LocalePack in its Locales. Add the text for each change you want named.
+using var i18n = await viewer.GetI18nAsync();
+await i18n.AddTranslationsAsync("en", new Dictionary<string, string>
+{
+    ["annotation.create"] = "add annotation",
+    ["pages.rotate.one"] = "rotate page",
+    ["pages.rotate.other"] = "rotate {count} pages",
+});
+
+// "Undo rotate 3 pages"
+var model = new HistoryModel(viewer, history, translator: i18n);
+```
+
+A change you gave no text reads "Undo change". The words "Undo" and "Redo" stay English, so in
+another language build your own title from `UndoLabel` and `RedoLabel`, whose `Key` tells you which
+texts to write.
+
+## Bind a tool picker
+
+[ToolModel](/docs/native/dotnet/reference/embedpdf-models#api-8374590c797fdfedc48de4bc) lists the document's tools and knows which one is active:
+
+```csharp
+using var interaction = await viewer.GetInteractionAsync(document);
+var tools = new ToolModel(interaction);
+using var shown = new CancellationTokenSource();
+var following = tools.RunAsync(shown.Token);
+
+tools.PropertyChanged += (_, e) =>
+{
+    // Any of these can change what a button shows.
+    if (e.PropertyName is nameof(ToolModel.Tools) or nameof(ToolModel.ActiveToolId)
+        or nameof(ToolModel.Usable) or nameof(ToolModel.Submitting))
+    {
+        foreach (var tool in tools.Tools)
+        {
+            Console.WriteLine($"{tool.Id} on: {tools.IsSelected(tool.Id)}, disabled: {tools.IsDisabled(tool.Id)}");
+        }
+    }
+};
+
+// A button's click. Clicking the active tool's button goes back to the default tool.
+await tools.ButtonTappedAsync(ToolId.Square);
+if (tools.Error is { } error) Console.WriteLine(error.Message);
+
+shown.Cancel();
+await following;
+```
+
+`IsDisabled` is `true` for a tool the document or your scope doesn't allow, and for a moment for
+every tool while a change is on its way. The snapshot tool is an exception: ask `CanSnapshotAsync`
+on the render capability. The list has every tool, the pointer included, so pick the ones your
+toolbar shows by id. The names come from [the standard
+commands](/docs/native/dotnet/articles/commands-and-panels#draw-a-toolbar), or from you.
+
+To decide whether to show annotation tools at all, [AnnotationModel](/docs/native/dotnet/reference/embedpdf-models#api-e053b0c08f89c8e8d397046a) has
+`CanRead` and `CanCreate`, and nothing else. For the annotations themselves, use
+[AnnotationCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-3dc1116cb6f0e04a868d52bb), as [Annotations](/docs/native/dotnet/articles/annotations) shows.
+
+## Bind a text selection
+
+[TextSelectionModel](/docs/native/dotnet/reference/embedpdf-models#api-5f414037957298a80de1541d) takes the document's [SelectionCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-f2a7f27360c739964520762b).
+Its `Rects` are the selected rectangles for each page. Draw them over the page through
+[LocalRect](/docs/native/dotnet/reference/embedpdf-models#api-4f7468ab962a1e13e7e78606), which turns page space into the
+overlay's.
+
+They follow every selection, from the pointer tool, from Select All or from code. When your view
+handles the drag itself, without the pointer hub, call `DragBegan`, `DragChanged` and
+`DragEndedAsync`, with `SelectionStart.Word` for a long press.
+[Select by dragging](/docs/native/dotnet/articles/text#select-by-dragging) compares the two.
+
+## Bind an outline or attachments panel
+
+[OutlineModel](/docs/native/dotnet/reference/embedpdf-models#api-bc7ddc896e6326dabe857599) gives a list view the tree as flat `Rows`, already without the
+children of collapsed items. `ToggleAsync` opens and closes an item, `ActivateAsync` goes to its
+destination, and `CurrentItem` is the one your user is reading. [Getting
+started](/docs/native/dotnet/articles/getting-started#6-add-an-outline) builds a panel with it. `CreateAsync`, `UpdateAsync`,
+`MoveAsync` and `DeleteAsync` edit the outline while `CanEdit` is `true`.
+
+[AttachmentModel](/docs/native/dotnet/reference/embedpdf-models#api-1d16e4e12325c09bfe3e9590) does the same for attached files. Here `paths` are files your
+user dropped on the panel:
+
+```csharp
+using var attachments = await viewer.GetAttachmentsAsync(document);
+var model = new AttachmentModel(viewer, attachments);
+model.PropertyChanged += (_, e) =>
+{
+    if (e.PropertyName == nameof(AttachmentModel.Files))
+    {
+        Console.WriteLine(string.Join(", ", model.Files.Select(file => file.Name)));
+    }
+};
+
+using var shown = new CancellationTokenSource();
+var following = model.RunAsync(shown.Token);
+
+// Your user dropped files on the panel. Nothing throws: a failure is model.Error.
+await model.ImportFilesAsync(paths);
+if (model.Error is { } error) Console.WriteLine(error.Message);
+
+shown.Cancel();
+await following;
+```
+
+If one file can't be read, none is attached. `DownloadAsync` gives you a file's bytes to save, and
+when your own save fails, `FileOperationFailed` puts that in the same `Error`. Offer the buttons by
+`CanAdd`, `CanDownload` and `CanRemoveSelection`.
+
+## Bind the open document
+
+[ViewerModel](/docs/native/dotnet/reference/embedpdf-models#api-c42c874daf12ab92d1841bfa) follows the viewer rather than one document. Bind a window title
+to `ActiveDocument` and an empty state to `DocumentCount`:
+
+```csharp
+var model = new ViewerModel(viewer);
+model.PropertyChanged += (_, e) =>
+{
+    if (e.PropertyName == nameof(ViewerModel.ActiveDocument))
+    {
+        // A document opened from bytes has no name unless you gave it one.
+        Console.WriteLine(model.ActiveDocument is { } active ? active.Name ?? "Untitled" : "nothing open");
+    }
+};
+
+using var shown = new CancellationTokenSource();
+var following = model.RunAsync(shown.Token);
+```
+
+Both count a document that's still loading, waiting for a password, or that failed to open. Check
+`ActiveDocument.Status`, and close a failed document to clear it. For a strip of tabs, read
+[GetDocumentsAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-43e1dec5d222a71b4b126532) after each state revision, or use
+[panes](/docs/native/dotnet/articles/commands-and-panels#show-documents-side-by-side).
 
 ## The whole picture
 
@@ -252,9 +475,6 @@ This example opens the PDF at `path`, follows the stage, feeds it the events a v
 runs a search. It works the same on a UI thread and with no synchronization context at all.
 
 ```csharp
-using EmbedPDF;
-using EmbedPDF.Models;
-
 // On the UI thread, so the models' notifications arrive there.
 await using var reader = new PdfReaderModel(ReaderFeatures.Search | ReaderFeatures.Links);
 await reader.OpenAsync(File.ReadAllBytes(path));
@@ -265,7 +485,10 @@ using var shown = new CancellationTokenSource();
 var following = pages.RunAsync(shown.Token); // for as long as the view shows the document
 pages.PropertyChanged += (_, e) =>
 {
-    if (e.PropertyName == nameof(StageReaderModel.VisiblePages)) Console.WriteLine($"{pages.VisiblePages.Count} pages in view");
+    if (e.PropertyName == nameof(StageReaderModel.VisiblePages))
+    {
+        Console.WriteLine($"{pages.VisiblePages.Count} pages to draw");
+    }
 };
 
 // What the view's own events turn into.

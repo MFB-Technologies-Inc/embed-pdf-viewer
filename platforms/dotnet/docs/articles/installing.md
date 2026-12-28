@@ -65,16 +65,27 @@ would collide with the Windows PDFium library, `embedpdf.dll`, on a case-insensi
 
 ## Runtimes
 
-All five packages target `net10.0` and set `IsAotCompatible`, so your app needs .NET 10 or
-later. A .NET 11 app uses the same `net10.0` assemblies. The target moves up only when
-.NET 10 leaves support, in November 2028.
+All five packages target `net10.0`, so your app needs .NET 10 or later. The four with managed code
+set `IsAotCompatible`. A .NET 11 app uses the same `net10.0` assemblies. The target moves up only
+when .NET 10 leaves support, in November 2028.
 
 `EmbedPDF.Runtime` carries the native engine and the PDFium it links for five runtime
 identifiers: `linux-x64`, `linux-arm64`, `osx-arm64`, `osx-x64` and `win-x64`.
 
+On Linux it needs glibc 2.35 or later, as in Ubuntu 22.04 and Debian 12. It doesn't load on a
+distribution with an older one, or on Alpine, which uses musl: choose a Debian or Ubuntu image for
+your container. Creating a viewer throws <xref:EmbedPDF.NativeRuntimeNotFoundException> there.
+
 > [!NOTE]
 > NativeAOT publishing is supported on `linux-x64` and `linux-arm64` only. On the other runtime
 > identifiers, publish framework-dependent. See [Known gaps](known-gaps.md).
+
+The engine contacts no server by itself:
+[What the viewer contacts](actions.md#what-the-viewer-contacts) lists what you can turn on.
+
+It draws Western European text without any installed font. Text in another script whose font the PDF
+doesn't embed can come out blank, above all on a server or in a container: see
+[Fonts](known-gaps.md#fonts).
 
 ## Where the native library comes from
 

@@ -259,8 +259,9 @@ public sealed record SyncPendingSignal
 /// A document's annotation sync. Get the one that matches how it was opened
 /// with <see cref="PdfViewer.GetSyncAsync(DocumentInfo, CancellationToken)"/>, or name the order
 /// with <see cref="PdfViewer.GetClientSync(DocumentInfo)"/> or
-/// <see cref="PdfViewer.GetServerSync(DocumentInfo)"/>, whose calls throw
-/// <see cref="PdfErrorCode.WrongSyncOrder"/> for a document of the other order.
+/// <see cref="PdfViewer.GetServerSync(DocumentInfo)"/>. The calls that send
+/// changes or settle submissions throw <see cref="PdfErrorCode.WrongSyncOrder"/>
+/// for a document of the other order. The calls declared here work in both.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -426,7 +427,8 @@ public abstract class DocumentSync
 
     /// <summary>
     /// Client order: the records each local write makes, to send to other
-    /// copies of the same file, and the records they send back. Its calls throw
+    /// copies of the same file, and the records they send back. <see cref="ObserveChangesAsync"/>
+    /// and <see cref="OnChangeAsync"/> throw
     /// <see cref="PdfErrorCode.WrongSyncOrder"/> on a server-ordered document.
     /// </summary>
     public sealed class Client : DocumentSync
@@ -454,6 +456,8 @@ public abstract class DocumentSync
         /// <see cref="RedactionCapability.ObserveEvents"/>, then call
         /// <see cref="SnapshotAsync"/>: it throws
         /// <see cref="PdfErrorCode.NeedsNewBase"/> while the exchange is paused.
+        /// A page move or rotation that changes nothing pauses the exchange too and
+        /// raises no event, so check after each page edit your app makes.
         /// </remarks>
         public Task<IAsyncEnumerable<SyncChange>> ObserveChangesAsync(CancellationToken cancellationToken = default)
         {
@@ -507,8 +511,8 @@ public abstract class DocumentSync
     /// Server order: each local change waits as a <see cref="SyncSubmission"/>
     /// until the server's <see cref="SyncAnswer"/> settles it. Send what
     /// <see cref="PendingAsync"/> lists, and pass each answer to
-    /// <see cref="AnswerAsync"/>. Its calls throw
-    /// <see cref="PdfErrorCode.WrongSyncOrder"/> on a client-ordered document.
+    /// <see cref="AnswerAsync"/>. Those two and <see cref="ObservePendingAsync"/>
+    /// throw <see cref="PdfErrorCode.WrongSyncOrder"/> on a client-ordered document.
     /// </summary>
     /// <remarks>
     /// A close does not wait for what you send: keep the transport open until
@@ -757,9 +761,10 @@ public sealed partial class PdfViewer
 
     /// <summary>
     /// The client-order sync of <paramref name="document"/>, without asking the
-    /// viewer. Its calls throw <see cref="PdfErrorCode.WrongSyncOrder"/> for a
-    /// server-ordered document and <see cref="PdfErrorCode.SyncDisabled"/> for
-    /// one without sync.
+    /// viewer. <see cref="DocumentSync.Client.ObserveChangesAsync"/> and
+    /// <see cref="DocumentSync.Client.OnChangeAsync"/> throw
+    /// <see cref="PdfErrorCode.WrongSyncOrder"/> for a server-ordered document, and
+    /// every call throws <see cref="PdfErrorCode.SyncDisabled"/> for one without sync.
     /// </summary>
     public DocumentSync.Client GetClientSync(DocumentInfo document)
     {
@@ -776,9 +781,12 @@ public sealed partial class PdfViewer
 
     /// <summary>
     /// The server-order sync of <paramref name="document"/>, without asking the
-    /// viewer. Its calls throw <see cref="PdfErrorCode.WrongSyncOrder"/> for a
-    /// client-ordered document and <see cref="PdfErrorCode.SyncDisabled"/> for
-    /// one without sync.
+    /// viewer. <see cref="DocumentSync.Server.PendingAsync"/>,
+    /// <see cref="DocumentSync.Server.AnswerAsync"/> and
+    /// <see cref="DocumentSync.Server.ObservePendingAsync"/> throw
+    /// <see cref="PdfErrorCode.WrongSyncOrder"/> for a client-ordered document, and
+    /// every call but <see cref="DocumentSync.Server.GetRecoveryAsync"/>, which returns
+    /// <see langword="null"/>, throws <see cref="PdfErrorCode.SyncDisabled"/> for one without sync.
     /// </summary>
     public DocumentSync.Server GetServerSync(DocumentInfo document)
     {

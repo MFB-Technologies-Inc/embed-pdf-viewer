@@ -185,7 +185,7 @@ public sealed class FormCapability : IDisposable
         return Ffi.ToPublic(await viewer.RunCancellable(token => handle.SetButtonImage(Ffi.ToFfi(field), bytes, token), cancellationToken).ConfigureAwait(false));
     }
 
-    /// <summary>Deletes a widget; answers its field after, or <see langword="null"/> when the field went with it.</summary>
+    /// <summary>Deletes a widget; answers its field after, or <see langword="null"/> when the widget was in no field. The field stays: delete one with a single widget with <see cref="DeleteAsync"/>, since this call may refuse it.</summary>
     public async Task<FormField?> DeleteWidgetAsync(AnnotationRef widget, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(widget);
@@ -399,11 +399,11 @@ public sealed class FormCapability : IDisposable
         return Ffi.ToPublic(await viewer.RunCancellable(token => handle.Import(Ffi.WellFormed(bundleJson, "bundle"), Ffi.WellFormed(optionsJson, "import options"), token), cancellationToken).ConfigureAwait(false));
     }
 
-    /// <summary>Repairs the form's structure, and with <paramref name="bakeAppearances"/> draws every appearance; answers a report as JSON.</summary>
+    /// <summary>Repairs the form's structure, and with <paramref name="bakeAppearances"/> draws every appearance; answers a report as JSON. Can't be undone, and clears the undo history.</summary>
     public Task<string> RepairAsync(bool bakeAppearances = false, CancellationToken cancellationToken = default) =>
         viewer.RunCancellable(token => handle.Repair(bakeAppearances, token), cancellationToken);
 
-    /// <summary>What a click on a widget does.</summary>
+    /// <summary>Runs a widget's click action. It never sets a value by itself: for a check box or a radio button, call <see cref="SetValueAsync"/> first.</summary>
     public async Task<FormActivationResult> ActivateAsync(AnnotationRef widget, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(widget);
