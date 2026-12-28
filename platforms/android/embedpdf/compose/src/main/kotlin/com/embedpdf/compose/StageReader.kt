@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -196,8 +197,12 @@ public fun StageReader(
             for (page in pages) {
                 key(page.page.pageObjectNumber) {
                     Box(
+                        // Unbounded, so a page larger than the reader keeps the
+                        // stage's size, and from the top left, where a required
+                        // size would centre what doesn't fit.
                         Modifier
                             .absoluteOffset(page.screenX.dp, page.screenY.dp)
+                            .wrapContentSize(AbsoluteAlignment.TopLeft, unbounded = true)
                             .size(page.transform.viewWidth.dp, page.transform.viewHeight.dp)
                             .semantics { contentDescription = pageLabel(page.pageIndex.toInt() + 1, pageCount) },
                         contentAlignment = AbsoluteAlignment.TopLeft,
