@@ -216,7 +216,7 @@ Here `data` holds the bytes of a PDF you've read, from a file or the network:
 ## Run the sample app
 
 The project's repository has a small SwiftUI app for iOS around `PDFReaderView`, with a tool picker, notes, undo, an
-outline, attachments and metadata. The Swift package doesn't include it. [Tuist](https://tuist.dev) 4.218.5 makes its
+outline, attachments and metadata. The Swift package doesn't include it. [Tuist](https://tuist.dev/) 4.218.5 makes its
 Xcode project:
 
 ```sh
