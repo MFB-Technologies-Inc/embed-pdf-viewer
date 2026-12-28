@@ -98,7 +98,17 @@ they changed.
 
 At most 10,000 records wait for each writer, or 16 MiB of them, with 2,000 files and pictures and 50
 MiB in all. A `WAITING_FULL` usually means that changes got lost on the way, so ask an up-to-date
-copy for a snapshot. Only an `apply` with an author is held to this, and never one in server order.
+copy for a snapshot, or keep the change and apply it again later. Only an `apply` with an author is held to
+this, and never one in server order.
+
+Go through all of `dropped` before you retry. One result can hold a `WAITING_FULL`, which can work later, next
+to a `PERMISSION_DENIED`, which never will and which the retry may not report again. A `SyncDrop` has the
+`record` and the `reason`, not who sent it. It can be a record from an earlier call that waited until now, so
+don't take the author of this call for its sender: keep a note of who sent which change.
+
+In rare cases `apply` throws `sync-too-complex`, when many records from someone past those limits depend on
+each other. It has applied nothing then. Go on with the next change and apply this one again later, or have
+the sender split it.
 
 ### Find an annotation by its key
 
@@ -181,6 +191,15 @@ as `annotationNamePrefix` when they open the document, such as `alice:`, and pas
 their author's `namePrefix` where you apply their changes. No prefix may start with another's. When
 the two values differ, a new annotation waits for an owner that may never arrive.
 
+Without prefixes, `apply` can't tell whose annotation an early edit is for. If Bob may change only his own
+notes, and his edit of Alice's note arrives before the note does, the note becomes Bob's, with his name on it. If
+he deleted it, it never shows, and Alice's own change comes back under `superseded`.
+
+With prefixes, the early change is listed under `waiting` and checked when the annotation arrives. The call that
+brings the annotation then lists a refused one under `dropped`, as `PERMISSION_DENIED`, also when that call has no
+author. Such a change isn't in `snapshot()`. Keep the changes you receive, and apply them again after you
+load a snapshot.
+
 [`SyncAuthor`]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-sync-author/index.html
 
 ## Let a server order the edits
@@ -214,8 +233,34 @@ submission exactly once: the row it now holds goes in `records`, and a key it ha
 you already had, and the annotation goes back to that. Rows from other people's edits arrive through
 `apply`, which has no author here because the server's rows are the record.
 
-The library has no helper to decide which of two records is newer, and no server. That decision is
-your server's own code.
+The package has nothing to run on that server. The web version of EmbedPDF has a helper for one written
+in JavaScript, `reconcileSyncChange`, and its [sync guide] shows a whole handler around it. For a server
+in another language, the npm package `@embedpdf/engine-core` holds examples as JSON in `fixtures/sync`,
+each an input with the expected result.
+
+Whatever it's written in, for each submission your server:
+
+1. Works out who sent it from your own login, on a retry too. The records can claim to be from anyone.
+2. Looks for an answer it saved under that `submissionId`, for this document and file. If the sender and the
+   body are the same as before, it returns that answer unchanged. If either differs, it refuses.
+3. Decides each key against the rows it holds and what the sender may do.
+4. Saves the accepted rows and the answer in one transaction, handling one submission at a time for each
+   document. Otherwise a crash can leave rows without an answer, and two people can both win.
+5. After that commit, sends the accepted rows to the other devices, in the order it accepted them.
+
+These are the reasons the web helper has for refusing a record, so your server needs a check for each:
+
+| Reason | What happened |
+|---|---|
+| `permission-denied` | The sender's scope doesn't allow it |
+| `protected-document` | A signature in the document forbids changing annotations |
+| `name-prefix` | A new annotation's name doesn't start with the sender's prefix |
+| `missing-parent` | It's a reply or a popup, and neither the server nor the change has its parent |
+| `linked-refusal` | It belongs with a record that was refused, such as a popup with its note |
+
+The rest of the submission can still be accepted. An answer has no place for the reason, so tell the
+sender why yourself. Nothing limits how many annotations a document collects either: check a limit of
+your own in that same transaction.
 
 At most 1,000 submissions can wait, or 50 MiB of them with their files and pictures. The next edit
 then throws `pending-full`, so tell the user they're offline before that.
@@ -229,6 +274,7 @@ edit it otherwise.
 > `pending-submissions`. Closing the
 > document doesn't wait for them either. Without storage, they're gone when it closes.
 
+[sync guide]: https://www.embedpdf.com/docs/engine/annotations/sync
 [`SyncAnswer`]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-sync-answer/index.html
 
 ### Keep unanswered edits across restarts
@@ -262,6 +308,10 @@ for a PDF whose signature forbids changing annotations, even when nothing is sto
 `permission-denied` for a wrong password too. A wrong password given to `open` doesn't throw: the document
 opens `LOCKED`.
 
+What you store holds the text of comments, the files and pictures in the edits, and what the user deleted.
+Protect it like the PDF itself, keep a slot for each signed-in user, and don't throw a slot away without
+asking that user: its edits may exist nowhere else.
+
 You implement two interfaces. `SyncStorage.acquire(scope)` reserves the slot for one file and one
 user, and returns `null` when another writer holds it, which fails the open with `storage-busy`. The
 [`SyncStorageSession`] it returns has three methods:
@@ -284,7 +334,9 @@ because it refuses every other call.
 `acquire`, `load` and `commit` run on `Dispatchers.Default`, so switch to `Dispatchers.IO` for file
 work. The viewer cancels a call it has given up on. Keep every list in the order you got it, and
 store `json` and `changeJson` unchanged. The SDK's own tests include [a storage that keeps each slot
-in a file], which is a starting point and not a supported class.
+in a file], which is a starting point and not a supported class. The package has no test suite for a
+storage of your own. Test at least a commit that's repeated, one with an old generation, a crash halfway, and
+two writers at once.
 
 `syncStorageOptions` on `open` changes the time limits, in milliseconds:
 

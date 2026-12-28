@@ -2,6 +2,7 @@ package com.embedpdf.samples
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import com.embedpdf.AnnotationColor
 import com.embedpdf.AnnotationDuplicateOptions
 import com.embedpdf.AnnotationEventCreated
@@ -28,6 +29,7 @@ import com.embedpdf.MeasurementReadingValue
 import com.embedpdf.Nullable
 import com.embedpdf.PageDestinationFit
 import com.embedpdf.PageRef
+import com.embedpdf.PdfException
 import com.embedpdf.PdfViewer
 import com.embedpdf.Point
 import com.embedpdf.Rect
@@ -161,7 +163,11 @@ suspend fun keepStampLibraries(context: Context, viewer: PdfViewer): Registratio
     // region stamp-store
     val stamps = viewer.stamps()
     val store = withContext(Dispatchers.IO) { FileStampLibraryStore(File(context.filesDir, "stamps")) }
-    stamps.restore(store)
+    try {
+        stamps.restore(store)
+    } catch (e: PdfException) {
+        Log.w("Stamps", e.detail) // go on without the kept ones
+    }
     // Writes each changed library from now on, until the registration is unregistered or the viewer is destroyed.
     val saving = stamps.persist(store)
     // endregion

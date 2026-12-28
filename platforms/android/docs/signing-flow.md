@@ -287,6 +287,9 @@ Name a lock to choose for yourself:
 `SignatureFinishOptions(lock = SignatureFinishLockFields(SignatureFieldLock(SignatureFieldLockAction.INCLUDE, fields = listOf("price", "currency"))))`.
 Don't lock another signature field: that [breaks the earlier signatures](signatures.md#lock-fields), also when the lock
 was already in the PDF.
+`ALL` ends the flow: it covers fields added later too, so no later signer can sign and no document timestamp
+can be added. `EXCLUDE` does the same, except in the fields it names. Keep both for the last signer, and only
+when you don't want [a document timestamp](signatures.md#keep-a-signature-checkable-for-years) after them.
 `SignatureFinishLockWithout` adds no lock of `finish`'s own and leaves
 [the one `sign` uses](signatures.md#lock-fields).
 

@@ -50,7 +50,9 @@ import com.embedpdf.PageRef
 import com.embedpdf.PdfException
 import com.embedpdf.PdfViewer
 import com.embedpdf.StageGoToOptions
+import com.embedpdf.StageInitialViewProvider
 import com.embedpdf.StageScrollBehavior
+import com.embedpdf.StageViewState
 import com.embedpdf.StageViewpoint
 import com.embedpdf.ToolId
 import com.embedpdf.ViewAnchor
@@ -69,6 +71,7 @@ import com.embedpdf.models.localRect
 import com.embedpdf.pageEdit
 import com.embedpdf.pageNavigator
 import com.embedpdf.render
+import com.embedpdf.stage
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -248,6 +251,20 @@ suspend fun restorePosition(session: PdfReaderModel.Session, position: ReadingPo
     )
 }
 // endregion
+
+/** Opens a document at its last page. Call it before a `StageReader` shows the document. */
+suspend fun openAtTheEnd(viewer: PdfViewer, document: DocumentInfo) {
+    // region initial-view
+    val stage = viewer.stage(document)
+    val last = viewer.pages(document).lastIndex.toUInt()
+    // The settings the document would start with, at the top of its last page.
+    val start = stage.viewState().copy(cursor = last, anchor = ViewAnchor(last, 0.0, 0.0))
+    stage.provideInitialView(object : StageInitialViewProvider {
+        // Runs on the viewer's own thread: answer from what you hold. null leaves it to the next provider.
+        override fun initialView(): StageViewState? = start
+    })
+    // endregion
+}
 
 /** A reader with a menu of the app's own under selected text. */
 @Composable

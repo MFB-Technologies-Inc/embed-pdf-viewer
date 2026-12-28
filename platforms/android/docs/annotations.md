@@ -268,7 +268,9 @@ An import keeps the names it finds, unless you
 `userId` decides which annotations are the user's own, for permissions such as
 `annotations:update:self`: see
 [Let people change only their own annotations](permissions.md#let-people-change-only-their-own-annotations).
-`AnnotationInfo` has `groupId`, but no user id.
+`AnnotationInfo` has `groupId`, but no user id. That and the other two are in its `fieldsJson`: `userId` is whose
+annotation it is, and `createdBy` and `modifiedBy` are who made it and who last changed it. Each is missing or
+`null` when the file doesn't say. Like the author, they're claims in a file anyone can edit.
 
 ## Attach a link
 
@@ -608,10 +610,15 @@ viewer.interaction(document).activateTool(redPen)
 
 `extends` copies the tool as registered, without what `updateDefaults` changed. `flags` sets flags such as `{"print": false}` on what it
 draws, and `clickCreate` is `false` or what a tap draws: `{"width": 40, "height": 40}`, or `{"length": 80}` for a
-line. An entry with the `id`
+line. The middle of it lands on the tap. Add `"anchor": "top-left"` to put a box's top left corner there, or
+`"start"` or `"end"` for that end of a line, and `"rotation"` in degrees to draw the line at an angle. An entry
+with the `id`
 of a built-in tool changes that one, and puts the tool's registered defaults back over what
 `updateDefaults` set. Unregistering does so again, so call `updateDefaults` after either. An unknown `extends`, or a default the kind doesn't have,
-throws. The tool belongs to one document, so register it after each open, or list it under `tools`
+throws. A stamp tool can bring its own picture, so a tap places that and asks for no file: extend `stamp` and add
+`"source": {"kind": "bytes", "source": {"$bytes": "…"}}` with a PNG, a JPEG or a one-page PDF as base64. Nothing
+checks it when you register the tool, and with a picture it can't read a tap places nothing. For a picture you
+hold as bytes, [`drafts.armStamp`](stamps.md#place-a-picture) is simpler. The tool belongs to one document, so register it after each open, or list it under `tools`
 in the [settings](#change-the-settings) for all of them. For a tool that isn't an annotation, see
 [Make a tool of your own](commands-and-tools.md#make-a-tool-of-your-own).
 
@@ -748,7 +755,14 @@ on it. Resizing doesn't snap, and neither do icons that keep their size, such as
 
 The library doesn't draw handles or an outline, so most of `chrome` only describes them for a
 drawing of your own. These parts change what a touch hits, drawn or not: `handles.size` (8),
-`handles.hitSize` (24), and `enabled`, `offset` (32) and `hitSize` (24) of `rotationHandle`.
+`handles.hitSize` (24), and `enabled`, `offset` (32) and `hitSize` (24) of `rotationHandle`. For a finger
+the two hit sizes count double, and for a mouse they count as given.
+
+A box has eight resize handles on its outline, one at each corner and side. While a side is shorter than six
+handles on screen, 48 dp by default, only the four at the corners are there. They stand half a handle outside
+the box, so there's room inside to grab it, and closer in where the page ends. Draw yours in the same places.
+
+The guide lines while something snaps, and the angle while it turns, can't be read, so you can't draw those.
 
 ## Join and straighten ink strokes
 
@@ -805,10 +819,18 @@ before destroying the viewer.
 ```kotlin
 val stamps = viewer.stamps()
 val store = withContext(Dispatchers.IO) { FileStampLibraryStore(File(context.filesDir, "stamps")) }
-stamps.restore(store)
+try {
+    stamps.restore(store)
+} catch (e: PdfException) {
+    Log.w("Stamps", e.detail) // go on without the kept ones
+}
 // Writes each changed library from now on, until the registration is unregistered or the viewer is destroyed.
 val saving = stamps.persist(store)
 ```
+
+`restore` skips a library it can't import, without saying so. It throws when your store does, as
+`FileStampLibraryStore` does when the folder or a file in it can't be read. No kept library loads then, so catch
+it as here, or the stamps your app ships don't load either.
 
 [Use stamps](stamps.md) places pictures, turns them, and shows a picker.
 

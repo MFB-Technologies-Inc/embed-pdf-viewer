@@ -69,11 +69,24 @@ The others are flags. `print` is on for a new annotation and the rest are off.
 | `readOnly` | People can't select or change it |
 | `locked` | People can't move, restyle or delete it, and can still select it |
 | `lockedContents` | People can't change its text, or make it bold, italic or underlined |
-| `noZoom`, `noRotate` | It keeps its size as the page zooms in past 100% (below that it shrinks with the page), or stays upright as the page turns |
+| `noZoom`, `noRotate` | Meant to keep its size as the page zooms in past 100%, or stay upright as the page turns. Taps follow them here, but the picture of the page [doesn't](#note-and-file-icons) |
 | `toggleNoView` | Some events turn `noView` around |
 
 Flags stop people, not code: see [What people may change](annotations.md#what-people-may-change).
 The Android library doesn't print, so `print` counts in the app that prints your file.
+
+In a PDF that's tagged for screen readers, an annotation can have a place in the document's structure. Its
+`fieldsJson` gives it as `structurePosition`: a list of positions, one for each level of the tree from the top, so
+sorting by it gives the reading order. It's `null` for an annotation that isn't tagged, and every one you add here
+is like that. You can't set it.
+
+### Note and file icons
+
+Notes and attached files placed with a tool have `noZoom` and `noRotate` on. Other apps then draw the icon at
+one size, upright. The pictures of the pages here draw it larger as the page zooms in, like everything else, while
+the part that takes a tap keeps its size, at the icon's top left, whatever the flags say. So past 100% a tap can
+miss an icon it's on. When a tap selects nothing, pass its point to `viewer.annotations(document).hitTest`, which
+goes by the icon as drawn, and select what it returns.
 
 ## Style fields
 
@@ -461,7 +474,8 @@ val bytes = annotations.drafts.readAttachment(ref)
 
 The file needs a name. For one the user picked, `AnnotationAttachmentFile(resolver, uri)` reads it,
 up to 64 MiB. From code, the icon is 24 by 24 points with `point` at its top left. The `ATTACHMENT`
-tool places one of 20 by 20 with the tap in its middle. Both keep their size as the page zooms in past 100%, and shrink with it below that. It's
+tool places one of 20 by 20 with the tap in its middle. Zoomed in, it's drawn larger than
+[the part that takes a tap](#note-and-file-icons). It's
 one of `PAPERCLIP`, `PUSH_PIN`, `GRAPH` and `TAG`, a yellow paperclip unless you change it, and an
 icon it doesn't know from another app reads as `PUSH_PIN`.
 

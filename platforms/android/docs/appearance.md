@@ -174,8 +174,10 @@ pointer, pan, ink, highlight and note. Any other tool shows its id until you pas
 
 ### Translate the commands
 
-The i18n plugin comes with the standard commands' names in English, Dutch, German, French, Spanish,
-Simplified Chinese, Swedish and Japanese. You choose which of them to offer, and add your own words:
+The i18n plugin comes with the standard commands' names in English (`en`), Dutch (`nl`), German (`de`),
+French (`fr`), Spanish (`es`), Simplified Chinese (`zh-CN`), Swedish (`sv`) and Japanese (`ja`). A pack for a
+dialect reads the same names, so `nl-BE` is in Dutch. `zh-TW` and `zh-HK` are Traditional Chinese and don't
+read the Simplified ones. You choose which languages to offer, and add your own words:
 
 <!-- sample: Appearance.kt#i18n-config -->
 ```kotlin

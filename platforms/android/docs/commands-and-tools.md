@@ -219,6 +219,10 @@ Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
 `execute` returns `CommandExecuteResultRejected` for a command that's hidden or disabled, and throws
 the error of one that fails.
 
+The row doesn't fold when the window is narrow: nothing here moves items into a menu for you. Put it in a
+`Modifier.horizontalScroll`, or measure it with `BoxWithConstraints`, show the few commands people use most,
+and list the rest under a "More" button. The same `ResolvedCommand` draws both, so they stay in step.
+
 ### Add a command palette
 
 `search` finds the visible commands whose name or id contains the text, in the order they were

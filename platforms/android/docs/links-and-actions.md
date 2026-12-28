@@ -403,6 +403,10 @@ don't count. If they're still waiting when you save, print through `runDocumentV
 `prepareClose()`, they run before that, unless the document triggers are off. A plain `close` drops them. `HEADLESS` runs them at once, and `OFF` never does. Page
 actions wait for the opening ones.
 
+An opening action often goes to a page, and it does so whenever it runs, also after your app has [put the
+reader back where they were](compose-reader.md#return-to-where-the-reader-was). Set your UI handler before you
+restore a place, or use `OFF`, which leaves the place alone and doesn't hold up the page actions.
+
 The viewer doesn't run closing actions by itself. Ask before you close:
 
 <!-- sample: LinksAndActions.kt#prepare-close -->

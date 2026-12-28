@@ -24,6 +24,7 @@ import com.embedpdf.StampCreateLibraryOptions
 import com.embedpdf.StampEventArmChanged
 import com.embedpdf.StampEventLibraryChanged
 import com.embedpdf.StampImportOptions
+import com.embedpdf.StampLibraryPatch
 import com.embedpdf.StampMarkInk
 import com.embedpdf.StampMarkText
 import com.embedpdf.annotations
@@ -90,6 +91,20 @@ suspend fun importShippedStamps(context: Context, viewer: PdfViewer): String {
     val library = stamps.importLibrary(bytes, StampImportOptions(id = "standard"))
     // endregion
     return library
+}
+
+/** Renames a library, copies one of its stamps and moves the original to another library. */
+suspend fun manageStamps(viewer: PdfViewer, library: String, archive: String, asset: String): String {
+    // region manage
+    val stamps = viewer.stamps()
+    stamps.updateLibrary(library, StampLibraryPatch(name = "Review 2027"))
+    // Within its library. Without a label it's "Approved copy", say.
+    val copy = stamps.duplicateAsset(asset, label = "Approved by legal")
+    // To another library. The id you had stops working, so keep the one that comes back.
+    val moved = stamps.moveAsset(asset, archive)
+    stamps.deleteAsset(copy)
+    // endregion
+    return moved
 }
 
 /** One stamp in a picker. */

@@ -310,6 +310,10 @@ viewer.annotations(document).update(
 | `leader` | Distance | The lines from the measured points: their `length`, how far they run past the line (`extension`) and the gap at the points (`offset`) |
 | `captionCenter` | Perimeter, area | Puts the label's middle at a point, or back to `Automatic` |
 
+A positive `leader` length, and a positive `perpendicular` in `captionOffset`, go to the left of the line as
+you travel from its start to its end: above a line drawn from left to right. A negative one goes to the other
+side. `along` counts from the start toward the end.
+
 Perimeters and areas take a `PolylineAnnotationPatch` and a `PolygonAnnotationPatch`. On those,
 `captionEnabled = Nullable.Value(false)` hides the label and remembers where it was, while
 `Nullable.Clear` removes the label and its place.
