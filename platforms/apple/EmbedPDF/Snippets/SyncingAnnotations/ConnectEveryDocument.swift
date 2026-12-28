@@ -34,9 +34,17 @@ func makeViewer(joinRoom: @escaping @Sendable (String) async throws -> any Room)
     }
     let receiving = Task {
       for await text in room.incoming {
+        let change: SyncChange
+        do {
+          change = try DocumentSync.parseChange(text)
+        } catch {
+          // Perhaps from a newer version of the app. Skipping it would lose it for good.
+          print("stopped receiving, update the app: \(error)")
+          break
+        }
         do {
           // Trusts what it's given. To check a change here, pass the sender as `author:`.
-          _ = try await sync.apply(DocumentSync.parseChange(text))
+          _ = try await sync.apply(change)
         } catch {
           print("a change wasn't applied: \(error)")
         }

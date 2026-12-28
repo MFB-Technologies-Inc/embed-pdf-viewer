@@ -33,7 +33,7 @@ _ = try await viewer.annotations(for: document).create(square, on: page)
 print("waiting before:", try await sync.pending().count)
 let work = Task {
   try await sendPendingEdits(of: sync) { id, text in
-    // A server that accepts everything: it answers with the records it was sent.
+    // A stand-in that accepts everything, for one new annotation. A real server sets `rev.n` itself.
     let change = try DocumentSync.parseChange(text)
     return try DocumentSync.stringifyAnswer(
       SyncAnswer(

@@ -182,10 +182,10 @@ translations and panes have streams for the whole viewer, which finish with it a
 
 ### Who made a change
 
-Outline and attachment changes carry an `origin`, a ``DocumentEventOrigin``. Its `kind` is `.local` for
-this viewer or `.remote` for one that arrived through sync. When one write makes several events, they
-share a `transaction` with an `index` and a `count`, so you can wait for the last. An event caused by an
-undo has `undoOf` set. Form events have the same as text, in `originJson`.
+Outline and attachment changes carry an `origin`, a ``DocumentEventOrigin``. Its `kind` is always
+`.local` here: sync carries only annotations, so no outline or attachment change arrives as `.remote`. When one write
+makes several events, they share a `transaction` with an `index` and a `count`, so you can wait for the last.
+An event caused by an undo has `undoOf` set. Form events have the same as text, in `originJson`.
 
 Annotation, metadata and redaction events have no origin. To send only this person's annotation edits
 somewhere, use ``ClientDocumentSync/observeChanges()``, which leaves out what sync applied.
