@@ -53,6 +53,30 @@ extension BaseSuite {
       #expect(!all.isEmpty)
     }
 
+    /// A thread carries the comments of its root's grouped parts, apart from
+    /// the replies, and a grouped part names its thread.
+    @Test func aThreadHasTheCommentsOfItsGroupedParts() async throws {
+      let (viewer, document, annotations) = try await opened("report")
+      let page = try await viewer.pages(of: document)[0].page
+      func square(_ y: Double, _ contents: String, _ reply: AnnotationReply? = nil) async throws -> AnnotationRef {
+        var common = AnnotationCommonFields()
+        if let reply { common.reply = .value(reply) }
+        return try await annotations.create(
+          SquareAnnotationDraft(
+            box: Rect(x: 72, y: y, width: 100, height: 50), contents: .value(contents), common: common), on: page)
+      }
+      let root = try await square(72, "Root")
+      let part = try await square(140, "Part", AnnotationReply(to: root, type: .group))
+      let reply = try await square(210, "Reply", AnnotationReply(to: root, type: .reply))
+      let thread = try #require(try await annotations.threads.thread(part))
+      expectNoDifference(thread.root.annotationRef, root)
+      expectNoDifference(thread.replies.map(\.annotationRef), [reply])
+      expectNoDifference(thread.groupedParts.map(\.annotationRef), [part])
+      expectNoDifference(thread.groupedParts.map(\.contents), ["Part"])
+      let all = try await annotations.threads.threads()
+      expectNoDifference(all, [thread])
+    }
+
     @Test func createUpdateDeleteIsObserved() async throws {
       let (viewer, document, annotations) = try await opened("report")
       let page = try await viewer.pages(of: document)[0].page

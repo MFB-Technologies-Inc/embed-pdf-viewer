@@ -157,8 +157,10 @@ public typealias AnnotationPageQuads = EmbedPDFBindings.AnnotationPageQuads
 /// and `modifiedAt` (the engine's ISO 8601 text).
 public typealias AnnotationComment = EmbedPDFBindings.AnnotationComment
 /// A comment thread: its `root`, the `replies`, the latest review
-/// `status` anyone set (`"Accepted"`, `"Rejected"`, ...), and the users
-/// who marked it (`markedBy`).
+/// `status` anyone set (`"Accepted"`, `"Rejected"`, ...), the users who
+/// marked it (`markedBy`), and the comments of the annotations grouped with
+/// one in the thread (`groupedParts`), such as the strikeout of a suggested
+/// replacement. Those aren't replies.
 public typealias AnnotationCommentThread = EmbedPDFBindings.AnnotationCommentThread
 /// What this session may do to a comment: reply, edit its text, delete it,
 /// set the thread's status, and delete the whole thread.
