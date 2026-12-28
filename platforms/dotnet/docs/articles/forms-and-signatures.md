@@ -161,6 +161,19 @@ without `Stage`, when the next field has no control attached. It doesn't skip th
 a target to each one. For a field Tab should pass over, attach one whose `TakesCursor` returns
 `false`.
 
+The order is page by page, and on each page the one its `/Tabs` entry in the PDF names:
+
+| `/Tabs` | Order on the page |
+|---|---|
+| None, `A`, `W` or a value it doesn't know | As the page lists its fields, which is usually the order they were added |
+| `R` | Rows from the top, each from left to right |
+| `C` | Columns from the left, each from top to bottom |
+| `S` | The document's tags, then the fields without a tag as the page lists them |
+
+Rows and columns are those of the page before its rotation. Fields this person can't fill in are
+passed over, and a radio group is one stop on each page. The viewer has no call that reads or changes
+`/Tabs`. For an order of your own, call `FocusAsync` with the field you want next.
+
 `MoveInGroupAsync` is for the arrow keys in a radio group. It moves to the next button, selects it
 and runs its click action, so don't do either again yourself. Without `Stage` it answers `false`
 when that button has no control attached.
@@ -432,6 +445,11 @@ signatures or seals and give them the uses `Signatures` and `Certification`. Tak
 again, so a service that was withdrawn since still counts: fetch daily, and stop trusting a list
 past its own next-update date.
 
+`TrustedCertificates` takes no dates, and that has a cost. A signature that was timestamped while its
+`CA/QC` service was still granted reads `Untrusted` once you leave the service out, and so does every
+signer on a list you stopped trusting. [Ask your server for each
+signature](#ask-your-server-for-each-signature) to get both right.
+
 `SetTrust` marks every open document's verdicts pending and checks its signatures again;
 <xref:EmbedPDF.SignatureCapability.HasPendingVerdictsAsync*> is `true` until a
 `SignatureEvent.Validated` brings the new verdicts. To limit which timestamp authorities may stamp
@@ -459,10 +477,27 @@ carries the certificate that signed, the other certificates at hand, what is bei
 and the time it is judged at (`At`). The same signature can be asked about more than once in a
 check, and every request of one check has the same `Check` number, so you can cache by it.
 
+Send withdrawn services too, each with the `Periods` it was granted for. With a `CA/QC` service, a
+signature that has a trusted timestamp from such a period stays trusted after the withdrawal. One
+without is judged now, and reads `Untrusted`. With a `TSA/QTST` service, the timestamps themselves stop
+counting when the period ends, unless a [document
+timestamp](signature-workflows.md#keep-a-signature-checkable-for-years) from before that, by an
+authority you still trust, covers them. A signature whose timestamp no longer counts is judged now too.
+
+When a list is past its next-update date, leave its services out and name the list in `Missing`. A
+signer that nobody else vouches for then reads `Unknown` with `SourceOutOfDate` instead of
+`Untrusted`. Name only a list that could have vouched for this signer, such as the one of the country
+in its issuer's name: with any gap, every signer that nobody vouches for reads `Unknown`.
+
 Don't drop an anchor because it has expired since: `At` may lie in the past. When only part of your
 data is missing, return what you have and name the rest in `Missing`, because an empty answer means
-that nobody vouches for the signer. An anchor can also carry `Periods` in which it counted and
-certificate `Policies` it requires.
+that nobody vouches for the signer.
+
+An anchor can also require certificate `Policies`, as a list of OIDs. The certificate that signed
+must name one of them. `PoliciesOn` says whether the certificates between it and the anchor must too:
+they do with `Path`, the default, where "any policy" (`2.5.29.32.0`) counts for them as well, and
+don't with `Signer`. The anchor's own certificate isn't checked. An empty list matches nothing, and a
+signer that falls short reads `Untrusted` with `OutsideLimits`.
 
 ### Why a signer isn't trusted
 

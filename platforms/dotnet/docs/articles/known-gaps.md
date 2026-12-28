@@ -13,8 +13,9 @@ mention a limit where you'd meet it; this page has the ones that decide what you
   `ExtractAsync` and a partial insert can bring along content of the pages you left out. A rewrite
   also keeps tag titles and other text that no page shows. [When a rewrite isn't
   enough](redaction.md#when-a-rewrite-isnt-enough) says what to share instead.
-- Copied pages lose most of their links and show hidden layers. Most links from page to page stop
-  working in inserted, duplicated and extracted pages, and a layer the source hides is visible.
+- Copied pages lose links and show hidden layers. In inserted, duplicated and extracted pages, a link
+  to a page that's copied later in the call, or not at all, stops working, and a layer the source hides
+  is visible.
   [Insert and copy pages](document-structure.md#insert-and-copy-pages) has the details.
 - One bad bookmark hides the outline. When the engine can't follow a bookmark, such as one that runs
   a script or whose page was deleted, every read that includes it throws `invalid-state`.
@@ -27,7 +28,9 @@ mention a limit where you'd meet it; this page has the ones that decide what you
 
 The viewer has no way to register a font, set a fallback font or list the fonts it can draw with.
 New text in a text box, a form field or a redaction label uses the 14 fonts every PDF reader has,
-and any other `FontFamily` throws `invalid-input`.
+and any other `FontFamily` throws `invalid-input`. The exception is a run of rich text, which can
+name [a font the PDF embeds](drawing-tools.md#style-words). Kerning and ligatures are never applied
+to new text, and there's no setting for them.
 
 > [!IMPORTANT]
 > Those fonts cover Western European text only. Hebrew, Arabic, Chinese, Japanese, Korean, Greek,
@@ -103,7 +106,8 @@ search, select or redact by search.
 - Standard stamps. No "Approved" or "Draft" stamps ship with the packages. Import a PDF whose pages
   are your stamps, as [Stamps](stamps.md#offer-a-library) shows.
 - Feedback during a gesture. The shape a tool is drawing, a stamp's ghost and the selection's handles
-  aren't data you can read. [What the packages don't draw](drawing-tools.md#what-the-packages-dont-draw)
+  aren't data you can read, and neither are the guide lines and the angle while something snaps.
+  [What the packages don't draw](drawing-tools.md#what-the-packages-dont-draw)
   says how to show your own.
 
 ## Forms and signing

@@ -116,6 +116,20 @@ public static class Annotations
         #endregion
     }
 
+    public static async Task QuarterTurn(AnnotationCapability annotations, PageRef page)
+    {
+        #region quarter-turn
+        // Fills 120 by 40 points of the page. The engine works out the box before the turn: 40 by 120.
+        await annotations.CreateAsync("""
+            {
+                "subtype": "square",
+                "rect": { "x": 100, "y": 200, "width": 120, "height": 40 },
+                "rotation": 90
+            }
+            """, page);
+        #endregion
+    }
+
     public static async Task<PdfViewer> Author(string userId, string displayName)
     {
         #region author
@@ -208,6 +222,20 @@ public static class Annotations
             };
             await annotations.UpdateAsync(square, moved.ToJsonString());
         }
+        #endregion
+    }
+
+    public static async Task ReplacementToHighlight(AnnotationCapability annotations, AnnotationRef strikeout)
+    {
+        #region replacement-kind
+        // First on its own: the same patch as the subtype is refused.
+        await annotations.UpdateAsync(strikeout, new StrikeoutAnnotationPatch
+        {
+            Intent = JsonNullable<AnnotationStrikeoutIntent>.Null,
+        });
+
+        // The capability's own update takes a subtype when another field comes with it.
+        await annotations.UpdateAsync(strikeout, """{"subtype":"highlight","blendMode":"multiply"}""");
         #endregion
     }
 

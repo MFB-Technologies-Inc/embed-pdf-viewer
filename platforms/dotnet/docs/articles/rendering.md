@@ -163,6 +163,10 @@ apply to every document in the viewer, and `RenderConfig` takes only `FullPage` 
 | `Tiles.SettleMs` | The wait after a zoom before new tiles load | `150` |
 | `Snapshot.Scale` | Pixels per point in a snapshot | `2` |
 
+The engine's own render policy, which can hold renders to fixed sizes, isn't a setting. You can read
+it with <xref:EmbedPDF.RenderCapability.GetRenderPolicyAsync*> but not set it. The engine in these
+packages answers `Continuous`, which is any size.
+
 ## Take a snapshot
 
 The snapshot tool copies a part of a page as a picture. It needs `Interaction` installed beside

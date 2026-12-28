@@ -10,7 +10,7 @@ text, geometry, rendering and literal search, with no viewer state. The
 
 Start with [Getting started](articles/getting-started.md). It reads a PDF with the viewer,
 then backs a reader view with `PdfReaderModel` and adds tools and an outline one step at a time.
-[Installing](articles/installing.md) covers the package feed and its token.
+[Installing](articles/installing.md) covers where the packages are and how to restore them.
 
 To back a UI, read [binding the models to your UI](articles/binding-models.md),
 [dependency injection](articles/dependency-injection.md) and

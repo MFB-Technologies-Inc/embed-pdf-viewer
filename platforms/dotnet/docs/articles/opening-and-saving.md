@@ -14,7 +14,9 @@ Here `path` is a file, `stream` a stream you own and `bytes` a PDF already in me
 
 Each open makes a tab in the viewer and returns its <xref:EmbedPDF.DocumentInfo>. A new tab
 becomes the active document unless you set `Activate = false` and another one is already active. Set
-`Name` in the options to name the tab. When you omit it, `OpenFileAsync` uses the file name.
+`Name` in the options to name the tab. When you omit it, `OpenFileAsync` uses the file name. The
+viewer always picks the document's `Id`; you can't pass one. To get from a tab to a record of your
+own, keep a dictionary with that `Id` as the key.
 
 The stream stays open after the call: the viewer reads it to its end and leaves disposal to you.
 When the file or stream can't be read, you get the reader's own exception, such as a
@@ -202,7 +204,9 @@ Pick the <xref:EmbedPDF.SaveMode> by what the document carries and who gets the 
 A save doesn't end the editing. The document stays open with its undo history, and saves don't
 stack: each one appends everything changed since the open to the bytes you opened, not to the file
 you saved last. The file does grow by one revision each time you open it, edit it and save it
-incrementally. A document you haven't edited saves incrementally as the exact bytes you opened.
+incrementally. A document you haven't edited saves incrementally as the exact bytes you opened, unless
+the file has stray bytes before its `%PDF-` header: the save leaves those out. A rewrite gives other
+bytes each time, so don't compare files to find out whether something changed.
 
 Nothing saves on its own, and the viewer never writes back to the file, stream or URL a document
 came from: edits you don't save are gone when the document closes. `SaveAsync` and
@@ -227,13 +231,17 @@ with an empty undo history, and a protected original needs its password in the o
 A save first waits for changes already on their way to the engine. It also finishes an ink drawing
 that waits for its next stroke, and writes text you sent to a text box with
 <xref:EmbedPDF.AnnotationDraftsCapability.DraftContentsAsync*>. Use that call for text boxes only:
-what you send to a note or another annotation is dropped, with no error. Two things aren't in the
-file unless you commit them first:
+what you send to a note or another annotation is dropped, with no error. Three things aren't in the
+file unless they're finished first:
 
 - Text in an editor of your own, for a form field or a note, that you haven't sent yet.
 - A polygon or polyline that's still being clicked. Call
   <xref:EmbedPDF.AnnotationDraftsCapability.FinishCreationDraftAsync*> on `GetDrafts()`, or leave
   the shape out.
+- A callout or distance line that waits for its next click. `FinishCreationDraftAsync` doesn't finish
+  one, only the click does. If
+  <xref:EmbedPDF.AnnotationDraftsCapability.HasCreationAwaitingClickAsync*> is still `true` after that
+  call, ask the user whether to go back and place the shape or to lose it.
 
 > [!NOTE]
 > A change the engine refuses doesn't fail the save. The file is written without it, and an
@@ -247,8 +255,14 @@ after a save. Count the edits yourself, from the events of the plugins you insta
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#unsaved-changes)]
 
+Before you close, finish what's still in progress. `askToDropShape` is your own prompt, and returns
+`true` to close without the shape:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#ready-to-close)]
+
 Start following right after the open, since it sees only changes made from then on. Here
-`annotations`, `form` and `history` are the document's capabilities, and `askToSave` your own prompt:
+`annotations`, `form` and `history` are the document's capabilities, `closeRequested` returns when the
+user closes the window, and `askToSave` is a prompt of yours too:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#follow-changes)]
 
@@ -265,7 +279,8 @@ Four calls change the file without an event you can count: `UpdateWidgetAsync`, 
 capability. Call `MarkChanged` after each.
 
 A drawing or text that's still in progress raises no event until it's committed, which is why the
-example finishes it before it reads `HasChanges`. Text in an editor of your own isn't known to the
+example finishes it before it reads `HasChanges`. A shape that waits for a click never raises one, so
+`HasChanges` can't warn about it. Text in an editor of your own isn't known to the
 viewer at all: send it first.
 
 ## Print
@@ -284,6 +299,13 @@ rather than text, with the annotations the screen shows whatever their `Print` f
 <xref:EmbedPDF.DocumentPermission.PrintHigh> is refused, the PDF's author allows only a
 low-resolution print. The example prints nothing then, because `lp` prints at full quality: render
 at 150 dpi or less instead.
+
+To print only some pages, add `-P` and a list such as `2-4,7` to the arguments of `lp`. For any other
+print path, hand over the bytes of [`ExtractAsync`](document-structure.md#extract-pages) instead of
+the save. That PDF has just the pages you name, but it shows every layer, also one the source hides,
+and has no password, so delete the file afterwards as the example does. To print without annotations,
+render the pages with `IncludeAnnotations = ContentInclusion.Never`. Form fields have [a setting of
+their own](rendering.md#annotations-and-form-fields).
 
 For a print button inside the PDF itself, see
 [Handle web links, alerts and printing](actions.md#handle-web-links-alerts-and-printing).

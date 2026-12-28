@@ -219,7 +219,9 @@ turn them on:
 so a clock change during a long session isn't picked up; a plain `ActionsConfig` gives them UTC.
 Setting `Enabled` without an engine makes every script fail with a message that starts
 `[actions] no script sandbox`. Changing `Enabled` later, with `UpdateSettingsAsync`, counts for the
-documents you open after that.
+documents you open after that. `IsScriptingEnabledAsync` on the capability says whether scripts are on
+for this document, so you can tell the user when totals aren't calculated. It's `true` without an
+engine too, although every script then fails.
 
 Once on, scripts also run without a click: when the pointer moves over a button, and as the document
 opens, saves or prints. `Block` for `JavaScript` in an <xref:EmbedPDF.ActionPolicyPatch> stops
@@ -243,7 +245,7 @@ The other two don't:
   whatever the policy says. One from a click script does go through the policy.
 
 Refuse the print in your handler, and leave JavaScript off for a file whose resets you can't accept.
-A script can't reach the network: `app.launchURL` and `mailDoc` do nothing and report
+A script can't reach the network: `app.launchURL`, `getURL` and `mailDoc` do nothing and report
 `BlockedNetwork`. It has no file access and no .NET types. The API is the part of Acrobat's
 JavaScript that forms use. A few calls outside it, such as `app.beep`, report `UnsupportedApi` and
 the script goes on. Any other missing call throws, which stops the script and raises `ScriptFailed`.

@@ -9,13 +9,17 @@ native engine that ships inside the packages.
 
 ## Install
 
-The packages come from a GitHub Packages NuGet feed, which needs a token with `read:packages`
-even to read. Add the feed to your `nuget.config` as
+The packages are `.nupkg` files on the release [C# viewer
+0.0.0-dotnet.12](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/releases/tag/0.0.0-dotnet.12),
+which need no account. Download them into a folder and add it to your `nuget.config` as
 [Installing](/docs/native/dotnet/articles/installing) shows, then reference the viewer:
 
 ```xml
-<PackageReference Include="EmbedPDF" Version="0.0.0-dotnet.<n>" />
+<PackageReference Include="EmbedPDF" Version="0.0.0-dotnet.12" />
 ```
+
+They're under the Apache License 2.0. The PDFium inside has [its own
+notice](/docs/native/dotnet/articles/installing#license), which your app's credits should include.
 
 ## Quick start
 
