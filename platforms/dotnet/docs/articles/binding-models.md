@@ -95,6 +95,13 @@ mark text, such as `Highlight`, are registered only when `Selection` is on too. 
 tools are listed but draw nothing until you add the [`Measurement`
 plugin](drawing-tools.md#measure). The default is `ReaderFeatures.All`, every flag above.
 
+The features are fixed when you make the `PdfReaderModel`, so a user who upgrades gets a new model.
+[Turning commands off](commands-and-panels.md#turn-commands-off) works at any time.
+
+Leaving out `Tools` takes away the drawing tools only. Annotations already in the file still show,
+because they're part of each page's picture. To hide them, render with
+[`IncludeAnnotations`](rendering.md#annotations-and-form-fields) set to `Never`.
+
 For a plugin no feature installs, pass `configure`, which adds to the reader's options. Then make
 its model from `Session.Viewer` and `Session.Document`, as
 [Getting started](getting-started.md#6-add-an-outline) does for the outline.
@@ -218,9 +225,15 @@ to the page as shown. Its page list is a snapshot, so make a new model after a p
 rotates, inserts or removes pages.
 
 To mark the page your user is on and go to the one they click, add the `Stage` plugin. `stage` is the
-reader's <xref:EmbedPDF.Models.StageReaderModel> and `markCurrent` redraws your list:
+reader's <xref:EmbedPDF.Models.StageReaderModel> and `markCurrent` redraws your list and scrolls it to
+that page:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/BindingModels.cs#thumbnail-strip)]
+
+A page picker, for printing or extracting a few pages, needs no stage. Here `draw` shows one cell with its
+picture and number, and `picked` is your code:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/BindingModels.cs#page-picker)]
 
 An edit doesn't replace a thumbnail by itself. `GetRevision` rises for the page, and you call
 `LoadAsync` again. Do the same when `GetImage` answers `null` for a page you loaded earlier: the
