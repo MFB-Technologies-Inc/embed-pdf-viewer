@@ -83,9 +83,9 @@ The same text is a way to store a session: keep it, and apply it after the next 
 file, before any live change. Keep it whole. A deleted annotation stays in it as a record, and that
 record is what stops an old copy from bringing the annotation back.
 
-Your server can keep the shared copy without opening the PDF. Store one row for each record's `key`, replace it when a
-newer record comes (in its JSON, a higher `rev.n`, or the same `n` and a `rev.session` that sorts later), and keep deletions as rows. A copy that joins gets all the rows as one
-``SyncSnapshot``.
+Your server can keep the shared copy without opening the PDF. Store one row for each record's `key`, replace it
+when a newer record comes (in its JSON, a higher `rev.n`, or the same `n` and a `rev.session` that sorts later),
+and keep deletions as rows. A copy that joins gets all the rows as one ``SyncSnapshot``.
 
 ### Check whose change it is
 
@@ -149,8 +149,8 @@ The answer decides every key in the submission exactly once. The row the server 
 `records`, and a key it has no row for goes in `none`. To accept an edit, answer with its record
 under a revision of your own, as step 5 below says. To refuse it, answer with the row you already had, and the annotation
 goes back to that. With its key in `none`, a new annotation disappears, and one that came with the file goes back to how
-the file has it, also after a deletion. Other people's rows arrive through `ServerDocumentSync.apply(_:origin:)`, which has no author
-because the server already decided.
+the file has it, also after a deletion. Other people's rows arrive through
+`ServerDocumentSync.apply(_:origin:)`, which has no author because the server already decided.
 
 This receives those rows:
 
