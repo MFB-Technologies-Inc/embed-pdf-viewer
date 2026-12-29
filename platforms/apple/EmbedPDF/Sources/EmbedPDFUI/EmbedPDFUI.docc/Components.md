@@ -87,12 +87,24 @@ Past that zoom it lays detail tiles over the visible part of the page once the z
 small print stays sharp. Set the model's `drawsDetailTiles` to `false` to keep only the capped
 image, which goes soft at deep zoom but holds no tiles.
 
+| View | Tiles | Annotations and form fields |
+|---|---|---|
+| ``PageImageView`` | no | always drawn |
+| ``TiledPageImage`` | yes | annotations unless its `TiledPageModel` has `includeAnnotations: false`; fields always |
+| ``ThumbnailCell`` | no | always drawn |
+
+They draw only what the user may see. To leave out more, render the page yourself with `RenderCapability.renderPage(_:options:)`.
+
 ## Thumbnails
 
 ``ThumbnailStrip`` shows a scrolling strip of page thumbnails over a `ThumbnailModel`. Make one
 model per page list and give the strip the same `pages`. A cell loads its thumbnail when it
-appears and again when the engine invalidates its page. ``ThumbnailCell`` is the strip's cell, public
-for layouts of your own, such as an adaptive grid.
+appears and again when the engine invalidates its page. Its cells are 96 points across the strip, always.
+``ThumbnailCell`` is the strip's cell, public
+for layouts of your own, such as an adaptive grid, and takes a `size`. Neither draws a page number, though VoiceOver reads one, so put a
+`Text` under your own cells:
+
+@Snippet(path: "EmbedPDF/Snippets/Components/PagePicker")
 
 Beside a reader, give the strip the session's pages and go to the page that's tapped:
 
@@ -192,12 +204,18 @@ confirmations and file operations belong to the model they were given, so giving
 model drops what was pending.
 
 - ``OutlinePanel`` follows a bookmark through the stage when it's tapped. Pass `onActivation` for
-  outcomes you handle, such as a web address.
+  outcomes you handle, such as a web address. It has Reload and Add bookmark, and a long press or a right-click on a row
+  opens Select, Edit, Add child, Add sibling, Move and Delete. Without the right to edit, Add is disabled and only Select is left in
+  the menu.
 - ``AttachmentPanel`` reads picked files off the main actor and balances security-scoped access
   to them. Saving starts only after an explicit Save copy, and removing asks first. A file saves
-  through ``AttachmentExportDocument`` as `.data`, with its original name and extension.
+  through ``AttachmentExportDocument`` as `.data`, with its original name and extension. It has Reload, Import files, Show on
+  page, Save copy and Remove, the last two for one selected file, and disables what the user may not do. It takes no dropped
+  files: put a `dropDestination(for:)` around it and pass the bytes to `AttachmentCapability.add(_:)`.
 - ``HistoryControls`` clears its "submitting" state as soon as an undo or redo call returns,
   which is before the engine confirms it.
+
+None of them takes a button of yours inside, so put yours above or below the panel.
 
 These three are all the panels there are. Comments, annotation styles, stamps, signatures, redaction
 and measurement have capabilities in `EmbedPDF` and no view here.
