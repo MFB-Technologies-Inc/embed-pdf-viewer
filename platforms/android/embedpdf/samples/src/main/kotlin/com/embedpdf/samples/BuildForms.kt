@@ -17,6 +17,7 @@ import com.embedpdf.FormFieldPatchKey
 import com.embedpdf.FormFieldRef
 import com.embedpdf.FormRepeatOptions
 import com.embedpdf.FormRepeatPagesAll
+import com.embedpdf.FormRepeatPagesList
 import com.embedpdf.FormSettingControl
 import com.embedpdf.FormSettingsPatch
 import com.embedpdf.FormWidgetLayout
@@ -283,5 +284,73 @@ suspend fun repairForm(viewer: PdfViewer, document: DocumentInfo) {
     val report = JSONObject(viewer.form(document).repair(bakeAppearances = true))
     println("${report.getInt("fieldsLinked")} fields and ${report.getInt("widgetsLinked")} widgets linked")
     println("${report.getInt("fieldsUnrepairable")} fields can't be repaired")
+    // endregion
+}
+
+/** Creates fields with the settings only JSON has. */
+suspend fun createFromJson(viewer: PdfViewer, document: DocumentInfo, page: PageRef) {
+    // region json-fields
+    val form = viewer.form(document)
+    val on = """{"kind":"objectNumber","objectNumber":${page.pageObjectNumber}}"""
+    // A whole radio group in one step. Once a button is chosen, one always is.
+    form.create(
+        """{"kind":"radio","name":"delivery","noToggleToOff":true,"widgets":[
+            {"page":$on,"rect":{"x":72,"y":400,"width":16,"height":16},"exportValue":"mail"},
+            {"page":$on,"rect":{"x":72,"y":424,"width":16,"height":16},"exportValue":"pickup","checkStyle":"star"}]}""",
+    )
+    // Six cells, one character in each. Without `comb`, `multiline` or `password` go in the same place.
+    form.create(
+        """{"kind":"text","name":"code","comb":true,"maxLength":6,
+            "widgets":[{"page":$on,"rect":{"x":72,"y":452,"width":120,"height":24}}]}""",
+    )
+    // A button with its look and its action from the start.
+    form.create(
+        """{"kind":"pushbutton","name":"clear","widgets":[{"page":$on,
+            "rect":{"x":72,"y":488,"width":120,"height":28},
+            "caption":"Clear the form","fontSize":11,"color":"#6b7280","interiorColor":"#e5e7eb",
+            "actions":{"activate":{"type":"reset-form","fields":null,"exclude":false}}}]}""",
+    )
+    // endregion
+}
+
+/** Shows a field's number as an amount in euros. */
+suspend fun showAsAmount(viewer: PdfViewer, document: DocumentInfo, price: FormFieldRef) {
+    // region amount
+    // Two decimals, a comma between the thousands, a minus sign, and the sign in front.
+    val script = """AFNumber_Format(2, 0, 0, 0, "€ ", true);"""
+    val action = JSONObject().put("type", "javascript").put("script", script)
+    // The page shows € 1,234.50. The value stays 1234.5.
+    viewer.form(document).update(price, JSONObject().put("actions", JSONObject().put("format", action)).toString())
+    // endregion
+}
+
+/** Gives the signing date another pattern, for documents opened from now on. */
+suspend fun setSigningDatePattern(viewer: PdfViewer, document: DocumentInfo) {
+    // region date-tool
+    viewer.form(document).updateSettings(
+        FormSettingsPatch(
+            toolsJson = """[{"id":"signer-date-signed","field":{"format":{"kind":"date","pattern":"dd/mm/yyyy"}}}]""",
+        ),
+    )
+    // endregion
+}
+
+/** Copies what's selected in design mode and selects the copies. */
+suspend fun duplicateSelection(viewer: PdfViewer, document: DocumentInfo) {
+    // region duplicate-selection
+    val form = viewer.form(document)
+    val fields = form.selectedFields().map { it.fieldRef }
+    if (fields.isEmpty()) return
+    val copies = form.duplicate(fields, FormDuplicateOptions(offset = Point(x = 12.0, y = 12.0)))
+    viewer.annotations(document).selection.select(copies.fields.flatMap { it.widgets }.mapNotNull { it.annotationRef })
+    // endregion
+}
+
+/** Repeats a field on pages 3 to 8. */
+suspend fun repeatOnSomePages(viewer: PdfViewer, document: DocumentInfo, field: FormFieldRef) {
+    // region repeat-some
+    val pages = viewer.pages(document).map { it.page }
+    // Pages 3 to 8. The list counts from 0.
+    viewer.form(document).repeat(field, FormRepeatOptions(FormRepeatPagesList(pages.drop(2).take(6))))
     // endregion
 }
