@@ -446,7 +446,7 @@ A write that throws sends no event. When the form layer made it, the error is in
 > does an undo or redo that brings a field back, or ``FormCapability/reorderCalculations(_:to:)``. When you sync or save a form's
 > design, compare ``FormCapability/snapshot()`` with the last one you kept.
 
-``PDFViewer/save(_:)`` writes the answers as ordinary form values, so other PDF apps open the form filled in.
+``PDFViewer/save(_:mode:)`` writes the answers as ordinary form values, so other PDF apps open the form filled in.
 
 ## Permissions
 
