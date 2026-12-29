@@ -332,12 +332,10 @@ class UnsavedChanges {
     // One at a time, or an older save could finish last and replace a newer one.
     suspend fun save(viewer: PdfViewer, document: DocumentInfo, output: File) {
         saving.withLock {
-            val drafts = viewer.annotations(document).drafts
-            drafts.finishCreationDraft()
-            // A callout or a distance line. Only its next click finishes it.
-            if (drafts.hasCreationAwaitingClick()) throw IOException("a shape still waits for its next click")
             val change = _lastChange.value
             writeWhole(output, viewer.save(document))
+            // A shape the user is still clicking isn't in the file, so the flag stays.
+            if (viewer.annotations(document).drafts.hasCreationAwaitingClick()) throw IOException("a shape isn't finished yet")
             // Only now, so a save that fails or is cancelled leaves it. A change made meanwhile stays unsaved.
             _lastChange.compareAndSet(change, null)
         }

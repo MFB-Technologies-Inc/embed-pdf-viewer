@@ -163,7 +163,7 @@ several creates or updates into one.
 | `AnnotationEventResynced` | The list was read again, for all pages or for those in `pages`. Read yours again too. It comes once after a document opens, with no `AnnotationEventCreated` for what the PDF already has, and after redactions are applied. |
 | `AnnotationEventWriteFailed` | A change was refused and taken back. It carries the refs and the error. For a change made by hand it's the only sign, because no call of yours throws. |
 | `AnnotationEventSelectionChanged` | Other annotations are selected |
-| `AnnotationEventDraftChanged` | A polygon or polyline the user is drawing got a point, was finished or was dropped |
+| `AnnotationEventDraftChanged` | Something being drawn, moved or resized changed, or ended. `draft` is set only for a polygon or polyline the user is drawing |
 | `AnnotationEventEditingChanged` | A text box opened for typing, or closed |
 | `AnnotationEventHoverChanged` | A mouse or stylus moved onto an annotation, or off it |
 | `AnnotationEventThreadChanged` | This viewer changed the thread of `rootRef` with a call on `threads`: a reply, a comment's text, a review state, a mark or a deletion. The same change through `update` or `delete` sends only the updated or deleted event. |

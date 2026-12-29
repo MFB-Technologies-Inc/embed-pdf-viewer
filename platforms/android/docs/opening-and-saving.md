@@ -644,12 +644,10 @@ class UnsavedChanges {
     // One at a time, or an older save could finish last and replace a newer one.
     suspend fun save(viewer: PdfViewer, document: DocumentInfo, output: File) {
         saving.withLock {
-            val drafts = viewer.annotations(document).drafts
-            drafts.finishCreationDraft()
-            // A callout or a distance line. Only its next click finishes it.
-            if (drafts.hasCreationAwaitingClick()) throw IOException("a shape still waits for its next click")
             val change = _lastChange.value
             writeWhole(output, viewer.save(document))
+            // A shape the user is still clicking isn't in the file, so the flag stays.
+            if (viewer.annotations(document).drafts.hasCreationAwaitingClick()) throw IOException("a shape isn't finished yet")
             // Only now, so a save that fails or is cancelled leaves it. A change made meanwhile stays unsaved.
             _lastChange.compareAndSet(change, null)
         }
@@ -657,7 +655,8 @@ class UnsavedChanges {
 }
 ```
 
-Keep `changes`, the object you make of this class, beside the viewer in a ViewModel, and run `observe` in its scope. In a `remember`, a rotation would forget the edits.
+Make a new object of this class, `changes` below, for each document you open. Keep it beside the viewer in a ViewModel, and run `observe` in its scope. In a `remember`, a rotation would forget the edits.
+An object used again closes the next document at once, and one shared by two open documents forgets the edits of one when the other is saved.
 Launch `observe` before the user can edit, since it sees only the changes made while it collects.
 Merge in a flow for each other plugin that edits: outline, attachments, metadata, redaction,
 measurement and signatures each have an `observeEvents()` of their own. From measurement, keep only
@@ -670,12 +669,12 @@ no event this class listens for. Set the flag yourself after `repair`, `updateWi
 `reorderCalculations`, and an annotation `reorder` of form boxes. Moving, resizing, turning or
 restyling a form box in design mode is silent too, by touch or through the annotation selection, and a
 touch makes no call you could set the flag after. So count the document as changed while design mode is
-on, and after it, until a save made with design mode off. Changes made by your own code count too, and so do those of a script the PDF runs as it opens: clear the flag with `forget()` after your
-own setup if they shouldn't. Otherwise the flag errs on the side of asking. A drawing the user cancelled and a text editor that was only opened count too. A drawing that the save itself finishes still counts as a change after it, and so do an undo
+on, and after it, until a save made with design mode off. Changes made by your own code count too, and so do those of a script the PDF runs as it opens: launch `observe` after your
+own setup if they shouldn't, or call `forget()`, which can miss the last of them. Otherwise the flag errs on the side of asking. A tap that only selects an annotation counts for a user who may change it, and so do a drawing the user cancelled and a text editor that was only opened. A drawing that the save itself finishes still counts as a change after it, and so do an undo
 back to the saved state and what a script in the PDF changes at every save.
 
-`save` finishes a polygon or a polyline the user is still clicking, and drops one with too few corners. While a callout or a distance line waits for
-its next click, it throws.
+While a polygon, polyline, callout or distance line isn't finished, `save` writes everything else and then throws, so the
+flag stays.
 
 This puts a dot before the title and turns the Save button on while there's something to save:
 
