@@ -99,7 +99,9 @@ library has no printer to send it to.
 [Replace it](commands-and-tools.md#replace-a-built-in-command) with a command that prints the saved bytes.
 
 `doc.forms.script` guards writing a script, not running one. A form's scripts run without it, but one
-you write into a field runs for everyone who opens the file later.
+you write into a field runs for everyone who opens the file later. That's why `doc.forms.modify` doesn't include it: a
+script can change what those people type or hide a field, and in another PDF app a script or a submit button can send
+their answers to any address. Give it only to people you would let write code for your users. The default scope has it.
 
 Links are read apart from the other annotations when the viewer has no annotation plugin. They can then
 be listed and followed without `doc.annotate.read`.
@@ -287,8 +289,50 @@ nothing. So ask `interaction.canUseTool(id)` before you offer a tool. The reader
 does, and disables the ones that would fail. The snapshot tool is the exception:
 `canUseTool(ToolId.SNAPSHOT)` is always `true`, so ask `render.canSnapshot()`.
 
-The answers can change while a document is open, when it's unlocked or signed. Ask again when
-[`observeStateRevisions()`](concepts.md#watch-events-and-handle-errors) emits.
+The answers can change while a document is open, when it's unlocked or signed, and with the annotation that's selected.
+Ask again when [`observeStateRevisions()`](concepts.md#watch-events-and-handle-errors) emits, as these buttons do:
+
+<!-- sample: PermissionScreens.kt#follow-checks -->
+```kotlin
+/** Drawing tools, and a delete button for the selected annotation, each on only while it would work. */
+@Composable
+fun AnnotationBar(viewer: PdfViewer, document: DocumentInfo) {
+    val scope = rememberCoroutineScope()
+    var canDraw by remember(document.id) { mutableStateOf(false) }
+    var deletable by remember(document.id) { mutableStateOf<AnnotationRef?>(null) }
+    LaunchedEffect(viewer, document.id) {
+        attempt {
+            val annotations = viewer.annotations(document)
+            // Selecting, locking, unlocking and signing all change the answers.
+            viewer.observeStateRevisions().onStart { emit(0) }.collect {
+                canDraw = annotations.canCreate()
+                deletable = annotations.selected().singleOrNull()?.annotationRef?.takeIf { annotations.canDelete(it) }
+            }
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        for ((label, tool) in listOf("Draw" to ToolId.INK, "Box" to ToolId.SQUARE)) {
+            BasicText(
+                label,
+                Modifier.clickable(enabled = canDraw) {
+                    scope.launch { attempt { viewer.toolSwitcher(document).activateTool(tool) } }
+                },
+            )
+        }
+        val ref = deletable
+        BasicText(
+            "Delete",
+            Modifier.clickable(enabled = ref != null) {
+                // The answer can be out of date by now, so a refusal is still possible.
+                scope.launch { attempt { ref?.let { viewer.annotations(document).delete(it) } } }
+            },
+        )
+    }
+}
+```
+
+`attempt` is a function of your own that catches a `PdfException` and logs it. A call can still be refused after a check
+said yes, so handle its error too.
 
 [`PdfException`]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-pdf-exception/index.html
 
