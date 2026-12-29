@@ -30,7 +30,11 @@ val config = ViewerConfigBuilder()
 Design mode is on while `ToolId.FORM_EDIT` or a field tool is active. The pointer, `PAN` and
 `FORM_FILL` fill the form in, and any other tool only shows it. In `PdfReader` only the default tool, which is
 the pointer unless you change it, does: under `PAN` or `FORM_FILL` a tap on a field does nothing. Call
-`activateDefaultTool()` to go back to filling in. In a suspend function, use the
+`activateDefaultTool()` to go back to filling in. For a Design switch or a bar of form tools, ask
+`form.isDesigning()` again on each `InteractionEventToolChanged` instead of comparing tool ids: it's `true`
+under [a field tool of your own](#make-a-tool-of-your-own) too. It needs `canDesign()` and the annotation
+plugin. If one is missing, a design tool still turns on, but it selects nothing, and the fields show and take
+no input. In a suspend function, use the
 started `viewer` and open `document` to switch.
 
 <!-- sample: BuildForms.kt#design-mode -->
@@ -49,7 +53,14 @@ println("designing: ${viewer.form(document).isDesigning()}")
 In design mode a tap selects a field instead of filling it in. `form.selectedField()` and
 `form.selectedFields()` return the selected fields, and the calls on
 `viewer.annotations(document).selection` work on their boxes: `rotate(90.0)`, `resetRotation()` and
-`delete()`. `delete()` removes the selected boxes, and a field whose every box is selected goes whole. Outside design mode the annotation plugin doesn't know the boxes, and a change that names
+`delete()`. `update` changes their [look](#style-a-widget). Fields and annotations selected together move as
+one undo step, and [a small box](annotations.md#change-the-settings) has handles at its corners only. A
+field has no rotation handle and turns in quarter turns only, because a PDF can't store another angle for
+it: `rotate(45.0)` does nothing. Several fields turn about their common middle, and one that would leave the
+page is moved back in.
+
+`delete()` removes the selected boxes, and a field whose every box is selected goes whole. Outside design
+mode the annotation plugin doesn't know the boxes, and a change that names
 one throws `not-found`. `PdfReader` needs its `TOOLS` feature to place fields, and
 [you draw the selection outline](compose-reader.md#select-move-and-resize-annotations).
 
@@ -288,6 +299,11 @@ A tap on an empty part of the page places a field of the size below, and a drag 
 on a field or an annotation selects or moves that instead. The new field is selected and the tool stays
 active, so the next tap on an empty part places another. To go back to `FORM_EDIT` after each field, set
 `"afterCreate": {"tool": "default"}` in the [annotation settings](annotations.md#change-the-settings). Fields are named after their kind: `text_1`, `text_2`.
+`PdfReader` shows no preview under a mouse or stylus: [ask for one and draw
+it](annotations.md#show-where-it-lands).
+
+On a page that's shown turned, the field gets the tool's size as people see the page, and reads upright
+there. The turn is saved in the PDF as a quarter turn, so other apps show it too.
 
 | Tool | Field | Size of a tap, in points |
 | --- | --- | --- |
@@ -310,7 +326,8 @@ active, so the next tap on an empty part places another. To go back to `FORM_EDI
 The tools with no constant take their id as text. Use the `form-` tools for a form that anybody
 fills in: their boxes have a border and a background, and aren't required. Use the `signer-` tools
 for a document you send out to be signed. Their boxes have neither, so the page looks finished once
-it's filled in. They come with a [purpose](#say-what-a-field-is-for), and all but the date are
+it's filled in: an empty one prints nothing. They come with a [purpose](#say-what-a-field-is-for), and all
+but the date are
 required.
 
 ### Give fields to a signer
@@ -331,9 +348,15 @@ form.setDesignAssignment(signer)
 
 Pass `FormFieldAssignmentAnyone` for fields any signer may fill in, or `FormFieldAssignmentUnassigned`
 to take a field back. A signature field and a date of signing always need a person: giving one to
-anyone throws `invalid-input`, and while the design assignment is anyone their tools place nothing.
+anyone throws `invalid-input`, and while the design assignment is anyone their tools place nothing. Turn
+those buttons off then, and use a plain date field for a date that isn't one person's. The initials tool
+does place a field for anyone, and the first signer who fills it in does so for all. `assign` returns the
+fields as they are now and skips those that already have the assignment. When it can't give one of them, it
+throws and changes none.
 Giving a field to a group needs `fields:set-group:group=<id>` or `fields:set-group:all`, except the
-user's own group. Giving it to anyone needs `fields:set-group:all`. Taking it back needs neither.
+user's own group. Giving it to anyone needs `fields:set-group:all`. Taking it back needs neither, and
+neither does writing the assignment a field already has, so you can save a whole settings form when only the
+name changed.
 
 [Place the fields](signing-flow.md#place-the-fields) creates each signer's fields from code, and says
 what the signing tools' fields do later.
@@ -361,9 +384,21 @@ viewer.interaction(document).activateTool(ToolId("vat-number"))
 return document
 ```
 
-`defaults` takes the [look keys](#style-a-widget). The list replaces the one you set before, so send
+`defaults` takes the [look keys](#style-a-widget). `field` takes what `create` takes as JSON, except the
+kind, the name, the boxes and the group. The list replaces the one you set before, so send
 all your tools each time. An entry with a built-in tool's id and no `extends` changes that tool.
 Documents that are already open keep the tools they have.
+
+The date of signing uses the pattern `yyyy-mm-dd`. This gives its tool another one:
+
+<!-- sample: BuildForms.kt#date-tool -->
+```kotlin
+viewer.form(document).updateSettings(
+    FormSettingsPatch(
+        toolsJson = """[{"id":"signer-date-signed","field":{"format":{"kind":"date","pattern":"dd/mm/yyyy"}}}]""",
+    ),
+)
+```
 
 > Note: `updateSettings` only checks that `toolsJson` is a JSON list. An entry with a mistake, such as
 > an unknown tool in `extends` or an id that's already taken, makes every document you open after it
@@ -412,7 +447,19 @@ say which box is checked, and a copy made by [`import`](#copy-a-design-to-anothe
 with `values` checks the first. Set the right one again with
 `setValue(FormValueInputValue(exportValue), ref)`. Leave out the bounds
 and the new box goes next in line after the last one, with the same size and look. A radio button
-you add without an `exportValue` gets the next free `Choice2`, `Choice3`. In `create` each needs one.
+you add without an `exportValue` gets the next free `Choice2`, `Choice3`. In `create` each needs one. No box
+can use `Off`.
+
+A new checkbox box is checked at once when the field already has its value. Where the page ends, the next
+box in line starts a new column. When a field names its values in a list (`/Opt`), the value of a new box
+joins that list.
+
+`create` throws `invalid-input` for a name the form already has, and for one that would be the parent or
+child of a field, such as `a.b` beside `a`. A `create` that throws has added nothing. In a document without
+a form, the first one makes the form. You can call `setValue` on the `fieldRef` it returns right away. JSON
+without `widgets` makes a field that shows on no page: place it later with `addWidget`, giving both `page`
+and `bounds`. `fields()` lists only fields, never the parents that dotted names make. Like every call that
+builds, `create` shows at once and returns when the change is written.
 
 `update` throws `invalid-input` for a member that doesn't belong to the kind. `create` with JSON checks
 less: an on or off setting of another kind, or a `defaultValue` on a kind that has none, is ignored without an
@@ -431,7 +478,9 @@ pass them to [`create` or `update` as JSON](#change-a-field).
 | `SIGNATURE` | | |
 
 `comb` puts one character in each of `maxLength` cells, so set both. `radiosInUnison` turns buttons with the same export
-value on and off together, and `noToggleToOff` keeps one chosen once one is.
+value on and off together, and `noToggleToOff` keeps one chosen once one is. A dropdown's `defaultValue` is
+an option's value, and a list's is a list of them, with more than one only under `multiSelect`. [A
+reset](forms-and-signatures.md#reset-fields) puts it in: a new dropdown or list starts empty.
 
 Every kind takes `name`, `alternateName`, `mappingName`, `readOnly`, `required`, `noExport`,
 `purpose`, `placeholder` and either `groupId` or `assignment`, not both. `FormCreateFieldInput` has
@@ -508,14 +557,26 @@ Acrobat too, and `false` turns it back. It needs only `doc.forms.modify`, althou
 already does something when it's pressed throws `invalid-input` until you remove that action. `takesImage` says the
 field takes a picture, and `hasImage` in its `detail` that it holds one. Setting one leaves the other.
 
+What makes an image field is one Acrobat script, `event.target.buttonImportIcon()`, as the press action of
+every box. The name, the layout and the picture don't matter. So a button without a box is none, and
+changing the press action of one box turns the whole field into an ordinary button. A tool that extends
+`form-image` or `signer-initials` places image fields too. A button that only shows a picture has no tint or
+placeholder and is never `missing`.
+
 To give a button a picture of its own, such as a logo, call `form.setButtonImage(ref, bytes)` with a
 PNG, a JPEG or a one-page PDF, and pass `null` to take it out. Undo doesn't cover that call, and
-anyone who may fill the button's field in may make it: `doc.forms.fill` is enough.
+anyone who may fill the button's field in may make it: `doc.forms.fill` is enough. It throws
+`permission-denied` for a field that's locked, and `invalid-input` for one that isn't a button. The picture
+is fitted whole and centered inside the border, and other PDF apps show it too. Every box of the button has
+it. One you add with `addWidget` gets it as well, with the last box's layout, and on an image field the
+press action.
 
 The picture shows only if the widget's `layout` has room for it. A button or image field you create from code
 without a `layout` gets `caption`, which hides it. Pass a `layout` to `create`, or change it with
 `form.updateWidget(widget, """{"layout":"image"}""")`. `image` shows the picture alone, and `caption-below`,
-`caption-above`, `caption-right`, `caption-left` and `caption-over` add the caption at that spot.
+`caption-above`, `caption-right`, `caption-left` and `caption-over` add the caption at that spot. A caption
+on its own is centered in the box, over its background and border. An icon button made in Acrobat reads the
+same way, with its `layout` and `hasImage`.
 
 ## Change a field
 
@@ -536,19 +597,27 @@ form.update(country, FormFieldPatch(options = listOf(FormChoiceOptionInput("Luxe
 
 `clear` takes `ALTERNATE_NAME`, `MAPPING_NAME`, `DEFAULT_VALUE`, `MAX_LENGTH`, `PURPOSE`, `FORMAT`,
 `GROUP_ID` and `PLACEHOLDER`. A new `name` replaces the last part of the full name, so
-`applicant.comments` becomes `applicant.remarks`. The field stays under its parent. New options drop a
+`applicant.comments` becomes `applicant.remarks`. The field stays under its parent. A `name` with a dot, or
+one that a field beside it has, throws `invalid-input`. So do another kind and `widgets`: `update` changes
+neither. New options drop a
 choice that's no longer among them, except in an editable dropdown, which keeps it as typed text. A `maxLength` below the length of the current value is
 refused.
 
 ### Say what a field is for
 
-`purpose` records what goes in a field. `form.purposes()` lists the ones the viewer knows: `name`,
-`email`, `organization`, `organization-title`, `date-signed`, `signature` and `initials`. You can
-write your own word too. The viewer keeps it but doesn't act on it.
+`purpose` records what goes in a field. `form.purposes()` lists the ones the viewer knows, each with a
+`label` in the viewer's language for a menu: `name` (the full name), `email`, `organization` (the company),
+`organization-title` (the job title), `date-signed` (the day they signed), `signature` and `initials`. You
+can write your own word too. The viewer keeps it but doesn't act on it, and has no label for it, so give
+such a field a `placeholder`. A purpose doesn't change the kind of field.
 
 An empty field shows its `placeholder`, or else the name of its purpose. Text fields, dropdowns,
-signature fields and image fields show one; checkboxes, radio buttons and list boxes don't. A
-placeholder is never the field's value and isn't exported. Both texts are
+signature fields and image fields show one; checkboxes, radio buttons and list boxes don't. While people
+fill in the form, only the user's own empty fields show it, and never one with a mark drawn in it. It
+appears as you wrote it, in no other language. The PDF, a copy and an
+[import](#copy-a-design-to-another-document) keep the purpose, the placeholder and the format, and other PDF
+apps ignore the first two. A placeholder is never the field's value and isn't among the exported values.
+Both texts are
 1 to 256 characters with no space at either end, or the call throws `invalid-input`.
 
 ### Dates and times
@@ -586,9 +655,12 @@ return viewer.form(document).create(
 | `tt` | `am` or `pm` |
 
 Lowercase `m` is the month and uppercase `M` the minutes. A date pattern uses each of day, month and
-year at most once, separated by spaces, `/`, `-`, `.` or `,`, and can end in a time.
-`FormFieldFormatTime` takes a time and nothing else. A pattern is at most 64 characters, and one that
-breaks a rule throws `invalid-input`. Month names are always English. For a menu of patterns,
+year at most once, separated by spaces, `/`, `-`, `.` or `,`, and can have a time before or after it. Two
+numbers can't touch, so `yyyymmdd` is refused, and so are weekdays, quoted words and any other letter.
+`FormFieldFormatTime` takes a time and nothing else: hours, `:MM`, and if you like `:ss` and `tt`. `HH.MM`
+and `MM` alone are refused. A pattern is at most 64 characters, and one that breaks a rule throws
+`invalid-input`. No call checks one beforehand, so call `update` and show the message. Month names are
+always English. For a menu of patterns,
 [`fieldSettings`](#build-a-settings-panel) lists Acrobat's own: 14 for dates, from `m/d` to `m/d/yy HH:MM`,
 and 4 for times.
 
@@ -596,8 +668,11 @@ Setting a format replaces the field's `format` and `keystroke` scripts, and undo
 set both a `format` and one of those scripts: that throws `invalid-input`. A format needs only
 `doc.forms.modify`, although the PDF stores it as scripts.
 
-A field formatted by a script the viewer doesn't recognize as a date or time reads as
-`FormFieldFormatOther`. You can't write that one, but clearing `FORMAT` removes it, scripts and all.
+The viewer recognizes a format when its script is one call of `AFDate_FormatEx`, `AFDate_Format`,
+`AFTime_FormatEx` or `AFTime_Format` and nothing else. A keystroke script alone is no format. Any other
+format script, such as one for a number or a percentage, reads as `FormFieldFormatOther`. To make one,
+[write the script](#scripts-and-calculations): `format` doesn't take it. Clearing `FORMAT` removes it, scripts
+and all.
 
 ### Scripts and calculations
 
@@ -703,7 +778,8 @@ form.update(field, JSONObject().put("required", true).toString())
 | `ASSIGNMENT` | A menu of `assignments` | `{"kind":"group","groupId":"buyer"}`, `{"kind":"anyone"}` or `{"kind":"unassigned"}` |
 | `FORMAT` | A menu of `formatKinds`, with `datePatterns` or `timePatterns` for each | `{"kind":"date","pattern":"dd/mm/yyyy"}`, or `null` |
 
-`label` is English, and `labelKey` is the key to translate it with. `groupId` lists the ids of the groups this
+`label` is English. To translate it, call `viewer.i18n().t(property.labelKey, fallback = property.label)`.
+`groupId` lists the ids of the groups this
 user may put the field in: show each by its label from `form.groups()`, and each purpose by its label from
 `form.purposes()`. When both `assignment` and `groupId` are listed, show only `assignment`: it covers the group
 too. A format that reads as `FormFieldFormatOther` has no pattern to show. Say so, and offer to clear it.
@@ -743,9 +819,15 @@ form.updateWidget(widget, """{"rotation":90}""")
 draws a check and a radio button a circle. A `readOnly` flag here is the box's own and stops nobody from filling it
 in: set the field's `readOnly` instead.
 
-Any other angle is refused. `rotation` by itself turns the whole box about its middle, so a wide field becomes a
+A signature box shows its border and background until it's signed or a mark is drawn in it. One with a mark
+refuses a new look with `invalid-input`, but you can still move and resize it.
+
+Any other angle is refused. `rect` by itself moves a turned box and keeps its turn. Acrobat's Orientation
+counts the other way round, so its 90 reads as `270` here. `rotation` by itself turns the whole box about
+its middle, so a wide field becomes a
 tall one. To turn only what's inside and leave the box where it is, send `box` along: the box before its turn,
-with the same middle and the sides swapped. For a field at 100, 100 that is 120 wide and 24 high, that's
+with the same middle and the sides swapped. No call works that out. For a field at 100, 100 that is 120 wide
+and 24 high, that's
 `{"rotation":90,"box":{"x":148,"y":52,"width":24,"height":120}}`. The tools place a field upright on a page that's shown turned. If you
 mean to turn the pages for good, do it before you place fields.
 
@@ -753,7 +835,7 @@ To place fields along the page before its rotation instead, change the tool afte
 in the viewer: `viewer.annotations(document).tools.register("""{"id": "form-text", "upright": false}""")`. For a [tool of your
 own](#make-a-tool-of-your-own), list it in `toolsJson` first and then register its `id` the same way. `upright` in `toolsJson` does nothing.
 
-To change which box is on top, stay in design mode and call
+Fields are always drawn above annotations. To change which box is on top, stay in design mode and call
 `viewer.annotations(document).reorder(refs, position)` with the widgets' refs, one page at a time.
 `FormCapability` has no call for it.
 
@@ -761,7 +843,8 @@ To change which box is on top, stay in design mode and call
 
 `actions` in the same JSON says what a widget does on an event: `activate`, `mouseDown`, `mouseUp`,
 `cursorEnter`, `cursorExit`, `focus`, `blur`, `pageOpen`, `pageClose`, `pageVisible` or
-`pageInvisible`. `null` removes one. They run only with the [actions plugin](#buttons-and-image-fields).
+`pageInvisible`. An event you leave out keeps its action, `null` removes one, and `"actions": null` removes
+them all. They run only with the [actions plugin](#buttons-and-image-fields).
 
 | `type` | Members |
 | --- | --- |
@@ -779,8 +862,9 @@ An action can have `next`, a list of actions that run after it. The last three t
 ## Copy, repeat and remove fields
 
 `duplicate` makes new fields with new names, `email_2` for `email`. A copy starts empty, unless you set `values`,
-which copies what's filled in too, except signatures. `offset` moves the copies, and `page` puts them on another
-page.
+which copies what's filled in too, except signatures. A button's picture counts as its value. `offset` moves
+the copies, and `page` puts them on another page. A copy stays in its original's group or assignment, so the
+user needs [the right to give it](#undo-events-and-permissions).
 
 <!-- sample: BuildForms.kt#duplicate -->
 ```kotlin
@@ -790,6 +874,25 @@ return copy.fields.single()
 
 `duplicateWidgets` copies boxes: a radio button becomes one more button of its group, and any other
 box becomes a new field. Boxes of one field that you copy together become one new field.
+In design mode `selection.duplicate()` does the same for the selected boxes, and selects the copies.
+`viewer.annotations(document).duplicate` never copies a box: it throws `invalid-input` in design mode and
+`not-found` outside it.
+
+To give design mode a Duplicate button that copies whole fields:
+
+<!-- sample: BuildForms.kt#duplicate-selection -->
+```kotlin
+val form = viewer.form(document)
+val fields = form.selectedFields().map { it.fieldRef }
+if (fields.isEmpty()) return
+val copies = form.duplicate(fields, FormDuplicateOptions(offset = Point(x = 12.0, y = 12.0)))
+viewer.annotations(document).selection.select(copies.fields.flatMap { it.widgets }.mapNotNull { it.annotationRef })
+```
+
+The result has the new `fields` and `widgets`, and `droppedJson` lists what was left out, with the [reasons
+of an import](#copy-a-design-to-another-document). A field the form doesn't have throws `not-found`. One
+call takes at most 10,000 fields, but copy fewer at a time: in our test on a computer, 500 fields took about
+30 seconds and 2,000 about 4 minutes.
 
 `repeat` puts a field at the same place on more pages. Initials are the usual case.
 
@@ -821,15 +924,19 @@ viewer.form(document).repeat(field, FormRepeatOptions(FormRepeatPagesList(pages.
 ```
 
 An image field repeats as a separate field per page, so each page gets its own initials. A field
-that holds a value repeats as more boxes of the same field, so filling in one fills in all. Set
+that holds a value, a checkbox and a radio group included, repeats as more boxes of the same field, so
+filling in one fills in all. A repeated radio group gets `radiosInUnison`, so its buttons go together on
+every page. Every box the field has on the page of its first box is repeated, at the same place as people
+see the page, also on a page that's shown turned. On a smaller page it's moved in from the edge. Set
 `repeatAs` to choose yourself. As boxes, pages that already show the field are skipped. As separate
 fields, only the page you repeat from is, so a second call adds a second set. A signature field can't
-repeat. `canRepeat(ref)` tells you beforehand.
+repeat. `canRepeat(ref)` tells you beforehand. One call takes at most 2,000 pages and makes at most 10,000
+boxes and fields. The result has `fields`, `widgets` and `droppedJson`, all empty when no page got anything.
 
 | Call | What goes |
 | --- | --- |
 | `delete(ref)` | The field and all its boxes |
-| `deleteWidget(widget)` | One box, from the page and from its field |
+| `deleteWidget(widget)` | One box, from the page and from its field. It returns the field, which stays even with no box left, or `null` for a box in no field. |
 | `removeWidget(widget, ref)` | One box leaves its field but stays on the page, in no field |
 
 In a PDF from another app, a field and its only box can be one object. Both widget calls then throw
@@ -837,8 +944,10 @@ In a PDF from another app, a field and its only box can be one object. Both widg
 
 ## Copy a design to another document
 
-`export` writes fields as JSON text: their settings, boxes, values, button pictures, scripts and
-calculation order. A field with `noExport` goes without its value or picture, and a signature field
+`export` writes fields as JSON text: their settings, boxes, values, button pictures, scripts, actions,
+calculation order and who created each. In the text, `fields` and `widgets` have an entry per field and per
+box, `calculationOrder` the refs of the calculated fields, `pages` the pages they use, and `resources` each
+button picture once. A field with `noExport` goes without its value or picture, and a signature field
 without its signature. `import` creates them in another document.
 
 `export(listOf(ref))` takes only the fields you name, each with its boxes on every page. It takes no pages: pass the
@@ -857,8 +966,8 @@ println("left out: ${result.droppedJson}")
 | Option | Values |
 | --- | --- |
 | `pages` | `"same"` (default) matches the document's own page refs, for the file the design came from. `"by-position"` matches first page to first page. A list of `{"from":…,"to":…}` page refs maps them yourself. |
-| `attribution` | `"restore"` (default) keeps who created each field and needs `doc.forms.import`. `"stamp"` records the current user, and needs the [right to give fields](#undo-events-and-permissions) to the groups they're in, or to anyone. Without it the import throws `permission-denied`. |
-| `values` | `false` leaves the fields empty |
+| `attribution` | `"restore"` (default) keeps who created each field and needs `doc.forms.import`. The groups come along whatever groups the user may give, and the current user is recorded as `importedBy` in `fieldsJson`. `"stamp"` records the current user, and needs the [right to give fields](#undo-events-and-permissions) to the groups they're in, or to anyone. Without it the import throws `permission-denied`. |
+| `values` | `false` leaves the fields empty, without button pictures |
 | `history` | `false` keeps the import out of undo, for fields your app adds itself |
 
 Every page the fields use must map to a page, or the import throws `invalid-input`. That includes a page a button
@@ -874,14 +983,25 @@ parts are left out instead, and listed in `droppedJson` with a `reason`:
 | `unsupported-kind` | A field of an unknown kind |
 | `no-field` | A box that belongs to no field |
 
+Without `doc.forms.script`, a date or time format, an image field and the actions that only change the view
+still come along: `goto`, `named`, `reset-form` and `hide`. A keystroke script of the field's own doesn't,
+and a button with Acrobat's picture script on only some of its boxes loses it. `duplicate` follows the same
+rule.
+
+Imported calculated fields join the end of the calculation order, in the bundle's order. Read the result from
+`form.snapshot()?.calculationOrder`.
+
 An entry's `ref` is the field in the bundle, and `widget` is there when it's about one box. With a `field`, such as
 `actions.calculate`, only that member was left out and the rest was imported. `refMapJson` in the result matches
 each field's ref in the bundle, `from`, to its new one, `to`.
 
 Exporting needs `doc.forms.read` and `doc.download`. A bundle can be 50 MB, with at most 10,000 fields
-and boxes together and 2,000 pages. The names and colors of groups aren't in it, so call `setGroups`
+and boxes together, 2,000 pages, 2,000 pictures and 16 MB of JSON beside the pictures. Past a limit,
+`export` and `import` throw `invalid-input` and name it in the message. `import` checks this first, and that
+the text is a bundle. The names and colors of groups aren't in it, so call `setGroups`
 again. You can keep a bundle and import it after an update of the package. Whatever an older one doesn't have gets a default:
-no purpose or placeholder, for instance. Nothing promises that a later release reads today's bundles, so keep the PDF as
+no purpose or placeholder, for instance. A format is then read from the field's scripts, and an assignment
+from its group. Nothing promises that a later release reads today's bundles, so keep the PDF as
 well. The bundle's `version` is 1, and any other throws
 `invalid-input`. So does a member of your own on the bundle or on an entry of its `fields` or `widgets`, beside the entry's `data`, so store your notes beside the text. The Kotlin API can't fill in a form from a bundle:
 [export the values](forms-and-signatures.md#store-values-and-fill-them-in-later) for that. It doesn't
@@ -899,19 +1019,51 @@ println("${report.getInt("fieldsLinked")} fields and ${report.getInt("widgetsLin
 println("${report.getInt("fieldsUnrepairable")} fields can't be repaired")
 ```
 
+The report also has `acroformCreated` (the document had no form and now has one), `appearancesBaked` (how
+many boxes were drawn) and `needsAppearancesCleared` (other apps no longer have to draw the fields
+themselves).
+
 `bakeAppearances` also draws each box that has no appearance of its own in the file, and redraws them
 all when the form's snapshot has `needsAppearances`. It leaves buttons and signature fields alone.
 Running a repair again changes nothing in the form. You can't undo a repair, or any change made before
-it, so repair before the user starts editing.
+it, so repair before the user starts editing. It sends one `FormEventResynced` and no event per field: read
+the fields again on it.
 
 ## Undo, events and permissions
 
-Each call is one undo step, an import or a repeat over many pages included. `observeEvents()` reports
+Each call is one undo step, an import or a repeat over many pages included. Undoing an import removes its
+fields, and redo brings them back with the same refs. `observeEvents()` reports
 `FormEventFieldCreated`, `FormEventFieldUpdated` and `FormEventFieldDeleted` for your own changes and for
-undo. Four changes have no form event: undoing a delete or redoing a create, `updateWidget`,
+undo. The first two carry the `field`, the third its `fieldRef`, and all have `originJson`. An import or a
+copy sends one `FormEventFieldCreated` per new field. Those of an import share the `id` of the `transaction`
+in `originJson`, with a `count`, so refresh once per batch. Four changes have no form event: undoing a
+delete or redoing a create, `updateWidget`,
 `reorderCalculations`, and changing which box is on top. Moving, resizing, turning or restyling a box by
 touch or through the annotation selection counts as `updateWidget`. For the first, collect `HistoryEventUndone` from the history plugin, which covers redo too. `FormEventDesignGroupChanged` and `FormEventGroupsChanged` tell a signer
 picker to update.
+
+A tool selects the field it places, but code doesn't. To select each new field, so the user can drag it:
+
+<!-- sample: FormDesigner.kt#select-new -->
+```kotlin
+val form = viewer.form(document)
+val selection = viewer.annotations(document).selection
+form.observeEvents().collect { event ->
+    val box = (event as? FormEventFieldCreated)?.field?.widgets?.firstOrNull()?.annotationRef
+    // Only design mode knows the boxes.
+    if (box != null && form.isDesigning()) selection.select(listOf(box))
+}
+```
+
+A new box of a field you already have needs its own call:
+
+<!-- sample: FormDesigner.kt#select-box -->
+```kotlin
+// Another box of a field sends no FormEventFieldCreated, so select it here.
+val added = viewer.form(document).addWidget(field, FormWidgetPlacement())
+val box = added.field.widgets.last().annotationRef ?: return
+viewer.annotations(document).selection.select(listOf(box))
+```
 
 | To | You need | Check |
 | --- | --- | --- |
