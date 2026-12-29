@@ -8,6 +8,39 @@ models from a `PDFViewer` and its capabilities, one set per open document, and g
 views. A view that observes a model runs the model's `task()` for you, so don't run it again: a
 second run of most models' `task()` supersedes the first.
 
+## One piece at a time
+
+Start with the pages alone. This is a whole reader that scrolls, zooms and does nothing else:
+
+@Snippet(path: "EmbedPDF/Snippets/Components/FirstReader")
+
+Text selection comes next. Its plugin needs `interaction()` beside it, and its model and the size of each page go to an
+overlay. `annotation()` is in the configuration for the highlighter further down:
+
+@Snippet(path: "EmbedPDF/Snippets/Components/ReaderStepByStep", slice: "selectionModel")
+
+@Snippet(path: "EmbedPDF/Snippets/Components/ReaderStepByStep", slice: "selectionView")
+
+You can now show `SelectablePages` in place of the `StageReaderView`, and select text with a long press and a drag. Zoom
+buttons need no plugin, since the stage does the work:
+
+@Snippet(path: "EmbedPDF/Snippets/Components/ReaderStepByStep", slice: "zoom")
+
+A highlighter button marks the selected text, and the page draws itself again with the highlight:
+
+@Snippet(path: "EmbedPDF/Snippets/Components/ReaderStepByStep", slice: "highlight")
+
+Saving returns the PDF as bytes, for you to write where you like:
+
+@Snippet(path: "EmbedPDF/Snippets/Components/ReaderStepByStep", slice: "save")
+
+The screen puts them together. `copyURL` is a file your app may write to:
+
+@Snippet(path: "EmbedPDF/Snippets/Components/ReaderStepByStep", slice: "screen")
+
+What you give up against ``PDFReaderView`` is everything not listed here: the password prompt, search, links, form
+fields and the drawing tools.
+
 ## The stage
 
 ``StageReaderView`` scrolls and zooms one document over a `StageReaderModel`. A drag pans, a
