@@ -218,6 +218,12 @@ For the second row, report your editor's selection with
 `UITextView` or `NSTextView` gives you the range directly. SwiftUI's `TextEditor` reports its
 selection only from iOS 18 and macOS 15.
 
+This editor does so before each format. Command-B, I and U aren't bound for you, so it binds them to its buttons:
+
+@Snippet(path: "EmbedPDF/Snippets/FreeText/FormatWhileTyping")
+
+The next letter typed drops the format again, as under Edit text on the page, above.
+
 `mixed` in ``AnnotationSelectionProps`` names the properties the selection doesn't agree on, such as
 `bold` for a box with one bold word. `valuesJson` still holds a value for them, so check `mixed` first
 and show a neutral state. Toggling a mixed format turns it on everywhere.
