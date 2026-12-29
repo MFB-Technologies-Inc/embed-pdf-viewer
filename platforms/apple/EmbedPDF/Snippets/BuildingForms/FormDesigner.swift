@@ -134,7 +134,8 @@ struct FormDesigner<Settings: View>: View {
             ToolPicker(model: tools, tools: palette) { Label(title($0), systemImage: "plus.rectangle") }
           }
         }
-        PDFReaderView(model: model) { page, session in
+        // Captured, so that the outlines are drawn again when the selection changes.
+        PDFReaderView(model: model) { [selection] page, session in
           DesignedFields(page: page, session: session)
           if let info = session.pageInfo(for: page) {
             SelectedBoxes(

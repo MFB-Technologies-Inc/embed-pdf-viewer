@@ -153,8 +153,8 @@ only Cancel helps there.
 ``AnnotationDraftsCapability/creationDraft()`` describes the unfinished shape. Its `draftJson` has
 `bounds`, `pointCount`, `minPoints` and `canFinish`, which is `true` from the third corner of a polygon
 and the second of a polyline. Finishing earlier drops the shape. To put the buttons beside the shape, decode `bounds`, a
-rectangle in page points, and place them in the page overlay with `StageVisiblePage`'s `localRect(_:info:)`, as the menu below
-does.
+rectangle in page points, mark that place in the page overlay with `StageVisiblePage`'s `localRect(_:info:)`, and put the
+buttons over the reader, as the menu below does.
 
 > Note: `finishCreationDraft()` returns `nil` even when it made the shape. The new annotation is
 > selected, so read it from ``AnnotationCapability/selected()``.
@@ -277,7 +277,7 @@ the original.
 ## Show the selection, and a menu
 
 The reader draws no outline and no handles, so without yours a user can't see what's selected. This
-draws both an outline and a menu in the page overlay:
+draws outlines in the page overlay, and a menu over the whole reader:
 
 @Snippet(path: "EmbedPDF/Snippets/AnnotationTools/MenuAboveTheSelection")
 

@@ -11,7 +11,8 @@ struct ReaderWithNextTag: View {
   @State private var next: FormFieldRef?
 
   var body: some View {
-    PDFReaderView(model: reader) { page, session in
+    // Captured, so that the tag is drawn again when `next` changes.
+    PDFReaderView(model: reader) { [next] page, session in
       if let form = session.form, let info = session.pageInfo(for: page),
         let item = form.items(on: page.page).first(where: { $0.fieldRef == next })
       {

@@ -103,13 +103,14 @@ the app: the snapshot isn't `Codable`.
 ## A menu over a selection
 
 The reader has a page overlay: your view over each visible page, in the page's frame. Convert the
-selection's rectangle with `localRect(_:info:)` and place your menu there, so it follows every scroll
-and zoom. <doc:Text> has one over selected text, and <doc:AnnotationTools> one over a selected
+selection's rectangle with `localRect(_:info:)` and put a clear view there, so it follows every scroll
+and zoom. Put the menu itself in an overlay over the whole reader, at that view's place. In the page overlay, a tap on a
+button also reaches the page and clears the selection before the button's action reads it. <doc:Text> has one over selected text, and <doc:AnnotationTools> one over a selected
 annotation.
 
 There's no helper that flips a menu below the selection or keeps it on screen, so clamp its position
-yourself. The same rectangle works for a `.popover`, which the system does place. A page's overlay isn't cut off at the page's edge, but
-the next page is drawn over what sticks out. Put a menu that can reach the bottom edge in an overlay over the whole reader.
+yourself, and hide it once the selection has scrolled out of the reader. The same rectangle works for a `.popover`, which the system does place. A page's overlay isn't cut off at the page's edge, but
+the next page is drawn over what sticks out.
 
 For a form field, ``FormCapability/widgetAnchor(_:)`` gives the box's page and rectangle.
 

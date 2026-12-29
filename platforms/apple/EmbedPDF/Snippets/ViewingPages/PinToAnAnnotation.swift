@@ -182,6 +182,7 @@ struct ReaderWithCheckableStamps: View {
             } label: {
               Image(systemName: isChecked ? "checkmark.square.fill" : "square")
                 .frame(width: frame.width, height: frame.height)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .position(x: frame.midX, y: frame.midY)

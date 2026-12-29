@@ -29,14 +29,28 @@ struct EditingReaderScreen: View {
             // The outlines are a picture: a drag has to reach the tool under them.
             .allowsHitTesting(false)
             if let first = boxes.first, !isDragging {
-              // One menu for the page, above the box around everything selected on it.
+              // Marks the box around everything selected on the page. The menu goes over the reader, below.
               let all = boxes.dropFirst().reduce(first) { $0.union($1) }
-              menu(for: session).offset(x: all.minX, y: max(0, all.minY - 48))
+              Color.clear
+                .frame(width: all.width, height: all.height)
+                .anchorPreference(key: SelectedBoxKey.self, value: .bounds) { $0 }
+                .offset(x: all.minX, y: all.minY)
+                .allowsHitTesting(false)
             }
           }
         }
       }
     )
+    // Not in the page overlay: a tap there also reaches the page, which clears the selection.
+    .overlayPreferenceValue(SelectedBoxKey.self) { anchor in
+      GeometryReader { geometry in
+        // Only while the box is in view, so that nobody deletes what they can't see.
+        if let anchor, let session, geometry.frame(in: .local).intersects(geometry[anchor]) {
+          let box = geometry[anchor]
+          menu(for: session).offset(x: box.minX, y: max(0, box.minY - 48))
+        }
+      }
+    }
     .task { await model.open(url) }
     .task(id: session?.document.id) { await follow() }
     .task(id: session?.document.id) { await followDrags() }
@@ -112,5 +126,13 @@ struct EditingReaderScreen: View {
 
   private var session: PDFReaderModel.Session? {
     if case let .ready(session) = model.phase { session } else { nil }
+  }
+}
+
+private struct SelectedBoxKey: PreferenceKey {
+  static var defaultValue: Anchor<CGRect>? { nil }
+  // With a selection on several pages, the first one gets the menu.
+  static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+    value = value ?? nextValue()
   }
 }
