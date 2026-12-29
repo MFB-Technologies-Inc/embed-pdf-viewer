@@ -1,6 +1,7 @@
 package com.embedpdf.samples
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
@@ -13,6 +14,7 @@ import android.print.PrintAttributes
 import android.print.PrintDocumentAdapter
 import android.print.PrintDocumentInfo
 import android.print.PrintManager
+import android.provider.DocumentsContract
 import android.system.Os
 import android.util.Log
 import androidx.activity.compose.BackHandler
@@ -75,9 +77,9 @@ import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.concurrent.thread
 import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -85,14 +87,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 
 // Opening and saving: bytes, URLs, content Uris, passwords, saving and the
 // editing layer.
@@ -293,6 +296,10 @@ suspend fun closeAndShutDown(viewer: PdfViewer, document: DocumentInfo) {
 class UnsavedChanges {
     private val _hasChanges = MutableStateFlow(false)
     val hasChanges: StateFlow<Boolean> = _hasChanges.asStateFlow()
+    private val _isSaving = MutableStateFlow(false)
+
+    /** True while a save runs. `hasChanges` is false by then, but the file isn't written yet. */
+    val isSaving: StateFlow<Boolean> = _isSaving.asStateFlow()
 
     /** Run it in one coroutine for as long as the document is open, and cancel that to stop. */
     suspend fun observe(viewer: PdfViewer, document: DocumentInfo) {
@@ -316,6 +323,7 @@ class UnsavedChanges {
 
     // One at a time, or an older save could finish last and replace a newer one.
     suspend fun save(viewer: PdfViewer, document: DocumentInfo, output: File) = saving.withLock {
+        _isSaving.value = true
         // Cleared first, so a change made while the save runs sets it again.
         val hadChanges = _hasChanges.getAndUpdate { false }
         try {
@@ -324,6 +332,8 @@ class UnsavedChanges {
         } catch (e: Throwable) {
             if (hadChanges) _hasChanges.value = true
             throw e
+        } finally {
+            _isSaving.value = false
         }
     }
 }
@@ -463,15 +473,35 @@ fun SaveAsButton(viewer: PdfViewer, document: DocumentInfo, scope: CoroutineScop
             try {
                 writeTo(resolver, uri, viewer.save(document))
                 onSaved(uri)
-            } catch (e: PdfException) {
-                onFailed(e)
-            } catch (e: IOException) {
+            } catch (e: Exception) {
+                withContext(NonCancellable) { deleteIfEmpty(resolver, uri) }
+                ensureActive()
                 onFailed(e)
             }
         }
     }
+    val canSave by remember(viewer, document.id) { viewer.follow { viewer.canDownload(document) } }.collectAsState(false)
     val name = document.name ?: "document"
-    TextButton(onClick = { place.launch(if (name.endsWith(".pdf", ignoreCase = true)) name else "$name.pdf") }) { Text("Save as…") }
+    TextButton(
+        enabled = canSave,
+        onClick = {
+            try {
+                place.launch(if (name.endsWith(".pdf", ignoreCase = true)) name else "$name.pdf")
+            } catch (e: ActivityNotFoundException) {
+                onFailed(e) // some managed devices have no app for choosing a place
+            }
+        },
+    ) { Text("Save as…") }
+}
+
+/** The dialog makes the file before the save runs. One with something in it is a file the user chose to replace. */
+suspend fun deleteIfEmpty(resolver: ContentResolver, uri: Uri) = withContext(Dispatchers.IO) {
+    try {
+        val length = resolver.openAssetFileDescriptor(uri, "r")?.use { it.length }
+        if (length == 0L) DocumentsContract.deleteDocument(resolver, uri)
+    } catch (e: Exception) {
+        Log.w("Save", "the empty file stays", e)
+    }
 }
 
 suspend fun writeTo(resolver: ContentResolver, uri: Uri, bytes: ByteArray) = withContext(Dispatchers.IO) {
@@ -482,9 +512,11 @@ suspend fun writeTo(resolver: ContentResolver, uri: Uri, bytes: ByteArray) = wit
 // endregion
 
 // region ask-to-close
+/** [hasDrafts] is whether text in an open editor isn't in the document yet, which no event tells. */
 @Composable
 fun AskBeforeClosing(
     changes: UnsavedChanges,
+    hasDrafts: () -> Boolean,
     save: suspend () -> Unit,
     close: suspend () -> Unit,
     screen: @Composable (onClose: () -> Unit) -> Unit,
@@ -492,38 +524,60 @@ fun AskBeforeClosing(
     val scope = rememberCoroutineScope()
     var asking by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
+    var isBusy by remember { mutableStateOf(false) }
+    var job by remember { mutableStateOf<Job?>(null) }
+    fun isUnsaved() = changes.hasChanges.value || hasDrafts()
+
+    // One at a time, so that two taps don't save or close twice.
+    fun start(work: suspend () -> Unit) {
+        if (isBusy) return
+        isBusy = true
+        job = scope.launch {
+            work()
+            isBusy = false
+        }
+    }
     fun leave() {
         problem = null
-        if (changes.hasChanges.value) asking = true else scope.launch { close() }
+        if (isUnsaved() || changes.isSaving.value) asking = true else start(close)
     }
+    // Stops a save that runs, or it would close the document when it's done.
+    fun stay() {
+        job?.cancel()
+        isBusy = false
+        asking = false
+    }
+
     BackHandler { leave() }
     screen { leave() }
     if (!asking) return
     AlertDialog(
-        onDismissRequest = { asking = false },
+        onDismissRequest = { stay() },
         title = { Text("Save your changes?") },
-        text = { problem?.let { Text(it) } },
+        text = { Text(if (isBusy) "Saving…" else problem.orEmpty()) },
         confirmButton = {
-            TextButton(onClick = {
-                scope.launch {
+            TextButton(enabled = !isBusy, onClick = {
+                start {
                     try {
-                        save()
-                    } catch (e: CancellationException) {
-                        throw e
+                        changes.isSaving.first { !it } // one that began before the dialog
+                        if (isUnsaved()) save()
                     } catch (e: Exception) {
+                        // Throws after Cancel. A timeout inside save isn't that, and gets a message.
+                        currentCoroutineContext().ensureActive()
                         problem = "Couldn't save: ${e.message}" // the document stays open
-                        return@launch
+                        return@start
                     }
+                    currentCoroutineContext().ensureActive()
                     asking = false
                     close()
                 }
             }) { Text("Save") }
         },
         dismissButton = {
-            TextButton(onClick = { asking = false }) { Text("Cancel") }
-            TextButton(onClick = {
+            TextButton(onClick = { stay() }) { Text("Cancel") }
+            TextButton(enabled = !isBusy, onClick = {
                 asking = false
-                scope.launch { close() }
+                start(close)
             }) { Text("Discard") }
         },
     )
@@ -564,30 +618,42 @@ fun Modifier.opensDroppedPdf(onDrop: suspend (Uri) -> Unit): Modifier {
 @Composable
 fun DocumentTitle(name: String, changes: UnsavedChanges, onSave: () -> Unit) {
     val hasChanges by changes.hasChanges.collectAsState()
+    val isSaving by changes.isSaving.collectAsState()
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(if (hasChanges) "● $name" else name, Modifier.weight(1f))
-        TextButton(onClick = onSave, enabled = hasChanges) { Text("Save") }
+        // The dot stays until the file is written.
+        Text(if (hasChanges || isSaving) "● $name" else name, Modifier.weight(1f))
+        TextButton(onClick = onSave, enabled = hasChanges) { Text(if (isSaving) "Saving…" else "Save") }
     }
 }
 // endregion
 
 // region upload
-suspend fun upload(address: URL, token: String, bytes: ByteArray) = withTimeout(60.seconds) {
-    runInterruptible(Dispatchers.IO) {
-        val connection = address.openConnection() as HttpURLConnection
-        try {
-            connection.requestMethod = "PUT"
-            connection.doOutput = true
-            connection.connectTimeout = 15_000
-            connection.readTimeout = 30_000
-            connection.setFixedLengthStreamingMode(bytes.size)
-            connection.setRequestProperty("Content-Type", "application/pdf")
-            connection.setRequestProperty("Authorization", "Bearer $token")
-            connection.outputStream.use { it.write(bytes) }
-            if (connection.responseCode !in 200..299) throw IOException("the server answered ${connection.responseCode}")
-        } finally {
-            connection.disconnect()
+/** Returns once the server has the file, and throws when it doesn't. */
+suspend fun upload(address: URL, token: String, bytes: ByteArray) {
+    val connection = address.openConnection() as HttpURLConnection
+    withTimeoutOrNull(60.seconds) {
+        suspendCancellableCoroutine<Unit> { waiting ->
+            // A write that hangs ignores an interrupt. It ends when the connection does.
+            waiting.invokeOnCancellation { thread { connection.disconnect() } }
+            thread(name = "upload") { waiting.resumeWith(runCatching { send(connection, token, bytes) { waiting.isActive } }) }
         }
+    } ?: throw IOException("the upload took too long")
+}
+
+private fun send(connection: HttpURLConnection, token: String, bytes: ByteArray, isWanted: () -> Boolean) {
+    try {
+        connection.requestMethod = "PUT"
+        connection.doOutput = true
+        connection.connectTimeout = 15_000
+        connection.readTimeout = 30_000
+        connection.setFixedLengthStreamingMode(bytes.size)
+        connection.setRequestProperty("Content-Type", "application/pdf")
+        connection.setRequestProperty("Authorization", "Bearer $token")
+        connection.outputStream.use { if (isWanted()) it.write(bytes) }
+        if (!isWanted()) return // asking for the answer now could connect again
+        if (connection.responseCode !in 200..299) throw IOException("the server answered ${connection.responseCode}")
+    } finally {
+        connection.disconnect()
     }
 }
 // endregion

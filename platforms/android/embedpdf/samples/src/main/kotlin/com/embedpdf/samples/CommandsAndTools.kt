@@ -228,7 +228,7 @@ fun CommandPalette(viewer: PdfViewer, document: DocumentInfo, onDone: () -> Unit
     // region palette
     var query by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
-    val found by produceState(emptyList<ResolvedCommand>(), query) {
+    val found by produceState(emptyList<ResolvedCommand>(), query, document.id) {
         value = try {
             viewer.commands().search(query, document).filter { it.enabled }
         } catch (e: PdfException) {
@@ -267,6 +267,8 @@ fun strokeOf(event: KeyEvent): CommandKeyStroke? {
         Key.DirectionDown -> "ArrowDown"
         Key.MoveHome -> "Home"
         Key.MoveEnd -> "End"
+        Key.PageUp -> "PageUp"
+        Key.PageDown -> "PageDown"
         Key.Backspace -> "Backspace"
         Key.Delete -> "Delete"
         Key.Escape -> "Escape"
@@ -619,8 +621,11 @@ fun ToolRail(tools: ToolModel, ids: List<ToolId>) {
 // region drag-tool
 val RULER = ToolId("app-ruler")
 
-/** Reports a line while it's drawn, in page space. Register it as [PinHandler] is. */
-class RulerHandler(private val onLine: (PageRef, from: Point, to: Point, isDone: Boolean) -> Unit) : InteractionHandler {
+/** Reports a line while it's drawn, in page space, or that it's gone. Register it as [PinHandler] is. */
+class RulerHandler(
+    private val onLine: (PageRef, from: Point, to: Point, isDone: Boolean) -> Unit,
+    private val onGone: () -> Unit,
+) : InteractionHandler {
     private var start: Pair<PageRef, Point>? = null
     private var end: Point? = null
 
@@ -640,7 +645,9 @@ class RulerHandler(private val onLine: (PageRef, from: Point, to: Point, isDone:
         start = null
     }
 
+    // The system took the touch away, so nothing was measured.
     override fun onCancel(sample: PointerSample) {
+        if (start != null) onGone()
         start = null
     }
 

@@ -33,7 +33,6 @@ import com.embedpdf.stage
 import com.embedpdf.viewManager
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 
 // Several open documents: a tab bar, renaming and reordering, and panes.
@@ -154,9 +153,9 @@ fun SplitReader(viewer: PdfViewer) {
             val manager = viewer.viewManager()
             suspend fun read() = Panes(manager.panes(), manager.focusedPaneId(), viewer.documents().associateBy { it.id })
             coroutineScope {
-                // The second flow says when a document has loaded or got a new name.
+                // Tabs, panes, loads and new names are all state revisions. So is a scroll.
                 launch(start = CoroutineStart.UNDISPATCHED) {
-                    merge(manager.observeEvents(), viewer.observeDocumentEvents()).collect { value = read() }
+                    viewer.observeStateRevisions().collect { value = read() }
                 }
                 value = read()
             }

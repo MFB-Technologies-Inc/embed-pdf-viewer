@@ -154,7 +154,7 @@ fun PageField(session: PdfReaderModel.Session) {
     val stage = session.reader.stage
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
-    val count = session.pages.size
+    val count by remember(session) { session.viewer.follow { stage.pageCount().toInt() } }.collectAsState(session.pages.size)
     val shown by remember(session) {
         session.viewer.follow { stage.currentItemPages().joinToString("-") { "${it.index + 1u}" } }
     }.collectAsState("")
@@ -467,21 +467,25 @@ class Place(val title: String, val page: PageRef, val rect: Rect)
 @Composable
 fun ReaderWithPlaces(session: PdfReaderModel.Session, places: List<Place>) {
     var chosen by remember(session) { mutableStateOf<Place?>(null) }
-    LaunchedEffect(chosen) {
-        val place = chosen ?: return@LaunchedEffect
-        try {
-            session.reader.stage.reveal(place.page, StageRevealOptions(rect = place.rect))
-        } catch (e: PdfException) {
-            Log.w("Reader", e.detail) // the document closed, say
+    val scope = rememberCoroutineScope()
+    fun show(place: Place) {
+        chosen = place
+        // Not an effect on `chosen`: a second tap on the same place has to go there again.
+        scope.launch {
+            try {
+                session.reader.stage.reveal(place.page, StageRevealOptions(rect = place.rect))
+            } catch (e: PdfException) {
+                Log.w("Reader", e.detail) // the document closed, say
+            }
         }
     }
     Row(Modifier.fillMaxSize()) {
         Column(Modifier.width(200.dp)) {
             for (place in places) {
-                TextButton(onClick = { chosen = place }) { Text(if (place == chosen) "● ${place.title}" else place.title) }
+                TextButton(onClick = { show(place) }) { Text(if (place == chosen) "● ${place.title}" else place.title) }
             }
         }
-        StageReader(session.reader, Modifier.weight(1f)) { visiblePage ->
+        StageReader(session.reader, Modifier.weight(1f).fillMaxHeight()) { visiblePage ->
             val place = chosen?.takeIf { it.page == visiblePage.page } ?: return@StageReader
             val info = session.pageInfo(visiblePage) ?: return@StageReader
             val rect = visiblePage.localRect(place.rect, info)
@@ -514,7 +518,7 @@ if (place is StagePageDestinationXyz) println("${place.page} at ${place.x}, ${pl
 
 Besides `StagePageDestinationXyz` there are kinds that fit the page, its width, its height or a
 rectangle. PDF has three more, `FitB`, `FitBh` and `FitBv`, for the page's content, which this viewer shows as `Fit`, `FitH` and `FitV`.
-A contents list can mix them:
+A contents list can mix them. This one is for a document whose pages you know:
 
 <!-- sample: Viewing.kt#contents -->
 ```kotlin
@@ -586,7 +590,8 @@ scroll, and let a press above or below the thumb call `scrollBy` with one `clien
 | `viewportSize()` | The size of the view, in dp |
 | `pageAt(point)` | The page at a point of the view, the point on that page and its `scale`, or `null` between pages |
 | `pageFrame(page)` | The page's box in the view, on screen or not |
-| `viewportToPage(page, point)`, `pageToViewport(page, point)` | A point converted, or `null` for a page that isn't laid out near the view |
+| `viewportToPage(page, point)` | A point of the view on that page, or `null` for a page that isn't laid out near the view |
+| `pageToViewport(page, point)` | A page's point in the view. For a page further away it lies outside the view |
 
 The reader keeps only the pages near the view, so a long document costs little more memory to show than a short one. Its file
 [stays in memory whole](opening-and-saving.md#large-files) all the same.
@@ -822,8 +827,10 @@ fun TickableStamp(
 ) {
     val rect = visiblePage.localRect(stamp.rect, info)
     val press = if (activeTool == ToolId.POINTER) Modifier.clickable(onClick = onTick) else Modifier
-    Box(Modifier.absoluteOffset(rect.left.dp, rect.top.dp).size(rect.width().dp, rect.height().dp).then(press)) {
-        if (isTicked) BasicText("✓")
+    Box(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
+        Box(Modifier.absoluteOffset(rect.left.dp, rect.top.dp).size(rect.width().dp, rect.height().dp).then(press)) {
+            if (isTicked) BasicText("✓")
+        }
     }
 }
 ```

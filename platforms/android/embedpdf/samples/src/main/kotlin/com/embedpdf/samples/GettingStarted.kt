@@ -217,7 +217,7 @@ suspend fun markFirstMatch(bytes: ByteArray, preview: OutputStream): ByteArray {
         val document = viewer.open(bytes, name = "report.pdf")
 
         val first = viewer.pages(document).first()
-        // Turned as the file stores the page, and 1000 pixels wide before that.
+        // Turned as the file stores the page. The width is that of the turned picture.
         val options = RenderPageOptions(width = 1000.0, rotation = first.geometry.turn)
         val picture = viewer.render(document).renderPage(first.page, options)
         picture.image.toBitmap().compress(Bitmap.CompressFormat.PNG, 100, preview)

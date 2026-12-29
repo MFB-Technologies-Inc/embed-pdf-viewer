@@ -471,6 +471,7 @@ fun PageCount(viewer: PdfViewer, document: DocumentInfo) {
 suspend fun insertHere(viewer: PdfViewer, document: DocumentInfo, files: Map<String, ByteArray>): List<String> {
     val stage = viewer.stage(document)
     val edit = viewer.pageEdit(document)
+    if (!edit.canEdit()) return files.keys.toList() // the user may not change the pages
     var last = stage.currentPage()
     var first: PageRef? = null
     val refused = mutableListOf<String>()
@@ -510,6 +511,8 @@ fun Modifier.takesPdfBefore(page: PageRef, viewer: PdfViewer, document: Document
                         }
                     } catch (e: IOException) {
                         Log.w("Organizer", "couldn't read the file", e)
+                    } catch (e: SecurityException) {
+                        Log.w("Organizer", "the other app gave no access", e)
                     } catch (e: PdfException) {
                         Log.w("Organizer", e.detail) // it needs a password, say
                     } finally {

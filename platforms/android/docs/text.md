@@ -319,7 +319,7 @@ first if a document might not allow selecting. A drag doesn't throw then: `begin
 | Call | What it gives |
 |---|---|
 | `hasSelection()` | Whether text is selected, to enable a button. In Compose, look at whether `TextSelectionModel.rects` is empty |
-| `selectedPages()` | The pages it's on, in document order, for a loop or a label such as "2 pages" |
+| `selectedPages()` | The pages it's on, in document order, for a loop or a label such as "2 pages". After `selectAll()` it grows while the pages load, so read it again on `SelectionEventChanged` |
 | `range()` | Its `SelectionTextRange`. Keep it, and `select(SelectionInputRange(range))` selects the same text again |
 | `snapshot()` | The `range`, the `start` and `end`, the `direction`, and the segments of each page |
 
@@ -378,11 +378,16 @@ suspend fun dragHandle(selection: SelectionCapability, isStart: Boolean, moves: 
     val ends = selection.snapshot()
     val fixed = (if (isStart) ends.end else ends.start) ?: return
     val middle = Point(fixed.rect.x + fixed.rect.width / 2, fixed.rect.y + fixed.rect.height / 2)
-    selection.ensureLoaded(fixed.page)
+    for (page in setOfNotNull(ends.start?.page, ends.end?.page)) selection.ensureLoaded(page)
     var began = false
     try {
-        withContext(NonCancellable) { began = selection.beginGesture(middle, fixed.page) }
-        if (began) moves.collect { (page, point) -> selection.extend(point, page) }
+        moves.collect { (page, point) ->
+            // Only once the finger is on text: beginning drops the old selection.
+            if (!began && selection.isOverText(point, page)) {
+                withContext(NonCancellable) { began = selection.beginGesture(middle, fixed.page) }
+            }
+            if (began) selection.extend(point, page)
+        }
     } finally {
         if (began) withContext(NonCancellable) { selection.endGesture() }
     }
