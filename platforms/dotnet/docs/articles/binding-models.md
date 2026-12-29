@@ -252,7 +252,8 @@ texts to write.
 `IsDisabled` is `true` for a tool the document or your scope doesn't allow, and for a moment for
 every tool while a change is on its way. The snapshot tool is an exception: ask `CanSnapshotAsync`
 on the render capability. The list has every tool, the pointer included, so pick the ones your
-toolbar shows by id. The names come from [the standard
+toolbar shows by id. For groups such as Annotate and Shapes, pick the ids of the group that's open, and
+call `ActivateDefaultAsync` when your user goes to another group. The names come from [the standard
 commands](commands-and-panels.md#draw-a-toolbar), or from you.
 
 To decide whether to show annotation tools at all, <xref:EmbedPDF.Models.AnnotationModel> has

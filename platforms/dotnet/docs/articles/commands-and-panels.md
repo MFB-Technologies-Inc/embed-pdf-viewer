@@ -40,7 +40,10 @@ Name the lists you want, and pass your `platform` to the viewer:
 `snapshot:save`. Look at `contentType` before you store the bytes as the document, or a snapshot can
 overwrite it: it's `application/pdf` for the first and `image/png` for the second. Nothing but the
 suggested file name says which document they came from, so with several open, save from your own code
-with `viewer.SaveAsync(document)` instead.
+with `viewer.SaveAsync(document)` instead. A download suggests the document's `Name`, with `.pdf`
+added when it's missing, or `document.pdf` without one, and a snapshot adds the page number, as in
+`Report p2.png`. When your user cancels your dialog, just return. The viewer never hears whether the file
+was stored, so don't count the document as saved.
 
 `Mod` in a shortcut is Command on a Mac and Ctrl elsewhere. The platform column says which member
 of your platform the command calls.
@@ -84,13 +87,25 @@ and the id with a dot for the colon: `commands.page.next`, or `commands.tool.pan
 `commands.view.rotateCounterclockwise` and `commands.annotation.disarmStamp`.
 
 A list doesn't install its plugin. Without the plugin its commands are there, but disabled or
-hidden.
+hidden. With it, a command is enabled while it has something to do: selected text your user may copy, a
+snapshot, selected annotations they may delete, a step to undo, or another page or zoom step in that
+direction.
 
 > [!NOTE]
 > `document:print` never prints, because there's no printing in the .NET packages. It's hidden for
 > an open document, and shows disabled when [`NotAllowed`](#turn-commands-off) is `Disable`. Leave
 > it out of your menus by its id. To print, save the document and hand the bytes to your platform's
 > own printing.
+
+To put your own printing behind the command, [replace it](#replace-a-standard-command). `printAsync` is
+the method your Print button and [your UI handler's
+`Print`](actions.md#handle-web-links-alerts-and-printing) call too:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/CommandsAndPanels.cs#print-command)]
+
+With `I18n` installed, write `commands.document.print` instead of `Print` there to keep the translated
+label. Your version loses the permission check of the standard one, so ask
+`AllowsAsync(DocumentPermission.Print, document)` in `printAsync`.
 
 ## Draw a toolbar
 
@@ -109,6 +124,9 @@ button shows:
 | `Shortcuts` | Keys to show beside it, as written in the table above |
 | `DisabledReason` | A sentence for a tooltip, for a command [ruled out](#turn-commands-off) by the document or a lock |
 
+Give assistive technology the shortcut and the `DisabledReason` too, through your framework's
+accessibility properties of the button.
+
 These are the icon names to map: `zoom-in`, `zoom-out`, `fit-width`, `fit-page`, `next-page`,
 `previous-page`, `first-page`, `last-page`, `rotate-clockwise`, `rotate-counterclockwise`, `copy`,
 `delete`, `undo`, `redo`, `download`, which `snapshot:save` has too, and `print`. A `tool:` command's
@@ -121,7 +139,17 @@ your method that rebuilds the buttons, and `stop` a token you cancel when the to
 
 Started on the UI thread, this calls `show` there. The cost is one read of every command per
 revision, scrolling included, though the stream skips revisions a slow reader missed. Compare
-before you rebuild, or call `ResolveAsync` for the few ids a small toolbar has.
+before you rebuild, or call `ResolveAsync` for the few ids a small toolbar has. It answers `null` for an
+id nobody registered, so hide that button.
+
+For a toolbar per mode, such as reading and reviewing, keep the mode in your own state with the command
+ids each one shows. Nothing in the packages switches a mode. Go back to the default tool when it
+changes, or a tool whose button is gone stays active:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/CommandsAndPanels.cs#modes)]
+
+To switch modes from a shortcut too, register [a command of your own](#add-your-own-command) for each,
+such as `mode:review`, with the mode in the app state for its `active` hook.
 
 `Shortcuts` come as `Mod+Shift+Z`, which isn't how people read keys. This writes them the way the
 platform does, for a tooltip or a menu:
@@ -134,10 +162,14 @@ platform does, for a tooltip or a menu:
 
 A command that can't run is an answer, not an exception. A run that fails throws its own error.
 `argsJson` passes a JSON value to a command of yours. Leave `document` out to mean the viewer's
-active document. Cancelling the token doesn't stop a command that has started.
+active document. Cancelling the token doesn't stop a command that has started. `CanExecuteAsync` says
+whether a run would start now, and `HasCommandAsync`, `GetCommandAsync` and `GetCommandIdsAsync` say
+what's registered.
 
 `ObserveEvents` on the capability reports `Executed` and `ExecutionFailed` for every command,
-wherever it was run from, which suits a usage log. A rejected one reports nothing.
+wherever it was run from, which suits a usage log. Both have the `CommandId` and the `DocumentId`. The
+first also has the `ArgsJson` it was run with, and the second the `Error`. A rejected one reports
+nothing.
 
 ### Find a command by name
 
@@ -145,6 +177,8 @@ wherever it was run from, which suits a usage log. A rejected one reports nothin
 commands whose label or id contains it. An empty query returns them all:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/CommandsAndPanels.cs#palette)]
+
+Commands that can't run now are in the result too, so grey out the ones whose `Enabled` is `false`.
 
 ## Handle the keyboard
 
@@ -166,6 +200,9 @@ match without one can still be only disabled for now, and `ExecuteAsync` then an
 With `inTextField: true` nothing matches, so `Backspace` in an editor doesn't delete the selected
 annotation.
 
+The answer is for the viewer's active document, so make the one your user is in active first. Two
+viewers in a window each have their own commands: send a key only to the one whose view has the focus.
+
 > [!NOTE]
 > The answer arrives after your key handler has returned, so it can't decide whether to mark the
 > event handled. Decide from the list `GetShortcutsAsync` gave you earlier: handle the event when
@@ -178,6 +215,10 @@ A command of yours sits beside the standard ones, in the same toolbar, palette a
 `approve` is your own method:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/CommandsAndPanels.cs#own-command)]
+
+A shortcut is one key name after any of `Mod`, `Ctrl`, `Meta`, `Alt` and `Shift`, joined by `+`. `Ctrl`
+is the Control key on a Mac too. List several to give a command more than one. `RegisterAsync` also
+takes a list of definitions, and disposing its one registration removes them all.
 
 The hooks read the app state, one JSON value you hand the plugin whenever yours changes:
 
@@ -213,7 +254,8 @@ document ids. Change it from one thread only, and take an id out when its docume
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/CommandsAndPanels.cs#command-permission-document)]
 
 A `locked` hook returns a <xref:EmbedPDF.CommandSettingLock> while the choice is made elsewhere, by
-your administrator say. The command then stays visible and shows its state, but can't run.
+your administrator say. The command then stays visible and shows its state, but can't run. Its
+`ReasonKey` names a text of yours for the `DisabledReason`, instead of `commands.locked.default`.
 
 The viewer keeps the handler, and what its delegates capture, until you dispose the registration or
 the viewer.
@@ -233,6 +275,12 @@ category is the part of its id before the colon, so `tool:snapshot` is in `tool`
 `snapshot`. A category covers those under it: `review` covers a `review.approve` of yours.
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/CommandsAndPanels.cs#turn-off)]
+
+`EnableCategoryAsync` and `EnableCommandAsync` turn them on again. `SetDisabledCategoriesAsync` and
+`SetDisabledCommandsAsync` replace the whole list, and so do the same names in
+<xref:EmbedPDF.CommandsSettingsPatch>. For a settings screen, `GetDisabledCategoriesAsync` and
+`GetDisabledCommandsAsync` read what's off, and `IsCategoryDisabledAsync` and `IsCommandDisabledAsync`
+ask about one.
 
 `GetRefusalAsync` says why a command won't run whatever the moment: `TurnedOff`, `Locked`, or
 `NotAllowed` when the document or your scope doesn't allow `document:download`, `document:print` or
@@ -261,6 +309,9 @@ document's hub:
 To open documents with another tool, set `DefaultTool` through `UpdateSettingsAsync`. It applies to
 documents opened afterwards and to `ActivateDefaultToolAsync`, not to the tool in use.
 
+The hub's reads are `GetToolsAsync` for every tool, `GetToolAsync` for one or `null`, `HasToolAsync`,
+`GetActiveToolIdAsync` and `GetDefaultToolIdAsync`.
+
 ### Make a tool of your own
 
 A tool is an id, a cursor and tags, and a handler takes the gestures of the tools whose tag it
@@ -271,6 +322,14 @@ knows. This one drops a pin:
 Register both for each document, with `handler` a `PinHandler`:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/CommandsAndPanels.cs#register-tool)]
+
+A tool id that's taken throws `conflict`, unless you pass `replace: true`.
+
+A tool you drag with, such as a ruler, keeps the point where the drag began and follows it in `OnMove`.
+`OnHover` gets the moves with no button down, for a preview at the pointer. `show` draws the line over
+the page, and `null` takes it away:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/CommandsAndPanels.cs#ruler-tool)]
 
 The tool puts nothing on the page: that's your view's work. Keep each pin's page and point, and place
 the pins again whenever the camera moves, so they stay on their spot through a scroll, a zoom or a
@@ -295,8 +354,8 @@ it on and your handler still gets the gestures. Check again in the handler.
 
 | Event | When |
 |---|---|
-| `ToolChanged` | A tool was activated, also the one that was active already |
-| `GestureStarted`, `GestureEnded`, `GestureCancelled` | A handler took a gesture, and how it finished |
+| `ToolChanged`, with `ToolId` and `PreviousToolId` | A tool was activated, also the one that was active already |
+| `GestureStarted`, `GestureEnded`, `GestureCancelled`, with the `ToolId`, the `Page` it began on and the `PointerType` | A handler took a gesture, and how it finished |
 | `CursorChanged` | The pointer should look different: map the CSS name in `Cursor` to your framework's |
 
 Switching tools in the middle of a gesture drops it: no `GestureEnded` or `GestureCancelled` comes,
@@ -304,7 +363,12 @@ and the handler gets neither `OnUp` nor `OnCancel`. Holding Space can do that. T
 as the end of any gesture.
 
 A tool's cursor shows while the pointer is over a page. `SetToolCursorAsync` swaps one cursor name
-for another, for a cursor picture of your own.
+for another, for a cursor picture of your own, also on a built-in tool. `CursorChanged` then carries your
+name, and `null` brings the tool's own back:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/CommandsAndPanels.cs#tool-cursor)]
+
+A cursor that shows a value, such as the pen's color, takes a new call whenever the value changes.
 
 ## Track open panels
 
@@ -312,7 +376,8 @@ The shell plugin remembers which panels are open. Use it when a command, a short
 panel opens one, or when you want the layout back later. For a single panel one button toggles, a
 `bool` of your own is enough.
 
-A panel is any id you choose. Panels that share an `exclusive` name close each other. Props are a
+A panel is any id you choose. Panels that share an `exclusive` name close each other, so "left" and
+"right" give one on each side, and a panel without a name stays open beside them all. Props are a
 small JSON object for the panel to read. Here they're a record with its source-generated context,
 and `threadId` is the comment thread to show:
 
@@ -320,7 +385,8 @@ and `threadId` is the comment thread to show:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/CommandsAndPanels.cs#panels)]
 
-The state belongs to the document and goes when it closes. Opening an open panel again replaces its
+The state belongs to the document and goes when it closes. A document starts with no panel open, so open
+yours after each open, or [put a layout back](#remember-the-layout). Opening an open panel again replaces its
 props and `exclusive` name, so leaving them out clears them. `UpdatePropsAsync` changes the props
 alone.
 
@@ -351,7 +417,9 @@ nothing.
 `Focus` raises the surface's `FocusRequest` each time it opens. When the number rises, move the
 keyboard focus into the panel, to its search field say. It's 0 again once the panel closes, so reset
 the number you remember then. `OpenAsync` has no focus argument, so only a
-command can ask for it.
+command can ask for it. The command toggles all the same: a second press of its shortcut closes the
+panel, also with `Focus`. To keep a Find panel open and go back to its field, give a command of your own a
+`run` that calls `OpenAsync` and focuses the field.
 
 Menus are a stack beside the panels, for menus you draw yourself: `OpenMenuAsync`, `CloseMenuAsync`,
 and `CloseAllMenusAsync` for a click outside. `ListOpenMenusAsync` has the open ones in the order they
@@ -435,7 +503,9 @@ A language is a <xref:EmbedPDF.LocalePack>. In a file it's JSON, with the keys n
 
 Embed `Locales/ar.json` in a project whose root namespace is `MyApp`, and its resource name starts
 with the `MyApp.Locales.` above. Implement <xref:EmbedPDF.ILocaleLoader> to fetch files from
-somewhere else.
+somewhere else, and `LocalePack.FromJson` reads such a file, for `RegisterLocaleAsync` too. A code in both
+`Locales` and `LazyLocales` shows the texts of its pack until its file has loaded, which then replaces
+them. The viewer starts in `Locale`, or in the fallback language when you leave that out.
 
 > [!NOTE]
 > The member is `direction`. A file that says `dir` loads without complaint and reads left to right.
@@ -451,7 +521,9 @@ The ink eraser and the form button tool have no name in any of them. Neither do 
 say why a command is refused, which stay English around a translated label. Add these keys to your
 packs: `commands.tool.ink-eraser`, `commands.tool.form-button`, `commands.turnedOff`,
 `commands.notAllowed.default` and `commands.locked.default`. The last three take the command's name
-as `{label}`. An error's `Detail` is English too, and meant for your logs.
+as `{label}`. For one permission, `commands.notAllowed.doc-download`, `commands.notAllowed.doc-print` and
+`commands.notAllowed.doc-content-copy` come before the default. An error's `Detail` is English too, and
+meant for your logs.
 
 For a language of your own, translate [the commands and tools](#install-the-standard-commands) you
 show, `outline.untitled` for a bookmark without a name, and if you show a field's purpose,
@@ -469,13 +541,20 @@ to its parents:
 Until then, and when the file doesn't load, the current language stays. A code you haven't
 registered or listed throws `not-found`, a pack that doesn't load `operation-failed`, and a switch
 that a newer one overtakes `operation-cancelled`. The `code` in a file has to be the one you listed,
-or the call never returns.
+or the call never returns. Its token counts only before the switch starts. To stop one that's loading,
+switch to the language you want to stay in. After a failed load, the same call tries again.
 
-A language picker lists `GetLocalesAsync`. A lazy language shows its code as its `Name` until it has
+A language picker lists `GetLocalesAsync`, each with its `Direction` and whether it's `Loaded`, and marks
+the one `GetLocaleAsync` gives. A lazy language shows its code as its `Name` until it has
 loaded, so keep the names of those yourself. `GetLoadingLocaleAsync` gives the one on its way, for a
 spinner.
 
-`ObserveEvents` reports `LocaleChanged` and `LocaleLoadFailed`. A switch is also a state revision, so
+`UpdateSettingsAsync` changes the language, the fallback language and the list of packs while your app
+runs, and `ResetSettingsAsync` goes back to your <xref:EmbedPDF.I18nConfig>. A reset doesn't undo a
+`SetLocaleAsync`, which leaves the settings alone.
+
+`ObserveEvents` reports `LocaleChanged`, with `Locale` and `PreviousLocale`, and `LocaleLoadFailed`,
+with `Locale` and `Error`. A switch is also a state revision, so
 a toolbar that follows those relabels itself. Text you fetched with `TranslateAsync` is a plain
 string, so fetch it again on `LocaleChanged`.
 
@@ -492,10 +571,13 @@ a value stays as written, so you notice it.
 Your text wins over EmbedPDF's for the same key. A key is looked up in the current language, then in
 the fallback language, then `fallback` is used, and the key itself comes last. A key with neither
 text nor fallback is reported once on standard error. The fallback language is `en` until you set
-`FallbackLocale`.
+`FallbackLocale`. A lazy one is loaded as the viewer starts, and a switch waits for it. When it can't
+load, the others show without it. `HasKeyAsync` says whether the current or the fallback language has a
+key, to find the ones you missed.
 
 `AddTranslationsAsync` needs the language registered or listed as lazy, `en` included, and throws
-`not-found` otherwise. To add a whole language later, use `RegisterLocaleAsync`. Disposing the
+`not-found` otherwise. Its keys are dotted, not nested. To add a whole language later, use
+`RegisterLocaleAsync`. Disposing the
 registration it returns removes the language again. Switch to another one first: the viewer stays in
 a language you remove, with your own texts for it gone.
 

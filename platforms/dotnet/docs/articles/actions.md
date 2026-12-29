@@ -134,6 +134,9 @@ Implement <xref:EmbedPDF.IActionUiHandler> for what the document asks of your wi
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#ui-handler)]
 
+`Print` can call the method behind your own Print button, and
+[the `document:print` command](commands-and-panels.md#install-the-standard-commands) can too.
+
 The viewer calls every member on its kernel thread and waits for it, so hand the work to your UI
 thread and return. An exception from `OpenUri`, or from a `Print` that an action asked for, stops
 the rest of the run, though scripts and resets have run by then. A call of yours, such as
