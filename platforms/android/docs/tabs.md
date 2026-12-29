@@ -134,8 +134,8 @@ tabs over the document it shows. A tap picks a tab and gives its pane the focus,
 
 <!-- sample: Tabs.kt#split-reader -->
 ```kotlin
-/** What the panes hold now. */
-class Panes(val all: List<PaneInfo>, val focused: String?, val documents: Map<String, DocumentInfo>)
+/** What the panes hold now. A data class, so a scroll, which changes nothing here, doesn't compose again. */
+data class Panes(val all: List<PaneInfo>, val focused: String?, val documents: Map<String, DocumentInfo>)
 
 @Composable
 fun SplitReader(viewer: PdfViewer) {
@@ -220,7 +220,7 @@ to another, and an id that no pane has is ignored.
 | `movePane(id, toIndex)` | Changes the order. Too high an index means the end, and one below zero throws `invalid-input` |
 | `focusedPaneId()`, `setFocusedPane(id)` | Reads and sets the focus. `null` means no pane has it |
 | `addDocument(document, paneId, index)` | Puts an open document in a pane, and takes it out of the one it was in |
-| `removeDocument(document, paneId)` | Takes a tab out of the pane. The document stays open, and goes to the focused pane when the next one opens or closes |
+| `removeDocument(document, paneId)` | Takes a tab out of the pane. The document stays open, and goes to the focused pane when a document next opens, closes or moves in the order |
 | `pane(id)`, `pane(document)` | One `PaneInfo`, and the id of the pane a document is in. Both can be `null` |
 | `paneOrder()` | The panes' ids, from first to last |
 

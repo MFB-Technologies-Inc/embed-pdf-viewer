@@ -135,8 +135,8 @@ suspend fun splitTheView(viewer: PdfViewer, left: DocumentInfo, right: DocumentI
 }
 
 // region split-reader
-/** What the panes hold now. */
-class Panes(val all: List<PaneInfo>, val focused: String?, val documents: Map<String, DocumentInfo>)
+/** What the panes hold now. A data class, so a scroll, which changes nothing here, doesn't compose again. */
+data class Panes(val all: List<PaneInfo>, val focused: String?, val documents: Map<String, DocumentInfo>)
 
 @Composable
 fun SplitReader(viewer: PdfViewer) {

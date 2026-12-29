@@ -250,18 +250,27 @@ suspend fun selectAcrossPages(viewer: PdfViewer, document: DocumentInfo, firstPa
 // region drag-handle
 /** Moves one end of the selection along [moves], points on their pages. The other end stays. */
 suspend fun dragHandle(selection: SelectionCapability, isStart: Boolean, moves: Flow<Pair<PageRef, Point>>) {
-    val ends = selection.snapshot()
-    val fixed = (if (isStart) ends.end else ends.start) ?: return
-    val middle = Point(fixed.rect.x + fixed.rect.width / 2, fixed.rect.y + fixed.rect.height / 2)
-    for (page in setOfNotNull(ends.start?.page, ends.end?.page)) selection.ensureLoaded(page)
+    val old = selection.range() ?: return
+    // Until its page is loaded, an end's index can lie past the text.
+    selection.ensureLoaded(if (isStart) old.end.page else old.start.page)
+    val (start, end) = selection.range() ?: return
+    // The one character at the end that stays. Every move extends from it.
+    val fixed = if (isStart) SelectionTextRange(end.copy(index = end.index - 1), end) else SelectionTextRange(start, start.copy(index = start.index + 1))
     var began = false
     try {
         moves.collect { (page, point) ->
-            // Only once the finger is on text: beginning drops the old selection.
-            if (!began && selection.isOverText(point, page)) {
-                withContext(NonCancellable) { began = selection.beginGesture(middle, fixed.page) }
+            selection.ensureLoaded(page) // at once for a page that's loaded
+            if (began) {
+                selection.extend(point, page)
+            } else if (selection.isOverText(point, page)) {
+                // Only now, because this drops the old selection.
+                withContext(NonCancellable) {
+                    began = true
+                    selection.beginGesture()
+                    selection.select(SelectionInputRange(fixed))
+                    selection.extend(point, page)
+                }
             }
-            if (began) selection.extend(point, page)
         }
     } finally {
         if (began) withContext(NonCancellable) { selection.endGesture() }
