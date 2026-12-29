@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -647,7 +648,7 @@ fun PageField(session: PdfReaderModel.Session) {
     val stage = session.reader.stage
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
-    val count = session.pages.size
+    val count by remember(session) { session.viewer.follow { stage.pageCount().toInt() } }.collectAsState(session.pages.size)
     val shown by remember(session) {
         session.viewer.follow { stage.currentItemPages().joinToString("-") { "${it.index + 1u}" } }
     }.collectAsState("")
@@ -783,21 +784,25 @@ class Place(val title: String, val page: PageRef, val rect: Rect)
 @Composable
 fun ReaderWithPlaces(session: PdfReaderModel.Session, places: List<Place>) {
     var chosen by remember(session) { mutableStateOf<Place?>(null) }
-    LaunchedEffect(chosen) {
-        val place = chosen ?: return@LaunchedEffect
-        try {
-            session.reader.stage.reveal(place.page, StageRevealOptions(rect = place.rect))
-        } catch (e: PdfException) {
-            Log.w("Reader", e.detail) // the document closed, say
+    val scope = rememberCoroutineScope()
+    fun show(place: Place) {
+        chosen = place
+        // Not an effect on `chosen`: a second tap on the same place has to go there again.
+        scope.launch {
+            try {
+                session.reader.stage.reveal(place.page, StageRevealOptions(rect = place.rect))
+            } catch (e: PdfException) {
+                Log.w("Reader", e.detail) // the document closed, say
+            }
         }
     }
     Row(Modifier.fillMaxSize()) {
         Column(Modifier.width(200.dp)) {
             for (place in places) {
-                TextButton(onClick = { chosen = place }) { Text(if (place == chosen) "● ${place.title}" else place.title) }
+                TextButton(onClick = { show(place) }) { Text(if (place == chosen) "● ${place.title}" else place.title) }
             }
         }
-        StageReader(session.reader, Modifier.weight(1f)) { visiblePage ->
+        StageReader(session.reader, Modifier.weight(1f).fillMaxHeight()) { visiblePage ->
             val place = chosen?.takeIf { it.page == visiblePage.page } ?: return@StageReader
             val info = session.pageInfo(visiblePage) ?: return@StageReader
             val rect = visiblePage.localRect(place.rect, info)
@@ -882,8 +887,10 @@ fun TickableStamp(
 ) {
     val rect = visiblePage.localRect(stamp.rect, info)
     val press = if (activeTool == ToolId.POINTER) Modifier.clickable(onClick = onTick) else Modifier
-    Box(Modifier.absoluteOffset(rect.left.dp, rect.top.dp).size(rect.width().dp, rect.height().dp).then(press)) {
-        if (isTicked) BasicText("✓")
+    Box(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
+        Box(Modifier.absoluteOffset(rect.left.dp, rect.top.dp).size(rect.width().dp, rect.height().dp).then(press)) {
+            if (isTicked) BasicText("✓")
+        }
     }
 }
 // endregion

@@ -305,7 +305,8 @@ don't match word for word: `commands.zoom.fitWidth`, `commands.zoom.fitPage`, `c
 [command strings]: https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/0.0.0-android.15/crates/plugins/i18n/src/strings/en.json
 
 `addTranslations` also needs a registered language, and overrides the package's own words. It takes strings from your server as well, and the code of a language in
-`lazyLocales` that hasn't loaded: the strings wait, and go on top when it does. `hasKey(key)` says whether the current or the fallback language has a string. Nothing logs a missing
+`lazyLocales` that hasn't loaded: the strings wait, and go on top when it does. For a language that's in `locales` as well, add them after its file has loaded, because the file
+replaces what's there. `hasKey(key)` says whether the current or the fallback language has a string. Logcat doesn't show a missing
 one, `t` just returns the key, so check your packs with `hasKey` in a test. `viewer.i18n()` works before any document is open, so a start screen or a password prompt of
 yours can use `t`.
 
@@ -381,7 +382,7 @@ Labels you've already read don't change by themselves. Read the commands again, 
 [`rememberCommands`](commands-and-tools.md#build-a-toolbar) does.
 
 To add one language later, call `register(pack)`. It returns a `Registration`, whose `unregister()` takes the language out again. Switch to another one first: the current language stays current
-otherwise, with its strings gone. To change the fallback, use
+otherwise, with your strings for it gone. To change the fallback, use
 `updateSettings(I18nSettingsPatch(...))`. Its `locales` replaces the list you configured and removes the packs you
 leave out of it. Packs from `register` and languages loaded on demand stay.
 

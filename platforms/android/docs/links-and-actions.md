@@ -104,6 +104,7 @@ This list beside the reader goes page by page, so leaving the screen stops it:
 fun LinkList(session: PdfReaderModel.Session, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     val rows by produceState(emptyList<Pair<LinkItem, String>>(), session) {
+        value = emptyList() // another document's links don't go away by themselves
         try {
             val links = session.viewer.link(session.document)
             // With the reader's TOOLS on, the annotations hold the links.
@@ -321,7 +322,7 @@ viewer.actions(document).updatePolicy(
 There's no `ASK`. Leave the row on `ADAPTER` and ask in your handler, which can do nothing.
 
 There's no row for a script's alerts either. Every one reaches your handler, also from a script that runs as the document opens or a
-pointer moves, so drop the ones nobody asked for by their `origin`, as in the
+pointer moves, so drop the ones nobody asked for by their `origin`, and by a `phase` of `BOOT`, as in the
 [sample below](#handle-web-links-alerts-and-print). A field's own script that runs because someone entered a value counts as `USER`.
 `setUiHandler(handler, ActionUiSupport(alert = false))` drops them all, and no event reports a dropped one.
 
@@ -402,7 +403,8 @@ class AppActionHandler(
 
     override fun alert(message: String, options: ActionAlertOptions) {
         // A script can also call this as the document opens, or as a pointer passes over a field.
-        if (options.origin == ActionOrigin.USER) main.post { showMessage(message) }
+        // The document's own scripts can wait for the first click, and then only the phase tells.
+        if (options.origin == ActionOrigin.USER && options.phase == ScriptPhase.USER) main.post { showMessage(message) }
     }
 
     override fun print(context: ActionUiContext?) {
@@ -509,22 +511,23 @@ runs again in the viewer's own opening sequence.
 
 `executeNamed("NextPage")` runs a named action without a tree. It takes `NextPage`, `PrevPage`, `FirstPage`, `LastPage` and `Print`, and counts as a click
 unless you pass a context. Any other name does nothing. `canExecuteNamed` asks the policy, for a button that's off when the rules forbid it. It doesn't
-know the names, so it's `true` for one that does nothing:
+know the names, so it's `true` for one that does nothing. The button takes the document's `ActionsCapability`, so that closing the document doesn't make `follow` throw:
 
 <!-- sample: LinksAndActions.kt#named-button -->
 ```kotlin
+/** Get [actions] once, with `viewer.actions(document)`, and keep it. */
 @Composable
-fun NamedActionButton(viewer: PdfViewer, document: DocumentInfo, name: String, label: String) {
+fun NamedActionButton(viewer: PdfViewer, actions: ActionsCapability, name: String, label: String) {
     val scope = rememberCoroutineScope()
-    val canRun by remember(document.id, name) {
-        viewer.follow { viewer.actions(document).canExecuteNamed(name) }
+    val canRun by remember(actions, name) {
+        viewer.follow { actions.canExecuteNamed(name) }
     }.collectAsState(false)
     TextButton(
         enabled = canRun,
         onClick = {
             scope.launch {
                 try {
-                    viewer.actions(document).executeNamed(name)
+                    actions.executeNamed(name)
                 } catch (e: PdfException) {
                     Log.w("Reader", e.detail) // the document closed, say
                 }

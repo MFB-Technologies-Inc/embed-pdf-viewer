@@ -114,7 +114,9 @@ annotations.update(ref, JsonObject(fields + ("opacity" to JsonPrimitive(0.5))).t
 ```
 
 Members that read the same change nothing. The ones the engine writes, `ref`, `author`, `userId`, `createdAt` and
-`modifiedAt`, are ignored without an error.
+`modifiedAt`, are ignored without an error. A text box from another app can read an empty `fontFamily`, which `update`
+refuses: leave that member out. And a new `opacity`, `strokeWidth` or `interiorColor` can turn another app's text box from
+Times to Helvetica for good: undo doesn't bring the font back ([issue 245](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/issues/245)).
 
 Collect changes from a suspend function on your `CoroutineScope` using the started `viewer`
 and open `document`. Cancel the returned `changes` job when the screen stops listening.
@@ -584,15 +586,23 @@ letters disagree on. With only a cursor it gives the style of the text before it
 edited it looks at all the text, so one bold word puts `bold` in `mixed`.
 
 This editor has buttons, and Ctrl+B, Ctrl+I and Ctrl+U, which nothing binds for you. Use it in place of
-`FreeTextEditor` above, with the box's width and height:
+`FreeTextEditor` above, with the box's width and height. For `state`, pass what the reader holds in place of `text`:
+`remember(edited?.annotationRef) { mutableStateOf(TextFieldValue(edited?.contents.orEmpty())) }`.
 
 <!-- sample: FreeText.kt#formatting-editor -->
 ```kotlin
 @Composable
-fun FormattingEditor(annotations: AnnotationCapability, box: AnnotationInfo, width: Dp, height: Dp, modifier: Modifier = Modifier) {
+fun FormattingEditor(
+    annotations: AnnotationCapability,
+    box: AnnotationInfo,
+    state: MutableState<TextFieldValue>, // the reader's, because the editor leaves the composition when its page scrolls away
+    width: Dp,
+    height: Dp,
+    modifier: Modifier = Modifier,
+) {
     val focus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
-    var typed by remember { mutableStateOf(TextFieldValue(box.contents.orEmpty())) }
+    var typed by state
     // One call after the other, in the order they were made: a format needs the text before it.
     val inOrder = remember { Mutex() }
     fun run(action: suspend () -> Unit) {
@@ -810,28 +820,34 @@ ellipse, the first property is `subtype`, with the kinds they can become. Write 
 `subtype` isn't in the list when the selection has a strikeout that's part of a replacement, because
 that one keeps its kind. The `editable` [setting](#change-the-settings) also limits which kinds it offers.
 
-This panel has a control for each color, number and choice, except line endings:
+This panel has a control for each color, number and choice, except line endings. It's empty when nothing selected can be
+changed:
 
 <!-- sample: AnnotationPanels.kt#style-panel -->
 ```kotlin
 @Composable
 fun StylePanel(session: PdfReaderModel.Session, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
-    val read by produceState<AnnotationSelectionProps?>(null, session) {
+    val now by produceState<AnnotationSelectionProps?>(null, session) {
         try {
             val annotations = session.viewer.annotations(session.document)
+            suspend fun read() {
+                // No panel for locked annotations, or without the right to change them.
+                val canUpdate = annotations.selected().any { annotations.canUpdate(it.annotationRef) }
+                value = if (canUpdate) annotations.selection.props() else null
+            }
             coroutineScope {
                 launch(start = CoroutineStart.UNDISPATCHED) {
                     annotations.observeEvents().collect { event ->
                         when (event) {
                             is AnnotationEventSelectionChanged, is AnnotationEventUpdated, is AnnotationEventDeleted,
                             is AnnotationEventResynced,
-                            -> value = annotations.selection.props()
+                            -> read()
                             else -> Unit
                         }
                     }
                 }
-                value = annotations.selection.props()
+                read()
             }
         } catch (e: PdfException) {
             Log.w("Reader", e.detail)
@@ -848,7 +864,7 @@ fun StylePanel(session: PdfReaderModel.Session, modifier: Modifier = Modifier) {
         }
     }
 
-    val props = read ?: return
+    val props = now ?: return
     val values = remember(props) { Json.parseToJsonElement(props.valuesJson).jsonObject }
     Column(modifier.verticalScroll(rememberScrollState())) {
         for (property in props.properties) {
@@ -1138,8 +1154,8 @@ val viewer = PdfViewer(
 ```
 
 `tools.tools()` lists every annotation tool, yours included, and `tools.tool(id)` gives one, or `null` for an unknown
-id. This toolbar has a button for each tool with a label, and a slider for the line width of the active one. Pass it
-`session.tools`:
+id. This toolbar has a button for each tool with a label, and a slider for the line width of the active one. A second tap
+on a button goes back to the pointer. Pass it `session.tools`:
 
 <!-- sample: AnnotationPanels.kt#tool-bar -->
 ```kotlin
@@ -1147,6 +1163,8 @@ id. This toolbar has a button for each tool with a label, and a slider for the l
 fun AnnotationToolBar(session: PdfReaderModel.Session, tools: ToolModel, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     val active by tools.activeToolId.collectAsState()
+    val usable by tools.usable.collectAsState()
+    LaunchedEffect(tools) { tools.run() } // keeps `usable` current, which a ToolPicker does otherwise
     val buttons by produceState(emptyList<Pair<ToolId, JsonObject>>(), session) {
         try {
             value = session.viewer.annotations(session.document).tools.tools().mapNotNull { tool ->
@@ -1159,10 +1177,15 @@ fun AnnotationToolBar(session: PdfReaderModel.Session, tools: ToolModel, modifie
     }
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         for ((id, meta) in buttons) {
+            val enabled = id in usable || id == active
             val color = meta["color"]?.jsonPrimitive?.contentOrNull?.let(AnnotationColor::fromHex)
             Text(
                 meta.getValue("label").jsonPrimitive.content,
-                Modifier.clickable { scope.launch { tools.activate(id) } }.padding(12.dp),
+                Modifier
+                    // A tap on the active one goes back to the pointer.
+                    .clickable(enabled) { scope.launch { tools.buttonTapped(id) } }
+                    .alpha(if (enabled) 1f else 0.4f)
+                    .padding(12.dp),
                 color = color?.let { Color(it.toColorInt()) } ?: Color.Unspecified,
                 fontWeight = if (id == active) FontWeight.Bold else null,
             )
@@ -1263,7 +1286,8 @@ fun AnnotationMenu(session: PdfReaderModel.Session, modifier: Modifier = Modifie
                 val selected = annotations.selected()
                 value = MenuState(
                     canUpdate = selected.any { annotations.canUpdate(it.annotationRef) },
-                    canDuplicate = annotations.selection.canDuplicate(),
+                    // A mark on text can't be moved, so its copy would stay hidden on top of it.
+                    canDuplicate = annotations.selection.canDuplicate() && selected.all { annotations.isMovable(it.annotationRef) },
                     canDelete = selected.any { annotations.canDelete(it.annotationRef) },
                     onlyText = selected.isNotEmpty() && selected.all { it.freeText != null },
                 )
@@ -1272,15 +1296,6 @@ fun AnnotationMenu(session: PdfReaderModel.Session, modifier: Modifier = Modifie
                 launch(start = CoroutineStart.UNDISPATCHED) {
                     annotations.observeEvents().collect {
                         if (it is AnnotationEventSelectionChanged || it is AnnotationEventUpdated) read()
-                    }
-                }
-                launch(start = CoroutineStart.UNDISPATCHED) {
-                    session.viewer.interaction(session.document).observeEvents().collect {
-                        when (it) {
-                            is InteractionEventGestureStarted -> value = null // out of the way of a move or a resize
-                            is InteractionEventGestureEnded, is InteractionEventGestureCancelled -> read()
-                            else -> Unit
-                        }
                     }
                 }
                 read()

@@ -46,6 +46,7 @@ import com.embedpdf.ActionTriggerPage
 import com.embedpdf.ActionUiContext
 import com.embedpdf.ActionUiHandler
 import com.embedpdf.ActionUriOptions
+import com.embedpdf.ActionsCapability
 import com.embedpdf.ActionsConfig
 import com.embedpdf.ActionsEventDiagnosticReported
 import com.embedpdf.ActionsEventExecuted
@@ -75,6 +76,7 @@ import com.embedpdf.PdfException
 import com.embedpdf.PdfViewer
 import com.embedpdf.Registration
 import com.embedpdf.ResourceStatus
+import com.embedpdf.ScriptPhase
 import com.embedpdf.StageConfig
 import com.embedpdf.StageVisiblePage
 import com.embedpdf.TriggerGates
@@ -210,7 +212,8 @@ class AppActionHandler(
 
     override fun alert(message: String, options: ActionAlertOptions) {
         // A script can also call this as the document opens, or as a pointer passes over a field.
-        if (options.origin == ActionOrigin.USER) main.post { showMessage(message) }
+        // The document's own scripts can wait for the first click, and then only the phase tells.
+        if (options.origin == ActionOrigin.USER && options.phase == ScriptPhase.USER) main.post { showMessage(message) }
     }
 
     override fun print(context: ActionUiContext?) {
@@ -360,6 +363,7 @@ suspend fun blockOpeningScripts(viewer: PdfViewer, document: DocumentInfo) {
 fun LinkList(session: PdfReaderModel.Session, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     val rows by produceState(emptyList<Pair<LinkItem, String>>(), session) {
+        value = emptyList() // another document's links don't go away by themselves
         try {
             val links = session.viewer.link(session.document)
             // With the reader's TOOLS on, the annotations hold the links.
@@ -414,18 +418,19 @@ suspend fun tryARule(viewer: PdfViewer, document: DocumentInfo) {
 }
 
 // region named-button
+/** Get [actions] once, with `viewer.actions(document)`, and keep it. */
 @Composable
-fun NamedActionButton(viewer: PdfViewer, document: DocumentInfo, name: String, label: String) {
+fun NamedActionButton(viewer: PdfViewer, actions: ActionsCapability, name: String, label: String) {
     val scope = rememberCoroutineScope()
-    val canRun by remember(document.id, name) {
-        viewer.follow { viewer.actions(document).canExecuteNamed(name) }
+    val canRun by remember(actions, name) {
+        viewer.follow { actions.canExecuteNamed(name) }
     }.collectAsState(false)
     TextButton(
         enabled = canRun,
         onClick = {
             scope.launch {
                 try {
-                    viewer.actions(document).executeNamed(name)
+                    actions.executeNamed(name)
                 } catch (e: PdfException) {
                     Log.w("Reader", e.detail) // the document closed, say
                 }

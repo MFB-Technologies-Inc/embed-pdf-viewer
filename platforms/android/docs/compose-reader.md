@@ -270,6 +270,8 @@ can't tell what's selected. This composable adds one in the page overlay, with a
 ```kotlin
 val phase by model.phase.collectAsState()
 val session = (phase as? PdfReaderModel.Phase.Ready)?.session
+// Read here and not in the menu, which appears too late to see the start of a drag that also selects.
+var moving by remember(session) { mutableStateOf(false) }
 val selected by produceState(emptyList<AnnotationInfo>(), session) {
     value = emptyList()
     if (session == null) return@produceState
@@ -282,6 +284,15 @@ val selected by produceState(emptyList<AnnotationInfo>(), session) {
                         event is AnnotationEventResynced
                     ) {
                         value = annotations.selected()
+                    }
+                }
+            }
+            launch(start = CoroutineStart.UNDISPATCHED) {
+                session.viewer.interaction(session.document).observeEvents().collect { event ->
+                    when (event) {
+                        is InteractionEventGestureStarted -> moving = true
+                        is InteractionEventGestureEnded, is InteractionEventGestureCancelled -> moving = false
+                        else -> Unit
                     }
                 }
             }
@@ -315,7 +326,7 @@ PdfReader(
                         val box = annotation.rect
                         val inView = box.x < shows.x + shows.width && box.x + box.width > shows.x &&
                             box.y < shows.y + shows.height && box.y + box.height > shows.y
-                        if (annotation == selected.last() && inView) Popup(BelowOrAbove) { AnnotationMenu(shown) }
+                        if (annotation == selected.last() && inView && !moving) Popup(BelowOrAbove) { AnnotationMenu(shown) }
                     }
                 }
             }

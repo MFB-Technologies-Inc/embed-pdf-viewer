@@ -519,7 +519,11 @@ Box(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
         Row(Modifier.absoluteOffset(box.left.dp, box.bottom.dp)) {
             TextButton(onClick = {
                 chosen = item.fieldRef
-                picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
+                try {
+                    picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
+                } catch (e: ActivityNotFoundException) {
+                    println("this device has no app for choosing a photo")
+                }
             }) { Text("Choose") }
             if (control.hasImage) TextButton(onClick = { scope.launch { put(item.fieldRef, null) } }) { Text("Remove") }
         }
@@ -1130,6 +1134,7 @@ before loses its trust.
 Use the started `viewer` and open `document` from a suspend function after setting the signer.
 `setSigner` only stores the signer. Its key is used after the document is prepared, once per signature.
 `AndroidKeyStoreSigner` shows no prompt, so authenticate the user before `sign` when the key needs it.
+A key that needs a prompt for every use only works with a `SignatureProvider` that shows one.
 The `artwork` bytes are the mark's appearance and can be PDF, PNG, or JPEG.
 
 <!-- sample: FormsAndSignatures.kt#sign -->
@@ -1341,8 +1346,9 @@ Asking has a cost: your server sees the certificate of every signer checked, and
 the route over HTTPS from an address only you control, because whoever can change its answer decides who reads as trusted.
 
 Keep the package up to date. It holds the certificates that may sign the EU's list of lists, and follows the
-Commission's signed notices to newer ones. Once the list no longer names the notice your version starts from, every
-list reads as not authentic. The `publishers` option adds one before you upgrade.
+Commission's signed notices to newer ones. Once the list no longer names the notice your version starts from, it's
+refused as not authentic, and signers read `UNKNOWN` when the kept copies pass their next update. Only an upgrade helps
+then. The `publishers` option adds a certificate that may sign the list, not a newer notice.
 The package's `trustListRoute` is no help here: it answers with a list's raw XML, for a browser that reads it itself.
 
 For Adobe's lists, read the file with `readAdobeTrustList(bytes, { list: 'adobe/approved', engine })` from

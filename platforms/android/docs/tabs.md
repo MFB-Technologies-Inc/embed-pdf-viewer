@@ -152,9 +152,9 @@ fun SplitReader(viewer: PdfViewer) {
             val manager = viewer.viewManager()
             suspend fun read() = Panes(manager.panes(), manager.focusedPaneId(), viewer.documents().associateBy { it.id })
             coroutineScope {
-                // The second flow says when a document has loaded or got a new name.
+                // Tabs, panes, loads and new names are all state revisions. So is a scroll.
                 launch(start = CoroutineStart.UNDISPATCHED) {
-                    merge(manager.observeEvents(), viewer.observeDocumentEvents()).collect { value = read() }
+                    viewer.observeStateRevisions().collect { value = read() }
                 }
                 value = read()
             }
@@ -220,11 +220,12 @@ to another, and an id that no pane has is ignored.
 | `movePane(id, toIndex)` | Changes the order. Too high an index means the end, and one below zero throws `invalid-input` |
 | `focusedPaneId()`, `setFocusedPane(id)` | Reads and sets the focus. `null` means no pane has it |
 | `addDocument(document, paneId, index)` | Puts an open document in a pane, and takes it out of the one it was in |
-| `removeDocument(document, paneId)` | Takes a tab out of the pane. The document stays open |
+| `removeDocument(document, paneId)` | Takes a tab out of the pane. The document stays open, and goes to the focused pane when the next one opens or closes |
 | `pane(id)`, `pane(document)` | One `PaneInfo`, and the id of the pane a document is in. Both can be `null` |
 | `paneOrder()` | The panes' ids, from first to last |
 
 A pane's document isn't the viewer's active document, which calls without a document use. Pass the
 document to every call, or call `viewer.setActive` when the user taps a pane, along with
 `setFocusedPane`. `observeEvents()` tells you when panes come, go or take the focus and when a
-document moves.
+document moves. It says nothing when a pane shows another of its tabs: read `panes()` again on
+`viewer.observeStateRevisions()` for that.

@@ -253,11 +253,16 @@ suspend fun dragHandle(selection: SelectionCapability, isStart: Boolean, moves: 
     val ends = selection.snapshot()
     val fixed = (if (isStart) ends.end else ends.start) ?: return
     val middle = Point(fixed.rect.x + fixed.rect.width / 2, fixed.rect.y + fixed.rect.height / 2)
-    selection.ensureLoaded(fixed.page)
+    for (page in setOfNotNull(ends.start?.page, ends.end?.page)) selection.ensureLoaded(page)
     var began = false
     try {
-        withContext(NonCancellable) { began = selection.beginGesture(middle, fixed.page) }
-        if (began) moves.collect { (page, point) -> selection.extend(point, page) }
+        moves.collect { (page, point) ->
+            // Only once the finger is on text: beginning drops the old selection.
+            if (!began && selection.isOverText(point, page)) {
+                withContext(NonCancellable) { began = selection.beginGesture(middle, fixed.page) }
+            }
+            if (began) selection.extend(point, page)
+        }
     } finally {
         if (began) withContext(NonCancellable) { selection.endGesture() }
     }

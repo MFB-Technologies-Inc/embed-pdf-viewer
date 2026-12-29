@@ -71,7 +71,7 @@ viewer.annotations(document).update(note, NoteAnnotationPatch(richText = Nullabl
 A comment isn't drawn on the page, so its fonts and sizes are only a hint to the app that shows it. Most PDF apps show
 the bold, italic, underline, strikethrough and color in a font of their own.
 Your own list gets plain text from `contents`. For the styles, read the annotation's rich text, which is `null` for a
-plain comment. `richText = Nullable.Clear` in a patch keeps the words and drops the styles.
+comment that never had any. `richText = Nullable.Clear` in a patch keeps the words and drops the styles.
 `setText` puts in new words and drops the bold, italic and other styles inside the old ones.
 
 ## List the comments
@@ -560,13 +560,18 @@ private fun ReviewSide(
             TextButton(onClick = {
                 onVerdict(Verdict.CHANGES_REQUESTED, null)
                 // The next tap on the page leaves a note that says what to change.
-                run { session.tools?.activate(ToolId.NOTE) }
+                run {
+                    val tools = session.viewer.interaction(session.document)
+                    if (tools.canUseTool(ToolId.NOTE)) tools.activateTool(ToolId.NOTE)
+                }
             }) { Text("Request changes") }
         }
         CommentsPanel(session, threads.orEmpty(), Modifier.weight(1f))
     }
 }
 ```
+
+Approve saves the file, so it needs `doc.download`. Without it, pass `null` for the bytes.
 
 The ticks aren't saved anywhere, and the row is laid out for a tablet: on a phone, put the side in a bottom sheet. A
 note from Request changes is empty until you [ask for its comment](#run-a-review), so start that as well.

@@ -51,6 +51,9 @@ import com.embedpdf.AnnotationEventSelectionChanged
 import com.embedpdf.AnnotationEventUpdated
 import com.embedpdf.AnnotationInfo
 import com.embedpdf.DocumentInfo
+import com.embedpdf.InteractionEventGestureCancelled
+import com.embedpdf.InteractionEventGestureEnded
+import com.embedpdf.InteractionEventGestureStarted
 import com.embedpdf.LinkActivationUri
 import com.embedpdf.PageEditCapability
 import com.embedpdf.PageEditPlacementBefore
@@ -76,6 +79,7 @@ import com.embedpdf.compose.SearchHighlightOverlay
 import com.embedpdf.compose.StageReader
 import com.embedpdf.compose.ThumbnailStrip
 import com.embedpdf.geometry
+import com.embedpdf.interaction
 import com.embedpdf.models.PdfReaderModel
 import com.embedpdf.models.ThumbnailModel
 import com.embedpdf.models.localRect
@@ -184,6 +188,8 @@ fun OutliningReader(model: PdfReaderModel) {
     // region selection-outline
     val phase by model.phase.collectAsState()
     val session = (phase as? PdfReaderModel.Phase.Ready)?.session
+    // Read here and not in the menu, which appears too late to see the start of a drag that also selects.
+    var moving by remember(session) { mutableStateOf(false) }
     val selected by produceState(emptyList<AnnotationInfo>(), session) {
         value = emptyList()
         if (session == null) return@produceState
@@ -196,6 +202,15 @@ fun OutliningReader(model: PdfReaderModel) {
                             event is AnnotationEventResynced
                         ) {
                             value = annotations.selected()
+                        }
+                    }
+                }
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    session.viewer.interaction(session.document).observeEvents().collect { event ->
+                        when (event) {
+                            is InteractionEventGestureStarted -> moving = true
+                            is InteractionEventGestureEnded, is InteractionEventGestureCancelled -> moving = false
+                            else -> Unit
                         }
                     }
                 }
@@ -229,7 +244,7 @@ fun OutliningReader(model: PdfReaderModel) {
                             val box = annotation.rect
                             val inView = box.x < shows.x + shows.width && box.x + box.width > shows.x &&
                                 box.y < shows.y + shows.height && box.y + box.height > shows.y
-                            if (annotation == selected.last() && inView) Popup(BelowOrAbove) { AnnotationMenu(shown) }
+                            if (annotation == selected.last() && inView && !moving) Popup(BelowOrAbove) { AnnotationMenu(shown) }
                         }
                     }
                 }

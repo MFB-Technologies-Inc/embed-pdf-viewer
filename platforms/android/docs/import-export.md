@@ -108,9 +108,14 @@ fun AnnotationFileButtons(session: PdfReaderModel.Session, onMessage: (String) -
             "${result.annotations.size} added$leftOut"
         }
     }
+    fun pick(launch: () -> Unit) = try {
+        launch()
+    } catch (e: ActivityNotFoundException) {
+        onMessage("This device has no app for choosing a file") // some managed devices
+    }
     Row {
-        TextButton(onClick = { export.launch("annotations.json") }) { Text("Export") }
-        TextButton(onClick = { import.launch(arrayOf("application/json")) }) { Text("Import") }
+        TextButton(onClick = { pick { export.launch("annotations.json") } }) { Text("Export") }
+        TextButton(onClick = { pick { import.launch(arrayOf("application/json")) } }) { Text("Import") }
     }
 }
 ```

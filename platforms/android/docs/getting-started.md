@@ -319,6 +319,9 @@ class MainActivity : ComponentActivity() {
 }
 ```
 
+A device with no app for choosing files, such as some managed ones, makes `launch` on a file or photo picker throw `ActivityNotFoundException`. Catch it and tell the user if
+your app runs on such devices.
+
 > Important: Open from the picker's callback, or from another action of the user's. A call in
 > `LaunchedEffect(Unit)` runs again after a rotation, and opening closes the document that was
 > there, unsaved edits included.
@@ -478,7 +481,7 @@ return PdfViewer(config).use { viewer ->
     val document = viewer.open(bytes, name = "report.pdf")
 
     val first = viewer.pages(document).first()
-    // Turned as the file stores the page, and 1000 pixels wide before that.
+    // Turned as the file stores the page. The width is that of the turned picture.
     val options = RenderPageOptions(width = 1000.0, rotation = first.geometry.turn)
     val picture = viewer.render(document).renderPage(first.page, options)
     picture.image.toBitmap().compress(Bitmap.CompressFormat.PNG, 100, preview)
@@ -513,7 +516,7 @@ a save to return before you close the document.
 | A URL open that ends in `FAILED`, or `Phase.Failed` in the reader | The app has no `INTERNET` permission | [Declare it](#package-your-app) |
 | `UnsatisfiedLinkError` from the first viewer you make, or the first `open` of a `PdfReaderModel` | The app has no native library for the device's ABI | [Ship that ABI, or keep the app off the device](#package-your-app) |
 
-The engine writes no log. Errors that no call throws arrive in [`viewer.observeReportedErrors()`](concepts.md#errors).
+The engine writes nothing to logcat. Errors that no call throws arrive in [`viewer.observeReportedErrors()`](concepts.md#errors).
 
 ### Test code that uses the viewer
 
