@@ -11,6 +11,11 @@ document's AcroForm. The form is read after the document opens: until that's don
 ``FormCapability/fields(_:)`` is empty and ``FormCapability/status()`` is `.loading`.
 ``FormCapability/refresh()`` reads it again and returns once it's there.
 
+Ask `status()` before you tell people that a PDF has no form. `.forbidden` means this user may not read it
+(no `doc.forms.read`), and `.error` that reading it failed, so offer to try again with `refresh()`. `.idle` means
+nothing has read it yet. In each of these `fields(_:)` is empty as well, and
+``FormCapability/validate()`` answers that the form is valid.
+
 This page covers reading and filling. <doc:BuildingForms> creates and changes fields,
 <doc:FormData> moves values and whole forms between documents, <doc:Signatures> validates and signs,
 and <doc:SigningFlow> has several people fill in one document.
@@ -27,6 +32,9 @@ Address a field by its full name with `FormFieldRef.fqn(name:)`, as in
 form doesn't have, and ``FormCapability/setValue(_:for:)`` throws ``PDFError/Code/notFound``.
 Prefer a field's own `fieldRef` once you hold one, since a rename changes the name.
 
+`fields(_:)` takes a `FormFilter` with a `family`, a `page` and a `name`, any of them alone or together. This gives the
+signature fields of one page: `form.fields(FormFilter(family: .signature, page: page))`.
+
 | `FormField` | What it says |
 |---|---|
 | `family` | `.text`, `.checkbox`, `.radio`, `.combobox`, `.listbox`, `.pushbutton`, `.signature` or `.unknown` |
@@ -40,11 +48,28 @@ Prefer a field's own `fieldRef` once you hold one, since a rename changes the na
 | `detail` | The value and the settings of its family |
 | `widgets` | The boxes it shows in. One field can have several, on several pages |
 
+Besides the value, `detail` holds what a control has to know:
+
+| Family | Also in `detail` |
+|---|---|
+| Text | `defaultValue`, `maxLength` (`nil` for no limit), `multiline`, `password`, and `comb` for one character per cell |
+| Radio group | `noToggleToOff`, and `radiosInUnison`: buttons with the same export value turn on together. Without it only the first of them does |
+| Dropdown | `defaultValue`, and `edit`: people may type a value that isn't an option |
+| List | `multiSelect`. `selectedValues` come in the order of the options, not in the order people chose them. `defaultValue` and `topIndex`, the first row in view, are only in `fieldsJson` |
+| Push button | `takesImage` marks an image field, one people put a picture in. `hasImage` says whether there's a picture, which an ordinary button can have too |
+
+An option has a `label` to show, a `value` to store, and `selected` when it's chosen now.
+
 A field's creator has no typed member. `createdBy`, `createdAt` and `importedBy` are in
 `fieldsJson`, the engine's whole record of the field.
 
+Nothing in the PDF says who filled in a field. An app that needs to know has to write it down itself, for
+example the current user at each `.valueChanged`.
+
 A widget is one box of a field. ``FormCapability/widgets(of:)`` and ``FormCapability/widget(_:)`` give
 its page, its `bounds` in page points and its style as JSON.
+For a tap handler of your own, ``FormCapability/widget(at:on:)`` answers which box is under a point of
+the page, as a `FormWidgetHit` with the `field`, `bounds`, `frame` and `rotation`, or `nil`.
 
 ## Fill in a field
 
@@ -73,7 +98,7 @@ Every write checks the value against the field:
 - `readOnly` stops people, not your code. To keep a user out, use a permission or a group.
 
 A checkbox field can have several boxes with different export values, such as "Yes" and "No".
-Write `.value(value: "No")` to check that one; each box's `toggle` says what it stands for and
+Write `.value(value: "No")` to check that one: `.checked(checked: true)` always checks the first box. Each box's `toggle` says what it stands for and
 whether it's checked. The field's `detail` doesn't: its `exportValue` is the first box's, also when "No" is
 checked. Moving such values takes care too: <doc:FormData>.
 
@@ -82,12 +107,21 @@ checked. Moving such values takes care too: <doc:FormData>.
 
 ``FormCapability/setValues(_:)`` writes several fields as one step to undo. It doesn't throw for one
 bad entry: read `failed`. It also skips the fields' own keystroke and validate scripts, so call
-``FormCapability/validateValues()`` afterwards.
+``FormCapability/validateValues()`` afterwards. Calculations still run, once, when all the values are in,
+and the new totals are part of the same step.
 
 A push button that takes an image, such as a logo or a signer's initials, is filled in with
 ``FormCapability/setFieldImage(_:image:)``: a PNG, a JPEG or a one-page PDF, and `nil` to take it
 out. ``FormCapability/setButtonImage(_:image:)`` does the same for any push button, but undo
 steps over it.
+
+Putting a picture in counts as filling in. Ask ``FormCapability/canFill(_:)`` first: `doc.forms.fill` is
+enough, or `fields:fill` for the field's group. `setFieldImage` throws
+``PDFError/Code/invalidInput`` for a button that isn't an image field, `setButtonImage` only for a field
+of another family. Both throw ``PDFError/Code/permissionDenied`` for a field a signature has locked.
+
+A Submit button sends no form event. It hands the values to the ``ActionSubmitHandler`` of the actions
+plugin, and sending them is up to you: <doc:LinksAndActions>.
 
 ## Check what's filled in
 
@@ -101,6 +135,15 @@ empty. ``FormCapability/prefill()`` and finishing a signature write it, so check
 without either.
 ``FormCapability/validateValues()`` also runs each field's own rules against the value it holds and
 lists the ones that fail, with the message the rule gives.
+
+What counts as filled in is the same here and for `empty` in a `FormFillItem`: any text, a checked box, a
+chosen button or option, a picture in an image field, and a drawn mark or a signature in a signature field.
+
+`validateValues()` changes nothing. It writes and calculates nothing, sends no event, and hands a script's
+alert back as the `message` instead of showing it. Call it after `setValues(_:)` or an import, for
+a PDF that came with values in it, and after writing with `FormValidation.none`. The rules run in page order in a
+script engine of their own, where variables set by earlier writes don't exist. It waits for writes that
+are still on their way, while `validate()` answers at once from what the form shows. It throws when the form can't be read.
 
 To take people to a problem, bring the box into view and then ask for the cursor:
 
@@ -136,6 +179,10 @@ the stage plugin is on and scrolls to a page whose control isn't there yet; `foc
 the cursor arrived. In the
 built-in `FormLayer` only text boxes do. Checkboxes, radio buttons, lists, buttons and signature
 boxes are passed over, so a "Next" button there visits the text fields alone.
+
+For the arrow keys in radio buttons you draw yourself, ``FormCapability/moveInGroup(_:backward:)`` goes to
+the group's next button and chooses it. That button needs a focus target, as in "Draw every field
+yourself" below.
 
 ## Calculations, formats and rules
 
@@ -188,7 +235,8 @@ it. `DateFormatter` does, with one trap: PDF patterns write months as `m` and mi
 
 @Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/AddToFormFields", slice: "pattern")
 
-<doc:BuildingForms> lists the pattern letters.
+<doc:BuildingForms> lists the pattern letters. The format is stored as Acrobat's own scripts, so Acrobat
+shows its date picker in a date field made here, and one made in Acrobat reads as `.date` here.
 
 > Note: What you read back isn't always in the pattern. A field takes other text it can read as a date,
 > such as `3 March`, and keeps it as typed, though the page shows it in the pattern. Parse leniently, or
@@ -202,7 +250,9 @@ page overlay. It draws a placeholder in empty fields, and a tint and an edge whe
 for them. A tap opens a text editor, a menu or a list. Typed text stays a draft until the cursor
 leaves the box, so call `FormLayerModel.commitDrafts()` before you save, export or submit.
 
-``FormCapability/updateSettings(_:)`` changes how it looks. Colors are CSS strings:
+``FormCapability/updateSettings(_:)`` changes how it looks. `FormConfig` takes `validation` alone, so make the other
+changes once the first document is open. No event reports them: tell the rest of your app yourself.
+Colors are CSS strings:
 
 | `FormSettingsPatch` | Default | What it changes |
 |---|---|---|
@@ -237,6 +287,8 @@ field yourself.
 
 VoiceOver reads a field's `alternateName` or name, its group's label, its hint and its value. It
 doesn't say that a field is required. Say so in the field's `alternateName` when it matters.
+A radio button is read as its field's name and then the option it stands for, such as "plan: monthly". Its place
+in the group, "1 of 2", isn't read.
 
 ### Put your own views on a field
 
@@ -251,25 +303,59 @@ Outside a page overlay, ``FormCapability/widgetAnchor(_:)`` gives the page and b
 
 ``FormCapability/widgets(on:)`` returns one `FormFillItem` per box. That's what `FormLayer` draws
 from, and it's all you need for UIKit, AppKit or a layer of your own. Read it again after a
-`.valueChanged` or `.resynced` event.
+`.valueChanged` or `.resynced` event. This draws the text fields of a page, writes what people type, and
+takes part in the Tab order:
+
+@Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/DrawATextField", slice: "control")
 
 | `FormFillItem` | Use it for |
 |---|---|
-| `control` | Which control to draw, with its value, options and limits |
+| `control` | Which control to draw, with its value, options and limits. See the next table |
+| `fieldRef`, `annotationRef` | `setValue` takes the first. `activate`, `moveInGroup` and `attachFocusTarget` take the second |
 | `bounds`, `frame`, `rotation` | Lay the control out in `frame`, then turn it by `rotation` about its center. `bounds` is the space it takes on the page |
 | `disabled` | Draw it, take no input |
-| `yours`, `required`, `empty` | Whether to ask this user for a value |
+| `yours`, `required`, `empty` | Whether to ask this user for a value. `yours` is `true` when they may fill it in, it takes input, and it still takes a value: never for a plain button or a signed field |
+| `canFill` | Whether the user may fill the field in, whatever `fillable` and `readOnly` say |
+| `groupId`, `assignment` | Whose field it is |
+| `purpose`, `format` | What belongs in it, for example to pick a keyboard, and the date or time pattern of a text box or dropdown |
+| `placeholder`, `placeholderAlign` | The text to show and where, so that it sits where the value will: in the middle of signature and image boxes. It's `nil` unless the box is `yours` and empty, so draw it as it comes |
 | `accent` | The color and strength of its tint |
-| `label`, `hint` | Accessibility |
+| `lookJson` | The author's `border`, `borderWidth`, `borderStyle`, `background`, `color`, `fontFamily`, `fontSize` and `textAlign` |
+| `label`, `hint` | Accessibility. `label` is the `alternateName` or else the full name, then the group's label or "Anyone". Only a `date-signed` field this user will sign has a `hint` |
+
+| `control` | Draw | It holds |
+|---|---|---|
+| `.text` | A text box | `value`, `multiline`, `password`, `maxLength`, `comb` |
+| `.toggle` | A radio button when `radio` is `true`, else a checkbox | `checked`, `exportValue`; `inGroup` for a radio button's `position` and `size` |
+| `.choice` | A list when `list` is `true`, else a dropdown | `options`, `selected`, `multi`, `edit` |
+| `.signature` | A signature box | `signed` |
+| `.image` | An image field | `hasImage` |
+| `.button` | Any other push button. A logo is one too | |
+
+A view in the page overlay moves with the page but doesn't grow with it. Multiply the `frame` and the
+`fontSize` by the size `localRect(_:info:)` gives one page point, as the sample does. `rotation` is
+clockwise, and the page's own turn comes on top. The page image shows the field as well, so give the control an opaque
+background. If you render the pages yourself, `includeFormFields: false` leaves the fields out
+(<doc:Rendering>).
+
+Follow ``FormCapability/layerMode()`` when the tool changes. Take input in `.fill`. In `.show`, draw the
+fields but let touches through to the tool. In `.design`, draw nothing, since the boxes are being moved.
+
+VoiceOver needs two things from you that `FormLayer` leaves out: say when a field is `required`, and
+use `inGroup` for "1 of 2" on a radio button.
 
 A click on a box is a ``FormCapability/setValue(_:for:)`` for a checkbox or radio button, then
 ``FormCapability/activate(_:)``, which runs the box's action.
+
+A press on a signature box is a ``SignatureCapability/setTarget(_:)`` with its `fieldRef`, unless it's
+`disabled` or already `signed`. Answer the `.targetChanged` that follows with your signature pad, as
+<doc:Signatures> shows. An image box works the same way: ask for a picture and pass it to `setFieldImage`.
 
 In a checkbox field with several boxes, `control` says `checked` for all of them when one is. Take each box's
 state from its widget's `toggle`, in the `widgets` of ``FormCapability/field(_:)``. For a click, write
 `.value(value:)` with the `exportValue` in the box's `control`, or `.value(value: nil)` when that box is checked.
 
-To join the Tab order, lend
+To join the Tab order from UIKit or AppKit, lend
 the form a target for each control on screen:
 
 @Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/AttachAFormControl", slice: "target")
@@ -290,7 +376,7 @@ A write that throws sends no event. When the form layer made it, the error is in
 | `.validationRejected` | A rule refused a value. With JavaScript on, `messages` isn't a reason to show |
 | `.focusChanged` | The cursor moved to another box, or left the form |
 | `.fieldCreated`, `.fieldUpdated`, `.fieldDeleted` | A field was made, changed or deleted |
-| `.groupsChanged`, `.designGroupChanged` | The signers, or whom new fields are for, changed |
+| `.groupsChanged`, `.designGroupChanged` | The signers, or whom new fields are for, changed. The second carries the new `groupId` and `assignment` |
 | `.resynced` | The whole form was read again, so read what you keep again too |
 
 > Important: A change to a field's box sends no event: its place, look, caption, actions or stacking. Neither
