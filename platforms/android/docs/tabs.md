@@ -109,8 +109,8 @@ viewer.setDocumentOrder(viewer.documentOrder().reversed())
 ```
 
 `move` keeps an index past the end within the list. `setDocumentOrder` throws `invalid-input` if an
-id is missing or repeated. `swap` trades two tabs. When the active tab closes, another one becomes
-active: follow `DocumentEventActiveChanged` or read `activeDocumentId()` again.
+id is missing or repeated. `swap` trades two tabs. `hasDocument(id)` says whether a tab is still open, and `documentCount()` how many there are. When the active tab closes, another one becomes
+active: follow `DocumentEventActiveChanged` or read `activeDocumentId()` again. The event has only the new document, so keep the last one yourself if you need to know what the user left.
 
 ## What each tab remembers
 
@@ -211,6 +211,18 @@ manager.removePane(second, movingDocumentsTo = first)
 A document is in one pane at a time. The first one you open makes the first pane, a new document goes
 to the focused pane, and a closed one leaves its pane. `moveDocument` moves a tab within a pane or
 to another, and an id that no pane has is ignored.
+
+| Call | What it does |
+|---|---|
+| `splitPane(document, paneId)` | Puts the document in a new pane right after the one you name, or after the focused one |
+| `createPane(documents)` | Adds a pane at the end, empty or with these documents, gives it the focus and returns its id |
+| `removePane(id, movingDocumentsTo)` | Without a target, the documents go to the focused pane, or to the last one left when the removed pane had the focus |
+| `movePane(id, toIndex)` | Changes the order. Too high an index means the end, and one below zero throws `invalid-input` |
+| `focusedPaneId()`, `setFocusedPane(id)` | Reads and sets the focus. `null` means no pane has it |
+| `addDocument(document, paneId, index)` | Puts an open document in a pane, and takes it out of the one it was in |
+| `removeDocument(document, paneId)` | Takes a tab out of the pane. The document stays open |
+| `pane(id)`, `pane(document)` | One `PaneInfo`, and the id of the pane a document is in. Both can be `null` |
+| `paneOrder()` | The panes' ids, from first to last |
 
 A pane's document isn't the viewer's active document, which calls without a document use. Pass the
 document to every call, or call `viewer.setActive` when the user taps a pane, along with
