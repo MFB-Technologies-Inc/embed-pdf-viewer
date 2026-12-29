@@ -438,7 +438,7 @@ public static class SignatureWorkflows
         if (await signatures.GetVerdictsAsync(stop) is { } current) Show(current); // null until the first check
         await foreach (var change in events)
         {
-            // Comes after every check: when an edit would break a signature, and when an undo has repaired it.
+            // Comes after every check that finishes: when an edit would break a signature, and when an undo has repaired it.
             if (change is SignatureEvent.Validated validated) Show(validated.Verdicts);
         }
         #endregion
