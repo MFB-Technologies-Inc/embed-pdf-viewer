@@ -19,7 +19,8 @@ mention a limit where you'd meet it; this page has the ones that decide what you
   a script or whose page was deleted, every read that includes it throws `invalid-state`.
   [Outline](document-structure.md#outline) lists the cases.
 - The first date set with JavaScript on can fail. The default time limit for scripts can be too short
-  while .NET still compiles the script engine. [Raise it](actions.md#give-form-scripts-enough-time).
+  while .NET still compiles the script engine. A form with many calculations can fail on every write.
+  [Raise the limit](actions.md#give-form-scripts-enough-time).
 
 ## Fonts
 

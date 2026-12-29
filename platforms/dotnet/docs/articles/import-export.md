@@ -159,9 +159,10 @@ Export fewer pages at a time to stay under them. They can't be changed.
 
 > [!IMPORTANT]
 > An import gets slow long before the limit, and the viewer's other calls wait for it, those on other
-> documents too. In one test, 200 annotations took 0.2 seconds and 1,600 took 7.3 seconds, with
-> other calls held up for as long as 4.8. Importing the same 1,600 in bundles of 50 took as long in
-> total, but no call waited more than 0.4 seconds. Each bundle is then an undo step of its own.
+> documents too. In one test on a 20-page document, 200 annotations took 0.2 seconds and 1,600 took
+> 7.3 seconds, with other calls held up for as long as 4.8. Importing the same 1,600 in bundles of 50
+> took as long in total, but no call waited more than 0.4 seconds. Each bundle is then an undo step of
+> its own. Many on one page take longer: 400 took 0.6 seconds over 20 pages and 4 on one.
 
 ## Keep annotations in your own database
 

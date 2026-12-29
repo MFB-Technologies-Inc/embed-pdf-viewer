@@ -355,15 +355,18 @@ returns an empty list, and only `ScriptFailed` in the [events](#watch-what-runs)
 
 > [!IMPORTANT]
 > Raise the limit for forms with dates or many calculated fields. The first date script in a process
-> also waits while .NET compiles the script engine. In one test on Linux, the first date set failed
-> each time with 50 ms, and with a higher limit it took 0.4 seconds. The next took 13 ms. A form with
-> 60 small calculations failed on every write.
+> also waits while .NET compiles the script engine. In one test on Linux, the first date set failed in
+> more than half of the new processes with 50 ms, and in none with 1,000. It took 0.4 seconds, most of
+> it outside the limit. The next took 13 ms. A form with 30 small calculations failed on nearly every
+> write with 50 ms. With 1,000, 60 worked, and 120 failed on the first write, so try your largest form
+> in a new process.
 
 Pass this as `JavaScript` in the <xref:EmbedPDF.ActionsConfig> above:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#script-time)]
 
-The cost is that a script that never ends takes that long to fail.
+The cost is that a script that never ends takes that long to fail, and every other call to the viewer
+waits for it, those on other documents too. So don't set it much higher than your forms need.
 
 ### Limits
 
