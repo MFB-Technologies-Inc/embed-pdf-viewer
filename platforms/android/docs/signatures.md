@@ -11,7 +11,26 @@ the field, and only its look. The signer is the key that seals the document. A f
 seal, and a seal without a mark.
 
 The samples use a started `viewer` built with `interaction()`, `form(FormConfig())` and
-`signature(SignatureConfig())`, and its open `document`, from a suspend function.
+`signature(SignatureConfig())`, and its open `document`, from a suspend function. This one sets everything up before
+anyone signs:
+
+<!-- sample: Signatures.kt#setup -->
+```kotlin
+val viewer = PdfViewer(
+    ViewerConfigBuilder()
+        .interaction()
+        .annotation() // for the stamp plugin
+        .form(FormConfig())
+        .stamp(StampConfig()) // keeps people's marks, and puts one anywhere on a page
+        .signature(SignatureConfig()),
+)
+viewer.start()
+viewer.setSigner(AndroidKeyStoreSigner(alias))
+viewer.setTrust(trustedCertificates(listOf(SignatureTrustedCertificate(companyRoot))))
+```
+
+`setSigner` only stores the signer. Its key is used once per signature, after the document is prepared, so a prompt for a
+fingerprint appears during `sign` and not here.
 
 ## Choose what a signing does
 
@@ -37,13 +56,18 @@ return viewer.save(document, SaveMode.INCREMENTAL)
 The signature covers your unsaved edits too, so you don't save first. Signing makes a new version
 of the document, and it can't be undone. Save afterwards, incrementally.
 
+`sign` returns a `SignatureCompletion`: the `signature`, the document's new `version` with its hash and size, its
+`protection`, and `validationInfo` or `validationInfoError`. In `validationInfo`, `added` counts the new `certificates`,
+`ocspResponses` and `crls`, and `documentTimestamp` is the field of the document timestamp that followed, or `null`. Read
+the signatures, the form's fields and any page picture you hold again after a signing: the fields can be locked now.
+
 `SignatureSignInput` takes these. `finish` takes the same ones except `mark`, in
 `SignatureFinishOptions`, where `field` is optional too.
 
 | Option | What it does | Left out |
 |---|---|---|
 | `field` | The signature field to sign. | Required |
-| `mark` | What the field shows: `SignatureMarkSource` bytes or a `SignatureMarkAsset` from the stamp plugin. | The field keeps its look |
+| `mark` | What the field shows: `SignatureMarkSource` bytes or a `SignatureMarkAsset` from the stamp plugin. A PDF must have exactly one page: take it out of a longer one with [`extract`](document-structure.md#split-a-pdf). | The field keeps its look |
 | `signer` | `name`, `reason`, `location` and `contactInfo`. | The name in the certificate |
 | `certify` | A certification level, `1u` to `3u`. | An ordinary signature |
 | `lock` | The fields nobody may change afterwards. | [The default lock](#lock-fields) |
@@ -100,7 +124,9 @@ The file reserves room before the key signs, and a signature that doesn't fit is
 and `finish` measure your key's certificate chain and work it out. Set `contentsSizeBytes`,
 from 256 bytes, when a refusal's message asks for a size or when a signing service returns
 large signatures. For an authority with large tokens, set `maxCmsBytes` on it instead: it's the largest token
-to allow for, 10 KB when you leave it out. The room is
+to allow for, 10 KB when you leave it out. The room is at least 8 KiB, or 16 KiB with a timestamp authority, and what
+`sign` works out goes up in steps of 4 KiB. For a service, measure a few of its signatures, with their certificates and timestamp, and
+add a margin: one that doesn't fit is refused only after the service made it. The room is
 written whether it's used or not, at two characters a byte: 32 KiB of room adds 64 KiB to the file.
 
 > Important: Stay at 1 MiB (1,048,576 bytes) or less, with either setting. The engine takes up to 4 MiB, but from
@@ -174,7 +200,8 @@ covers the fields below it. A locked field has `lockedBy` set, `canFill` and `ca
 A lock you name is exactly what is locked. Without one, a signature field in a
 [group](signing-flow.md#put-fields-in-groups) locks the rest of its group, except signature fields,
 and every filled-in field that is for anyone. A signature field in no group locks only those last
-ones. `finish` locks more: see [Which fields finish locks](signing-flow.md#which-fields-finish-locks).
+ones. Filled in means text that isn't empty, a checkbox or radio button that's on, a chosen option, or an image field
+with a picture. `finish` locks more: see [Which fields finish locks](signing-flow.md#which-fields-finish-locks).
 A signature field with a lock of its own in the PDF uses that one, and naming a different lock is
 refused.
 
@@ -185,6 +212,15 @@ Create a signature field like any other, with `FormFieldFamily.SIGNATURE`; the
 signing, and `clearField` takes it out. Each is one step to undo. On a signed field both throw
 `conflict`, because the look is part of what was signed. The viewer has no signature pad: capture
 the strokes, text or picture in your own UI, and pass it as a mark.
+
+A mark is scaled to fit the box, keeps its proportions, and stands upright when the field or its page is turned. Crop empty
+margins off the picture first, or the signature looks small. A field with no width or height has no box to draw in, and
+signing it with a `mark` throws `invalid-input`. The same picture in several fields is stored once in the file, so
+initials on every page add little to its size.
+
+While a mark is in it, a field's box can't be restyled: changing its colors or border with `updateWidget` throws
+`invalid-input` until `clearField` takes the mark out. No typed member says that a box holds a mark, but the `fieldsJson` of
+`form.widgets(field)` has `"hasMark":true`.
 
 ## Add a timestamp
 
@@ -244,7 +280,8 @@ calling, and an open one lets anyone use up your quota, so check that first.
 [timestamp route]: https://www.embedpdf.com/docs/engine/forms/signatures#reach-the-authority-from-a-browser
 
 The authority gets only a hash, never the document. `url` can also be an RFC 3161 authority that needs no
-credentials. `setSignatureTransport` is required:
+credentials, and the company that issued your signing certificate usually runs one. The timestamp goes inside the signature,
+so it adds no version to the file, unlike a document timestamp. `setSignatureTransport` is required:
 [Configure signature HTTP requests](forms-and-signatures.md#configure-signature-http-requests) says
 what it does. `timeoutMs` is 10 seconds and `retries` 1 when you leave them out. Only a request that
 got no answer is retried: a network failure, a timeout, a reply over the size limit, HTTP 429 or
@@ -308,6 +345,11 @@ for the timestamp. Without a `field` it covers every signature, and one that can
 covered fails the whole call. The reason is only in the exception's `detail`, as text. Once a certification or a
 field's lock has set level 1, it's refused.
 
+It covers every certificate from the signer to the one you trust, and the same for the timestamp's authority. It uses
+answers the file already has, asks the route for the rest, and checks each before it stores any. The data goes after the
+signature, in the next save. It can't be undone, and undoing another edit leaves it there. `finish`, `completeSignature`
+and a `place` that signs store it as `sign` does.
+
 `longTerm.missing` says what the file still lacks, as a value to branch on:
 
 | `reason` | What it means | What to do |
@@ -322,7 +364,9 @@ of withdrawn certificates (CRL) is over 1 MiB, a limit you can't change. Trying 
 issuer didn't answer.
 
 A file is finished for the long term when `longTerm.enabled` is true and `documentTimestampedAt` isn't `null`. Acrobat
-asks only for the first. Validators that follow the European standard ask for both.
+asks only for the first. Validators that follow the European standard ask for both. `provenAt` is the earliest trusted
+time that covers the signature, or `null` without one. A document timestamp's verdict has a `longTerm` of its own, about
+its authority's certificates.
 
 With `documentTimestamp = true`, a timestamp over the whole file follows the answers and proves they
 were there by then, which stricter validators ask for. It sits in an invisible signature field named
@@ -354,13 +398,25 @@ A route of your own gets a JSON POST with `kind` (`ocsp`, `crl` or `issuer`), `u
 > to a public address when you check it and a private one when you call it. Look it up once and connect to that
 > address, or on Node use `pinnedFetch` and `forbiddenAddress` from the same package.
 
+The other members of `SignatureRevocationRoute` are `headers`, `timeoutMs` (10 seconds when left out), `retries` (1) and
+`maxReplyBytes` (2 MiB).
+
+The route learns which certificate is asked about, and nothing about the document. Everyone who signs with the same
+certificate asks the same question, so keep an answer until the next-update time it carries. `revocationRoute()` keeps
+one for as long as the issuer's HTTP headers allow, at most 7 days, unless you pass `cache: false`.
+
 `revocationRoute()` doesn't check who is calling either. Do that yourself in both routes, with the token from
 `headers`: an open one lets anyone make your server send requests.
 
 ## Sign with a service, in two steps
 
 When the key is on another device or in a service that returns a finished signature, prepare the
-document, get the signature, then complete it.
+document, get the signature, then complete it. Most apps end up with a service: a certificate that Acrobat trusts without
+setup comes with a key that has to stay in the provider's hardware. So for signatures strangers can check, plan for this, or for
+[a signer over the provider's API](#sign-with-a-service-that-signs-a-hash).
+
+The digest you send gives nothing away. Each signing adds 16 random bytes to the file first, so the same form with the same
+answers has another digest every time, and nobody can use it to confirm a guess.
 
 <!-- sample: Signatures.kt#two-step -->
 ```kotlin
@@ -488,7 +544,8 @@ otherwise.
 
 When `completeSignature` throws a `PdfException`, nothing is written and the signing stays pending. A
 cancelled call is different: the signature may already be in. `pending()` is then `null` and `signatures()`
-lists it, so read both before you start over. A timestamp
+lists it, so read both before you start over. After `cancelPending()`, and after a call that did seal the document,
+`completeSignature` with that id throws `not-found` and changes nothing. So throw away an answer that comes too late. A timestamp
 authority that didn't answer can be tried again with the same CMS, so the key doesn't sign twice. A
 CMS that was refused, for instance for signing another digest, will be refused again: call
 `cancelPending()` and start over. Both throw `operation-failed`, and only `detail` tells them apart,
@@ -504,6 +561,17 @@ certification level it declares, `null` for an ordinary signature, and `widget` 
 and `annotation`. No verdict is in it: match the two lists by `field`, or start from `verdicts()`, whose entries
 carry the `signature`. Reading takes `doc.forms.read`, which `doc.sign` alone [doesn't bring](#permissions).
 
+`status()` says whether the signatures are read: `LOADING`, `READY`, `FORBIDDEN` without that permission, or `ERROR`, so an
+unsigned document isn't mistaken for one that hasn't been read. `snapshot()` has the last read in one value, `null`
+before the first: the signature fields, the `protection` and the file's `revisions`.
+
+An incremental save adds a part at the end of the file and leaves the older bytes alone. Each part is a revision, and a
+signature covers every byte up to the end of its own, except the hole that holds the signature. An entry of `revisions` has
+its `index`, its `end` in bytes and the `signatureIndex` that seals it, or `null`. `chainValid` beside it is false for a file
+whose structure was broken or rebuilt, and then nothing about its bytes can be relied on. `coverage` is
+`WHOLE_REVISION` in the normal case, `PARTIAL` for a signature that seals no revision, and `MALFORMED` when its range or
+the signature can't be used.
+
 > Important: Everything in `SignatureInfo.signer` is a claim. Whoever made the file wrote the name,
 > the reason, the place and the time, and nothing checked them. Use a verdict for who signed.
 
@@ -517,6 +585,10 @@ false, and a signed file must not look unsigned then. So ask `signatures()` whet
 and show "checking" while something is and there's no verdict, or while `hasPendingVerdicts()` is true.
 `hasValidationFailed()` says that a check failed.
 
+`validate(field)` checks one signature and returns its verdict, for a file with many. `verdict(field)` is the last verdict
+of one field, or `null` before the first check. Edits that follow each other share one check after a short pause, while a
+new trust or a changed `validationRevocation` starts one at once.
+
 | `summary` | What it means |
 |---|---|
 | `VALID` | The signed bytes are intact, later changes are allowed, and the signer leads to a certificate you trust. No certificate on the way is known to be withdrawn. |
@@ -525,7 +597,9 @@ and show "checking" while something is and there's no verdict, or while `hasPend
 | `INDETERMINATE` | It couldn't be checked, for instance because of an unsupported algorithm. |
 
 The other fields say how it got there. `integrity`, `cryptography` and `modifications` are about the
-document, `trust` and `revocation` about the signer. `documentVerdict()` gives one answer for the
+document, `trust` and `revocation` about the signer. `integrity` says whether the signed bytes are unchanged, and
+`cryptography` whether the signature matches its own certificate. `UNSUPPORTED` there is an algorithm the viewer can't
+check, not a broken signature. `documentVerdict()` gives one answer for the
 whole file, with the signature behind it in `decidedBy`, and is `null` when nothing is signed or
 the first check hasn't ended.
 
@@ -673,7 +747,8 @@ stated in the PDF: Ada Lovelace" is right, and the verdict vouches only for the 
 out or mark it as stated in the file, and never write "signed by".
 
 A verdict whose `signature.kind` is `TIMESTAMP` is a document timestamp. Its `signerName` is the
-authority, so write "timestamped by" there.
+authority, so write "timestamped by" there, or "Certificate holder" unless both summaries are `VALID`, as for a
+signature. Its time is `timestamp.stampedAt`.
 
 `trust` splits `VALID_UNTRUSTED` in two: `UNTRUSTED` means your sources answered and none vouches
 for the signer, `UNKNOWN` that nobody could say. The viewer gives you the certificates in `path`
@@ -694,14 +769,21 @@ certificate has them. With `path` `null`, nothing else holds the certificate.
 
 `timestamp` has a verdict of its own. Its `stampedAt` is proof only when that verdict's `summary` is
 `VALID`, and it proves the signature existed by then, not that it was made at that moment. A broken
-timestamp doesn't change the signature's `summary`.
+timestamp doesn't change the signature's `summary`. For a details panel it also has `authorityName`,
+`authorityCertificate`, `cryptography`, `trust`, `trustProblem`, `trustReason`, `trustedThrough`, `trustGaps`, `path`,
+`revocation`, `revocationAnswered` and `validationTime`, which mean the same as for a signature.
 
 ### The time a signature is judged at
 
 Certificates are judged at the earliest trusted timestamp that covers the signature, or now without
 one. A later signature's timestamp covers it only once that signature's validation data is in the file. So a signature stays `VALID` after its certificate expires if it has a timestamp you trust, and
 turns `VALID_UNTRUSTED` if it doesn't. `validationTime` in the verdict says which time was used. To
-judge as of today, pass `SignatureValidateRequest(validationTime = SignatureRequestedTimeNow)`.
+judge as of today, pass `SignatureValidateRequest(validationTime = SignatureRequestedTimeNow)`. With
+`SignatureRequestedTimeTimestamp` and an ISO 8601 time, every certificate is judged at that moment.
+`SignatureRequestedTimeEarliestTimestamp` is the default by name.
+
+A timestamp can't prove its own age. Its authority's certificate is judged at the time a later timestamp proves, or now
+without one, so a file needs a new document timestamp before the last one's certificate expires.
 
 ### Whether a certificate was withdrawn
 
@@ -716,6 +798,11 @@ Write "not revoked" only for `GOOD` with `revocationAnswered` true: `GOOD` witho
 none was needed, as for a self-signed certificate you trust. Some short-lived certificates also say about
 themselves that they can't be withdrawn (`noRevAvail`, or ETSI's "validity assured, short term"). Nothing is
 asked about those.
+
+The file's answers are the ones `addValidationInfo` stored, the ones a signature itself carries, and the ones Acrobat
+stored. All count the same, but only until their next update. Once that has passed, judging as of now gives `UNKNOWN` for a signature that
+read `GOOD`, unless `validationRevocation` fetches today's answers. When a signer leads to several certificates you
+trust, a withdrawal on any of those paths gives `REVOKED`, and otherwise one path with all its answers is enough for `GOOD`.
 
 By default the answers come from the file and checking sends nothing. Set `validationRevocation` to
 ask your route for the ones the file lacks. That has a privacy cost: each check, including the one
@@ -762,6 +849,11 @@ turned and undone can still differ from the signed file. Look at each signature'
 `documentVerdict` stays false when another signature was already invalid. To check only the file as opened, pass
 `SignatureValidateRequest(until = SignatureModificationsBasis.PERSISTED)`.
 
+This only warns. To have edits refused, [certify](#certify-a-document) at level 2 or 3 with the first signature. Then
+hide the page tools and the form design when `viewer.allows(permission, document)` turns false, and ask again when
+`SignatureEventProtectionChanged` arrives. `protection()` tells you [what is refused](#what-signatures-still-allow) before the
+user tries.
+
 ## Decide whom to trust
 
 Nothing is trusted until you say so, and Android's own certificate store isn't used. Use
@@ -793,6 +885,51 @@ renewed certificate is a different one, so add it too.
 | `NOT_FOR_SIGNING` | `UNTRUSTED` | The certificate isn't made for signing documents, such as a web server's. |
 | `NOT_FOR_TIMESTAMPING` | `UNTRUSTED` | The authority's certificate isn't made only for timestamps. |
 | `OTHER` | Either | Anything else. `trustReason` has words for a log. |
+
+An anchor needn't be a root. An issuer below it works too, and a path may end at either. Listing the issuer beside its root also
+helps when a PDF leaves the issuer's certificate out: the viewer fills the gap with it. The limits of every listed
+certificate on a path count, not only the anchor's, so a signer under an issuer you list for `TIMESTAMPS` alone isn't trusted
+through that issuer's root either.
+
+A timestamp authority's own certificate can be the anchor for `TIMESTAMPS`. `path` is then that one certificate, and
+`revocation` can stay `UNKNOWN` because its issuer isn't at hand, so prefer to list the issuer.
+
+To trust one company seal and not its issuer's other customers, name the issuer and the seal:
+
+<!-- sample: Signatures.kt#one-seal -->
+```kotlin
+viewer.setTrust(
+    trustedCertificates(
+        listOf(
+            SignatureTrustedCertificate(
+                certificate = issuer, // the public authority that issued the seal
+                signers = listOf(seal), // the old and the new one while a renewal is under way
+                uses = listOf(SignatureTrustUse.SIGNATURES),
+                name = "Acme company seal",
+            ),
+        ),
+    ),
+)
+```
+
+The other customers then read `UNTRUSTED`, with `OUTSIDE_LIMITS` as the `trustProblem`.
+
+### Combine several sources
+
+<!-- sample: Signatures.kt#combine -->
+```kotlin
+val own = trustedCertificates(listOf(SignatureTrustedCertificate(ownRoot, name = "Acme")))
+val partners = foreignTrust { request -> askPartners(request) }
+viewer.setTrust(combineTrust(listOf(own, partners)))
+```
+
+The first source whose path holds is the one in `trustedThrough` and `path`, so put your own first. The other paths
+still count for revocation and for `longTerm`.
+
+Two empty answers differ. `TrustAnchors` or `combineTrust` with nothing in it counts as no trust set: `UNKNOWN`, with
+`NONE_CONFIGURED`. An empty `SignatureTrustAnswer`, or `trustedCertificates` with an empty list, says no to everyone:
+`UNTRUSTED`, with `NO_PATH`. A certificate from a source that can't be read becomes a gap with `NOT_UNDERSTOOD`. Alone it
+makes the signer `UNKNOWN`, and another path can still make it `TRUSTED`.
 
 ### Look certificates up yourself
 
@@ -864,7 +1001,10 @@ for (gap in verdict.trustGaps) println("${gap.source}: ${gap.reason} ${gap.detai
 ```
 
 To report a whole list from your own source, use a `SignatureTrustSourceTrustList` with a name people can read and
-the list's identifier, such as `eu/DE`. `trustGaps` hands it back.
+the list's identifier, such as `eu/DE`. `trustGaps` hands it back. For an anchor from an EU list, a
+`SignatureTrustSourceEuTrustedList` names the `country`, `provider` and `service`, and `trustedThrough` returns it for your
+UI. Set `publisherChecked = false` on it when your server checked the list's signature, because the device didn't. It's
+only shown, and changes no verdict.
 
 ### Require a certificate policy
 
@@ -892,6 +1032,11 @@ timestamps stop counting on that day, unless a document timestamp from before it
 still trust, covers them. `trustedCertificates` has no periods, so use a source
 of your own for this. A period includes its `from` and ends before its `until`.
 
+To turn a service's history into `periods`, let each record run until the next one starts. Before July 1, 2016 the lists used
+other statuses: under supervision, supervision in cessation and accredited count as granted then. Report a history that's
+out of order, or that you can't read, as a `NOT_UNDERSTOOD` gap and not as an anchor. An anchor matches its certificate
+byte for byte, so when a listed service had its certificate reissued under the same name and key, send the new one too.
+
 > Important: The app trusts whatever this download delivers, because nothing on the device checks the lists' own
 > signatures. Fetch it over HTTPS from a server you control, and never from an address that a document or a user names.
 
@@ -900,9 +1045,15 @@ a word about it, the signers on that list read `UNTRUSTED` instead of `UNKNOWN`.
 them as gaps, a national list only for certificates from that country. A gap in every answer turns each signer nobody
 vouches for into `UNKNOWN`. Only a missing list of lists concerns every country.
 
+For a signer the country is the one in the issuer's name, for a timestamp authority the one in its own name. The lists
+write Greece as `EL` and the United Kingdom as `UK`, where certificates say `GR` and `GB`, so map those two first.
+
 What you set with `setTrust` stays until you set something else, however old it gets. Fetch it again
 about once a day, and call `setTrust` with the new certificates, which checks open documents again.
-Past the list's own next-update date, stop vouching from it and report a gap with `OUT_OF_DATE`.
+Past the list's own next-update date, stop vouching from it and report a gap with `OUT_OF_DATE`. Do the same six months
+after the list was issued, even when that date is later, so keep the issue date beside your copy. The viewer applies
+neither rule itself. An old copy is a risk and not only stale: it can miss that a provider was withdrawn, and keep
+vouching for it.
 
 ## See what changed since a signature
 
@@ -927,7 +1078,8 @@ return if (signatures.canReadRevision()) signatures.readRevision(first.field) el
 | `FORBIDDEN` | A change it doesn't allow. |
 | `INDETERMINATE` | Part of the file couldn't be read, so nobody can tell. |
 
-`readRevision` returns a complete PDF, which you can open like any other, and needs `doc.download`.
+`readRevision` returns a complete PDF, which you can open like any other, and needs `doc.download`. It takes a signature
+field, so only a revision that a signature seals can be read.
 There's no call for the raw signature bytes or the digest: take them from that revision with
 `byteRange`, if you run your own verifier.
 
@@ -971,7 +1123,8 @@ stamps.createAsset(
 ```
 
 List them for a picker with `stamps().libraries(kinds = listOf("signatures"))` and
-`assets(StampAssetFilter(libraryId = library))`. Libraries live as long as the viewer unless you
+`assets(StampAssetFilter(libraryId = library))`. An asset's `kind` tells the two apart, `SIGNATURE` or `INITIALS`, and one
+library per person keeps their pair together under its name. Libraries live as long as the viewer unless you
 [keep them on disk](annotations.md#place-a-stamp). `FileStampLibraryStore` doesn't encrypt them, and
 a signature is worth protecting, so choose the directory with care.
 
@@ -989,10 +1142,12 @@ if (field != null) {
 
 With an armed mark, a tap on a signature field signs, draws or asks, by the
 [signature mode](forms-and-signatures.md#draw-a-signature-without-a-certificate), and the mark is put
-away. A tap on an image field puts it in as the picture. A tap on a field that's signed or isn't the
-user's does nothing. A tap on an annotation selects it. Anywhere else it becomes a stamp, and the mark stays armed for the next tap until you call
+away. The tool from before is active again then, so the form can be filled in at once. A tap on an image field puts it in
+as the picture. A tap on a field that's signed or isn't the
+user's does nothing, and the mark stays armed, so the next tap can hit the right one. A tap on an annotation selects it. Anywhere else it becomes a stamp, and the mark stays armed for the next tap until you call
 `stamps().disarm(document)`. Arming needs the right to create annotations,
-which a signer with only their own fields doesn't have; `place` into a field doesn't need it.
+which a signer with only their own fields doesn't have; `place` into a field doesn't need it. A touch screen shows nothing
+of where the mark will land before the tap, so highlight the field yourself, or ask before you place.
 
 > Important: Your app isn't told when a tap with an armed mark fails to sign, for instance because the key
 > needs the user to authenticate or the timestamp authority doesn't answer. The mark is put away, and no
@@ -1020,6 +1175,14 @@ part of your app shows them.
 | `SignatureEventSignRequested` | A mark was placed and your app decides, in `ASK` mode or to offer a certification. |
 | `SignatureEventInspectionRequested` | Your app called `requestInspection`. |
 
+`SignatureEventValidated` carries the `verdicts` and the `documentVerdict`, so you need no second call. Storing validation
+data sends no event of its own, but the check that follows it sends this one: refresh what you show about `longTerm` then.
+`SignatureEventFilled` also comes when `place` puts a mark in an image field, so check the field's family before you treat it
+as a drawn signature.
+
+`isBusy()`, `hasPendingVerdicts()` and `pending()` change without an event. Read them again when
+`viewer.observeStateRevisions()` emits, for instance to turn an editor off while a signing waits.
+
 ### Settings
 
 Set them in `SignatureConfig`, change them with `updateSettings(SignatureSettingsPatch(...))` and go
@@ -1029,12 +1192,14 @@ headers.
 
 | Setting | What it does |
 |---|---|
-| `mode` | [What a mark does in a field](forms-and-signatures.md#draw-a-signature-without-a-certificate). |
+| `mode` | [What a mark does in a field](forms-and-signatures.md#draw-a-signature-without-a-certificate). `SIGN` by default. |
 | `allowCertify` | Whether your UI offers certifying: `canCertify()` needs it, and in `SIGN` mode `place` asks your app before the first signature. Off by default. It doesn't stop `sign` with `certify`; leaving out `doc.sign.certify` does. Neither stops a [field that asks for a certification](#choose-what-a-signing-does). |
 | `timestampAuthority` | Timestamps every signature. |
 | `revocation` | Stores validation data after each signing. |
-| `documentTimestamp` | Timestamps the document after that. Needs `timestampAuthority`. |
+| `documentTimestamp` | Timestamps the document after that. Needs `timestampAuthority`. Off by default. |
 | `validationRevocation` | Asks for missing answers when checking. |
+
+There's no timestamp authority and neither route until you set one.
 
 ### Permissions
 

@@ -1,5 +1,6 @@
 package com.embedpdf.samples
 
+import com.embedpdf.AndroidKeyStoreSigner
 import com.embedpdf.DocumentInfo
 import com.embedpdf.FormConfig
 import com.embedpdf.FormFieldRef
@@ -33,6 +34,7 @@ import com.embedpdf.SignatureTransportHeader
 import com.embedpdf.SignatureTrustAnchor
 import com.embedpdf.SignatureTrustAnswer
 import com.embedpdf.SignatureTrustGapReason
+import com.embedpdf.SignatureTrustRequest
 import com.embedpdf.SignatureTrustSourceApp
 import com.embedpdf.SignatureTrustSourceGap
 import com.embedpdf.SignatureTrustStatus
@@ -41,14 +43,17 @@ import com.embedpdf.SignatureTrustedCertificate
 import com.embedpdf.SignatureVerdict
 import com.embedpdf.StampAddAssetInput
 import com.embedpdf.StampAssetKind
+import com.embedpdf.StampConfig
 import com.embedpdf.StampCreateLibraryOptions
 import com.embedpdf.StampMarkInk
 import com.embedpdf.StampMarkText
 import com.embedpdf.ViewerConfigBuilder
+import com.embedpdf.combineTrust
 import com.embedpdf.fail
 import com.embedpdf.foreignTrust
 import com.embedpdf.form
 import com.embedpdf.setSignatureTransport
+import com.embedpdf.setSigner
 import com.embedpdf.setTrust
 import com.embedpdf.signatures
 import com.embedpdf.stamps
@@ -81,6 +86,24 @@ suspend fun signWithDetails(viewer: PdfViewer, document: DocumentInfo, field: Fo
     done.validationInfoError?.let { println("signed, but without validation data: ${it.detail}") }
     return viewer.save(document, SaveMode.INCREMENTAL)
     // endregion
+}
+
+/** A viewer that can sign with a Keystore key and check what others signed. */
+suspend fun signingViewer(alias: String, companyRoot: ByteArray): PdfViewer {
+    // region setup
+    val viewer = PdfViewer(
+        ViewerConfigBuilder()
+            .interaction()
+            .annotation() // for the stamp plugin
+            .form(FormConfig())
+            .stamp(StampConfig()) // keeps people's marks, and puts one anywhere on a page
+            .signature(SignatureConfig()),
+    )
+    viewer.start()
+    viewer.setSigner(AndroidKeyStoreSigner(alias))
+    viewer.setTrust(trustedCertificates(listOf(SignatureTrustedCertificate(companyRoot))))
+    // endregion
+    return viewer
 }
 
 /** Certifies a document that nobody has signed, so only filling in and signing stay allowed. */
@@ -346,6 +369,37 @@ suspend fun trustYourDirectory(viewer: PdfViewer, findIssuers: suspend (ByteArra
         }
     }
     viewer.setTrust(directory)
+    // endregion
+}
+
+/** Trusts one company seal, and none of its issuer's other customers. */
+suspend fun trustOneSeal(viewer: PdfViewer, issuer: ByteArray, seal: ByteArray) {
+    // region one-seal
+    viewer.setTrust(
+        trustedCertificates(
+            listOf(
+                SignatureTrustedCertificate(
+                    certificate = issuer, // the public authority that issued the seal
+                    signers = listOf(seal), // the old and the new one while a renewal is under way
+                    uses = listOf(SignatureTrustUse.SIGNATURES),
+                    name = "Acme company seal",
+                ),
+            ),
+        ),
+    )
+    // endregion
+}
+
+/** Asks your own certificates first, then the partners' directory. */
+suspend fun trustSeveralSources(
+    viewer: PdfViewer,
+    ownRoot: ByteArray,
+    askPartners: suspend (SignatureTrustRequest) -> SignatureTrustAnswer,
+) {
+    // region combine
+    val own = trustedCertificates(listOf(SignatureTrustedCertificate(ownRoot, name = "Acme")))
+    val partners = foreignTrust { request -> askPartners(request) }
+    viewer.setTrust(combineTrust(listOf(own, partners)))
     // endregion
 }
 
