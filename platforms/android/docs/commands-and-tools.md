@@ -279,7 +279,13 @@ Both events come from `execute`, whoever calls it. A refused command sends none.
 ## Run commands from a hardware keyboard
 
 The packages bind no keys. A shortcut such as `Mod+Shift+R` is text until you compare it with a key
-press. `Mod` is Ctrl on Android, which `isMac = false` says. Turn each press into the names shortcuts
+press. `Mod` is Ctrl on Android, which `isMac = false` says.
+
+A shortcut is written as modifiers and one key, joined with `+`. The modifiers are `Mod`, `Ctrl`, `Meta`, `Alt` and `Shift`. The key is a
+character, or a name such as `ArrowLeft`, `Home`, `PageDown`, `Enter`, `Escape`, `Delete` or `NumpadAdd`. An
+unknown modifier makes `register` throw. A misspelled key doesn't: it just never matches.
+
+Turn each press into the names shortcuts
 use:
 
 <!-- sample: CommandsAndTools.kt#key-stroke -->
@@ -342,7 +348,10 @@ Box(
 ) { reader() }
 ```
 
-When several commands share a key, the one that can run now wins. A command that's turned off, not
+When several commands share a key, the first one that can run now wins, in the order they were registered. The standard
+commands always come before yours, so yours gets a shared key only while the standard one can't run. To take the key for
+good, [turn the standard command off](#turn-features-off) or
+[register yours under its id](#replace-a-built-in-command). A command that's turned off, not
 allowed or locked still matches, with its `refusal`, so you can say why nothing happened. To stay
 silent about a command you turned off yourself, skip the message when `refusal.reason` is
 `CommandRefusalReason.TURNED_OFF`.
