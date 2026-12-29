@@ -287,6 +287,10 @@ what it does. `timeoutMs` is 10 seconds and `retries` 1 when you leave them out.
 got no answer is retried: a network failure, a timeout, a reply over the size limit, HTTP 429 or
 5xx.
 
+An authority is always an HTTP address: you can't give the viewer a function that returns a token. For one behind another
+protocol, use a route of yours, or a [transport of your own](forms-and-signatures.md#configure-signature-http-requests)
+that answers the request itself.
+
 Two more members of `SignatureTimestampAuthority` say what to ask for. `hash` is the hash to stamp with:
 `SignatureDigest.SHA256`, the default, `SHA384` or `SHA512`. `policy` is the authority's timestamp policy, an
 OID as text such as `"1.3.6.1.4.1.99999.1"`, for an authority that offers several. Leave it out and the
@@ -1022,7 +1026,9 @@ as the `trustProblem`. Leave `policies` out to allow any: an empty list matches 
 
 ### Use a trust list from your server
 
-The viewer reads no trust lists, so your server picks the certificates. From the EU lists, take
+The viewer reads no trust lists, so your server picks the certificates.
+[Read trust lists on a server](forms-and-signatures.md#read-trust-lists-on-a-server) has a route that picks them for each
+signer. To pick them yourself instead, follow the rules here. From the EU lists, take
 granted `CA/QC` services for `SIGNATURES` and `CERTIFICATION`, but only those listed for signatures
 or seals, not for websites. Take granted `TSA/QTST` services for `TIMESTAMPS`. Don't drop a service
 that was withdrawn: give its `SignatureTrustAnchor` a `periods` entry that ends on that day. For a
@@ -1053,6 +1059,12 @@ Past the list's own next-update date, stop vouching from it and report a gap wit
 after the list was issued, even when that date is later, so keep the issue date beside your copy. The viewer applies
 neither rule itself. An old copy is a risk and not only stale: it can miss that a provider was withdrawn, and keep
 vouching for it.
+
+From Adobe's list, send only the entries marked as a root as `anchors`. Send the others as `candidates` and again as
+`restrictions`: leave them out, and a path through one isn't held to its limits. Every entry vouches for `SIGNATURES` and
+`TIMESTAMPS`, and for `CERTIFICATION` only when Adobe allows it for certified documents. When an entry has certificate
+policies, copy them into `policies`, with `SignaturePoliciesOn.SIGNER` if it says `nonExplicitProcessing` and `PATH`
+otherwise. Adobe's files name no next update, so stop vouching from one 30 days after Adobe signed it, as upstream does.
 
 ## See what changed since a signature
 
@@ -1138,6 +1150,9 @@ if (field != null) {
     viewer.stamps().arm(assetId, document)
 }
 ```
+
+`SignaturePlaceTargetFree` with a `page` and a point, `at`, puts the mark on the page as a stamp instead, centered there. A
+library mark needs the stamp plugin for that, and bytes of your own the annotation plugin.
 
 With an armed mark, a tap on a signature field signs, draws or asks, by the
 [signature mode](forms-and-signatures.md#draw-a-signature-without-a-certificate), and the mark is put
