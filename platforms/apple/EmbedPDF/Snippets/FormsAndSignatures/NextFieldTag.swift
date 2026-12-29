@@ -30,6 +30,8 @@ struct ReaderWithNextTag: View {
         let form = try? await session.viewer.form(for: session.document)
       else { return }
       let events = form.events
+      // Before the form is read, nothing is missing.
+      try? await form.refresh()
       next = try? await form.validate().missing.first?.fieldRef
       for await event in events {
         switch event {
