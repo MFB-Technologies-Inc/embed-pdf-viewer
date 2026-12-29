@@ -22,6 +22,7 @@ public static class OpeningAndSaving
     static async Task<DocumentInfo?> OpenPickedAsync(PdfViewer viewer, Func<Task<string?>> pickPdf, Action<string> showError)
     {
         if (await pickPdf() is not { } path) return null;
+        var known = (await viewer.GetDocumentsAsync()).Select(tab => tab.Id).ToHashSet();
         try
         {
             return await viewer.OpenFileAsync(path);
@@ -29,7 +30,7 @@ public static class OpeningAndSaving
         catch (PdfException)
         {
             // Take away the tab the failed open left.
-            foreach (var failed in (await viewer.GetDocumentsAsync()).Where(tab => tab.Status is DocumentStatus.Failed))
+            foreach (var failed in (await viewer.GetDocumentsAsync()).Where(tab => tab.Status is DocumentStatus.Failed && !known.Contains(tab.Id)))
             {
                 await viewer.CloseAsync(failed);
             }
@@ -280,18 +281,19 @@ public static class OpeningAndSaving
         return name.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) ? name : name + ".pdf";
     }
 
-    static async Task<string?> SaveAsAsync(PdfViewer viewer, DocumentInfo document, Func<string, Task<string?>> askWhere)
+    /// <summary>The path to save to from now on, or null when the user canceled.</summary>
+    static async Task<string?> SaveAsAsync(PdfViewer viewer, DocumentInfo document, UnsavedChanges unsaved, Func<string, Task<string?>> askWhere)
     {
         if (await askWhere(ProposedFileName(document)) is not { } path) return null;
-        await WriteWholeAsync(path, await viewer.SaveAsync(document));
+        await unsaved.SaveAsync(path);
         // The tab goes on under the new name.
         await viewer.RenameAsync(document, Path.GetFileName(path));
         return path;
     }
     #endregion
 
-    public static Task<string?> SaveAs(PdfViewer viewer, DocumentInfo document, Func<string, Task<string?>> askWhere) =>
-        SaveAsAsync(viewer, document, askWhere);
+    public static Task<string?> SaveAs(PdfViewer viewer, DocumentInfo document, UnsavedChanges unsaved, Func<string, Task<string?>> askWhere) =>
+        SaveAsAsync(viewer, document, unsaved, askWhere);
 
     public static async Task SaveLayer(PdfViewer viewer, DocumentInfo document, byte[] original)
     {
@@ -305,33 +307,55 @@ public static class OpeningAndSaving
     }
 
     #region unsaved-changes
-    public sealed class UnsavedChanges(PdfViewer viewer, DocumentInfo document)
+    /// <summary>Counts a document's edits. <paramref name="observe"/> returns the event streams to count.</summary>
+    public sealed class UnsavedChanges : IAsyncDisposable
     {
+        readonly PdfViewer viewer;
+        readonly DocumentInfo document;
+        readonly AnnotationCapability annotations;
+        readonly Func<CancellationToken, IAsyncEnumerable<object>[]> observe;
         readonly SemaphoreSlim saving = new(1, 1);
+        readonly Lock gate = new();
+        (CancellationTokenSource Stop, Task Counting) following;
         int changes;
         int saved;
-        int reported;
+        bool reported;
 
-        public bool HasChanges => Volatile.Read(ref changes) != Volatile.Read(ref saved);
+        public UnsavedChanges(
+            PdfViewer viewer, DocumentInfo document, AnnotationCapability annotations,
+            Func<CancellationToken, IAsyncEnumerable<object>[]> observe)
+        {
+            (this.viewer, this.document, this.annotations, this.observe) = (viewer, document, annotations, observe);
+            following = Follow();
+        }
+
+        public bool HasChanges
+        {
+            get { lock (gate) return changes != saved; }
+        }
 
         /// <summary>Raised when HasChanges flips, on any thread.</summary>
         public event Action? HasChangesChanged;
 
         /// <summary>Counts an edit that raises no event.</summary>
-        public void MarkChanged()
+        public void MarkChanged() => Update(() => changes++);
+
+        void Update(Action change)
         {
-            Interlocked.Increment(ref changes);
-            Report();
+            lock (gate)
+            {
+                change();
+                if (reported == (changes != saved)) return;
+                reported = !reported;
+            }
+            HasChangesChanged?.Invoke();
         }
 
-        void Report()
+        (CancellationTokenSource, Task) Follow()
         {
-            var now = HasChanges ? 1 : 0;
-            if (Interlocked.Exchange(ref reported, now) != now) HasChangesChanged?.Invoke();
+            var stop = new CancellationTokenSource();
+            return (stop, Task.WhenAll(observe(stop.Token).Select(CountAsync)));
         }
-
-        /// <summary>Counts the edits on these streams until each one ends.</summary>
-        public Task FollowAsync(params IAsyncEnumerable<object>[] streams) => Task.WhenAll(streams.Select(CountAsync));
 
         async Task CountAsync(IAsyncEnumerable<object> stream)
         {
@@ -346,12 +370,47 @@ public static class OpeningAndSaving
             DocumentEvent.PagesChanged pages => pages.DocumentId == document.Id,
             HistoryEvent.Undone => true, // A redo too.
             AnnotationEvent.Created or AnnotationEvent.Updated or AnnotationEvent.Deleted or AnnotationEvent.Reordered => true,
+            // Something being drawn or typed, before it's an annotation.
+            AnnotationEvent.DraftChanged or AnnotationEvent.EditingChanged => true,
             FormEvent.ValueChanged or FormEvent.FieldCreated or FormEvent.FieldUpdated or FormEvent.FieldDeleted => true,
             OutlineEvent.Changed or AttachmentEvent.Changed or MetadataEvent.Updated or MetadataEvent.CustomUpdated => true,
             MeasurementEvent.ScaleChanged or RedactionEvent.Applied => true,
             SignatureEvent.Signed or SignatureEvent.Filled or SignatureEvent.Cleared => true,
             _ => false,
         };
+
+        /// <summary>Returns once every edit made before this call is counted.</summary>
+        public async Task SettleAsync()
+        {
+            var earlier = following;
+            following = Follow();
+            try
+            {
+                // Any save first waits until the engine has taken in every edit, and their events come
+                // before it returns. Of the two, this one gives the fewest bytes.
+                await viewer.SaveLayerAsync(document);
+            }
+            finally
+            {
+                await EndAsync(earlier);
+            }
+        }
+
+        static async Task EndAsync((CancellationTokenSource Stop, Task Counting) following)
+        {
+            // A canceled stream still hands out the events that arrived before.
+            following.Stop.Cancel();
+            try
+            {
+                await following.Counting;
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            following.Stop.Dispose();
+        }
+
+        public ValueTask DisposeAsync() => new(EndAsync(following));
 
         public Task SaveAsync(string path) => SaveAsync(bytes => WriteWholeAsync(path, bytes));
 
@@ -363,10 +422,13 @@ public static class OpeningAndSaving
             try
             {
                 // Read first, so a change made while the save runs still counts as unsaved.
-                var covered = Volatile.Read(ref changes);
+                int covered;
+                lock (gate) covered = changes;
                 await write(await viewer.SaveAsync(document));
-                Volatile.Write(ref saved, covered);
-                Report();
+
+                // A shape that waits for its next click isn't in the file, so that's still unsaved.
+                using var drafts = annotations.GetDrafts();
+                if (!await drafts.HasCreationAwaitingClickAsync()) Update(() => saved = covered);
             }
             finally
             {
@@ -376,73 +438,82 @@ public static class OpeningAndSaving
     }
     #endregion
 
-    #region ready-to-close
-    /// <summary>Finishes what the user was drawing or typing. False when they want to go back to it.</summary>
-    static async Task<bool> ReadyToCloseAsync(AnnotationCapability annotations, Func<Task<bool>> askToDropShape)
+    #region may-close
+    /// <summary>True when everything is saved, or the user chose to lose the rest.</summary>
+    static async Task<bool> MayCloseAsync(
+        UnsavedChanges unsaved, Func<bool> hasUnsentText, Func<Task> save, Func<string?, Task<bool?>> askToSave)
     {
-        using var drafts = annotations.GetDrafts();
-        await drafts.FinishInkDraftAsync();
-        await drafts.EndTextEditAsync();
-        await drafts.FinishCreationDraftAsync();
+        string? problem = null;
+        while (true)
+        {
+            try
+            {
+                await unsaved.SettleAsync();
+                if (!unsaved.HasChanges && !hasUnsentText()) return true;
+            }
+            catch (Exception e)
+            {
+                problem ??= e.Message;
+            }
 
-        // A callout or distance line still waits for its click here. Only that click finishes it.
-        return !await drafts.HasCreationAwaitingClickAsync() || await askToDropShape();
+            // True saves, false closes without saving, and null goes back to the document.
+            if (await askToSave(problem) is not { } wantsToSave) return false;
+            if (!wantsToSave) return true;
+            try
+            {
+                await save();
+                problem = "Something isn't in the file yet: text the form refused, a shape that isn't finished, or a new change.";
+            }
+            catch (Exception e)
+            {
+                // Whatever went wrong, the document stays open.
+                problem = e.Message;
+            }
+        }
     }
     #endregion
 
     public static async Task FollowChanges(
         PdfViewer viewer, DocumentInfo document, AnnotationCapability annotations, FormCapability form,
-        HistoryCapability history, string path, Func<Task> closeRequested, Func<Task<bool>> askToDropShape,
-        Func<Task<bool?>> askToSave, Action<string> showError)
+        HistoryCapability history, string path, Button saveButton, Button saveAsButton, Func<Task> closeRequested,
+        Func<bool> hasUnsentText, Func<Task> sendText, Func<string, Task<string?>> askWhere, Func<string?, Task<bool?>> askToSave)
     {
         #region follow-changes
         // Right after the open: only changes made from here on are counted.
-        var unsaved = new UnsavedChanges(viewer, document);
-        using var stop = new CancellationTokenSource();
-        var following = unsaved.FollowAsync(
-            viewer.ObserveDocumentEvents(stop.Token), annotations.ObserveEvents(stop.Token),
-            form.ObserveEvents(stop.Token), history.ObserveEvents(stop.Token));
+        await using var unsaved = new UnsavedChanges(viewer, document, annotations, stop =>
+        [
+            viewer.ObserveDocumentEvents(stop), annotations.ObserveEvents(stop),
+            form.ObserveEvents(stop), history.ObserveEvents(stop),
+        ]);
 
-        // The user edits, then closes the window. If they go back to the document, wait for the next close.
+        async Task SaveAsync()
+        {
+            await sendText();
+            await unsaved.SaveAsync(path);
+        }
+
+        saveButton.Click = SaveAsync;
+        saveAsButton.Click = async () =>
+        {
+            await sendText();
+            // Every later save goes to the new file, the one before a close too.
+            path = await SaveAsAsync(viewer, document, unsaved, askWhere) ?? path;
+        };
+
+        // The user edits, lets go of the mouse or pen and closes the window. Then again, if they went back.
         do
         {
             await closeRequested();
         }
-        while (!await ReadyToCloseAsync(annotations, askToDropShape) || !await SavedOrDroppedAsync());
+        while (!await MayCloseAsync(unsaved, hasUnsentText, SaveAsync, askToSave));
         await viewer.CloseAsync(document);
-
-        async Task<bool> SavedOrDroppedAsync()
-        {
-            // What ReadyToCloseAsync finished is an edit now. Let its event arrive.
-            await Task.Delay(TimeSpan.FromMilliseconds(250));
-
-            // Asks again when a change arrived during the save, from a collaborator say.
-            while (unsaved.HasChanges)
-            {
-                if (await askToSave() is not { } save) return false;
-                if (!save) return true;
-                try
-                {
-                    await unsaved.SaveAsync(path);
-                }
-                catch (Exception e) when (e is PdfException or IOException or UnauthorizedAccessException)
-                {
-                    showError(e.Message);
-                    return false;
-                }
-            }
-            return true;
-        }
-
-        stop.Cancel();
-        try
-        {
-            await following;
-        }
-        catch (OperationCanceledException)
-        {
-        }
         #endregion
+    }
+
+    /// <summary>Stands in for your framework's button.</summary>
+    public sealed class Button
+    {
+        public Func<Task>? Click { get; set; }
     }
 
     public static void UnsavedDot(UnsavedChanges unsaved, SynchronizationContext ui, Action<bool> showUnsaved)

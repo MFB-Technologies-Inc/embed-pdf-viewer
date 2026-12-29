@@ -363,7 +363,8 @@ nothing](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/issues/186), s
 
 `{"$undefined":true}` is the value of a property nobody has set. Skip a control you don't know: a
 release can add one. With nothing selected, `GetPropertiesAsync` on the tools gives the same for a
-tool's defaults, and `UpdateDefaultsAsync` takes the change.
+tool's defaults, and `UpdateDefaultsAsync` takes the change. It raises no event, so the panel reads the
+defaults again after its own change.
 
 ## Text boxes
 

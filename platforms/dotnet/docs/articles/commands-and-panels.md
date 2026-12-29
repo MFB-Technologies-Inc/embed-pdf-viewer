@@ -327,7 +327,7 @@ A tool id that's taken throws `conflict`, unless you pass `replace: true`.
 
 A tool you drag with, such as a ruler, keeps the point where the drag began and follows it in `OnMove`.
 `OnHover` gets the moves with no button down, for a preview at the pointer. `show` draws the line over
-the page, and `null` takes it away:
+the page, and `hide` takes it away:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/CommandsAndPanels.cs#ruler-tool)]
 

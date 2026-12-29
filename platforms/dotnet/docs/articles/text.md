@@ -150,7 +150,7 @@ page space:
 `GetRectsAsync` gives you the selection's rectangles on one page, in page space, to highlight.
 Read the selected text with `ReadTextAsync`, which is empty when nothing is selected.
 
-A point just beside a letter still counts as on it, up to about one and a half times the height of the
+A point just beside a letter still counts as on it, up to about three quarters of the height of the
 page's letters. Farther from any text, the calls at a point answer `false`. `IsOverTextAsync` is that
 check by itself, for a text cursor under the mouse.
 
