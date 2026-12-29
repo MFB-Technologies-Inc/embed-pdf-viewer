@@ -21,7 +21,8 @@ val ref = viewer.annotations(document).drafts.placeStamp(
 
 A stamp can be made from a PNG, a JPEG or a PDF with exactly one page. The format is read from the
 bytes, so a wrong MIME type or file name does no harm. Anything else throws, so convert WebP or HEIC
-to PNG first. Reading a URI stops at 64 MiB unless you pass `maxBytes`.
+to PNG first. Reading a URI stops at 64 MiB unless you pass `maxBytes`. A PNG keeps its transparency, a JPEG is stored
+as it is, and a PDF stays a vector drawing that's sharp at any zoom, which makes it the best choice for a logo.
 
 Some PDFs with one page are refused too, with `invalid-input`: those whose page has no `MediaBox` of its own and takes
 its size from the page tree. Add such a PDF to a library with [`createAsset`](#make-a-stamp) and place it from there. A
@@ -34,14 +35,28 @@ give it its own shape, set the stamp's `box` afterwards, or put the PDF in a
 [library](#bring-in-a-stamp-library) and place it from there. A photo's EXIF rotation is ignored, so turn
 its pixels upright first. A stamp too large for the page is shrunk to
 fit, and one that would hang over an edge is moved in. The same picture placed many times is stored
-in the file once.
+in the file once, and changing or deleting one of them doesn't touch the others. A picture with more than 14,400 pixels
+on a side is scaled down to 14,400 points, the largest page Acrobat takes.
+
+A page of an open document works as well. This needs the `pageEdit` plugin and `doc.download`:
+
+<!-- sample: Stamps.kt#page-as-stamp -->
+```kotlin
+val drawing = viewer.pageEdit(source).extract(listOf(from)) // a one-page PDF
+val ref = viewer.annotations(target).drafts.placeStamp(
+    AnnotationStampSource(drawing),
+    AnnotationStampPlacement(page = to, center = Point(x = 150.0, y = 150.0)),
+    targetWidth = 200.0,
+)
+```
 
 `center` is for the page before its own rotation. On a page that's turned, as scans often are, the picture lands
 in another place and lies on its side, unless you turn it back: give the placement a
 `rotation` of minus the page's own. A stamp the user places with a tap is turned upright for you.
 
 To let the user choose the spot, call `drafts.armStamp(source, targetWidth)` instead. Each tap on
-an empty part of the page then places the picture until you call `drafts.disarmStamp()`. A tap on an
+an empty part of the page then places the picture until you call `drafts.disarmStamp()`. `drafts.hasArmedStamp()` is
+`true` until then, to show a button as on. A tap on an
 annotation selects that instead, so nothing lands on top of a highlight or an earlier stamp.
 
 `armStamp` checks the format but not a PDF's pages. With a PDF that has several, or that can't be opened,
@@ -70,6 +85,14 @@ viewer.annotations(document).update(
 | `rotation` | Degrees clockwise |
 | `opacity` | 0 to 1 |
 | `name` | The stamp's name in the file, such as `Approved` |
+
+A placed stamp has the fit `CONTAIN` and keeps its whole picture. A new `box` is filled the same way, and going from
+`COVER` back to `CONTAIN` shows all of it again. `opacity` is for the picture as a whole, and a new value replaces the
+old one. A stamp from another app can read `null` for `fit`: a new `box` then stretches its picture until you set one.
+It keeps the opacity it was saved with.
+
+Other PDF apps show a placed stamp as an ordinary one, turned as it is here, and a stamp turned in Acrobat reads back
+with its `rotation`.
 
 You can't swap the picture of a stamp that's on the page. Delete it and place the new one in the same
 box.
@@ -105,14 +128,62 @@ val bytes = withContext(Dispatchers.IO) { context.assets.open("stamps-en.pdf").u
 val library = stamps.importLibrary(bytes, StampImportOptions(id = "standard"))
 ```
 
+The names are the same in every language and only the labels differ. If you ship several files, take the one for the
+device:
+
+<!-- sample: Stamps.kt#stamp-language -->
+```kotlin
+val shipped = setOf("en", "de", "nl", "fr", "es", "zh", "sv", "ja")
+val locales = context.resources.configuration.locales
+val language = (0 until locales.size()).map { locales[it].language }.firstOrNull { it in shipped } ?: "en"
+val bytes = withContext(Dispatchers.IO) { context.assets.open("stamps-$language.pdf").use { it.readBytes() } }
+```
+
+The file can come from your server too: pass its bytes to `importLibrary`. `StampImportOptions(libraryKind = "seals")` sets
+the library's kind, whatever the file says.
+
 Libraries belong to the viewer, so every open document shares them, and they last only as long as it
 does. [Place a stamp](annotations.md#place-a-stamp) shows how to keep them across runs.
 
-`exportLibrary(id)` returns a library as a PDF, for a backup or for another app.
+`exportLibrary(id)` returns a library as a PDF, for a backup or for Acrobat's stamps folder.
 `createLibrary(name)` makes an empty one. Its `kind` sets what it's for: `stamps` unless you say
 otherwise, `signatures` for saved signatures, or a word of your own. `libraries(kinds)` filters by it,
 which keeps signatures out of a stamp picker. To save a person's signature in one, see
 [Keep a person's signature for next time](signatures.md#keep-a-persons-signature-for-next-time).
+
+### Ship new stamps in an update
+
+The sample above keeps the copy a store brought back, so stamps you add to the file in a new version of your app
+never show. To avoid that, import the file at every start and keep it out of the store:
+
+1. After `restore`, call `stamps.deleteLibrary("standard")`, in case an earlier version of your app stored it.
+2. Import the file under `standard`, without the early return.
+3. Add the id to those `persist` leaves out: `stamps.persist(store, except = skipped + "standard")`. The store then
+   has only the user's own libraries.
+
+Leave Rename and Delete out of your panel for that id, because the next start undoes both. Nothing in a
+`StampLibrary` says that it came with your app, so compare the ids. A stamp the user adds to it is gone at the next
+start too: put those in a library of their own.
+
+### Make a library file
+
+Any tool that writes PDFs can make one. The document's title is the library's name, and each page is one stamp, as
+large as the page. Give each page an entry in the PDF's page names (`/Names /Pages` in the catalog) of the form
+`identifier=label`, such as `Approved=Goedgekeurd`. The part before the first `=` becomes the asset's `name` and that of
+the stamps placed from it. The rest becomes the `label`, and the subject of the placed stamps. An empty identifier, or
+the same one twice, makes the import throw `invalid-input`. Files from Acrobat and from `exportLibrary` have these
+entries already.
+
+### Keep libraries in a store of your own
+
+To keep them in your database, say, implement `StampLibraryStore`. `list` returns each library as a
+`StoredStampLibrary`, an id with the bytes of a PDF, `put` writes one and `delete` removes one. The calls come on an engine
+thread, never the main thread, and that thread waits for them. So they may block for a disk, but don't wait for a server
+in them: write to disk and upload from there. A burst of changes to a library is one `put`, and two writes of the same
+library never overlap.
+
+Throw a `HostExceptionFailed` when something goes wrong. From `list` it makes `restore` throw. From `put` or `delete` only
+that write is lost, and no call or event tells your app, so let the store itself report it.
 
 ### Rename, move and delete
 
@@ -128,6 +199,9 @@ val copy = stamps.duplicateAsset(asset, label = "Approved by legal")
 val moved = stamps.moveAsset(asset, archive)
 stamps.deleteAsset(copy)
 ```
+
+A `StampLibraryPatch` also changes the `categories`, and a `StampAssetPatch` the `label`, the `subject` and the
+`categories`. An asset's `name` never changes with a patch.
 
 A moved stamp gets a new `name` too, keeps its label, and is put away if it was armed. `deleteLibrary(id)`
 deletes a library with every stamp in it. Neither delete asks first or can be undone,
@@ -169,6 +243,56 @@ if (stamps.armedAsset(document)?.id == asset.id) {
 A stamp stays armed after it's placed, so the user can place several in a row. Disarming goes back
 to the tool that was active before. Choosing another tool also puts the stamp away.
 
+A toolbar button for one stamp finds it by its `name`. `toggleAStamp` is the sample above:
+
+<!-- sample: Stamps.kt#stamp-button -->
+```kotlin
+@Composable
+fun StampButton(session: PdfReaderModel.Session, library: String, name: String) {
+    val scope = rememberCoroutineScope()
+    var stamp by remember(session, library, name) { mutableStateOf<StampAsset?>(null) }
+    var armed by remember(session) { mutableStateOf<String?>(null) }
+    LaunchedEffect(session, library, name) {
+        try {
+            val stamps = session.viewer.stamps()
+            suspend fun find() {
+                // The name is the same in every language, and the label isn't.
+                stamp = stamps.assets(StampAssetFilter(libraryId = library)).firstOrNull { it.name == name }
+            }
+            coroutineScope {
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    stamps.observeEvents().collect { event ->
+                        when (event) {
+                            is StampEventLibraryChanged -> find()
+                            is StampEventArmChanged -> if (event.documentId == session.document.id) armed = event.asset?.id
+                            else -> Unit
+                        }
+                    }
+                }
+                find()
+                armed = stamps.armedAsset(session.document)?.id
+            }
+        } catch (e: PdfException) {
+            Log.w("Reader", e.detail)
+        }
+    }
+    val found = stamp ?: return
+    FilterChip(
+        selected = armed == found.id,
+        onClick = {
+            scope.launch {
+                try {
+                    toggleAStamp(session.viewer, session.document, found)
+                } catch (e: PdfException) {
+                    Log.w("Reader", e.detail)
+                }
+            }
+        },
+        label = { Text(found.label) },
+    )
+}
+```
+
 Reload the picker when a library changes, and highlight the armed cell:
 
 <!-- sample: Stamps.kt#events -->
@@ -184,7 +308,8 @@ launch(start = CoroutineStart.UNDISPATCHED) {
 }
 ```
 
-`StampEventLibraryChanged` covers every change to a library and its stamps. There are also separate
+`StampEventLibraryChanged` covers every change to a library and its stamps. It has the `libraryId` and a `reason`:
+`CREATED`, `IMPORTED`, `UPDATED`, `DELETED`, `ASSET_CREATED`, `ASSET_UPDATED` or `ASSET_DELETED`. There are also separate
 events for each, such as `StampEventAssetCreated`, if you update single cells.
 
 ## Make a stamp
@@ -217,8 +342,11 @@ stamps.createAsset(
 ```
 
 An asset's `name` identifies it, so it's unique in its library: a second "Received" throws
-`invalid-input`. Leave `name` out to get a fresh one. Without a `libraryId`, the stamp gets a library
-of its own.
+`invalid-input`. Leave `name` out to get a fresh one, in the form Acrobat gives its own custom stamps. Without a
+`libraryId`, the stamp gets a library of its own. A stamp placed from the library carries the asset's `name`, so you can
+find it again in `annotations.list()` by `info.stamp?.name`.
+
+Typed and drawn stamps are vectors, sharp at any size.
 
 A typed stamp takes one of the [14 built-in fonts](annotation-types.md#fonts), and none of them looks
 like handwriting. You can't add a font. For a stamp in another one, draw the text on an Android
@@ -235,11 +363,14 @@ if (selected.isEmpty() || !stamps.canCreateFromAnnotations(document)) return nul
 val asset = stamps.createAsset(selected, document, page, StampAddAssetInput(libraryId = library, label = "My stamp"))
 ```
 
-All of them have to be on the same page.
+All of them have to be on the same page. It's all or nothing: with one that's hidden or has no drawing, the call throws
+`invalid-input`. The new stamp is as large as the box around them.
 
 ## Place from a library in code
 
-`place(assetId, document, page, center)` places one stamp. To put it on several pages, or all of
+`place(assetId, document, page, center)` places one stamp and returns its ref. Without a `targetWidth` it has the size of
+its page in the library, and it always keeps its proportions. Nothing is selected: pass the ref to
+`annotations.selection.select` if the user should go on with it. To put it on several pages, or all of
 them:
 
 <!-- sample: Stamps.kt#every-page -->
@@ -268,9 +399,11 @@ stop halfway, place the stamp on one page at a time.
 
 ## Fill in names and dates
 
-Some Acrobat stamps contain form fields with scripts, for the date or the name of the document. They're
+Some Acrobat stamps contain form fields with scripts, for the date, the user or the name of the document. The user's name
+is the `displayName` of the viewer's `SyncIdentity`, or the `userId` without one, and it stays empty without an identity.
+They're
 worked out when the stamp is armed or placed, and then become part of the picture, so a placed stamp
-doesn't change later. This needs [PDF JavaScript](plugins.md#enable-pdf-javascript). Without it, the
+doesn't change later. The stamp in the library never changes. This needs [PDF JavaScript](plugins.md#enable-pdf-javascript). Without it, the
 stamp is placed as it is in the library. `StampConfig(dynamic = false)` turns it off.
 
 A stamp placed as it is loses the form fields and annotations on its page, although its preview shows them. So
@@ -300,5 +433,7 @@ This gives you the stamp as it looks on the page, not the PNG or JPEG it was mad
 | `canPlace(document)` | The user may create annotations there (`annotations:create`) |
 | `canImport()` | This viewer can make and import libraries |
 | `canCreateFromAnnotations(document)` | The user may download the document (`doc.download`), since this copies content out of it |
+
+Creating, importing and changing libraries needs no permission, because no document changes.
 
 Without the permission, placing and making stamps from annotations throw `permission-denied`.

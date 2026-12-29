@@ -226,8 +226,9 @@ selects it, a drag moves it, and nothing is drawn or placed. The ink eraser is a
 for editing because it never draws.
 
 `PdfReader` draws nothing around a selected annotation, so without an outline of your own the user
-can't tell what's selected. This composable adds one in the page overlay. A
-[menu for the annotation](annotations.md#add-a-menu) goes in the same overlay.
+can't tell what's selected. This composable adds one in the page overlay, with a
+[menu for the annotation](annotations.md#add-a-menu). `BelowOrAbove` is the provider
+[above](#show-a-menu-for-the-selection).
 
 <!-- sample: Reader.kt#selection-outline -->
 ```kotlin
@@ -272,7 +273,14 @@ PdfReader(
                             .absoluteOffset(rect.left.dp, rect.top.dp)
                             .size(rect.width().dp, rect.height().dp)
                             .border(1.dp, Color.Blue),
-                    )
+                    ) {
+                        // One menu, on the last selected, while it's in view: a popup isn't cut off at the reader's edge.
+                        val shows = visiblePage.visibleRect
+                        val box = annotation.rect
+                        val inView = box.x < shows.x + shows.width && box.x + box.width > shows.x &&
+                            box.y < shows.y + shows.height && box.y + box.height > shows.y
+                        if (annotation == selected.last() && inView) Popup(BelowOrAbove) { AnnotationMenu(shown) }
+                    }
                 }
             }
         }

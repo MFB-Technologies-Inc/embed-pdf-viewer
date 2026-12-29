@@ -212,7 +212,14 @@ fun OutliningReader(model: PdfReaderModel) {
                                 .absoluteOffset(rect.left.dp, rect.top.dp)
                                 .size(rect.width().dp, rect.height().dp)
                                 .border(1.dp, Color.Blue),
-                        )
+                        ) {
+                            // One menu, on the last selected, while it's in view: a popup isn't cut off at the reader's edge.
+                            val shows = visiblePage.visibleRect
+                            val box = annotation.rect
+                            val inView = box.x < shows.x + shows.width && box.x + box.width > shows.x &&
+                                box.y < shows.y + shows.height && box.y + box.height > shows.y
+                            if (annotation == selected.last() && inView) Popup(BelowOrAbove) { AnnotationMenu(shown) }
+                        }
                     }
                 }
             }
