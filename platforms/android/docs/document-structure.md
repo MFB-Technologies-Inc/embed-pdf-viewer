@@ -159,13 +159,15 @@ try {
 ```
 
 `insert`, `insertBlank` and `duplicate` return the new pages in `inserted`, to go to them or select them. This puts several files after the page on
-screen, in order, and goes to the first new page. It returns the names of the files that were refused:
+screen, in order, and goes to the first new page. It returns the names of the files that were refused, which
+is all of them when the user may not change the pages:
 
 <!-- sample: DocumentStructure.kt#insert-here -->
 ```kotlin
 suspend fun insertHere(viewer: PdfViewer, document: DocumentInfo, files: Map<String, ByteArray>): List<String> {
     val stage = viewer.stage(document)
     val edit = viewer.pageEdit(document)
+    if (!edit.canEdit()) return files.keys.toList() // the user may not change the pages
     var last = stage.currentPage()
     var first: PageRef? = null
     val refused = mutableListOf<String>()
@@ -216,6 +218,8 @@ fun Modifier.takesPdfBefore(page: PageRef, viewer: PdfViewer, document: Document
                         }
                     } catch (e: IOException) {
                         Log.w("Organizer", "couldn't read the file", e)
+                    } catch (e: SecurityException) {
+                        Log.w("Organizer", "the other app gave no access", e)
                     } catch (e: PdfException) {
                         Log.w("Organizer", e.detail) // it needs a password, say
                     } finally {
@@ -858,7 +862,7 @@ undo compares values: a field that was changed and set back counts as unchanged.
 | A deleted form field | It stays deleted while another field has its name, or a name above or under it |
 | An added or removed file | It stays as it is when another file has its name by now |
 | New pages | A page somebody annotated or turned since, and the last page left |
-| A page move | Nothing: each page goes back after the page it followed |
+| A page move | A page that moved again since, or whose old neighbor is gone. The others go back after the page they followed |
 | A rotation | Pages that no longer have that rotation |
 | A change of order | Annotations that moved again. The others go back beside their old neighbors |
 
