@@ -704,13 +704,14 @@ A refusal throws `permission-denied`. <xref:EmbedPDF.PdfViewer.AllowsAsync*> alr
 certification forbids, so show your page, annotation and design tools only while it answers `true`.
 The engine lets the other breaking changes through and raises
 `SignatureEvent.InvalidationPredicted`, once for each signature it would break, but not for a lock
-on another signature field. Warn there, and keep the warning up while the verdict's
-`InvalidationPredicted` is `true`. This protection can't be turned off on .NET. With the `History`
-plugin you can offer an undo. It takes back the last edit, whichever that was, so the warning has
-to keep people from editing until they answer. Here `askToUndo` shows it, and `showCloseOnly` says
-that only closing without saving is left:
+on another signature field. This protection can't be turned off on .NET. Show a warning for as long
+as the `InvalidationPredicted` of any verdict is `true`. Here `showWarning` shows it in your
+interface, or hides it:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/SignatureWorkflows.cs#warn-before-save)]
+
+With the `History` plugin, the person can take edits back with your app's own undo, one at a time,
+and the warning goes away once that helped.
 
 An undo doesn't always repair the signature. It does after a new or changed field or a redaction
 mark. After a bookmark, an attachment or a turned page, the saved file can still be invalid although

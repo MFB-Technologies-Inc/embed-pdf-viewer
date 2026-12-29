@@ -877,14 +877,19 @@ Adobe sets, which you have to apply yourself if you send the entries another way
   vouches for nobody. Don't just leave it out: a path through it would then lose the limit. When the key of its
   certificate is the signer's, or that of a certificate on the signer's way up, answer with no `Anchors` and a
   `NotUnderstood` gap. Otherwise leave it out, and still report the gap when its name is that of an issuer on the way.
-- Of the other entries, only those marked as a root become `Anchors`. Send the rest as `Candidates` and again as
-  `Restrictions`, or a path through one isn't held to its limits.
+  When you can't even read its key and name, report the gap with every answer.
+- Of the other entries, only those marked as a root become `Anchors`. Send the rest as `Restrictions`, or a path
+  through one isn't held to its limits. Send those that can be on the signer's way up, by their key or their name, as
+  `Candidates` too, and no others: with more than 1,000 candidates, the PDF's own certificates included, every signer
+  reads `Unknown`.
 - Each vouches for `Signatures` and `Timestamps`, and for `Certification` only when Adobe allows it for certified
   documents.
 - An entry's certificate policies go in `Policies`, with `PoliciesOn` set to `Signer` when the entry says
   `nonExplicitProcessing` and to `Path` otherwise. `TrustedCertificates` takes no policies, so this needs an
   <xref:EmbedPDF.ISignatureTrustProvider>.
-- The files name no next update. Stop vouching from one 30 days after Adobe signed it.
+- The files name no next update. Stop vouching from one 30 days after Adobe signed it, or once the certificate that
+  signed it, `publisher` in the record, has expired. Name the list in `Missing` then, or everyone on it reads
+  `Untrusted`.
 - They have no history of when an entry counted, so `Periods` can only come from the EU lists.
 
 ### Why a signer isn't trusted

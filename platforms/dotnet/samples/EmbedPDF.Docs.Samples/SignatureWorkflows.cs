@@ -428,31 +428,18 @@ public static class SignatureWorkflows
         #endregion
     }
 
-    public static async Task WarnBeforeSaving(
-        PdfViewer viewer, DocumentInfo document, SignatureCapability signatures, Func<string, Task<bool>> askToUndo, Action showCloseOnly, CancellationToken stop)
+    public static async Task WarnBeforeSaving(SignatureCapability signatures, Action<bool> showWarning, CancellationToken stop)
     {
         #region warn-before-save
-        async Task<bool> WouldBreak() => (await signatures.ValidateAsync()).Any(verdict => verdict.InvalidationPredicted);
+        void Show(IReadOnlyList<SignatureVerdict> verdicts) => showWarning(verdicts.Any(verdict => verdict.InvalidationPredicted));
 
-        using var history = await viewer.GetHistoryAsync(document);
-        await foreach (var change in signatures.ObserveEvents(stop))
+        // Subscribed before the first look, so no check falls between the two.
+        var events = signatures.ObserveEvents(stop);
+        if (await signatures.GetVerdictsAsync(stop) is { } current) Show(current); // null until the first check
+        await foreach (var change in events)
         {
-            if (change is not SignatureEvent.InvalidationPredicted predicted) continue;
-
-            // One event comes for each signature. After an undo, the others are out of date.
-            if (!await WouldBreak()) continue;
-
-            if (!await askToUndo(predicted.Detail) || !await history.CanUndoAsync())
-            {
-                await viewer.CloseAsync(document); // without saving
-                return;
-            }
-            await history.UndoAsync();
-            if (await WouldBreak())
-            {
-                showCloseOnly(); // the undo didn't repair it, and another would take back an edit that did no harm
-                return;
-            }
+            // Comes after every check that finishes: when an edit would break a signature, and when an undo has repaired it.
+            if (change is SignatureEvent.Validated validated) Show(validated.Verdicts);
         }
         #endregion
     }
