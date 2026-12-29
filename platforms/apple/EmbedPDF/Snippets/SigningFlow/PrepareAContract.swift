@@ -7,8 +7,14 @@ import Foundation
 let data = try Data(contentsOf: URL(fileURLWithPath: "Sample.pdf"))
 // snippet.show
 
+// What the sender may do, and nothing more: they can't sign.
+let sender = [
+  "doc.open", "doc.render", "doc.download", "doc.forms.modify",
+  "doc.annotate.modify",  // to move and restyle the boxes
+  "fields:set-group:group=buyer", "fields:set-group:group=seller",
+]
 let viewer = try PDFViewer(
-  ViewerConfigBuilder().interaction().form(FormConfig()))
+  ViewerConfigBuilder().scope(sender).interaction().form(FormConfig()))
 try await viewer.start()
 let document = try await viewer.open(data)
 let form = try await viewer.form(for: document)

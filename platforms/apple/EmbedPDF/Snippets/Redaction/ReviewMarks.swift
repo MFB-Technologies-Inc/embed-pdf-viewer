@@ -1,4 +1,4 @@
-// List the marks, remove one or all, and confirm before applying them.
+// Turn marking on and off, list the marks, go to one, remove one or all, and confirm before applying them.
 
 import EmbedPDF
 import EmbedPDFUI
@@ -11,6 +11,8 @@ struct RedactionReview: View {
   /// Applies these marks, for good, and shares the copy it makes.
   let redact: ([AnnotationRef]) async throws -> Void
   @State private var marks: [RedactionMark] = []
+  /// The marks this person may remove.
+  @State private var removable: Set<AnnotationRef> = []
   /// What the user is asked about, which is what gets applied.
   @State private var confirmed: [AnnotationRef] = []
   @State private var collateral = 0
@@ -20,18 +22,30 @@ struct RedactionReview: View {
 
   var body: some View {
     List {
+      Button(session.reader.activeToolID == .redact ? "Stop marking" : "Mark for redaction") {
+        run { _ in try await toggleMarking() }
+      }
       ForEach(marks, id: \.annotationRef) { mark in
         HStack {
-          Text("Page \(mark.pageIndex.map { String($0 + 1) } ?? "?")")
+          Button("Page \(mark.pageIndex.map { String($0 + 1) } ?? "?"), \(mark.kind == .text ? "text" : "area")") {
+            run { _ in
+              try await session.reader.stage.reveal(mark.page, options: StageRevealOptions(rect: mark.bounds))
+            }
+          }
           Spacer()
-          Button("Remove") { run { _ = try await $0.unmark([mark.annotationRef]) } }
+          Button("Remove") { run { try await remove(mark, from: $0) } }
+            .disabled(!removable.contains(mark.annotationRef))
         }
       }
       Button("Remove all") { run { _ = try await $0.clearPending() } }
-      Button("Redact…", role: .destructive) { run(prepare) }
+        .disabled(marks.isEmpty)
+      Button("Redact \(marks.count) marks…", role: .destructive) { run(prepare) }
+        .disabled(marks.isEmpty)
       if let failure { Text(failure) }
     }
-    .disabled(isApplying || marks.isEmpty)
+    // A tap on a row with several buttons would press them all.
+    .buttonStyle(.borderless)
+    .disabled(isApplying)
     .task(id: session.document.id) { await follow() }
     .confirmationDialog("Remove this content for good?", isPresented: $isConfirming, titleVisibility: .visible) {
       Button("Redact \(confirmed.count) marks", role: .destructive) { run(apply) }
@@ -42,6 +56,11 @@ struct RedactionReview: View {
         their replies and anything grouped with them, any replies to a mark, and any form fields there.
         """)
     }
+  }
+
+  private func toggleMarking() async throws {
+    let interaction = try await session.viewer.interaction(for: session.document)
+    try await interaction.activateTool(session.reader.activeToolID == .redact ? .pointer : .redact)
   }
 
   private func follow() async {
@@ -57,6 +76,16 @@ struct RedactionReview: View {
 
   private func load(from redaction: RedactionCapability) async {
     marks = (try? await redaction.pending()) ?? []
+    removable = []
+    for mark in marks where (try? await redaction.canUnmark(mark.annotationRef)) == true {
+      removable.insert(mark.annotationRef)
+    }
+  }
+
+  private func remove(_ mark: RedactionMark, from redaction: RedactionCapability) async throws {
+    // A mark that can't go is reported here, and not thrown.
+    let result = try await redaction.unmark([mark.annotationRef])
+    if !result.failed.isEmpty { failure = "This mark can't be removed." }
   }
 
   private func prepare(_: RedactionCapability) async throws {
