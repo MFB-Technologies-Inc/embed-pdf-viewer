@@ -42,7 +42,7 @@ in the log.
 
 ``I18nCapability/addTranslations(_:to:)`` adds strings to a registered language, or replaces the
 package's under the same key. It takes flat dotted keys. For nested JSON, such as strings from your server, make a pack with
-``LocalePack/decode(json:)`` and register that. Strings for a language in `lazyLocales` that hasn't loaded wait, and go on top of the
+`LocalePack.decode(json:)` and register that. Strings for a language in `lazyLocales` that hasn't loaded wait, and go on top of the
 file's own once it has. To add a whole language while the app runs, pass a ``LocalePack`` to
 ``I18nCapability/register(_:)``, which replaces the pack of a code you've registered before.
 ``Registration/unregister()`` on what it returns takes the language out again. Switch to another one first: the
