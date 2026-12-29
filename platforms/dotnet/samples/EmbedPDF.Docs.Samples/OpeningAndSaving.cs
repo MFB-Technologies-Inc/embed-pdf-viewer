@@ -18,6 +18,34 @@ public static class OpeningAndSaving
         #endregion
     }
 
+    #region open-button
+    static async Task<DocumentInfo?> OpenPickedAsync(PdfViewer viewer, Func<Task<string?>> pickPdf, Action<string> showError)
+    {
+        if (await pickPdf() is not { } path) return null;
+        try
+        {
+            return await viewer.OpenFileAsync(path);
+        }
+        catch (PdfException)
+        {
+            // Take away the tab the failed open left.
+            foreach (var failed in (await viewer.GetDocumentsAsync()).Where(tab => tab.Status is DocumentStatus.Failed))
+            {
+                await viewer.CloseAsync(failed);
+            }
+            showError($"{Path.GetFileName(path)} isn't a PDF this app can open.");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            showError($"{Path.GetFileName(path)} can't be read: {e.Message}");
+        }
+        return null;
+    }
+    #endregion
+
+    public static Task<DocumentInfo?> OpenButton(PdfViewer viewer, Func<Task<string?>> pickPdf, Action<string> showError) =>
+        OpenPickedAsync(viewer, pickPdf, showError);
+
     public static async Task OpenUrl(PdfViewer viewer)
     {
         #region open-url
@@ -216,6 +244,28 @@ public static class OpeningAndSaving
     }
     #endregion
 
+    #region save-as
+    static string ProposedFileName(DocumentInfo document)
+    {
+        var name = string.IsNullOrWhiteSpace(document.Name) ? "document" : document.Name.Trim();
+        // The set of every system: a name that's fine on Linux can fail on Windows.
+        name = string.Concat(name.Select(c => char.IsControl(c) || "\\/:*?\"<>|".Contains(c) ? '_' : c));
+        return name.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) ? name : name + ".pdf";
+    }
+
+    static async Task<string?> SaveAsAsync(PdfViewer viewer, DocumentInfo document, Func<string, Task<string?>> askWhere)
+    {
+        if (await askWhere(ProposedFileName(document)) is not { } path) return null;
+        await WriteWholeAsync(path, await viewer.SaveAsync(document));
+        // The tab goes on under the new name.
+        await viewer.RenameAsync(document, Path.GetFileName(path));
+        return path;
+    }
+    #endregion
+
+    public static Task<string?> SaveAs(PdfViewer viewer, DocumentInfo document, Func<string, Task<string?>> askWhere) =>
+        SaveAsAsync(viewer, document, askWhere);
+
     public static async Task SaveLayer(PdfViewer viewer, DocumentInfo document, byte[] original)
     {
         #region save-layer
@@ -233,11 +283,25 @@ public static class OpeningAndSaving
         readonly SemaphoreSlim saving = new(1, 1);
         int changes;
         int saved;
+        int reported;
 
         public bool HasChanges => Volatile.Read(ref changes) != Volatile.Read(ref saved);
 
+        /// <summary>Raised when HasChanges flips, on any thread.</summary>
+        public event Action? HasChangesChanged;
+
         /// <summary>Counts an edit that raises no event.</summary>
-        public void MarkChanged() => Interlocked.Increment(ref changes);
+        public void MarkChanged()
+        {
+            Interlocked.Increment(ref changes);
+            Report();
+        }
+
+        void Report()
+        {
+            var now = HasChanges ? 1 : 0;
+            if (Interlocked.Exchange(ref reported, now) != now) HasChangesChanged?.Invoke();
+        }
 
         /// <summary>Counts the edits on these streams until each one ends.</summary>
         public Task FollowAsync(params IAsyncEnumerable<object>[] streams) => Task.WhenAll(streams.Select(CountAsync));
@@ -262,7 +326,10 @@ public static class OpeningAndSaving
             _ => false,
         };
 
-        public async Task SaveAsync(string path)
+        public Task SaveAsync(string path) => SaveAsync(bytes => WriteWholeAsync(path, bytes));
+
+        /// <summary>Saves with <paramref name="write"/>, which throws when the bytes didn't arrive.</summary>
+        public async Task SaveAsync(Func<byte[], Task> write)
         {
             // One at a time, or an older save could finish last and replace a newer one.
             await saving.WaitAsync();
@@ -270,8 +337,9 @@ public static class OpeningAndSaving
             {
                 // Read first, so a change made while the save runs still counts as unsaved.
                 var covered = Volatile.Read(ref changes);
-                await WriteWholeAsync(path, await viewer.SaveAsync(document));
+                await write(await viewer.SaveAsync(document));
                 Volatile.Write(ref saved, covered);
+                Report();
             }
             finally
             {
@@ -298,7 +366,7 @@ public static class OpeningAndSaving
     public static async Task FollowChanges(
         PdfViewer viewer, DocumentInfo document, AnnotationCapability annotations, FormCapability form,
         HistoryCapability history, string path, Func<Task> closeRequested, Func<Task<bool>> askToDropShape,
-        Func<Task<bool>> askToSave)
+        Func<Task<bool?>> askToSave, Action<string> showError)
     {
         #region follow-changes
         // Right after the open: only changes made from here on are counted.
@@ -308,21 +376,36 @@ public static class OpeningAndSaving
             viewer.ObserveDocumentEvents(stop.Token), annotations.ObserveEvents(stop.Token),
             form.ObserveEvents(stop.Token), history.ObserveEvents(stop.Token));
 
-        // The user edits, then closes the window. If they go back to a shape, wait for the next close.
+        // The user edits, then closes the window. If they go back to the document, wait for the next close.
         do
         {
             await closeRequested();
         }
-        while (!await ReadyToCloseAsync(annotations, askToDropShape));
-
-        // What that finished is an edit now. Let its event arrive.
-        await Task.Delay(TimeSpan.FromMilliseconds(250));
-
-        if (unsaved.HasChanges && await askToSave())
-        {
-            await unsaved.SaveAsync(path);
-        }
+        while (!await ReadyToCloseAsync(annotations, askToDropShape) || !await SavedOrDroppedAsync());
         await viewer.CloseAsync(document);
+
+        async Task<bool> SavedOrDroppedAsync()
+        {
+            // What ReadyToCloseAsync finished is an edit now. Let its event arrive.
+            await Task.Delay(TimeSpan.FromMilliseconds(250));
+
+            // Asks again when a change arrived during the save, from a collaborator say.
+            while (unsaved.HasChanges)
+            {
+                if (await askToSave() is not { } save) return false;
+                if (!save) return true;
+                try
+                {
+                    await unsaved.SaveAsync(path);
+                }
+                catch (Exception e) when (e is PdfException or IOException or UnauthorizedAccessException)
+                {
+                    showError(e.Message);
+                    return false;
+                }
+            }
+            return true;
+        }
 
         stop.Cancel();
         try
@@ -334,6 +417,61 @@ public static class OpeningAndSaving
         }
         #endregion
     }
+
+    public static void UnsavedDot(UnsavedChanges unsaved, SynchronizationContext ui, Action<bool> showUnsaved)
+    {
+        #region unsaved-dot
+        unsaved.HasChangesChanged += () => ui.Post(_ => showUnsaved(unsaved.HasChanges), null);
+        #endregion
+    }
+
+    public static async Task SaveToServer(UnsavedChanges unsaved, HttpClient http, Uri address)
+    {
+        #region save-to-server
+        await unsaved.SaveAsync(async bytes =>
+        {
+            using var content = new ByteArrayContent(bytes);
+            content.Headers.ContentType = new MediaTypeHeaderValue("application/pdf");
+            try
+            {
+                using var response = await http.PutAsync(address, content);
+                response.EnsureSuccessStatusCode();
+            }
+            catch (TaskCanceledException e)
+            {
+                // Nobody canceled: this is how HttpClient reports its time limit.
+                throw new HttpRequestException("The server took too long.", e);
+            }
+        });
+        #endregion
+    }
+
+    #region print-pictures
+    static async Task PrintPicturesAsync(
+        PdfViewer viewer, DocumentInfo document, RenderCapability render, PdfSize paper,
+        Func<PixelBuffer, Task> printPage, IProgress<double> progress, CancellationToken stop)
+    {
+        if (!await viewer.AllowsAsync(DocumentPermission.Print, document, stop)) return;
+        var dpi = await viewer.AllowsAsync(DocumentPermission.PrintHigh, document, stop) ? 300 : 150;
+
+        var pages = await viewer.GetPagesAsync(document, stop);
+        for (var i = 0; i < pages.Count; i++)
+        {
+            // Shrink a page that's larger than the paper before drawing it, not after.
+            var size = pages[i].Geometry.DisplaySize;
+            var fit = Math.Min(1, Math.Min(paper.Width / size.Width, paper.Height / size.Height));
+            var picture = await render.RenderPageAsync(
+                pages[i].Page, new RenderPageOptions { Scale = dpi / 72.0 * fit, Rotation = pages[i].Geometry.Turn }, stop);
+            await printPage(picture.Image);
+            progress.Report((i + 1.0) / pages.Count);
+        }
+    }
+    #endregion
+
+    public static Task PrintPictures(
+        PdfViewer viewer, DocumentInfo document, RenderCapability render, PdfSize paper, Func<PixelBuffer, Task> printPage,
+        IProgress<double> progress, CancellationToken stop) =>
+        PrintPicturesAsync(viewer, document, render, paper, printPage, progress, stop);
 
     public static async Task Print(PdfViewer viewer, DocumentInfo document)
     {
