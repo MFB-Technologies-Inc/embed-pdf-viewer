@@ -11,11 +11,17 @@ Here `data` holds the bytes of a PDF you've read, from a file or the network:
 
 ``PDFViewer/pages(of:)`` returns a ``PageInfo`` for every page, in display order. It needs no
 plugin. Each has the `page`, a ``PageRef`` that stays the same when pages move, and the `index`,
-which doesn't. `width` and `height` are the size of the visible area (the crop box) in points,
+which doesn't. Listing reads no page content, so it's quick for thousands of pages. `width` and `height` are the size of the visible area (the crop box) in points,
 before `rotation` turns it. <doc:Concepts> has the coordinates.
+
+``PDFViewer/index(of:in:)`` is where one page is now, or -1 when it's gone. ``PDFViewer/pageRevision(in:)`` is a number that goes up with
+every page edit, to compare with the one you saw last.
 
 That's all there is. The package doesn't give you page labels (`iv`, `A-3`), the media, crop, bleed,
 trim and art boxes, `UserUnit`, a page's tab order, or named pages. Number pages by `index + 1`.
+
+Page edits do carry the labels in the file along, for other apps to show. A section of labels stays with the page it starts at, or starts at the
+next one when that page is deleted. A page you move or insert takes the numbering of the section it lands in.
 
 ## Edit pages
 
@@ -40,7 +46,11 @@ button. A refused call throws ``PDFError/Code/permissionDenied``. A certified do
 page edits whatever scope you gave, and both checks know about it.
 
 These rotations are written into the file. To turn only what's on screen, turn the stage's view
-instead (<doc:ViewingPages>), and keep the two on different buttons.
+instead (<doc:ViewingPages>), and keep the two on different buttons. A turn is `.clockwise`, `.counterClockwise` or `.half`.
+
+These turn the page on screen, move a page one place, and insert a PDF after the current page and go there:
+
+@Snippet(path: "EmbedPDF/Snippets/Pages/PageActions")
 
 ### Where pages go
 
@@ -58,7 +68,8 @@ rotate, move, delete, extract or an insert from another document, a blank page c
 ``PDFError/Code/invalidInput``. A page the document doesn't have throws ``PDFError/Code/notFound``.
 
 Rotations, moves, deletions, blank pages and duplicates show before the engine confirms them. If it
-then refuses, the call throws and the page list goes back. Cancelling the task skips an edit that
+then refuses, the call throws and the page list goes back. Pages from another PDF or document show only once the call returns. Quick edits
+add up: a second quarter turn made before the first has returned makes a half turn. Cancelling the task skips an edit that
 hasn't started; one that has started lands.
 
 ## Merge PDFs
@@ -78,7 +89,8 @@ that ``DocumentInfo`` and its pages to ``PageEditCapability/insert(_:from:at:)``
 @Snippet(path: "EmbedPDF/Snippets/Pages/SplitIntoFiles")
 
 An extract has the pages in the order you list them, with their annotations, and the document you
-took them from doesn't change. It's a new file: pages from a password-protected document come out
+took them from doesn't change. Edits you haven't saved are in it, as they are in a duplicate. To save the selected pages as one PDF, pass
+``PageEditCapability/selectedPages()``. It's a new file: pages from a password-protected document come out
 with no password on them.
 
 > Important: Copied pages, by an extract, an insert or a duplicate, show every layer, also the ones the
@@ -92,11 +104,16 @@ with no password on them.
 ## What goes with a page
 
 Annotations go where their page goes. Copying a page copies them, deleting it deletes them, and
-undoing the deletion brings both back under the same ``PageRef``.
+undoing the deletion brings both back under the same ``PageRef``. Annotations, links and form fields also turn and move with the page, so
+you never place them again.
+
+An undo puts a moved or turned page back, and takes inserted and duplicated pages away with the form fields that came with them. A redo brings
+those back.
 
 Form fields come along with a copied page, with their values. A name the document already uses is
 kept apart: duplicate a page with a field called `notes`, or insert the same form twice, and the
-copy is `notes_2`. Filling in one leaves the other alone. The cost is that a script looking a field
+copy is `notes_2`. In a name with dots the first part gets the number: `address.city` becomes `address_2.city`. A field with boxes on several
+pages comes along with only the boxes on the pages you copy. Listing a page twice in a duplicate makes two copies. Filling in one leaves the other alone. The cost is that a script looking a field
 up by name finds the original, not the copy.
 
 A web link still works on a copied page. A link to a page works only when it leads to its own page or to one copied
@@ -138,13 +155,21 @@ stay as well, and stop working (<doc:Outline>).
 
 ``PageEditCapability/select(_:)`` and ``PageEditCapability/selectedPages()`` hold a selection for a
 page organizer. It's yours to show and to act on. Because it holds refs, it names the same pages
-after a move, and a deleted page drops out:
+after a move, and a deleted page drops out. They come back in the order you passed them, each once, and `select([])` clears it. There's no
+event for it, so read it again on ``PDFViewer/observeStateRevisions()``:
 
 ```swift
 try await pageEdit.select([page])
 let selected = try await pageEdit.selectedPages()
 if !selected.isEmpty { _ = try await pageEdit.rotate(selected, by: .clockwise) }
 ```
+
+This organizer selects with a tap, moves the selected pages in one call when they're dragged to another page, and takes a PDF dropped between two:
+
+@Snippet(path: "EmbedPDF/Snippets/Pages/PageOrganizer")
+
+For a keyboard, map the arrows and Select All to ``PageEditCapability/select(_:)``, Option with an arrow to a move of one place, and Delete to
+``PageEditCapability/deletePages(_:)``.
 
 ## Follow the change
 
@@ -153,7 +178,8 @@ when ``PDFViewer/documentEvents`` delivers `.pagesChanged`; ``PageEditCapability
 its own.
 
 A `PDFReaderModel` reader follows a page edit by itself: its pages move, turn, appear and disappear.
-Its session's `pages` doesn't. It's the list from when the document opened, so `pageInfo(for:)` is
+Thumbnails and a page count of yours don't: read the pages again, and make a new `ThumbnailModel` from them.
+Its session's `pages` doesn't either. It's the list from when the document opened, so `pageInfo(for:)` is
 `nil` for an added page, and `PDFReaderView` draws no search highlight, text selection, form field or
 live drawing over that page. Its image still shows. In an overlay of your own, read a page's info with
 ``PDFViewer/page(_:in:)`` instead.
