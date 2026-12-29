@@ -36,6 +36,13 @@ page space, and `imageWidth` the width of the page's image in pixels:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Concepts.cs#overlay)]
 
+From a click on that image to the page, go the other way. `click` is in the image's pixels:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Concepts.cs#click)]
+
+An image of a part of the page, made with `Rect`, starts at that rectangle and isn't turned: the page's
+`x` is `rect.X + click.X / scale`, and `y` the same with `rect.Y`.
+
 A viewport driven by the stage scrolls and zooms as well. There, ask
 <xref:EmbedPDF.StageCapability.PageRectToViewportAsync*> for the rectangle instead.
 
@@ -58,6 +65,15 @@ and the crop box can start anywhere. Convert with the crop box's left and top ed
 `cropLeft` and `cropTop`:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Concepts.cs#file-numbers)]
+
+The packages have no call for this in either direction, so copy these lines. The way back, for a point
+and a box another tool gave you:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Concepts.cs#from-file-numbers)]
+
+Say the crop box goes from (10, 20) to (605, 862), so `cropLeft` is 10 and `cropTop` is 862. A box
+from (110, 700) to (210, 750) in the file's numbers is `new PdfRect(100, 112, 100, 50)` in page space.
+Convert a quad corner by corner, as four points.
 
 The viewer doesn't tell you the crop box. Read it with the tool that gave you the numbers, or with
 [the engine reader](engine-reader.md), whose `PageInfo` has `PdfCropBox`. In a file whose crop box
@@ -267,6 +283,16 @@ installed. A document that's already closed gives `not-found` from the accessor 
 `instance-closed` from a capability you still hold. `SaveAsync` on a closed document throws
 `not-ready`.
 
+These are what a mistake in the setup looks like:
+
+| What you see | Why | Do |
+|---|---|---|
+| `GetSearchAsync` or another accessor throws `unsupported` | The plugin isn't in the options, or one [it needs](plugins.md) is missing | Add it before you create the viewer |
+| <xref:EmbedPDF.NativeRuntimeNotFoundException> | There's no native engine for this machine beside your app | Publish for one of [the runtimes](installing.md#runtimes) |
+| Opens behave as if plugins weren't set up | `StartAsync` wasn't called, or not awaited | Use `PdfViewer.CreateAsync`, which returns a started viewer |
+| A model stays empty | Its `RunAsync` isn't running | [Start it](binding-models.md#follow-the-document) with the view |
+| No pages show | The stage has no size yet | [Report the viewport](viewing.md#report-the-viewport) |
+
 A few failures aren't a <xref:EmbedPDF.PdfException>:
 
 - A null argument throws `ArgumentNullException`. A present but invalid one, such as a negative
@@ -292,6 +318,10 @@ A call that stops early throws `OperationCanceledException`. When the engine saw
 <xref:EmbedPDF.PdfException> with `operation-cancelled` is the inner exception. A few calls return
 instead when they stop early, such as `SearchAsync`, with the status `Cancelled` and the hits so
 far, search's `RefreshAsync`, and `MarkMatchesAsync`, with no marks when it was still searching.
+
+A cancel can also come after the engine has done the work. An edit that threw
+`OperationCanceledException` may be in the document all the same, so read the document again before you
+repeat the call.
 
 > [!NOTE]
 > Work on the engine's thread sees a cancel only when it next yields. Marking every search match

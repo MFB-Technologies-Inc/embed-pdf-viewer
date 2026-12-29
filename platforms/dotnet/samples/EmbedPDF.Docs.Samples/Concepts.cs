@@ -30,6 +30,25 @@ public static class Concepts
         return pixels;
     }
 
+    public static PdfPoint Click(PageInfo page, PdfPoint click, double imageWidth)
+    {
+        #region click
+        var scale = imageWidth / page.Geometry.DisplaySize.Width;
+        var onPage = page.Geometry.ToPage(new PdfPoint(click.X / scale, click.Y / scale));
+        #endregion
+        return onPage;
+    }
+
+    public static (PdfPoint, PdfRect) FromFileNumbers(
+        double x, double y, double left, double top, double right, double bottom, double cropLeft, double cropTop)
+    {
+        #region from-file-numbers
+        var point = new PdfPoint(x - cropLeft, cropTop - y);
+        var box = new PdfRect(left - cropLeft, cropTop - top, right - left, top - bottom);
+        #endregion
+        return (point, box);
+    }
+
     public static void FileNumbers(PdfRect box, double cropLeft, double cropTop)
     {
         #region file-numbers

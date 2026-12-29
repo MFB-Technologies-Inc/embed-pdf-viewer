@@ -17,6 +17,10 @@ disposes it with the container.
 > [!IMPORTANT]
 > A resolved viewer isn't started. Call <xref:EmbedPDF.PdfViewer.StartAsync*> once before any
 > other call on it, for example from a hosted service's `StartAsync`.
+>
+> Await it. Nothing checks that it's done, so when you forget it, or don't wait, there's no error that
+> says so: an open runs while the plugins have had no setup. `PdfViewer.CreateAsync` can't go wrong
+> that way, since it returns a started viewer.
 
 Only the viewer is registered. Take a document's capabilities from the viewer, and dispose them
 yourself. Construct [the models](binding-models.md#threads) on your UI thread, because a container
