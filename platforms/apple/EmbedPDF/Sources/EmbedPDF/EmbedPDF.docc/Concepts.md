@@ -98,7 +98,7 @@ while the document is open, but a `.rewrite` save frees it, so drop the refs you
 Copies of a file edited apart from each other can use one object number for different annotations. To
 match annotations across copies, use the name, `nm` in ``AnnotationInfo/fieldsJSON``. Every annotation
 created here gets a unique one, and an `annotationNamePrefix` at open puts text of yours in front. An
-annotation from another program may have none.
+annotation from another program may have none, and several can share one, so a match by `nm` can find more than one.
 
 A form field is a ``FormFieldRef``: `.objectNumber`, or `.fqn` with its full name. Use the name in code
 written for a known form. Use the `fieldRef` you were given everywhere else, since a rename changes the
