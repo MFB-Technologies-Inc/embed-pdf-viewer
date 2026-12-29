@@ -49,9 +49,238 @@ println("designing: ${viewer.form(document).isDesigning()}")
 In design mode a tap selects a field instead of filling it in. `form.selectedField()` and
 `form.selectedFields()` return the selected fields, and the calls on
 `viewer.annotations(document).selection` work on their boxes: `rotate(90.0)`, `resetRotation()` and
-`delete()`. Outside design mode the annotation plugin doesn't know the boxes, and a change that names
+`delete()`. `delete()` removes the selected boxes, and a field whose every box is selected goes whole. Outside design mode the annotation plugin doesn't know the boxes, and a change that names
 one throws `not-found`. `PdfReader` needs its `TOOLS` feature to place fields, and
 [you draw the selection outline](compose-reader.md#select-move-and-resize-annotations).
+
+### Draw the fields in design mode
+
+> Important: This version of `PdfReader` draws nothing over the fields in design mode: no tint, no edge and
+> no placeholder. A field placed with a `signer-` tool has no border or background of its own either, so nobody
+> can see it, or tell whose it is. Until
+> [issue 228](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/issues/228) is fixed, draw them
+> yourself with the overlay below. Take it out when you move to a version with the fix, or both will draw.
+
+A box's `AnnotationInfo` says what to draw. `accent` is the tint: its group's color, else
+`fields.anyoneTintColor` for a field anyone fills in, else `fields.tintColor`. `outline` is the edge of a box
+with neither a tint nor a border, in a color of your own when its `color` is `null`. `placeholder` is the text.
+Outside design mode `get` returns `null` for a box.
+
+<!-- sample: FormDesigner.kt#designed-fields -->
+```kotlin
+/** Draws what design mode leaves out on one page. Pass it to `PdfReader`'s `pageOverlay`. */
+@Composable
+fun DesignedFields(visiblePage: StageVisiblePage, session: PdfReaderModel.Session) {
+    val info = session.pageInfo(visiblePage) ?: return
+    val page = visiblePage.page
+    val boxes by produceState(emptyList<Pair<AnnotationInfo, FormFillItem>>(), session, page) {
+        followDesign(session) { form, annotations ->
+            value = if (!form.isDesigning()) emptyList() else form.widgets(page).mapNotNull { item ->
+                // `list()` leaves form boxes out, so ask for each one.
+                item.annotationRef?.let { annotations.get(it) }?.let { it to item }
+            }
+        }
+    }
+    // Nothing here handles touches, so every tap still reaches the tool under it.
+    Box(Modifier.fillMaxSize().clearAndSetSemantics {}, contentAlignment = AbsoluteAlignment.TopLeft) {
+        for ((box, item) in boxes) DesignedField(box, item, visiblePage, info)
+    }
+}
+
+@Composable
+private fun DesignedField(box: AnnotationInfo, item: FormFillItem, visiblePage: StageVisiblePage, info: PageInfo) {
+    val place = visiblePage.localRect(box.rect, info)
+    // dp per page point. `frame` is the box before its turn, in page points.
+    val scale = visiblePage.localRect(box.rect.copy(width = 1.0, height = 1.0), info).width()
+    val look = JSONObject(item.lookJson)
+    val tint = box.accent?.let { cssHex(it.color) }
+    val edge = tint ?: box.outline?.let { outline -> outline.color?.let(::cssHex) ?: Color.Blue }
+    Box(
+        Modifier.absoluteOffset(place.left.dp, place.top.dp).size(place.width().dp, place.height().dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .requiredSize((item.frame.width * scale).dp, (item.frame.height * scale).dp)
+                .rotate((item.rotation + visiblePage.transform.rotation).toFloat())
+                .background(tint?.copy(alpha = box.accent!!.strength.toFloat().coerceIn(0f, 1f)) ?: Color.Transparent)
+                .border(1.dp, edge ?: Color.Transparent)
+                .padding(horizontal = (2 * scale).dp),
+            contentAlignment = when (box.placeholder?.align ?: look.optString("textAlign")) {
+                "center" -> Alignment.Center
+                "right" -> AbsoluteAlignment.CenterRight
+                else -> AbsoluteAlignment.CenterLeft
+            },
+        ) {
+            box.placeholder?.let { placeholder ->
+                val points = look.optDouble("fontSize", 12.0).let { if (it > 0) it else 12.0 }
+                val height = minOf(points * scale, item.frame.height * scale * 0.7)
+                BasicText(
+                    placeholder.text,
+                    style = TextStyle(
+                        color = cssHex(placeholder.color) ?: Color.Gray,
+                        fontSize = with(LocalDensity.current) { height.dp.toSp() },
+                    ),
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+/** Reads `#rrggbb` only. A setting or a group can hold any other CSS color, such as `rgb(31 42 68 / 0.55)`. */
+private fun cssHex(css: String): Color? = AnnotationColor.fromHex(css)?.let { Color(it.toColorInt()) }
+
+/** Calls [read] now and after every change to a box, a group, the selection or the tool, until the document closes. */
+suspend fun followDesign(session: PdfReaderModel.Session, read: suspend (FormCapability, AnnotationCapability) -> Unit) {
+    try {
+        val form = session.viewer.form(session.document)
+        val annotations = session.viewer.annotations(session.document)
+        coroutineScope {
+            val changes = Channel<Unit>(Channel.CONFLATED)
+            // Undispatched, so it listens before the first read. Moving a box sends no form event, but it does send this.
+            launch(start = CoroutineStart.UNDISPATCHED) {
+                annotations.drafts.observeOverlayChanges().collect { changes.trySend(Unit) }
+                changes.close()
+            }
+            read(form, annotations)
+            for (change in changes) read(form, annotations)
+        }
+    } catch (e: PdfException) {
+        Log.w("Designer", e.detail) // the document closed, say
+    }
+}
+```
+
+Pass it to the reader as `pageOverlay = { visiblePage, session -> DesignedFields(visiblePage, session) }`.
+
+### Put a designer together
+
+This screen has a switch between designing and filling in, a palette that shows which tool is active, the page
+with the overlay above and an outline around what's selected, and your
+[settings panel](#build-a-settings-panel) beside it.
+
+<!-- sample: FormDesigner.kt#designer -->
+```kotlin
+private val palette = listOf(
+    ToolId.FORM_EDIT, ToolId.FORM_TEXT, ToolId.FORM_CHECKBOX, ToolId.FORM_RADIO, ToolId.FORM_COMBOBOX, ToolId.FORM_SIGNATURE,
+)
+
+/** Pass a [model] with `TOOLS` and `FORMS`, and your panel for one field's settings in [settings]. */
+@Composable
+fun FormDesigner(model: PdfReaderModel, settings: @Composable (FormCapability, FormField) -> Unit) {
+    val phase by model.phase.collectAsState()
+    val session = (phase as? PdfReaderModel.Phase.Ready)?.session
+    val scope = rememberCoroutineScope()
+    var form by remember(session) { mutableStateOf<FormCapability?>(null) }
+    var canDesign by remember(session) { mutableStateOf(false) }
+    var selected by remember(session) { mutableStateOf(emptyList<AnnotationInfo>()) }
+    // null while nothing is selected, or boxes of several fields are.
+    var field by remember(session) { mutableStateOf<FormField?>(null) }
+    LaunchedEffect(session) {
+        if (session != null) followDesign(session) { designed, annotations ->
+            form = designed
+            canDesign = designed.canDesign()
+            selected = annotations.selected()
+            field = designed.selectedField()
+        }
+    }
+    val designing = session?.form?.mode?.collectAsState()?.value == FormLayerMode.DESIGN
+
+    Column {
+        val tools = session?.tools
+        if (tools != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Fill in")
+                Switch(
+                    checked = !designing,
+                    enabled = canDesign,
+                    onCheckedChange = { fill ->
+                        scope.launch {
+                            if (fill) {
+                                tools.activateDefault()
+                            } else {
+                                session.form?.commitDrafts()
+                                tools.activate(ToolId.FORM_EDIT)
+                            }
+                        }
+                    },
+                )
+            }
+            // Shows which tool is active, and goes back to filling in when it's tapped again.
+            if (designing) ToolPicker(tools, palette, label = { it.value.removePrefix("form-") })
+        }
+        Row(Modifier.weight(1f)) {
+            PdfReader(
+                model,
+                Modifier.weight(1f),
+                pageOverlay = { visiblePage, shown ->
+                    DesignedFields(visiblePage, shown)
+                    val info = shown.pageInfo(visiblePage)
+                    if (info != null) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
+                            for (box in selected.filter { it.page == visiblePage.page }) {
+                                val rect = visiblePage.localRect(box.rect, info)
+                                Box(
+                                    Modifier
+                                        .absoluteOffset(rect.left.dp, rect.top.dp)
+                                        .size(rect.width().dp, rect.height().dp)
+                                        .border(2.dp, Color.Blue),
+                                )
+                            }
+                        }
+                    }
+                },
+            )
+            val designed = form
+            val chosen = field
+            if (designing && designed != null && chosen != null) Box(Modifier.width(280.dp)) { settings(designed, chosen) }
+        }
+    }
+}
+```
+
+A list of the fields finds the ones that are hard to see on the page. It switches to design mode first,
+because only there can a box be selected.
+
+<!-- sample: FormDesigner.kt#field-list -->
+```kotlin
+/** The form's boxes by page. A tap takes the designer to one. */
+@Composable
+fun FieldList(session: PdfReaderModel.Session, modifier: Modifier = Modifier) {
+    val scope = rememberCoroutineScope()
+    val rows by produceState(emptyList<Triple<Int, String, AnnotationRef>>(), session) {
+        followDesign(session) { form, _ ->
+            val numbers = session.viewer.pages(session.document).withIndex().associate { (index, info) -> info.page to index + 1 }
+            value = form.fields().flatMap { field ->
+                // A radio group is listed once for each button.
+                field.widgets.mapNotNull { box ->
+                    val number = numbers[box.page] ?: return@mapNotNull null
+                    box.annotationRef?.let { Triple(number, field.name, it) }
+                }
+            }.sortedBy { it.first }
+        }
+    }
+    LazyColumn(modifier) {
+        items(rows) { (page, name, box) ->
+            Text("Page $page: $name", Modifier.fillMaxWidth().clickable { scope.launch { show(session, box) } }.padding(12.dp))
+        }
+    }
+}
+
+private suspend fun show(session: PdfReaderModel.Session, box: AnnotationRef) {
+    try {
+        val form = session.viewer.form(session.document)
+        // Boxes can be selected in design mode only.
+        if (!form.isDesigning()) session.tools?.activate(ToolId.FORM_EDIT)
+        session.viewer.annotations(session.document).selection.select(listOf(box))
+        val anchor = form.widgetAnchor(box) ?: return
+        session.viewer.stage(session.document).reveal(anchor.page, StageRevealOptions(rect = anchor.bounds))
+    } catch (e: PdfException) {
+        Log.w("Designer", e.detail) // the document closed, or the user may not design it
+    }
+}
+```
 
 ## Place fields with a tool
 
@@ -201,9 +430,40 @@ pass them to [`create` or `update` as JSON](#change-a-field).
 | `PUSHBUTTON` | `takesImage`, `layout` | |
 | `SIGNATURE` | | |
 
+`comb` puts one character in each of `maxLength` cells, so set both. `radiosInUnison` turns buttons with the same export
+value on and off together, and `noToggleToOff` keeps one chosen once one is.
+
 Every kind takes `name`, `alternateName`, `mappingName`, `readOnly`, `required`, `noExport`,
 `purpose`, `placeholder` and either `groupId` or `assignment`, not both. `FormCreateFieldInput` has
 only some of these, and `maxLength` and `defaultValue` aren't among them. Set the rest with `update`.
+
+`create` with JSON takes every setting at once, and any number of `widgets`. An entry of `widgets` takes the
+[look keys](#style-a-widget), `rotation` with a `rect` or a `box`, and [`actions`](#widget-actions). So does
+the JSON form of `addWidget`.
+
+<!-- sample: BuildForms.kt#json-fields -->
+```kotlin
+val form = viewer.form(document)
+val on = """{"kind":"objectNumber","objectNumber":${page.pageObjectNumber}}"""
+// A whole radio group in one step. Once a button is chosen, one always is.
+form.create(
+    """{"kind":"radio","name":"delivery","noToggleToOff":true,"widgets":[
+        {"page":$on,"rect":{"x":72,"y":400,"width":16,"height":16},"exportValue":"mail"},
+        {"page":$on,"rect":{"x":72,"y":424,"width":16,"height":16},"exportValue":"pickup","checkStyle":"star"}]}""",
+)
+// Six cells, one character in each. Without `comb`, `multiline` or `password` go in the same place.
+form.create(
+    """{"kind":"text","name":"code","comb":true,"maxLength":6,
+        "widgets":[{"page":$on,"rect":{"x":72,"y":452,"width":120,"height":24}}]}""",
+)
+// A button with its look and its action from the start.
+form.create(
+    """{"kind":"pushbutton","name":"clear","widgets":[{"page":$on,
+        "rect":{"x":72,"y":488,"width":120,"height":28},
+        "caption":"Clear the form","fontSize":11,"color":"#6b7280","interiorColor":"#e5e7eb",
+        "actions":{"activate":{"type":"reset-form","fields":null,"exclude":false}}}]}""",
+)
+```
 
 ### Buttons and image fields
 
@@ -242,6 +502,11 @@ form.updateWidget(
         "actions":{"activate":{"type":"reset-form","fields":null,"exclude":false}}}""",
 )
 ```
+
+`form.update(ref, FormFieldPatch(takesImage = true))` turns a button you already have into an image field, in
+Acrobat too, and `false` turns it back. It needs only `doc.forms.modify`, although it stores a script. A button that
+already does something when it's pressed throws `invalid-input` until you remove that action. `takesImage` says the
+field takes a picture, and `hasImage` in its `detail` that it holds one. Setting one leaves the other.
 
 To give a button a picture of its own, such as a logo, call `form.setButtonImage(ref, bytes)` with a
 PNG, a JPEG or a one-page PDF, and pass `null` to take it out. Undo doesn't cover that call, and
@@ -288,7 +553,9 @@ placeholder is never the field's value and isn't exported. Both texts are
 
 ### Dates and times
 
-`format` makes a text field or a dropdown take only a date or a time, and you write no script. The page shows
+`format` makes a text field or a dropdown take only a date or a time, and you write no script. It's stored as
+Acrobat's own format: Acrobat shows its date picker on the field, and a date field made in Acrobat reads as
+`FormFieldFormatDate` here. The page shows
 the date in the field's pattern, and the field's value stays [as the user typed it](forms-and-signatures.md#fill-in-dates).
 
 > Important: In the PDF, a format is two scripts. With [PDF JavaScript](plugins.md#enable-pdf-javascript) on, a
@@ -321,16 +588,34 @@ return viewer.form(document).create(
 Lowercase `m` is the month and uppercase `M` the minutes. A date pattern uses each of day, month and
 year at most once, separated by spaces, `/`, `-`, `.` or `,`, and can end in a time.
 `FormFieldFormatTime` takes a time and nothing else. A pattern is at most 64 characters, and one that
-breaks a rule throws `invalid-input`. Month names are always English.
+breaks a rule throws `invalid-input`. Month names are always English. For a menu of patterns,
+[`fieldSettings`](#build-a-settings-panel) lists Acrobat's own: 14 for dates, from `m/d` to `m/d/yy HH:MM`,
+and 4 for times.
+
+Setting a format replaces the field's `format` and `keystroke` scripts, and undo puts them back. One call can't
+set both a `format` and one of those scripts: that throws `invalid-input`. A format needs only
+`doc.forms.modify`, although the PDF stores it as scripts.
 
 A field formatted by a script the viewer doesn't recognize as a date or time reads as
-`FormFieldFormatOther`. You can't write that one.
+`FormFieldFormatOther`. You can't write that one, but clearing `FORMAT` removes it, scripts and all.
 
 ### Scripts and calculations
 
-A field's `actions` hold JavaScript for `keystroke`, `format`, `validate` and `calculate`. Writing
-one needs `doc.forms.script`, which `canWriteScripts()` checks. This makes a field the sum of two
-others.
+A field's `actions` hold JavaScript for up to four events:
+
+| Event | When its script runs |
+| --- | --- |
+| `keystroke` | On the text somebody typed, once it's entered. Acrobat runs it at each key too |
+| `validate` | On the value entered, which it can refuse |
+| `format` | To make the text the page shows. The value stays as it is |
+| `calculate` | When another field changes, to work this one out |
+
+Writing one needs `doc.forms.script`, which `canWriteScripts()` checks. Removing one doesn't. An event you leave
+out keeps its script, and `null` removes it: `{"actions":{"validate":null}}`. These four take scripts and no
+other action, or `update` throws `invalid-input`. A script's `next` is a list of more scripts to run after it. Read
+them back from `actions` in the field's `fieldsJson`, where each script is wrapped in a `root` that you don't write.
+
+This makes a field the sum of two others.
 
 <!-- sample: BuildForms.kt#calculate -->
 ```kotlin
@@ -345,10 +630,33 @@ form.reorderCalculations(listOf(total), FormCalculationPositionEnd)
 ```
 
 Fields calculate in the order of `form.snapshot()?.calculationOrder`. Put a field that reads another
-calculated field after it, or it uses the old result. Scripts run only in a viewer with
+calculated field after it, or it uses the old result. `FormCalculationPositionStart`,
+`FormCalculationPositionBefore(field)` and `FormCalculationPositionAfter(field)` are the other places to move
+one to. A field leaves the order when you remove its `calculate` script or delete it, and moving one that isn't in the
+order throws `not-found`.
+
+Acrobat's own functions work in a script. This shows a number as an amount:
+
+<!-- sample: BuildForms.kt#amount -->
+```kotlin
+// Two decimals, a comma between the thousands, a minus sign, and the sign in front.
+val script = """AFNumber_Format(2, 0, 0, 0, "€ ", true);"""
+val action = JSONObject().put("type", "javascript").put("script", script)
+// The page shows € 1,234.50. The value stays 1234.5.
+viewer.form(document).update(price, JSONObject().put("actions", JSONObject().put("format", action)).toString())
+```
+
+Scripts run only in a viewer with
 [PDF JavaScript](plugins.md#enable-pdf-javascript), where a change that needs more than one script
 fails in this version. That includes a form with two or more calculated fields, and any text field with
 a date or time format or a `keystroke` script.
+
+Without JavaScript nothing is calculated again, and a total keeps its old value. Work it out in your app then, and
+write it in the same `setValues` call as the fields it depends on. For a signer who may not fill in the total,
+that entry lands in `failed`: write it on your server instead, or give them the field.
+
+> Important: A calculated value proves nothing to a server. It's worked out on the device, and an app that skips
+> the script can send any number. Work it out again from the other fields before you rely on it.
 
 A total can belong to another group than the fields it's worked out from, or to none. When a signer changes
 one of their own fields, the script's result is written along with it, even if they may not fill in the total.
@@ -384,13 +692,28 @@ for (property in panel.properties) {
 form.update(field, JSONObject().put("required", true).toString())
 ```
 
-`options`, `maxLength`, `datePatterns` and `timePatterns` on a property say what its control offers.
-When both `assignment` and `groupId` are listed, show only `assignment`: it covers the group too.
+| `control` | Draw | Write |
+| --- | --- | --- |
+| `TEXT` | A text box. `maxLength` is the most it takes. | The text. With `trimmed`, as for the placeholder, trim it first and write `null` when nothing is left. |
+| `FLAG` | A switch | `true` or `false` |
+| `NUMBER` | A number box, from `min` up | The number, or `null` for none |
+| `CHOICE` | A menu of `options`. With `free`, people may type another value. | The option, or `null` |
+| `CHOICES` | A list of `options` where several can be chosen | A list of values |
+| `OPTIONS` | An editor for the dropdown's or list's own options | A list of `{"label":…,"value":…}` |
+| `ASSIGNMENT` | A menu of `assignments` | `{"kind":"group","groupId":"buyer"}`, `{"kind":"anyone"}` or `{"kind":"unassigned"}` |
+| `FORMAT` | A menu of `formatKinds`, with `datePatterns` or `timePatterns` for each | `{"kind":"date","pattern":"dd/mm/yyyy"}`, or `null` |
+
+`label` is English, and `labelKey` is the key to translate it with. `groupId` lists the ids of the groups this
+user may put the field in: show each by its label from `form.groups()`, and each purpose by its label from
+`form.purposes()`. When both `assignment` and `groupId` are listed, show only `assignment`: it covers the group
+too. A format that reads as `FormFieldFormatOther` has no pattern to show. Say so, and offer to clear it.
 
 ## Style a widget
 
-A box on a page is a widget, and `form.widgets(ref)` lists a field's. `updateWidget` takes JSON,
-because its look has no typed members.
+A box on a page is a widget, and `form.widgets(ref)` lists a field's. `form.widget(widget)` returns one, and
+`form.snapshot()` every box in `widgetsJson`. Each has its `page` and `bounds`, and `fieldsJson` has the rest under
+the keys below: the look, a button's `caption`, `actions`, and for a turned box its `rotation` and its `box`, the
+frame before the turn. `updateWidget` takes JSON, because the look has no typed members.
 
 <!-- sample: BuildForms.kt#widget-look -->
 ```kotlin
@@ -413,6 +736,12 @@ form.updateWidget(widget, """{"rotation":90}""")
 | `textAlign` | `left`, `center` or `right` |
 | `checkStyle` | `check`, `cross`, `star`, `circle`, `square` or `diamond`, for checkboxes and radio buttons |
 | `caption`, `layout` | A push button's text, and where its picture goes |
+| `hidden`, `noView`, `print` | [Flags](annotation-types.md#fields-every-kind-has): `"hidden":true` hides the box, and `"print":false` keeps it off paper. Only `updateWidget` takes them: `create` and `addWidget` ignore them without an error. |
+
+`fontFamily` takes one of [14 names](annotation-types.md#fonts), and any other throws `invalid-input`. A new `fontColor` or
+`fontSize` alone keeps the font the box has, an embedded one too. Without a `checkStyle`, or with `null`, a checkbox
+draws a check and a radio button a circle. A `readOnly` flag here is the box's own and stops nobody from filling it
+in: set the field's `readOnly` instead.
 
 Any other angle is refused. `rotation` by itself turns the whole box about its middle, so a wide field becomes a
 tall one. To turn only what's inside and leave the box where it is, send `box` along: the box before its turn,
@@ -449,8 +778,9 @@ An action can have `next`, a list of actions that run after it. The last three t
 
 ## Copy, repeat and remove fields
 
-`duplicate` makes new fields with new names, `email_2` for `email`. The `values` option copies what's
-filled in too, except signatures.
+`duplicate` makes new fields with new names, `email_2` for `email`. A copy starts empty, unless you set `values`,
+which copies what's filled in too, except signatures. `offset` moves the copies, and `page` puts them on another
+page.
 
 <!-- sample: BuildForms.kt#duplicate -->
 ```kotlin
@@ -481,6 +811,15 @@ val repeated = form.repeat(initials.fieldRef, FormRepeatOptions(FormRepeatPagesA
 println("${repeated.fields.size} more pages ask for initials")
 ```
 
+For some pages only, pass a list of them:
+
+<!-- sample: BuildForms.kt#repeat-some -->
+```kotlin
+val pages = viewer.pages(document).map { it.page }
+// Pages 3 to 8. The list counts from 0.
+viewer.form(document).repeat(field, FormRepeatOptions(FormRepeatPagesList(pages.drop(2).take(6))))
+```
+
 An image field repeats as a separate field per page, so each page gets its own initials. A field
 that holds a value repeats as more boxes of the same field, so filling in one fills in all. Set
 `repeatAs` to choose yourself. As boxes, pages that already show the field are skipped. As separate
@@ -502,6 +841,9 @@ In a PDF from another app, a field and its only box can be one object. Both widg
 calculation order. A field with `noExport` goes without its value or picture, and a signature field
 without its signature. `import` creates them in another document.
 
+`export(listOf(ref))` takes only the fields you name, each with its boxes on every page. It takes no pages: pass the
+refs of `form.fields(FormFilter(page = page))` instead. A field the document doesn't have throws `not-found`.
+
 <!-- sample: BuildForms.kt#copy-design -->
 ```kotlin
 // JSON text: keep it in a file or a database, or import it right away.
@@ -517,17 +859,24 @@ println("left out: ${result.droppedJson}")
 | `pages` | `"same"` (default) matches the document's own page refs, for the file the design came from. `"by-position"` matches first page to first page. A list of `{"from":…,"to":…}` page refs maps them yourself. |
 | `attribution` | `"restore"` (default) keeps who created each field and needs `doc.forms.import`. `"stamp"` records the current user, and needs the [right to give fields](#undo-events-and-permissions) to the groups they're in, or to anyone. Without it the import throws `permission-denied`. |
 | `values` | `false` leaves the fields empty |
+| `history` | `false` keeps the import out of undo, for fields your app adds itself |
 
-Every page the fields use must map to a page, or the import throws before it changes anything. These
+Every page the fields use must map to a page, or the import throws `invalid-input`. That includes a page a button
+only goes to, so put it in your list of `pages` too. [Import and export](import-export.md) shows how to write
+the page refs. An import that throws, for this or any other reason, has added nothing. These
 parts are left out instead, and listed in `droppedJson` with a `reason`:
 
 | Reason | What was left out |
 | --- | --- |
-| `name-conflict` | A field whose name the document already has |
+| `name-conflict` | A field whose name the document already has, or that comes twice in the bundle, or that would be the parent or child of a field, such as `a.b` beside `a`. Importing a bundle twice adds nothing the second time. |
 | `script-not-allowed` | A script, link or submit action, without `doc.forms.script` |
 | `unsupported-action` | An action the viewer can't write |
 | `unsupported-kind` | A field of an unknown kind |
 | `no-field` | A box that belongs to no field |
+
+An entry's `ref` is the field in the bundle, and `widget` is there when it's about one box. With a `field`, such as
+`actions.calculate`, only that member was left out and the rest was imported. `refMapJson` in the result matches
+each field's ref in the bundle, `from`, to its new one, `to`.
 
 Exporting needs `doc.forms.read` and `doc.download`. A bundle can be 50 MB, with at most 10,000 fields
 and boxes together and 2,000 pages. The names and colors of groups aren't in it, so call `setGroups`
