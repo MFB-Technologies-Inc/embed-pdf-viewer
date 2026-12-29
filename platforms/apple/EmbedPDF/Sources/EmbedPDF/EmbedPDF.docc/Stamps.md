@@ -64,11 +64,37 @@ store: a library made again with the same `id` would replace the stored one. Tel
 that new ones won't be kept.
 
 ``StampCapability/importLibrary(_:options:)`` takes any PDF that opens without a password. One made as a stamp library keeps its names, and
-in any other PDF each page becomes a stamp called `Stamp1`, `Stamp2` and so on. An imported id that's
+in any other PDF each page becomes a stamp called `Stamp1`, `Stamp2` and so on. ``StampCapability/canImport()`` is
+always `true` with the engine this package ships. ``StampImportOptions`` changes what the file says:
+
+| Option | What it sets |
+|---|---|
+| `id` | the library's id, in place of the file's |
+| `libraryKind` | the library's kind, in place of the file's (see Kinds of library, below) |
+| `kind` | the ``StampAssetKind`` of every stamp in it |
+| `categories` | the library's categories |
+| `name` | the library's name, only when the PDF has no title |
+
+An imported id that's
 taken gets a new one, so importing the same file at every launch makes copies of a library you also persist. List
 its id in `except` to avoid that. Annotations on a page show in the preview but not on the placed stamp,
 unless the page also has form fields that are filled in as it's placed (see the dynamic stamps below).
 ``StampCapability/exportLibrary(_:)`` gives the PDF back.
+
+### Make a library outside the app
+
+A stamp library is a plain PDF that follows Acrobat's rules, so Acrobat's own stamp files import as they are, and so does
+what you export here. The document's title is the library's name, and each page is one stamp, as large as the page. List the pages in the PDF's
+page names (`/Names /Pages` in the catalog) as `identifier=label`, such as `Approved=Goedgekeurd`. A placed stamp gets the
+identifier as its `name` and the label as its subject. An empty identifier, or one used twice, makes the import throw
+``PDFError/Code/invalidInput``.
+
+### Ship a library with the app
+
+Put the PDF in your app's bundle and import it at every launch under an id of your own. Name that id in `except`, and leave
+Rename and Delete out for it, because the next launch brings it back:
+
+@Snippet(path: "EmbedPDF/Snippets/Stamps/ShipYourStamps")
 
 ### Rename, copy, move and delete
 
