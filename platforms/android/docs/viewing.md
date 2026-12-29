@@ -40,6 +40,63 @@ The fit modes keep fitting when the view changes size, until the user zooms:
 
 `zoomBy`, `fitAutomatic` and `fitAll` are on the stage: `zoom.stage.fitAll()`.
 
+`zoomTo` takes a mode as well as a level: `zoomTo(StageZoomTargetSpec(ZoomSpecMode(ZoomMode.FIT_PAGE)))`. The third kind of
+target is a size on screen that holds whatever the size of the view: `ZoomSpecPageWidth(200.0)` makes a page, or a spread, 200 dp
+wide, and `ZoomSpecPageHeight` sets its height. In a continuous flow of several sizes, the largest page gets it.
+
+This bar has the steps and a menu of fits and levels, with a check mark on the one in force. `follow` is in
+[Watch events](concepts.md#watch-events-and-handle-errors):
+
+<!-- sample: Viewing.kt#zoom-menu -->
+```kotlin
+@Composable
+fun ZoomBar(session: PdfReaderModel.Session) {
+    val stage = session.reader.stage
+    val scope = rememberCoroutineScope()
+    val camera by session.reader.camera.collectAsState()
+    val percent = ((camera?.zoom ?: 1.0) * 100).roundToInt()
+    val mode by remember(session) { session.viewer.follow { stage.zoomMode() } }.collectAsState(null)
+    var isOpen by remember { mutableStateOf(false) }
+
+    fun zoom(action: suspend StageCapability.() -> Unit) {
+        isOpen = false
+        scope.launch {
+            try {
+                stage.action()
+            } catch (e: PdfException) {
+                Log.w("Reader", e.detail) // the document closed, say
+            }
+        }
+    }
+
+    @Composable
+    fun Choice(label: String, isActive: Boolean, target: StageZoomTarget) = DropdownMenuItem(
+        text = { Text(label) },
+        onClick = { zoom { zoomTo(target) } },
+        trailingIcon = { if (isActive) Text("✓") },
+    )
+
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = { zoom { zoomOut() } }) { Text("-") }
+        Box {
+            TextButton(onClick = { isOpen = true }) { Text("$percent%") }
+            DropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }) {
+                for ((label, fit) in listOf("Fit width" to ZoomMode.FIT_WIDTH, "Fit page" to ZoomMode.FIT_PAGE)) {
+                    val isActive = (mode as? StageZoomModeMode)?.mode == fit
+                    Choice(label, isActive, StageZoomTargetSpec(ZoomSpecMode(fit)))
+                }
+                for (level in listOf(50, 100, 150, 200)) {
+                    // While a fit is on, the level it happens to give isn't the user's choice.
+                    val isActive = mode !is StageZoomModeMode && percent == level
+                    Choice("$level%", isActive, StageZoomTargetLevel(level / 100.0))
+                }
+            }
+        }
+        IconButton(onClick = { zoom { zoomIn() } }) { Text("+") }
+    }
+}
+```
+
 Whatever you ask for stays between the `minZoom` and `maxZoom` settings, except a
 [zoom box](#zoom-to-an-area).
 
@@ -58,13 +115,68 @@ BasicText("Page ${index + 1} of ${session.pages.size}")
 ```
 
 The current page is the one nearest the middle of the view, or the one you last went to. In a spread it
-can be either page, and `currentItemPages()` on the stage gives both.
+can be either page, and `currentItemPages()` on the stage gives both. `currentPages()` gives both only while the spread
+fits across the view, and the current page alone once it's zoomed in past that.
 `session.reader` also has `visiblePages`, `camera` and `isZooming` as flows. In a continuous layout
 `visiblePages` also lists up to two pages or spreads past each edge, so check that a page's `visibleRect` has a
 width and a height before you count it as seen. Without a reader, collect
 `stage.observeEvents()`: `StageEventPageChanged`, `StageEventZoomChanged`, `StageEventCameraChanged`,
 `StageEventMotionEnded`, `StageEventViewportChanged` and `StageEventSettingsChanged`. `zoomLevel()`
 gives the zoom, and `zoomMode()` whether it's fitting or a level the user picked.
+
+`StageEventCameraChanged` carries the camera and comes for every step of a scroll, a pinch or a fling, so only move things
+along with it. Put costly work on `StageEventMotionEnded`, which comes when a glide or a fling rests or `stopMotion()` stops
+it. A drag that ends without a fling, and a wheel, send none, and neither does a glide that another call cuts off. So also start
+that work after a short pause in the camera events.
+
+This field shows the page, or both pages of a spread as in "2-3 of 10", and takes a number to go to. A number the document doesn't
+have changes nothing:
+
+<!-- sample: Viewing.kt#page-field -->
+```kotlin
+@Composable
+fun PageField(session: PdfReaderModel.Session) {
+    val stage = session.reader.stage
+    val scope = rememberCoroutineScope()
+    val focus = LocalFocusManager.current
+    val count = session.pages.size
+    val shown by remember(session) {
+        session.viewer.follow { stage.currentItemPages().joinToString("-") { "${it.index + 1u}" } }
+    }.collectAsState("")
+    var typed by remember(session) { mutableStateOf("") }
+    var isEditing by remember(session) { mutableStateOf(false) }
+
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        TextField(
+            value = if (isEditing) typed else shown,
+            onValueChange = { typed = it.filter(Char::isDigit) },
+            modifier = Modifier.width(88.dp).onFocusChanged {
+                // Empty on the way in, and the current page again on the way out.
+                typed = ""
+                isEditing = it.isFocused
+            },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(
+                onDone = {
+                    val number = typed.toIntOrNull()
+                    if (number != null && number in 1..count) {
+                        scope.launch {
+                            try {
+                                stage.goToPageIndex(number - 1)
+                            } catch (e: PdfException) {
+                                Log.w("Reader", e.detail) // the document closed, say
+                            }
+                        }
+                    }
+                    focus.clearFocus()
+                },
+            ),
+        )
+        Text(" of $count")
+    }
+}
+```
 
 These are page positions, not the numbers printed on the pages. A PDF can label its pages iv or A-1,
 and the Android library can't read those labels.
@@ -100,7 +212,7 @@ stage.updateSettings(
 | `sizing` | `INTRINSIC` keeps each page's size, `UNIFORM` makes pages, or whole spreads, equally wide, and equally tall in a `HORIZONTAL` layout. It does nothing in `PAGED` flow | `INTRINSIC` |
 | `columns` | For `GRID`: about square, as many as fit, or a count | About square |
 | `direction` | `LTR`, or `RTL` for books read from the right | `LTR` |
-| `zoom`, `minZoom`, `maxZoom` | A mode or a level, and the limits | Automatic, 0.05, 64 |
+| `zoom`, `minZoom`, `maxZoom` | A mode, a level, or a page's width or height on screen, and the limits | Automatic, 0.05, 64 |
 | `padding` | Space around the pages, dp | 24, or 4 up to 600 dp wide |
 | `gap` | Space between pages | 16 |
 | `pageFrame` | Space around each page for things you draw, one inset per side | 0 |
@@ -114,8 +226,26 @@ Each document has its own copy of these settings, unlike the settings of other p
 `RTL` lays horizontal pages out from the right and binds spreads there too. It doesn't change text
 selection or your own interface.
 
-`pageFrame` makes room beside a page for a label or a caption. The page overlay covers the page only,
-so draw into the frame at offsets outside the page's bounds.
+For a grid of small pages, combine three of them: `layout = StageLayout.GRID`, `columns = StageGridColumnsAuto` and
+`zoom = ZoomSpecPageWidth(120.0)`.
+
+`pageFrame` makes room beside a page for a label or a caption. It's in dp and doesn't grow with the zoom. It counts as part
+of the page, so a fit leaves space for it and going to a page shows its label. The page overlay covers the page only,
+so draw into the frame at offsets outside the page's bounds. This puts a number under each page:
+
+<!-- sample: Viewing.kt#page-numbers -->
+```kotlin
+// The model's stage config has `pageFrame = PageFrameInsets(top = 0.0, right = 0.0, bottom = 24.0, left = 0.0)`.
+PdfReader(
+    model,
+    Modifier.fillMaxSize(),
+    pageOverlay = { visiblePage, _ ->
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+            BasicText("${visiblePage.pageIndex + 1u}", Modifier.offset(y = 24.dp).height(24.dp))
+        }
+    },
+)
+```
 
 There's no lock on a setting. If your app fixes the layout, don't offer a control for it, and turn
 off the [commands](commands-and-tools.md) that change it.
@@ -504,6 +634,10 @@ For printing, `scale = 150.0 / 72.0` gives 150 DPI, about 8.4 MB for a Letter pa
 print job, and then render the next. Leave out `includeAnnotations = false` if comments and stamps belong on the
 paper. The picture is drawn as on screen, so an annotation whose `print` flag is off is in it too.
 
+Whole unturned pages are cached for each open document, up to about 128 MiB, so asking for the same page at the same width
+again is quick. They go when the document closes. A part of a page and a turned picture aren't cached: each call renders them
+again, so keep those yourself.
+
 To render part of a page, pass `rect`:
 
 <!-- sample: Viewing.kt#render-part -->
@@ -593,6 +727,10 @@ touches, so links and form fields don't work in it. For many pages, make one `Re
 `includeAnnotations` and `includeFormFields` start as `null`: draw them if the user may see them.
 `false` leaves them out, and `true` throws `permission-denied` if the user may not. Leaving out the
 annotations leaves out the form fields too, unless you ask for those.
+
+`PdfReader` and `StageReader` always draw the annotations and form fields the user may see, with no option to leave them
+out. For clean pages, build the page from a [`TiledPageModel`](#draw-pages-on-your-own-surface) with `includeAnnotations = false`, or
+give the viewer a scope without `doc.annotate.read` and `doc.forms.read`, which also ends editing them.
 
 | To get | The user needs |
 | --- | --- |

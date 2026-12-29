@@ -7,12 +7,24 @@ import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -20,16 +32,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.embedpdf.AnnotationEventCreated
@@ -41,6 +58,7 @@ import com.embedpdf.AnnotationInfo
 import com.embedpdf.ContentInclusion
 import com.embedpdf.DocumentInfo
 import com.embedpdf.Modifiers
+import com.embedpdf.PageFrameInsets
 import com.embedpdf.PageInfo
 import com.embedpdf.PageRef
 import com.embedpdf.PdfException
@@ -73,7 +91,10 @@ import com.embedpdf.StageScrollBehavior
 import com.embedpdf.StageScrollMetrics
 import com.embedpdf.StageSettingsPatch
 import com.embedpdf.StageSpreadMode
+import com.embedpdf.StageZoomModeMode
+import com.embedpdf.StageZoomTarget
 import com.embedpdf.StageZoomTargetLevel
+import com.embedpdf.StageZoomTargetSpec
 import com.embedpdf.ToolId
 import com.embedpdf.ZoomMode
 import com.embedpdf.ZoomSpecMode
@@ -92,6 +113,7 @@ import com.embedpdf.render
 import com.embedpdf.stage
 import com.embedpdf.toRectF
 import java.io.OutputStream
+import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -528,5 +550,122 @@ fun ReaderWithHoverCard(session: PdfReaderModel.Session) {
             Modifier.absoluteOffset(rect.left.dp, rect.bottom.dp).background(Color.White).border(1.dp, Color.Gray).padding(8.dp),
         )
     }
+    // endregion
+}
+
+// region zoom-menu
+@Composable
+fun ZoomBar(session: PdfReaderModel.Session) {
+    val stage = session.reader.stage
+    val scope = rememberCoroutineScope()
+    val camera by session.reader.camera.collectAsState()
+    val percent = ((camera?.zoom ?: 1.0) * 100).roundToInt()
+    val mode by remember(session) { session.viewer.follow { stage.zoomMode() } }.collectAsState(null)
+    var isOpen by remember { mutableStateOf(false) }
+
+    fun zoom(action: suspend StageCapability.() -> Unit) {
+        isOpen = false
+        scope.launch {
+            try {
+                stage.action()
+            } catch (e: PdfException) {
+                Log.w("Reader", e.detail) // the document closed, say
+            }
+        }
+    }
+
+    @Composable
+    fun Choice(label: String, isActive: Boolean, target: StageZoomTarget) = DropdownMenuItem(
+        text = { Text(label) },
+        onClick = { zoom { zoomTo(target) } },
+        trailingIcon = { if (isActive) Text("✓") },
+    )
+
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = { zoom { zoomOut() } }) { Text("-") }
+        Box {
+            TextButton(onClick = { isOpen = true }) { Text("$percent%") }
+            DropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }) {
+                for ((label, fit) in listOf("Fit width" to ZoomMode.FIT_WIDTH, "Fit page" to ZoomMode.FIT_PAGE)) {
+                    val isActive = (mode as? StageZoomModeMode)?.mode == fit
+                    Choice(label, isActive, StageZoomTargetSpec(ZoomSpecMode(fit)))
+                }
+                for (level in listOf(50, 100, 150, 200)) {
+                    // While a fit is on, the level it happens to give isn't the user's choice.
+                    val isActive = mode !is StageZoomModeMode && percent == level
+                    Choice("$level%", isActive, StageZoomTargetLevel(level / 100.0))
+                }
+            }
+        }
+        IconButton(onClick = { zoom { zoomIn() } }) { Text("+") }
+    }
+}
+// endregion
+
+// region page-field
+@Composable
+fun PageField(session: PdfReaderModel.Session) {
+    val stage = session.reader.stage
+    val scope = rememberCoroutineScope()
+    val focus = LocalFocusManager.current
+    val count = session.pages.size
+    val shown by remember(session) {
+        session.viewer.follow { stage.currentItemPages().joinToString("-") { "${it.index + 1u}" } }
+    }.collectAsState("")
+    var typed by remember(session) { mutableStateOf("") }
+    var isEditing by remember(session) { mutableStateOf(false) }
+
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        TextField(
+            value = if (isEditing) typed else shown,
+            onValueChange = { typed = it.filter(Char::isDigit) },
+            modifier = Modifier.width(88.dp).onFocusChanged {
+                // Empty on the way in, and the current page again on the way out.
+                typed = ""
+                isEditing = it.isFocused
+            },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(
+                onDone = {
+                    val number = typed.toIntOrNull()
+                    if (number != null && number in 1..count) {
+                        scope.launch {
+                            try {
+                                stage.goToPageIndex(number - 1)
+                            } catch (e: PdfException) {
+                                Log.w("Reader", e.detail) // the document closed, say
+                            }
+                        }
+                    }
+                    focus.clearFocus()
+                },
+            ),
+        )
+        Text(" of $count")
+    }
+}
+// endregion
+
+/** A reader model that keeps room under each page. */
+fun modelWithPageNumbers(): PdfReaderModel {
+    val room = PageFrameInsets(top = 0.0, right = 0.0, bottom = 24.0, left = 0.0)
+    return PdfReaderModel(configure = { it.stage(StageConfig(settings = StageSettingsPatch(pageFrame = room))) })
+}
+
+/** Each page's number, in the room its frame keeps. */
+@Composable
+fun ReaderWithPageNumbers(model: PdfReaderModel) {
+    // region page-numbers
+    // The model's stage config has `pageFrame = PageFrameInsets(top = 0.0, right = 0.0, bottom = 24.0, left = 0.0)`.
+    PdfReader(
+        model,
+        Modifier.fillMaxSize(),
+        pageOverlay = { visiblePage, _ ->
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                BasicText("${visiblePage.pageIndex + 1u}", Modifier.offset(y = 24.dp).height(24.dp))
+            }
+        },
+    )
     // endregion
 }
