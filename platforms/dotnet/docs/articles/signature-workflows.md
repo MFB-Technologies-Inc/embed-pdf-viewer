@@ -706,11 +706,18 @@ The engine lets the other breaking changes through and raises
 `SignatureEvent.InvalidationPredicted`, once for each signature it would break, but not for a lock
 on another signature field. Warn there, and keep the warning up while the verdict's
 `InvalidationPredicted` is `true`. This protection can't be turned off on .NET. With the `History`
-plugin you can offer an undo. It takes back the last edit, whichever that was, so the warning has
-to keep people from editing until they answer. Here `askToUndo` shows it, and `showCloseOnly` says
-that only closing without saving is left:
+plugin you can offer an undo. Here `warn` shows the warning and returns `true` for "Undo". It gets
+the label of the edit that would be undone, or `null` when there's none: leave the Undo button out
+then.
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/SignatureWorkflows.cs#warn-before-save)]
+
+"Undo" takes back the last edit, whichever that was, so keep people from editing until they answer.
+If the file would still break, `warn` is called again with the edit before it, which may have done
+no harm. Any other answer, a dismissed dialog included, changes nothing: the edits stay, and `warn`
+isn't called again for as long as the warning applies. The sample never closes the document. That's
+for the person to do, with your app's own close button, which should ask before it drops unsaved
+work.
 
 An undo doesn't always repair the signature. It does after a new or changed field or a redaction
 mark. After a bookmark, an attachment or a turned page, the saved file can still be invalid although

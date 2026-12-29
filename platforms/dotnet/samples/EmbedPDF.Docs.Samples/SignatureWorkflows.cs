@@ -429,30 +429,23 @@ public static class SignatureWorkflows
     }
 
     public static async Task WarnBeforeSaving(
-        PdfViewer viewer, DocumentInfo document, SignatureCapability signatures, Func<string, Task<bool>> askToUndo, Action showCloseOnly, CancellationToken stop)
+        PdfViewer viewer, DocumentInfo document, SignatureCapability signatures, Func<HistoryChangeLabel?, Task<bool>> warn, CancellationToken stop)
     {
         #region warn-before-save
-        async Task<bool> WouldBreak() => (await signatures.ValidateAsync()).Any(verdict => verdict.InvalidationPredicted);
-
         using var history = await viewer.GetHistoryAsync(document);
+        var keep = false;
         await foreach (var change in signatures.ObserveEvents(stop))
         {
-            if (change is not SignatureEvent.InvalidationPredicted predicted) continue;
+            // Comes once after each check, however many signatures there are. While another check is due, wait for that one.
+            if (change is not SignatureEvent.Validated || await signatures.HasPendingVerdictsAsync()) continue;
 
-            // One event comes for each signature. After an undo, the others are out of date.
-            if (!await WouldBreak()) continue;
+            var breaks = (await signatures.GetVerdictsAsync())?.Any(verdict => verdict.InvalidationPredicted) ?? false;
+            if (!breaks) keep = false;
+            if (!breaks || keep) continue;
 
-            if (!await askToUndo(predicted.Detail) || !await history.CanUndoAsync())
-            {
-                await viewer.CloseAsync(document); // without saving
-                return;
-            }
-            await history.UndoAsync();
-            if (await WouldBreak())
-            {
-                showCloseOnly(); // the undo didn't repair it, and another would take back an edit that did no harm
-                return;
-            }
+            var last = await history.GetUndoLabelAsync(); // null when there's nothing to undo
+            keep = !await warn(last) || last is null;
+            if (!keep) await history.UndoAsync(); // the check after it asks again when that wasn't enough
         }
         #endregion
     }
