@@ -18,12 +18,8 @@ import com.embedpdf.AnnotationEventSelectionChanged
 import com.embedpdf.AnnotationEventUpdated
 import com.embedpdf.AnnotationSelectionCapability
 import com.embedpdf.AnnotationTextFormat
-import com.embedpdf.InteractionEventGestureCancelled
-import com.embedpdf.InteractionEventGestureEnded
-import com.embedpdf.InteractionEventGestureStarted
 import com.embedpdf.PdfException
 import com.embedpdf.annotations
-import com.embedpdf.interaction
 import com.embedpdf.models.PdfReaderModel
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.coroutineScope
@@ -43,7 +39,8 @@ fun AnnotationMenu(session: PdfReaderModel.Session, modifier: Modifier = Modifie
                 val selected = annotations.selected()
                 value = MenuState(
                     canUpdate = selected.any { annotations.canUpdate(it.annotationRef) },
-                    canDuplicate = annotations.selection.canDuplicate(),
+                    // A mark on text can't be moved, so its copy would stay hidden on top of it.
+                    canDuplicate = annotations.selection.canDuplicate() && selected.all { annotations.isMovable(it.annotationRef) },
                     canDelete = selected.any { annotations.canDelete(it.annotationRef) },
                     onlyText = selected.isNotEmpty() && selected.all { it.freeText != null },
                 )
@@ -52,15 +49,6 @@ fun AnnotationMenu(session: PdfReaderModel.Session, modifier: Modifier = Modifie
                 launch(start = CoroutineStart.UNDISPATCHED) {
                     annotations.observeEvents().collect {
                         if (it is AnnotationEventSelectionChanged || it is AnnotationEventUpdated) read()
-                    }
-                }
-                launch(start = CoroutineStart.UNDISPATCHED) {
-                    session.viewer.interaction(session.document).observeEvents().collect {
-                        when (it) {
-                            is InteractionEventGestureStarted -> value = null // out of the way of a move or a resize
-                            is InteractionEventGestureEnded, is InteractionEventGestureCancelled -> read()
-                            else -> Unit
-                        }
                     }
                 }
                 read()

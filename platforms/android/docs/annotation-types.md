@@ -641,6 +641,8 @@ fun SaveAttachedFile(session: PdfReaderModel.Session, ref: AnnotationRef) {
                         save.launch(file.name.substringAfterLast('/').substringAfterLast('\\').ifBlank { "attachment" })
                     } catch (e: PdfException) {
                         Log.w("Reader", e.detail)
+                    } catch (e: ActivityNotFoundException) {
+                        Log.w("Reader", "no app for choosing a file", e) // some managed devices
                     }
                 }
             }

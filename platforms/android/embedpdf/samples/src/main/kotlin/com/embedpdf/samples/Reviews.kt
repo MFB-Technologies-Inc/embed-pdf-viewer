@@ -46,6 +46,7 @@ import com.embedpdf.SaveMode
 import com.embedpdf.ToolId
 import com.embedpdf.annotations
 import com.embedpdf.compose.PdfReader
+import com.embedpdf.interaction
 import com.embedpdf.models.PdfReaderModel
 import com.embedpdf.models.localRect
 import kotlinx.coroutines.CoroutineStart
@@ -190,7 +191,10 @@ private fun ReviewSide(
             TextButton(onClick = {
                 onVerdict(Verdict.CHANGES_REQUESTED, null)
                 // The next tap on the page leaves a note that says what to change.
-                run { session.tools?.activate(ToolId.NOTE) }
+                run {
+                    val tools = session.viewer.interaction(session.document)
+                    if (tools.canUseTool(ToolId.NOTE)) tools.activateTool(ToolId.NOTE)
+                }
             }) { Text("Request changes") }
         }
         CommentsPanel(session, threads.orEmpty(), Modifier.weight(1f))

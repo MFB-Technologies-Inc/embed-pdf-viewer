@@ -14,6 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -227,10 +228,17 @@ suspend fun saveStyledText(annotations: AnnotationCapability, ref: AnnotationRef
 /** An editor over [box] with buttons and shortcuts that format the selected letters. */
 // region formatting-editor
 @Composable
-fun FormattingEditor(annotations: AnnotationCapability, box: AnnotationInfo, width: Dp, height: Dp, modifier: Modifier = Modifier) {
+fun FormattingEditor(
+    annotations: AnnotationCapability,
+    box: AnnotationInfo,
+    state: MutableState<TextFieldValue>, // the reader's, because the editor leaves the composition when its page scrolls away
+    width: Dp,
+    height: Dp,
+    modifier: Modifier = Modifier,
+) {
     val focus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
-    var typed by remember { mutableStateOf(TextFieldValue(box.contents.orEmpty())) }
+    var typed by state
     // One call after the other, in the order they were made: a format needs the text before it.
     val inOrder = remember { Mutex() }
     fun run(action: suspend () -> Unit) {
