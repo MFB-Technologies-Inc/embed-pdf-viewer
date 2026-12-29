@@ -1,11 +1,16 @@
 package com.embedpdf.samples
 
+import com.embedpdf.AnnotationColor
 import com.embedpdf.AnnotationRef
+import com.embedpdf.AnnotationTextAlignment
 import com.embedpdf.DocumentInfo
+import com.embedpdf.Nullable
 import com.embedpdf.PageRef
 import com.embedpdf.PdfException
 import com.embedpdf.PdfViewer
 import com.embedpdf.Rect
+import com.embedpdf.RedactionAnnotationDraft
+import com.embedpdf.RedactionAnnotationPatch
 import com.embedpdf.RedactionConfig
 import com.embedpdf.RedactionEventApplied
 import com.embedpdf.RedactionEventPendingChanged
@@ -15,10 +20,13 @@ import com.embedpdf.RedactionOverlayText
 import com.embedpdf.RedactionPageStatus
 import com.embedpdf.SaveMode
 import com.embedpdf.SearchQuery
+import com.embedpdf.StageRevealOptions
 import com.embedpdf.ToolId
 import com.embedpdf.annotations
 import com.embedpdf.redaction
+import com.embedpdf.search
 import com.embedpdf.selection
+import com.embedpdf.stage
 import com.embedpdf.toolSwitcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -52,6 +60,28 @@ suspend fun markFromCode(viewer: PdfViewer, document: DocumentInfo, letterhead: 
     // endregion
 }
 
+/** Marks only the first two matches, with a look of their own, and restyles a mark that exists. */
+suspend fun markYourOwn(viewer: PdfViewer, document: DocumentInfo, mark: RedactionMark) {
+    // region own-marks
+    val annotations = viewer.annotations(document)
+    for (hit in viewer.search(document).findAll(SearchQuery(text = "Dana Smith")).take(2)) {
+        val draft = RedactionAnnotationDraft(
+            quadPoints = hit.segments.map { it.quad },
+            interiorColor = Nullable.Value(AnnotationColor("#111827")),
+            overlayText = Nullable.Value("NAME"),
+            fontColor = AnnotationColor("#ffffff"),
+            textAlign = AnnotationTextAlignment.CENTER,
+        )
+        annotations.create(draft, hit.page)
+    }
+    // One mark that exists. Nullable.Clear leaves the area blank, with the page showing through.
+    annotations.update(
+        mark.annotationRef,
+        RedactionAnnotationPatch(interiorColor = Nullable.Clear, overlayText = Nullable.Clear),
+    )
+    // endregion
+}
+
 /** Loads the marks a review list shows. */
 suspend fun loadPendingMarks(viewer: PdfViewer, document: DocumentInfo): List<RedactionMark> {
     // region review
@@ -60,6 +90,13 @@ suspend fun loadPendingMarks(viewer: PdfViewer, document: DocumentInfo): List<Re
     val marks = viewer.redaction(document).pending()
     // endregion
     return marks
+}
+
+/** Scrolls to a mark from its row in the review list. */
+suspend fun goToMark(viewer: PdfViewer, document: DocumentInfo, mark: RedactionMark) {
+    // region reveal
+    viewer.stage(document).reveal(mark.page, StageRevealOptions(rect = mark.bounds))
+    // endregion
 }
 
 /** Takes one mark off the list again. */

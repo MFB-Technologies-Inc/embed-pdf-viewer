@@ -19,6 +19,10 @@ The redact tool and marking the selection also need `selection`, and marking sea
 > [can still hold the original picture](#pictures-that-stay-in-the-file). If it's a scan, its
 > [hidden text can stay](#hidden-text-that-stays-in-a-scan) too.
 
+> Important: Redacting on a device hides nothing from the person who uses the app, because they already have the
+> whole PDF. To keep something from someone, redact before the file reaches them, on your server or on the sender's
+> device, and hand out only the rewritten file.
+
 ## Mark by hand
 
 Turn on the redact tool and let the user select text or drag a box over an area. The tool stays on
@@ -64,6 +68,93 @@ page. A mark is an annotation of the kind `redact`. The user can undo it. One dr
 over an area can be moved and resized. One made on text stays with its text: to change it, take it off
 and mark again. Marks are saved with the document, and other PDF apps show them.
 
+### Make a mark of your own
+
+A mark is a `redact` annotation, so you can create one yourself, to give it a look of its own or to mark only the matches
+you choose:
+
+<!-- sample: Redaction.kt#own-marks -->
+```kotlin
+val annotations = viewer.annotations(document)
+for (hit in viewer.search(document).findAll(SearchQuery(text = "Dana Smith")).take(2)) {
+    val draft = RedactionAnnotationDraft(
+        quadPoints = hit.segments.map { it.quad },
+        interiorColor = Nullable.Value(AnnotationColor("#111827")),
+        overlayText = Nullable.Value("NAME"),
+        fontColor = AnnotationColor("#ffffff"),
+        textAlign = AnnotationTextAlignment.CENTER,
+    )
+    annotations.create(draft, hit.page)
+}
+// One mark that exists. Nullable.Clear leaves the area blank, with the page showing through.
+annotations.update(
+    mark.annotationRef,
+    RedactionAnnotationPatch(interiorColor = Nullable.Clear, overlayText = Nullable.Clear),
+)
+```
+
+A draft doesn't take the redaction settings: without `interiorColor` it has no fill. With `quadPoints` you leave `rect`
+out, and the quads decide what's removed, also along text at an angle. For an area, give a `rect` and no `quadPoints`.
+
+`RedactionAnnotationPatch` restyles one mark with the same members: `fontFamily`, `fontSize`, `fontColor` and `textAlign`,
+which is `LEFT` unless you set it and refuses `JUSTIFY` with `invalid-input`. `color` isn't the fill but the outline
+shown until you apply: `#e44234` on marks from the tool and the calls above, `#ff0000` on a draft without one. The
+settings can't say "no fill", so to leave an area blank, clear both members as the sample does.
+
+### Buttons for marking and applying
+
+This bar turns the tool on and off, and offers the apply with the number of marks:
+
+<!-- sample: RedactionBar.kt#bar -->
+```kotlin
+/** What the bar shows, read in one go. */
+class RedactionState(
+    val canMark: Boolean = false,
+    val canApply: Boolean = false,
+    val marking: Boolean = false,
+    val count: Int = 0,
+)
+
+/** One button turns the redact tool on and off, the other applies what's marked. */
+@Composable
+fun RedactionBar(viewer: PdfViewer, document: DocumentInfo, onApply: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val state by produceState(RedactionState(), viewer, document.id) {
+        attempt {
+            val redaction = viewer.redaction(document)
+            viewer.annotations(document).refresh() // finds the marks the file came with
+            // isApplying() has no event, so read again whenever the viewer changes.
+            viewer.observeStateRevisions().onStart { emit(0) }.collect {
+                val count = redaction.pendingCount().toInt()
+                value = RedactionState(
+                    canMark = redaction.canMark(),
+                    canApply = count > 0 && redaction.canApply() && !redaction.isApplying(),
+                    marking = viewer.toolSwitcher(document).activeToolId() == ToolId.REDACT,
+                    count = count,
+                )
+            }
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        BasicText(
+            if (state.marking) "✓ Mark" else "Mark",
+            Modifier.clickable(enabled = state.canMark) {
+                scope.launch {
+                    attempt {
+                        val tools = viewer.toolSwitcher(document)
+                        if (state.marking) tools.activateDefaultTool() else tools.activateTool(ToolId.REDACT)
+                    }
+                }
+            },
+        )
+        BasicText("Apply ${state.count}", Modifier.clickable(enabled = state.canApply, onClick = onApply))
+    }
+}
+```
+
+`attempt` is a function of your own that catches a `PdfException` and logs it, and `onApply` runs the code under
+[Apply](#apply).
+
 ## Review the marks
 
 Show the user what's marked before anything is deleted.
@@ -76,8 +167,16 @@ val marks = viewer.redaction(document).pending()
 ```
 
 Each `RedactionMark` has its `page`, `pageIndex`, `bounds` and `kind` (`TEXT` or `AREA`), which
-is enough for a list whose rows scroll to the mark. `pendingCount()` gives the number for a badge.
-Both cover only the annotations that are loaded, hence the `refresh()`.
+is enough for a list whose rows scroll to the mark:
+
+<!-- sample: Redaction.kt#reveal -->
+```kotlin
+viewer.stage(document).reveal(mark.page, StageRevealOptions(rect = mark.bounds))
+```
+
+`pendingCount()` gives the number for a badge. Both cover only the annotations that are loaded, hence the `refresh()`.
+`pending(page)` and `pendingCount(page)` do the same for one page. `pendingItem(ref)` returns the mark behind an
+annotation ref, or `null` when it isn't waiting to be applied.
 
 Take a mark off again with `unmark`, or all of them with `clearPending()`.
 
