@@ -172,7 +172,8 @@ the form shows without taking input. Without the annotation plugin it's `false` 
 
 The selection is the annotations' own, so ``AnnotationCapability`` works on fields and annotations together:
 `selection.update` changes the look of the boxes, `selection.duplicate(offset:)` copies the selected fields and selects the
-copies, and each is one step to undo. For the boxes they need the form permissions above.
+copies, and each is one step to undo. For the boxes they need the form permissions above. `update(_:_:)` with a box's ref
+throws ``PDFError/Code/invalidInput``: use ``FormCapability/updateWidget(_:_:)``.
 
 To select a field you made from code, so that its settings show and people can drag it into place:
 
@@ -496,7 +497,8 @@ the same answer is checked everywhere. `repeatAs` set to `.boxes` or
 
 Every box on the field's first page is repeated, so a field in the header and the footer gets both. Each stands at the
 same place as people see it, also on a page that's turned, and is moved in where the page is smaller. The result's `fields`
-holds the field itself for boxes and the new ones for fields. When no page got anything, it's empty.
+holds the field itself for boxes and the new ones for fields. When no page got anything, it's empty. Undo takes the
+new fields out again, except one that has changed since in a way that's no step of its own, as `setButtonImage` does.
 
 As boxes, a page that already shows the field is skipped, so it's safe to repeat again after adding
 pages. As fields, it makes new ones each time. Signature fields can't be repeated, and one call
