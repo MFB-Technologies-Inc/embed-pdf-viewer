@@ -45,6 +45,10 @@ A page's links load on demand. Here `page` is a <xref:EmbedPDF.PageRef>:
 whole document, `GetLinkAtAsync` finds the link under a point, and `ResolveAsync` says where a
 target leads without going there.
 
+Nothing makes a link reachable without a pointer. For the keyboard and a screen reader, put a
+focusable element of your own over each link's `Bounds`, named with its label, and call
+`ActivateAsync(link)` when it's pressed.
+
 > [!IMPORTANT]
 > With the `Annotation` plugin installed, links come from its list, and `EnsureLoadedAsync` doesn't
 > wait for that. Await <xref:EmbedPDF.AnnotationCapability.WhenSyncedAsync*> once after the open.
@@ -109,6 +113,10 @@ a page.
 | Print | your UI handler | blocked | blocked |
 | Submit the form | your submit handler | blocked | blocked |
 
+A script's alert has no row, so no policy stops one: each reaches your UI handler, also from a script
+that ran as the document opened or the pointer moved. [The handler](#handle-web-links-alerts-and-printing)
+decides which to show.
+
 Any other named command, such as `GoBack`, `Find` or `SaveAs`, does nothing, although
 `CanExecuteNamedAsync` answers `true` for it. To handle those, register [an
 executor](#run-or-replace-an-action) for `named`, which then answers the four above too.
@@ -136,6 +144,12 @@ as `Partial` and nothing throws. So catch and log inside the handler. Two argume
 `page` in `GotoPage` is whatever the script passed, so check it against the page count, and an
 alert's text is the document's, so show it as a message from the document.
 
+To show only the alerts a person caused, use this for `Alert` instead. A field's script that runs
+because someone changed a value counts as theirs. The document's start-up scripts have the phase
+`Boot`, also when the first click is what starts them:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#quiet-alerts)]
+
 Install the handler for each document you open. `documentUi` and `inbox` are your two handlers:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#handlers)]
@@ -157,6 +171,10 @@ as a link, and it gets everything the person typed. Send to an endpoint of your 
 address with a list you keep. `Format` and `Method` say what the document asked for, but the viewer
 builds no request body: it gives you names and values. Throwing from `Submit` marks the action as
 failed. A request that fails later is yours to report.
+
+A form is submitted with its required fields still empty, because nothing checks them. Await
+[`ValidateValuesAsync`](forms-and-signatures.md#check-the-form) in `SendAsync` before you send, not in
+`Submit`, which can't wait for the viewer.
 
 The `doc.forms.submit` permission doesn't stop your handler from being called. To turn submissions
 off, install no handler or block them in the policy.
@@ -404,6 +422,9 @@ What you add is what it gains, so before you open files from strangers:
 4. Turn off the triggers and the open sequence if nothing should happen without a click. With
    JavaScript on, [field scripts and start-up scripts](#run-document-javascript) can still run.
 5. Treat file names, metadata, alerts and annotation text as text. Never render them as HTML.
+6. Take updates of the packages promptly. Native code reads the file inside your own process, so a
+   hole in it is a hole in your app. On a server that opens strangers' files, do that in a process of
+   its own, with few rights and a memory limit.
 
 ## What the viewer contacts
 

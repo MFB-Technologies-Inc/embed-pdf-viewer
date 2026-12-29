@@ -39,6 +39,17 @@ public sealed class DocumentUi(SynchronizationContext ui, Func<Uri, Task<bool>> 
 }
 #endregion
 
+public sealed class QuietAlerts(SynchronizationContext ui)
+{
+    #region quiet-alerts
+    public void Alert(string message, ActionAlertOptions options)
+    {
+        if (options is not { Origin: ActionOrigin.User, Phase: ScriptPhase.User }) return;
+        ui.Post(_ => Console.WriteLine($"The document says: {message}"), null);
+    }
+    #endregion
+}
+
 #region submit-handler
 public sealed class FormInbox(HttpClient http, Uri endpoint) : IActionSubmitHandler
 {
