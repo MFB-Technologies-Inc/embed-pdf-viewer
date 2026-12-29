@@ -30,6 +30,25 @@ public static class Concepts
         return pixels;
     }
 
+    public static PdfPoint Click(PageInfo page, PdfPoint click, double imageWidth)
+    {
+        #region click
+        var scale = imageWidth / page.Geometry.DisplaySize.Width;
+        var onPage = page.Geometry.ToPage(new PdfPoint(click.X / scale, click.Y / scale));
+        #endregion
+        return onPage;
+    }
+
+    public static (PdfPoint, PdfRect) FromFileNumbers(
+        double x, double y, double left, double top, double right, double bottom, double cropLeft, double cropTop)
+    {
+        #region from-file-numbers
+        var point = new PdfPoint(x - cropLeft, cropTop - y);
+        var box = new PdfRect(left - cropLeft, cropTop - top, right - left, top - bottom);
+        #endregion
+        return (point, box);
+    }
+
     public static void FileNumbers(PdfRect box, double cropLeft, double cropTop)
     {
         #region file-numbers
@@ -38,6 +57,15 @@ public static class Concepts
         var top = cropTop - box.Y;
         var right = left + box.Width;
         var bottom = top - box.Height;
+        #endregion
+    }
+
+    public static void StoredRefs(int pageNumber, int annotationNumber)
+    {
+        #region stored-refs
+        // Stored earlier: page.PageObjectNumber, and the number of the annotation's ref.
+        var page = new PageRef(pageNumber);
+        var annotation = new AnnotationRef.ObjectNumber(page, annotationNumber);
         #endregion
     }
 
@@ -102,10 +130,14 @@ public static class Concepts
         #region state-revisions
         // Subscribe before the first read, so a change made during it still arrives.
         var revisions = viewer.ObserveStateRevisions(stop);
-        Console.WriteLine($"can undo: {await history.CanUndoAsync(stop)}");
+        var canUndo = await history.CanUndoAsync(stop);
+        Console.WriteLine($"can undo: {canUndo}");
         await foreach (var _ in revisions)
         {
-            Console.WriteLine($"can undo: {await history.CanUndoAsync(stop)}");
+            var now = await history.CanUndoAsync(stop);
+            if (now == canUndo) continue;
+            canUndo = now;
+            Console.WriteLine($"can undo: {canUndo}");
         }
         #endregion
     }

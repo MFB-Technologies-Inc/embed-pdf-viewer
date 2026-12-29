@@ -35,6 +35,16 @@ scheme, such as `www.example.com` or `/help`, passes too.
 <xref:EmbedPDF.LinkActivation.Uri> is the document's own text, unchecked. The function above treats
 both alike, and refuses an address with no scheme.
 
+An address of your own site can stay in your app, as a view of yours. `showInApp` gets the path of one,
+and the rest go to the browser as before:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#app-links)]
+
+The viewer never passes an address with a scheme of your own, such as `acme:invoice/42`, to `OpenUri`. For
+a link, read it from the `TargetJson` of <xref:EmbedPDF.LinkEvent.Activated>, as
+`{"kind":"uri","uri":"acme:invoice/42"}`. A button or a bookmark with one raises only a
+[diagnostic](#watch-what-runs).
+
 ## Read and follow links
 
 A page's links load on demand. Here `page` is a <xref:EmbedPDF.PageRef>:
@@ -42,13 +52,37 @@ A page's links load on demand. Here `page` is a <xref:EmbedPDF.PageRef>:
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#list)]
 
 `GetLabelAsync` gives a short name for a tooltip or a screen reader. `GetAllLinksAsync` reads the
-whole document, `GetLinkAtAsync` finds the link under a point, and `ResolveAsync` says where a
-target leads without going there.
+whole document, `GetLinkAtAsync` finds the link under a point, the smallest where several overlap, and
+`ResolveAsync` says where a target leads without going there.
+
+A <xref:EmbedPDF.LinkItem> has its `Bounds` in page space, its target as `TargetJson`, and an `Id` with
+which `GetLinkAsync` finds it again on its `Page`. A link has no look of its own on the page, so an
+underline or a border is yours to draw at its `Bounds`. The hub's cursor doesn't change over one either:
+ask `GetLinkAtAsync` as the pointer moves, and show a hand when there's a link and
+`IsNavigationEngagedAsync` is `true`.
+
+`GetStatusAsync` answers `idle`, `loading`, `ready`, `error` or `forbidden` for a page, so you can tell
+an empty list from one that isn't there yet. <xref:EmbedPDF.LinkEvent.Loaded> comes when a page's links
+are read, also again after an edit.
+
+Nothing makes a link reachable without a pointer. For the keyboard and a screen reader, put a
+focusable element of your own over each link's `Bounds`, named with its label, and call
+`ActivateAsync(link)` when it's pressed.
 
 > [!IMPORTANT]
 > With the `Annotation` plugin installed, links come from its list, and `EnsureLoadedAsync` doesn't
 > wait for that. Await <xref:EmbedPDF.AnnotationCapability.WhenSyncedAsync*> once after the open.
-> Until then every call here can find no links, and a tap on one does nothing.
+> Until then every call here can find no links, and a tap on one does nothing. `GetStatusAsync` always
+> says `ready` then, and `Loaded` never comes.
+
+This lists the document's links beside the pages. `addRow` is your own, and gets the text of a row and
+what a click on it does:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#link-list)]
+
+`GetAllLinksAsync` does the same in one call. A canceled token ends only your wait for it: the reads of
+all pages have started by then and go on. `ActivateAsync` also takes a target by itself, as its JSON or an
+<xref:EmbedPDF.AnnotationLinkTarget>, for a place no link on a page points at.
 
 When you draw the pages yourself, follow the link under a tap. `point` is in page points:
 
@@ -68,7 +102,8 @@ The answer is `null` when no link is there. Otherwise it says what happened:
 
 The viewer never follows a link to another file (`goto-remote`), a link that launches a program
 (`launch`), or a script on a link when `Actions` isn't installed. They arrive as `Reported`, with
-the target as JSON. Don't follow them either.
+the target as JSON. Don't follow them either. The other values of its `kind` are `goto`, `uri`, `named`,
+`javascript` and `unsupported`. You can [create](annotations.md#links) the first three of those.
 
 With `Actions` installed, almost every link comes back as `Dispatched`, since a link usually holds
 its target as an action. What became of it is in the [events](#watch-what-runs).
@@ -84,6 +119,11 @@ links by themselves. Register the tap handler once for each document, and read w
 the events:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#taps)]
+
+The same events can feed a usage log. An address can hold a name or a token, so this keeps only the
+host:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#link-log)]
 
 `StageReaderModel` registers it for you when you give it a <xref:EmbedPDF.LinkCapability>. Taps
 follow links while the active tool leaves them live, which the pointer and pan tools do. Under both,
@@ -109,6 +149,10 @@ a page.
 | Print | your UI handler | blocked | blocked |
 | Submit the form | your submit handler | blocked | blocked |
 
+A script's alert has no row, so no policy stops one: each reaches your UI handler, also from a script
+that ran as the document opened or the pointer moved. [The handler](#handle-web-links-alerts-and-printing)
+decides which to show.
+
 Any other named command, such as `GoBack`, `Find` or `SaveAs`, does nothing, although
 `CanExecuteNamedAsync` answers `true` for it. To handle those, register [an
 executor](#run-or-replace-an-action) for `named`, which then answers the four above too.
@@ -120,11 +164,23 @@ transitions aren't supported.
 Without a handler, an action that needs one does nothing and reports why. An app that installs
 `Actions` and nothing else can't be made to open a site, print or send a form.
 
+This is where to change each of these:
+
+| | Your own way | Off |
+|---|---|---|
+| Web addresses | [`OpenUri`](#handle-web-links-alerts-and-printing) | `Block` for `Uri` in [the policy](#change-the-policy) |
+| Alerts | `Alert` | `new ActionUiSupport(Alert: false)` with the handler |
+| Opening actions | `OpenSequence` says [when](#opening-and-closing-actions) | `OpenSequence.Off` |
+| Scripts | [An engine](#run-document-javascript) | `Enabled` left at `false`, the default |
+
 ## Handle web links, alerts and printing
 
 Implement <xref:EmbedPDF.IActionUiHandler> for what the document asks of your window:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#ui-handler)]
+
+`Print` can call the method behind your own Print button, and
+[the `document:print` command](commands-and-panels.md#install-the-standard-commands) can too.
 
 The viewer calls every member on its kernel thread and waits for it, so hand the work to your UI
 thread and return. An exception from `OpenUri`, or from a `Print` that an action asked for, stops
@@ -134,13 +190,23 @@ button only reports `TriggerFailed` in the events. A followed link reports nothi
 exception from `Alert`, `GotoPage` or a script's own `print()` fails only the script: the run ends
 as `Partial` and nothing throws. So catch and log inside the handler. Two arguments need care:
 `page` in `GotoPage` is whatever the script passed, so check it against the page count, and an
-alert's text is the document's, so show it as a message from the document.
+alert's text is the document's, so show it as a message from the document. `Title` is the script's own
+too, or `null`, and `Icon` its number for the icon. The script doesn't wait for your dialog, so a second
+alert can come while the first is open: put them in a queue. `OpenUri` isn't told which document asked, so
+give each document a handler of its own if you need to know.
+
+To show only the alerts a person caused, use this for `Alert` instead. A field's script that runs
+because someone changed a value counts as theirs. The document's start-up scripts have the phase
+`Boot`, also when the first click is what starts them:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#quiet-alerts)]
 
 Install the handler for each document you open. `documentUi` and `inbox` are your two handlers:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#handlers)]
 
-The viewer keeps a handler until you call `Unregister` on the registration or the document closes.
+The viewer keeps a handler until you call `Unregister` on the registration or the document closes. A
+second one for the same document replaces the first from the next action on.
 If your UI can't show alerts or change the page, say so with
 <xref:EmbedPDF.ActionUiSupport>. Installing the UI handler also starts the document's
 [opening actions](#opening-and-closing-actions), so install it once your window is ready.
@@ -158,6 +224,10 @@ address with a list you keep. `Format` and `Method` say what the document asked 
 builds no request body: it gives you names and values. Throwing from `Submit` marks the action as
 failed. A request that fails later is yours to report.
 
+A form is submitted with its required fields still empty, because nothing checks them. Await
+[`ValidateValuesAsync`](forms-and-signatures.md#check-the-form) in `SendAsync` before you send, not in
+`Submit`, which can't wait for the viewer.
+
 The `doc.forms.submit` permission doesn't stop your handler from being called. To turn submissions
 off, install no handler or block them in the policy.
 
@@ -166,7 +236,8 @@ off, install no handler or block them in the policy.
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#policy)]
 
 A row you leave out keeps its value. Set the same patch in <xref:EmbedPDF.ActionsConfig.Policy> to
-start with it. Settings are shared by every document in the viewer.
+start with it. Settings are shared by every document in the viewer, and [no event](concepts.md#settings)
+reports a change to them.
 
 | <xref:EmbedPDF.ActionPolicyDecision> | Effect |
 |---|---|
@@ -179,12 +250,27 @@ There's no "ask first" decision. For a web address, a print or a submission, ask
 `confirm` does above. The other actions have no handler to ask in, so set `Block` or `Report` to stop
 them.
 
+A change counts from the next action. This tries one: it stops page moves, asks for one and prints what
+became of it, `Blocked` here:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#try-rule)]
+
 ## Run or replace an action
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#execute)]
 
 An <xref:EmbedPDF.ActionDispatchResult> has a status for the whole run and one per node, with a
-detail for a node that failed. `GetActionTreeAsync` reads an action without running it, from the
+detail for a node that failed. `ExecuteNamedAsync` takes `Print` too. It counts as a click of your user
+unless you pass another `Origin`. These buttons use it, and gray out what the policy stops. `addButton`
+is your own:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#named-buttons)]
+
+The <xref:EmbedPDF.ActionContext> of `ExecuteAsync` has the same `Origin`, which picks the column of the
+policy, beside the `Source` and the `Event` it came from. `CanDispatchAsync` says whether an
+<xref:EmbedPDF.ActionTrigger> would run anything.
+
+`GetActionTreeAsync` reads an action without running it, from the
 document, a page, an annotation, a field or an outline item. The last three take a
 <xref:EmbedPDF.PdfObjectRef>, which holds JSON: `{"kind":"objectNumber","objectNumber":22}` with the
 outline item's object number, or `{"kind":"fqn","name":"total"}` for a field. An annotation's also
@@ -223,6 +309,11 @@ documents you open after that. `IsScriptingEnabledAsync` on the capability says 
 for this document, so you can tell the user when totals aren't calculated. It's `true` without an
 engine too, although every script then fails.
 
+With scripts off, a total shows the value the file was saved with, whatever your user fills in. With them
+on, it follows. Here `subtotal` is a field that the script of `total` reads:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#total)]
+
 Once on, scripts also run without a click: when the pointer moves over a button, and as the document
 opens, saves or prints. `Block` for `JavaScript` in an <xref:EmbedPDF.ActionPolicyPatch> stops
 those, but it covers actions only.
@@ -238,11 +329,12 @@ those, but it covers actions only.
 A script can read and write field values, show or hide fields, read annotations and, with the
 `Annotation` plugin and a scope that allows it, change them, show an alert, move to a page, and ask
 to print, reset or submit the form. A submission always goes through the policy and your handler.
-The other two don't:
+The others don't:
 
 - A script's reset ignores the policy, so `ResetForm` set to `Block` doesn't stop it.
 - A print from a field's own script, such as a `validate` one, reaches your handler's `Print`
   whatever the policy says. One from a click script does go through the policy.
+- A move to a page reaches your handler's `GotoPage` from any script, whatever the policy says.
 
 Refuse the print in your handler, and leave JavaScript off for a file whose resets you can't accept.
 A script can't reach the network: `app.launchURL`, `getURL` and `mailDoc` do nothing and report
@@ -323,7 +415,16 @@ A document can name a page to open at and an action to run on opening. With `Ope
 default, both wait for your UI handler or for the person's first click, so an alert has somewhere to
 go. The first save, print or `PrepareCloseAsync` runs them too, so a server that opens and saves a
 file runs its opening action unless you choose `Off`. `Headless` runs them as the document opens.
-`Off` never runs them.
+`Off` never runs them. The document goes to its page first and runs the action after that. Changing
+`OpenSequence` with `UpdateSettingsAsync` counts for every document whose opening actions haven't run
+yet, but an action the policy stopped doesn't run later: open the document again for that.
+
+An opening script that fills in a field makes an edit, so a document can have unsaved changes before your
+user touches it.
+
+A PDF that prints itself as it opens needs a rule for that and your handler:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#print-on-open)]
 
 > [!IMPORTANT]
 > The page the document names moves the view whenever the sequence runs, also after your app went to
@@ -381,7 +482,7 @@ button does nothing:
 
 | <xref:EmbedPDF.ActionsEvent> | When |
 |---|---|
-| `Executed` | An action was handled, with a status per node. For one the policy sets to `Block`, this is the only sign: its node is `Blocked` |
+| `Executed` | An action was handled, with a status per node, the action as its `Tree` and what set it off as its `Source`. For one the policy sets to `Block`, this is the only sign: its node is `Blocked` |
 | `DiagnosticReported` | An action was refused or had no handler |
 | `ScriptDiagnosticReported` | A script called something blocked or unsupported |
 | `ScriptFailed` | A script threw, made a call the API lacks, or passed a limit of its own |
@@ -389,7 +490,8 @@ button does nothing:
 
 Actions have no permission of their own. What they do keeps its usual one: printing needs
 `doc.print`, setting, resetting or hiding fields needs `doc.forms.fill`, and hiding an annotation
-needs `doc.annotate.modify`. Writing scripts into a form needs `doc.forms.script`: see [Designing
+needs `doc.annotate.modify`. One that isn't allowed doesn't run and nothing throws: its node is `Blocked`,
+and the `Detail` names the permission. Writing scripts into a form needs `doc.forms.script`: see [Designing
 forms](designing-forms.md#scripts-and-calculations).
 
 ## A PDF you can't trust
@@ -404,6 +506,9 @@ What you add is what it gains, so before you open files from strangers:
 4. Turn off the triggers and the open sequence if nothing should happen without a click. With
    JavaScript on, [field scripts and start-up scripts](#run-document-javascript) can still run.
 5. Treat file names, metadata, alerts and annotation text as text. Never render them as HTML.
+6. Take updates of the packages promptly. Native code reads the file inside your own process, so a
+   hole in it is a hole in your app. On a server that opens strangers' files, do that in a process of
+   its own, with few rights and a memory limit.
 
 ## What the viewer contacts
 

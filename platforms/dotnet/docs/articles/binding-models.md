@@ -95,6 +95,13 @@ mark text, such as `Highlight`, are registered only when `Selection` is on too. 
 tools are listed but draw nothing until you add the [`Measurement`
 plugin](drawing-tools.md#measure). The default is `ReaderFeatures.All`, every flag above.
 
+The features are fixed when you make the `PdfReaderModel`, so a user who upgrades gets a new model.
+[Turning commands off](commands-and-panels.md#turn-commands-off) works at any time.
+
+Leaving out `Tools` takes away the drawing tools only. Annotations already in the file still show,
+because they're part of each page's picture. To hide them, render with
+[`IncludeAnnotations`](rendering.md#annotations-and-form-fields) set to `Never`.
+
 For a plugin no feature installs, pass `configure`, which adds to the reader's options. Then make
 its model from `Session.Viewer` and `Session.Document`, as
 [Getting started](getting-started.md#6-add-an-outline) does for the outline.
@@ -176,7 +183,10 @@ StageReaderModel](viewing.md#with-stagereadermodel) has the reasons, what the mo
 such as a double-click, and why each page's text has to be loaded before a press can select it.
 
 A point on a page overlay maps to page space with
-<xref:EmbedPDF.Models.StageVisiblePageExtensions.PagePoint*>. Given an
+<xref:EmbedPDF.Models.StageVisiblePageExtensions.PagePoint*>, and a rectangle comes back with
+<xref:EmbedPDF.Models.StageVisiblePageExtensions.LocalRect*>. Both include the page's turn and the
+view's, so make the overlay as big as the page looks, `Transform.ViewWidth` by `ViewHeight`, and don't
+turn it. Given an
 <xref:EmbedPDF.InteractionCapability>, the stage also sends pointer events to the active tool, and
 given a <xref:EmbedPDF.LinkCapability> too, a tap on a link activates it. `PdfReaderModel` passes
 both when its features install them.
@@ -215,9 +225,15 @@ to the page as shown. Its page list is a snapshot, so make a new model after a p
 rotates, inserts or removes pages.
 
 To mark the page your user is on and go to the one they click, add the `Stage` plugin. `stage` is the
-reader's <xref:EmbedPDF.Models.StageReaderModel> and `markCurrent` redraws your list:
+reader's <xref:EmbedPDF.Models.StageReaderModel> and `markCurrent` redraws your list and scrolls it to
+that page:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/BindingModels.cs#thumbnail-strip)]
+
+A page picker, for printing or extracting a few pages, needs no stage. Here `draw` shows one cell with its
+picture and number, and `picked` is your code:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/BindingModels.cs#page-picker)]
 
 An edit doesn't replace a thumbnail by itself. `GetRevision` rises for the page, and you call
 `LoadAsync` again. Do the same when `GetImage` answers `null` for a page you loaded earlier: the
@@ -249,7 +265,8 @@ texts to write.
 `IsDisabled` is `true` for a tool the document or your scope doesn't allow, and for a moment for
 every tool while a change is on its way. The snapshot tool is an exception: ask `CanSnapshotAsync`
 on the render capability. The list has every tool, the pointer included, so pick the ones your
-toolbar shows by id. The names come from [the standard
+toolbar shows by id. For groups such as Annotate and Shapes, pick the ids of the group that's open, and
+call `ActivateDefaultAsync` when your user goes to another group. The names come from [the standard
 commands](commands-and-panels.md#draw-a-toolbar), or from you.
 
 To decide whether to show annotation tools at all, <xref:EmbedPDF.Models.AnnotationModel> has

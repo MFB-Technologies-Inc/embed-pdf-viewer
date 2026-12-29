@@ -182,6 +182,21 @@ when .NET 10 leaves support, in November 2028.
 `EmbedPDF.Runtime` carries the native engine and the PDFium it links for five runtime
 identifiers: `linux-x64`, `linux-arm64`, `osx-arm64`, `osx-x64` and `win-x64`.
 
+An app published for one of them, with `dotnet publish -r <rid>`, grows by 51 to 72 MB, or 21 to 26 MB
+zipped:
+
+| Runtime | On disk | Zipped |
+|---|---|---|
+| `linux-x64` | 59 MB | 24 MB |
+| `linux-arm64` | 54 MB | 22 MB |
+| `osx-arm64` | 51 MB | 21 MB |
+| `osx-x64` | 56 MB | 23 MB |
+| `win-x64` | 72 MB | 26 MB |
+
+Those are for `0.0.0-dotnet.12` in a console app that isn't self-contained. Without `-r` the app gets
+the native files of all five. Leaving a plugin out of <xref:EmbedPDF.PdfViewerOptions> doesn't make it
+smaller, because every plugin is in the one native library. It changes what runs, not the size.
+
 On Linux it needs glibc 2.35 or later, as in Ubuntu 22.04 and Debian 12. It doesn't load on a
 distribution with an older one, or on Alpine, which uses musl: choose a Debian or Ubuntu image for
 your container. Creating a viewer throws <xref:EmbedPDF.NativeRuntimeNotFoundException> there.

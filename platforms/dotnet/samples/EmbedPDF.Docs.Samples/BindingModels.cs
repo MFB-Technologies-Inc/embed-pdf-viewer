@@ -116,6 +116,34 @@ public static class BindingModels
         _ = GoToAsync(0);
     }
 
+    public static async Task PagePicker(ThumbnailModel thumbnails, IReadOnlyList<PageInfo> pages, Action<PixelBuffer, string> draw, Action<IReadOnlyList<PageRef>> picked)
+    {
+        #region page-picker
+        var chosen = new HashSet<PageRef>();
+
+        // When a cell scrolls into view.
+        async Task ShowAsync(int index)
+        {
+            var page = pages[index].Page;
+            await thumbnails.LoadAsync(page);
+            if (thumbnails.GetImage(page) is { } image) draw(image, $"{index + 1}");
+        }
+
+        // When a cell is clicked: a second click takes the page out again.
+        void Toggle(int index)
+        {
+            var page = pages[index].Page;
+            if (!chosen.Add(page)) chosen.Remove(page);
+        }
+
+        // The OK button hands over the pages in the document's order.
+        void Accept() => picked([.. pages.Select(page => page.Page).Where(chosen.Contains)]);
+        #endregion
+        await ShowAsync(0);
+        Toggle(0);
+        Accept();
+    }
+
     public static async Task History(PdfViewer viewer, DocumentInfo document)
     {
         #region history-model

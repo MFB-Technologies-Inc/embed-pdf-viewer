@@ -31,6 +31,32 @@ public static class GettingStarted
         #endregion
     }
 
+    public static async Task MarkedCopy(string path)
+    {
+        #region marked-copy
+        await using var viewer = await PdfViewer.CreateAsync(new PdfViewerOptions
+        {
+            Search = new SearchConfig(),
+            Interaction = true, // Annotation needs it
+            Annotation = "",
+        });
+        var document = await viewer.OpenFileAsync(path);
+
+        using var search = await viewer.GetSearchAsync(document);
+        await search.SearchAsync(new SearchQuery("invoice"));
+
+        if (await search.GetActiveHitAsync() is { } hit)
+        {
+            // One quad for each line the match covers.
+            using var annotations = await viewer.GetAnnotationAsync(document);
+            await annotations.CreateAsync(
+                new HighlightAnnotationDraft([.. hit.Segments.Select(segment => segment.Quad)]), hit.Page);
+
+            await File.WriteAllBytesAsync("marked.pdf", await viewer.SaveAsync(document));
+        }
+        #endregion
+    }
+
     public static void Pixels(RenderedPage rendered)
     {
         #region pixels

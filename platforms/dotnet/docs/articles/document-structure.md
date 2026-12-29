@@ -25,7 +25,12 @@ permission throws `permission-denied`. [Permissions](permissions.md) has the res
 
 Each <xref:EmbedPDF.PageInfo> has the page's <xref:EmbedPDF.PageRef>, which survives page moves,
 and its current `Index`. Sizes are unrotated, in PDF points. [Concepts](concepts.md#coordinates)
-shows how to map them to the rotated page you display.
+shows how to map them to the rotated page you display. The list loads no page content, so it's quick
+for a long document too.
+
+`GetPageAsync` gives one page by its ref and `GetPageAtAsync` by its position, `null` when there's
+none. `GetPageIndexAsync` is a page's position now, or -1 once it's gone, and `GetPageRevisionAsync` is
+a number that rises whenever the list changes.
 
 The size is the visible part of the page, its crop box. The viewer's API doesn't have the other page
 boxes, a page's `UserUnit`, its keyboard order, its name, or its label (the `iv` or `A-3` some PDFs
@@ -41,7 +46,21 @@ The `PageEdit` plugin rotates, moves, deletes, inserts, copies and extracts page
 
 Every edit names pages by their refs, and a <xref:EmbedPDF.PageEditPlacement> names a neighbour
 page or an end of the document, never an index, so an edit means the same thing whatever moved
-before it. Read the page list again after an edit for the new order.
+before it. After an edit, read the page list again for the new order and the page count, and make a
+new <xref:EmbedPDF.Models.ThumbnailModel>. The stage lays the pages out again by itself.
+
+`PageEditTurn` also has `CounterClockwise` and `Half`. Turns add up: two calls with `Clockwise` make a
+half turn, also when the second starts before the first has returned. Annotations, links and form
+fields go with their page, and their coordinates in page space don't change.
+
+This moves a page one place toward the front, where `pageEdit` is the capability. For the page your
+user is on, take `page` from the stage's `GetCurrentPageAsync`:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DocumentStructure.cs#move-one-place)]
+
+A turn, a move, a delete, a blank page or a copy shows in the page list before the call returns, and
+goes back if the engine refuses it. Pages from another PDF show only once they're in. An edit can be
+canceled only before it starts, so read the list again after a cancel.
 
 Several pages move as one block, in the order you name them. An empty list throws `invalid-input`,
 and so does one that repeats a page, except in `DuplicateAsync`, or a move next to one of the pages
@@ -61,8 +80,35 @@ but shows nowhere.
 > [!NOTE]
 > Deleting every page throws and keeps them all.
 
-A page organizer can keep its selection in the plugin: `SelectAsync` replaces it,
-`GetSelectedAsync` reads it, and a page that's deleted leaves it.
+A saved copy keeps the document's page labels, which the viewer can't show or change. A section of
+labels stays with the page it starts at, or starts at the next one when that page is deleted. A page you
+move or insert takes the numbering of the section it lands in, and one you put before every other page
+joins the first section.
+
+A page organizer can keep its selection in the plugin: `SelectAsync` replaces it, with an empty list to
+clear it, and `GetSelectedAsync` reads it, in the order you gave and not in page order. It names the
+same pages after a move, and a page that's deleted leaves it. No event says that it changed: read it
+again on <xref:EmbedPDF.PdfViewer.ObserveStateRevisions*>.
+
+### Build a page organizer
+
+This class holds what an organizer does with its pages. Your view draws `Pages` with the pictures of
+`Thumbnails`, and calls the methods from its clicks, buttons, keys and drops. `pages` is the
+document's <xref:EmbedPDF.PageEditCapability>. Create it and call it on the UI thread:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DocumentStructure.cs#page-organizer)]
+
+`show` redraws the list. Each edit throws a <xref:EmbedPDF.PdfException> when it's refused, so catch
+it where your button calls it. `at` counts the gaps between the pages, 0 being the one before the
+first. When someone starts to drag a page that isn't selected, select it first, or the drop moves the
+others.
+
+| Key people expect | What to call |
+|---|---|
+| Left and Right, with Shift to extend | `ClickAsync` with the page beside the last one clicked |
+| Mod+A | `SelectAsync` with every page |
+| Alt with an arrow | `MoveAsync`, with the gap before the page before the first selected one, or after the page after the last |
+| Delete | `DeleteAsync` |
 
 ### Insert and copy pages
 
@@ -73,8 +119,16 @@ bytes of another PDF:
 
 Without a placement, inserted pages go at the end and copies go after the last page you name. Each
 call returns the new pages' refs and the whole new list. To merge several files, insert them one
-after the other. `InsertBlankAsync` takes 1 to 100 pages a call,
-and without a size they're as large as the page they go next to, before its rotation.
+after the other. `InsertBlankAsync` takes 1 to 100 pages a call, 1 when you leave `Count` out,
+and without a size they're as large as the page they go next to, before its rotation. An A4 page is
+`new PdfSize(595, 842)`.
+
+`DuplicateAsync` copies a page twice when you name it twice. A copy has the page as it is now, with the
+edits you haven't saved, and so does an extract.
+
+To insert after the page on screen and go to what came in:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DocumentStructure.cs#insert-here)]
 
 When the other PDF is open in the same viewer, pass its page refs and its `DocumentInfo` to
 <xref:EmbedPDF.PageEditCapability.InsertAsync*> instead of bytes. That needs `doc.download` too,
@@ -83,7 +137,8 @@ because the pages leave their document.
 The pages bring their annotations and form fields. A field whose name is taken gets a number:
 `email` comes in as `email_2`, with a value of its own, so filling one doesn't fill the other. In a
 nested name the first part gets it, so `buyer.email` becomes `buyer_2.email`. The same goes for
-copies. The form plugin's own list follows a moment after the call returns, so read the
+copies. A script that came along still looks for the old name, and finds the open document's field.
+The form plugin's own list follows a moment after the call returns, so read the
 fields again on <xref:EmbedPDF.FormEvent.Resynced>.
 
 The other PDF's outline and attached files don't come along. Two more things change on the way:
@@ -112,7 +167,10 @@ Splitting a document is a loop. Here `directory` is where the files go:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DocumentStructure.cs#split)]
 
-The new file keeps the form fields and annotations of its pages. It never has a password, even when
+For one file with several pages, pass them all, such as the ones from `GetSelectedAsync`.
+
+The new file keeps the form fields and annotations of its pages. A field with boxes on several pages
+keeps only the ones on yours. The file never has a password, even when
 the source did. The outline, the attached files and all metadata but the title stay behind, and
 `Creator` and `Producer` become `PDFium`. A link from page to page keeps working only when it leads to
 its own page or to one you name earlier in the call, and a link to a named destination never does.
@@ -136,9 +194,18 @@ The outline is the document's bookmarks, a tree you read one level at a time:
 
 `ListAsync` returns every item at once instead, a parent before its children. An
 <xref:EmbedPDF.OutlineItem> has its `Title`, its `Parent`, its `Target`, and how to draw it: `Color`
-as `#rrggbb`, `Bold` and `Italic`. `Open` is whether the file says to show its children at first.
-`IsIncompleteAsync` answers `true` when part of the outline couldn't be read, because it loops or
-goes past 50,000 items or 128 levels.
+as `#rrggbb`, `Bold` and `Italic`. A `Color` of `null` means your own text color. `Open` is whether the
+file says to show its children at first, and always `false` for an item without any. Its `ItemRef` stays
+the same wherever the item moves, so use it as the key in your list. An item that runs a script or
+opens an address has an `Action`, the tree that [Actions](actions.md#run-or-replace-an-action)
+explains. One that only names a place has a `Target` instead, also when the place goes by a name in the
+file.
+
+`GetStatusAsync` tells an empty outline from one that's `Loading`, `Forbidden` or in `Error`, and
+`RefreshAsync` reads it from the document again.
+`IsIncompleteAsync` answers `true` when part of the outline couldn't be read, because it loops,
+goes past 50,000 items or 128 levels, or has an entry that isn't an object of its own, which is left
+out with everything under it. You can still change what was read.
 
 > [!IMPORTANT]
 > Reading an item whose target the engine can't follow throws `invalid-state`, and so does any list
@@ -159,9 +226,14 @@ expanded. Items under a collapsed one are left out. Here `outline` is the loaded
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DocumentStructure.cs#outline-rows)]
 
 Expanding a row here doesn't change the file. The rows start as the file's `Open` flags say, and
-`ExpandAllAsync`, `CollapseAllAsync` and `RevealAsync`, which opens an item's parents, move on from
-there. `GetCurrentItemAsync` is the bookmark for where the person is reading, and needs the
-[stage](viewing.md). The plugin also keeps a selection, with `SelectAsync` and `GetSelectedAsync`.
+`ExpandAsync`, `CollapseAsync`, `ExpandAllAsync`, `CollapseAllAsync` and `RevealAsync`, which opens an
+item's parents, move on from there. `IsExpandedAsync` answers for one item.
+
+`GetCurrentItemAsync` is the bookmark for where the person is reading, and needs the
+[stage](viewing.md). It's the last one in the outline's order that goes to a place at or above the top
+of the view. The plugin also keeps a selection, with `SelectAsync` and `GetSelectedAsync`.
+No call filters the outline: search the titles of `ListAsync` yourself, show the matches with their
+parents, and call `RevealAsync` for the one picked.
 <xref:EmbedPDF.Models.OutlineModel> has all of this ready to [bind](binding-models.md).
 
 ### Follow a bookmark
@@ -193,16 +265,38 @@ Here `outline` is the capability and `page` the <xref:EmbedPDF.PageRef> the new 
 Leave `Target` out of a new item and it takes the current view when there's a stage, or no target
 when there isn't. Set `ClearTarget` for an item that goes nowhere, such as a heading. A target you
 write can be a place in the document, a web address, or `NextPage`, `PrevPage`, `FirstPage` or
-`LastPage`. Without a `Title` the item is called "Untitled", or after the selected text.
+`LastPage`. Without a `Title` the item is called "Untitled", or after the selected text. That word is in
+the `I18n` plugin's language, under the key `outline.untitled`. A title longer than 32,767 characters is
+refused.
 
-A move takes the items under each one along. Moving an item under itself throws `invalid-input`, and
-a parent or neighbour the outline doesn't have throws `not-found`.
+`Position` is `Start`, `End`, `Before(item)` or `After(item)`, and `End` when you leave it out. Without a
+`Parent` the item goes to the top level. For an Add button, pass
+`new OutlineCreateOptions { Select = true }`: that selects the new item and unfolds its parents, ready to
+rename. For a button that points a bookmark at the place on screen, set its `Target` to what
+`GetCurrentViewTargetAsync` returns. `OutlinePatchKey.Target` in `Clear` leaves an item that goes
+nowhere.
+
+`Open` in a patch only counts for an item that has others under it, so create those first and then
+update the parent. When the last of them goes, it's `false` again.
+
+A move takes the items under each one along. Moving an item under itself throws `invalid-input`, and so
+does naming an item twice, or together with one under it, or a neighbour that is moving too.
+A parent or neighbour the outline doesn't have throws `not-found`.
+
+A change shows in the lists at once and goes back if the engine refuses it. `CreateAsync` returns only
+the new item and `MoveAsync` nothing, so read `ListRowsAsync` again for the order. When the list is
+empty and `CanEditAsync` answers `false`, leave the outline's button out.
 
 ## Attachments
 
 Here `directory` is a folder you write the attached files to:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DocumentStructure.cs#attachments)]
+
+Loading reads the names and facts of the files and not their content, so it's quick with large files
+too. The document's own files come first, in the order of the names they're filed under, and then the
+ones pinned to pages, page by page. `GetStatusAsync` tells an empty list from one that's `Loading`,
+`Forbidden` or in `Error`, and `RefreshAsync` reads the files again.
 
 > [!IMPORTANT]
 > An attachment's name comes from the document, so treat it like any input from outside: it can hold
@@ -225,6 +319,10 @@ own list. `AttachmentHome.Page` is a file pinned to a page as an annotation, lis
 left out. `RevealAsync` selects that annotation and, with the stage plugin, scrolls to it. To make
 one, see [Attach a file to a page](stamps.md#attach-a-file-to-a-page).
 
+`Id` names a file within the list, for `GetAsync` and as the key of your rows. To find a file of the
+document's own list again later, keep the key of the `AttachmentRef` in its `Home`. Don't look it up by
+`Name`, which can differ from the key.
+
 A panel can keep its selected rows in the plugin. `SelectAsync` replaces the selection, an empty list
 clears it, and `GetSelectedAsync` returns the files in the order you gave them, without any that were
 removed since. It isn't the page's selection: only `RevealAsync` selects the annotation.
@@ -239,7 +337,12 @@ Here `attachments` is the capability and `csv` the bytes to attach:
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DocumentStructure.cs#attachments-edit)]
 
 Every file needs a `Name`, or the call throws `invalid-input`. A name that's taken gets a number,
-such as `data (2).csv`, so nothing is replaced. The `MimeType` is never guessed.
+such as `data (2).csv`, so nothing is replaced. The `MimeType` is never guessed. The size, the MD5
+checksum and the time are recorded for you.
+
+Your additions and removals show in `ListAsync` at once. `IsPendingAsync` is `true` for a file until the
+engine has stored the change, and <xref:EmbedPDF.Models.AttachmentModel> has `PendingIds` for a spinner.
+When the list is empty and `CanAddAsync` answers `false`, leave the button for the panel out.
 
 > [!WARNING]
 > A removed file is still inside an incremental save. A save with `SaveMode.Rewrite` drops it,
@@ -266,7 +369,14 @@ fill a patch from text boxes, turn an empty one into a `Clear`.
 | `Creator` | The app the document was made in. |
 | `Producer` | The app that turned it into a PDF. |
 | `CreatedAt`, `ModifiedAt` | ISO 8601 text, such as `2009-04-01T16:39:25-07:00`. The offset is missing when the file gives none. |
-| `Trapped` | A print-shop setting. `Unknown` when the file doesn't say. |
+| `Trapped` | A print-shop setting: `True`, `False` or `Unknown`, which is also what you get when the file doesn't say. |
+
+To add to a field, build on its value. This adds a keyword:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DocumentStructure.cs#add-keyword)]
+
+`GetStatusAsync` is `Idle`, `Loading`, `Ready`, `Forbidden` or `Error`, for a loading text, and
+`GetCustomStatusAsync` is the same for [your own fields](#your-own-fields).
 
 A field the file doesn't set is `null`. The dates are strings, so parse one with
 `DateTimeOffset.Parse` to compute with it. Pass `DateTimeStyles.AssumeUniversal`, or a date with no
@@ -274,16 +384,33 @@ offset is read in the machine's own time zone. Writing one drops its fractions o
 that isn't an ISO date and time throws.
 
 Nothing updates `ModifiedAt` for you, neither an edit nor a save, so set it before you save if it
-should be right. A document with an XMP packet, a second copy of its metadata, has the fields you
-change updated there too. A document without one doesn't get one.
+should be right.
+
+A document with an XMP packet, a second copy of its metadata, has the fields you
+change updated there too. A document without one doesn't get one. A field you set is added to a packet
+that lacks it, since PDF/A wants both copies to match, and one you clear is taken out:
+
+| Field | In the packet |
+|---|---|
+| `Title`, `Author`, `Subject` | `dc:title`, `dc:creator`, `dc:description` |
+| `Keywords` | `pdf:Keywords`, and `dc:subject` when the packet has it |
+| `Creator`, `Producer` | `xmp:CreatorTool`, `pdf:Producer` |
+| `CreatedAt`, `ModifiedAt` | `xmp:CreateDate`, `xmp:ModifyDate` |
+| `Trapped` | `pdf:Trapped` |
+
+A field of your own changes there only when the packet already has it. Reads look at the Info dictionary
+alone: a title that's only in the packet reads as `null`, and naming it in `Clear` still takes it out. A
+packet that isn't well-formed XML is left alone, so the two copies can differ then.
 
 `InsertAsync` and `DuplicateAsync` set `Producer` to `PDFium`, unless the document has no Info
 dictionary at all: then it stays without one. No metadata event tells you, and
 undoing the copy doesn't bring the old value back. Call `RefreshAsync` to read it again.
 
 > [!WARNING]
-> An incremental save keeps the old values in the file. To share a document without its former
-> author or title, save with `SaveMode.Rewrite`.
+> An incremental save keeps the old values in the file. To take a former author or title out of
+> these fields for good, clear it and save with `SaveMode.Rewrite`. That doesn't make a file
+> anonymous. The rest of the XMP packet stays as it is, also after a rewrite, and an editing history
+> in it can still name people and apps. A packet that isn't well-formed keeps the old author too.
 
 ### Your own fields
 
@@ -293,7 +420,9 @@ capability:
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DocumentStructure.cs#custom-metadata)]
 
 A key is 1 to 127 printable ASCII characters with no leading slash. A standard name such as `Title`
-throws `invalid-input` here: set it with `UpdateAsync`.
+throws `invalid-input` here: set it with `UpdateAsync`. One bad key fails the whole call, which names it
+and writes nothing. Otherwise the call returns all these fields as they are now. Other apps can show
+them, as custom document properties, so put nothing private in one.
 
 ## Follow changes
 
@@ -317,6 +446,12 @@ view goes away. The outline reports nothing until it's loaded, your own edits in
 `restored` is the undo of a delete. A `Resynced` event means the part was read from the document,
 the first time or again.
 
+`PagesChanged` has only the document's id, and comes for a turn, a move, a delete, an insert and an undo
+alike. To know what changed, compare the new page list with the one you had. For a deletion, the
+outline's `Items` name the deleted item first and then those under it, and the attachments' `Files` are
+the files as they were. The metadata events hold the fields after the change, `Previous` when they were
+loaded before it, and `ChangedKeys`, such as `title`.
+
 ## History
 
 The `History` plugin records the document's changes so they can be undone and redone:
@@ -339,24 +474,47 @@ does nothing and no event comes.
 
 Page, outline, attachment, annotation and form edits are recorded, and so is a change to a page's
 measuring scale, but only what this viewer changed. Each call is one step, however many pages or
-items it names, with three exceptions. Each [redaction mark](redaction.md#review-the-marks) is a
+items it names, with three exceptions. A call that changes nothing adds no step. Each [redaction mark](redaction.md#review-the-marks) is a
 step, and so is each page when you mark selected text or place a stamp on several pages. You can't
 join several calls into one step, or make them succeed or fail together: when the third of five
 fails, the first two stay.
 
 Some changes can't be undone. Metadata edits and
 [a button's picture](designing-forms.md) aren't recorded at all, so an undo after one takes back the
-change before it. Applying redactions, signing and [repairing a form](designing-forms.md) clear the
-whole history, because what came before can't be put back.
+change before it, and neither is `AddValidationInfoAsync` on the signature capability. Applying
+redactions, signing and [repairing a form](designing-forms.md) clear the
+whole history, because what came before can't be put back. Edits after that are recorded as usual.
+
+`UndoAsync` takes back the newest step and `RedoAsync` the last undone one. No call undoes an earlier
+change by itself.
+
+The undo of a delete brings back the same thing: a page under its ref with its annotations, a bookmark
+under its ref in its old place, a file with its bytes, description and dates, an annotation with its
+replies, its popup and its author. The undo of an insert or a copy removes those pages and the form
+fields that came with them.
 
 An undo puts back only what still is as the change left it. What someone changed since stays, and
-`Skipped` counts the parts that were left alone. `UndoFailed` has a `Reason`: `Unavailable` when the
-change can no longer be undone, and `Refused` when the engine turned it down, as it does when the
-person has lost the permission the edit needs. A refused step stays in the history.
+`Skipped` counts the parts that were left alone, without saying which. It compares values, so a field
+that was changed and set back counts as unchanged. What it leaves alone:
+
+| The change | Stays as it is when |
+|---|---|
+| To an annotation or a field | It's gone. When only some of its values changed since, the others go back |
+| A new annotation, field or bookmark | Someone changed it since, or replied to it |
+| A deleted form field | Another field has its name by then, or a name above or under it, such as `buyer` for `buyer.email` |
+| A file added or removed | Another file has its name by then |
+| A new page | Someone annotated or turned it since, or it's the only page left |
+| A page move | The page moved again. The others go back to follow the page they followed |
+| A page turn | The page has another turn by now |
+| A new stacking order | The annotation moved again |
+
+`UndoFailed` has a `Reason`: `Unavailable` when the change can no longer be undone, and `Refused` when
+the engine turned it down, as it does when the person has lost the permission the edit needs. A refused
+step stays in the history.
 
 The history belongs to the open document. It survives a save and ends with the close. It keeps 100
 steps; change that with `UpdateSettingsAsync`, for every document in the viewer at once. The engine
-also keeps at most 64 MB of what your changes replaced, and past that the oldest steps fail with
+keeps the last 4,096 changes, whatever limit you set. It also keeps at most 64 MB of what your changes replaced, and past that the oldest steps fail with
 `Unavailable`. What an undo replaces counts too, so a run of large undos can stop after about half
 of that: of twelve removed files of 5 MB, six came back. `ClearAsync` forgets every step.
 
