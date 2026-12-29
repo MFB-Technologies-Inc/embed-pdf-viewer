@@ -35,7 +35,11 @@ marks an area. From code:
 | ``RedactionCapability/markArea(_:on:)`` | a rectangle on a page |
 | ``RedactionCapability/markPage(_:)`` | the whole visible page. Marking it twice makes two marks |
 | ``RedactionCapability/markSelection()`` | the selected text, one mark per page. It clears the selection |
-| ``RedactionCapability/markMatches(_:on:)`` | every search match, one mark each |
+| ``RedactionCapability/markMatches(_:on:)`` | every search match, one mark each. `on:` takes the pages to stay on |
+
+Disable a "Mark selected text" button while ``SelectionCapability/hasSelection()`` is `false`, and ask again on each
+element of ``SelectionCapability/events``. A "Mark this page" button takes its page from `pageIndex` of
+`StageReaderModel`, as an index into ``PDFViewer/pages(of:)``.
 
 > Warning: `markPage(_:)` covers what the page shows. Text and pictures in margins the PDF crops off aren't
 > removed, and stay in the file. When they matter, share pictures of the pages.
@@ -71,7 +75,9 @@ With `quadPoints`, the quads decide what's removed and not the box around them, 
 ``SearchCapability/findAll(_:snippets:)`` doesn't touch the search the user has open.
 
 A mark is a `redact` annotation, saved in the file like any other. Until you apply it, the text under it
-can still be read, searched and copied.
+can still be read, searched and copied. It shows as an outline, red by default, around the area or around each line
+of text. People can move, resize or delete an area mark in the reader. A text mark stays bound to its lines, so they
+delete it and mark again. Other PDF apps show the marks too, and some preview the fill and label when the pointer is over one.
 
 ## Review the marks
 
@@ -129,7 +135,9 @@ try await redaction.updateLabel(
   mark.annotationRef, RedactionLabelPatch(overlayText: "REDACTED", repeat: true))
 ```
 
-`repeat` tiles the label over the region, and `clearOverlayText` removes it.
+`repeat` tiles the label over the region, at 12 points unless you give a size, and `clearOverlayText` removes it. A form
+for the label can start from the mark's own `overlayText` and `repeat`, and send `clearOverlayText: true` when the field is empty.
+The `fontFamily` in the config's `overlayText` takes the 14 names listed in <doc:FreeText>, such as `times-roman`.
 ``RedactionCapability/updateSettings(_:)`` changes the style for marks made from then on. Marks that
 exist keep theirs.
 
@@ -164,6 +172,10 @@ doesn't count the marks.
 
 Applying also ends undo for everything done before it. ``RedactionCapability/isApplying()`` says whether
 one is running, and a save waits for it.
+
+Don't cancel the task that applies. The call throws ``PDFError/Code/operationCancelled`` at once, but an apply that has
+started still finishes, while `isApplying()` already says `false`. If it happens, wait a moment and compare
+``RedactionCapability/pending(on:)`` with the marks you passed before you apply again.
 
 ## What gets removed
 

@@ -1,4 +1,4 @@
-// List the marks, go to one, remove one or all, and confirm before applying them.
+// Turn marking on and off, list the marks, go to one, remove one or all, and confirm before applying them.
 
 import EmbedPDF
 import EmbedPDFUI
@@ -22,6 +22,9 @@ struct RedactionReview: View {
 
   var body: some View {
     List {
+      Button(session.reader.activeToolID == .redact ? "Stop marking" : "Mark for redaction") {
+        run { _ in try await toggleMarking() }
+      }
       ForEach(marks, id: \.annotationRef) { mark in
         HStack {
           Button("Page \(mark.pageIndex.map { String($0 + 1) } ?? "?"), \(mark.kind == .text ? "text" : "area")") {
@@ -35,12 +38,14 @@ struct RedactionReview: View {
         }
       }
       Button("Remove all") { run { _ = try await $0.clearPending() } }
-      Button("Redact…", role: .destructive) { run(prepare) }
+        .disabled(marks.isEmpty)
+      Button("Redact \(marks.count) marks…", role: .destructive) { run(prepare) }
+        .disabled(marks.isEmpty)
       if let failure { Text(failure) }
     }
     // A tap on a row with several buttons would press them all.
     .buttonStyle(.borderless)
-    .disabled(isApplying || marks.isEmpty)
+    .disabled(isApplying)
     .task(id: session.document.id) { await follow() }
     .confirmationDialog("Remove this content for good?", isPresented: $isConfirming, titleVisibility: .visible) {
       Button("Redact \(confirmed.count) marks", role: .destructive) { run(apply) }
@@ -51,6 +56,11 @@ struct RedactionReview: View {
         their replies and anything grouped with them, any replies to a mark, and any form fields there.
         """)
     }
+  }
+
+  private func toggleMarking() async throws {
+    let interaction = try await session.viewer.interaction(for: session.document)
+    try await interaction.activateTool(session.reader.activeToolID == .redact ? .pointer : .redact)
   }
 
   private func follow() async {
