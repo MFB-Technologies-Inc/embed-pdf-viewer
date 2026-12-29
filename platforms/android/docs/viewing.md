@@ -495,6 +495,7 @@ fun ReaderWithPlaces(session: PdfReaderModel.Session, places: List<Place>) {
 
 ### Move by an amount
 
+The readers stretch a little when someone pulls past the end, and spring back. On a surface of your own, `beginGesture(elastic = true)` does that.
 `stage.panBy(dx, dy)` moves the view by dp. `resetView()` goes to page 1 and keeps the zoom mode. `isMoving()` says whether a glide or
 a fling runs, and `stopMotion()` stops it where it is. `camera()` and `setCamera` read and set the exact position and zoom.
 
