@@ -66,8 +66,9 @@ moment the app holds both. For a file of hundreds of megabytes, close other docu
 don't keep your own copy of the bytes after `open` returns. To show progress while a download runs,
 write a [fetcher of your own](#fetch-documents-yourself).
 
-A document has room for 8,000,000 numbered objects, and an edit that needs one past that throws `CONFLICT`. Trying again doesn't help. Save
-with `SaveMode.REWRITE`, open the result and go on there.
+A document has room for 8,000,000 numbered objects, and an edit that needs one past that throws `CONFLICT`. Trying again doesn't
+help. `SaveMode.REWRITE` keeps the numbers that are in use, so it frees only those above the highest one. An [`extract`](document-structure.md#split-a-pdf) of all the pages counts from the start again, but it
+leaves out the bookmarks and the document's own files.
 
 Once a document is open, the reader shows a spinner on a page that takes a moment to draw. See
 [While a page loads](viewing.md#while-a-page-loads).
@@ -373,8 +374,8 @@ suspend fun writeWhole(output: File, bytes: ByteArray) = withContext(Dispatchers
 
 The save that finishes last wins, so run saves to one file one after another.
 
-When in doubt, use `INCREMENTAL`: it's the faster one and never touches the original bytes. `REWRITE` gives the smallest file, because it also leaves out what
-nothing in the PDF refers to any more.
+When in doubt, use `INCREMENTAL`: it's the faster one and never touches the original bytes. `REWRITE` leaves out the earlier versions and what
+nothing in the PDF refers to any more. The file can still come out larger.
 
 > Important: If you use the Compose form layer, flush [pending form drafts](forms-and-signatures.md#save-or-sign-with-open-editors)
 > before saving. For redaction, [apply the marks and rewrite](annotations.md#redact-content)
@@ -464,15 +465,35 @@ fun SaveAsButton(viewer: PdfViewer, document: DocumentInfo, scope: CoroutineScop
             try {
                 writeTo(resolver, uri, viewer.save(document))
                 onSaved(uri)
-            } catch (e: PdfException) {
-                onFailed(e)
-            } catch (e: IOException) {
+            } catch (e: Exception) {
+                withContext(NonCancellable) { deleteIfEmpty(resolver, uri) }
+                ensureActive()
                 onFailed(e)
             }
         }
     }
+    val canSave by remember(viewer, document.id) { viewer.follow { viewer.canDownload(document) } }.collectAsState(false)
     val name = document.name ?: "document"
-    TextButton(onClick = { place.launch(if (name.endsWith(".pdf", ignoreCase = true)) name else "$name.pdf") }) { Text("Save as…") }
+    TextButton(
+        enabled = canSave,
+        onClick = {
+            try {
+                place.launch(if (name.endsWith(".pdf", ignoreCase = true)) name else "$name.pdf")
+            } catch (e: ActivityNotFoundException) {
+                onFailed(e) // some managed devices have no app for choosing a place
+            }
+        },
+    ) { Text("Save as…") }
+}
+
+/** The dialog makes the file before the save runs. One with something in it is a file the user chose to replace. */
+suspend fun deleteIfEmpty(resolver: ContentResolver, uri: Uri) = withContext(Dispatchers.IO) {
+    try {
+        val length = resolver.openAssetFileDescriptor(uri, "r")?.use { it.length }
+        if (length == 0L) DocumentsContract.deleteDocument(resolver, uri)
+    } catch (e: Exception) {
+        Log.w("Save", "the empty file stays", e)
+    }
 }
 
 suspend fun writeTo(resolver: ContentResolver, uri: Uri, bytes: ByteArray) = withContext(Dispatchers.IO) {
@@ -483,7 +504,7 @@ suspend fun writeTo(resolver: ContentResolver, uri: Uri, bytes: ByteArray) = wit
 ```
 
 A `null` from the dialog means the user cancelled. Nothing was written, so leave your [unsaved flag](#know-when-theres-something-to-save) as it is and don't say that it
-worked. Keep the `Uri` to save there again without asking. To use it after a restart, call `takePersistableUriPermission` on the content
+worked. The button is off for a document the user may not download. Keep the `Uri` to save there again without asking. To use it after a restart, call `takePersistableUriPermission` on the content
 resolver while you have it.
 
 There's no print call, and the standard `document:print` command never runs. Hand the saved bytes to
@@ -588,6 +609,10 @@ Keep a flag of your own from the events of the plugins you install. This one nee
 class UnsavedChanges {
     private val _hasChanges = MutableStateFlow(false)
     val hasChanges: StateFlow<Boolean> = _hasChanges.asStateFlow()
+    private val _isSaving = MutableStateFlow(false)
+
+    /** True while a save runs. `hasChanges` is false by then, but the file isn't written yet. */
+    val isSaving: StateFlow<Boolean> = _isSaving.asStateFlow()
 
     /** Run it in one coroutine for as long as the document is open, and cancel that to stop. */
     suspend fun observe(viewer: PdfViewer, document: DocumentInfo) {
@@ -611,6 +636,7 @@ class UnsavedChanges {
 
     // One at a time, or an older save could finish last and replace a newer one.
     suspend fun save(viewer: PdfViewer, document: DocumentInfo, output: File) = saving.withLock {
+        _isSaving.value = true
         // Cleared first, so a change made while the save runs sets it again.
         val hadChanges = _hasChanges.getAndUpdate { false }
         try {
@@ -619,6 +645,8 @@ class UnsavedChanges {
         } catch (e: Throwable) {
             if (hadChanges) _hasChanges.value = true
             throw e
+        } finally {
+            _isSaving.value = false
         }
     }
 }
@@ -647,9 +675,11 @@ This puts a dot before the title and turns the Save button on while there's some
 @Composable
 fun DocumentTitle(name: String, changes: UnsavedChanges, onSave: () -> Unit) {
     val hasChanges by changes.hasChanges.collectAsState()
+    val isSaving by changes.isSaving.collectAsState()
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(if (hasChanges) "● $name" else name, Modifier.weight(1f))
-        TextButton(onClick = onSave, enabled = hasChanges) { Text("Save") }
+        // The dot stays until the file is written.
+        Text(if (hasChanges || isSaving) "● $name" else name, Modifier.weight(1f))
+        TextButton(onClick = onSave, enabled = hasChanges) { Text(if (isSaving) "Saving…" else "Save") }
     }
 }
 ```
@@ -660,37 +690,51 @@ Put this where `UnsavedChanges.save` calls `writeWhole`:
 
 <!-- sample: OpeningAndSaving.kt#upload -->
 ```kotlin
-suspend fun upload(address: URL, token: String, bytes: ByteArray) = withTimeout(60.seconds) {
-    runInterruptible(Dispatchers.IO) {
-        val connection = address.openConnection() as HttpURLConnection
-        try {
-            connection.requestMethod = "PUT"
-            connection.doOutput = true
-            connection.connectTimeout = 15_000
-            connection.readTimeout = 30_000
-            connection.setFixedLengthStreamingMode(bytes.size)
-            connection.setRequestProperty("Content-Type", "application/pdf")
-            connection.setRequestProperty("Authorization", "Bearer $token")
-            connection.outputStream.use { it.write(bytes) }
-            if (connection.responseCode !in 200..299) throw IOException("the server answered ${connection.responseCode}")
-        } finally {
-            connection.disconnect()
+/** Returns once the server has the file, and throws when it doesn't. */
+suspend fun upload(address: URL, token: String, bytes: ByteArray) {
+    val connection = address.openConnection() as HttpURLConnection
+    withTimeoutOrNull(60.seconds) {
+        suspendCancellableCoroutine<Unit> { waiting ->
+            // A write that hangs ignores an interrupt. It ends when the connection does.
+            waiting.invokeOnCancellation { thread { connection.disconnect() } }
+            thread(name = "upload") { waiting.resumeWith(runCatching { send(connection, token, bytes) { waiting.isActive } }) }
         }
+    } ?: throw IOException("the upload took too long")
+}
+
+private fun send(connection: HttpURLConnection, token: String, bytes: ByteArray, isWanted: () -> Boolean) {
+    try {
+        connection.requestMethod = "PUT"
+        connection.doOutput = true
+        connection.connectTimeout = 15_000
+        connection.readTimeout = 30_000
+        connection.setFixedLengthStreamingMode(bytes.size)
+        connection.setRequestProperty("Content-Type", "application/pdf")
+        connection.setRequestProperty("Authorization", "Bearer $token")
+        connection.outputStream.use { if (isWanted()) it.write(bytes) }
+        if (!isWanted()) return // asking for the answer now could connect again
+        if (connection.responseCode !in 200..299) throw IOException("the server answered ${connection.responseCode}")
+    } finally {
+        connection.disconnect()
     }
 }
 ```
 
-An answer that isn't a success has to throw, so that `hasChanges` goes back to `true`. The next save waits for this one, which is why it has a time limit.
+An answer that isn't a success has to throw, so that `hasChanges` goes back to `true`. The next save waits for this one, which is why it has a time limit. After the limit or a cancel the server can have
+the file all the same, so let it accept the same one twice.
 
 ### Ask before closing
 
-With `changes` from above, this asks about unsaved changes before it closes, from your own button and from Back alike:
+With `changes` from above, this asks about unsaved changes before it closes, from your own button and from Back alike. It also asks while a save runs, because
+closing then would lose the edits if that save fails:
 
 <!-- sample: OpeningAndSaving.kt#ask-to-close -->
 ```kotlin
+/** [hasDrafts] is whether text in an open editor isn't in the document yet, which no event tells. */
 @Composable
 fun AskBeforeClosing(
     changes: UnsavedChanges,
+    hasDrafts: () -> Boolean,
     save: suspend () -> Unit,
     close: suspend () -> Unit,
     screen: @Composable (onClose: () -> Unit) -> Unit,
@@ -698,45 +742,68 @@ fun AskBeforeClosing(
     val scope = rememberCoroutineScope()
     var asking by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
+    var isBusy by remember { mutableStateOf(false) }
+    var job by remember { mutableStateOf<Job?>(null) }
+    fun isUnsaved() = changes.hasChanges.value || hasDrafts()
+
+    // One at a time, so that two taps don't save or close twice.
+    fun start(work: suspend () -> Unit) {
+        if (isBusy) return
+        isBusy = true
+        job = scope.launch {
+            work()
+            isBusy = false
+        }
+    }
     fun leave() {
         problem = null
-        if (changes.hasChanges.value) asking = true else scope.launch { close() }
+        if (isUnsaved() || changes.isSaving.value) asking = true else start(close)
     }
+    // Stops a save that runs, or it would close the document when it's done.
+    fun stay() {
+        job?.cancel()
+        isBusy = false
+        asking = false
+    }
+
     BackHandler { leave() }
     screen { leave() }
     if (!asking) return
     AlertDialog(
-        onDismissRequest = { asking = false },
+        onDismissRequest = { stay() },
         title = { Text("Save your changes?") },
-        text = { problem?.let { Text(it) } },
+        text = { Text(if (isBusy) "Saving…" else problem.orEmpty()) },
         confirmButton = {
-            TextButton(onClick = {
-                scope.launch {
+            TextButton(enabled = !isBusy, onClick = {
+                start {
                     try {
-                        save()
-                    } catch (e: CancellationException) {
-                        throw e
+                        changes.isSaving.first { !it } // one that began before the dialog
+                        if (isUnsaved()) save()
                     } catch (e: Exception) {
+                        // Throws after Cancel. A timeout inside save isn't that, and gets a message.
+                        currentCoroutineContext().ensureActive()
                         problem = "Couldn't save: ${e.message}" // the document stays open
-                        return@launch
+                        return@start
                     }
+                    currentCoroutineContext().ensureActive()
                     asking = false
                     close()
                 }
             }) { Text("Save") }
         },
         dismissButton = {
-            TextButton(onClick = { asking = false }) { Text("Cancel") }
-            TextButton(onClick = {
+            TextButton(onClick = { stay() }) { Text("Cancel") }
+            TextButton(enabled = !isBusy, onClick = {
                 asking = false
-                scope.launch { close() }
+                start(close)
             }) { Text("Discard") }
         },
     )
 }
 ```
 
-`save` calls `changes.save`, and `close` calls `viewer.close(document)` and leaves the screen. The system can end your app
+`save` calls `changes.save`, and `close` calls `viewer.close(document)` and leaves the screen. Text in an open form editor sends no event. With the form layer, let `hasDrafts`
+return `session.form?.drafts?.value.orEmpty().isNotEmpty()`, and call `session.form?.commitDrafts()` in `save` before `changes.save`. Without it, return `false`. The system can end your app
 without asking anyone, so save on its way to the background too if a lost edit matters.
 
 ## Close a tab and release the viewer
