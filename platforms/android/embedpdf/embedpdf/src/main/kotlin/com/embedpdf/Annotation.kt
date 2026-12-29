@@ -266,7 +266,7 @@ public typealias AnnotationTextEndAnchor = uniffi.epdf_plugin_annotation.Annotat
  */
 public typealias AnnotationPageQuads = uniffi.epdf_plugin_annotation.AnnotationPageQuads
 /**
- * One comment, a thread's root or a reply: its `annotationRef`, `author`, `contents` and
+ * One comment (a thread's root, a reply or a grouped part): its `annotationRef`, `author`, `contents` and
  * `modifiedAt` (the engine's ISO 8601 text, `null` when the document doesn't say).
  */
 public typealias AnnotationComment = uniffi.epdf_plugin_annotation.AnnotationComment

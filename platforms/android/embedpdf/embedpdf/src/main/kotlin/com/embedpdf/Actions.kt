@@ -81,7 +81,7 @@ public typealias ActionsConfig = uniffi.epdf_plugin_actions.ActionsConfig
  * JavaScriptSandboxEngineFactory(context))`, with the factory from the `embedpdf-javascript`
  * artifact.
  *
- * `budget` limits each script run, and `maxScriptNodesPerDispatch` caps how many JavaScript actions
+ * `budget` limits each script run, or for the time all the scripts of one form write together, and `maxScriptNodesPerDispatch` caps how many JavaScript actions
  * one dispatch runs (`null` is 16).
  *
  * There's no default engine. With `enabled` and no `engine`, the document gets a realm, but every
@@ -91,7 +91,7 @@ public typealias ActionsJavaScriptConfig = uniffi.epdf_plugin_actions.ActionsJav
 /**
  * The limits of one script run: time in milliseconds, memory and stack in bytes, the number of
  * effects, and the output size in bytes. Left out, a run gets 50 ms, 16 MiB, 512 KiB, 256 effects
- * and 1 MiB.
+ * and 1 MiB. The scripts of one form write share the time.
  *
  * The plugin checks the output size itself, and the script runtime counts the effects.
  * `maxExecutionMs` is the time limit the plugin hands the [ScriptEngine], so it holds only as well
