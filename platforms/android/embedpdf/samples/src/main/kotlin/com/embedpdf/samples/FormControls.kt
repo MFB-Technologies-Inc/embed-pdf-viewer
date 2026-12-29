@@ -55,6 +55,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.IOException
 
 // Controls an app adds on top of a form, and the screen around a kiosk.
 
@@ -146,8 +147,14 @@ fun PictureButtons(visiblePage: StageVisiblePage, session: PdfReaderModel.Sessio
     val picker = rememberLauncherForActivityResult(PickVisualMedia()) { uri: Uri? ->
         val field = chosen
         if (uri != null && field != null) scope.launch {
-            val bytes = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }
-            if (bytes != null) put(field, bytes)
+            val bytes = withContext(Dispatchers.IO) {
+                try {
+                    context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                } catch (e: IOException) {
+                    null
+                }
+            }
+            if (bytes != null) put(field, bytes) else println("the photo couldn't be read")
         }
     }
     Box(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
@@ -220,6 +227,7 @@ fun KioskScreen(kiosk: FormKiosk, scope: CoroutineScope) {
                     scope.launch {
                         try {
                             thanks = kiosk.submit()
+                            if (!thanks) question = "Some answers are missing or aren't valid."
                         } catch (e: Exception) {
                             question = "That didn't work. Please try again."
                         }

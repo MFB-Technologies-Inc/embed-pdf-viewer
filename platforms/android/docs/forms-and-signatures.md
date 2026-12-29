@@ -106,8 +106,8 @@ Both count the same as filled in, and so does `empty` on a [fill item](#draw-on-
 
 `form.status()` is `ResourceStatus.Ready` once the fields are read, and `Forbidden` when the user may
 not read them. Before that it's `Idle` or `Loading`, and `Error` when reading failed: offer to try again with
-`refresh()`. The list of fields is empty in all of these, and `validate()` finds nothing missing, so ask for the status
-before you say that a PDF has no form. `form.field(ref)` returns one field, `form.field(widget)` the field a box
+`refresh()`. Until the first read succeeds the list of fields is empty and `validate()` finds nothing missing, so ask
+for the status before you say that a PDF has no form. When a later read fails, the last fields stay. `form.field(ref)` returns one field, `form.field(widget)` the field a box
 belongs to, and `form.snapshot()` the whole form with its `formKind`: `ACROFORM`, `XFA`, or `NONE` for a PDF
 without a form, where `fields()` is empty. All of this needs only `doc.forms.read`, and the boxes don't need
 `doc.annotate.read` either.
@@ -503,8 +503,14 @@ suspend fun put(field: FormFieldRef, picture: ByteArray?) {
 val picker = rememberLauncherForActivityResult(PickVisualMedia()) { uri: Uri? ->
     val field = chosen
     if (uri != null && field != null) scope.launch {
-        val bytes = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }
-        if (bytes != null) put(field, bytes)
+        val bytes = withContext(Dispatchers.IO) {
+            try {
+                context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            } catch (e: IOException) {
+                null
+            }
+        }
+        if (bytes != null) put(field, bytes) else println("the photo couldn't be read")
     }
 }
 Box(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
@@ -521,6 +527,9 @@ Box(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
     }
 }
 ```
+
+If Android recreates the activity while the picker is open, `chosen` is lost and the photo is ignored. Keep it in
+your `ViewModel` to avoid that.
 
 ## Fill in what you already know
 
@@ -1001,6 +1010,7 @@ fun KioskScreen(kiosk: FormKiosk, scope: CoroutineScope) {
                     scope.launch {
                         try {
                             thanks = kiosk.submit()
+                            if (!thanks) question = "Some answers are missing or aren't valid."
                         } catch (e: Exception) {
                             question = "That didn't work. Please try again."
                         }
@@ -1234,6 +1244,7 @@ import { readEuTrustedLists } from '@embedpdf/core-trust-lists/eu';
 import { publisherFetch } from '@embedpdf/core-trust-lists/server';
 
 let snapshot = { version: 1, lists: [], failed: [] };
+let lists = trustList(snapshot);
 
 async function refresh() {
   const next = await readEuTrustedLists({ fetch: publisherFetch(), countries: ['DE', 'EE', 'FR'] });
@@ -1241,6 +1252,7 @@ async function refresh() {
   // A list that didn't load this time keeps its last good copy, until its own next update.
   const kept = snapshot.lists.filter((old) => !next.lists.some(({ list }) => list === old.list));
   snapshot = { ...next, lists: [...next.lists, ...kept] };
+  lists = trustList(snapshot);
 }
 await refresh();
 setInterval(refresh, 24 * 3600 * 1000);
@@ -1251,7 +1263,7 @@ const plain = (anchor) => ({ ...anchor, certificate: text(anchor.certificate) })
 
 export async function POST(request) {
   const { use, at, atKind, certificate, candidates } = await request.json();
-  const answer = await trustList(snapshot).trustAnchors({
+  const answer = await lists.trustAnchors({
     use, at, atKind, check: {},
     certificate: bytes(certificate),
     candidates: candidates.map(bytes),
@@ -1324,12 +1336,14 @@ viewer.setTrust(lists)
 ```
 
 The route picks the granted services with their dates, so a signature made before a service was withdrawn stays trusted. A
-signer from a country you don't read gets a gap and reads `UNKNOWN`. Without `countries` it reads every list, about 33 MB.
+signer from an EU country you don't read gets a gap and reads `UNKNOWN`, and one from a country without a list on
+the EU's list of lists reads `UNTRUSTED`. Without `countries` it reads every list, about 33 MB.
 Asking has a cost: your server sees the certificate of every signer checked, and a signer reads `UNKNOWN` offline. Serve
 the route over HTTPS from an address only you control, because whoever can change its answer decides who reads as trusted.
 
-Keep the package up to date. It holds the certificates that may sign the EU's list of lists, and after the Commission
-changes them an old version reports every list as not authentic. The `publishers` option adds one before you upgrade.
+Keep the package up to date. It holds the certificates that may sign the EU's list of lists, and follows the
+Commission's signed notices to newer ones. Once the list no longer names the notice your version starts from, every
+list reads as not authentic. The `publishers` option adds one before you upgrade.
 The package's `trustListRoute` is no help here: it answers with a list's raw XML, for a browser that reads it itself.
 
 For Adobe's lists, read the file with `readAdobeTrustList(bytes, { list: 'adobe/approved', engine })` from
@@ -1418,12 +1432,13 @@ kind `askForMark` was given.
 instance from a list of open signatures.
 
 `signatures.fill(field, mark)` draws a mark in whatever the mode, and `signatures.clearField(field)`
-takes it out again.
+takes it out again. Both need `doc.sign`, as signing does, so ask `signatures.canFill(field)` and not the
+form's `canFill`.
 
 <!-- sample: SigningOptions.kt#fill-mark -->
 ```kotlin
-if (!viewer.form(document).canFill(field)) return
 val signatures = viewer.signatures(document)
+if (!signatures.canFill(field)) return
 if (bytes != null) signatures.fill(field, SignatureMarkSource(bytes)) else signatures.clearField(field)
 ```
 

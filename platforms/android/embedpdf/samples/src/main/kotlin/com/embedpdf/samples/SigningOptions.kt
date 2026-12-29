@@ -70,8 +70,8 @@ suspend fun askBeforeSigning(viewer: PdfViewer, document: DocumentInfo, ask: sus
 /** Draws a mark, or takes it out again with `null`. */
 suspend fun drawMark(viewer: PdfViewer, document: DocumentInfo, field: FormFieldRef, bytes: ByteArray?) {
     // region fill-mark
-    if (!viewer.form(document).canFill(field)) return
     val signatures = viewer.signatures(document)
+    if (!signatures.canFill(field)) return
     if (bytes != null) signatures.fill(field, SignatureMarkSource(bytes)) else signatures.clearField(field)
     // endregion
 }
