@@ -165,9 +165,9 @@ doesn't have throws `not-found`.
 | `attribution` | Author, dates and names | Needs |
 |---|---|---|
 | `"restore"`, the default | as they were | `doc.annotate.modify`, `doc.annotate.import` and `annotations:create` |
-| `"stamp"` | no author, now, with new names | `annotations:create`, and the right to use the group of an annotation that's in one |
+| `"stamp"` | the viewer's user, now, with new names | `annotations:create`, and the right to use the group of an annotation that's in one |
 
-A stamped annotation stays in the group it was exported from. When that isn't the user's own group, the
+A stamped annotation stays in the group it was exported from, and one without a group gets the user's own. When that isn't the user's own group, the
 import needs a [right for that group](permissions.md#groups), and without it the whole call throws
 `permission-denied`.
 
@@ -177,12 +177,15 @@ document. Otherwise their paste is signed by somebody else.
 Someone with `doc.annotate.import` can add annotations in anyone's name. Give it to code you trust, such as the job
 that loads from your own database, and not to end users.
 
-> Important: A stamped annotation should get the viewer's user as its author, but it gets no author and no
-> user ID, even when the viewer has an identity. A user who may only change
-> [their own annotations](permissions.md#let-people-change-only-their-own-annotations) can't edit what they just pasted.
+With an [identity](annotations.md#set-the-author) on the viewer, a stamped annotation gets its `userId` as the owner, and its
+`displayName`, if there is one, as the author, as if the user had drawn it. So a user who may only change
+[their own annotations](permissions.md#let-people-change-only-their-own-annotations) can edit what they just pasted.
+The cost is that the user's name and ID are then in the file. Without an identity it has no author and no owner.
 
 A user without the rights for `restore`
 gets `permission-denied`, not a `stamp`. An attached file keeps its own dates with either.
+A restored annotation records who imported it as `importedBy` in its `fieldsJson`, when the viewer has an identity with
+a `userId`.
 
 ### See what was left out
 
@@ -234,8 +237,7 @@ They apply to an export, an import and a `duplicate`. Past one, the call throws 
 as for a malformed text, and only `detail` names the limit. If a document has more, export it in parts, by
 page.
 
-Exporting needs `doc.download`. It doesn't check `doc.annotate.read`, so a user who may not see the
-annotations could still get them: ask `canRead()` first.
+Exporting needs `doc.annotate.read` and `doc.download`, and throws `permission-denied` without either.
 
 ## What the text holds
 
@@ -250,8 +252,8 @@ drawing or a text box that another app made can look a little different, and the
 this library's. Its `rect` is worked out again too and can differ a little, so don't match annotations by it, and so is a
 measurement's label, from its scale. To keep the looks, save the PDF.
 
-When nothing was left out, exporting the import again gives the same data and files. Only the refs differ, and with
-`stamp` the author, dates and names.
+When nothing was left out, exporting the import again gives the same data and files. Only the refs and `importedBy`
+differ, and with `stamp` the author, the user IDs, the group, the dates and the names.
 
 The `version` is 1 today, and an import takes no other. Nothing promises yet that a later release still reads
 what this one wrote, so for something you keep for years, store the PDF as well.
