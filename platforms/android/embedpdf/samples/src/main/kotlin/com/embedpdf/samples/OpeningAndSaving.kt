@@ -1,6 +1,7 @@
 package com.embedpdf.samples
 
 import android.app.Activity
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -13,6 +14,19 @@ import android.print.PrintDocumentAdapter
 import android.print.PrintDocumentInfo
 import android.print.PrintManager
 import android.system.Os
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
 import com.embedpdf.AnnotationEventCreated
 import com.embedpdf.AnnotationEventDeleted
@@ -47,6 +61,7 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.net.URL
 import kotlin.concurrent.thread
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -418,5 +433,83 @@ class PdfPrintAdapter(private val pdf: ByteArray, private val name: String) : Pr
             }
         }
     }
+}
+// endregion
+
+// region save-as
+/** Asks where to save, then writes the document there. [scope] outlives the screen, such as a viewModelScope. */
+@Composable
+fun SaveAsButton(viewer: PdfViewer, document: DocumentInfo, scope: CoroutineScope, onSaved: (Uri) -> Unit, onFailed: (Exception) -> Unit) {
+    val resolver = LocalContext.current.applicationContext.contentResolver
+    val place = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult // the user cancelled
+        scope.launch {
+            try {
+                writeTo(resolver, uri, viewer.save(document))
+                onSaved(uri)
+            } catch (e: PdfException) {
+                onFailed(e)
+            } catch (e: IOException) {
+                onFailed(e)
+            }
+        }
+    }
+    val name = document.name ?: "document"
+    TextButton(onClick = { place.launch(if (name.endsWith(".pdf", ignoreCase = true)) name else "$name.pdf") }) { Text("Save as…") }
+}
+
+suspend fun writeTo(resolver: ContentResolver, uri: Uri, bytes: ByteArray) = withContext(Dispatchers.IO) {
+    // "wt" empties the file first, so a shorter save leaves nothing of the old one.
+    val stream = resolver.openOutputStream(uri, "wt") ?: throw IOException("nothing to write to at $uri")
+    stream.use { it.write(bytes) }
+}
+// endregion
+
+// region ask-to-close
+@Composable
+fun AskBeforeClosing(
+    changes: UnsavedChanges,
+    save: suspend () -> Unit,
+    close: suspend () -> Unit,
+    screen: @Composable (onClose: () -> Unit) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var asking by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    fun leave() {
+        problem = null
+        if (changes.hasChanges.value) asking = true else scope.launch { close() }
+    }
+    BackHandler { leave() }
+    screen { leave() }
+    if (!asking) return
+    AlertDialog(
+        onDismissRequest = { asking = false },
+        title = { Text("Save your changes?") },
+        text = { problem?.let { Text(it) } },
+        confirmButton = {
+            TextButton(onClick = {
+                scope.launch {
+                    try {
+                        save()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        problem = "Couldn't save: ${e.message}" // the document stays open
+                        return@launch
+                    }
+                    asking = false
+                    close()
+                }
+            }) { Text("Save") }
+        },
+        dismissButton = {
+            TextButton(onClick = { asking = false }) { Text("Cancel") }
+            TextButton(onClick = {
+                asking = false
+                scope.launch { close() }
+            }) { Text("Discard") }
+        },
+    )
 }
 // endregion

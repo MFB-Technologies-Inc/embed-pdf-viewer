@@ -399,8 +399,42 @@ activity.startActivity(Intent.createChooser(send, null))
 Declare the provider in your manifest with the authority the code uses, `${applicationId}.files`,
 and list `<cache-path name="shared" path="shared/" />` in its paths file. The copy stays in the
 cache folder until you or the system delete it. If the file name comes from the document, remove
-slashes and other path characters first. To let the user choose where to save instead, launch
-`ACTION_CREATE_DOCUMENT` and write to the URI it returns.
+slashes and other path characters first.
+
+To let the user choose where to save instead, ask with the system's own dialog, which proposes the name you give it:
+
+<!-- sample: OpeningAndSaving.kt#save-as -->
+```kotlin
+/** Asks where to save, then writes the document there. [scope] outlives the screen, such as a viewModelScope. */
+@Composable
+fun SaveAsButton(viewer: PdfViewer, document: DocumentInfo, scope: CoroutineScope, onSaved: (Uri) -> Unit, onFailed: (Exception) -> Unit) {
+    val resolver = LocalContext.current.applicationContext.contentResolver
+    val place = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult // the user cancelled
+        scope.launch {
+            try {
+                writeTo(resolver, uri, viewer.save(document))
+                onSaved(uri)
+            } catch (e: PdfException) {
+                onFailed(e)
+            } catch (e: IOException) {
+                onFailed(e)
+            }
+        }
+    }
+    val name = document.name ?: "document"
+    TextButton(onClick = { place.launch(if (name.endsWith(".pdf", ignoreCase = true)) name else "$name.pdf") }) { Text("Save as…") }
+}
+
+suspend fun writeTo(resolver: ContentResolver, uri: Uri, bytes: ByteArray) = withContext(Dispatchers.IO) {
+    // "wt" empties the file first, so a shorter save leaves nothing of the old one.
+    val stream = resolver.openOutputStream(uri, "wt") ?: throw IOException("nothing to write to at $uri")
+    stream.use { it.write(bytes) }
+}
+```
+
+Keep the `Uri` to save there again without asking. To use it after a restart, call `takePersistableUriPermission` on the content
+resolver while you have it.
 
 There's no print call, and the standard `document:print` command never runs. Hand the saved bytes to
 Android's print system instead. Call this from an activity:
@@ -550,6 +584,63 @@ restyling a form box in design mode is silent too, by touch or through the annot
 touch makes no call you could set the flag after. So count the document as changed while design mode is
 on, and after it, until a save made with design mode off. Otherwise the flag errs on the side of asking. A drawing that the save itself finishes can report a change after the flag was cleared, and an undo
 back to the saved state still counts as one.
+
+### Ask before closing
+
+With `changes` from above, this asks about unsaved changes before it closes, from your own button and from Back alike:
+
+<!-- sample: OpeningAndSaving.kt#ask-to-close -->
+```kotlin
+@Composable
+fun AskBeforeClosing(
+    changes: UnsavedChanges,
+    save: suspend () -> Unit,
+    close: suspend () -> Unit,
+    screen: @Composable (onClose: () -> Unit) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var asking by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    fun leave() {
+        problem = null
+        if (changes.hasChanges.value) asking = true else scope.launch { close() }
+    }
+    BackHandler { leave() }
+    screen { leave() }
+    if (!asking) return
+    AlertDialog(
+        onDismissRequest = { asking = false },
+        title = { Text("Save your changes?") },
+        text = { problem?.let { Text(it) } },
+        confirmButton = {
+            TextButton(onClick = {
+                scope.launch {
+                    try {
+                        save()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        problem = "Couldn't save: ${e.message}" // the document stays open
+                        return@launch
+                    }
+                    asking = false
+                    close()
+                }
+            }) { Text("Save") }
+        },
+        dismissButton = {
+            TextButton(onClick = { asking = false }) { Text("Cancel") }
+            TextButton(onClick = {
+                asking = false
+                scope.launch { close() }
+            }) { Text("Discard") }
+        },
+    )
+}
+```
+
+`save` calls `changes.save`, and `close` calls `viewer.close(document)` and leaves the screen. The system can end your app
+without asking anyone, so save on its way to the background too if a lost edit matters.
 
 ## Close a tab and release the viewer
 
