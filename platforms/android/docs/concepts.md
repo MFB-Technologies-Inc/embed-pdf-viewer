@@ -53,8 +53,14 @@ val y = cropTop - point.y // the file counts up, page space counts down
 ```
 
 If the crop box starts at 0,0, as it often does, `cropTop` is `PageInfo.height` and `cropLeft` is 0.
-The library doesn't tell you the crop box, so read it with the other tool. A rect's top edge here is
-its largest y there.
+The library doesn't tell you the crop box, so read it with the other tool. The way back is `x = fileX - cropLeft` and
+`y = cropTop - fileY`.
+
+A box `[x1 y1 x2 y2]` in the file, with `x1` at its left and `y2` at its top, is
+`Rect(x1 - cropLeft, cropTop - y2, x2 - x1, y2 - y1)` here. Take a page with the media box `[0 0 612 792]` and the crop box
+`[36 36 576 756]`: `cropLeft` is 36 and `cropTop` is 756. A highlight the file puts at `[108 600 300 620]` reads here as
+`Rect(72.0, 136.0, 192.0, 20.0)`. Back again, `x1 = cropLeft + x`, `y2 = cropTop - y`, `x2 = x1 + width` and `y1 = y2 - height`. No
+function converts a `Quad` between the two: convert each of its four corners as a point.
 
 ### Colors
 
@@ -232,6 +238,26 @@ val updates = launch(start = CoroutineStart.UNDISPATCHED) {
 show()
 ```
 
+To follow a single value, such as the zoom mode or a `can*` answer, turn the revisions into a flow of that value:
+
+<!-- sample: Concepts.kt#follow -->
+```kotlin
+/** What [read] gives now, and again each time it changes. Ends when the document closes. */
+fun <T> PdfViewer.follow(read: suspend () -> T): Flow<T> = channelFlow {
+    // Subscribed before the first read, so no change falls in between.
+    launch(start = CoroutineStart.UNDISPATCHED) { observeStateRevisions().collect { send(Unit) } }
+    send(Unit)
+}
+    .conflate()
+    .map { read() }
+    .distinctUntilChanged()
+    .catch { e -> if (e !is PdfException || e.code != PdfException.Code.INSTANCE_CLOSED) throw e }
+```
+
+In a composable, collect it with
+`remember(stage) { viewer.follow { stage.zoomMode() } }.collectAsState(null)`. Each revision costs one read, and a scroll sends
+many, so keep `read` to a call or two.
+
 ### Events of each plugin
 
 Every capability in this table has `observeEvents()`. The cases of an event are types you can match
@@ -291,8 +317,8 @@ viewer.attachments(document).observeEvents().collect { event ->
 annotations. One action can fire several events:
 `origin.transaction` gives them the same `id`, with each one's place and the count. For an undo,
 `origin.undoOf` is the `id` of the change it took back, and for a redo the `id` of the undo. Form events hold the same data as JSON, in
-`originJson`. Annotation and metadata events have no origin. For annotations in a shared document,
-see [Check whose change it is](sync.md#check-whose-change-it-is).
+`originJson`. Annotation, metadata and redaction events have no origin. To notice that somebody else changed an
+annotation, compare `modifiedBy` with the user's own id, as in [Follow every event](annotations.md#follow-every-event).
 
 You can't name a write yourself, so match an event to your own call by the ref that call returned.
 
@@ -444,7 +470,8 @@ if (result == null) {
 
 ## Memory and storage
 
-There's no cache to clear by hand. Three things do outlive a single call, and they're yours to
+There's no cache to clear by hand. The render plugin keeps whole-page pictures, up to about 128 MiB for each open
+document, and lets them go when the document closes. Three more things outlive a single call, and they're yours to
 manage.
 
 The models module's `ThumbnailModel` keeps the 128 thumbnails used most recently, up to about
@@ -557,6 +584,84 @@ StageReader(session.reader, Modifier.fillMaxSize())
 Keep `savedPage` wherever your app keeps its state. The sample goes there before it listens, so the
 first page never overwrites it. The pages keep their own colors, also
 in [dark mode](appearance.md#support-dark-mode).
+
+With one small bar for the pages, the zoom, the contents and search, the same idea is still a quiet screen. Make its
+model with search and the outline, and nothing that draws on the document:
+
+<!-- sample: Concepts.kt#quiet-model -->
+```kotlin
+PdfReaderModel(
+    features = setOf(PdfReaderModel.Feature.SEARCH),
+    configure = {
+        it.outline().stage(
+            StageConfig(settings = StageSettingsPatch(flow = StageFlow.PAGED, zoom = ZoomSpecMode(ZoomMode.FIT_PAGE))),
+        )
+    },
+)
+```
+
+Show this once the model's phase is `Ready`, in `key(session)` so that another document starts fresh. `openLink` is in
+[Open links safely](links-and-actions.md#open-links-safely):
+
+<!-- sample: Concepts.kt#quiet-screen -->
+```kotlin
+@Composable
+fun QuietScreen(session: PdfReaderModel.Session) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val stage = session.reader.stage
+    val search = session.search
+    val index by session.reader.pageIndex.collectAsState()
+    val camera by session.reader.camera.collectAsState()
+    var showsContents by remember { mutableStateOf(false) }
+    var showsSearch by remember { mutableStateOf(false) }
+    val outline by produceState<OutlineModel?>(null, session) {
+        value = try {
+            OutlineModel(session.viewer, session.viewer.outline(session.document))
+        } catch (e: PdfException) {
+            Log.w("Reader", e.detail) // the document closed, say
+            null
+        }
+    }
+    fun move(action: suspend StageCapability.() -> Unit) {
+        scope.launch {
+            try {
+                stage.action()
+            } catch (e: PdfException) {
+                Log.w("Reader", e.detail)
+            }
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        if (showsSearch && search != null) SearchBar(search, onActiveHit = { scope.launch { search.revealActiveHit() } })
+        Box(Modifier.weight(1f)) {
+            StageReader(session.reader, Modifier.fillMaxSize()) { visiblePage ->
+                val info = session.pageInfo(visiblePage) ?: return@StageReader
+                if (search != null) SearchHighlightOverlay(search, visiblePage, info, Modifier.fillMaxSize())
+            }
+            outline?.takeIf { showsContents }?.let { bookmarks ->
+                Surface(Modifier.fillMaxSize()) {
+                    OutlinePanel(bookmarks) { activation ->
+                        showsContents = false // the stage has moved to the bookmark's page
+                        if (activation is LinkActivationUri) openLink(context, activation.uri)
+                    }
+                }
+            }
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { showsContents = !showsContents }) { Text("Contents") }
+            TextButton(onClick = { showsSearch = !showsSearch }) { Text("Search") }
+            IconButton(onClick = { move { previousPage() } }) { Text("<") }
+            Text("${index + 1} of ${session.pages.size}")
+            IconButton(onClick = { move { nextPage() } }) { Text(">") }
+            IconButton(onClick = { move { zoomOut() } }) { Text("-") }
+            Text("${((camera?.zoom ?: 1.0) * 100).roundToInt()}%")
+            IconButton(onClick = { move { zoomIn() } }) { Text("+") }
+        }
+    }
+}
+```
 
 ### Accessibility
 
