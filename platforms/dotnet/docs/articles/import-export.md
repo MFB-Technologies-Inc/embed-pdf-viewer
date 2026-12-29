@@ -75,8 +75,8 @@ in other people's names, so it needs `doc.annotate.modify` and `doc.annotate.imp
 in jobs you trust, such as loading from your own database.
 
 With `"stamp"`, each annotation is a new one: it gets a new name and today's date, and the names in
-the bundle are left behind. It needs only the permission to create annotations. Use it when a user
-pastes. Here `source` and `target` are the capabilities of two documents and `selected` the refs to
+the bundle are left behind. An attached file keeps its own dates either way. It needs only the
+permission to create annotations. Use it when a user pastes. Here `source` and `target` are the capabilities of two documents and `selected` the refs to
 copy:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/ImportExport.cs#paste)]
@@ -184,6 +184,12 @@ annotation isn't enough.
 > [!NOTE]
 > The events don't say whether a change was made here or arrived through
 > [sync](sync.md). An app that writes every event to a server would write other people's edits back.
+
+With sync in client order, take this user's own edits from
+<xref:EmbedPDF.DocumentSync.Client.ObserveChangesAsync*> instead, which leaves out what came in
+through `ApplyAsync`. `save` and `remove` stand for your database:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/ImportExport.cs#own-changes)]
 
 Use [sync](sync.md) when several people edit at once, or when the rows have to be applied to a PDF
 again. It gives each annotation a key that's the same on every copy, carries deletions, and lets

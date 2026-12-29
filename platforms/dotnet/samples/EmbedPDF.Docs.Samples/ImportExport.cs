@@ -69,6 +69,31 @@ public static class ImportExport
         #endregion
     }
 
+    public static async Task OwnChanges(
+        PdfViewer viewer, DocumentInfo document, Func<SyncKey, AnnotationInfo, Task> save, Func<SyncKey, Task> remove, CancellationToken stop)
+    {
+        #region own-changes
+        var sync = viewer.GetClientSync(document); // opened with Sync = OpenSync.Client
+        using var annotations = await viewer.GetAnnotationAsync(document);
+
+        await foreach (var change in await sync.ObserveChangesAsync(stop))
+        {
+            foreach (var record in change.Records)
+            {
+                if (record.Key is not { } key) continue;
+                if (record.Deleted)
+                {
+                    await remove(key);
+                }
+                else if (await sync.RefOfAsync(key, stop) is { } changed && await annotations.GetAsync(changed, stop) is { } info)
+                {
+                    await save(key, info); // the annotation as it is now
+                }
+            }
+        }
+        #endregion
+    }
+
     public static async Task Restore(AnnotationCapability annotations, Func<Task<string?>> load, Func<string, Task> store)
     {
         #region restore
