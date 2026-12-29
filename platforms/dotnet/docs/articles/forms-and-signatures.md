@@ -21,23 +21,36 @@ The fields load in the background after the document opens. Until they have, the
 `GetSnapshotAsync` returns `null`, so wait for `RefreshAsync` first. The rest of the form examples
 take `form`, the <xref:EmbedPDF.FormCapability> from above.
 
+An empty list can also mean that the scope may not read the form, or that the file couldn't be read, so look at
+the status. This is also how to list some of the fields only, and to find the field under a click when your app
+keeps no control on it. Here `clicked` is a point on the `page`:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/FormControls.cs#reading)]
+
+Keep the `FieldRef` a field comes with, not its name: an <xref:EmbedPDF.FormFieldRef.ObjectNumber> still finds the
+field after a rename. For a name the form doesn't have, `GetFieldAsync` returns `null`, while setting, changing or
+deleting the field throws `not-found`.
+
 ### Values for each kind of field
 
 The value you set depends on the field's `Family`, and what it holds is in its `Detail`:
 
 | `Family` | Set it with <xref:EmbedPDF.FormValueInput> | Read it from <xref:EmbedPDF.FormFieldDetail> |
 |---|---|---|
-| `Text` | `Value` | `Value`, with `MaxLength`, `Multiline`, `Password`, `Comb` |
-| `Checkbox` | `Checked`, or `Value` with the export value of one box | `Checked`, `ExportValue`. When its boxes have different export values, `Toggle.Checked` on each of the field's `Widgets` says which one is on |
-| `Radio` | `Value`, the export value of one button | `Value`, which is `Off` when none is chosen |
-| `Combobox` | `Value`, one option's value | `Value`, `Options`, `Edit` |
-| `Listbox` | `SelectedValues`, more than one only with `MultiSelect` | `SelectedValues`, `Options`, `MultiSelect` |
+| `Text` | `Value` | `Value`, `DefaultValue`, with `MaxLength`, `Multiline`, `Password`, `Comb` |
+| `Checkbox` | `Checked`, or `Value` with the export value of one box. `Checked(true)` always ticks the first box | `Checked`, `ExportValue`. When its boxes have different export values, `Toggle.Checked` on each of the field's `Widgets` says which one is on |
+| `Radio` | `Value`, the export value of one button | `Value`, which is `Off` when none is chosen. With `RadiosInUnison`, every button with that export value is on |
+| `Combobox` | `Value`, one option's value | `Value`, `DefaultValue`, `Options`, `Edit` |
+| `Listbox` | `SelectedValues`, more than one only with `MultiSelect` | `SelectedValues`, in the order of the options, `Options`, `MultiSelect` |
 | `Pushbutton` | A picture, if it's an [image field](#image-fields) | `HasImage`, `TakesImage` |
 | `Signature` | [Sign it](#sign) | `Signed` |
+| `Unknown` | Nothing sets it | `RawValue`. The viewer doesn't know this kind |
 
 An option has a label for people and a value the field holds. Set the value, `NZ`, and not the
-label, `New Zealand`. A drop-down whose `Edit` is true also takes text that isn't an option.
-Anything else, or the wrong kind of input for the field, throws `invalid-input`.
+label, `New Zealand`. Each option's `Selected` says whether it's chosen. A list's default and the
+option in its top row are in `FieldsJson` only, as `defaultValue` and `topIndex`. A drop-down whose
+`Edit` is true also takes text that isn't an option. Anything else, or the wrong kind of input for
+the field, throws `invalid-input`.
 
 To clear a field, set `Value(null)`, `Checked(false)` or an empty `SelectedValues`. A radio group
 can refuse to be cleared (`NoToggleToOff`).
@@ -57,6 +70,10 @@ Text past `MaxLength` is cut to fit. `ReadOnly` on a field stops the person, not
 run once at the end, so check the result with
 [`ValidateValuesAsync`](#check-the-form).
 
+`SetValuesAsync` puts every entry it can't set in `Failed`. `ImportValuesAsync` tells two cases apart:
+`Skipped` has the names the form doesn't have, values of the wrong type and fields this person may not fill in,
+locked ones too, and `Failed` has the values a field refuses, such as an option it doesn't have.
+
 Calculated totals, number formats and custom checks are JavaScript in the PDF. They run only when
 you [turn on document JavaScript](actions.md#run-document-javascript). Without it, dates and times
 are still checked against their pattern, but loosely: `99` and `junk` pass for `yyyy-mm-dd`, so
@@ -70,7 +87,8 @@ they had when the file was saved.
 picker, read the pattern from `Format` and write the date as text in that pattern.
 [Dates and times](designing-forms.md#dates-and-times) has the code, because a .NET format string
 means something else by `mm`. Who created the field and when is in
-`FieldsJson` only, as `createdBy` and `createdAt`.
+`FieldsJson` only, as `createdBy` and `createdAt`. Who set its value, and when, is recorded nowhere: if you need
+that, log it yourself on [`ValueChanged`](#save-answers-as-they-change).
 
 One field can show in several places. Each is a widget, with a page and a position. Here `name` is
 a <xref:EmbedPDF.FormFieldRef>:
@@ -106,6 +124,15 @@ person's scope lets them fill in. A required field that's `ReadOnly`, or that `F
 can still be in `Missing`, though the person can't fill it in. `Invalid` leaves out the date of
 signing. Nothing is written. `ValidateAsync` checks the required fields only.
 
+A field counts as filled in when it holds any text, a ticked box, a chosen option or a picture. A signature field
+does once it's signed or has a mark drawn in it.
+
+`ValidateValuesAsync` shows no alert, calculates nothing and raises no event. It also checks the values that came
+with the file, and those set while `Validation` was `None`. It waits for values that are still being written, while
+`ValidateAsync` answers from the fields as they show now. The scripts run in an engine of their own, so a
+variable that a script kept earlier isn't there. When the form can't be read, or a script can't run to its end,
+the call throws. That says nothing about whether the form is valid.
+
 `FocusAsync` puts the cursor in the control you [attached](#move-between-fields) to the field. With
 the `Stage` plugin installed, it first brings the field into view, answers `true`, and waits up to
 2 seconds for a control that isn't attached yet. Without `Stage`, a field with no attached control
@@ -126,18 +153,78 @@ field's `Widgets` instead. `Yours` says the field is this person's to fill in no
 `Placeholder` and the tint in `Accent`. `LookJson` has the field's saved border, background and
 font.
 
+| `FormFillControl` | Holds | What to know |
+|---|---|---|
+| `Text` | `Value`, `MaxLength`, `Multiline`, `Password`, `Comb` | Your text box has to keep to these. `Comb` is one character in each of `MaxLength` cells |
+| `Toggle` | `Radio`, `Checked`, `ExportValue`, `InGroup` | A check box, or a radio button when `Radio` is true |
+| `Choice` | `Options`, with `Selected` on each, and `List` | A drop-down, or a list when `List` is true |
+| `Image` | `HasImage` | An [image field](#image-fields) |
+| `Signature` | `Signed` | Your button to sign with, while it's `false` |
+| `Button` | Nothing to fill in | Also a push button that only shows a picture, such as a logo |
+
+The rest of a <xref:EmbedPDF.FormFillItem>:
+
+| Member | What it's for |
+|---|---|
+| `FieldRef`, `AnnotationRef` | The first is what `SetValueAsync` takes, the second what the calls for focus, actions and anchors take |
+| `CanFill` | The scope and the signatures let this person, and your code, fill it in, whatever `Fillable` and `ReadOnly` say. For a signature field, ask `CanFillAsync` or `CanSignAsync` of the `Signature` plugin instead |
+| `Yours` | `CanFill`, and the field isn't read-only or signed, and `Fillable` includes it |
+| `GroupId`, `Assignment` | [Whose field it is](designing-forms.md#say-who-fills-in-what) |
+| `Purpose` | [What it's for](designing-forms.md#what-a-field-is-for), to offer the person's own name or email address |
+| `Format` | A date or time format, on text boxes and drop-downs only: show a picker |
+
 The rendered page already shows the saved values, so cover them or remove your control when it
 isn't in use.
+
+Scale more than the box: multiply the font size and the line widths of `LookJson` by the zoom too, or the text in
+your control won't match the page.
+
+Read the items again after a value, a field, the groups or a setting changed, after an undo and after a change of
+tool. <xref:EmbedPDF.PdfViewer.ObserveStateRevisions*> covers all of these, and a scroll or a zoom of the
+`Stage` as well.
+
+### One control from start to finish
+
+This text box works in any UI toolkit, once you've written the five methods of `ITextBox` for it. It needs the
+`Stage` plugin for its place on screen:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/FormControls.cs#text-control)]
+
+Turned fields and fonts are left out, to keep it short.
+
+### Put something beside a field
+
+`GetWidgetAnchorAsync` gives the page and the box of one widget, for a picker, a menu or a card
+beside it. It's `null` for a widget that shows nowhere, and it follows a widget that was moved in
+design mode. A field in several places needs one for each entry of `GetWidgetsAsync`. Unlike a
+control in the field's box, a tag or a picker usually keeps its size when the page is zoomed.
+
+This opens your calendar at the date field with the cursor. `DateText` is in [Dates and
+times](designing-forms.md#dates-and-times):
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/FormControls.cs#calendar)]
+
+Don't let the calendar take the cursor, because the field then loses it and the calendar closes. When a day is
+picked, drop what was typed in your text box, or the box writes it over the date when it loses the cursor.
+
+A "Sign here" tag stands beside the next required field that's still empty:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/FormControls.cs#next-tag)]
+
+To mark every such field on a page instead, take the fill items with `Yours`, `Required` and `Empty` and put a tag
+at their `Bounds`. In the same way, `GroupId` gives you the signer's name for a tag, and `Empty` a check mark on
+a finished field.
 
 ### Screen readers
 
 Narrator and other screen readers know only what your controls tell them. The rendered page is a
-picture to them. Pass on three members of <xref:EmbedPDF.FormFillItem>:
+picture to them. Pass on these members of <xref:EmbedPDF.FormFillItem>:
 
 | Member | What it says | In WPF | In WinUI and .NET MAUI |
 |---|---|---|---|
 | `Label` | The field's `AlternateName`, or its full name without one. A radio button's adds its option, and a field of a named group, or one anyone may fill in, adds who it's for | `AutomationProperties.Name` | `AutomationProperties.Name`; `SemanticProperties.Description` |
 | `Hint` | A sentence about the field, in the viewer's language. Only a `date-signed` field this person may fill in has one, and it's `null` for the rest | `AutomationProperties.HelpText` | `AutomationProperties.HelpText`; `SemanticProperties.Hint` |
+| `Toggle.InGroup` | "2 of 3" for a radio button, from its `Position` and `Size` | `AutomationProperties.PositionInSet` and `SizeOfSet` | `AutomationProperties.PositionInSet` and `SizeOfSet`; MAUI has no member for it, so put it in the hint |
 | `Required` | The field has to be filled in | `AutomationProperties.IsRequiredForForm` | `AutomationProperties.IsRequiredForForm`; MAUI has no member for it, so put it in the hint |
 
 `Placeholder` and the tint aren't enough: the first is gone once people type, and the second is only
@@ -203,6 +290,10 @@ leaving the widget as `CursorEnter` and `CursorExit`.
 `Fields.Border`, `Fields.Background`, `Fields.Color` and `Focus.Color` style the controls too. None
 of these colors is saved in the PDF: they're for the controls you draw.
 
+<xref:EmbedPDF.FormConfig> takes only `Validation`. Set the others with `UpdateSettingsAsync` once a document is
+open; they hold for every document of the viewer. No event reports the change, so read the fill items again
+yourself. Until then your controls keep the old tint and still take input.
+
 ## Fill in what you know
 
 A form can mark what a field is for, such as a name or the date of signing
@@ -262,7 +353,8 @@ Here `save` stores the JSON wherever you keep it:
 | `Resynced` | The whole form was read again |
 | `FieldCreated`, `FieldUpdated`, `FieldDeleted` | The [design](designing-forms.md) changed. `FieldUpdated` also comes when a picture is put in an image field or taken out, or `SetValueAsync` sets a value in a field with a date or time format |
 
-The JSON holds no pictures. If your form has image fields, save the PDF as well, which needs `doc.download` in the scope.
+The JSON holds no pictures. If your form has image fields, save the PDF as well, which needs
+`doc.download` in the scope.
 
 ## Limit what people can do
 
@@ -340,7 +432,24 @@ and sums them up in `Summary`.
 > Without trust anchors, a good signature tops out at `SignatureSummary.ValidUntrusted`: the bytes
 > are intact, but the viewer can't tell who signed them. Set anchors with
 > <xref:EmbedPDF.PdfViewer.SetTrust*>, or implement <xref:EmbedPDF.ISignatureTrust> to answer
-> from your own store.
+> from your own store. The operating system's certificate store isn't used: a certificate that Windows
+> or macOS trusts reads `Untrusted` until you pass it to `SetTrust`.
+
+### List the signatures
+
+`GetSignaturesAsync` lists the signature fields without checking anything. Each
+<xref:EmbedPDF.SignatureInfo> has `Signed`, `FieldName`, `Kind` (a signature or a document
+timestamp), `DocMdp` (the level, when it certifies the document), `Widget` with its page, and in
+`Signer` what the file claims about the signer. `GetSignatureAsync` returns one of them, signed or
+not. There's no verdict in it, so a panel matches the two lists by `Field`:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/SignaturePanel.cs#panel)]
+
+Call it again on <xref:EmbedPDF.PdfViewer.ObserveStateRevisions*>. `SignatureEvent.Validated` alone isn't enough,
+because no event says that a check started. For a row that was clicked, scroll to the signature with the `Stage`
+plugin:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/SignaturePanel.cs#reveal)]
 
 ### Read a verdict
 
@@ -356,12 +465,28 @@ that holds, and when:
 | `Invalid` | There is proof against it: changed bytes, a forbidden change, or a withdrawn certificate. |
 | `Indeterminate` | Something needed for the check can't be read. |
 
+The parts of a verdict say how it got there:
+
+| Part | What it answers | Values |
+|---|---|---|
+| `Integrity` | Are the signed bytes unchanged? | `Valid`, `Invalid`, or `Indeterminate` when they can't be read |
+| `Cryptography` | Does the signature match its own certificate? | `Valid`, `Invalid`, or `Unsupported` for an algorithm the viewer can't check, which isn't a broken signature |
+| `Modifications` | What was changed after signing? `Verdict`, `Detail` and `LaterRevisions` are the answer of [`AnalyzeChangesAsync`](#see-what-changed-after-signing), so you don't need that call for each signature | `Unchanged`, `Permitted`, `Forbidden`, `Indeterminate` |
+| `Trust` | Does the signer lead to a certificate you trust? | `Trusted`, `Untrusted`, or `Unknown` when nobody could say. [`TrustProblem`](#why-a-signer-isnt-trusted) has the reason |
+| `Revocation` | Was a certificate withdrawn? | `Good`, `Revoked`, `Unknown` |
+
 > [!IMPORTANT]
 > `Signature.Signer.Name` is what the file claims, and anyone can write any name there. `SignerName`
 > comes from the certificate, but anyone can make a certificate too. Say "signed by" only when the
 > signature is valid. Even then, two people can have certificates with the same name: to know that
 > it was the person you expect, [compare the
 > certificate](signature-workflows.md#check-that-everyone-signed).
+
+`SignerName` is the certificate's common name, or its organization without one, and can be `null`.
+When the file claims another name, or `SignerName` is `null`, show the claim on a line of its own as
+"Name stated in the file". The two differ in an ordinary case: a signing service seals with its own
+certificate for the person the file names. `GetVerdictsAsync` returns `null` until the first check
+is done, and a name you show before then is only the file's claim too.
 
 For the organization, country or email address in the certificate, read `Path[0]` with .NET's own
 classes. `Path` is `null` unless you trust the signer, but a trusted path doesn't make the signature
@@ -387,7 +512,9 @@ Show "not revoked" only when it is `Good` and `RevocationAnswered` is `true`, be
 that needs no answer reads `Good` too. Some certificates say that they can't be withdrawn, such as
 the ones a signing service issues for a few minutes ("validity assured, short term", or `noRevAvail`
 with no address to ask). The viewer asks nobody about those, and `LongTerm` needs no answer for
-them. The answers come from the file. To fetch missing ones, set
+them. The answers come from the file, and each speaks only for its own time, until its next update. So a signature
+judged as of now, because it has no trusted timestamp or you asked for `SignatureRequestedTime.Now`, reads
+`Unknown` once the stored answer has run out. To fetch missing ones, set
 `SignatureConfig.ValidationRevocation`, a [transport](signature-workflows.md#timestamp-signatures)
 and [trust](#trust-from-your-own-server): without trusted certificates nothing is asked. The cost is
 privacy: each check, also the one when a document opens, then tells the issuer that someone is
@@ -458,8 +585,12 @@ what this viewer signs, set a separate port with <xref:EmbedPDF.PdfViewer.SetTim
 ### Limit what a certificate vouches for
 
 A <xref:EmbedPDF.SignatureTrustedCertificate> vouches for signers, certifications and timestamps
-unless `Uses` says less. `Signers` narrows it to certain certificates. An authority that issued your
-company's seal issued other companies' seals too, so trust it for yours alone:
+unless `Uses` says less. The signer of a certified document needs `Certification`: with `Signatures`
+alone it reads `Untrusted`, with `OutsideLimits`. `Name` is what a verdict calls the source; without
+it, that's the common name in the certificate, or its organization. `TrustedCertificates` throws
+`invalid-input` at once for bytes that aren't a certificate, and the whole list is lost with it.
+`Signers` narrows it to certain certificates. An authority that issued your company's seal issued
+other companies' seals too, so trust it for yours alone:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/SignatureWorkflows.cs#trust-one-seal)]
 
@@ -498,6 +629,79 @@ must name one of them. `PoliciesOn` says whether the certificates between it and
 they do with `Path`, the default, where "any policy" (`2.5.29.32.0`) counts for them as well, and
 don't with `Signer`. The anchor's own certificate isn't checked. An empty list matches nothing, and a
 signer that falls short reads `Untrusted` with `OutsideLimits`.
+
+### Read the lists on your server
+
+This route for a JavaScript server reads the EU lists of three countries once a day, checks who published them, and
+answers which of their services could vouch for one certificate:
+
+```js
+import { trustList } from '@embedpdf/core-trust-lists';
+import { readEuTrustedLists } from '@embedpdf/core-trust-lists/eu';
+import { publisherFetch } from '@embedpdf/core-trust-lists/server';
+
+let snapshot = { version: 1, lists: [], failed: [] };
+let lists = trustList(snapshot);
+
+async function refresh() {
+  const next = await readEuTrustedLists({ fetch: publisherFetch(), countries: ['DE', 'EE', 'FR'] });
+  if (next.failed.length > 0) console.warn(next.failed);
+  // A list that didn't load this time keeps its last good copy, until its own next update.
+  const kept = snapshot.lists.filter((old) => !next.lists.some(({ list }) => list === old.list));
+  snapshot = { ...next, lists: [...next.lists, ...kept] };
+  lists = trustList(snapshot);
+}
+await refresh();
+setInterval(refresh, 24 * 3600 * 1000);
+
+const bytes = (text) => new Uint8Array(Buffer.from(text, 'base64'));
+const text = (der) => Buffer.from(der).toString('base64');
+const plain = (anchor) => ({ ...anchor, certificate: text(anchor.certificate) });
+
+export async function POST(request) {
+  const { use, at, atKind, certificate, candidates } = await request.json();
+  const answer = await lists.trustAnchors({
+    use, at, atKind, check: {},
+    certificate: bytes(certificate),
+    candidates: candidates.map(bytes),
+  });
+  return Response.json({
+    anchors: answer.anchors.map(plain),
+    missing: answer.missing,
+    candidates: answer.candidates?.map(text),
+    restrictions: answer.restrictions?.map(plain),
+  });
+}
+```
+
+In the app, this class puts each question to that route:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/SignaturePanel.cs#server-lists)]
+
+The route picks the granted services with the periods they were granted for, and passes on a list
+that didn't load as a gap, for the signers it matters to. If you send the certificates yourself
+instead, do the same: look at `failed` in the snapshot and name those lists in `Missing`, or a list
+that didn't load looks like one that vouches for nobody. Without `countries` it reads every list,
+about 33 MB.
+
+Keep `@embedpdf/core-trust-lists` up to date on the server. It holds the certificates that may sign
+the EU's list of lists, and an old version ends up refusing that list as not authentic. [Upstream's
+guide to trusted lists](https://www.embedpdf.com/docs/engine/forms/trust-lists) has the reader's
+other options.
+
+For Adobe's lists, fetch the file and read it with
+`readAdobeTrustList(bytes, { list: 'adobe/approved', engine })`. It needs an `@embedpdf/engine`
+instance, because the list is a signed PDF. Pass what it returns to
+`trustList(snapshot, { lists: ['adobe/approved'] })` in the same route. That applies the limits
+Adobe sets, which you have to apply yourself if you send the entries another way:
+
+- Only entries marked as a root become anchors, and only those Adobe allows for certified documents get the use
+  `Certification`.
+- An entry's certificate policies go in `Policies`, with `PoliciesOn` set to `Signer` when the entry says
+  `nonExplicitProcessing` and to `Path` otherwise. `TrustedCertificates` takes no policies, so this needs an
+  <xref:EmbedPDF.ISignatureTrustProvider>.
+- The files name no next update. Stop vouching from one 30 days after Adobe signed it.
+- They have no history of when an entry counted, so `Periods` can only come from the EU lists.
 
 ### Why a signer isn't trusted
 
