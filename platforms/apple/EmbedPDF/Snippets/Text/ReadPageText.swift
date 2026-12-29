@@ -34,7 +34,17 @@ for hit in try await search.findAll(SearchQuery(text: "page")) {
   _ = try await annotations.create(highlight, on: hit.page)
 }
 // snippet.end
+
+// snippet.hit
+func text(of hit: SearchHit) async throws -> String {
+  try await selection.readText(
+    in: SelectionTextRange(
+      start: SelectionTextPosition(page: hit.page, index: Int64(hit.start)),
+      end: SelectionTextPosition(page: hit.page, index: Int64(hit.start + hit.count))))
+}
+// snippet.end
 // snippet.hide
 
+for hit in try await search.findAll(SearchQuery(text: "page")).prefix(1) { print(try await text(of: hit)) }
 print("Annotations: \(try await annotations.list().count)")
 try await viewer.destroy()

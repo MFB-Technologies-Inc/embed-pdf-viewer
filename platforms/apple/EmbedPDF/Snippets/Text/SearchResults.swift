@@ -52,3 +52,23 @@ struct TappableMatches: View {
   }
 }
 // snippet.end
+
+// snippet.menu
+/// A button above the active match. Lay it over the page from the reader's `pageOverlay`.
+struct ActiveMatchButton: View {
+  let search: SearchModel
+  let page: StageVisiblePage
+  let info: PageInfo
+  let action: (SearchHit) -> Void
+
+  var body: some View {
+    if let hit = search.activeHit, hit.page == page.page, let bounds = hit.bounds {
+      let frame = page.localRect(bounds, info: info)
+      Button("Highlight") { action(hit) }
+        .buttonStyle(.borderedProminent)
+        .fixedSize()
+        .position(x: frame.midX, y: frame.minY - 24)
+    }
+  }
+}
+// snippet.end
