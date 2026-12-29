@@ -1129,8 +1129,8 @@ before loses its trust.
 ### Sign a field
 
 Use the started `viewer` and open `document` from a suspend function after setting the signer.
-`setSigner` only stores the signer. Its key is used after the document is prepared, once per signature,
-so a prompt for a fingerprint appears during `sign`.
+`setSigner` only stores the signer. Its key is used after the document is prepared, once per signature.
+`AndroidKeyStoreSigner` shows no prompt, so authenticate the user before `sign` when the key needs it.
 The `artwork` bytes are the mark's appearance and can be PDF, PNG, or JPEG.
 
 <!-- sample: FormsAndSignatures.kt#sign -->

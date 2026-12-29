@@ -298,7 +298,8 @@ fun ViewOnlyLabel(viewer: PdfViewer, document: DocumentInfo) {
 }
 ```
 
-`FORMS_FILL` and `SIGN` ask about every field. For a scope with `fields:` entries, ask `form.canFill(field)` instead.
+`FORMS_FILL` and `SIGN` ask about every field. For a scope with `fields:` entries, ask about each field instead:
+`form.canFill(field)` for filling in, `signatures.canSign(field)` for signing.
 
 ## One document at a time
 

@@ -29,8 +29,9 @@ viewer.setSigner(AndroidKeyStoreSigner(alias))
 viewer.setTrust(trustedCertificates(listOf(SignatureTrustedCertificate(companyRoot))))
 ```
 
-`setSigner` only stores the signer. Its key is used once per signature, after the document is prepared, so a prompt for a
-fingerprint appears during `sign` and not here.
+`setSigner` only stores the signer. Its key is used once per signature, after the document is prepared.
+`AndroidKeyStoreSigner` shows no prompt, so authenticate the user before `sign` when the key needs it. A
+`SignatureProvider` of your own that shows a `BiometricPrompt` shows it during `sign`.
 
 ## Choose what a signing does
 
@@ -105,6 +106,8 @@ what is about to be signed, [sign in two steps](#sign-with-a-service-in-two-step
 | The field is signed already | `operation-failed`, "already signed" in `detail` | Check `signature(field)?.signed` after `refresh()`. `finish` throws `conflict`. |
 | The field is read-only | `operation-failed` | Check `form.field(field)?.readOnly`: `canSign` answers `true` for it ([issue 232]). |
 | The scope doesn't allow it, or an earlier signature locked the field | `permission-denied` | Ask `canSign(field)` first. |
+| The Keystore key needs the user to authenticate, or is no longer valid | `permission-denied`, the reason in `detail` | `canSign` is `true` here. Authenticate the user and sign again. A key that's no longer valid needs replacing. |
+| The person cancelled the key's prompt, and your signer throws `OPERATION_CANCELLED` for it | `operation-cancelled` | Offer to sign again. |
 | A prepared signing or another `sign` is under way | `conflict` | Complete or cancel that one. |
 | No signer, an unusable `mark`, or typed text the form refuses | `invalid-input` | Read `detail`. A mark is a PNG, a JPEG or a PDF of one page. |
 | The key, its certificate or the timestamp authority failed, or the signature needs more room | `operation-failed` | Read `detail`. A certificate that belongs to another key fails here too. |
@@ -589,7 +592,7 @@ false, and a signed file must not look unsigned then. So ask `signatures()` whet
 and show "checking" while something is and there's no verdict, or while `hasPendingVerdicts()` is true.
 `hasValidationFailed()` says that a check failed.
 
-`validate(field)` checks one signature and returns its verdict, for a file with many. `verdict(field)` is the last verdict
+`validate(field)` returns the verdict of one signature. It checks them all, so it's no faster than `validate()`. `verdict(field)` is the last verdict
 of one field, or `null` before the first check. Edits that follow each other share one check after a short pause, while a
 new trust or a changed `validationRevocation` starts one at once.
 
@@ -1038,7 +1041,8 @@ still trust, covers them. `trustedCertificates` has no periods, so use a source
 of your own for this. A period includes its `from` and ends before its `until`.
 
 To turn a service's history into `periods`, let each record run until the next one starts. Before July 1, 2016 the lists used
-other statuses: under supervision, supervision in cessation and accredited count as granted then. Report a history that's
+other statuses: under supervision, supervision in cessation and accredited count as granted then. Those older records don't say whether they're for signatures or seals, so apply that
+filter only from that date on. Report a history that's
 out of order, or that you can't read, as a `NOT_UNDERSTOOD` gap and not as an anchor. An anchor matches its certificate
 byte for byte, so when a listed service had its certificate reissued under the same name and key, send the new one too.
 
@@ -1061,10 +1065,14 @@ neither rule itself. An old copy is a risk and not only stale: it can miss that 
 vouching for it.
 
 From Adobe's list, send only the entries marked as a root as `anchors`. Send the others as `candidates` and again as
-`restrictions`: leave them out, and a path through one isn't held to its limits. Every entry vouches for `SIGNATURES` and
+`restrictions`: leave them out, and a path through one isn't held to its limits. An entry with
+anything in `notUnderstood` has a limit you can't pass on, so it vouches for nobody. When its key belongs to a certificate
+on the signer's way, answer with no anchors and a `NOT_UNDERSTOOD` gap. Don't only leave it out: a path through it would
+then lose the limit. Every other entry vouches for `SIGNATURES` and
 `TIMESTAMPS`, and for `CERTIFICATION` only when Adobe allows it for certified documents. When an entry has certificate
 policies, copy them into `policies`, with `SignaturePoliciesOn.SIGNER` if it says `nonExplicitProcessing` and `PATH`
-otherwise. Adobe's files name no next update, so stop vouching from one 30 days after Adobe signed it, as upstream does.
+otherwise. Adobe's files name no next update, so stop vouching from one 30 days after Adobe signed it, as
+EmbedPDF's own list package does.
 
 ## See what changed since a signature
 

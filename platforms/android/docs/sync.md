@@ -128,7 +128,8 @@ the sender split it.
 An `AnnotationRef` belongs to one copy. To name an annotation to the others, or to your server, use
 `sync.keyOf(ref)`, and `sync.refOf(key)` to find it. Both are `null` for something that isn't
 synced, and both keep working while the exchange is paused. Both need `doc.annotate.read`. `refOf` is also `null` for an
-annotation that is deleted or waits, while its key goes on naming it, and `keyOf` needs one that's still there.
+annotation that is deleted or waits, while its key goes on naming it. `keyOf` still answers for one you deleted in
+this session.
 
 No call turns a [`SyncKey`] into text. For a log, or a row's id, make one from its parts: the page and the name of a
 `SyncKeyNamed`, or the ref of a `SyncKeyBase`. A record's `json` has the key too, also for a deletion.
@@ -165,7 +166,8 @@ It doesn't know your transport's limit, so split the text yourself for a smaller
 
 Your server can keep the shared copy without opening the PDF. Store one row for each record's `key`, deletions
 included, and replace it when a newer record comes: in the record's JSON, a higher `rev.n`, or the same `n` and a
-`rev.session` that sorts later. Hand all the rows to a copy that joins as one snapshot, to apply before the live
+`rev.session` that sorts later. Store the files in `resources` too, by their id: a snapshot must carry every file
+its records name and no other, or it's refused with `invalid-input`. Hand all the rows to a copy that joins as one snapshot, to apply before the live
 changes.
 
 ### Restore a saved snapshot

@@ -494,7 +494,7 @@ groups, a field filled in or emptied at that very moment makes `finish` prepare 
 | Throws | When |
 |---|---|
 | `not-found` | No signature field is left for this person, or the one you named doesn't exist. |
-| `permission-denied` | The field isn't theirs to sign, or `certify` without `doc.sign.certify`. |
+| `permission-denied` | The field isn't theirs to sign, or `certify` without `doc.sign.certify`. A Keystore key that needs the user to authenticate, or is no longer valid, throws it too. |
 | `invalid-input` | There's no signer. |
 | `conflict` | The field is signed, another `finish` or a prepared signing is under way, or the form kept changing. |
 | `operation-failed` | The key or the timestamp authority failed, or a script in the form didn't run to its end during the check. A key prompt the person cancels throws `operation-cancelled`. |
