@@ -50,6 +50,11 @@ you to show.
 > that make one extension read as another. The `name` on a downloaded ``AttachmentContent`` has both
 > taken out. It can still hold a path, so take its last component and choose the folder yourself.
 
+Only ``AttachmentCapability/download(_:)`` cleans it, so clean a name before you list it too. Otherwise a program can
+read as `invoiceexe.pdf`:
+
+@Snippet(path: "EmbedPDF/Snippets/AttachmentsAndMetadata/CleanAFileName")
+
 ### Add, download and remove
 
 ``AttachmentCapability/add(_:)`` takes your bytes as `Data`, with a `name` for each file. A name the
@@ -147,6 +152,9 @@ Many PDFs carry their metadata twice: in the Info dictionary, and as XML in an X
 the Info dictionary only. An update writes both, so an app that prefers the XMP sees your change. A file
 without XMP doesn't get any, and XMP that isn't valid XML is left as it is. Of your own keys, only ones
 the XMP already has are kept in step.
+
+> Warning: Everything else in the XMP stays, also after a `.rewrite`. An editing history in it can still name
+> people and apps, so clearing `author` and `creator` doesn't make a file anonymous.
 
 ### Events
 
