@@ -213,6 +213,29 @@ Here `data` holds the bytes of a PDF you've read, from a file or the network:
 
 <doc:Plugins> lists every plugin, what it needs beside it, and what your app provides.
 
+## From a PDF to a saved copy
+
+Here is one document without a view, from opening it to saving a copy. `url` is the PDF and `output` is where
+the copy goes:
+
+@Snippet(path: "EmbedPDF/Snippets/GettingStarted/WalkThroughADocument")
+
+Each step has a guide: <doc:OpeningAndSaving>, <doc:Rendering>, <doc:Text> for reading and searching, and
+<doc:Annotations>.
+
+## When something doesn't show up
+
+| You see | The mistake | The fix |
+|---|---|---|
+| Making the ``PDFViewer`` throws ``PDFError/Code/operationFailed``, with `requires capability "interaction"` | A plugin is missing that another one needs | Add the one it names. <doc:Plugins> has the list. The advice in the message about `interactionPlugin()` is for JavaScript |
+| An accessor throws ``PDFError/Code/unsupported``, with `No capability "search"` | The plugin isn't in the configuration | Add its builder method |
+| A failed tab, or `.failed` in a reader, for a file that's there | On macOS, no sandbox entitlement. On iOS, no security-scoped access | The section on macOS above, or <doc:OpeningAndSaving> |
+| Tool buttons that stay disabled, or a panel that stays empty | Nothing runs the model's `task()` | Run it in a `.task` of your view. The package's own views do it for their model |
+| Nothing at all | A document was opened before ``PDFViewer/start()`` returned | Await `start()` first |
+
+The last one is easy to miss. An open before `start()` isn't refused, and much of the viewer works anyway, but the
+plugins do their setup in it.
+
 ## Run the sample app
 
 The project's repository has a small SwiftUI app for iOS around `PDFReaderView`, with a tool picker, notes, undo, an
