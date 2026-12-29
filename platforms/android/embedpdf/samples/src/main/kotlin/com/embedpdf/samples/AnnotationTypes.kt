@@ -1,5 +1,6 @@
 package com.embedpdf.samples
 
+import android.content.ActivityNotFoundException
 import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -365,6 +366,8 @@ fun SaveAttachedFile(session: PdfReaderModel.Session, ref: AnnotationRef) {
                         save.launch(file.name.substringAfterLast('/').substringAfterLast('\\').ifBlank { "attachment" })
                     } catch (e: PdfException) {
                         Log.w("Reader", e.detail)
+                    } catch (e: ActivityNotFoundException) {
+                        Log.w("Reader", "no app for choosing a file", e) // some managed devices
                     }
                 }
             }
