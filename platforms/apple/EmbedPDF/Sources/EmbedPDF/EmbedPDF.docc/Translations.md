@@ -41,7 +41,12 @@ in the log.
 @Snippet(path: "EmbedPDF/Snippets/Translations/TranslateCommands", slice: "strings")
 
 ``I18nCapability/addTranslations(_:to:)`` adds strings to a registered language, or replaces the
-package's under the same key. The keys for command labels are `commands.zoom.in`, `commands.page.next`
+package's under the same key. To add a whole language while the app runs, pass a ``LocalePack`` to
+``I18nCapability/register(_:)``, which replaces the pack of a code you've registered before.
+``Registration/unregister()`` on what it returns takes the language out again. Switch to another one first: the
+current language stays the current one, with its strings gone.
+
+The keys for command labels are `commands.zoom.in`, `commands.page.next`
 and so on.
 
 ### Your own commands
