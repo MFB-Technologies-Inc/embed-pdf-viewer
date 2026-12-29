@@ -81,6 +81,9 @@ your own pages, call ``LinkCapability/registerTapHandler()`` once per document; 
 Under ``ToolID/link``, and any other tool that selects links without enabling `link-nav`, a tap selects the link, to
 move it or give it another target, and doesn't follow it.
 
+A PDF can store a link's place without an action. It reads as the same `.goto`, its `hasAction` is `false`, and it answers `.revealed`
+with the actions plugin installed too.
+
 ### Hear every followed link
 
 ``LinkCapability/events`` delivers `.activated` for each link followed through the plugin, by a tap, by a button of yours
