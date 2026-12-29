@@ -280,7 +280,8 @@ fun <T> PdfViewer.follow(read: suspend () -> T): Flow<T> = channelFlow {
 
 In a composable, collect it with
 `remember(stage) { viewer.follow { stage.zoomMode() } }.collectAsState(null)`. Each revision costs one read, and a scroll sends
-many, so keep `read` to a call or two.
+many, so keep `read` to a call or two. Get the capability before, not inside `read`: for a closed document `viewer.stage(document)` throws
+`NOT_FOUND`, which `follow` passes on.
 
 ### Events of each plugin
 
