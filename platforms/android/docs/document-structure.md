@@ -869,7 +869,8 @@ twice safely. After an error, read the document again before you repeat a call.
 An edit that arrives through [sync](sync.md) adds no step, so nobody can undo someone else's work here.
 
 Undoing is checked like any edit, against what the user may do now. It needs the permission the edit
-needed, except that undoing a new annotation takes the permission to delete it.
+needed, except that undoing a new annotation takes the permission to delete it. Undoing an import that restored the authors takes
+`doc.annotate.modify` and `doc.annotate.import` instead.
 
 ### When undo ends
 
