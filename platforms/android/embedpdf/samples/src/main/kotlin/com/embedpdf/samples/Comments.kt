@@ -1,6 +1,7 @@
 package com.embedpdf.samples
 
 import com.embedpdf.AnnotationColor
+import com.embedpdf.AnnotationCommonFields
 import com.embedpdf.AnnotationCommentThread
 import com.embedpdf.AnnotationEventCreated
 import com.embedpdf.AnnotationEventDeleted
@@ -9,6 +10,7 @@ import com.embedpdf.AnnotationEventThreadChanged
 import com.embedpdf.AnnotationEventUpdated
 import com.embedpdf.AnnotationNoteIcon
 import com.embedpdf.AnnotationRef
+import com.embedpdf.AnnotationReply
 import com.embedpdf.AnnotationRichText
 import com.embedpdf.AnnotationSubtype
 import com.embedpdf.AnnotationThreadStatus
@@ -171,6 +173,23 @@ suspend fun answerAThread(viewer: PdfViewer, document: DocumentInfo, thread: Ann
     // endregion
 }
 
+/** Answers a comment with a reply that has a style of its own, and takes one out of its thread. */
+suspend fun writeAReply(viewer: PdfViewer, document: DocumentInfo, comment: AnnotationRef, text: AnnotationRichText): AnnotationRef {
+    // region own-reply
+    val annotations = viewer.annotations(document)
+    val answered = annotations.get(comment) ?: error("the comment is gone")
+    val reply = annotations.create(
+        NoteAnnotationDraft(
+            rect = Rect(x = answered.rect.x, y = answered.rect.y, width = 20.0, height = 20.0),
+            richText = Nullable.Value(text),
+            common = AnnotationCommonFields(reply = Nullable.Value(AnnotationReply(comment))),
+        ),
+        page = answered.page, // a reply on another page throws invalid-input
+    )
+    // endregion
+    return reply
+}
+
 /** Deletes a thread, or says which comment is in the way. */
 suspend fun deleteAThread(viewer: PdfViewer, document: DocumentInfo, thread: AnnotationCommentThread) {
     // region delete
@@ -259,4 +278,38 @@ suspend fun finishAReview(viewer: PdfViewer, document: DocumentInfo): ByteArray?
     val reviewed = viewer.save(document, SaveMode.INCREMENTAL)
     // endregion
     return reviewed
+}
+
+/** Each reviewer's latest state on the thread of [comment], by name. */
+suspend fun latestVerdicts(viewer: PdfViewer, document: DocumentInfo, comment: AnnotationRef): Map<String, String> {
+    // region latest-verdicts
+    val annotations = viewer.annotations(document)
+    val root = annotations.threads.thread(comment)?.root?.annotationRef
+    val latest = mutableMapOf<String, String>()
+    // A state can answer the one before it instead of the comment, so ask which thread each is in.
+    for (note in annotations.list().sortedBy { it.modifiedAt ?: 0 }) {
+        val state = note.note?.takeIf { it.stateModel == "review" }?.state ?: continue
+        if (annotations.threads.thread(note.annotationRef)?.root?.annotationRef != root) continue
+        latest[note.author ?: "unknown"] = state
+    }
+    val verdicts = latest.filterValues { it != "none" } // "none" takes a state back
+    // endregion
+    return verdicts
+}
+
+/** Tells the user when somebody answers a thread they started. */
+suspend fun noticeAnswers(viewer: PdfViewer, document: DocumentInfo, displayName: String, notify: (String) -> Unit) {
+    // region answers
+    val annotations = viewer.annotations(document)
+    annotations.observeEvents().filterIsInstance<AnnotationEventCreated>().collect { created ->
+        val answer = created.event.annotationInfo
+        // Review states and marks answer a comment too. Parts of a group name another annotation as well.
+        if (answer.inReplyTo == null || answer.note?.stateModel != null) return@collect
+        val thread = annotations.threads.thread(answer.annotationRef) ?: return@collect
+        if (thread.replies.none { it.annotationRef == answer.annotationRef }) return@collect
+        if (thread.root.author == displayName && answer.author != displayName) {
+            notify("${answer.author ?: "Someone"} answered: ${answer.contents.orEmpty()}")
+        }
+    }
+    // endregion
 }

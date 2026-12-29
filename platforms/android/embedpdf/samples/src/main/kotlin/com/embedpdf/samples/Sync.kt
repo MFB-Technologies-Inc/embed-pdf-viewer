@@ -19,9 +19,11 @@ import com.embedpdf.parseSyncAnswer
 import com.embedpdf.parseSyncChange
 import com.embedpdf.parseSyncSnapshot
 import com.embedpdf.serverSync
+import com.embedpdf.splitSyncSnapshot
 import com.embedpdf.stringifySyncChange
 import com.embedpdf.stringifySyncSnapshot
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -29,6 +31,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -73,6 +76,15 @@ suspend fun catchUpALateCopy(viewer: PdfViewer, document: DocumentInfo, joining:
 
     // On the copy that joins, opened from the same bytes:
     joining.clientSync(copy).apply(parseSyncSnapshot(text))
+    // endregion
+}
+
+/** Moves a snapshot that is too large for one message. */
+suspend fun moveInParts(source: DocumentSync.Client, target: DocumentSync.Client) {
+    // region split
+    val parts: List<String> = splitSyncSnapshot(source.snapshot()).map(::stringifySyncSnapshot)
+    // Store or send all of them together. On the other copy, in the same order:
+    for (part in parts) target.apply(parseSyncSnapshot(part))
     // endregion
 }
 
@@ -131,6 +143,36 @@ suspend fun submitToServer(
     }
     // endregion
 }
+
+// region receive-rows
+/** Rows your server accepted, as snapshot text, and their place in the document's stream. */
+class ServerRows(val position: Int, val text: String)
+
+/**
+ * Loads every row the server has, then applies what it accepts after that. `follow` is your transport: the
+ * rows accepted after a position, in order. Run it beside the function that sends.
+ */
+suspend fun receiveRows(
+    sync: DocumentSync.Server,
+    load: suspend () -> ServerRows,
+    follow: (position: Int) -> Flow<ServerRows>,
+) {
+    val start = load()
+    sync.apply(parseSyncSnapshot(start.text))
+    var position = start.position
+    while (true) {
+        try {
+            follow(position).collect { rows ->
+                sync.apply(parseSyncSnapshot(rows.text))
+                position = rows.position // only now: rows that failed to apply are read again
+            }
+        } catch (e: IOException) {
+            println("the connection broke: $e")
+        }
+        delay(2_000)
+    }
+}
+// endregion
 
 /** Opens a server-ordered document that keeps its unconfirmed edits. The caller closes the viewer. */
 suspend fun openWithStorage(bytes: ByteArray, userId: String, storage: SyncStorage): PdfViewer {

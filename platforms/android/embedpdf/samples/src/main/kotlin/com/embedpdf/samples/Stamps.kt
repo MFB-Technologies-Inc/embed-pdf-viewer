@@ -4,6 +4,16 @@ import android.content.ContentResolver
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
+import android.util.Log
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import com.embedpdf.AnnotationDuplicateOptions
 import com.embedpdf.AnnotationRef
 import com.embedpdf.AnnotationStampFit
@@ -12,6 +22,7 @@ import com.embedpdf.AnnotationStampSource
 import com.embedpdf.DocumentInfo
 import com.embedpdf.Nullable
 import com.embedpdf.PageRef
+import com.embedpdf.PdfException
 import com.embedpdf.PdfViewer
 import com.embedpdf.Point
 import com.embedpdf.Rect
@@ -28,11 +39,14 @@ import com.embedpdf.StampLibraryPatch
 import com.embedpdf.StampMarkInk
 import com.embedpdf.StampMarkText
 import com.embedpdf.annotations
+import com.embedpdf.models.PdfReaderModel
+import com.embedpdf.pageEdit
 import com.embedpdf.stamps
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -223,3 +237,75 @@ suspend fun drawingOfAStamp(viewer: PdfViewer, document: DocumentInfo, page: Pag
     // endregion
     return pdf
 }
+
+/** The bytes of the shipped stamps in the device's language, or in English. */
+suspend fun shippedStamps(context: Context): ByteArray {
+    // region stamp-language
+    val shipped = setOf("en", "de", "nl", "fr", "es", "zh", "sv", "ja")
+    val locales = context.resources.configuration.locales
+    val language = (0 until locales.size()).map { locales[it].language }.firstOrNull { it in shipped } ?: "en"
+    val bytes = withContext(Dispatchers.IO) { context.assets.open("stamps-$language.pdf").use { it.readBytes() } }
+    // endregion
+    return bytes
+}
+
+/** Places a page of [source] on a page of [target]. */
+suspend fun placeAPage(viewer: PdfViewer, source: DocumentInfo, from: PageRef, target: DocumentInfo, to: PageRef): AnnotationRef {
+    // region page-as-stamp
+    val drawing = viewer.pageEdit(source).extract(listOf(from)) // a one-page PDF
+    val ref = viewer.annotations(target).drafts.placeStamp(
+        AnnotationStampSource(drawing),
+        AnnotationStampPlacement(page = to, center = Point(x = 150.0, y = 150.0)),
+        targetWidth = 200.0,
+    )
+    // endregion
+    return ref
+}
+
+/** Arms the stamp called [name], and shows as on while it's armed. */
+// region stamp-button
+@Composable
+fun StampButton(session: PdfReaderModel.Session, library: String, name: String) {
+    val scope = rememberCoroutineScope()
+    var stamp by remember(session, library, name) { mutableStateOf<StampAsset?>(null) }
+    var armed by remember(session) { mutableStateOf<String?>(null) }
+    LaunchedEffect(session, library, name) {
+        try {
+            val stamps = session.viewer.stamps()
+            suspend fun find() {
+                // The name is the same in every language, and the label isn't.
+                stamp = stamps.assets(StampAssetFilter(libraryId = library)).firstOrNull { it.name == name }
+            }
+            coroutineScope {
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    stamps.observeEvents().collect { event ->
+                        when (event) {
+                            is StampEventLibraryChanged -> find()
+                            is StampEventArmChanged -> if (event.documentId == session.document.id) armed = event.asset?.id
+                            else -> Unit
+                        }
+                    }
+                }
+                find()
+                armed = stamps.armedAsset(session.document)?.id
+            }
+        } catch (e: PdfException) {
+            Log.w("Reader", e.detail)
+        }
+    }
+    val found = stamp ?: return
+    FilterChip(
+        selected = armed == found.id,
+        onClick = {
+            scope.launch {
+                try {
+                    toggleAStamp(session.viewer, session.document, found)
+                } catch (e: PdfException) {
+                    Log.w("Reader", e.detail)
+                }
+            }
+        },
+        label = { Text(found.label) },
+    )
+}
+// endregion

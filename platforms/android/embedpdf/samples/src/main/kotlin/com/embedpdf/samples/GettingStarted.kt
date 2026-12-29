@@ -1,6 +1,7 @@
 package com.embedpdf.samples
 
 import android.app.Application
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
@@ -26,16 +27,24 @@ import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.embedpdf.AnnotationColor
+import com.embedpdf.HighlightAnnotationDraft
 import com.embedpdf.PdfViewer
+import com.embedpdf.RenderConfig
+import com.embedpdf.RenderPageOptions
 import com.embedpdf.SearchConfig
 import com.embedpdf.SearchQuery
 import com.embedpdf.ToolId
 import com.embedpdf.ViewerConfigBuilder
+import com.embedpdf.annotations
 import com.embedpdf.compose.PdfReader
 import com.embedpdf.models.PdfReaderModel
+import com.embedpdf.geometry
 import com.embedpdf.pageNavigator
+import com.embedpdf.render
 import com.embedpdf.search
 import java.io.IOException
+import java.io.OutputStream
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.DelicateCoroutinesApi
@@ -195,6 +204,36 @@ fun ReaderWithToolbar(model: ReaderViewModel = viewModel(), onShare: (PdfReaderM
             }
             PdfReader(model.reader, Modifier.weight(1f), onError = { error -> Log.w("Reader", error.detail) })
         }
+    }
+    // endregion
+}
+
+/** From a PDF to a marked copy of it, with no interface. */
+suspend fun markFirstMatch(bytes: ByteArray, preview: OutputStream): ByteArray {
+    // region start-to-end
+    val config = ViewerConfigBuilder().render(RenderConfig()).search(SearchConfig()).interaction().annotation()
+    return PdfViewer(config).use { viewer ->
+        viewer.start()
+        val document = viewer.open(bytes, name = "report.pdf")
+
+        val first = viewer.pages(document).first()
+        // Turned as the file stores the page. The width is that of the turned picture.
+        val options = RenderPageOptions(width = 1000.0, rotation = first.geometry.turn)
+        val picture = viewer.render(document).renderPage(first.page, options)
+        picture.image.toBitmap().compress(Bitmap.CompressFormat.PNG, 100, preview)
+
+        val hit = viewer.search(document).findAll(SearchQuery(text = "total")).firstOrNull()
+        if (hit != null) {
+            viewer.annotations(document).create(
+                HighlightAnnotationDraft(quadPoints = hit.segments.map { it.quad }, color = AnnotationColor("#ffd400")),
+                page = hit.page,
+            )
+        }
+
+        val marked = viewer.save(document)
+        viewer.close(document)
+        viewer.destroy()
+        marked
     }
     // endregion
 }

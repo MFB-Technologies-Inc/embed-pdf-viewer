@@ -1,6 +1,8 @@
 package com.embedpdf.samples
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -12,10 +14,39 @@ import android.print.PrintAttributes
 import android.print.PrintDocumentAdapter
 import android.print.PrintDocumentInfo
 import android.print.PrintManager
+import android.provider.DocumentsContract
 import android.system.Os
+import android.util.Log
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.draganddrop.dragAndDropTarget
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draganddrop.DragAndDropEvent
+import androidx.compose.ui.draganddrop.DragAndDropTarget
+import androidx.compose.ui.draganddrop.mimeTypes
+import androidx.compose.ui.draganddrop.toAndroidDragEvent
+import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
 import com.embedpdf.AnnotationEventCreated
 import com.embedpdf.AnnotationEventDeleted
+import com.embedpdf.AnnotationEventDraftChanged
+import com.embedpdf.AnnotationEventEditingChanged
 import com.embedpdf.AnnotationEventReordered
 import com.embedpdf.AnnotationEventUpdated
 import com.embedpdf.ContentResolverDocumentFetcher
@@ -45,8 +76,10 @@ import com.embedpdf.history
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.concurrent.thread
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -56,12 +89,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 // Opening and saving: bytes, URLs, content Uris, passwords, saving and the
 // editing layer.
@@ -260,14 +295,25 @@ suspend fun closeAndShutDown(viewer: PdfViewer, document: DocumentInfo) {
 
 // region unsaved-changes
 class UnsavedChanges {
-    private val _hasChanges = MutableStateFlow(false)
-    val hasChanges: StateFlow<Boolean> = _hasChanges.asStateFlow()
+    private val _lastChange = MutableStateFlow<Any?>(null)
+
+    /** Another object for each change, and `null` once everything is saved. */
+    val lastChange: StateFlow<Any?> = _lastChange.asStateFlow()
+
+    // Here and not in rememberSaveable, which would bring them back without the edits after the system ended the app.
+    val step = mutableStateOf(Leaving.NO)
+    val problem = mutableStateOf("")
+
+    fun changed() { _lastChange.value = Any() }
+    fun forget() { _lastChange.value = null }
 
     /** Run it in one coroutine for as long as the document is open, and cancel that to stop. */
     suspend fun observe(viewer: PdfViewer, document: DocumentInfo) {
         val annotations = viewer.annotations(document).observeEvents().filter { event ->
             event is AnnotationEventCreated || event is AnnotationEventUpdated ||
-                event is AnnotationEventDeleted || event is AnnotationEventReordered
+                event is AnnotationEventDeleted || event is AnnotationEventReordered ||
+                // Something being drawn or typed, before it's an annotation.
+                event is AnnotationEventDraftChanged || event is AnnotationEventEditingChanged
         }
         val form = viewer.form(document).observeEvents().filter { event ->
             event is FormEventValueChanged || event is FormEventFieldCreated ||
@@ -278,21 +324,20 @@ class UnsavedChanges {
         }
         // Bringing back something deleted has no event of its own. Undone covers redo too.
         val undone = viewer.history(document).observeEvents().filter { it is HistoryEventUndone }
-        merge(annotations, form, pages, undone).collect { _hasChanges.value = true }
+        merge(annotations, form, pages, undone).collect { changed() }
     }
 
     private val saving = Mutex()
 
     // One at a time, or an older save could finish last and replace a newer one.
-    suspend fun save(viewer: PdfViewer, document: DocumentInfo, output: File) = saving.withLock {
-        // Cleared first, so a change made while the save runs sets it again.
-        val hadChanges = _hasChanges.getAndUpdate { false }
-        try {
-            val bytes = viewer.save(document)
-            writeWhole(output, bytes)
-        } catch (e: Throwable) {
-            if (hadChanges) _hasChanges.value = true
-            throw e
+    suspend fun save(viewer: PdfViewer, document: DocumentInfo, output: File) {
+        saving.withLock {
+            val change = _lastChange.value
+            writeWhole(output, viewer.save(document))
+            // A shape the user is still clicking isn't in the file, so the flag stays.
+            if (viewer.annotations(document).drafts.hasCreationAwaitingClick()) throw IOException("a shape isn't finished yet")
+            // Only now, so a save that fails or is cancelled leaves it. A change made meanwhile stays unsaved.
+            _lastChange.compareAndSet(change, null)
         }
     }
 }
@@ -417,6 +462,193 @@ class PdfPrintAdapter(private val pdf: ByteArray, private val name: String) : Pr
                 if (cancel.isCanceled) result.onWriteCancelled() else result.onWriteFailed(e.message)
             }
         }
+    }
+}
+// endregion
+
+// region save-as
+/** Asks where to save, then writes the document there. [scope] outlives the screen, such as a viewModelScope. */
+@Composable
+fun SaveAsButton(viewer: PdfViewer, document: DocumentInfo, scope: CoroutineScope, onSaved: (Uri) -> Unit, onFailed: (Exception) -> Unit) {
+    val resolver = LocalContext.current.applicationContext.contentResolver
+    val place = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult // the user cancelled
+        scope.launch {
+            try {
+                writeTo(resolver, uri, viewer.save(document))
+                onSaved(uri)
+            } catch (e: Exception) {
+                withContext(NonCancellable) { deleteIfEmpty(resolver, uri) }
+                ensureActive()
+                onFailed(e)
+            }
+        }
+    }
+    val canSave by remember(viewer, document.id) { viewer.follow { viewer.canDownload(document) } }.collectAsState(false)
+    val name = document.name ?: "document"
+    TextButton(
+        enabled = canSave,
+        onClick = {
+            try {
+                place.launch(if (name.endsWith(".pdf", ignoreCase = true)) name else "$name.pdf")
+            } catch (e: ActivityNotFoundException) {
+                onFailed(e) // some managed devices have no app for choosing a place
+            }
+        },
+    ) { Text("Save as…") }
+}
+
+/** The dialog makes the file before the save runs. One with something in it is a file the user chose to replace. */
+suspend fun deleteIfEmpty(resolver: ContentResolver, uri: Uri) = withContext(Dispatchers.IO) {
+    try {
+        val length = resolver.openAssetFileDescriptor(uri, "r")?.use { it.length }
+        if (length == 0L) DocumentsContract.deleteDocument(resolver, uri)
+    } catch (e: Exception) {
+        Log.w("Save", "the empty file stays", e)
+    }
+}
+
+suspend fun writeTo(resolver: ContentResolver, uri: Uri, bytes: ByteArray) = withContext(Dispatchers.IO) {
+    // "wt" empties the file first, so a shorter save leaves nothing of the old one.
+    val stream = resolver.openOutputStream(uri, "wt") ?: throw IOException("nothing to write to at $uri")
+    stream.use { it.write(bytes) }
+}
+// endregion
+
+// region ask-to-close
+enum class Leaving { NO, ASKING, SAVING, CLOSING }
+
+/** [hasDrafts] is whether text in an open editor isn't in the document yet, which no event tells. */
+@Composable
+fun AskBeforeClosing(
+    changes: UnsavedChanges,
+    hasDrafts: () -> Boolean,
+    save: suspend () -> Unit,
+    close: suspend () -> Unit,
+    screen: @Composable (onClose: () -> Unit) -> Unit,
+) {
+    // Kept in `changes` through a rotation, which starts the effect again.
+    var step by changes.step
+    var problem by changes.problem
+    LaunchedEffect(changes, step) {
+        when (step) {
+            Leaving.SAVING -> {
+                val failure = try {
+                    save()
+                    // Once more for a change made meanwhile. Not in a loop: a script in the PDF can change something at every save.
+                    if (changes.lastChange.value != null) save()
+                    when {
+                        hasDrafts() -> "the form doesn't take some of the text"
+                        changes.lastChange.value != null -> "the document changed again while it was saved"
+                        else -> null
+                    }
+                } catch (e: Exception) {
+                    e.message ?: "$e"
+                }
+                // After Cancel nothing may close. A timeout inside save isn't that, and gets a message.
+                currentCoroutineContext().ensureActive()
+                if (step != Leaving.SAVING) return@LaunchedEffect // Cancel, and no frame since
+                problem = failure?.let { "Not everything is saved: $it" }.orEmpty()
+                step = if (failure == null) Leaving.CLOSING else Leaving.ASKING
+            }
+            Leaving.CLOSING -> close()
+            else -> Unit
+        }
+    }
+    fun leave() {
+        if (step != Leaving.NO) return // a second tap
+        problem = ""
+        step = if (changes.lastChange.value != null || hasDrafts()) Leaving.ASKING else Leaving.CLOSING
+    }
+
+    BackHandler { leave() }
+    screen { leave() }
+    if (step != Leaving.ASKING && step != Leaving.SAVING) return
+    val isSaving = step == Leaving.SAVING
+    AlertDialog(
+        onDismissRequest = { step = Leaving.NO },
+        title = { Text("Save your changes?") },
+        text = { Text(if (isSaving) "Saving…" else problem) },
+        confirmButton = {
+            TextButton(enabled = !isSaving, onClick = { step = Leaving.SAVING }) { Text("Save") }
+        },
+        dismissButton = {
+            TextButton(onClick = { step = Leaving.NO }) { Text("Cancel") }
+            TextButton(enabled = !isSaving, onClick = { step = Leaving.CLOSING }) { Text("Discard") }
+        },
+    )
+}
+// endregion
+
+// region drop-to-open
+@Composable
+fun Modifier.opensDroppedPdf(onDrop: suspend (Uri) -> Unit): Modifier {
+    val activity = LocalActivity.current
+    val scope = rememberCoroutineScope()
+    val latest by rememberUpdatedState(onDrop)
+    val target = remember(activity) {
+        object : DragAndDropTarget {
+            override fun onDrop(event: DragAndDropEvent): Boolean {
+                val drop = event.toAndroidDragEvent()
+                val uri = drop.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri ?: return false
+                // Another app's file can be read only between this and the release.
+                val access = activity?.requestDragAndDropPermissions(drop)
+                scope.launch {
+                    try {
+                        latest(uri) // viewer.open(uri), with a ContentResolverDocumentFetcher
+                    } catch (e: PdfException) {
+                        Log.w("Reader", e.detail) // not a PDF, say
+                    } finally {
+                        access?.release()
+                    }
+                }
+                return true
+            }
+        }
+    }
+    return dragAndDropTarget({ "application/pdf" in it.mimeTypes() }, target)
+}
+// endregion
+
+// region unsaved-title
+@Composable
+fun DocumentTitle(name: String, changes: UnsavedChanges, onSave: () -> Unit) {
+    val lastChange by changes.lastChange.collectAsState()
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        // The dot stays until the file is written.
+        Text(if (lastChange != null) "● $name" else name, Modifier.weight(1f))
+        TextButton(onClick = onSave, enabled = lastChange != null) { Text("Save") }
+    }
+}
+// endregion
+
+// region upload
+/** Returns once the server has the file, and throws when it doesn't. */
+suspend fun upload(address: URL, token: String, bytes: ByteArray) {
+    val connection = address.openConnection() as HttpURLConnection
+    withTimeoutOrNull(60.seconds) {
+        suspendCancellableCoroutine<Unit> { waiting ->
+            // A write that hangs ignores an interrupt. It ends when the connection does.
+            waiting.invokeOnCancellation { thread { connection.disconnect() } }
+            thread(name = "upload") { waiting.resumeWith(runCatching { send(connection, token, bytes) { waiting.isActive } }) }
+        }
+    } ?: throw IOException("the upload took too long")
+}
+
+private fun send(connection: HttpURLConnection, token: String, bytes: ByteArray, isWanted: () -> Boolean) {
+    try {
+        connection.requestMethod = "PUT"
+        connection.doOutput = true
+        connection.connectTimeout = 15_000
+        connection.readTimeout = 30_000
+        connection.setFixedLengthStreamingMode(bytes.size)
+        connection.setRequestProperty("Content-Type", "application/pdf")
+        connection.setRequestProperty("Authorization", "Bearer $token")
+        connection.outputStream.use { if (isWanted()) it.write(bytes) }
+        if (!isWanted()) return // asking for the answer now could connect again
+        if (connection.responseCode !in 200..299) throw IOException("the server answered ${connection.responseCode}")
+    } finally {
+        connection.disconnect()
     }
 }
 // endregion

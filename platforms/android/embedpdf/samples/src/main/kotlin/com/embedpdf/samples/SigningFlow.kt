@@ -11,14 +11,22 @@ import com.embedpdf.PageRef
 import com.embedpdf.PdfViewer
 import com.embedpdf.Rect
 import com.embedpdf.RenderConfig
+import com.embedpdf.SaveMode
 import com.embedpdf.SignatureConfig
+import com.embedpdf.SignatureFinishResultSigned
+import com.embedpdf.SignatureMarkSource
 import com.embedpdf.SignatureMode
+import com.embedpdf.SignaturePlaceTargetField
+import com.embedpdf.SignatureSigner
 import com.embedpdf.StageConfig
 import com.embedpdf.StageRevealOptions
 import com.embedpdf.SyncIdentity
+import com.embedpdf.TrustAnchors
 import com.embedpdf.ViewerConfig
 import com.embedpdf.ViewerConfigBuilder
 import com.embedpdf.form
+import com.embedpdf.setSigner
+import com.embedpdf.setTrust
 import com.embedpdf.signatures
 import com.embedpdf.stage
 import kotlinx.coroutines.CoroutineStart
@@ -166,4 +174,65 @@ suspend fun goToWhatIsLeft(viewer: PdfViewer, document: DocumentInfo): Boolean {
     form.focus(next.fieldRef)
     // endregion
     return true
+}
+
+/** The sender's scope: place fields for both parties, and change nothing they fill in. */
+fun senderScope(): List<String> {
+    // region sender-scope
+    val scope = listOf(
+        "doc.open",
+        "doc.render",
+        "doc.annotate.read",
+        "doc.annotate.modify", // to move, resize and restyle the boxes
+        "doc.forms.modify",
+        "doc.download",
+        "fields:set-group:group=buyer",
+        "fields:set-group:group=seller",
+        "fields:set-group:all", // only when some fields are for anyone
+    )
+    // endregion
+    return scope
+}
+
+/** The seller signs the file the buyer's viewer saved, and a viewer of your own checks the result. */
+suspend fun signAsTheSeller(
+    signedByBuyer: ByteArray,
+    seller: SyncIdentity,
+    sellersKey: SignatureSigner,
+    mark: ByteArray,
+    groups: List<FormGroupInput>,
+    companyRoot: ByteArray,
+): ByteArray? {
+    // region second-signer
+    val viewer = PdfViewer(signerConfig(seller, "seller"))
+    val finished = try {
+        viewer.start()
+        viewer.setSigner(sellersKey)
+        val document = viewer.open(signedByBuyer, name = "contract.pdf")
+        viewer.form(document).setGroups(groups)
+        viewer.form(document).prefill()
+        val signatures = viewer.signatures(document)
+        signatures.refresh()
+        val field = signatures.unsignedFields().firstOrNull { signatures.canSign(it.field) }?.field ?: return null
+        signatures.place(SignatureMarkSource(mark), SignaturePlaceTargetField(field))
+        // Incomplete means the seller has something left to fill in. Nothing is signed then.
+        if (signatures.finish() !is SignatureFinishResultSigned) return null
+        viewer.save(document, SaveMode.INCREMENTAL)
+    } finally {
+        viewer.close()
+    }
+
+    val checker = PdfViewer(ViewerConfigBuilder().interaction().form(FormConfig()).signature(SignatureConfig()))
+    try {
+        checker.start()
+        checker.setTrust(TrustAnchors.fromBytes(companyRoot))
+        val document = checker.open(finished, name = "contract.pdf")
+        for (verdict in checker.signatures(document).validate()) {
+            println("${verdict.signature.fieldName}: ${verdict.shownSummary}, ${verdict.signerName}")
+        }
+    } finally {
+        checker.close()
+    }
+    return finished
+    // endregion
 }

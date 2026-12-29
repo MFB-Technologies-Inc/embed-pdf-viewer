@@ -1,6 +1,14 @@
 package com.embedpdf.samples
 
+import android.util.Log
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import com.embedpdf.AnnotationCaptionPosition
+import com.embedpdf.AnnotationEventResynced
+import com.embedpdf.AnnotationEventSelectionChanged
+import com.embedpdf.AnnotationEventUpdated
 import com.embedpdf.AnnotationLineLeader
 import com.embedpdf.AnnotationRef
 import com.embedpdf.CreateMeasurementInput
@@ -33,9 +41,12 @@ import com.embedpdf.ViewerConfig
 import com.embedpdf.ViewerConfigBuilder
 import com.embedpdf.annotations
 import com.embedpdf.measurement
+import com.embedpdf.models.PdfReaderModel
 import com.embedpdf.toolSwitcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 // Measurements: drawing them, setting a page's scale and reading values.
@@ -221,3 +232,35 @@ suspend fun moveTheCaption(viewer: PdfViewer, document: DocumentInfo, distance: 
     )
     // endregion
 }
+
+/** The value of the selected measurement, kept right while people edit. */
+// region selected-value
+@Composable
+fun SelectedValue(session: PdfReaderModel.Session) {
+    val label by produceState<String?>(null, session) {
+        try {
+            val annotations = session.viewer.annotations(session.document)
+            val measurement = session.viewer.measurement(session.document)
+            suspend fun read() {
+                val reading = annotations.selection.refs().singleOrNull()?.let { measurement.readout(it) }
+                value = (reading as? MeasurementReadingValue)?.readout?.label
+            }
+            coroutineScope {
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    annotations.observeEvents().collect { event ->
+                        when (event) {
+                            // A new scale updates the measurements too, so it needs no event of its own.
+                            is AnnotationEventSelectionChanged, is AnnotationEventUpdated, is AnnotationEventResynced -> read()
+                            else -> Unit
+                        }
+                    }
+                }
+                read()
+            }
+        } catch (e: PdfException) {
+            Log.w("Reader", e.detail)
+        }
+    }
+    Text(label ?: "Select a measurement")
+}
+// endregion

@@ -1,6 +1,28 @@
 package com.embedpdf.samples
 
 import android.graphics.RectF
+import android.util.Log
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import com.embedpdf.AnnotationRef
 import com.embedpdf.AttachmentEventChanged
 import com.embedpdf.DocumentEventActiveChanged
@@ -11,6 +33,7 @@ import com.embedpdf.DocumentEventOpened
 import com.embedpdf.DocumentEventPagesChanged
 import com.embedpdf.DocumentInfo
 import com.embedpdf.DocumentPermission
+import com.embedpdf.LinkActivationUri
 import com.embedpdf.PageEditPlacementStart
 import com.embedpdf.PageRef
 import com.embedpdf.PdfException
@@ -23,18 +46,37 @@ import com.embedpdf.SearchHighlightPatch
 import com.embedpdf.SearchHit
 import com.embedpdf.SearchQuery
 import com.embedpdf.SearchSettingsPatch
+import com.embedpdf.StageCapability
+import com.embedpdf.StageConfig
+import com.embedpdf.StageFlow
+import com.embedpdf.StageSettingsPatch
 import com.embedpdf.ViewerConfigBuilder
+import com.embedpdf.ZoomMode
+import com.embedpdf.ZoomSpecMode
 import com.embedpdf.annotations
 import com.embedpdf.attachments
+import com.embedpdf.compose.OutlinePanel
+import com.embedpdf.compose.SearchBar
+import com.embedpdf.compose.SearchHighlightOverlay
+import com.embedpdf.compose.StageReader
 import com.embedpdf.geometry
+import com.embedpdf.models.OutlineModel
+import com.embedpdf.models.PdfReaderModel
 import com.embedpdf.outline
 import com.embedpdf.pageEdit
 import com.embedpdf.search
 import com.embedpdf.toRectF
+import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
@@ -231,3 +273,88 @@ suspend fun findStoredAnnotation(viewer: PdfViewer, document: DocumentInfo, page
     }?.annotationRef
     // endregion
 }
+
+// region follow
+/** What [read] gives now, and again each time it changes. Ends when the document closes. */
+fun <T> PdfViewer.follow(read: suspend () -> T): Flow<T> = channelFlow {
+    // Subscribed before the first read, so no change falls in between.
+    launch(start = CoroutineStart.UNDISPATCHED) { observeStateRevisions().collect { send(Unit) } }
+    send(Unit)
+}
+    .conflate()
+    .map { read() }
+    .distinctUntilChanged()
+    .catch { e -> if (e !is PdfException || e.code != PdfException.Code.INSTANCE_CLOSED) throw e }
+// endregion
+
+/** A reader model for reading only: search and bookmarks, one page or spread at a time. */
+fun quietModel(): PdfReaderModel =
+    // region quiet-model
+    PdfReaderModel(
+        features = setOf(PdfReaderModel.Feature.SEARCH),
+        configure = {
+            it.outline().stage(
+                StageConfig(settings = StageSettingsPatch(flow = StageFlow.PAGED, zoom = ZoomSpecMode(ZoomMode.FIT_PAGE))),
+            )
+        },
+    )
+    // endregion
+
+// region quiet-screen
+@Composable
+fun QuietScreen(session: PdfReaderModel.Session) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val stage = session.reader.stage
+    val search = session.search
+    val index by session.reader.pageIndex.collectAsState()
+    val camera by session.reader.camera.collectAsState()
+    var showsContents by remember { mutableStateOf(false) }
+    var showsSearch by remember { mutableStateOf(false) }
+    val outline by produceState<OutlineModel?>(null, session) {
+        value = try {
+            OutlineModel(session.viewer, session.viewer.outline(session.document))
+        } catch (e: PdfException) {
+            Log.w("Reader", e.detail) // the document closed, say
+            null
+        }
+    }
+    fun move(action: suspend StageCapability.() -> Unit) {
+        scope.launch {
+            try {
+                stage.action()
+            } catch (e: PdfException) {
+                Log.w("Reader", e.detail)
+            }
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        if (showsSearch && search != null) SearchBar(search, onActiveHit = { scope.launch { search.revealActiveHit() } })
+        Box(Modifier.weight(1f)) {
+            StageReader(session.reader, Modifier.fillMaxSize()) { visiblePage ->
+                val info = session.pageInfo(visiblePage) ?: return@StageReader
+                if (search != null) SearchHighlightOverlay(search, visiblePage, info, Modifier.fillMaxSize())
+            }
+            outline?.takeIf { showsContents }?.let { bookmarks ->
+                Surface(Modifier.fillMaxSize()) {
+                    OutlinePanel(bookmarks) { activation ->
+                        showsContents = false // the stage has moved to the bookmark's page
+                        if (activation is LinkActivationUri) openLink(context, activation.uri)
+                    }
+                }
+            }
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { showsContents = !showsContents }) { Text("Contents") }
+            TextButton(onClick = { showsSearch = !showsSearch }) { Text("Search") }
+            IconButton(onClick = { move { previousPage() } }) { Text("<") }
+            Text("${index + 1} of ${session.pages.size}")
+            IconButton(onClick = { move { nextPage() } }) { Text(">") }
+            IconButton(onClick = { move { zoomOut() } }) { Text("-") }
+            Text("${((camera?.zoom ?: 1.0) * 100).roundToInt()}%")
+            IconButton(onClick = { move { zoomIn() } }) { Text("+") }
+        }
+    }
+}
+// endregion

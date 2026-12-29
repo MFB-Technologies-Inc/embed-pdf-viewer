@@ -1,6 +1,7 @@
 package com.embedpdf.samples
 
 import android.util.Log
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,12 +11,20 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -28,6 +37,7 @@ import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -41,6 +51,9 @@ import com.embedpdf.AnnotationEventSelectionChanged
 import com.embedpdf.AnnotationEventUpdated
 import com.embedpdf.AnnotationInfo
 import com.embedpdf.DocumentInfo
+import com.embedpdf.InteractionEventGestureCancelled
+import com.embedpdf.InteractionEventGestureEnded
+import com.embedpdf.InteractionEventGestureStarted
 import com.embedpdf.LinkActivationUri
 import com.embedpdf.PageEditCapability
 import com.embedpdf.PageEditPlacementBefore
@@ -65,6 +78,8 @@ import com.embedpdf.compose.SearchBar
 import com.embedpdf.compose.SearchHighlightOverlay
 import com.embedpdf.compose.StageReader
 import com.embedpdf.compose.ThumbnailStrip
+import com.embedpdf.geometry
+import com.embedpdf.interaction
 import com.embedpdf.models.PdfReaderModel
 import com.embedpdf.models.ThumbnailModel
 import com.embedpdf.models.localRect
@@ -173,6 +188,8 @@ fun OutliningReader(model: PdfReaderModel) {
     // region selection-outline
     val phase by model.phase.collectAsState()
     val session = (phase as? PdfReaderModel.Phase.Ready)?.session
+    // Read here and not in the menu, which appears too late to see the start of a drag that also selects.
+    var moving by remember(session) { mutableStateOf(false) }
     val selected by produceState(emptyList<AnnotationInfo>(), session) {
         value = emptyList()
         if (session == null) return@produceState
@@ -185,6 +202,15 @@ fun OutliningReader(model: PdfReaderModel) {
                             event is AnnotationEventResynced
                         ) {
                             value = annotations.selected()
+                        }
+                    }
+                }
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    session.viewer.interaction(session.document).observeEvents().collect { event ->
+                        when (event) {
+                            is InteractionEventGestureStarted -> moving = true
+                            is InteractionEventGestureEnded, is InteractionEventGestureCancelled -> moving = false
+                            else -> Unit
                         }
                     }
                 }
@@ -212,7 +238,14 @@ fun OutliningReader(model: PdfReaderModel) {
                                 .absoluteOffset(rect.left.dp, rect.top.dp)
                                 .size(rect.width().dp, rect.height().dp)
                                 .border(1.dp, Color.Blue),
-                        )
+                        ) {
+                            // One menu, on the last selected, while it's in view: a popup isn't cut off at the reader's edge.
+                            val shows = visiblePage.visibleRect
+                            val box = annotation.rect
+                            val inView = box.x < shows.x + shows.width && box.x + box.width > shows.x &&
+                                box.y < shows.y + shows.height && box.y + box.height > shows.y
+                            if (annotation == selected.last() && inView && !moving) Popup(BelowOrAbove) { AnnotationMenu(shown) }
+                        }
                     }
                 }
             }
@@ -284,7 +317,11 @@ fun SelectionMenuReader(model: PdfReaderModel, onAsk: (String) -> Unit) {
         pageOverlay = { visiblePage, shown ->
             val info = shown.pageInfo(visiblePage)
             val last = if (visiblePage.page == menuPage) selected[menuPage]?.lastOrNull() else null
-            if (selection != null && info != null && last != null && !dragging) {
+            // A popup isn't cut off at the reader's edge, so take it away once the rect has scrolled out.
+            val shows = visiblePage.visibleRect
+            val inView = last != null && last.x < shows.x + shows.width && last.x + last.width > shows.x &&
+                last.y < shows.y + shows.height && last.y + last.height > shows.y
+            if (selection != null && info != null && last != null && inView && !dragging) {
                 // The rect in this page's frame, in dp, zoom and rotation included.
                 val rect = visiblePage.localRect(last, info)
                 Box(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
@@ -376,3 +413,53 @@ fun PageOrganizer(viewer: PdfViewer, document: DocumentInfo) {
     }
     // endregion
 }
+
+// region own-screens
+/** The reader, with screens of the app's own for nothing open and for an open that failed. */
+@Composable
+fun ReaderOrStart(model: PdfReaderModel, pick: () -> Unit, openAgain: () -> Unit) {
+    val phase by model.phase.collectAsState()
+    when (val current = phase) {
+        PdfReaderModel.Phase.Idle -> Column(Modifier.fillMaxSize().padding(16.dp)) {
+            BasicText("No document is open")
+            Button(onClick = pick) { Text("Open a PDF") } // or your list of recent files
+        }
+        is PdfReaderModel.Phase.Failed -> Column(Modifier.fillMaxSize().padding(16.dp)) {
+            BasicText("The document didn't open: ${current.error.detail}")
+            Button(onClick = openAgain) { Text("Try again") } // calls model.open with the same source
+        }
+        else -> PdfReader(model, Modifier.fillMaxSize())
+    }
+}
+// endregion
+
+// region numbered-strip
+@Composable
+fun NumberedStrip(model: ThumbnailModel, pages: List<PageInfo>, currentIndex: Int, onSelect: (PageInfo) -> Unit) {
+    val list = rememberLazyListState()
+    val images by model.images.collectAsState()
+    val revisions by model.pageRevisions.collectAsState()
+    LaunchedEffect(model) { model.run() } // hears of pages that need a new picture
+    LaunchedEffect(currentIndex) { if (currentIndex in pages.indices) list.animateScrollToItem(currentIndex) }
+    LazyColumn(state = list, horizontalAlignment = Alignment.CenterHorizontally) {
+        itemsIndexed(pages) { index, page ->
+            // Loads when the cell appears, and again when the page changed.
+            LaunchedEffect(page.page, revisions[page.page]) { model.load(page.page) }
+            val image = images[page.page]
+            val picture = remember(image) { image?.asImageBitmap() }
+            val size = page.geometry.displaySize
+            Column(Modifier.clickable { onSelect(page) }.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(
+                    Modifier
+                        .width(120.dp)
+                        .aspectRatio((size.width / size.height).toFloat())
+                        .border(2.dp, if (index == currentIndex) Color.Blue else Color.LightGray),
+                ) {
+                    if (picture != null) Image(picture, contentDescription = null, modifier = Modifier.fillMaxSize())
+                }
+                Text("${index + 1}")
+            }
+        }
+    }
+}
+// endregion

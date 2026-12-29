@@ -53,13 +53,36 @@ val y = cropTop - point.y // the file counts up, page space counts down
 ```
 
 If the crop box starts at 0,0, as it often does, `cropTop` is `PageInfo.height` and `cropLeft` is 0.
-The library doesn't tell you the crop box, so read it with the other tool. A rect's top edge here is
-its largest y there.
+The library doesn't tell you the crop box, so read it with the other tool. The way back is `x = fileX - cropLeft` and
+`y = cropTop - fileY`.
+
+A box `[x1 y1 x2 y2]` in the file, with `x1` at its left and `y2` at its top, is
+`Rect(x1 - cropLeft, cropTop - y2, x2 - x1, y2 - y1)` here. Take a page with the media box `[0 0 612 792]` and the crop box
+`[36 36 576 756]`: `cropLeft` is 36 and `cropTop` is 756. A highlight the file puts at `[108 600 300 620]` reads here as
+`Rect(72.0, 136.0, 192.0, 20.0)`. Back again, `x1 = cropLeft + x`, `y2 = cropTop - y`, `x2 = x1 + width` and `y1 = y2 - height`. No
+function converts a `Quad` between the two: convert each of its four corners as a point.
+
+A destination from another tool needs the same: no function does it, so convert its point with the crop box of the page it goes to. A crop box
+that reaches past the media box is cut back to it here, and `width` and `height` are the size of what's left. Lengths, such as a line's
+width or a font size, are points in both and stay as they are.
+
+### Values in page space
+
+The `rect`, corners and points of annotations, text segments, search hits, field boxes and destinations are all in page space, so a value
+one call gives you goes into another unchanged. The `x` and `y` of a `Rect` are its top left corner. A `Quad` has `upperLeft`, `upperRight`,
+`lowerLeft` and `lowerRight`, in that sense whichever app wrote the mark. Angles are degrees clockwise.
+
+| You have | Use |
+|---|---|
+| A place to store, or to give to another call | Page space |
+| A touch on the reader, or a view of yours over it | View coordinates, in dp: [`pageAt`, `pageToViewport`](viewing.md#know-whats-on-screen) and `localRect` |
+| A pixel of a picture you rendered | Pixels: divide by the picture's `scale`. For one made with `rect`, add the rect's origin, `x = rect.x + px / scale`, and `y` the same way |
+| A number from another PDF tool | The file's own space, converted as above |
 
 ### Colors
 
 A color is an [`AnnotationColor`], such as `AnnotationColor("#ffd400")`. The string is always `#` and
-six hex digits, and anything else throws `IllegalArgumentException`. `fromHex` returns `null`
+six hex digits, in upper or lower case, and reads back in lower case. Anything else throws `IllegalArgumentException`. `fromHex` returns `null`
 instead, for text a user typed. Opacity is a member of its own, so `fromColorInt` drops the alpha.
 
 A PDF can also hold a color as gray or CMYK. You read it as the nearest RGB. Writing the same color
@@ -71,7 +94,8 @@ back leaves the file's own value alone, and a different one is written as RGB.
 
 A document ID identifies one open tab. A `PageRef` identifies a page through reordering, and
 `PageInfo.index` is its current zero-based position. Store refs when you need an action to address
-the same page after an edit. While the document is open, a deleted page's number never goes to another page. A
+the same page after an edit, not indexes: `goToPage(page)` takes a ref, and a search hit, an annotation and a link each carry their page's.
+Refs are data classes, so compare them with `==` and use them as map keys or in a set. While the document is open, a deleted page's number never goes to another page. A
 `SaveMode.REWRITE` can free it, and then a page added to the saved copy may get it. Read positions again after a pages-changed event.
 
 In a suspend function, take `pages` from `viewer.pages(document)` on a started viewer with
@@ -85,12 +109,16 @@ viewer.pageEdit(document).movePages(listOf(third), PageEditPlacementStart)
 println(viewer.index(third, document)) // 0: the same page, now first
 ```
 
+`index(page)` is -1 for a page that was deleted. `pageRevision(document)` goes up each time the page list changes, so compare it with the one
+you saw last. It's -1 for a document that isn't open.
+
 ### Annotation refs
 
 An annotation's `annotationRef` is one of two kinds. Most are an `AnnotationRefObjectNumber`: the
 page, and the number the PDF gives the annotation. Some PDFs store annotations without a number, and
 those get an `AnnotationRefIndex`: the page, and the position in the file as you opened it. Neither
-changes while the document is open, however many others are added, moved or deleted. Use a ref as it
+changes while the document is open, however many others are added, moved or deleted, and a deleted annotation's ref never goes to
+another one in that time. Use a ref as it
 is, and don't work out the next one from it.
 
 You can't choose a ref, or have one before the object exists. `create` returns it. If your own
@@ -107,7 +135,8 @@ store it: read the annotations again after you open a saved copy.
 A name lasts longer. Every annotation can have one, `nm` in the PDF, that's unique on its page. A new
 annotation gets a random name unless you give it one with
 `common = AnnotationCommonFields(nm = Nullable.Value("invoice-42"))` in the draft. Creating a second
-one with that name on the page throws `invalid-input`, and you can't change a name later.
+one with that name on the page throws `invalid-input`, and you can't change a name later. Other programs don't all keep to this: a
+name can be missing, or be there twice on one page. Find those annotations by ref.
 
 <!-- sample: Concepts.kt#find-by-name -->
 ```kotlin
@@ -168,7 +197,8 @@ val canPrint = viewer.allows(DocumentPermission.PRINT, document)
 val canCopy = viewer.allows(DocumentPermission.TEXT_COPY, document)
 ```
 
-`allows` is false for a document that is locked, failed or no longer open.
+`allows` is false for a document that is locked, failed or no longer open. While one is loading, locked or failed, `pages` is empty
+too, and capabilities throw `NOT_READY`. Wait for `DocumentEventOpened`.
 
 `DocumentPermission` is a value class, not an enum. A plugin's own permission is
 `DocumentPermission("protected-display.view")`, and a newer engine can add more.
@@ -232,6 +262,27 @@ val updates = launch(start = CoroutineStart.UNDISPATCHED) {
 show()
 ```
 
+To follow a single value, such as the zoom mode or a `can*` answer, turn the revisions into a flow of that value:
+
+<!-- sample: Concepts.kt#follow -->
+```kotlin
+/** What [read] gives now, and again each time it changes. Ends when the document closes. */
+fun <T> PdfViewer.follow(read: suspend () -> T): Flow<T> = channelFlow {
+    // Subscribed before the first read, so no change falls in between.
+    launch(start = CoroutineStart.UNDISPATCHED) { observeStateRevisions().collect { send(Unit) } }
+    send(Unit)
+}
+    .conflate()
+    .map { read() }
+    .distinctUntilChanged()
+    .catch { e -> if (e !is PdfException || e.code != PdfException.Code.INSTANCE_CLOSED) throw e }
+```
+
+In a composable, collect it with
+`remember(stage) { viewer.follow { stage.zoomMode() } }.collectAsState(null)`. Each revision costs one read, and a scroll sends
+many, so keep `read` to a call or two. Get the capability before, not inside `read`: for a closed document `viewer.stage(document)` throws
+`NOT_FOUND`, which `follow` passes on.
+
 ### Events of each plugin
 
 Every capability in this table has `observeEvents()`. The cases of an event are types you can match
@@ -287,14 +338,19 @@ viewer.attachments(document).observeEvents().collect { event ->
 }
 ```
 
-`origin` also has the time. Its `kind` is always `LOCAL` in these events, because [sync](sync.md) carries only
+`origin` also has the time. Its `subject` is always `null` here, because there's no server session to take a user from. Its `kind` is always `LOCAL` in these events, because [sync](sync.md) carries only
 annotations. One action can fire several events:
 `origin.transaction` gives them the same `id`, with each one's place and the count. For an undo,
 `origin.undoOf` is the `id` of the change it took back, and for a redo the `id` of the undo. Form events hold the same data as JSON, in
-`originJson`. Annotation and metadata events have no origin. For annotations in a shared document,
-see [Check whose change it is](sync.md#check-whose-change-it-is).
+`originJson`. Annotation, metadata and redaction events have no origin. To notice that somebody else changed an
+annotation, compare `modifiedBy` with the user's own id, as in [Follow every event](annotations.md#follow-every-event).
 
-You can't name a write yourself, so match an event to your own call by the ref that call returned.
+You can't name a write yourself, so match an event to your own call by the ref that call returned. The one exception is a form
+`import`: the `opId` in its options JSON, 1 to 255 visible ASCII characters, becomes the transaction's `id` in the `originJson` of
+its events.
+
+An event comes once its change is applied. Your collector can run before the call that made the change has returned, or after it, so
+don't count on either.
 
 ### Errors
 
@@ -402,7 +458,7 @@ The other plugins have none. `viewer.settings()` holds an accent, a page backgro
 for an interface of your own to read. The ready-made reader doesn't use them.
 
 Which plugins there are, the scope, the identity and sync are fixed once the viewer exists. To change
-one of those, make a new viewer.
+one of those, make a new viewer. It starts empty, so save each document first and open the bytes again in the new one.
 
 ## Cancellation
 
@@ -444,7 +500,8 @@ if (result == null) {
 
 ## Memory and storage
 
-There's no cache to clear by hand. Three things do outlive a single call, and they're yours to
+There's no cache to clear by hand. The render plugin keeps whole-page pictures, up to about 128 MiB for each open
+document, and lets them go when the document closes. Three more things outlive a single call, and they're yours to
 manage.
 
 The models module's `ThumbnailModel` keeps the 128 thumbnails used most recently, up to about
@@ -557,6 +614,84 @@ StageReader(session.reader, Modifier.fillMaxSize())
 Keep `savedPage` wherever your app keeps its state. The sample goes there before it listens, so the
 first page never overwrites it. The pages keep their own colors, also
 in [dark mode](appearance.md#support-dark-mode).
+
+With one small bar for the pages, the zoom, the contents and search, the same idea is still a quiet screen. Make its
+model with search and the outline, and nothing that draws on the document:
+
+<!-- sample: Concepts.kt#quiet-model -->
+```kotlin
+PdfReaderModel(
+    features = setOf(PdfReaderModel.Feature.SEARCH),
+    configure = {
+        it.outline().stage(
+            StageConfig(settings = StageSettingsPatch(flow = StageFlow.PAGED, zoom = ZoomSpecMode(ZoomMode.FIT_PAGE))),
+        )
+    },
+)
+```
+
+Show this once the model's phase is `Ready`, in `key(session)` so that another document starts fresh. `openLink` is in
+[Open links safely](links-and-actions.md#open-links-safely):
+
+<!-- sample: Concepts.kt#quiet-screen -->
+```kotlin
+@Composable
+fun QuietScreen(session: PdfReaderModel.Session) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val stage = session.reader.stage
+    val search = session.search
+    val index by session.reader.pageIndex.collectAsState()
+    val camera by session.reader.camera.collectAsState()
+    var showsContents by remember { mutableStateOf(false) }
+    var showsSearch by remember { mutableStateOf(false) }
+    val outline by produceState<OutlineModel?>(null, session) {
+        value = try {
+            OutlineModel(session.viewer, session.viewer.outline(session.document))
+        } catch (e: PdfException) {
+            Log.w("Reader", e.detail) // the document closed, say
+            null
+        }
+    }
+    fun move(action: suspend StageCapability.() -> Unit) {
+        scope.launch {
+            try {
+                stage.action()
+            } catch (e: PdfException) {
+                Log.w("Reader", e.detail)
+            }
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        if (showsSearch && search != null) SearchBar(search, onActiveHit = { scope.launch { search.revealActiveHit() } })
+        Box(Modifier.weight(1f)) {
+            StageReader(session.reader, Modifier.fillMaxSize()) { visiblePage ->
+                val info = session.pageInfo(visiblePage) ?: return@StageReader
+                if (search != null) SearchHighlightOverlay(search, visiblePage, info, Modifier.fillMaxSize())
+            }
+            outline?.takeIf { showsContents }?.let { bookmarks ->
+                Surface(Modifier.fillMaxSize()) {
+                    OutlinePanel(bookmarks) { activation ->
+                        showsContents = false // the stage has moved to the bookmark's page
+                        if (activation is LinkActivationUri) openLink(context, activation.uri)
+                    }
+                }
+            }
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { showsContents = !showsContents }) { Text("Contents") }
+            TextButton(onClick = { showsSearch = !showsSearch }) { Text("Search") }
+            IconButton(onClick = { move { previousPage() } }) { Text("<") }
+            Text("${index + 1} of ${session.pages.size}")
+            IconButton(onClick = { move { nextPage() } }) { Text(">") }
+            IconButton(onClick = { move { zoomOut() } }) { Text("-") }
+            Text("${((camera?.zoom ?: 1.0) * 100).roundToInt()}%")
+            IconButton(onClick = { move { zoomIn() } }) { Text("+") }
+        }
+    }
+}
+```
 
 ### Accessibility
 

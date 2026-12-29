@@ -32,7 +32,40 @@ fun openLink(context: Context, uri: String): Boolean {
 Call it from `onLinkActivation` in [the reader](compose-reader.md#use-the-ready-made-reader). Without a
 reader, call it where you [follow a link](#follow-a-link-from-code). An address with no scheme, such as `example.com`, opens nothing. The
 check says nothing about where a web address leads. If your users open files from strangers, show the
-address and ask first.
+address and ask first. This keeps links to your own site in the app and asks about the rest. Set `address` from `onLinkActivation`, and from
+[`openUri`](#handle-web-links-alerts-and-print) if you have the actions plugin, so every website gets the same check:
+
+<!-- sample: SafeLinks.kt#ask-first -->
+```kotlin
+/** Shows [address] before it opens. Links to your own site open a screen of the app. */
+@Composable
+fun AskBeforeOpening(address: String?, onOwnPage: (Uri) -> Unit, onDone: () -> Unit) {
+    val link = address?.let { Uri.parse(it.trim()).normalizeScheme() } ?: return
+    // Compare the whole host: `example.com.evil.test` starts with yours.
+    if (link.scheme == "https" && link.host.equals("www.example.com", ignoreCase = true)) {
+        LaunchedEffect(link) {
+            onOwnPage(link)
+            onDone()
+        }
+        return
+    }
+    val context = LocalContext.current
+    AlertDialog(
+        onDismissRequest = onDone,
+        title = { Text("Open this link?") },
+        text = { Text(address) },
+        confirmButton = {
+            TextButton(onClick = {
+                openLink(context, address)
+                onDone()
+            }) { Text("Open") }
+        },
+        dismissButton = { TextButton(onClick = onDone) { Text("Cancel") } },
+    )
+}
+```
+
+An address such as `/help` is relative to where the PDF came from, which nothing here knows, so let it open nothing.
 
 ## Read the links on a page
 
@@ -51,17 +84,60 @@ for (link in links.links(page)) {
 ```
 
 `bounds` is in [page space](concepts.md#page-coordinates). `label` gives the address, the name of the
-action, "Go to destination", or "Link". It's English whatever the viewer's language.
-`link(point, page)` finds the link under a point, the smallest one where several overlap, and
-`allLinks()` loads every page's links first, which takes a while in a long document.
+action, "Go to destination", or "Link". It's English whatever the viewer's language. A link without a target isn't in the list, and a tap on it does nothing.
+A link to a named place reads as the page and spot that name stands for.
+`link(point, page)` finds the link under a point, the smallest one where several overlap, and `link(id, page)` finds one again by its `id`.
+`allLinks()` loads every page's links first, which takes a while in a long document, and cancelling it doesn't stop the reading.
+
+`status(page)` is `idle`, `loading`, `ready`, `error` or `forbidden`, and `isLoaded(page)` says whether it's ready. `LinkEventLoaded` comes when a page's
+links were read.
 
 With the annotation plugin installed, as the reader's `TOOLS` feature does, `ensureLoaded` and
 `allLinks()` don't wait: the annotations hold the links, and they load after the open. Call
-`viewer.annotations(document).refresh()` first.
+`viewer.annotations(document).refresh()` first. `status` always says `ready` then, and `LinkEventLoaded` never comes.
+
+This list beside the reader goes page by page, so leaving the screen stops it:
+
+<!-- sample: LinksAndActions.kt#link-list -->
+```kotlin
+@Composable
+fun LinkList(session: PdfReaderModel.Session, modifier: Modifier = Modifier) {
+    val scope = rememberCoroutineScope()
+    val rows by produceState(emptyList<Pair<LinkItem, String>>(), session) {
+        value = emptyList() // another document's links don't go away by themselves
+        try {
+            val links = session.viewer.link(session.document)
+            // With the reader's TOOLS on, the annotations hold the links.
+            if (session.overlay != null) session.viewer.annotations(session.document).refresh()
+            for (page in session.pages) {
+                links.ensureLoaded(page.page)
+                value += links.links(page.page).map { it to links.label(it) }
+            }
+        } catch (e: PdfException) {
+            Log.w("Reader", e.detail) // the document closed, say
+        }
+    }
+    LazyColumn(modifier) {
+        items(rows) { (link, label) ->
+            TextButton(onClick = {
+                scope.launch {
+                    try {
+                        // The reader's onLinkActivation gets the outcome, as it does for a tap.
+                        session.viewer.link(session.document).activate(link)
+                    } catch (e: PdfException) {
+                        Log.w("Reader", e.detail)
+                    }
+                }
+            }) { Text(label) }
+        }
+    }
+}
+```
 
 ## Follow a link from code
 
-`activate` does what a tap does and returns the outcome.
+`activate` does what a tap does and returns the outcome. It takes a link, a target, or a point and its page, and answers `null` when there's no link at
+the point.
 
 > Important: While a `PdfReader` or `StageReader` with the link plugin shows the document, its
 > `onLinkActivation` gets the same outcome. Open the address there, and ignore what `activate` returns, or
@@ -90,10 +166,22 @@ when (val outcome = viewer.link(document).activate(link)) {
 | `LinkActivationNamed` | nothing | carry out `name`, such as `NextPage` or `Print`, if you want to |
 | `LinkActivationReported` | nothing | tell the user, or ignore it |
 | `LinkActivationDispatched` | the link's action went to the actions plugin | nothing here: see [below](#decide-what-a-pdf-may-do) |
+| `LinkActivationNone` | nothing: no call returns it today | nothing |
 
 `resolve(target)` says where a target leads without going there. It doesn't look at the link's
 action or at whether a stage can show the place, so it never answers dispatched or revealed. To hear
-every activation, whoever started it, collect `observeEvents()` for `LinkEventActivated`.
+every activation, whoever started it, collect `observeEvents()` for `LinkEventActivated`. It carries the `targetJson` and the `activation`, so you can
+count which links people follow:
+
+<!-- sample: LinksAndActions.kt#followed-links -->
+```kotlin
+viewer.link(document).observeEvents().collect { event ->
+    if (event is LinkEventActivated) record(event.event.targetJson)
+}
+```
+
+The event is also where an address of your own scheme, such as `acme:invoice/42`, can be read: with the actions plugin, no handler gets it. A button or
+a bookmark with such an address raises no link event, only a `BLOCKED` diagnostic.
 
 What the link points at decides the outcome. `targetJson` is a `PageLinkTarget`:
 
@@ -105,6 +193,8 @@ What the link points at decides the outcome. `targetJson` is a `PageLinkTarget`:
 | a named action | `LinkActivationNamed` |
 | another PDF, a program to launch, a script, an unknown kind | `LinkActivationReported`, never followed |
 
+A named action can also be a command only some apps know. It's read, and kept in the file.
+
 The table changes when you install the actions plugin. A link that carries an action (`hasAction`)
 then runs through it and reports `LinkActivationDispatched`, a web link included. Its address goes to
 your [UI handler](#handle-web-links-alerts-and-print), not to `onLinkActivation`. Without a
@@ -115,7 +205,7 @@ handler, nothing opens.
 A tap follows links under the `POINTER`, `PAN` and `FORM_FILL` tools. Under any other tool it goes to
 the tool. `isNavigationEngaged()` says which it is now. A
 [tool of your own](commands-and-tools.md#make-a-tool-of-your-own) keeps links live when its `enables`
-list has `link-nav`.
+list has `link-nav`. Under `ToolId.LINK` a tap selects the link, to move it or give it another target.
 
 A link attached to another annotation, such as one made with [`setLink`](annotations.md#attach-a-link), is an
 exception: its `LinkItem` has `attached` set. A tap doesn't follow it under `POINTER` or `PAN`, and no event
@@ -231,6 +321,32 @@ viewer.actions(document).updatePolicy(
 
 There's no `ASK`. Leave the row on `ADAPTER` and ask in your handler, which can do nothing.
 
+There's no row for a script's alerts either. Every one reaches your handler, also from a script that runs as the document opens or a
+pointer moves, so drop the ones nobody asked for by their `origin`, and by a `phase` of `BOOT`, as in the
+[sample below](#handle-web-links-alerts-and-print). A field's own script that runs because someone entered a value counts as `USER`.
+`setUiHandler(handler, ActionUiSupport(alert = false))` drops them all, and no event reports a dropped one.
+
+What decides about the other things a script asks for:
+
+| A script asks to | What decides |
+|---|---|
+| Send the form | The `submitForm` row |
+| Print | The `print` row, except for a form field's own script, below |
+| Go to a page | Nothing: it reaches `gotoPage` in your handler |
+| Hide or reset fields | The `javascript` row that let the script run, not `hide` or `resetForm` |
+
+To keep scripts for clicks but not run the document's own as it opens, block their `lifecycle` column:
+
+<!-- sample: LinksAndActions.kt#block-opening-scripts -->
+```kotlin
+viewer.actions(document).updatePolicy(
+    ActionPolicyPatch(javascript = PartialActionPolicyRow(lifecycle = ActionPolicyDecision.BLOCK)),
+)
+```
+
+Pass the same patch as `policy` in `ActionsConfig` to have it in place from the first document. The document-level scripts still
+run before the first later script, so the functions they define are there.
+
 The rows don't cover the scripts of form fields, which check, format and calculate values. With
 JavaScript on, those run even when `javascript` is `BLOCK`, and a `print()` in one of them reaches your
 handler even when `print` is `BLOCK`. A form it sends does follow the `submitForm` row. To stop them
@@ -239,9 +355,36 @@ when a value is written, set `validation` to `FormValidation.NONE` in the
 calculated and dates aren't checked, and `validateValues()` still runs the scripts. To stop field scripts
 altogether, leave JavaScript off.
 
+To see what a rule does, change it and run one action with two origins:
+
+<!-- sample: LinksAndActions.kt#try-a-rule -->
+```kotlin
+val actions = viewer.actions(document)
+actions.updatePolicy(ActionPolicyPatch(uri = PartialActionPolicyRow(user = ActionPolicyDecision.BLOCK)))
+val link = PdfActionTree.decode(
+    """{"root":{"type":"uri","subtype":"URI","uri":"https://example.com","isMap":false,"next":[]},"incomplete":false,"warnings":[]}""",
+)
+for (origin in listOf(ActionOrigin.USER, ActionOrigin.LIFECYCLE)) {
+    val result = actions.execute(link, ActionContext(origin, ActionSourceApi, ActionTriggerEventActivate))
+    println("$origin: ${result.status}, ${result.diagnostics.map { it.message }}")
+}
+```
+
+Both runs are blocked, the click without a word and the document's own with a diagnostic.
+
 ### Handle web links, alerts and print
 
-The plugin opens no browser and shows no dialog. Give each document a handler:
+The plugin opens no browser and shows no dialog. What the document asks for reaches your app like this:
+
+| The document wants to | What the viewer does by itself | Do it your way | Turn it off |
+|---|---|---|---|
+| Open a website | Nothing | `openUri`, or `onLinkActivation` for a plain link | `BLOCK` in the `uri` row, and do nothing in `onLinkActivation` |
+| Show a script's alert | Nothing | `alert` | `ActionUiSupport(alert = false)`, or no JavaScript |
+| Print | Nothing | `print` | `BLOCK` in the `print` row, or a scope without `doc.print` |
+| Send a form | Collects the values | An [`ActionSubmitHandler`](#take-a-form-submission) | No handler, or `BLOCK` in the `submitForm` row |
+| Act as it opens | Runs it | [`openSequence`](#know-when-actions-run-by-themselves) and the `lifecycle` column | `OpenSequence.OFF` |
+
+Give each document a handler:
 
 <!-- sample: LinksAndActions.kt#ui-handler -->
 ```kotlin
@@ -259,7 +402,9 @@ class AppActionHandler(
     }
 
     override fun alert(message: String, options: ActionAlertOptions) {
-        main.post { showMessage(message) }
+        // A script can also call this as the document opens, or as a pointer passes over a field.
+        // The document's own scripts can wait for the first click, and then only the phase tells.
+        if (options.origin == ActionOrigin.USER && options.phase == ScriptPhase.USER) main.post { showMessage(message) }
     }
 
     override fun print(context: ActionUiContext?) {
@@ -283,7 +428,13 @@ An address that reaches `openUri` has already passed the plugin's own check: `ht
 `mailto` and `tel` go through, an address with no scheme counts as `https`, and anything else is
 stopped. It's still the PDF's choice, and it arrives as the PDF wrote it, so `openLink` opens nothing
 for `example.com`. Put `https://` in front first if you want such links to work. A handler that throws
-fails the action.
+fails the action. A bookmark's address and a button's come here like a link's. The options hold the `origin`, and `isMap` for a link that wants the point that was
+tapped. They don't name the document, so keep it in the handler you make for each one. A second `setUiHandler` replaces the first, whose
+`unregister()` then does nothing.
+
+An alert's text comes from the PDF, and so does the `title` in its options. Show them as plain text, and say in the dialog that the document sent them. The
+options also have an `icon` number, the `phase` and the `origin`. The script runs on, so a second alert can come while the first is open: queue them.
+Other text from the file is plain text too, such as titles and comments. Escape it before you put it in a `WebView`.
 
 `print` is called for a print action and for a script's `print()`, and only when the document
 [allows printing](permissions.md). There's no printing in the packages, so give the saved bytes to a
@@ -302,7 +453,7 @@ For a print action, the document's print actions already run around your handler
 ### Take a form submission
 
 A submit button collects the fields and stops there. Nothing is sent unless you install a handler and
-make the request yourself. It needs the form plugin.
+make the request yourself. It needs the form plugin. The handler belongs to one document, so set it after each `open`.
 
 <!-- sample: LinksAndActions.kt#submit-handler -->
 ```kotlin
@@ -324,6 +475,13 @@ class AppSubmitHandler(
 ```kotlin
 viewer.actions(document).setSubmitHandler(handler)
 ```
+
+Nothing checks the required fields before a submission. Before you send, call `validate()` on the document's `FormCapability`, or
+`validateValues()` to run the fields' own rules too, and tell the user what's missing. Both suspend, so call them in the
+coroutine that makes the request and not in `submit`.
+
+Each `FormSubmissionEntry` has the field's full `name` and its `value` as it was when submitted: a `FormSubmissionValueText`, a
+`FormSubmissionValueValues` for a list with several choices, or `FormSubmissionValueNameOnly`.
 
 `method`, `format` and `charSet` say how the PDF wants the data sent. Without a handler the action
 is blocked and reports `NO_SUBMIT_SINK`.
@@ -351,9 +509,38 @@ The origin you pass picks the policy's column. `LIFECYCLE` is the document's own
 can't print or open a web address. With `USER` it could. Use this with `OpenSequence.OFF`, or the action
 runs again in the viewer's own opening sequence.
 
-`executeNamed("NextPage")` runs a named action without a tree. The result's status is `EXECUTED`,
+`executeNamed("NextPage")` runs a named action without a tree. It takes `NextPage`, `PrevPage`, `FirstPage`, `LastPage` and `Print`, and counts as a click
+unless you pass a context. Any other name does nothing. `canExecuteNamed` asks the policy, for a button that's off when the rules forbid it. It doesn't
+know the names, so it's `true` for one that does nothing. The button takes the document's `ActionsCapability`, so that closing the document doesn't make `follow` throw:
+
+<!-- sample: LinksAndActions.kt#named-button -->
+```kotlin
+/** Get [actions] once, with `viewer.actions(document)`, and keep it. */
+@Composable
+fun NamedActionButton(viewer: PdfViewer, actions: ActionsCapability, name: String, label: String) {
+    val scope = rememberCoroutineScope()
+    val canRun by remember(actions, name) {
+        viewer.follow { actions.canExecuteNamed(name) }
+    }.collectAsState(false)
+    TextButton(
+        enabled = canRun,
+        onClick = {
+            scope.launch {
+                try {
+                    actions.executeNamed(name)
+                } catch (e: PdfException) {
+                    Log.w("Reader", e.detail) // the document closed, say
+                }
+            }
+        },
+    ) { Text(label) }
+}
+```
+
+The result's status is `EXECUTED`,
 `PARTIAL`, `INERT`, `REFUSED` or `CANCELLED`, and `nodes` has one entry for each action in the chain. A
-chain that couldn't be read whole is refused. Nothing is rolled back when a later action fails.
+chain that couldn't be read whole is refused. Nothing is rolled back when a later action fails. A step the user has no permission for fails,
+and an event says so. A run can't be stopped: cancelling your coroutine leaves the steps going.
 
 ### Replace how an action runs
 
@@ -403,6 +590,21 @@ don't count. If they're still waiting when you save, print through `runDocumentV
 `prepareClose()`, they run before that, unless the document triggers are off. A plain `close` drops them. `HEADLESS` runs them at once, and `OFF` never does. Page
 actions wait for the opening ones.
 
+The document goes to its opening page first, and then runs its other opening actions, once. What a rule stopped then doesn't run after you loosen the rule: open the
+document again. An `openSequence` changed with `updateSettings` reaches the documents whose opening actions haven't run yet, and one opened under
+`OFF` counts as run. An opening script that fills a field is an edit, so a document can have unsaved changes before the user did anything.
+
+A PDF that prints itself, such as a shipping label, needs this in the config, and your UI handler set right after the open:
+
+<!-- sample: LinksAndActions.kt#self-print -->
+```kotlin
+val config = ActionsConfig(
+    policy = ActionPolicyPatch(print = PartialActionPolicyRow(lifecycle = ActionPolicyDecision.ADAPTER)),
+)
+```
+
+Every document of that viewer can then print by itself, so use it only for files of your own. If a script does the printing, turn JavaScript on too.
+
 An opening action often goes to a page, and it does so whenever it runs, also after your app has [put the
 reader back where they were](compose-reader.md#return-to-where-the-reader-was). Setting a UI handler starts the
 opening actions but doesn't wait for them. So get `val actions = viewer.actions(document)` first, then start
@@ -444,7 +646,7 @@ viewer.close(document)
 ## Handle a PDF you can't trust
 
 The defaults already refuse the dangerous parts. A file can't start a program or open another file,
-and it can't send a form or reach the network. Three things are left for you.
+and it can't send a form or reach the network. Four things are left for you.
 
 Check every web address before you open it, as [above](#open-links-safely).
 
@@ -456,6 +658,9 @@ reported. A script has 50 ms by default, but the
 memory and stack budgets aren't enforced on Android, only the sandbox's own limits. `OpenSequence.OFF`
 stops the document's opening actions but not its document-level scripts: those run before the first
 script of any kind does.
+
+Take SDK updates soon after they come out. The engine reads a hostile file inside your app's own process, so a flaw in it is
+a flaw in your app.
 
 A script can also read who the user is. It gets the id and the display name from the viewer's
 `identity`, the id twice when there's no name, or empty text without an identity. The organization and
@@ -500,7 +705,7 @@ launch {
 
 | Event | Tells you |
 |---|---|
-| `ActionsEventExecuted` | an action finished, with its result |
+| `ActionsEventExecuted` | an action finished, with its `tree`, its `result` and the `source` that started it. A step stopped by `BLOCK` shows only here |
 | `ActionsEventDiagnosticReported` | something didn't run: `BLOCKED`, `NO_ADAPTER` (no UI handler), `NO_EXECUTOR`, `NO_SUBMIT_SINK`, `NO_COMMIT_SINK`, `INCOMPLETE_TREE`, `TRIGGER_DISABLED` and others |
 | `ActionsEventScriptDiagnosticReported` | a script used something that's blocked or missing |
 | `ActionsEventScriptFailed` | a script threw, ran out of budget or gave a bad answer |

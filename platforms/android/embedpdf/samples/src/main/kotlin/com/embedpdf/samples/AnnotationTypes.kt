@@ -1,19 +1,37 @@
 package com.embedpdf.samples
 
+import android.content.ActivityNotFoundException
+import android.util.Log
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import com.embedpdf.AnnotationAttachmentFile
 import com.embedpdf.AnnotationBorderStyle
 import com.embedpdf.AnnotationCalloutLine
+import com.embedpdf.AnnotationCaretIntent
 import com.embedpdf.AnnotationColor
 import com.embedpdf.AnnotationCommonFields
 import com.embedpdf.AnnotationFileAttachmentIcon
 import com.embedpdf.AnnotationFreeTextIntent
+import com.embedpdf.AnnotationInkIntent
 import com.embedpdf.AnnotationLineEnding
 import com.embedpdf.AnnotationLineEndings
 import com.embedpdf.AnnotationLinkTarget
 import com.embedpdf.AnnotationRef
+import com.embedpdf.AnnotationReply
+import com.embedpdf.AnnotationReplyType
 import com.embedpdf.AnnotationRichText
+import com.embedpdf.AnnotationStrikeoutIntent
 import com.embedpdf.AnnotationTextAlignment
 import com.embedpdf.AnnotationVerticalAlignment
+import com.embedpdf.CaretAnnotationDraft
 import com.embedpdf.CaretAnnotationPatch
 import com.embedpdf.CircleAnnotationDraft
 import com.embedpdf.DocumentInfo
@@ -27,15 +45,23 @@ import com.embedpdf.LinkAnnotationDraft
 import com.embedpdf.Nullable
 import com.embedpdf.PageDestinationXyz
 import com.embedpdf.PageRef
+import com.embedpdf.PdfException
 import com.embedpdf.PdfViewer
 import com.embedpdf.Point
 import com.embedpdf.PolygonAnnotationDraft
 import com.embedpdf.PolylineAnnotationDraft
+import com.embedpdf.Quad
 import com.embedpdf.Rect
 import com.embedpdf.SquareAnnotationDraft
+import com.embedpdf.StrikeoutAnnotationDraft
 import com.embedpdf.ToolId
 import com.embedpdf.annotations
+import com.embedpdf.models.PdfReaderModel
 import com.embedpdf.selection
+import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
 
 // Every kind of annotation from code: text markup, shapes, ink, text boxes,
@@ -61,6 +87,39 @@ suspend fun suggestAReplacement(viewer: PdfViewer, document: DocumentInfo, newWo
     for (ref in annotations.drafts.createFromSelection(ToolId.REPLACE_TEXT)) {
         annotations.update(ref, CaretAnnotationPatch(contents = Nullable.Value(newWords)))
     }
+    // endregion
+}
+
+/**
+ * Suggests an insertion at [at], at the bottom of the line between two letters, and other words for the text
+ * [oldText] covers, without a text selection.
+ */
+suspend fun suggestFromCode(viewer: PdfViewer, document: DocumentInfo, page: PageRef, at: Point, oldText: Quad, newWords: String) {
+    // region suggest-from-code
+    val annotations = viewer.annotations(document)
+    // An insertion: a caret that stands at the bottom of the line, centered between the two letters.
+    annotations.create(
+        CaretAnnotationDraft(box = Rect(at.x - 4, at.y - 8, 8.0, 8.0), contents = Nullable.Value("not ")),
+        page,
+    )
+    // A replacement: a caret with the new words at the end of the old ones, and the old ones struck out.
+    val end = oldText.lowerRight
+    val caret = annotations.create(
+        CaretAnnotationDraft(
+            box = Rect(end.x - 4, end.y - 8, 8.0, 8.0),
+            intent = Nullable.Value(AnnotationCaretIntent.REPLACE),
+            contents = Nullable.Value(newWords),
+        ),
+        page,
+    )
+    annotations.create(
+        StrikeoutAnnotationDraft(
+            quadPoints = listOf(oldText),
+            intent = Nullable.Value(AnnotationStrikeoutIntent.STRIKEOUT_TEXT_EDIT),
+            common = AnnotationCommonFields(reply = Nullable.Value(AnnotationReply(caret, AnnotationReplyType.GROUP))),
+        ),
+        page,
+    )
     // endregion
 }
 
@@ -121,6 +180,17 @@ suspend fun drawInk(viewer: PdfViewer, document: DocumentInfo, page: PageRef, st
             strokeWidth = 3.0,
         ),
         page,
+    )
+    // endregion
+}
+
+/** Draws strokes as the highlighter tool does. */
+suspend fun drawHighlighterStrokes(viewer: PdfViewer, document: DocumentInfo, page: PageRef, strokes: List<List<Point>>) {
+    // region ink-highlighter
+    viewer.annotations(document).create(
+        InkAnnotationDraft(inkList = strokes, intent = Nullable.Value(AnnotationInkIntent.INK_HIGHLIGHT)),
+        page,
+        tool = ToolId.INK_HIGHLIGHT, // its color, width and blend mode
     )
     // endregion
 }
@@ -262,6 +332,49 @@ suspend fun pinAFile(viewer: PdfViewer, document: DocumentInfo, page: PageRef, c
     // endregion
     return bytes
 }
+
+/** A button that saves an attached file where the user says. */
+// region save-attached
+@Composable
+fun SaveAttachedFile(session: PdfReaderModel.Session, ref: AnnotationRef) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult // the user backed out
+        scope.launch {
+            try {
+                val bytes = session.viewer.annotations(session.document).drafts.readAttachment(ref)
+                withContext(Dispatchers.IO) {
+                    val out = context.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("can't write $uri")
+                    out.use { it.write(bytes) }
+                }
+            } catch (e: PdfException) {
+                Log.w("Reader", e.detail) // no doc.download, say. The new file stays empty.
+            } catch (e: IOException) {
+                Log.w("Reader", "not saved", e)
+            }
+        }
+    }
+    BasicText(
+        "Save file",
+        Modifier
+            .clickable {
+                scope.launch {
+                    try {
+                        val file = session.viewer.annotations(session.document).get(ref)?.fileAttachment?.file ?: return@launch
+                        // The name comes from the PDF and can hold a path: keep the last part.
+                        save.launch(file.name.substringAfterLast('/').substringAfterLast('\\').ifBlank { "attachment" })
+                    } catch (e: PdfException) {
+                        Log.w("Reader", e.detail)
+                    } catch (e: ActivityNotFoundException) {
+                        Log.w("Reader", "no app for choosing a file", e) // some managed devices
+                    }
+                }
+            }
+            .padding(12.dp),
+    )
+}
+// endregion
 
 /** Creates a square with a name of your own that can't be moved or edited by hand. */
 suspend fun addALockedFrame(viewer: PdfViewer, document: DocumentInfo, page: PageRef, frameId: String) {
