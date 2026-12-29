@@ -36,6 +36,9 @@ suspend fun setReading(viewer: PdfViewer, reading: Boolean) {
 }
 ```
 
+Name commands `area:action`, as the standard ones are, so yours don't collide with a later built-in. `register` also takes a list and returns one
+`Registration` that removes them all. If one of them fails, those before it stay.
+
 `run` gets the document the command is for and whatever `args` its caller passed, as `argsJson`. The
 viewer takes the command as finished when `run` returns, so suspend until the work is done.
 
@@ -51,7 +54,46 @@ hook that throws counts as disabled, not active and hidden.
 Hooks are asked again only when the viewer's state changes. When their answer depends on your app,
 put that state in `setAppState`, as `setReading` does. Every hook reads it as `appStateJson`, and
 the change makes every command answer again. It holds one JSON value for all commands, so keep it
-small.
+small, and pass every member each time: a call replaces the whole value.
+
+There's no standard command to duplicate an annotation. This one belongs to one document and gets its `enabled` answer through the app state:
+
+<!-- sample: CommandsAndTools.kt#duplicate-command -->
+```kotlin
+/** Ctrl+D for the selected annotations of [document]. Runs until the document closes. */
+suspend fun addDuplicateCommand(viewer: PdfViewer, document: DocumentInfo) {
+    val selection = viewer.annotations(document).selection
+    val commands = viewer.commands()
+    val registration = commands.register(
+        CommandDefinition(
+            id = "app:duplicate",
+            labelKey = "Duplicate",
+            shortcuts = listOf("Mod+D"),
+            handler = CommandHandler(
+                enabled = { it.documentId == document.id && JSONObject(it.appStateJson).optBoolean("canDuplicate") },
+                run = { selection.duplicate() },
+            ),
+        ),
+    )
+    try {
+        viewer.follow { selection.canDuplicate() }.collect { canDuplicate ->
+            // Add your app's other members here: this replaces them all.
+            commands.setAppState(JSONObject().put("canDuplicate", canDuplicate).toString().encodeToByteArray())
+        }
+    } finally {
+        withContext(NonCancellable) { registration.unregister() }
+    }
+}
+```
+
+A command that arms one stamp works the same way. Its `active` answer is whether `stamps.armedAsset(document)` is that stamp, read again on each
+`StampEventArmChanged`. For one button, [the stamp guide](stamps.md#show-a-picker) has a shorter way.
+
+### Look one up
+
+`commandIds()` lists every id, for a settings screen that turns commands off. `hasCommand(id)` checks one, `command(id)` gives its definition or `null`, and
+`canExecute(id, document)` says whether it can run now. For an id nobody registered, `resolve(id)` is `null`, so a toolbar can leave that button out,
+`canExecute` is `false`, and `execute` returns `CommandExecuteResultRejected` with the reason `NOT_FOUND`.
 
 Without the i18n plugin, the label is the `labelKey` itself. With it,
 [add a string](appearance.md#choose-the-languages) for the command's id or for that key in your fallback
@@ -105,7 +147,8 @@ return refusal?.message // "Download isn't allowed", say. null when it may run, 
 ```
 
 A [`ResolvedCommand`](#build-a-toolbar) carries the same sentence as `disabledReason` while it's
-shown disabled for one of the last two reasons.
+shown disabled for one of the last two reasons. A locked command shows disabled whatever `notAllowed` says, and its `active` hook is still asked, so the
+current choice stays marked.
 
 Only `document:download`, `document:print` and, from the `RENDER` list, `tool:snapshot` report `NOT_ALLOWED`, and
 `document:print` always does for an open document, unless you replace it. The others are just disabled. A command of
@@ -154,6 +197,9 @@ commands.updateSettings(
 )
 commands.enableCategory("history") // and back on, while the app runs
 ```
+
+`enableCommand(id)` turns one command on again. It stays off while one of its categories is off. `disabledCategories()`, `disabledCommands()`,
+`isCategoryDisabled(category)` and `isCommandDisabled(id)` read back what's off.
 
 The config has no field for this, so call it right after `viewer.start()`. The change reaches every
 open document. It hides the commands and stops `execute`, and nothing more: a direct call to
@@ -221,7 +267,13 @@ the error of one that fails.
 
 The row doesn't fold when the window is narrow: nothing here moves items into a menu for you. Put it in a
 `Modifier.horizontalScroll`, or measure it with `BoxWithConstraints`, show the few commands people use most,
-and list the rest under a "More" button. The same `ResolvedCommand` draws both, so they stay in step.
+and list the rest under a "More" button. The same `ResolvedCommand` draws both, so they stay in step. Drop the labels before you move anything: draw the icon alone,
+with `label` as its content description. A group that belongs together, such as the shapes, folds into one button that opens a `DropdownMenu`.
+
+The text buttons in these samples are smaller than a finger needs. Give each `Modifier.minimumInteractiveComponentSize()` or a height of 48 dp. For a
+long press or a mouse, a tooltip can hold the label, the shortcut with `Mod` written as `Ctrl`, and the `disabledReason`. Set that reason as the button's
+`stateDescription` too, so TalkBack says why it's off. Announce a command as a toggle only when its `pressable` is `true`: use `Modifier.toggleable` with `active`
+then, so TalkBack says whether it's on.
 
 ### Add a command palette
 
@@ -274,12 +326,19 @@ launch {
 }
 ```
 
-Both events come from `execute`, whoever calls it. A refused command sends none.
+Both events come from `execute`, whoever calls it, and carry the `documentId` the command ran for. The executed one also has the caller's arguments, as `argsJson`. A
+refused command sends none.
 
 ## Run commands from a hardware keyboard
 
 The packages bind no keys. A shortcut such as `Mod+Shift+R` is text until you compare it with a key
-press. `Mod` is Ctrl on Android, which `isMac = false` says. Turn each press into the names shortcuts
+press. `Mod` is Ctrl on Android, which `isMac = false` says.
+
+A shortcut is written as modifiers and one key, joined with `+`. The modifiers are `Mod`, `Ctrl`, `Meta`, `Alt` and `Shift`. The key is a
+character, or a name such as `ArrowLeft`, `Home`, `PageDown`, `Enter`, `Escape`, `Delete` or `NumpadAdd`. An
+unknown modifier makes `register` throw. A misspelled key doesn't: it just never matches.
+
+Turn each press into the names shortcuts
 use:
 
 <!-- sample: CommandsAndTools.kt#key-stroke -->
@@ -342,13 +401,40 @@ Box(
 ) { reader() }
 ```
 
-When several commands share a key, the one that can run now wins. A command that's turned off, not
+When several commands share a key, the first one that can run now wins, in the order they were registered. The standard
+commands always come before yours, so yours gets a shared key only while the standard one can't run. To take the key for
+good, [turn the standard command off](#turn-features-off) or
+[register yours under its id](#replace-a-built-in-command). A command that's turned off, not
 allowed or locked still matches, with its `refusal`, so you can say why nothing happened. To stay
 silent about a command you turned off yourself, skip the message when `refusal.reason` is
 `CommandRefusalReason.TURNED_OFF`.
 
 If you do catch keys before a text field, pass `inTextField = true` while it has the focus. No
 command matches then: neither the standard commands nor yours can ask for keys in a text field.
+
+With two readers on screen, wrap each in a box like this with a `FocusRequester` of its own, and pass its document to `matchStroke`'s follow-up `execute`. A key then
+goes to the one that has the focus.
+
+Escape has no standard command. This drops a drag or a shape that's begun, and then goes back to the default tool:
+
+<!-- sample: CommandsAndTools.kt#escape -->
+```kotlin
+val scope = rememberCoroutineScope()
+Box(
+    Modifier.onKeyEvent { event ->
+        if (event.key != Key.Escape || event.type != KeyEventType.KeyDown) return@onKeyEvent false
+        scope.launch {
+            try {
+                viewer.annotations(document).drafts.cancel()
+                viewer.interaction(document).activateDefaultTool()
+            } catch (e: PdfException) {
+                Log.w("Shortcuts", e.detail) // the document closed, say
+            }
+        }
+        true
+    },
+) { reader() }
+```
 
 For a help sheet, list the shortcuts:
 
@@ -360,6 +446,18 @@ return commands.shortcuts().mapNotNull { binding ->
     command.label to binding.shortcut.replace("Mod", "Ctrl")
 }
 ```
+
+### Move through the reader with Tab
+
+`PdfReader` sets no order of its own, so Tab moves as Compose lays the controls out. Under 600 dp wide that's the panel toggles, the search and its buttons, the
+form fields, the tools, and undo and redo. From 600 dp the search comes first, then the toggles and the open side panel. Buttons that are off are passed over, and
+Shift+Tab goes back.
+
+The pages never take the focus, and no key scrolls them until you add one, as above. With `FORMS` the fields do take it, and Space or Enter works a field. In a
+one-line editor Tab writes the text and goes on to the next field, and in a multiline one it types a tab.
+
+A keyboard alone isn't enough for a long form. A focused field shows no mark, the pages don't scroll to it, and after Space or Enter on a checkbox, a radio
+button or a dropdown the focus is gone: the next Tab starts at the top of the window.
 
 ## Open panels by name
 
@@ -385,7 +483,9 @@ val registration = viewer.commands().register(
 ```
 
 Panels opened with the same `exclusive` name replace each other, so "side" allows one side panel at a
-time. A `modal` replaces any other modal. Your screen follows the shell and draws what's open:
+time. One with another name, or with none, stays open beside the others: use `left` and `right` for a panel on each side. The host below draws only `side`, so
+draw the rest too. A second run of the command closes the panel, also with `focus = true`. To put the cursor back in an open panel instead, give the command
+a `run` that raises a counter in your app. A `modal` replaces any other modal. Your screen follows the shell and draws what's open:
 
 <!-- sample: CommandsAndTools.kt#panel-host -->
 ```kotlin
@@ -419,6 +519,10 @@ when (panel.id) {
 To have a panel open from the start, call `viewer.shell(document).open("notes", exclusive = "side")`
 after you open the document. `ShellCapability.open` can't ask for the cursor. Only a command's
 `CommandPanel(focus = true)` can, so run the command when you want the keyboard up.
+
+`close("notes")` closes a panel, `toggle("notes", exclusive = "side")` opens or closes it, and `closeAll()` closes every panel of the document and leaves menus
+open. `isOpen(id)` and `surface(id)` answer for one panel. `surface` is `null` for one that was never opened. The shell belongs to a document, so keep the
+panels of an empty screen in state of your own.
 
 ### Open a panel at one item
 
@@ -492,6 +596,34 @@ take touches only under that tool: see
 Each document has its own active tool, so switching tabs doesn't carry it over. Disable the button of
 a tool the user can't use with `canUseTool(id)`. `activateTool` doesn't check: the tool becomes active
 and its gestures are refused. [`ToolPicker`](compose-reader.md#compose-the-pieces) does this for you.
+
+`tools()` lists the document's tools, for a menu built from what's installed, and `tool(id)` returns one or `null`. `defaultToolId()` is the tool the document
+falls back to, `POINTER` unless the settings name another.
+
+`ToolPicker` wraps its chips in rows. For a column beside the pages, draw buttons of your own over the same model:
+
+<!-- sample: CommandsAndTools.kt#tool-rail -->
+```kotlin
+/** Put it in a `Row`, beside a reader that takes the rest with `Modifier.weight(1f)`. */
+@Composable
+fun ToolRail(tools: ToolModel, ids: List<ToolId>) {
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(tools) { tools.run() } // no ToolPicker does it here
+    // Reading these draws the buttons again when they change.
+    val active by tools.activeToolId.collectAsState()
+    val usable by tools.usable.collectAsState()
+    val submitting by tools.submitting.collectAsState()
+    Column {
+        for (id in ids) {
+            key(id, active, usable, submitting) {
+                TextButton(onClick = { scope.launch { tools.buttonTapped(id) } }, enabled = !tools.isDisabled(id)) {
+                    Text(if (tools.isSelected(id)) "● ${toolLabel(id)}" else toolLabel(id))
+                }
+            }
+        }
+    }
+}
+```
 
 ### Group tools by mode
 
@@ -648,17 +780,96 @@ that starts on a page drops the pin where it lifts. Without `TOOLS` in the reade
 call `activateDefaultTool()` first, then unregister the tool and its handler. The Android readers ignore a tool's `touch`. A higher `priority` is asked first. The handler
 runs on the viewer's thread, so return quickly, don't wait for a viewer call in it, and
 [let no exception out](concepts.md#errors). Pass a
-`ToolPermission` to `registerTool` when only some users may have it.
+`ToolPermission` to `registerTool` when only some users may have it. An id that's taken throws `CONFLICT` unless you pass `replace = true`.
+
+For a tool you drag with, such as a ruler, follow the moves too:
+
+<!-- sample: CommandsAndTools.kt#drag-tool -->
+```kotlin
+val RULER = ToolId("app-ruler")
+
+/** Reports a line while it's drawn, in page space. Register it as [PinHandler] is. */
+class RulerHandler(private val onLine: (PageRef, from: Point, to: Point, isDone: Boolean) -> Unit) : InteractionHandler {
+    private var start: Pair<PageRef, Point>? = null
+    private var end: Point? = null
+
+    override fun enabledFor(tool: InteractionTool) = tool.id == RULER.value
+
+    override fun onDown(sample: PointerSample): Boolean {
+        val hit = sample.page ?: return false
+        start = hit.page to hit.point
+        end = hit.point
+        return true
+    }
+
+    override fun onMove(sample: PointerSample) = report(sample, isDone = false)
+
+    override fun onUp(sample: PointerSample) {
+        report(sample, isDone = true)
+        start = null
+    }
+
+    override fun onCancel(sample: PointerSample) {
+        start = null
+    }
+
+    private fun report(sample: PointerSample, isDone: Boolean) {
+        val (page, from) = start ?: return
+        // Between pages `page` is null, and on another page the point means something else.
+        sample.page?.takeIf { it.page == page }?.let { end = it.point }
+        onLine(page, from, end ?: from, isDone)
+    }
+}
+```
+
+A handler can also override `onHover`, for a pointer that moves with no button down. The readers send only presses, so it runs only when your app sends the moves with
+`dispatchPointer` and `PointerPhase.MOVE`, as [the hover card](viewing.md#show-a-card-on-hover) does.
 
 The tool belongs to one document: add it after each open. With the `INTERACTION` list of
-[standard commands](plugins.md#use-the-standard-commands), it gets a `tool:app-pin` command as well.
+[standard commands](plugins.md#use-the-standard-commands), it gets a `tool:app-pin` command as well. To give that one a label and a shortcut, register a command
+under the same id with `replace = true`, a `run` that calls `activateTool`, and an `active` hook that reads your app state.
 
 ### Read the cursor
 
 Tools and links set a cursor for a mouse or a stylus, as a CSS name such as `crosshair`. `cursor()`
 returns the current one, `setToolCursor` replaces a tool's, and `claimCursor` overrides it while the
 pointer is over something of yours. The readers don't show it. To do that, map the names to a
-`PointerIcon` and use `Modifier.pointerHoverIcon`.
+`PointerIcon` and use `Modifier.pointerHoverIcon`:
+
+<!-- sample: CommandsAndTools.kt#cursor -->
+```kotlin
+/** Shows the viewer's cursor over the reader. The tip of [pen] is 2 pixels from its left and 30 from its top. */
+@Composable
+fun Modifier.showsCursor(viewer: PdfViewer, interaction: InteractionCapability, pen: Bitmap): Modifier {
+    val name by remember(interaction) { viewer.follow { interaction.cursor() } }.collectAsState("default")
+    val penIcon = remember(pen) { PointerIcon(AndroidPointerIcon.create(pen, 2f, 30f)) }
+    val icon = when (name) {
+        "pen" -> penIcon
+        "crosshair" -> PointerIcon.Crosshair
+        "text" -> PointerIcon.Text
+        "pointer" -> PointerIcon.Hand
+        "copy" -> PointerIcon(AndroidPointerIcon.TYPE_COPY)
+        "move" -> PointerIcon(AndroidPointerIcon.TYPE_ALL_SCROLL)
+        "grab" -> PointerIcon(AndroidPointerIcon.TYPE_GRAB)
+        "grabbing" -> PointerIcon(AndroidPointerIcon.TYPE_GRABBING)
+        "zoom-in" -> PointerIcon(AndroidPointerIcon.TYPE_ZOOM_IN)
+        "zoom-out" -> PointerIcon(AndroidPointerIcon.TYPE_ZOOM_OUT)
+        "ns-resize" -> PointerIcon(AndroidPointerIcon.TYPE_VERTICAL_DOUBLE_ARROW)
+        "ew-resize" -> PointerIcon(AndroidPointerIcon.TYPE_HORIZONTAL_DOUBLE_ARROW)
+        "nesw-resize" -> PointerIcon(AndroidPointerIcon.TYPE_TOP_RIGHT_DIAGONAL_DOUBLE_ARROW)
+        "nwse-resize" -> PointerIcon(AndroidPointerIcon.TYPE_TOP_LEFT_DIAGONAL_DOUBLE_ARROW)
+        else -> PointerIcon.Default
+    }
+    return pointerHoverIcon(icon, overrideDescendants = true)
+}
+```
+
+The names are `default`, `crosshair`, `text`, `pointer`, `copy`, `move`, `grab`, `grabbing`, `zoom-in`, `zoom-out`, `ns-resize`, `ew-resize`, `nesw-resize` and
+`nwse-resize`. The cursor changes with what's under the pointer: `move` or a resize cursor over a selected annotation and its handles, `text` over text. While
+a polygon, polyline, callout or distance waits for its next click, the tool's cursor stays, over other annotations too.
+
+`"pen"` is a name of your own. `interaction.setToolCursor(ToolId.INK, mapOf("crosshair" to "pen"))` puts it in place of the tool's `crosshair`, and `null` brings the
+tool's own back. A picture in the ink's color has to be made again when the tool's defaults change.
 
 ### Watch tools and gestures
 
@@ -678,3 +889,5 @@ launch {
 | `InteractionEventGestureStarted` | a handler took a touch |
 | `InteractionEventGestureEnded`, `InteractionEventGestureCancelled` | it lifted, or the system took it away |
 | `InteractionEventCursorChanged` | the cursor changed |
+
+The gesture events carry the `toolId`, the `pointerType` and the `page` it began on, `null` between pages.

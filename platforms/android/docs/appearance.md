@@ -34,6 +34,11 @@ The Material colors in use are these:
 | `error` | error messages |
 | the defaults of `FilterChip`, text fields, buttons, dialogs and the bottom sheet | the tool picker, the search bar, and the rest of the controls |
 
+To let the user pick a color, hold it in state and pass it as `primary`: the reader redraws at once. The marks on the page need
+[their settings](#change-the-colors-on-the-page) changed as well. Two readers on one screen can each have a `MaterialTheme` of their own, while the mark colors belong to each `PdfViewer`.
+
+The size of the reader's own buttons is fixed. For bigger ones, draw a [bar of your own](compose-reader.md#compose-the-pieces).
+
 Fonts and shapes come from the theme too, for the controls. Text in the PDF keeps the document's
 fonts. While someone types in a form field, it shows in the device's default font.
 
@@ -95,14 +100,15 @@ and `blendMode`.
 
 A few settings exist and draw nothing here. The viewer's `accent`, `pageBackground` and `pageShadow`,
 and the form's `background` and `focus.color`, have no effect in the Compose reader. A field you're
-typing in is always white. For a page shadow, use `pageOverlay`. It
+typing in is always white. For an interface of your own, `viewer.settings()` starts with an `accent` of `#3858e9`, a `pageBackground` of `#ffffff` and a `pageShadow` of
+`0 6px 18px rgb(0 0 0 / 0.18)`. For a page shadow, use `pageOverlay`. It
 sits on top of the page, so draw outside the page's bounds, in the room that
 [`pageFrame`](viewing.md#choose-a-layout) makes.
 
 ### Colors saved in the PDF
 
 The color of an annotation is part of the annotation. It's saved in the file, other people see it,
-and no theme changes it. Set it with [the tool's defaults](annotations.md) before the user draws.
+and no theme changes it. The same goes for a redaction's fill and label, the look of a form field and a stamp's colors. Set an annotation's color with [the tool's defaults](annotations.md) before the user draws.
 
 ## Support dark mode
 
@@ -111,6 +117,31 @@ pages follow. The pages don't: a PDF's page is drawn as the file says, usually b
 there's no setting that inverts it. Hits on a white page are easiest to see in the default colors, so
 only change them for documents with dark pages. Those need another `blendMode` too, as in the sample
 above: the default multiplies, and black stays black.
+
+For a button, make it a [command](commands-and-tools.md#add-a-command-of-your-own) that shows as pressed while dark mode is on. `isDark` is your state, which picks the color
+scheme. Start it from `isSystemInDarkTheme()` to follow the system until someone presses the button:
+
+<!-- sample: Appearance.kt#dark-mode-command -->
+```kotlin
+/** Registers the button once. */
+suspend fun addDarkModeCommand(viewer: PdfViewer, toggle: () -> Unit): Registration =
+    viewer.commands().register(
+        CommandDefinition(
+            id = "app:dark-mode",
+            labelKey = "Dark mode",
+            handler = CommandHandler(
+                active = { JSONObject(it.appStateJson).optBoolean("isDark") },
+                run = { withContext(Dispatchers.Main) { toggle() } }, // isDark = !isDark
+            ),
+        ),
+    )
+
+/** Call it with each new value: `LaunchedEffect(isDark) { showDarkMode(viewer, isDark) }`. */
+suspend fun showDarkMode(viewer: PdfViewer, isDark: Boolean) {
+    // Add your app's other members here: this replaces them all.
+    viewer.commands().setAppState(JSONObject().put("isDark", isDark).toString().encodeToByteArray())
+}
+```
 
 ## Fit the screen
 
@@ -143,6 +174,27 @@ PdfReader(model, Modifier.fillMaxSize().safeDrawingPadding())
 the field being typed in when the keyboard comes up, though, so a field near the bottom can end up out
 of view. Scrolling to it keeps the edit going. In a `Scaffold`, give the reader its content padding
 instead: `Modifier.padding(padding).consumeWindowInsets(padding).imePadding()`.
+
+### Go full screen
+
+This hides the system bars while `isFull` is `true`, and brings them back after. A swipe from the edge shows them for a moment:
+
+<!-- sample: Appearance.kt#full-screen -->
+```kotlin
+@Composable
+fun FullScreen(isFull: Boolean) {
+    val window = LocalActivity.current?.window ?: return
+    if (!isFull) return
+    DisposableEffect(window) {
+        val bars = WindowInsetsControllerCompat(window, window.decorView)
+        bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        bars.hide(WindowInsetsCompat.Type.systemBars())
+        onDispose { bars.show(WindowInsetsCompat.Type.systemBars()) }
+    }
+}
+```
+
+Hide your own bars with the same state, and keep one button on the screen that turns it off.
 
 ## Choose the languages
 
@@ -208,7 +260,7 @@ val config = ViewerConfigBuilder()
 For Chinese, `language` is only `zh`, which doesn't match a `zh-CN` pack: compare the region or the script as well.
 
 A language has to be registered before `setLocale` can switch to it, a built-in one too. An empty
-`LocalePack` is enough. A language in `lazyLocales` loads when it's first chosen, with the plugin's
+`LocalePack` is enough. Without `locale` the viewer starts in `fallbackLocale`, which is `en` unless you set it. A language in `lazyLocales` loads when it's first chosen, with the plugin's
 loader. `AssetLocaleLoader` reads `assets/embedpdf/locales/<code>.json`:
 
 ```json
@@ -221,6 +273,10 @@ loader. `AssetLocaleLoader` reads `assets/embedpdf/locales/<code>.json`:
   }
 }
 ```
+
+A `fallbackLocale` that's in `lazyLocales` loads at the start, and a switch to another language shows only once both have loaded. If the fallback can't load, the others show
+without it, and a string they miss reads as your `fallback` or the key. To have words from the start, put the fallback language in `locales` too: those strings show first, and the
+loaded pack replaces them.
 
 The file's `code` has to be the one in `lazyLocales`. With another one, such as `ar-EG` in `ar.json`,
 `setLocale("ar")` waits until another `setLocale` replaces it, and no event reports it.
@@ -243,10 +299,23 @@ i18n.addTranslations(
 println(i18n.t("app.pages", params = mapOf("count" to I18nParamNumber(3.0)))) // "3 pages"
 ```
 
-`addTranslations` also needs a registered language, and overrides the package's own words. The
+The keys of the built-in names follow the commands' ids: `page:next` is `commands.page.next`, and `tool:ink` is `commands.tool.ink`. Five
+don't match word for word: `commands.zoom.fitWidth`, `commands.zoom.fitPage`, `commands.view.rotateClockwise`,
+`commands.view.rotateCounterclockwise` and `commands.annotation.disarmStamp`. A translator can start from
+[the package's `en.json`][command strings], which has them all.
+
+[command strings]: https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/0.0.0-android.15/crates/plugins/i18n/src/strings/en.json
+
+`addTranslations` also needs a registered language, and overrides the package's own words. It takes strings from your server as well, and the code of a language in
+`lazyLocales` that hasn't loaded: the strings wait, and go on top when it does. `hasKey(key)` says whether the current or the fallback language has a string. Nothing logs a missing
+one, `t` just returns the key, so check your packs with `hasKey` in a test. `viewer.i18n()` works before any document is open, so a start screen or a password prompt of
+yours can use `t`.
+
+The
 sentences for [commands that can't run](commands-and-tools.md#say-why-a-command-cant-run) are English
 only. Translate them under `commands.notAllowed.default`, `commands.turnedOff` and
-`commands.locked.default`.
+`commands.locked.default`. A refusal first looks for a sentence of its own permission: `commands.notAllowed.doc-download`, `commands.notAllowed.doc-print` or
+`commands.notAllowed.doc-content-copy`.
 
 The names of history steps aren't in the packs, so the undo button says "Undo change" until you
 [add them](views-without-compose.md#localize-labels-and-summaries).
@@ -288,9 +357,12 @@ Column {
 ```
 
 This changes the i18n plugin's words only. Change the app's language along with it, or the reader's
-controls stay in the old one. While a language loads,
-`loadingLocale()` returns its code, and one that doesn't load leaves the current one in place. Listen
-for both outcomes:
+controls stay in the old one. `locale()` is the code of the language that shows now, for the selected row. Each `LocaleInfo` also has its `direction`, and `loaded`, which is `false` for
+a language on demand nobody has chosen yet.
+
+While a language loads, `loadingLocale()` returns its code, and one that doesn't load leaves the current one in place. Read it again on each state revision, and turn the picker off
+until it's `null`. Cancelling the coroutine that called `setLocale` doesn't stop the switch. To go back, call `setLocale` with the old code, and the earlier call throws
+`OPERATION_CANCELLED`. After a failure, call it with the same code to load it again. Listen for both outcomes:
 
 <!-- sample: Appearance.kt#language-events -->
 ```kotlin
@@ -305,10 +377,13 @@ launch {
 }
 ```
 
+The first event also has the `previousLocale`, and the second the `error` with its code.
+
 Labels you've already read don't change by themselves. Read the commands again, as
 [`rememberCommands`](commands-and-tools.md#build-a-toolbar) does.
 
-To add one language later, call `register(pack)`. To change the fallback, use
+To add one language later, call `register(pack)`. It returns a `Registration`, whose `unregister()` takes the language out again. Switch to another one first: the current language stays current
+otherwise, with its strings gone. To change the fallback, use
 `updateSettings(I18nSettingsPatch(...))`. Its `locales` replaces the list you configured and removes the packs you
 leave out of it. Packs from `register` and languages loaded on demand stay.
 

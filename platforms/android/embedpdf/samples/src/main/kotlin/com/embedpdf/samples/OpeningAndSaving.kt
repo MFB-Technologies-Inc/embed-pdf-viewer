@@ -1,6 +1,7 @@
 package com.embedpdf.samples
 
 import android.app.Activity
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -13,6 +14,31 @@ import android.print.PrintDocumentAdapter
 import android.print.PrintDocumentInfo
 import android.print.PrintManager
 import android.system.Os
+import android.util.Log
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.draganddrop.dragAndDropTarget
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draganddrop.DragAndDropEvent
+import androidx.compose.ui.draganddrop.DragAndDropTarget
+import androidx.compose.ui.draganddrop.mimeTypes
+import androidx.compose.ui.draganddrop.toAndroidDragEvent
+import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
 import com.embedpdf.AnnotationEventCreated
 import com.embedpdf.AnnotationEventDeleted
@@ -45,8 +71,11 @@ import com.embedpdf.history
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.concurrent.thread
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -59,9 +88,11 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 
 // Opening and saving: bytes, URLs, content Uris, passwords, saving and the
 // editing layer.
@@ -416,6 +447,146 @@ class PdfPrintAdapter(private val pdf: ByteArray, private val name: String) : Pr
             } catch (e: IOException) {
                 if (cancel.isCanceled) result.onWriteCancelled() else result.onWriteFailed(e.message)
             }
+        }
+    }
+}
+// endregion
+
+// region save-as
+/** Asks where to save, then writes the document there. [scope] outlives the screen, such as a viewModelScope. */
+@Composable
+fun SaveAsButton(viewer: PdfViewer, document: DocumentInfo, scope: CoroutineScope, onSaved: (Uri) -> Unit, onFailed: (Exception) -> Unit) {
+    val resolver = LocalContext.current.applicationContext.contentResolver
+    val place = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult // the user cancelled
+        scope.launch {
+            try {
+                writeTo(resolver, uri, viewer.save(document))
+                onSaved(uri)
+            } catch (e: PdfException) {
+                onFailed(e)
+            } catch (e: IOException) {
+                onFailed(e)
+            }
+        }
+    }
+    val name = document.name ?: "document"
+    TextButton(onClick = { place.launch(if (name.endsWith(".pdf", ignoreCase = true)) name else "$name.pdf") }) { Text("Save as…") }
+}
+
+suspend fun writeTo(resolver: ContentResolver, uri: Uri, bytes: ByteArray) = withContext(Dispatchers.IO) {
+    // "wt" empties the file first, so a shorter save leaves nothing of the old one.
+    val stream = resolver.openOutputStream(uri, "wt") ?: throw IOException("nothing to write to at $uri")
+    stream.use { it.write(bytes) }
+}
+// endregion
+
+// region ask-to-close
+@Composable
+fun AskBeforeClosing(
+    changes: UnsavedChanges,
+    save: suspend () -> Unit,
+    close: suspend () -> Unit,
+    screen: @Composable (onClose: () -> Unit) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var asking by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    fun leave() {
+        problem = null
+        if (changes.hasChanges.value) asking = true else scope.launch { close() }
+    }
+    BackHandler { leave() }
+    screen { leave() }
+    if (!asking) return
+    AlertDialog(
+        onDismissRequest = { asking = false },
+        title = { Text("Save your changes?") },
+        text = { problem?.let { Text(it) } },
+        confirmButton = {
+            TextButton(onClick = {
+                scope.launch {
+                    try {
+                        save()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        problem = "Couldn't save: ${e.message}" // the document stays open
+                        return@launch
+                    }
+                    asking = false
+                    close()
+                }
+            }) { Text("Save") }
+        },
+        dismissButton = {
+            TextButton(onClick = { asking = false }) { Text("Cancel") }
+            TextButton(onClick = {
+                asking = false
+                scope.launch { close() }
+            }) { Text("Discard") }
+        },
+    )
+}
+// endregion
+
+// region drop-to-open
+@Composable
+fun Modifier.opensDroppedPdf(onDrop: suspend (Uri) -> Unit): Modifier {
+    val activity = LocalActivity.current
+    val scope = rememberCoroutineScope()
+    val latest by rememberUpdatedState(onDrop)
+    val target = remember(activity) {
+        object : DragAndDropTarget {
+            override fun onDrop(event: DragAndDropEvent): Boolean {
+                val drop = event.toAndroidDragEvent()
+                val uri = drop.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri ?: return false
+                // Another app's file can be read only between this and the release.
+                val access = activity?.requestDragAndDropPermissions(drop)
+                scope.launch {
+                    try {
+                        latest(uri) // viewer.open(uri), with a ContentResolverDocumentFetcher
+                    } catch (e: PdfException) {
+                        Log.w("Reader", e.detail) // not a PDF, say
+                    } finally {
+                        access?.release()
+                    }
+                }
+                return true
+            }
+        }
+    }
+    return dragAndDropTarget({ "application/pdf" in it.mimeTypes() }, target)
+}
+// endregion
+
+// region unsaved-title
+@Composable
+fun DocumentTitle(name: String, changes: UnsavedChanges, onSave: () -> Unit) {
+    val hasChanges by changes.hasChanges.collectAsState()
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(if (hasChanges) "● $name" else name, Modifier.weight(1f))
+        TextButton(onClick = onSave, enabled = hasChanges) { Text("Save") }
+    }
+}
+// endregion
+
+// region upload
+suspend fun upload(address: URL, token: String, bytes: ByteArray) = withTimeout(60.seconds) {
+    runInterruptible(Dispatchers.IO) {
+        val connection = address.openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = "PUT"
+            connection.doOutput = true
+            connection.connectTimeout = 15_000
+            connection.readTimeout = 30_000
+            connection.setFixedLengthStreamingMode(bytes.size)
+            connection.setRequestProperty("Content-Type", "application/pdf")
+            connection.setRequestProperty("Authorization", "Bearer $token")
+            connection.outputStream.use { it.write(bytes) }
+            if (connection.responseCode !in 200..299) throw IOException("the server answered ${connection.responseCode}")
+        } finally {
+            connection.disconnect()
         }
     }
 }

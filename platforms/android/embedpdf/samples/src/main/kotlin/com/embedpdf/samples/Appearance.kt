@@ -2,6 +2,7 @@ package com.embedpdf.samples
 
 import android.content.Context
 import android.util.Log
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Column
@@ -13,6 +14,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -23,7 +25,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.embedpdf.AssetLocaleLoader
+import com.embedpdf.CommandDefinition
+import com.embedpdf.CommandHandler
 import com.embedpdf.FormFieldSettingsPatch
 import com.embedpdf.FormSettingsPatch
 import com.embedpdf.I18nConfig
@@ -34,18 +40,23 @@ import com.embedpdf.LocaleInfo
 import com.embedpdf.LocalePack
 import com.embedpdf.PdfException
 import com.embedpdf.PdfViewer
+import com.embedpdf.Registration
 import com.embedpdf.SearchBlendMode
 import com.embedpdf.SearchHighlightPatch
 import com.embedpdf.SearchSettingsPatch
 import com.embedpdf.ViewerConfig
 import com.embedpdf.ViewerConfigBuilder
+import com.embedpdf.commands
 import com.embedpdf.compose.PdfReader
 import com.embedpdf.form
 import com.embedpdf.i18n
 import com.embedpdf.models.PdfReaderModel
 import com.embedpdf.search
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 // How the reader looks, and the languages it speaks.
 
@@ -194,3 +205,38 @@ suspend fun CoroutineScope.logLanguages(viewer: PdfViewer) {
     }
     // endregion
 }
+
+// region dark-mode-command
+/** Registers the button once. */
+suspend fun addDarkModeCommand(viewer: PdfViewer, toggle: () -> Unit): Registration =
+    viewer.commands().register(
+        CommandDefinition(
+            id = "app:dark-mode",
+            labelKey = "Dark mode",
+            handler = CommandHandler(
+                active = { JSONObject(it.appStateJson).optBoolean("isDark") },
+                run = { withContext(Dispatchers.Main) { toggle() } }, // isDark = !isDark
+            ),
+        ),
+    )
+
+/** Call it with each new value: `LaunchedEffect(isDark) { showDarkMode(viewer, isDark) }`. */
+suspend fun showDarkMode(viewer: PdfViewer, isDark: Boolean) {
+    // Add your app's other members here: this replaces them all.
+    viewer.commands().setAppState(JSONObject().put("isDark", isDark).toString().encodeToByteArray())
+}
+// endregion
+
+// region full-screen
+@Composable
+fun FullScreen(isFull: Boolean) {
+    val window = LocalActivity.current?.window ?: return
+    if (!isFull) return
+    DisposableEffect(window) {
+        val bars = WindowInsetsControllerCompat(window, window.decorView)
+        bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        bars.hide(WindowInsetsCompat.Type.systemBars())
+        onDispose { bars.show(WindowInsetsCompat.Type.systemBars()) }
+    }
+}
+// endregion

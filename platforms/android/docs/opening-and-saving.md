@@ -33,7 +33,11 @@ viewer becomes active either way. Calls that take an
 optional document act on the active tab when you leave it out.
 
 The viewer gives each document its `id`, and no `open` takes one of yours. To find a document by your own key, keep a map
-from that key to the `id`. Put the new `id` in it after a [retry](#open-a-url-or-a-content-uri), which can change it.
+from that key to the `id`. Take the `id` from what `open` or [`retry`](#open-a-url-or-a-content-uri) returns, not from the loading tab: it can change, and no
+event says so.
+
+`name` is only the tab's label. Without it `DocumentInfo.name` is `null`, for a URL too, so pass the last part of the address or the name the provider
+gives. `pageCount` means something only once the status is `READY`. With no document open, `activeDocument()` is `null` and `documents()` is empty.
 
 There's no call that opens a list. Open the files in a loop, and decide what a failure means for
 the rest:
@@ -62,6 +66,9 @@ moment the app holds both. For a file of hundreds of megabytes, close other docu
 don't keep your own copy of the bytes after `open` returns. To show progress while a download runs,
 write a [fetcher of your own](#fetch-documents-yourself).
 
+A document has room for 8,000,000 numbered objects, and an edit that needs one past that throws `CONFLICT`. Trying again doesn't help. Save
+with `SaveMode.REWRITE`, open the result and go on there.
+
 Once a document is open, the reader shows a spinner on a page that takes a moment to draw. See
 [While a page loads](viewing.md#while-a-page-loads).
 
@@ -77,7 +84,7 @@ The default `HttpDocumentFetcher` fetches URLs. Supply your own instance to conf
 before each request. The block runs for every URL the viewer opens, whatever its host, so check the
 address before you add a secret. This suspend function takes the bearer `token` you want to send. It
 closes the new viewer on failure. On success, the caller takes ownership of the returned viewer and
-closes it when finished.
+closes it when finished. For a session cookie, add a `Cookie` header from your `CookieManager` in the same place.
 
 <!-- sample: OpeningAndSaving.kt#open-url -->
 ```kotlin
@@ -104,7 +111,7 @@ return viewer
 ```
 
 Use retry when an open fails on a started `viewer` you already own and keep open. Retry reuses
-the tab's recorded source and options. A successful retry can change the tab's ID, so use the
+the tab's recorded source and options, and runs your fetcher and its `configure` block again, so read the current token there instead of keeping one. A successful retry can change the tab's ID, so use the
 returned document. Close the loading tab to cancel a retry. Cancelling the coroutine leaves the
 retry running.
 
@@ -142,6 +149,40 @@ try {
     throw e
 }
 return viewer
+```
+
+A PDF that's shared from another app, through an intent filter, or dropped on the reader comes as such a URI too. A drop needs its permission first. Put
+this on the reader, and let `onDrop` call `viewer.open(uri)`:
+
+<!-- sample: OpeningAndSaving.kt#drop-to-open -->
+```kotlin
+@Composable
+fun Modifier.opensDroppedPdf(onDrop: suspend (Uri) -> Unit): Modifier {
+    val activity = LocalActivity.current
+    val scope = rememberCoroutineScope()
+    val latest by rememberUpdatedState(onDrop)
+    val target = remember(activity) {
+        object : DragAndDropTarget {
+            override fun onDrop(event: DragAndDropEvent): Boolean {
+                val drop = event.toAndroidDragEvent()
+                val uri = drop.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri ?: return false
+                // Another app's file can be read only between this and the release.
+                val access = activity?.requestDragAndDropPermissions(drop)
+                scope.launch {
+                    try {
+                        latest(uri) // viewer.open(uri), with a ContentResolverDocumentFetcher
+                    } catch (e: PdfException) {
+                        Log.w("Reader", e.detail) // not a PDF, say
+                    } finally {
+                        access?.release()
+                    }
+                }
+                return true
+            }
+        }
+    }
+    return dragAndDropTarget({ "application/pdf" in it.mimeTypes() }, target)
+}
 ```
 
 For the manifest and cleartext settings for URL opens, see [Package your app](getting-started.md#package-your-app).
@@ -217,14 +258,15 @@ val unlocked = document.status == DocumentStatus.READY
 
 If you follow `observeDocumentEvents()` instead, a protected document arrives as
 `DocumentEventLocked`. Its `passwordProvided` is `true` when a password was given and didn't unlock
-it, and `false` when none was given.
+it, and `false` when none was given. It doesn't say which of a PDF's two passwords would do.
 
 A protected PDF stays protected when you save it, in both save modes and with the same password. No
 call adds or changes a password. Copying pages out does lose it: the PDFs that `extract` makes have
 none. See [Split a PDF](document-structure.md#split-a-pdf).
 
 A PDF can have two passwords, and `unlock` takes either. The user password opens the document with
-the restrictions its author set, such as no copying. The owner password lifts them. `unlock` works
+the restrictions its author set, such as no copying. The owner password lifts them. You can't tell `unlock` to take only that one, so check what you
+need afterwards. `unlock` works
 only while the tab is `LOCKED`, and throws `invalid-input` on an open document. That includes a PDF
 that opens without a password but has restrictions. To lift those, save what you need, close the tab
 and open the PDF again with `password` set to the owner password. No call says which one was used,
@@ -247,7 +289,7 @@ val viewer = PdfViewer(
 ```
 
 The identity is fixed for the viewer's life. When another user signs in, destroy the viewer and
-make a new one. It isn't a login: the SDK doesn't check who the user is.
+make a new one. It isn't a login: the SDK doesn't check who the user is. No call reads it back, so keep the `SyncIdentity` you passed.
 
 ## Fetch documents yourself
 
@@ -331,6 +373,9 @@ suspend fun writeWhole(output: File, bytes: ByteArray) = withContext(Dispatchers
 
 The save that finishes last wins, so run saves to one file one after another.
 
+When in doubt, use `INCREMENTAL`: it's the faster one and never touches the original bytes. `REWRITE` gives the smallest file, because it also leaves out what
+nothing in the PDF refers to any more.
+
 > Important: If you use the Compose form layer, flush [pending form drafts](forms-and-signatures.md#save-or-sign-with-open-editors)
 > before saving. For redaction, [apply the marks and rewrite](annotations.md#redact-content)
 > so the original revisions don't carry the redacted content into the output. A redacted picture
@@ -343,8 +388,9 @@ it appends everything changed since the open to the bytes you opened, not to the
 last.
 
 An incremental save of a document nobody changed normally gives you the bytes you opened. A few files
-come back different, such as one with stray bytes before its PDF header, so don't compare bytes to find
-out whether something changed. `REWRITE` never gives you the same bytes. It drops the earlier versions, but it can still hold a page, comment or attached file
+come back different, such as one with stray bytes before its PDF header. An annotation you add and delete again leaves the opened bytes too. Two edits leave a few hundred bytes
+behind even when you take them back, by hand or with undo: a text box in a PDF without form fonts, and turning a page that doesn't state its rotation. So don't
+compare bytes to find out whether something changed. `REWRITE` never gives you the same bytes. It drops the earlier versions, but it can still hold a page, comment or attached file
 you removed: see [Read and edit pages](document-structure.md#read-and-edit-pages). It can also hold the
 original of [a picture you redacted](redaction.md#pictures-that-stay-in-the-file).
 
@@ -355,6 +401,9 @@ the byte-for-byte `original` PDF from before any edits, then use the started `vi
 > Important: Signing changes the base. A layer saved after a signature holds only what came after it, and
 > doesn't open over `original`. Once the document is signed, call `save` and keep those bytes as the new
 > base.
+
+A layer holds only the edits, so it stays small whatever the size of the PDF. To start without edits, open the PDF itself: `open(base, layer)` needs a layer. Two
+documents over the same base each keep a copy of it in memory.
 
 <!-- sample: OpeningAndSaving.kt#save-layer -->
 ```kotlin
@@ -399,8 +448,43 @@ activity.startActivity(Intent.createChooser(send, null))
 Declare the provider in your manifest with the authority the code uses, `${applicationId}.files`,
 and list `<cache-path name="shared" path="shared/" />` in its paths file. The copy stays in the
 cache folder until you or the system delete it. If the file name comes from the document, remove
-slashes and other path characters first. To let the user choose where to save instead, launch
-`ACTION_CREATE_DOCUMENT` and write to the URI it returns.
+slashes and other path characters first.
+
+To let the user choose where to save instead, ask with the system's own dialog, which proposes the name you give it:
+
+<!-- sample: OpeningAndSaving.kt#save-as -->
+```kotlin
+/** Asks where to save, then writes the document there. [scope] outlives the screen, such as a viewModelScope. */
+@Composable
+fun SaveAsButton(viewer: PdfViewer, document: DocumentInfo, scope: CoroutineScope, onSaved: (Uri) -> Unit, onFailed: (Exception) -> Unit) {
+    val resolver = LocalContext.current.applicationContext.contentResolver
+    val place = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult // the user cancelled
+        scope.launch {
+            try {
+                writeTo(resolver, uri, viewer.save(document))
+                onSaved(uri)
+            } catch (e: PdfException) {
+                onFailed(e)
+            } catch (e: IOException) {
+                onFailed(e)
+            }
+        }
+    }
+    val name = document.name ?: "document"
+    TextButton(onClick = { place.launch(if (name.endsWith(".pdf", ignoreCase = true)) name else "$name.pdf") }) { Text("Save as…") }
+}
+
+suspend fun writeTo(resolver: ContentResolver, uri: Uri, bytes: ByteArray) = withContext(Dispatchers.IO) {
+    // "wt" empties the file first, so a shorter save leaves nothing of the old one.
+    val stream = resolver.openOutputStream(uri, "wt") ?: throw IOException("nothing to write to at $uri")
+    stream.use { it.write(bytes) }
+}
+```
+
+A `null` from the dialog means the user cancelled. Nothing was written, so leave your [unsaved flag](#know-when-theres-something-to-save) as it is and don't say that it
+worked. Keep the `Uri` to save there again without asking. To use it after a restart, call `takePersistableUriPermission` on the content
+resolver while you have it.
 
 There's no print call, and the standard `document:print` command never runs. Hand the saved bytes to
 Android's print system instead. Call this from an activity:
@@ -459,6 +543,10 @@ class PdfPrintAdapter(private val pdf: ByteArray, private val name: String) : Pr
 `doc.print` covers prints at 150 DPI and `doc.print.high` prints at full quality. The file goes to
 the printer as it is, so this checks the second one. For a document that grants only the first,
 [render its pages](viewing.md#render-a-page-yourself) at 150 DPI and print the pictures.
+
+The adapter always writes the whole file, and Android prints the pages the user picks in its dialog. To choose the pages or their order in your app, print the bytes of
+`viewer.pageEdit(document).extract(pages)`. A picture you render for paper is the screen's view: print flags and layers meant only for paper aren't followed
+there. For a file, the print service decides.
 
 > Important: The print service draws the file, not the viewer, so it decides whether comments, stamps, form values and
 > visible signatures get onto the paper. Android's own service can leave them all out, without an error.
@@ -548,8 +636,108 @@ no event this class listens for. Set the flag yourself after `repair`, `updateWi
 `reorderCalculations`, and an annotation `reorder` of form boxes. Moving, resizing, turning or
 restyling a form box in design mode is silent too, by touch or through the annotation selection, and a
 touch makes no call you could set the flag after. So count the document as changed while design mode is
-on, and after it, until a save made with design mode off. Otherwise the flag errs on the side of asking. A drawing that the save itself finishes can report a change after the flag was cleared, and an undo
+on, and after it, until a save made with design mode off. Changes made by your own code count too, and so do those of a script the PDF runs as it opens: clear the flag after your
+own setup if they shouldn't. Otherwise the flag errs on the side of asking. A drawing that the save itself finishes can report a change after the flag was cleared, and an undo
 back to the saved state still counts as one.
+
+This puts a dot before the title and turns the Save button on while there's something to save:
+
+<!-- sample: OpeningAndSaving.kt#unsaved-title -->
+```kotlin
+@Composable
+fun DocumentTitle(name: String, changes: UnsavedChanges, onSave: () -> Unit) {
+    val hasChanges by changes.hasChanges.collectAsState()
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(if (hasChanges) "● $name" else name, Modifier.weight(1f))
+        TextButton(onClick = onSave, enabled = hasChanges) { Text("Save") }
+    }
+}
+```
+
+### Save to your server
+
+Put this where `UnsavedChanges.save` calls `writeWhole`:
+
+<!-- sample: OpeningAndSaving.kt#upload -->
+```kotlin
+suspend fun upload(address: URL, token: String, bytes: ByteArray) = withTimeout(60.seconds) {
+    runInterruptible(Dispatchers.IO) {
+        val connection = address.openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = "PUT"
+            connection.doOutput = true
+            connection.connectTimeout = 15_000
+            connection.readTimeout = 30_000
+            connection.setFixedLengthStreamingMode(bytes.size)
+            connection.setRequestProperty("Content-Type", "application/pdf")
+            connection.setRequestProperty("Authorization", "Bearer $token")
+            connection.outputStream.use { it.write(bytes) }
+            if (connection.responseCode !in 200..299) throw IOException("the server answered ${connection.responseCode}")
+        } finally {
+            connection.disconnect()
+        }
+    }
+}
+```
+
+An answer that isn't a success has to throw, so that `hasChanges` goes back to `true`. The next save waits for this one, which is why it has a time limit.
+
+### Ask before closing
+
+With `changes` from above, this asks about unsaved changes before it closes, from your own button and from Back alike:
+
+<!-- sample: OpeningAndSaving.kt#ask-to-close -->
+```kotlin
+@Composable
+fun AskBeforeClosing(
+    changes: UnsavedChanges,
+    save: suspend () -> Unit,
+    close: suspend () -> Unit,
+    screen: @Composable (onClose: () -> Unit) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var asking by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    fun leave() {
+        problem = null
+        if (changes.hasChanges.value) asking = true else scope.launch { close() }
+    }
+    BackHandler { leave() }
+    screen { leave() }
+    if (!asking) return
+    AlertDialog(
+        onDismissRequest = { asking = false },
+        title = { Text("Save your changes?") },
+        text = { problem?.let { Text(it) } },
+        confirmButton = {
+            TextButton(onClick = {
+                scope.launch {
+                    try {
+                        save()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        problem = "Couldn't save: ${e.message}" // the document stays open
+                        return@launch
+                    }
+                    asking = false
+                    close()
+                }
+            }) { Text("Save") }
+        },
+        dismissButton = {
+            TextButton(onClick = { asking = false }) { Text("Cancel") }
+            TextButton(onClick = {
+                asking = false
+                scope.launch { close() }
+            }) { Text("Discard") }
+        },
+    )
+}
+```
+
+`save` calls `changes.save`, and `close` calls `viewer.close(document)` and leaves the screen. The system can end your app
+without asking anyone, so save on its way to the background too if a lost edit matters.
 
 ## Close a tab and release the viewer
 
@@ -567,7 +755,7 @@ viewer.close()
 ```
 
 Closing a tab frees the memory its document holds. Edits you haven't saved are gone when a tab
-closes. `closeAll()` closes every tab in order. Calling
+closes. Closing a tab that's already closed does nothing. `closeAll()` closes every tab in order. Calling
 `viewer.close()` without `destroy()` stops the engine but skips the orderly close, so no closed
 events arrive.
 

@@ -1,10 +1,38 @@
 package com.embedpdf.samples
 
 import android.content.Context
+import android.util.Log
+import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.draganddrop.dragAndDropTarget
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draganddrop.DragAndDropEvent
+import androidx.compose.ui.draganddrop.DragAndDropTarget
+import androidx.compose.ui.draganddrop.mimeTypes
+import androidx.compose.ui.draganddrop.toAndroidDragEvent
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.ImeAction
+import com.embedpdf.AttachedFile
 import com.embedpdf.AttachmentCapability
 import com.embedpdf.AttachmentEventChanged
 import com.embedpdf.AttachmentEventResynced
 import com.embedpdf.AttachmentFileSource
+import com.embedpdf.DocumentEventPagesChanged
 import com.embedpdf.DocumentInfo
 import com.embedpdf.DocumentStatus
 import com.embedpdf.HistoryEvent
@@ -21,6 +49,7 @@ import com.embedpdf.MetadataPatch
 import com.embedpdf.OutlineCapability
 import com.embedpdf.OutlineEventChanged
 import com.embedpdf.OutlineEventResynced
+import com.embedpdf.OutlineItem
 import com.embedpdf.OutlineItemInput
 import com.embedpdf.OutlineItemPatch
 import com.embedpdf.OutlineItemRef
@@ -28,33 +57,51 @@ import com.embedpdf.OutlinePatchKey
 import com.embedpdf.OutlinePositionAfter
 import com.embedpdf.OutlinePositionStart
 import com.embedpdf.PageDestinationFit
+import com.embedpdf.PageDestinationFitB
+import com.embedpdf.PageDestinationFitBh
+import com.embedpdf.PageDestinationFitBv
+import com.embedpdf.PageDestinationFitH
+import com.embedpdf.PageDestinationFitR
+import com.embedpdf.PageDestinationFitV
+import com.embedpdf.PageDestinationXyz
 import com.embedpdf.PageEditBlankOptions
 import com.embedpdf.PageEditBytesOptions
+import com.embedpdf.PageEditPlacementAfter
+import com.embedpdf.PageEditPlacementBefore
 import com.embedpdf.PageEditPlacementEnd
 import com.embedpdf.PageEditPlacementStart
 import com.embedpdf.PageEditRotation
 import com.embedpdf.PageEditTurn
 import com.embedpdf.PageLinkTargetGoto
 import com.embedpdf.PageRef
+import com.embedpdf.PdfException
 import com.embedpdf.PdfViewer
 import com.embedpdf.Size
 import com.embedpdf.attachments
+import com.embedpdf.compose.AttachmentExportDocument
 import com.embedpdf.history
 import com.embedpdf.metadata
+import com.embedpdf.models.AttachmentModel
 import com.embedpdf.outline
 import com.embedpdf.pageEdit
+import com.embedpdf.stage
 import java.io.File
+import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -348,3 +395,193 @@ fun CoroutineScope.followStructure(outline: OutlineCapability, attachments: Atta
     // endregion
     return following
 }
+
+// region clean-name
+/** An attached file's name for your list, without the characters that can disguise it. */
+fun cleanName(name: String): String =
+    name.replace(Regex("[\\p{Cc}\\u061C\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]"), "")
+        .trim()
+        .ifEmpty { "attachment" }
+// endregion
+
+// region attachment-buttons
+@Composable
+fun SaveFileButton(model: AttachmentModel, file: AttachedFile) {
+    val scope = rememberCoroutineScope()
+    val resolver = LocalContext.current.contentResolver
+    val picker = rememberLauncherForActivityResult(AttachmentExportDocument.contract()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                // Null when the download failed. `model.error` says why.
+                val content = model.download(file) ?: return@launch
+                try {
+                    AttachmentExportDocument.write(content.data, uri, resolver)
+                } catch (e: IOException) {
+                    model.fileOperationFailed(e)
+                }
+            }
+        }
+    }
+    val canDownload by model.canDownload.collectAsState()
+    // The PDF chose the name, so it can hold slashes. The user can still change it in the picker.
+    Button(onClick = { picker.launch(cleanName(file.name).replace(Regex("[/\\\\]"), "_")) }, enabled = canDownload) {
+        Text("Save a copy")
+    }
+}
+
+@Composable
+fun AttachFilesButton(model: AttachmentModel) {
+    val scope = rememberCoroutineScope()
+    val resolver = LocalContext.current.contentResolver
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) scope.launch { model.importFiles(uris, resolver) }
+    }
+    val canAdd by model.canAdd.collectAsState()
+    Button(onClick = { picker.launch(arrayOf("*/*")) }, enabled = canAdd) { Text("Attach files") }
+}
+// endregion
+
+/** Moves [page] one place later in the document. */
+suspend fun movePageLater(viewer: PdfViewer, document: DocumentInfo, page: PageRef) {
+    // region move-later
+    val pages = viewer.pages(document).map { it.page }
+    // The page after this one. None when it's already last, or gone.
+    val next = pages.getOrNull(pages.indexOf(page) + 1)
+    if (page in pages && next != null) {
+        viewer.pageEdit(document).movePages(listOf(page), PageEditPlacementAfter(next))
+    }
+    // endregion
+}
+
+// region page-count
+@Composable
+fun PageCount(viewer: PdfViewer, document: DocumentInfo) {
+    val count by produceState(0, document.id) {
+        viewer.observeDocumentEvents()
+            .filter { it is DocumentEventPagesChanged && it.documentId == document.id }
+            .map { }
+            .onStart { emit(Unit) } // the count as it is now
+            .collect { value = viewer.pages(document).size }
+    }
+    Text("$count pages")
+}
+// endregion
+
+// region insert-here
+suspend fun insertHere(viewer: PdfViewer, document: DocumentInfo, files: Map<String, ByteArray>): List<String> {
+    val stage = viewer.stage(document)
+    val edit = viewer.pageEdit(document)
+    var last = stage.currentPage()
+    var first: PageRef? = null
+    val refused = mutableListOf<String>()
+    for ((name, bytes) in files) {
+        try {
+            val placement = last?.let { PageEditPlacementAfter(it) } ?: PageEditPlacementEnd
+            val inserted = edit.insert(bytes, PageEditBytesOptions(placement = placement)).inserted
+            first = first ?: inserted.firstOrNull()
+            last = inserted.lastOrNull() ?: last
+        } catch (e: PdfException) {
+            refused += name // not a PDF, or it needs a password
+        }
+    }
+    first?.let { stage.goToPage(it) }
+    return refused
+}
+// endregion
+
+// region drop-pdf
+@Composable
+fun Modifier.takesPdfBefore(page: PageRef, viewer: PdfViewer, document: DocumentInfo): Modifier {
+    val activity = LocalActivity.current
+    val scope = rememberCoroutineScope()
+    val target = remember(page, document.id, activity) {
+        object : DragAndDropTarget {
+            override fun onDrop(event: DragAndDropEvent): Boolean {
+                val drop = event.toAndroidDragEvent()
+                val uri = drop.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri ?: return false
+                val host = activity ?: return false
+                // Another app's file can be read only until this is released.
+                val access = host.requestDragAndDropPermissions(drop)
+                scope.launch {
+                    try {
+                        val bytes = withContext(Dispatchers.IO) { host.contentResolver.openInputStream(uri)?.use { it.readBytes() } }
+                        if (bytes != null) {
+                            viewer.pageEdit(document).insert(bytes, PageEditBytesOptions(placement = PageEditPlacementBefore(page)))
+                        }
+                    } catch (e: IOException) {
+                        Log.w("Organizer", "couldn't read the file", e)
+                    } catch (e: PdfException) {
+                        Log.w("Organizer", e.detail) // it needs a password, say
+                    } finally {
+                        access?.release()
+                    }
+                }
+                return true
+            }
+        }
+    }
+    return dragAndDropTarget({ "application/pdf" in it.mimeTypes() }, target)
+}
+// endregion
+
+// region outline-filter
+/** Each bookmark whose title holds [word], with the number of the page it goes to, if it goes to one. */
+suspend fun findBookmarks(viewer: PdfViewer, document: DocumentInfo, word: String): List<Pair<OutlineItem, Int?>> {
+    val outline = viewer.outline(document)
+    outline.ensureLoaded()
+    return outline.list().filter { it.title.contains(word, ignoreCase = true) }.map { item ->
+        val page = when (val place = (item.target as? PageLinkTargetGoto)?.destination) {
+            is PageDestinationXyz -> place.page
+            is PageDestinationFit -> place.page
+            is PageDestinationFitH -> place.page
+            is PageDestinationFitV -> place.page
+            is PageDestinationFitR -> place.page
+            is PageDestinationFitB -> place.page
+            is PageDestinationFitBh -> place.page
+            is PageDestinationFitBv -> place.page
+            null -> null
+        }
+        item to page?.let { viewer.index(it, document) + 1 }
+    }
+}
+// endregion
+
+// region title-field
+@Composable
+fun TitleField(metadata: MetadataCapability) {
+    val scope = rememberCoroutineScope()
+    var title by remember(metadata) { mutableStateOf("") }
+    var canUpdate by remember(metadata) { mutableStateOf(false) }
+    var error by remember(metadata) { mutableStateOf<String?>(null) }
+    LaunchedEffect(metadata) {
+        try {
+            metadata.ensureLoaded()
+            title = metadata.snapshot()?.title.orEmpty()
+            canUpdate = metadata.canUpdate()
+        } catch (e: PdfException) {
+            error = "The title couldn't be read."
+        }
+    }
+    TextField(
+        value = title,
+        onValueChange = { title = it },
+        enabled = canUpdate,
+        singleLine = true,
+        label = { Text("Title") },
+        supportingText = { error?.let { Text(it) } },
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = {
+            scope.launch {
+                error = try {
+                    metadata.update(
+                        if (title.isEmpty()) MetadataPatch(clear = listOf(MetadataField.TITLE)) else MetadataPatch(title = title),
+                    )
+                    null
+                } catch (e: PdfException) {
+                    "The title wasn't changed."
+                }
+            }
+        }),
+    )
+}
+// endregion

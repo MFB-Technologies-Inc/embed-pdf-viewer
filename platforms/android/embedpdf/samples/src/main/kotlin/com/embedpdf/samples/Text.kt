@@ -9,9 +9,11 @@ import com.embedpdf.PageRef
 import com.embedpdf.PdfException
 import com.embedpdf.PdfViewer
 import com.embedpdf.Point
+import com.embedpdf.Rect
 import com.embedpdf.SearchCapability
 import com.embedpdf.SearchEventCompleted
 import com.embedpdf.SearchEventProgressChanged
+import com.embedpdf.SearchHit
 import com.embedpdf.SearchQuery
 import com.embedpdf.SearchResultStatus
 import com.embedpdf.SearchRevealAnchor
@@ -21,6 +23,8 @@ import com.embedpdf.SearchRevealOptions
 import com.embedpdf.SearchRevealPatch
 import com.embedpdf.SearchScrollBehavior
 import com.embedpdf.SearchSettingsPatch
+import com.embedpdf.SelectionCapability
+import com.embedpdf.SelectionInputRange
 import com.embedpdf.SelectionTextPosition
 import com.embedpdf.SelectionTextRange
 import com.embedpdf.search
@@ -231,3 +235,51 @@ suspend fun placeSelectionControls(viewer: PdfViewer, document: DocumentInfo) {
     println("menu at $menuAt, handles at $startAt and $endAt")
     // endregion
 }
+
+/** Selects from the middle of one page into another. */
+suspend fun selectAcrossPages(viewer: PdfViewer, document: DocumentInfo, firstPage: PageRef, lastPage: PageRef) {
+    // region select-pages
+    val range = SelectionTextRange(
+        start = SelectionTextPosition(firstPage, 120),
+        end = SelectionTextPosition(lastPage, 35), // character 34 is the last one selected
+    )
+    viewer.selection(document).select(SelectionInputRange(range))
+    // endregion
+}
+
+// region drag-handle
+/** Moves one end of the selection along [moves], points on their pages. The other end stays. */
+suspend fun dragHandle(selection: SelectionCapability, isStart: Boolean, moves: Flow<Pair<PageRef, Point>>) {
+    val ends = selection.snapshot()
+    val fixed = (if (isStart) ends.end else ends.start) ?: return
+    val middle = Point(fixed.rect.x + fixed.rect.width / 2, fixed.rect.y + fixed.rect.height / 2)
+    selection.ensureLoaded(fixed.page)
+    var began = false
+    try {
+        withContext(NonCancellable) { began = selection.beginGesture(middle, fixed.page) }
+        if (began) moves.collect { (page, point) -> selection.extend(point, page) }
+    } finally {
+        if (began) withContext(NonCancellable) { selection.endGesture() }
+    }
+}
+// endregion
+
+/** The text of one search hit. The selection stays as it is. */
+suspend fun hitText(viewer: PdfViewer, document: DocumentInfo, hit: SearchHit): String {
+    // region hit-text
+    val range = SelectionTextRange(
+        start = SelectionTextPosition(hit.page, hit.start.toLong()),
+        end = SelectionTextPosition(hit.page, (hit.start + hit.count).toLong()),
+    )
+    val text = viewer.selection(document).readText(range)
+    // endregion
+    return text
+}
+
+// region tap-word
+/** Selects the word at a point and gives the boxes to draw, in page space. Empty where there's no text. */
+suspend fun selectWordAt(selection: SelectionCapability, page: PageRef, point: Point): List<Rect> {
+    selection.ensureLoaded(page)
+    return if (selection.selectWord(point, page)) selection.rects(page) else emptyList()
+}
+// endregion

@@ -9,9 +9,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
@@ -29,10 +35,12 @@ import com.embedpdf.ActionExecutorCompletion
 import com.embedpdf.ActionOrigin
 import com.embedpdf.ActionPolicyDecision
 import com.embedpdf.ActionPolicyPatch
+import com.embedpdf.ActionSourceApi
 import com.embedpdf.ActionSourceDocument
 import com.embedpdf.ActionSubmitHandler
 import com.embedpdf.ActionSubmitRequest
 import com.embedpdf.ActionTreeSourceDocument
+import com.embedpdf.ActionTriggerEventActivate
 import com.embedpdf.ActionTriggerEventDocument
 import com.embedpdf.ActionTriggerPage
 import com.embedpdf.ActionUiContext
@@ -55,23 +63,26 @@ import com.embedpdf.LinkActivationNone
 import com.embedpdf.LinkActivationReported
 import com.embedpdf.LinkActivationRevealed
 import com.embedpdf.LinkActivationUri
+import com.embedpdf.LinkEventActivated
 import com.embedpdf.LinkItem
 import com.embedpdf.OpenSequence
 import com.embedpdf.PageEventKind
 import com.embedpdf.PageRef
 import com.embedpdf.PartialActionPolicyRow
 import com.embedpdf.PdfActionNode
+import com.embedpdf.PdfActionTree
 import com.embedpdf.PdfException
 import com.embedpdf.PdfViewer
 import com.embedpdf.Registration
-import com.embedpdf.StageVisiblePage
+import com.embedpdf.ResourceStatus
 import com.embedpdf.StageConfig
+import com.embedpdf.StageVisiblePage
 import com.embedpdf.TriggerGates
 import com.embedpdf.ViewerConfig
 import com.embedpdf.ViewerConfigBuilder
 import com.embedpdf.actions
-import com.embedpdf.ResourceStatus
 import com.embedpdf.annotations
+import com.embedpdf.decode
 import com.embedpdf.link
 import com.embedpdf.models.PdfReaderModel
 import com.embedpdf.models.localRect
@@ -198,7 +209,8 @@ class AppActionHandler(
     }
 
     override fun alert(message: String, options: ActionAlertOptions) {
-        main.post { showMessage(message) }
+        // A script can also call this as the document opens, or as a pointer passes over a field.
+        if (options.origin == ActionOrigin.USER) main.post { showMessage(message) }
     }
 
     override fun print(context: ActionUiContext?) {
@@ -332,4 +344,103 @@ suspend fun CoroutineScope.logActions(viewer: PdfViewer, document: DocumentInfo)
         }
     }
     // endregion
+}
+
+/** Runs scripts for clicks and field values, but not the ones a document runs on its own. */
+suspend fun blockOpeningScripts(viewer: PdfViewer, document: DocumentInfo) {
+    // region block-opening-scripts
+    viewer.actions(document).updatePolicy(
+        ActionPolicyPatch(javascript = PartialActionPolicyRow(lifecycle = ActionPolicyDecision.BLOCK)),
+    )
+    // endregion
+}
+
+// region link-list
+@Composable
+fun LinkList(session: PdfReaderModel.Session, modifier: Modifier = Modifier) {
+    val scope = rememberCoroutineScope()
+    val rows by produceState(emptyList<Pair<LinkItem, String>>(), session) {
+        try {
+            val links = session.viewer.link(session.document)
+            // With the reader's TOOLS on, the annotations hold the links.
+            if (session.overlay != null) session.viewer.annotations(session.document).refresh()
+            for (page in session.pages) {
+                links.ensureLoaded(page.page)
+                value += links.links(page.page).map { it to links.label(it) }
+            }
+        } catch (e: PdfException) {
+            Log.w("Reader", e.detail) // the document closed, say
+        }
+    }
+    LazyColumn(modifier) {
+        items(rows) { (link, label) ->
+            TextButton(onClick = {
+                scope.launch {
+                    try {
+                        // The reader's onLinkActivation gets the outcome, as it does for a tap.
+                        session.viewer.link(session.document).activate(link)
+                    } catch (e: PdfException) {
+                        Log.w("Reader", e.detail)
+                    }
+                }
+            }) { Text(label) }
+        }
+    }
+}
+// endregion
+
+/** Runs until the document closes. Start it right after the open. */
+suspend fun countFollowedLinks(viewer: PdfViewer, document: DocumentInfo, record: (String) -> Unit) {
+    // region followed-links
+    viewer.link(document).observeEvents().collect { event ->
+        if (event is LinkEventActivated) record(event.event.targetJson)
+    }
+    // endregion
+}
+
+/** One action, run as a click and as the document's own. */
+suspend fun tryARule(viewer: PdfViewer, document: DocumentInfo) {
+    // region try-a-rule
+    val actions = viewer.actions(document)
+    actions.updatePolicy(ActionPolicyPatch(uri = PartialActionPolicyRow(user = ActionPolicyDecision.BLOCK)))
+    val link = PdfActionTree.decode(
+        """{"root":{"type":"uri","subtype":"URI","uri":"https://example.com","isMap":false,"next":[]},"incomplete":false,"warnings":[]}""",
+    )
+    for (origin in listOf(ActionOrigin.USER, ActionOrigin.LIFECYCLE)) {
+        val result = actions.execute(link, ActionContext(origin, ActionSourceApi, ActionTriggerEventActivate))
+        println("$origin: ${result.status}, ${result.diagnostics.map { it.message }}")
+    }
+    // endregion
+}
+
+// region named-button
+@Composable
+fun NamedActionButton(viewer: PdfViewer, document: DocumentInfo, name: String, label: String) {
+    val scope = rememberCoroutineScope()
+    val canRun by remember(document.id, name) {
+        viewer.follow { viewer.actions(document).canExecuteNamed(name) }
+    }.collectAsState(false)
+    TextButton(
+        enabled = canRun,
+        onClick = {
+            scope.launch {
+                try {
+                    viewer.actions(document).executeNamed(name)
+                } catch (e: PdfException) {
+                    Log.w("Reader", e.detail) // the document closed, say
+                }
+            }
+        },
+    ) { Text(label) }
+}
+// endregion
+
+/** For documents of your own that print as they open. */
+fun selfPrintingActions(): ActionsConfig {
+    // region self-print
+    val config = ActionsConfig(
+        policy = ActionPolicyPatch(print = PartialActionPolicyRow(lifecycle = ActionPolicyDecision.ADAPTER)),
+    )
+    // endregion
+    return config
 }
