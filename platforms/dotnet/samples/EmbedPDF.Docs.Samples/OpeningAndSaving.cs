@@ -321,6 +321,7 @@ public static class OpeningAndSaving
         int saved;
         bool reported;
         volatile bool penDown;
+        volatile int gestures;
 
         public UnsavedChanges(
             PdfViewer viewer, DocumentInfo document, AnnotationCapability annotations,
@@ -364,7 +365,12 @@ public static class OpeningAndSaving
             {
                 if (IsEdit(change)) MarkChanged();
                 if (change is InteractionEvent.GestureStarted) penDown = true;
-                if (change is InteractionEvent.GestureEnded or InteractionEvent.GestureCancelled) penDown = false;
+                // Another tool ends a stroke too, without an event of the gesture's own.
+                if (change is InteractionEvent.GestureEnded or InteractionEvent.GestureCancelled or InteractionEvent.ToolChanged)
+                {
+                    penDown = false;
+                    Interlocked.Increment(ref gestures);
+                }
             }
         }
 
@@ -383,18 +389,24 @@ public static class OpeningAndSaving
         /// <summary>Returns once every edit made before this call is counted, and a shape still being drawn.</summary>
         public async Task SettleAsync()
         {
-            var earlier = following;
-            following = Follow();
-            try
+            int seen;
+            do
             {
-                // Any save first waits until the engine has taken in every edit, and their events come
-                // before it returns. Of the two, this one gives the fewest bytes.
-                await viewer.SaveLayerAsync(document);
+                seen = gestures;
+                var earlier = following;
+                following = Follow();
+                try
+                {
+                    // Any save first waits until the engine has taken in every edit, and their events come
+                    // before it returns. Of the two, this one gives the fewest bytes.
+                    await viewer.SaveLayerAsync(document);
+                }
+                finally
+                {
+                    await EndAsync(earlier);
+                }
             }
-            finally
-            {
-                await EndAsync(earlier);
-            }
+            while (seen != gestures); // A stroke that ended meanwhile may have come too late for the save.
             if (await IsDrawingAsync()) MarkChanged();
         }
 
@@ -420,6 +432,8 @@ public static class OpeningAndSaving
         }
 
         public ValueTask DisposeAsync() => new(EndAsync(following));
+
+        public Task<bool> IsOpenAsync() => viewer.HasDocumentAsync(document.Id);
 
         public Task SaveAsync(string path) => SaveAsync(bytes => WriteWholeAsync(path, bytes));
 
@@ -463,6 +477,9 @@ public static class OpeningAndSaving
             {
                 problem ??= e.Message;
             }
+
+            // Closed by other code: there's nothing left to save.
+            if (!await unsaved.IsOpenAsync()) return true;
 
             // True saves, false closes without saving, and null goes back to the document.
             if (await askToSave(problem) is not { } wantsToSave) return false;

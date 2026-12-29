@@ -323,8 +323,9 @@ Start following right after the open, since it sees only changes made from then 
 `annotations`, `form`, `history` and `interaction` are the document's capabilities, `sendText` sends
 the text of your own editors, and `showError` shows why a save failed. The document then stays open,
 with its changes still unsaved. `closeRequested` returns when the user closes the window. Keep the
-window from taking input from then on, except while the user is back in the document. An edit made
-after the last check is lost with the document:
+window from taking input from then on, except while the user is back in the document. Still pass on the
+release or cancel of a pointer that's already down. An edit made after the last check is lost with the
+document:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#follow-changes)]
 
