@@ -41,7 +41,7 @@ set the others with a patch, as above, or in the JSON:
 | `NoExport` | Keeps the field out of the PDF's own submit actions |
 | `AlternateName` | The tooltip, and what a screen reader says |
 | `MappingName` | A second name that other apps use when they export the form's data |
-| `Purpose`, `Placeholder` | [What the field is for](#what-a-field-is-for), and what an empty one shows |
+| `Purpose`, `Placeholder` | [What the field is for](#what-a-field-is-for), and what an empty one shows, on the kinds that have room for it |
 | `GroupId` or `Assignment` | [Who fills it in](#say-who-fills-in-what). Without either it's `Unassigned` |
 
 Text boxes and drop-downs take a `DefaultValue` too, which a reset puts back. `FormCreateFieldInput`
@@ -365,7 +365,10 @@ field when none of its widgets is left. [`DeleteWidgetAsync`](#delete) never doe
 There are two families of field tools. The `form-` tools make a form, with a border and a
 background that every PDF app draws. The `signer-` tools prepare a document that has its own lines
 and boxes: the field has no look of its own, is required, and has a purpose. Nobody can see such a field
-until [your app draws it](#draw-the-fields-in-design-mode), and an empty one prints nothing.
+until [your app draws it](#draw-the-fields-in-design-mode), and an empty one prints nothing. The
+signer draws the signature and the initials. [`PrefillAsync`](forms-and-signatures.md#fill-in-what-you-know)
+fills in the name, your app the email address, organization and job title, and `FinishAsync` writes
+the date.
 
 | Tool | Places | A tap makes, in points |
 |---|---|---|
@@ -513,14 +516,15 @@ signer:
 | `Unassigned` | People who may fill in every field |
 
 `SetGroupsAsync` names and colors the groups for this session. The names and colors aren't saved;
-the group ids on the fields are. So keep the list on your server, and set it on the sender's and
-every signer's device right after the document opens, before the first page is drawn. It needs no
-permission and replaces the whole list, so an empty one clears it. A group without a `Color` gets
-one of eight by its place in the list. Putting a field in another group needs a scope for that
-group, such as `fields:set-group:group=buyer`, and giving it to anyone needs `fields:set-group:all`.
-A signature field can't be anyone's, and neither can a field with the `date-signed` purpose. No such
-scope is needed for the group in the person's own `Identity`, for the group a field already has, or
-to take a field out of its group.
+the group ids on the fields are, and so are each field's purpose, required flag, format,
+placeholder, value and picture, and the signatures. So keep the list on your server, and set it on
+the sender's and every signer's device right after the document opens, before the first page is
+drawn. It needs no permission and replaces the whole list, so an empty one clears it. A group
+without a `Color` gets one of eight by its place in the list. Putting a field in another group needs
+a scope for that group, such as `fields:set-group:group=buyer`, and giving it to anyone needs
+`fields:set-group:all`. A signature field can't be anyone's, and neither can a field with the
+`date-signed` purpose. No such scope is needed for the group in the person's own `Identity`, for the
+group a field already has, or to take a field out of its group.
 
 A new field is `Unassigned`, also when the person who makes it has a `GroupId` of their own.
 `GroupId` is `null` for a field anyone fills in as well, so read `Assignment` to tell the two apart.
@@ -585,10 +589,13 @@ original, and on a smaller page it's moved in from the edge. A page that already
 skipped, so call it again after you added pages; with `As` set to `Fields`, each call makes new
 fields.
 
-One `DuplicateAsync` takes at most 10,000 fields, and one `RepeatAsync` 2,000 pages and 10,000 new
-widgets and fields together. Past that they throw and make nothing, as `DuplicateAsync` does with
-`not-found` for a field the form doesn't have. The time grows faster
-than the number: in our test 100 copies took 0.2 seconds and 500 took 2.2.
+One `RepeatAsync` takes at most 2,000 pages and 10,000 new widgets and fields together, and throws
+past that without making anything. Copy at most a few hundred fields at a time with `DuplicateAsync`:
+in our tests 100 copies took 0.1 to 0.2 seconds, 500 took 2 to 3 and 1,000 took 27. More than
+10,000 is refused, but [only after a very long
+wait](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/issues/235),
+and a cancellation token doesn't shorten it. A field the form doesn't have throws `not-found`, and
+nothing is copied.
 
 ## Delete
 

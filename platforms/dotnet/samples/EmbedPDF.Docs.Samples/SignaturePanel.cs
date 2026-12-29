@@ -134,6 +134,8 @@ public static class SignaturePanel
                 PublisherChecked: false, Text(json, "issuedAt")!, Text(json, "refreshedAt")!),
             "adobe-approved" => new SignatureTrustSource.AdobeApproved(
                 Text(json, "name")!, PublisherChecked: false, Text(json, "issuedAt")!, Text(json, "refreshedAt")!),
+            "adobe-eu" => new SignatureTrustSource.AdobeEu(
+                Text(json, "name")!, Text(json, "country"), PublisherChecked: false, Text(json, "issuedAt")!, Text(json, "refreshedAt")!),
             _ => new SignatureTrustSource.TrustList(Text(json, "name")!, Text(json, "list") ?? Text(json, "name")!),
         };
 
