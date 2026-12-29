@@ -888,7 +888,8 @@ A plain signature doesn't stop anyone from editing. You can turn a page after si
 and other PDF apps then report the document as changed. So checks count your unsaved edits: `summary` is
 what a save would give, `persistedSummary` what the file says now. When an edit would break a
 signature, `invalidationPredicted` turns `true` and an `.invalidationPredicted` event names the
-field. Warn then, and offer undo. Put this modifier on your reader:
+field. Warn then, and offer undo. Put this modifier on a reader made with
+`PDFReaderModel(features: [.all, .forms], configure: { $0.history() })`: `.forms` brings the signature plugin, and Undo needs the history one:
 
 @Snippet(path: "EmbedPDF/Snippets/Signatures/WarnBeforeASaveBreaksASignature")
 
@@ -896,8 +897,10 @@ The event comes once for each signature, when the risk starts. To keep a warning
 of each `.validated` event, as the banner does. Both come from the check that follows an edit, so a moment after it.
 
 Undo doesn't always end the risk. It does for a new page or a new form field, but a page turned and turned back can still differ from the signed
-file. That's why the banner stays until a check says otherwise, and then offers the saved file. Opening that again drops
-every unsaved change, so ask first.
+file. Undo also takes back the last change, which may be a later one than the one that broke the signature. That's why the banner
+keeps its Undo button until a check finds no risk, and offers the saved file too when a check after an undo still finds one. Opening that file
+drops every unsaved change, so ask first. If you save over the original, keep a copy from before the change, because that's
+the file to open again.
 
 Label with `shownSummary`. It stays `.invalid` for a file that was already broken when it opened,
 even when an unsaved edit hides the damage. To judge the saved file alone, pass
