@@ -648,7 +648,7 @@ fun PageField(session: PdfReaderModel.Session) {
     val stage = session.reader.stage
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
-    val count by remember(session) { session.viewer.follow { stage.pageCount().toInt() } }.collectAsState(session.pages.size)
+    val count by remember(session) { session.viewer.follow { stage.pageCount() } }.collectAsState(session.pages.size)
     val shown by remember(session) {
         session.viewer.follow { stage.currentItemPages().joinToString("-") { "${it.index + 1u}" } }
     }.collectAsState("")
