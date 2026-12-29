@@ -605,6 +605,7 @@ hold CSS strings and paint nothing. Here `search` is a <xref:EmbedPDF.SearchCapa
 | `Highlight.BlendMode` | How hits mix with the page | `Multiply` |
 | `Color` on <xref:EmbedPDF.SelectionSettings> | Selected text | none: your theme's |
 | `Handles.Color` | The selection's touch handles | none: the accent |
+| `Handles.Shadow` | The shadow of those handles | `0 1px 4px rgb(0 0 0 / 0.35)` |
 | `Snapshot.BoxLook` on <xref:EmbedPDF.RenderSettings> | The snapshot tool's box | none: the accent |
 
 Form fields have [settings of their own](forms-and-signatures.md). The values aren't checked, so a

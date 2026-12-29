@@ -60,6 +60,15 @@ public static class Concepts
         #endregion
     }
 
+    public static void StoredRefs(int pageNumber, int annotationNumber)
+    {
+        #region stored-refs
+        // Stored earlier: page.PageObjectNumber, and the number of the annotation's ref.
+        var page = new PageRef(pageNumber);
+        var annotation = new AnnotationRef.ObjectNumber(page, annotationNumber);
+        #endregion
+    }
+
     public static async Task Identity(PdfViewer viewer, DocumentInfo document, PageRef bookmarked)
     {
         #region identity
@@ -121,10 +130,14 @@ public static class Concepts
         #region state-revisions
         // Subscribe before the first read, so a change made during it still arrives.
         var revisions = viewer.ObserveStateRevisions(stop);
-        Console.WriteLine($"can undo: {await history.CanUndoAsync(stop)}");
+        var canUndo = await history.CanUndoAsync(stop);
+        Console.WriteLine($"can undo: {canUndo}");
         await foreach (var _ in revisions)
         {
-            Console.WriteLine($"can undo: {await history.CanUndoAsync(stop)}");
+            var now = await history.CanUndoAsync(stop);
+            if (now == canUndo) continue;
+            canUndo = now;
+            Console.WriteLine($"can undo: {canUndo}");
         }
         #endregion
     }

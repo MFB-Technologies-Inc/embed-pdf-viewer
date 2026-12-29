@@ -76,8 +76,22 @@ from (110, 700) to (210, 750) in the file's numbers is `new PdfRect(100, 112, 10
 Convert a quad corner by corner, as four points.
 
 The viewer doesn't tell you the crop box. Read it with the tool that gave you the numbers, or with
-[the engine reader](engine-reader.md), whose `PageInfo` has `PdfCropBox`. In a file whose crop box
+[the engine reader](engine-reader.md), whose `PageInfo` has `PdfCropBox`. A crop box that reaches past the
+media box is cut back to it, so use the smaller one. A destination from another tool is a point too:
+convert it with the crop box of the page it goes to, not of the page its link is on. In a file whose crop box
 starts at `(0, 0)`, `cropLeft` is 0 and `cropTop` is the page's height.
+
+### Which one to use
+
+| Job | Coordinates |
+|---|---|
+| Any call of the viewer | Page space |
+| Drawing over a stage | Viewport units, from `PageRectToViewportAsync` |
+| Drawing on a page's picture | Pixels: the page as shown, times the scale |
+| Another PDF tool | The file's own numbers |
+
+For a system of your own, such as a canvas or a map, keep one transform from page space. Apply it where
+you draw, and undo it where you read the pointer.
 
 ## Identity
 
@@ -100,17 +114,26 @@ viewer makes always have a number. An `Index` ref comes only from a file another
 holds while the document is open, but once any annotation on its page has changed, a save gives it a
 number. So read the list again rather than store an `Index` ref.
 
+Both refs compare by value, so `==` works and they can be keys in a `Dictionary`. While the document is
+open, the number of a deleted page or annotation is never given to another one: an old ref gives
+`not-found`, not somebody else's annotation. Undoing the delete brings back the same ref.
+
 ### Storing a reference
 
 Page and annotation numbers survive a save, in both save modes, and mean something only together
 with that file. Store them next to an identifier of the file. They say nothing about a different
-document, and nothing about one that another program rewrote.
+document, and nothing about one that another program rewrote. After a save with `SaveMode.Rewrite`, a new
+page or annotation can get the number of a deleted one. This makes the refs again from two stored numbers:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Concepts.cs#stored-refs)]
 
 To find one annotation in several copies of a document, use its name. The viewer gives each
 annotation it makes a unique `Nm`, which you can set yourself through
 <xref:EmbedPDF.AnnotationCommonFields>, and <xref:EmbedPDF.OpenDocumentOptions.AnnotationNamePrefix>
 puts your own text in front of the generated ones. To read it back, take `nm` from the JSON in
-<xref:EmbedPDF.AnnotationInfo.FieldsJson>. You can't pick or reserve an object number.
+<xref:EmbedPDF.AnnotationInfo.FieldsJson>. An annotation another program made can lack an `Nm` or share
+one with others, so be ready for none or several unless the name is yours. You can't pick or reserve an
+object number.
 
 ## Permissions
 
@@ -180,6 +203,9 @@ annotation. If the engine then refuses the change, the annotation goes back to w
 `AnnotationEvent.WriteFailed` says why. `Resynced` means the whole list was read again, so read
 yours again too.
 
+Your `await foreach` runs beside your other code, so an event can reach it before or after the `await` of
+the call that caused it returns. Don't count on either.
+
 To follow whether the document has unsaved edits, count these events, as
 [Know when there's something to save](opening-and-saving.md#know-when-theres-something-to-save)
 shows. [What an undo covers](document-structure.md#what-an-undo-covers) says which changes can be
@@ -207,6 +233,8 @@ A state revision suits a view that shows several things at once, because one str
 Here `history` is the document's <xref:EmbedPDF.HistoryCapability>:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Concepts.cs#state-revisions)]
+
+A revision comes for every change, not only for the value you follow, which is why this compares.
 
 Read the reported errors in one place for the whole app:
 
@@ -243,10 +271,15 @@ The others have none. `Stage` settings belong to one document; every other plugi
 the documents in the viewer. `Interaction`, `Selection`, `History` and `Commands` take no settings in
 the options, so set those once you have the capability.
 
+Only `Stage` and `History` raise an event, `SettingsChanged`, when their settings change, and `I18n` raises
+`LocaleChanged` for the language. For the rest, a tool's defaults included, read them again after your own
+change, or on [a state revision](#events).
+
 <xref:EmbedPDF.PdfViewer.UpdateSettingsAsync*> on the viewer itself holds hints for your own views,
 such as an accent color. Which plugins are installed, the scope, the identity and most of the
 callbacks you pass in the options are fixed when the viewer starts. To change one of those, create a
-new viewer. The signer, the trust, the signature transport, the commands platform and the annotation
+new viewer. It starts empty: save the documents with changes, dispose the old viewer, and open them again
+in the new one. The signer, the trust, the signature transport, the commands platform and the annotation
 file picker have a `Set...` method, which works at any time. The viewer doesn't store settings, so
 save the ones a person chose and pass them in next time.
 
@@ -266,11 +299,11 @@ logs. `Name` says what raised the error and is for logging too, not for matching
 
 | Code | What it means | What to do |
 |---|---|---|
-| `invalid-input` | An argument is wrong, the input is past a size limit, or a URL answered with something other than a PDF | Fix the call, or check what the server sends |
+| `invalid-input` | An argument is wrong, the input is past a size limit, or a URL answered with something other than a PDF. Also a damaged part of a file that did open, from the call that meets it | Fix the call, or check what the server sends. `Detail` says what was wrong |
 | `not-ready` | The document is loading, locked by a password, or failed to open | Wait for `DocumentEvent.Opened`, or unlock it. From a save, check that the document is still open |
 | `permission-denied` | The scope, the file's flags, a signature or a wrong password refused it | Ask with a `Can...Async` method first, and hide the control |
 | `not-found` | No such document, page, annotation or field | Read the list again: it was deleted or closed |
-| `conflict` | The document changed under the call, or a signing is under way | Read again and retry |
+| `conflict` | The document changed under the call, or a signing is under way | Read again and retry. That doesn't help when an edit needs an object number past 8,000,000, and neither does a rewrite, which keeps the numbers |
 | `unsupported` | The plugin isn't installed, or the engine can't do this | Install the plugin |
 | `instance-closed` | The document or the viewer closed | Stop using the capability |
 | `operation-cancelled` | The engine stopped at your cancellation | Nothing. You normally see `OperationCanceledException` |
@@ -333,7 +366,8 @@ repeat the call.
 
 Every member of <xref:EmbedPDF.PdfViewer> and of every capability is safe to call from any
 thread. The viewer runs one engine, the kernel, on a thread of its own, and runs your calls there
-one at a time.
+one at a time. Calls you start one after another from one thread run in that order, also when you don't
+await each one, and calls from several threads in the order they arrive.
 
 Your callbacks run on one of two threads, and each interface's remarks say which:
 

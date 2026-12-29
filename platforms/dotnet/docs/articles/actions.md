@@ -236,7 +236,8 @@ off, install no handler or block them in the policy.
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#policy)]
 
 A row you leave out keeps its value. Set the same patch in <xref:EmbedPDF.ActionsConfig.Policy> to
-start with it. Settings are shared by every document in the viewer.
+start with it. Settings are shared by every document in the viewer, and [no event](concepts.md#settings)
+reports a change to them.
 
 | <xref:EmbedPDF.ActionPolicyDecision> | Effect |
 |---|---|
