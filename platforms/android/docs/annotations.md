@@ -1257,13 +1257,46 @@ This composable is a row of buttons for the selection:
 @Composable
 fun AnnotationMenu(session: PdfReaderModel.Session, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
+    val now by produceState<MenuState?>(null, session) {
+        try {
+            val annotations = session.viewer.annotations(session.document)
+            suspend fun read() {
+                val selected = annotations.selected()
+                value = MenuState(
+                    canUpdate = selected.any { annotations.canUpdate(it.annotationRef) },
+                    canDuplicate = annotations.selection.canDuplicate(),
+                    canDelete = selected.any { annotations.canDelete(it.annotationRef) },
+                    onlyText = selected.isNotEmpty() && selected.all { it.freeText != null },
+                )
+            }
+            coroutineScope {
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    annotations.observeEvents().collect {
+                        if (it is AnnotationEventSelectionChanged || it is AnnotationEventUpdated) read()
+                    }
+                }
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    session.viewer.interaction(session.document).observeEvents().collect {
+                        when (it) {
+                            is InteractionEventGestureStarted -> value = null // out of the way of a move or a resize
+                            is InteractionEventGestureEnded, is InteractionEventGestureCancelled -> read()
+                            else -> Unit
+                        }
+                    }
+                }
+                read()
+            }
+        } catch (e: PdfException) {
+            Log.w("Reader", e.detail)
+        }
+    }
 
     @Composable
-    fun Item(label: String, action: suspend (AnnotationSelectionCapability) -> Unit) {
+    fun Item(label: String, enabled: Boolean, action: suspend (AnnotationSelectionCapability) -> Unit) {
         BasicText(
             label,
             Modifier
-                .clickable {
+                .clickable(enabled) {
                     scope.launch {
                         try {
                             action(session.viewer.annotations(session.document).selection)
@@ -1272,23 +1305,31 @@ fun AnnotationMenu(session: PdfReaderModel.Session, modifier: Modifier = Modifie
                         }
                     }
                 }
+                .alpha(if (enabled) 1f else 0.4f)
                 .padding(12.dp),
         )
     }
+    val can = now ?: return
     Row(modifier.background(Color.White)) {
         // JSON, because the selection can hold several kinds and each has a color.
-        Item("Red") { it.update("""{"color": "#d0021b"}""") }
-        // duplicate copies a locked annotation too, so ask first.
-        Item("Duplicate") { if (it.canDuplicate()) it.duplicate() }
-        Item("Delete") { it.delete() }
+        Item("Red", can.canUpdate) { it.update("""{"color": "#d0021b"}""") }
+        if (can.onlyText) Item("Bold", can.canUpdate) { it.toggle(AnnotationTextFormat.BOLD) }
+        Item("Duplicate", can.canDuplicate) { it.duplicate() }
+        Item("Delete", can.canDelete) { it.delete() }
     }
 }
+
+private class MenuState(val canUpdate: Boolean, val canDuplicate: Boolean, val canDelete: Boolean, val onlyText: Boolean)
 ```
 
-Put it in the page overlay from
-[Select, move and resize annotations](compose-reader.md#select-move-and-resize-annotations), above
-the outline: `AnnotationMenu(session, Modifier.absoluteOffset(rect.left.dp, rect.top.dp - 48.dp))`.
-The buttons take their own taps, so using one doesn't clear the selection.
+The outline in [Select, move and resize annotations](compose-reader.md#select-move-and-resize-annotations) shows it
+once for the whole selection, in a `Popup` under the last selected annotation, or over it when there's no room. The
+buttons take their own taps, so using one doesn't clear the selection. A popup isn't cut off at the reader's edge, so
+while the annotation is at the bottom edge the menu can lie over what's below the reader.
+
+Over an annotation, the menu covers the place of its rotation handle, 32 dp above the box. If people turn annotations by
+hand in your app, leave a gap of more than that there. No call gives one box around several annotations: to place the
+menu by all of them, unite the `rect`s of `annotations.selected()` on the page.
 
 For a hardware keyboard, the `annotation:delete` command answers to Delete and Backspace. No command
 puts an armed stamp away, so call `drafts.disarmStamp()` from your own handling of Escape. See
