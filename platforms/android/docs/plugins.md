@@ -310,7 +310,8 @@ viewer.setCommandsPlatform(platform)
 | `DOCUMENT` | `document:download`, `document:print` |
 
 Each is enabled only when it can do something: copy with a selection, `annotation:delete` with a selection the user may delete, undo and redo with a step to take, the
-snapshot commands with a snapshot, and the page and zoom commands with another page or zoom step in that direction.
+snapshot commands with a snapshot, and the page commands and zoom in or out with another page or step in that direction. Fit
+and rotate need only an open document.
 
 A list doesn't install its plugin. Without the plugin its commands are there, but disabled or
 hidden. `document:print` never prints, because printing isn't implemented. For an open document
