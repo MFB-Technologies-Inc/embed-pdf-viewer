@@ -15,6 +15,7 @@ protocol AnnotationRows: Sendable {
 enum MirroredChange { case annotation(AnnotationEvent), pages }
 
 /// Runs until the document closes. An error ends it: start it again, and it sends everything first.
+/// Closing before a deleted page is sent ends it with `instance-closed`, and leaves the page's rows until the next start.
 func mirror(_ document: DocumentInfo, of viewer: PDFViewer, to rows: some AnnotationRows) async throws {
   let annotations = try await viewer.annotations(for: document)
   // `.deleted` carries refs, so remember which key each one had.
@@ -49,14 +50,16 @@ func mirror(_ document: DocumentInfo, of viewer: PDFViewer, to rows: some Annota
   for await change in changes {
     guard case let .annotation(event) = change else {
       // A deleted page takes its annotations along, and no annotation event says so.
+      // `.resynced` follows, and sends everything.
       try await annotations.refresh()
-      try await sendAll()
       continue
     }
     switch event {
     case let .created(event), let .updated(event):
-      let info = event.annotationInfo
-      guard let key = rowKey(of: info) else { continue }
+      // As it is now, since its page may be gone by this time. Once the document is closed, the event's copy is the last.
+      var current: AnnotationInfo? = event.annotationInfo
+      do { current = try await annotations.get(event.annotationInfo.annotationRef) } catch {}
+      guard let info = current, let key = rowKey(of: info) else { continue }
       keys[info.annotationRef] = key
       try await rows.put(key, json: info.fieldsJSON)
     case let .deleted(event):

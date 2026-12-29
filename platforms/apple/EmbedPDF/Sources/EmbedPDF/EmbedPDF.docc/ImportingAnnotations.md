@@ -195,7 +195,8 @@ brings an annotation back, read
 looks like the user's own.
 
 Deleting a page, or undoing one that was added, sends none of these. When ``PDFViewer/documentEvents`` delivers
-`.pagesChanged`, call ``AnnotationCapability/refresh()`` and send everything again:
+`.pagesChanged`, call ``AnnotationCapability/refresh()``. The `.resynced` it sends makes you read everything again. Let that finish
+before you close the document, because a closed one can't be read any more:
 
 @Snippet(path: "EmbedPDF/Snippets/ImportingAnnotations/OneRowPerAnnotation")
 
