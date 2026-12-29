@@ -66,6 +66,155 @@ public static class DrawingTools
         return changed;
     }
 
+    public static async Task MoreTools(AnnotationToolsCapability tools)
+    {
+        #region more-tools
+        await tools.RegisterAsync("""
+            {
+                "id": "question",
+                "extends": "note",
+                "defaults": { "contents": "Please check this.", "icon": "help" }
+            }
+            """);
+        await tools.RegisterAsync("""
+            {
+                "id": "sticky",
+                "extends": "free-text",
+                "defaults": { "interiorColor": "#fff3bf", "strokeWidth": 0, "fontSize": 14 },
+                "clickCreate": { "width": 120, "height": 90, "anchor": "top-left" }
+            }
+            """);
+        #endregion
+    }
+
+    public static PdfViewerOptions ToolbarLabels() =>
+        #region toolbar-labels
+        new()
+        {
+            Interaction = true,
+            Annotation = """
+                {
+                    "tools": [
+                        { "id": "square", "meta": { "label": "Rectangle" } },
+                        { "id": "ink", "meta": { "label": "Pen" } },
+                        { "id": "note", "meta": { "label": "Comment" } }
+                    ]
+                }
+                """,
+        };
+        #endregion
+
+    public static async Task ToolbarFromTools(
+        AnnotationToolsCapability tools, InteractionCapability interaction, Action<string, Func<Task>> addButton)
+    {
+        #region toolbar-from-tools
+        foreach (var tool in await tools.GetToolsAsync())
+        {
+            if ((string?)JsonNode.Parse(tool.ToolJson)?["meta"]?["label"] is not { } label) continue;
+            if (!await interaction.CanUseToolAsync(tool.Id)) continue;
+
+            addButton(label, () => interaction.ActivateToolAsync(tool.Id));
+        }
+        #endregion
+    }
+
+    public static async Task<IReadOnlyList<PdfPoint>> Handles(StageCapability stage, AnnotationInfo selected)
+    {
+        var points = new List<PdfPoint>();
+        #region handles
+        if (selected.Square is { } square)
+        {
+            var box = square.Box;
+            var (centerX, centerY) = (box.X + box.Width / 2, box.Y + box.Height / 2);
+            var (sin, cos) = Math.SinCos((square.Rotation ?? 0) * Math.PI / 180);
+
+            foreach (var (x, y) in new[] { (-1, -1), (0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0) })
+            {
+                var (dx, dy) = (x * box.Width / 2, y * box.Height / 2);
+                var onPage = new PdfPoint(centerX + dx * cos - dy * sin, centerY + dx * sin + dy * cos);
+                if (await stage.PageToViewportAsync(selected.Page, onPage) is { } inView) points.Add(inView);
+            }
+        }
+        #endregion
+        return points;
+    }
+
+    public static async Task TranslateLabels(PdfViewer viewer, AnnotationSelectionProps panel)
+    {
+        #region translate-labels
+        using var i18n = await viewer.GetI18nAsync();
+        foreach (var property in panel.Properties)
+        {
+            var label = property.LabelKey is { } key
+                ? await i18n.TranslateAsync(key, fallback: property.Label)
+                : property.Label;
+            Console.WriteLine(label);
+        }
+        #endregion
+    }
+
+    public static void EditorLook(
+        AnnotationInfo box, double zoom, Action<string, double, AnnotationColor, AnnotationTextAlignment> style)
+    {
+        #region editor-look
+        if (box.FreeText is { } text)
+        {
+            var family = text.FontFamily switch
+            {
+                var name when name.StartsWith("times", StringComparison.Ordinal) => "Times New Roman",
+                var name when name.StartsWith("courier", StringComparison.Ordinal) => "Courier New",
+                _ => "Arial", // close to Helvetica
+            };
+            style(family, text.FontSize * zoom, text.FontColor, text.TextAlign);
+        }
+        #endregion
+    }
+
+    public static async Task SaveRuns(
+        AnnotationCapability annotations, AnnotationDraftsCapability drafts, AnnotationRef box,
+        IReadOnlyList<(string Text, bool Bold, string? Color)> runs)
+    {
+        #region save-runs
+        var paragraphs = new List<AnnotationRichTextParagraph>();
+        var line = new List<AnnotationRichTextRun>();
+        foreach (var (text, bold, color) in runs)
+        {
+            if (text == "\n")
+            {
+                paragraphs.Add(new([.. line]));
+                line.Clear();
+                continue;
+            }
+
+            var style = new JsonObject();
+            if (bold) style["weight"] = 700;
+            if (color is not null) style["color"] = color; // "#rrggbb"
+            line.Add(new(text) { Style = style });
+        }
+
+        paragraphs.Add(new([.. line]));
+
+        await drafts.EndTextEditAsync();
+        await annotations.UpdateAsync(box, new FreeTextAnnotationPatch { RichText = new AnnotationRichText(paragraphs) });
+        #endregion
+    }
+
+    public static async Task SelectedReadout(
+        AnnotationCapability annotations, MeasurementCapability measurement, Action<string?> show, CancellationToken stop)
+    {
+        #region selected-readout
+        await foreach (var change in annotations.ObserveEvents(stop))
+        {
+            if (change is not (AnnotationEvent.SelectionChanged or AnnotationEvent.Updated)) continue;
+
+            var reading = await annotations.GetSelectedAsync(stop) is [var selected]
+                ? await measurement.ReadoutAsync(selected, stop)
+                : null;
+            show(reading is MeasurementReading.Value value ? value.Readout.Label : null);
+        }
+        #endregion
+    }
+
     public static async Task CreateWithTool(AnnotationCapability annotations, PageRef page)
     {
         #region create-with-tool
@@ -427,6 +576,7 @@ public static class DrawingTools
 
         // Draws nothing: for a label that follows the pointer.
         Print(await measurement.MeasureDistanceAsync(page, new PdfPoint(72, 100), new PdfPoint(216, 100)));
+        Print(await measurement.MeasureAreaAsync(page, [new(100, 100), new(300, 100), new(300, 250)]));
 
         static void Print(MeasurementReading reading) => Console.WriteLine(reading switch
         {
