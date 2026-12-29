@@ -1,4 +1,4 @@
-// Outline what's selected, and put Duplicate, Turn and Delete above it.
+// Outline what's selected, and put a menu above it that goes away during a drag.
 
 import EmbedPDF
 import EmbedPDFUI
@@ -8,6 +8,10 @@ struct EditingReaderScreen: View {
   let url: URL
   @State private var model = PDFReaderModel()
   @State private var selected: [AnnotationInfo] = []
+  @State private var offersDuplicate = false
+  @State private var canDuplicate = false
+  @State private var isDragging = false
+  @State private var isTyping = false
 
   var body: some View {
     PDFReaderView(
@@ -24,8 +28,10 @@ struct EditingReaderScreen: View {
             }
             // The outlines are a picture: a drag has to reach the tool under them.
             .allowsHitTesting(false)
-            if let first = boxes.first {
-              menu(for: session).offset(x: first.minX, y: max(0, first.minY - 48))
+            if let first = boxes.first, !isDragging {
+              // One menu for the page, above the box around everything selected on it.
+              let all = boxes.dropFirst().reduce(first) { $0.union($1) }
+              menu(for: session).offset(x: all.minX, y: max(0, all.minY - 48))
             }
           }
         }
@@ -33,12 +39,21 @@ struct EditingReaderScreen: View {
     )
     .task { await model.open(url) }
     .task(id: session?.document.id) { await follow() }
+    .task(id: session?.document.id) { await followDrags() }
   }
 
   private func menu(for session: PDFReaderModel.Session) -> some View {
     HStack {
-      Button("Duplicate") { edit(session) { _ = try await $0.duplicate() } }
-        .disabled(!selected.contains(where: \.canUpdate))
+      // Only text boxes take a text style.
+      if selected.allSatisfy({ $0.subtype == .freeText }) {
+        Button("Bold") { edit(session) { try await $0.toggle(.bold) } }
+      }
+      if offersDuplicate {
+        Button("Duplicate") { edit(session) { _ = try await $0.duplicate() } }
+          .keyboardShortcut("d")
+          // While someone types, the keys belong to the text.
+          .disabled(!canDuplicate || isTyping)
+      }
       Button("Turn") { edit(session) { try await $0.rotate(by: 90) } }
         .disabled(!selected.contains(where: \.canUpdate))
       Button("Delete", role: .destructive) { edit(session) { _ = try await $0.delete() } }
@@ -66,10 +81,33 @@ struct EditingReaderScreen: View {
     else { return }
     for await event in annotations.events {
       switch event {
-      case .selectionChanged, .updated, .deleted: selected = (try? await annotations.selected()) ?? []
+      case .selectionChanged, .updated, .deleted: await read(annotations)
+      case let .editingChanged(ref): isTyping = ref != nil
       default: break
       }
     }
+  }
+
+  private func followDrags() async {
+    isDragging = false
+    guard let session, let interaction = try? await session.viewer.interaction(for: session.document)
+    else { return }
+    for await event in interaction.events {
+      switch event {
+      case .gestureStarted: isDragging = true
+      case .gestureEnded, .gestureCancelled: isDragging = false
+      default: break
+      }
+    }
+  }
+
+  private func read(_ annotations: AnnotationCapability) async {
+    selected = (try? await annotations.selected()) ?? []
+    canDuplicate = (try? await annotations.selection.canDuplicate()) ?? false
+    // A copy of a mark on text would lie on the original, and nobody can drag it away.
+    var isMovable = !selected.isEmpty
+    for info in selected where isMovable { isMovable = (try? await annotations.isMovable(info.annotationRef)) ?? false }
+    offersDuplicate = isMovable
   }
 
   private var session: PDFReaderModel.Session? {

@@ -1,4 +1,4 @@
-// Add an arrow tool in the settings and a thin red pen later, then take the pen away again.
+// Add an arrow, a note and a link tool in the settings and a thin red pen later, then take the pen away again.
 
 // snippet.hide
 import EmbedPDF
@@ -15,6 +15,18 @@ let settings = #"""
         "extends": "line",
         "defaults": { "lineEndings": { "start": "none", "end": "closed-arrow" }, "strokeWidth": 2 },
         "meta": { "label": "Arrow" }
+      },
+      {
+        "id": "question",
+        "extends": "note",
+        "defaults": { "contents": "Is this right?", "icon": "help" },
+        "meta": { "label": "Question" }
+      },
+      {
+        "id": "terms-link",
+        "extends": "link",
+        "defaults": { "target": { "kind": "uri", "uri": "https://example.com/terms" } },
+        "meta": { "label": "Link to the terms" }
       }
     ]
   }
