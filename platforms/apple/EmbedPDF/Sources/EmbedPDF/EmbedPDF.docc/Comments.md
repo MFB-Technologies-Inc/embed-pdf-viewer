@@ -178,7 +178,8 @@ answers the same question without waiting.
 
 Reload on `.created`, `.updated`, `.deleted`, `.reordered` and `.resynced` from
 ``AnnotationCapability/events``. They cover every change but a deleted page, including the ones sync brings in from other
-people. So also reload on `.pagesChanged` from ``PDFViewer/documentEvents``, after ``AnnotationCapability/refresh()``. `.threadChanged` names the thread's root and what happened to it: `.reply`, `.text`, `.status`, `.marked` or
+people. So also call ``AnnotationCapability/refresh()`` on `.pagesChanged` from ``PDFViewer/documentEvents``: it sends
+`.resynced`. The list above leaves this out, because its reader can't edit pages. `.threadChanged` names the thread's root and what happened to it: `.reply`, `.text`, `.status`, `.marked` or
 `.deleted`, an ``AnnotationThreadChange``,
 but only for changes made through this viewer's `threads`. It's right for a sound or a badge, and too
 little for a shared list.

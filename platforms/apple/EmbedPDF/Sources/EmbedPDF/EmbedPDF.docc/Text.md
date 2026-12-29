@@ -134,6 +134,9 @@ A button or a menu beside the active match goes by its `bounds`:
 
 @Snippet(path: "EmbedPDF/Snippets/Text/SearchResults", slice: "menu")
 
+A tap on it reaches the page too, which clears the selection or opens a link under it. For an action that selects the match,
+put the button over the reader, as the menu over selected text below does.
+
 ### Where a match lands
 
 Moving to a hit scrolls it to 35% from the top of the view, animated, and leaves the zoom alone.

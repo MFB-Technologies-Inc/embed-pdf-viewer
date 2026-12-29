@@ -33,7 +33,7 @@ struct EditingReaderScreen: View {
               let all = boxes.dropFirst().reduce(first) { $0.union($1) }
               Color.clear
                 .frame(width: all.width, height: all.height)
-                .anchorPreference(key: SelectedBoxKey.self, value: .bounds) { $0 }
+                .anchorPreference(key: SelectedBoxKey.self, value: .bounds) { [$0] }
                 .offset(x: all.minX, y: all.minY)
                 .allowsHitTesting(false)
             }
@@ -42,11 +42,11 @@ struct EditingReaderScreen: View {
       }
     )
     // Not in the page overlay: a tap there also reaches the page, which clears the selection.
-    .overlayPreferenceValue(SelectedBoxKey.self) { anchor in
+    .overlayPreferenceValue(SelectedBoxKey.self) { anchors in
       GeometryReader { geometry in
         // Only while the box is in view, so that nobody deletes what they can't see.
-        if let anchor, let session, geometry.frame(in: .local).intersects(geometry[anchor]) {
-          let box = geometry[anchor]
+        let visible = anchors.map { geometry[$0] }.first { geometry.frame(in: .local).intersects($0) }
+        if let box = visible, let session {
           menu(for: session).offset(x: box.minX, y: max(0, box.minY - 48))
         }
       }
@@ -130,9 +130,7 @@ struct EditingReaderScreen: View {
 }
 
 private struct SelectedBoxKey: PreferenceKey {
-  static var defaultValue: Anchor<CGRect>? { nil }
-  // With a selection on several pages, the first one gets the menu.
-  static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
-    value = value ?? nextValue()
-  }
+  // One box per page. The first one in view gets the menu.
+  static var defaultValue: [Anchor<CGRect>] { [] }
+  static func reduce(value: inout [Anchor<CGRect>], nextValue: () -> [Anchor<CGRect>]) { value += nextValue() }
 }
