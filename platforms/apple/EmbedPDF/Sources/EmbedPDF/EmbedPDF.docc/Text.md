@@ -61,13 +61,35 @@ no call that checks a pattern first, so run the search and show the error.
 `.progressChanged` in ``SearchCapability/events`` reports a long scan, as above, and
 ``SearchCapability/status()`` and ``SearchCapability/progress()`` answer at any time. Hits arrive as
 pages are scanned: ``SearchCapability/hits(on:)`` lists them, for one page or all, and
-``SearchCapability/pagesWithHits()`` has the pages. In SwiftUI, `SearchModel` in `EmbedPDFModels`
+``SearchCapability/pagesWithHits()`` has the pages. For the rest of a find bar:
+
+| Call | What it gives |
+| --- | --- |
+| ``SearchCapability/query()`` | The last query with its options, to fill in a search field that appears later |
+| ``SearchCapability/status()`` | `.idle`, `.searching`, `.complete`, `.cancelled` or `.error` |
+| ``SearchCapability/hitCount(on:)`` | How many hits there are, or how many on one page, for a badge on its thumbnail |
+| ``SearchCapability/activeHitIndex()`` | The active hit's place, counted from 0, for a "3 of 17" label |
+| ``SearchCapability/error()`` | Why the last search failed, when the status is `.error` |
+
+In SwiftUI, `SearchModel` in `EmbedPDFModels`
 mirrors all of it:
 
 @Snippet(path: "EmbedPDF/Snippets/Text/SearchResults", slice: "list")
 
 `SearchModel` searches with the default options. For the others, call
 ``SearchCapability/search(_:from:)`` on the same document, and the model follows the session.
+
+``SearchCapability/events`` tells you when something changes:
+
+| Event | When | What it carries |
+| --- | --- | --- |
+| `.started` | A search begins, or begins again because the document changed under it | The `query` |
+| `.progressChanged` | More pages were searched, and with zeros when a search starts or is cleared | `pagesSearched`, `pageCount` and `hitCount` |
+| `.completed` | Every page was searched | `hitCount` |
+| `.cancelled` | The search stopped early | `reason`: `.superseded`, `.cancelled` or `.cleared` |
+| `.failed` | The search failed | `error` |
+| `.activeHitChanged` | Another hit became the active one, or none is | `index` and `hit`, both `nil` for none |
+| `.cleared` | The query and the hits were dropped | Nothing |
 
 The plugin searches again by itself after an edit made through the package. Call
 ``SearchCapability/refresh()`` only for a change it can't see.
@@ -123,13 +145,23 @@ a newline. Reading text needs `doc.text.copy`; selecting needs `doc.text.select`
 Indices are PDFium character indices, the space search hits use, not offsets into a Swift
 `String`. The two drift apart at emoji, line breaks and hyphens that split a word. To get part of
 a page's text, pass the indices to ``SelectionCapability/readText(in:)`` instead of slicing a string
-you read earlier.
+you read earlier. No call turns an offset in such a string back into indices, so don't run your own
+pattern on it: give the pattern to ``SearchCapability/findAll(_:snippets:)`` with `regex` on, whose hits
+come with `start`, `count` and `segments`.
+
+A page's characters are numbered from 0, and a range leaves out its end. The first 100 characters of a page
+run from index 0 to index 100, and a range whose ends are equal is empty:
+
+@Snippet(path: "EmbedPDF/Snippets/Text/SelectAcrossPages", slice: "part")
 
 ### Select from code
 
 ``SelectionCapability/select(_:)-(SelectionInput)`` takes `.range(range:)`, which can cross pages,
 or `.span(page:start:count:)` on one page. ``SelectionCapability/selectPage(_:)`` and
-``SelectionCapability/selectAll()`` need no indices.
+``SelectionCapability/selectAll()`` need no indices. This one runs from the middle of a page
+into the next page:
+
+@Snippet(path: "EmbedPDF/Snippets/Text/SelectAcrossPages", slice: "select")
 
 For a double or triple tap, use ``SelectionCapability/selectWord(at:on:)`` and
 ``SelectionCapability/selectLine(at:on:)`` with a point in page space. They work on pages whose
@@ -145,7 +177,8 @@ if try await selection.selectWord(at: point, on: page) {
 ### Turned and right-to-left text
 
 ``SelectionCapability/rects(on:)`` gives upright boxes, which are too large for text set at an
-angle. ``SelectionCapability/segments(on:)`` has a `quad` per run of text that follows the angle.
+angle. ``SelectionCapability/segments(on:)`` has a `quad` that follows the angle, one for
+each visual line of the selection, however many fonts the line mixes.
 Its `advance` is 1 when the text runs along the quad's top edge from left to right, and -1 for
 Arabic and Hebrew, whose text starts at the right end.
 
