@@ -34,6 +34,10 @@ clipboard and the files:
 | | `snapshot:copy`, `snapshot:save`, `snapshot:clear` | `snapshot` |
 | `.document` | `document:download`, `document:print` | `document` |
 
+Each is enabled only when it can do something: `selection:copy` with a selection the user may copy, `annotation:delete` with a selected
+annotation they may delete, undo and redo with a step to take, the snapshot commands with a snapshot, and the page and zoom commands
+while there's another page or zoom step in that direction.
+
 A list doesn't install its plugin. Without the plugin its commands are there but disabled or
 hidden, so name only the lists whose plugins you install.
 
@@ -47,10 +51,15 @@ menus by its id.
 > save nothing.
 
 > Warning: `document:download` and `snapshot:save` both arrive at `saveFile(bytes:fileName:contentType:)`, and
-> no argument names the command or the document's ID. The `fileName` is only made from the document's name. Check `contentType` before you store the bytes as the
+> no argument names the command or the document's ID. The `fileName` is the document's name, ending in `.pdf`, or
+> `document.pdf` without one. A snapshot's is that name with the page number, such as `Report p2.png`. Check `contentType` before you store the bytes as the
 > document: it's `application/pdf` for the document and `image/png` for a snapshot. Otherwise a snapshot can
 > overwrite the PDF. The command also counts as `.executed` once `saveFile` returns, so a write that fails
 > later is yours to report.
+
+To save to your server, upload in `saveFile`, and tell the user when that fails, because nothing else will:
+
+@Snippet(path: "EmbedPDF/Snippets/Commands/UploadFromACommand")
 
 ## Show a command
 
@@ -61,6 +70,10 @@ after each ``PDFViewer/observeStateRevisions()``, as this toolbar does:
 @Snippet(path: "EmbedPDF/Snippets/Commands/CommandToolbar")
 
 A scroll is a revision too, so the read runs often. Compare before you redraw, as the snippet does.
+
+In a menu, a `Toggle` draws the check mark of a command that's on:
+
+@Snippet(path: "EmbedPDF/Snippets/Commands/CommandMenu")
 
 | Member | Use it for |
 |---|---|
@@ -73,7 +86,26 @@ A scroll is a revision too, so the read runs often. Compare before you redraw, a
 | `menu` | the menu it opens, when it opens one |
 
 `icon` is only a name, such as `zoom-in`. The package ships no artwork for it, so map the names you
-use to SF Symbols or images of your own.
+use to SF Symbols or images of your own. The standard commands use these:
+
+| Commands | `icon` |
+|---|---|
+| `zoom:in`, `zoom:out`, `zoom:fit-width`, `zoom:fit-page` | `zoom-in`, `zoom-out`, `fit-width`, `fit-page` |
+| `page:next`, `page:previous`, `page:first`, `page:last` | `next-page`, `previous-page`, `first-page`, `last-page` |
+| `view:rotate-clockwise`, `view:rotate-counterclockwise` | `rotate-clockwise`, `rotate-counterclockwise` |
+| `selection:copy`, `snapshot:copy` | `copy` |
+| `annotation:delete`, `history:undo`, `history:redo` | `delete`, `undo`, `redo` |
+| `document:download`, `snapshot:save` | `download` |
+| `document:print` | `print` |
+| `tool:<id>` | the tool's id |
+| `snapshot:clear` | none |
+
+### Look one up
+
+``CommandsCapability/commandIds()`` lists every id, ``CommandsCapability/hasCommand(_:)`` checks one, and
+``CommandsCapability/command(_:)`` gives its definition. ``CommandsCapability/canExecute(_:document:)`` says whether it exists and is
+enabled and visible right now. ``CommandsCapability/resolve(_:document:)`` is `nil` for an id that no command has, so hide that
+button yourself.
 
 ## Define a command
 
@@ -87,7 +119,7 @@ A ``CommandDefinition`` with a ``CommandHandler`` is a command of yours. `run` i
 moment out of date can't run a disabled command. If `run` throws, ``CommandsCapability/events``
 reports `.executionFailed` and `execute` throws a ``PDFError``: yours if `run` threw one, `operation-cancelled`
 for a `CancellationError`, otherwise `operation-failed`. The bytes you pass as `args` reach `run` as
-`argsJson`.
+`argsJson`. Cancelling the task that waits in `execute` doesn't stop `run`.
 
 > Important: `enabled`, `active`, `visible`, `iconAccent` and `locked` run on the viewer's kernel
 > thread. Answer from state you already have. A hook that
@@ -103,6 +135,9 @@ the command's state and write that label yourself. <doc:Translations> says how a
 A command can also open a panel, a menu or a sheet instead of running code. That's
 <doc:PanelsAndToolbars>.
 
+`register` also takes a list, under one ``Registration``. A tool you register gets a `tool:<id>` command by itself. Give it a label with
+the string `commands.tool.<id>` (<doc:Translations>), or a shortcut by registering a command of your own under that id.
+
 ### Replace a standard command
 
 Registering an id that's taken throws ``PDFError/Code/conflict``, unless you pass `replace: true`. The
@@ -112,6 +147,11 @@ The replacement is a whole new command: nothing carries over, its shortcuts incl
 ``Registration/unregister()`` brings a standard command back.
 
 @Snippet(path: "EmbedPDF/Snippets/Commands/DefineACommand", slice: "replace")
+
+Download and print are worth replacing: one to save your own way, the other because the standard one never prints. With your print
+code in a function, the command, its key and your button all call the same one:
+
+@Snippet(path: "EmbedPDF/Snippets/Commands/SaveAndPrintCommands")
 
 ## Keyboard shortcuts
 
@@ -124,7 +164,8 @@ document, and run what it returns:
 
 SwiftUI wants to know at once whether you took the key, and the match is a call to the engine, so the
 sample takes every key the reader sees. The cost is that nothing behind it gets a key you don't use.
-Don't put it around a view with a text field. If you do handle keys while text is being edited, pass
+Don't put it around a view with a text field. Two readers on screen each need a focus state of their own, so that a key goes only to
+the one with the focus. If you do handle keys while text is being edited, pass
 `inTextField: true`: then none of your commands match.
 
 A shortcut is modifiers and a key joined with `+`, such as `Mod+Shift+A`. The modifiers are `Mod`,
@@ -149,7 +190,9 @@ them, such as `ArrowRight`, `Escape` and `Enter`. An unknown modifier makes `reg
 The two `Numpad` shortcuts match only a ``CommandKeyStroke`` with its `code` set. SwiftUI's `KeyPress`
 doesn't have one, so the sample can't zoom in with the keypad's plus key.
 
-When several commands share a stroke, one that can run wins. A match can carry a `refusal`, for a
+When several commands share a stroke, the first one that can run wins, in the order they were registered. The standard
+commands always come before yours, so yours gets a key such as `Mod+S` only while the standard one can't run. To take
+the key for good, turn the standard command off, or register yours under its id with `replace: true`. A match can carry a `refusal`, for a
 command that's turned off, not allowed or locked: show its `message` instead of running it.
 
 On the Mac you can also give a menu item SwiftUI's `keyboardShortcut` and call `execute` from it. The
@@ -176,7 +219,10 @@ Turn off a command by its id or a whole category. It disappears everywhere at on
 
 @Snippet(path: "EmbedPDF/Snippets/Commands/DefineACommand", slice: "off")
 
-A category covers the ones under it, so `review` also covers `review.approve`.
+A category covers the ones under it, so `review` also covers `review.approve`. ``CommandsCapability/disableCommand(_:)`` and
+``CommandsCapability/enableCommand(_:)`` take one command, which stays off while one of its categories is.
+``CommandsCapability/disabledCategories()`` and ``CommandsCapability/disabledCommands()`` list what you turned off, and
+``CommandsCapability/isCategoryDisabled(_:)`` and ``CommandsCapability/isCommandDisabled(_:)`` answer for one, the second also when a category did it.
 ``CommandsCapability/setDisabledCategories(_:)`` and ``CommandsCapability/setDisabledCommands(_:)``
 replace the whole list, and `disabledCategories` and `disabledCommands` in ``CommandsSettingsPatch``
 do the same through ``CommandsCapability/updateSettings(_:)``. The builder has no place for these, so
@@ -203,9 +249,12 @@ from state you hold, or let the capability in `run` throw ``PDFError/Code/permis
 
 The sentences are English in every language the package ships. Translate them under the keys
 `commands.turnedOff`, `commands.notAllowed.default` and `commands.locked.default`; `{label}` is the
-command's label.
+command's label. A sentence for one permission comes first when there is one: `commands.notAllowed.doc-download`,
+`commands.notAllowed.doc-print` or `commands.notAllowed.doc-content-copy`. A ``CommandSettingLock`` can name its own in `reasonKey`.
+
+A locked command shows disabled whatever `notAllowed` says, and still reads as `active` when its `active` hook says so.
 
 ## Follow what ran
 
 ``CommandsCapability/events`` yields `.executed` and `.executionFailed`, each with the command's id
-and the document's. A refused command yields neither.
+and the document's. `.executed` has the `argsJson` it ran with too. A refused command yields neither.

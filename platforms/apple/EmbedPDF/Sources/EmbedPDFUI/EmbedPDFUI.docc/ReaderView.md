@@ -17,11 +17,18 @@ ready document a ``StageReaderView``, with a ``SearchBar`` above it when the mod
 The model's `open`, `unlock(password:)` and `close()` never throw. The outcome is its `phase`:
 `.idle`, `.loading`, `.locked`, `.ready` with a `Session`, or `.failed` with the `PDFError`. A
 wrong password leaves the document locked and puts the reason in `unlockError`, which the prompt
-shows under its field. A call made while an earlier open is still loading supersedes it.
+shows under its field. The screens for nothing open and for a failure have no button, so add yours from the phase:
+
+@Snippet(path: "EmbedPDF/Snippets/ReaderView/ScreensPerPhase")
+
+A call made while an earlier open is still loading supersedes it.
 
 The bar and the screens around it are fixed. ``PDFReaderView`` has no parameter that adds, removes or
 moves a control, and none for colors; the `EmbedPDF` article on theming has what you can recolor. Put
-your own controls around the view, or build the same screen from its parts (<doc:Components>).
+your own controls around the view, or build the same screen from its parts (<doc:Components>). A reader with the default features
+gets what a later version adds to `.all`. One you build from parts gets only the views you add.
+
+No setting changes the size of the search bar's buttons: they're SwiftUI controls, sized by the system.
 
 It looks the same at every width. There's no size class or breakpoint in it, so arrange your toolbar and
 panels for iPhone and iPad yourself. It stays inside the safe area unless you tell SwiftUI otherwise.
@@ -43,7 +50,11 @@ panels for iPhone and iPad yourself. It stays inside the safe area unless you te
 Every reader also installs the render and stage plugins. With `.tools`, the interaction plugin
 registers the `pointer`, `pan` and `zoom` tools and the annotation plugin registers its drawing
 and markup tools, such as `ink`, `highlight`, `square`, `freeText` and `note`. The annotation
-plugin is already there, so `configure:` doesn't need to add it.
+plugin is already there, so `configure:` doesn't need to add it. Without `.tools` nobody can draw or edit, but the annotations in
+the file still show.
+
+`features` and `configure` are fixed once the model is made. To add tools while the app runs, such as after an upgrade, make a new
+model and open the document in it.
 
 The `Session` in a ready phase holds the models for the open document: `reader`, and `search`,
 `selection`, `tools`, `overlay` and `form` when their feature is on, plus the `viewer`, the
@@ -52,7 +63,7 @@ rather than keeping one.
 
 ## Touch
 
-On a ready document, a drag pans, a pinch zooms and a double tap zooms.
+On a ready document, a drag pans, a pinch zooms around the point where it started, and a double tap zooms.
 
 - With `.selection`, a long press and then a drag selects text, and a tap clears the selection under
   the `pointer` tool.
@@ -132,6 +143,8 @@ the values into a type of your own:
 
 @Snippet(path: "EmbedPDF/Snippets/ReaderView/RestoreAPosition")
 
+It restores correctly in a window of another size, because it's a spot on the page and not a scroll offset.
+
 The snippet keeps one position. Key yours by document. A page index stops matching once pages are
 added, moved or removed before it. If the user can change stage settings, such as the page layout,
 store the ones you offer and set them with `updateSettings(_:)` before you restore the position.
@@ -185,7 +198,12 @@ viewer, as `session.viewer.history(for: session.document)`.
 above the text selection, the form layer and the annotation overlay, in the page's frame with its
 origin at the page's top left. Your overlay's own gestures take a touch before the reader's drag
 and before text selection. Convert a page rectangle with `localRect(_:info:)` on the
-`StageVisiblePage`, and a point back with `pagePoint(_:info:)`. A menu at a
+`StageVisiblePage`, and a point back with `pagePoint(_:info:)`. The overlay is one upright layer: `localRect(_:info:)` counts the
+page's turn, but a view that should turn with the page is yours to rotate. This draws pins:
+
+@Snippet(path: "EmbedPDF/Snippets/ReaderView/PinsOnPages")
+
+A menu at a
 selected annotation is one use; the `EmbedPDF` article on annotation tools has it.
 
 ## Form input

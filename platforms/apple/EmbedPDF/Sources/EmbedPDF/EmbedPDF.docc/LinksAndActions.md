@@ -15,14 +15,31 @@ so call ``LinkCapability/ensureLoaded(_:)`` before ``LinkCapability/links(on:)``
 ``LinkCapability/link(at:on:)``, which finds the one at a point. ``LinkCapability/allLinks()`` loads
 every page itself, which takes a while in a long document.
 
+The `kind` in `targetJson` says where the link goes. `goto` is a place in this document, `uri` an address, and
+`named` a viewer action such as `NextPage`. The rest are only reported and never followed: `goto-remote` (another
+PDF file), `launch` (a program), `javascript`, and `unsupported` for any other.
+
 With the annotation plugin in the viewer, which `PDFReaderModel` adds unless you pass `features` without
 `.tools`, the links come from its list instead, and neither call waits for it. Wait for
 ``AnnotationCapability/whenSynced()`` there, or a page can read as having no links just after opening.
+
+Where links overlap, ``LinkCapability/link(at:on:)`` gives the smallest, and it's `nil` where there's none.
+``LinkCapability/link(_:on:)`` finds a link again by its `id`. ``LinkCapability/status(for:)`` is `idle`, `loading`, `ready`,
+`error` or `forbidden` for a page, and ``LinkCapability/isLoaded(_:)`` says whether it's ready. With the annotation plugin both
+always say ready, so they don't tell you when to read.
+
+This lists the links beside the pages. It goes page by page, because cancelling the task that awaits
+``LinkCapability/allLinks()`` doesn't stop the reading:
+
+@Snippet(path: "EmbedPDF/Snippets/LinksAndActions/LinkList")
 
 A scope without `doc.annotate.read` doesn't hide the links: without the annotation plugin they load all
 the same.
 
 ## Follow a link
+
+``LinkCapability/activate(_:)-(LinkItem)`` follows a link you have, and ``LinkCapability/activate(at:on:)`` finds the one at a
+point and follows it, or answers `nil`. ``LinkCapability/resolve(_:)`` says what following a target would do, without doing it.
 
 `activate` does what can be done inside the viewer and tells you the rest. In a reader it arrives in
 `onLinkActivation`, and in a viewer without one it's what `activate` returns:
@@ -43,10 +60,29 @@ the same.
 
 @Snippet(path: "EmbedPDF/Snippets/LinksAndActions/ReadLinks", slice: "follow")
 
+With the actions plugin installed, the address of a link that carries an action goes to `openUri` on your
+``ActionUiHandler`` instead of coming back as `.uri`, and so do the addresses of buttons and bookmarks. Call one
+function of yours from both places, so that every website gets the same check. This one keeps your own site in the app:
+
+@Snippet(path: "EmbedPDF/Snippets/LinksAndActions/OpenAddresses")
+
+Only `www.example.com` and `//example.com` get `https://` in front. An address such as `/help` is relative to where the PDF came
+from, which nothing here knows, so don't open it. To open no websites at all, do nothing for `.uri` and in `openUri`, or
+set the `uri` row of the policy below to `.block`.
+
+An address with a scheme of your own, such as `acme:invoice/42`, never reaches `openUri`. On a link you can read it from
+`targetJson` on `.activated`, below. A button or bookmark with one only gives a `blocked` diagnostic.
+
 A tap follows a link under the `pointer`, `pan` and `form-fill` tools, and under a tool of yours that
 enables `link-nav`. A link carried by another annotation, such as a stamp, is the exception: under a tool that can
 edit annotations, as `pointer` and `pan` can, the tap selects the annotation instead. ``LinkCapability/isNavigationEngaged()`` says whether one is active. If you draw
 your own pages, call ``LinkCapability/registerTapHandler()`` once per document; the reader does.
+
+Under ``ToolID/link``, and any other tool that selects links without enabling `link-nav`, a tap selects the link, to
+move it or give it another target, and doesn't follow it.
+
+A PDF can store a link's place without an action. It reads as the same `.goto`, its `hasAction` is `false`, and it answers `.revealed`
+with the actions plugin installed too.
 
 ### Hear every followed link
 
@@ -72,7 +108,7 @@ the address would open twice, or a Submit link would submit twice. So the snippe
 adds the link plugin by itself. When you list `features`, add `.forms` if you show forms.
 
 `label` is the address, the name of the action, "Go to destination", or "Link" for another file, a program or
-a script. It's in English, so give a better one when you know it.
+a script. It's in English, so give a better one when you know it. `help(_:)` shows it as a tooltip on the Mac.
 
 ## Make a link
 
@@ -96,11 +132,28 @@ Whatever touches the world outside the page asks your ``ActionUiHandler``:
 
 The handler's methods run on the viewer's kernel thread. Hand the work to the main actor and return.
 Set it for each document you open. `ActionUiSupport` says which of `alert` and `gotoPage` you
-implement.
+implement. With either `false`, what a script asks for there is dropped, and no diagnostic says so.
+
+`openUri` gets the address and its options: `isMap`, for a link that wants the point that was clicked, and `origin`,
+what set it off. It doesn't get the document, so keep that in the handler you make for each one. A second
+``ActionsCapability/setUIHandler(_:support:)`` replaces the first from the next action on. Unregistering the first
+afterwards leaves the second in place.
 
 Here the address has been checked: only `http`, `https`, `mailto` and `tel` get through, trimmed. One
-with no scheme passes as it is, so `URL(string:)` needs `https://` put in front. The PDF still wrote it.
+with no scheme passes as it is, so the sample puts `https:` in front of the two forms that name a website. The PDF still wrote it.
 Ask before you open it.
+
+An alert's `message`, and the `title` in its options, are the document's words. Show them as plain text, in a dialog that
+says the document is speaking. The options also have the `icon` number the script asked for, its `phase` and its `origin`. A script doesn't
+wait for your alert, so queue them: a second one can arrive while the first is open.
+
+| The document wants to | It reaches | Turn it off with |
+|---|---|---|
+| Open a website | `openUri`, or `.uri` for a plain link | `.block` in the `uri` row, and nothing done for `.uri` |
+| Print | `print` | `.block` in the `print` row, or a scope without `doc.print` |
+| Submit a form | Your ``ActionSubmitHandler`` | No handler, or `.block` in the `submitForm` row |
+| Show a script's alert | `alert` | `ActionUiSupport(alert: false)`, or no JavaScript |
+| Act as it opens | Nothing of yours: it runs by itself | An `openSequence` of `.off` |
 
 ### The policy
 
@@ -117,12 +170,29 @@ something (`hover`), or a page or the document opening, closing or saving (`life
 `.block` does nothing, silently. JavaScript is allowed here but still off: scripts need an
 engine first, as "Scripts" below explains.
 
+A script's own requests don't all follow the table:
+
+| A script asks to | What decides |
+|---|---|
+| Submit the form | The `submitForm` row |
+| Print | The `print` row for the script of an action. A form field's own script needs only `doc.print` |
+| Show an alert or go to a page | Nothing: every request reaches your handler |
+| Hide or reset fields | The `javascript` row that let the script run, not `hide` or `resetForm` |
+
+So an alert can come up as the document opens or the pointer moves. The sample above ignores the ones whose
+`origin` isn't `.user`. A field's own script that runs because someone entered a value counts as `.user`. Those scripts,
+which calculate, check and format fields, run whatever the `javascript` row says, once scripts are on.
+
 Some never run, and no policy changes that: starting a program, opening another PDF or an embedded
 one, playing a sound or a movie, and importing data. They come back `.blocked`.
 
 Pass an ``ActionPolicyPatch`` in ``ActionsConfig``, or change it later with
 ``ActionsCapability/updatePolicy(_:)``, which applies to every open document. You name only the cells
-that differ.
+that differ. To see what a change does, run one action with two origins:
+
+@Snippet(path: "EmbedPDF/Snippets/LinksAndActions/TryARule", slice: "rule")
+
+The click is now blocked without a word, and the `lifecycle` run is blocked with a diagnostic.
 
 Actions have no permission of their own, and what they do keeps its usual one. Printing needs `doc.print`, setting,
 resetting or hiding a field needs the right to fill it in, and hiding an annotation needs `doc.annotate.modify`.
@@ -136,6 +206,20 @@ a print or ``ActionsCapability/prepareClose()`` if neither has happened. `.headl
 and `.off` never does. `triggers` turns off the document, page or annotation events as a group; a click
 still works. `document: false` doesn't stop the open actions: only an `openSequence` of `.off` does.
 
+The document goes to its opening page first, and then runs its other open actions. They run once. What a rule stopped
+then doesn't run when you loosen the rule, only when the document is opened again. You can change `openSequence` with
+``ActionsCapability/updateSettings(_:)``, which reaches the documents whose open actions haven't run yet. An opening script
+that fills a field is an edit like any other, so a document can have unsaved changes before anyone touched it.
+
+A shipping label that prints itself needs the `lifecycle` column opened for printing, and your UI handler set right after the
+open. Add `javascript`, as "Scripts" below shows, when a script does the printing:
+
+```swift
+ActionsConfig(policy: ActionPolicyPatch(print: PartialActionPolicyRow(lifecycle: .adapter)))
+```
+
+Every document that viewer opens can then print by itself, so use it only for files of your own.
+
 > Important: A document can name the page it opens at, and going there is part of the open actions. With `.auto`
 > that can come after your app has restored the reader's place, when you set the UI handler or at the first click,
 > and it moves the view away. Read ``ActionsCapability/events`` into a constant, then set the handler, wait
@@ -145,6 +229,8 @@ still works. `document: false` doesn't stop the open actions: only an `openSeque
 
 For the actions a document attaches to closing or saving, call ``ActionsCapability/prepareClose()``
 before you close it. ``PDFViewer/save(_:mode:)`` runs the save actions itself, before and after.
+``ActionsCapability/runDocumentVerb(_:operation:)`` does the same around work of yours: the document's before actions, your
+work, and its after actions, which are skipped when your work throws.
 
 > Warning: Don't call `save` inside ``ActionsCapability/runDocumentVerb(_:operation:)``. Each waits for
 > the other, and neither returns. That call is for work of your own that the viewer doesn't know is a
@@ -175,13 +261,16 @@ focus events. ``ActionsCapability/canDispatch(_:)`` says whether `triggers` has 
 ### Submit
 
 The viewer never sends a form anywhere. A Submit action hands the values and the address to your
-``ActionSubmitHandler``, and the request is yours to make:
+``ActionSubmitHandler``, and the request is yours to make. The handler belongs to one document, so set it for each one you open:
 
 @Snippet(path: "EmbedPDF/Snippets/LinksAndActions/SubmitAForm")
 
 Without a handler, the action is `.blocked` with a `noSubmitSink` diagnostic. It also needs the form
-plugin, which collects the values. `format` is what the PDF asked for, and turning the entries into
-that format is part of your request.
+plugin, which collects the values. `url`, `method` (`post` or `get`) and `format` are what the PDF asks for. Your
+request needn't follow them, and turning the entries into that format is part of it.
+
+Nothing checks the required fields before a submission. Call ``FormCapability/validate()`` in the task that sends
+the request, before it does, and tell the user what's missing instead of sending.
 
 The `doc.forms.submit` permission doesn't keep your handler from being called. To turn submissions off, install no
 handler, or set `submitForm` to `.block` in the policy.
@@ -189,19 +278,28 @@ handler, or set `submitForm` to `.block` in the policy.
 ### Print
 
 The package doesn't print. A print action, once allowed, calls your handler's `print`, and runs the
-document's own print actions before and after it. <doc:OpeningAndSaving> shows how to hand the saved PDF to the system.
+document's own print actions before and after it. <doc:OpeningAndSaving> shows how to hand the saved PDF to the system. Call that one
+function from here, from your own button and from the `document:print` command you register (<doc:Commands>).
 
 ### Run, preview or replace an action
 
 ``ActionsCapability/actionTree(for:)`` reads the actions behind a link, a field, a page, a bookmark or
 the document without running them, and ``ActionsCapability/execute(_:context:)`` runs a tree and
-returns each step's outcome. ``ActionsCapability/executeNamed(_:context:)`` runs one by name.
+returns each step's outcome. ``ActionsCapability/executeNamed(_:context:)`` runs one by name: `NextPage`, `PrevPage`, `FirstPage`,
+`LastPage` or `Print`. Any other name does nothing and gives an `executorInert` diagnostic. It counts as a click unless you
+pass a context. ``ActionsCapability/canExecute(_:context:)`` and ``ActionsCapability/canExecuteNamed(_:context:)`` ask the policy
+first, to disable a button of yours. They don't know the names, so `canExecuteNamed("GoBack")` is `true`.
 
 @Snippet(path: "EmbedPDF/Snippets/LinksAndActions/RunAnAction")
 
 The `origin` you pass picks the policy's column. As `.lifecycle`, the opening action here can't print or open an
-address. As `.user` it could, so don't pass that for something the user didn't ask for. An opening page that the
+address. As `.user` it could, so don't pass that for something the user didn't ask for. The policy reads nothing else:
+`source` and `event` only tell your events what started the run. An opening page that the
 file names without an action has no tree.
+
+The result has a `status` (`.executed`, `.partial`, `.inert`, `.refused` or `.cancelled`), a node for each step, and the diagnostics. A
+step that fails, or that the user has no permission for, is in there and isn't thrown. You can't stop a run: cancelling
+the task leaves the steps going, and what they changed stays.
 
 ``ActionsCapability/registerExecutor(for:_:)`` puts your own code behind `goto`, `named`, `reset-form` or
 `javascript` actions. It isn't called for the others, nor for the named `Print`. The last one
@@ -212,10 +310,14 @@ back, so replace `goto` or `reset-form` only for the life of the document.
 
 | ``ActionsEvent`` | Use it for |
 |---|---|
-| `.executed` | what ran, with each step's status |
+| `.executed` | what ran, with each step's status, its action tree and what started it |
 | `.diagnosticReported` | why something didn't: `noAdapter`, `noExecutor`, `noSubmitSink`, `blocked` |
 | `.scriptFailed`, `.scriptDiagnosticReported` | errors and warnings from a script |
 | `.openSequenceCompleted` | the open actions are done |
+
+This logs what didn't run. An action stopped by `.block` isn't in it, so look for `.blocked` steps in `.executed` as well:
+
+@Snippet(path: "EmbedPDF/Snippets/LinksAndActions/TryARule", slice: "log")
 
 ## Scripts
 
@@ -230,6 +332,10 @@ The package ships a script engine on JavaScriptCore. Pass
 Without `javascript` every script is skipped, and one attached to an action gives a `noExecutor` diagnostic.
 ``ActionsCapability/isScriptingEnabled()`` is `false`. With `enabled: true` and no `engine` it's `true`,
 and every script fails: writing a form field that has one throws ``PDFError/Code/operationFailed``.
+
+A script can read and change fields and annotations, go to a page, ask to print, show an alert and submit the form. It
+can't reach your app's objects, files or the network. ``JavaScriptCoreEngineFactory`` runs it inside your app's
+process, on a queue of its own and in a bare `JSContext`, so what it can still do is use up its time budget.
 
 > Important: JavaScriptCore has no public execution time limit, so
 > ``JavaScriptCoreEngineFactory`` enforces a script's time budget by abandoning its realm. A

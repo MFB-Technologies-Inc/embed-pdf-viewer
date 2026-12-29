@@ -71,3 +71,13 @@ struct ArrangedReader: View {
   }
 }
 // snippet.end
+
+// snippet.presentation
+/// One page at a time, whole and centered, as slides.
+let presentation = StageSettingsPatch(
+  flow: .paged, spread: StageSpreadMode.none,
+  arrivalAlign: StageArrivalAlignment(
+    x: .align(value: .named(align: .center)), y: .align(value: .named(align: .center))),
+  zoomAlign: centered, anchorAlign: centered, zoom: .mode(mode: .fitPage))
+private let centered = StageAlignmentValue(x: .named(align: .center), y: .named(align: .center))
+// snippet.end
