@@ -97,12 +97,19 @@ public static class FormControls
         /// <summary>Call it for Enter. The cursor and the text stay, also when the field refuses the text.</summary>
         public async Task CommitAsync(string typed)
         {
-            if (typed == shown || item is not { } field) return;
+            // Compared with the field and not with the box, because an undo may have changed the field since.
+            if (item is { Control: FormFillControl.Text { Value: var now } } && typed == now) return;
+            await WriteAsync(typed);
+        }
+
+        async Task WriteAsync(string typed)
+        {
+            if (item is not { } field) return;
             var result = await form.SetValueAsync(field.FieldRef, new FormValueInput.Value(typed));
             if (result.Status != FormSetValueStatus.Rejected) shown = typed;
         }
 
-        /// <summary>Call it for Escape: the field's own text comes back, and the cursor stays.</summary>
+        /// <summary>Call it for Escape: the field's own text comes back, and the cursor stays. Wait for it before you take the cursor away, or the typed text is written.</summary>
         public Task RevertAsync() => ShowAsync(overTyped: true);
 
         /// <summary>Call it when the text box loses the cursor.</summary>
@@ -111,7 +118,7 @@ public static class FormControls
             int left = visit;
             try
             {
-                await CommitAsync(typed);
+                if (typed != shown) await WriteAsync(typed);
             }
             finally
             {
