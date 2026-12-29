@@ -5,31 +5,48 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import androidx.core.content.FileProvider
 import com.embedpdf.ActionsConfig
 import com.embedpdf.ActionsJavaScriptConfig
+import com.embedpdf.AnnotationColor
 import com.embedpdf.CommandExecuteResultExecuted
 import com.embedpdf.CommandExecuteResultRejected
 import com.embedpdf.DocumentInfo
 import com.embedpdf.FormConfig
+import com.embedpdf.FormValueInput
+import com.embedpdf.FormValueInputValue
+import com.embedpdf.HighlightAnnotationPatch
 import com.embedpdf.PdfException
 import com.embedpdf.PdfViewer
 import com.embedpdf.RenderConfig
 import com.embedpdf.SearchCapability
 import com.embedpdf.SearchConfig
+import com.embedpdf.SearchHighlightPatch
+import com.embedpdf.SearchSettingsPatch
 import com.embedpdf.StageConfig
+import com.embedpdf.StageSettingsPatch
+import com.embedpdf.StageSpreadMode
 import com.embedpdf.StandardCommandCompletion
 import com.embedpdf.StandardCommandList
 import com.embedpdf.StandardCommandsPlatform
 import com.embedpdf.ToolId
 import com.embedpdf.ViewerConfig
 import com.embedpdf.ViewerConfigBuilder
+import com.embedpdf.ZoomMode
+import com.embedpdf.ZoomSpecMode
+import com.embedpdf.annotations
 import com.embedpdf.commands
 import com.embedpdf.fail
+import com.embedpdf.form
 import com.embedpdf.javascript.JavaScriptSandboxEngineFactory
+import com.embedpdf.models.PdfReaderModel
 import com.embedpdf.search
 import com.embedpdf.setCommandsPlatform
 import com.embedpdf.toolSwitcher
 import com.embedpdf.viewerConfig
+import java.io.File
+import kotlin.concurrent.thread
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -146,9 +163,21 @@ class AppCommandsPlatform(
         }
     }
 
-    // Only snapshot:copy calls this, from the RENDER list. An image needs a content provider to copy.
+    // Only snapshot:copy calls this, from the RENDER list.
     override fun copyImage(png: ByteArray, completion: StandardCommandCompletion) {
-        completion.fail(UnsupportedOperationException("this app doesn't copy images"))
+        thread(name = "copy") {
+            try {
+                val file = File(context.cacheDir, "shared/snapshot.png")
+                file.parentFile?.mkdirs()
+                file.writeBytes(png)
+                val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+                val clipboard = context.getSystemService(ClipboardManager::class.java)
+                clipboard.setPrimaryClip(ClipData.newUri(context.contentResolver, "Snapshot", uri))
+                completion.finish()
+            } catch (e: Throwable) {
+                completion.fail(e)
+            }
+        }
     }
 }
 // endregion
@@ -191,3 +220,48 @@ suspend fun runACommand(viewer: PdfViewer, document: DocumentInfo) {
     }
     // endregion
 }
+
+// region configured-reader
+/** Keep it in a ViewModel, as in the quick start. */
+fun twoPageReader(scope: CoroutineScope) = PdfReaderModel(
+    features = PdfReaderModel.Feature.entries.toSet() - PdfReaderModel.Feature.FORMS,
+    configure = {
+        it.stage(StageConfig(settings = StageSettingsPatch(spread = StageSpreadMode.ODD, zoom = ZoomSpecMode(ZoomMode.FIT_WIDTH))))
+            .history()
+    },
+    actionScope = scope,
+)
+
+/** Call it from a `LaunchedEffect` keyed by the ready session. */
+suspend fun setColors(session: PdfReaderModel.Session) {
+    session.viewer.search(session.document).updateSettings(
+        SearchSettingsPatch(highlight = SearchHighlightPatch(color = "#c4b5fd", activeColor = "#7c3aed")),
+    )
+    session.viewer.annotations(session.document).tools.updateDefaults(
+        HighlightAnnotationPatch(color = AnnotationColor("#a7f3d0")),
+        ToolId.HIGHLIGHT,
+    )
+}
+// endregion
+
+// region calculated-total
+suspend fun totalFor(context: Context, form: ByteArray, quantity: String, isScriptingOn: Boolean): FormValueInput? =
+    JavaScriptSandboxEngineFactory(context).use { scripts ->
+        val config = ViewerConfigBuilder()
+            .interaction()
+            .annotation()
+            .form(FormConfig())
+            .actions(ActionsConfig(javascript = ActionsJavaScriptConfig(enabled = isScriptingOn, engine = scripts)))
+        PdfViewer(config).use { viewer ->
+            viewer.start()
+            val document = viewer.open(form, name = "order.pdf")
+            val capability = viewer.form(document)
+            capability.refresh() // reads the fields and waits
+            val fields = capability.fields()
+            capability.setValue(FormValueInputValue(quantity), fields.first { it.name == "quantity" }.fieldRef)
+            val total = capability.value(fields.first { it.name == "total" }.fieldRef)
+            viewer.destroy()
+            total
+        }
+    }
+// endregion
