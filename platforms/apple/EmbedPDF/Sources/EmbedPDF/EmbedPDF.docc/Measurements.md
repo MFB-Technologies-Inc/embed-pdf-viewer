@@ -124,7 +124,8 @@ The value is the annotation's `contents`, and the engine writes it. A `contents`
 ``AnnotationThreadsCapability/setText(_:of:)`` throws `invalid-input`. Reply in the thread to add a remark.
 
 A label shows every decimal of its precision, as Acrobat's do: `2.00 ft`. Feet and inches stop at a whole foot, `2 ft`, but
-only when the value is exactly that. One that rounds to it reads `2 ft 0 in`. The engine writes a label again when the
+only when the value is exactly that. One a little over reads `2 ft 0 in`, and one a little under
+`1 ft 12 in`. The engine writes a label again when the
 points, the scale or the `intent` change. A new style leaves it alone, so a label from another app stays as it was written.
 
 A caption draws the value on the page. The measuring tools turn it on. Change it with a patch:

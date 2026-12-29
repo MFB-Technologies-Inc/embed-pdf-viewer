@@ -131,8 +131,8 @@ An import is one step to undo, and each annotation arrives as `.created` on
 ``AnnotationCapability/events``. Pass `{"history": false}` for annotations the user didn't add. Nothing in the events marks
 the last one, so take the return of `import` as the end of the batch.
 
-An undo takes each imported thread away whole, but leaves an annotation that someone changed or answered since, and counts
-it in `skipped` of `.undone`. After an import that restored the authors it needs `doc.annotate.modify` and
+An undo takes each imported thread away whole. A thread in which someone changed or answered anything since stays whole,
+and counts as one in `skipped` of `.undone`. After an import that restored the authors it needs `doc.annotate.modify` and
 `doc.annotate.import`, not the right to delete other people's annotations. A redo brings the annotations back under the same
 refs.
 
@@ -187,7 +187,8 @@ gone otherwise. The last writer wins: two people with the same document overwrit
 > dropped with it, and a deleted one is back. If you then export and store again, the edits are lost
 > for good.
 
-One row per annotation fits when you query them on the server. Write from the events: `.created` and
+One row per annotation fits when you query them on the server. Key it by page and name: a name is unique only on its
+page, and a duplicated page repeats them. Write from the events: `.created` and
 `.updated` carry the annotation, and `.deleted` its refs. An event means the engine applied the
 change. When `.resynced` arrives, after a load, a flatten, applied redactions, or an undo or redo that
 brings an annotation back, read

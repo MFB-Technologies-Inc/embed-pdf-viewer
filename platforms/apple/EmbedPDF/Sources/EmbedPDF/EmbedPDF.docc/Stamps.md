@@ -63,7 +63,7 @@ once. Changing or deleting one leaves the others as they are.
 
 ## Libraries
 
-A library is a PDF with one stamp, called an asset, on each page. An asset's `name` is what it is, and stays: a stamp placed
+A library is a PDF with one stamp, called an asset, on each page. An asset's `name` is what it is, and no patch changes it: a stamp placed
 from it carries it as its own `name`, so you can find the placed ones by it. The `label` is what a picker shows, and can
 change. One you create without a name gets one in the form Acrobat gives its custom stamps. Install the plugin with
 `stamp(StampConfig())` and get ``StampCapability`` from ``PDFViewer/stamps()``. Libraries belong to the viewer,
@@ -122,8 +122,8 @@ Rename and Delete out for it, because the next launch brings it back:
 A patch changes only what you set. Categories, on a library or an asset, and an asset's subject change the same way, and
 `clearSubject` takes the subject away. ``StampCapability/library(_:)`` reads one library, and a ``StampAssetFilter`` with a
 `libraryId` or a `category` narrows ``StampCapability/assets(_:)``. An asset's ID carries its library, so a moved asset gets
-a new one:
-replace any you stored. Deleting a library deletes every stamp in it, at once and with no undo, so ask first.
+a new one: replace any you stored. It also gets a new generated `name`, as a duplicate does, so code that looks for
+`Approved` no longer finds it. Deleting a library deletes every stamp in it, at once and with no undo, so ask first.
 Stamps already placed on a page stay as they are.
 
 ### Kinds of library

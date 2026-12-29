@@ -98,9 +98,9 @@ each. Only `HistoryControls` and `AttachmentPanel` bind keys: <doc:Commands>.
 
 VoiceOver can't read a page's text, its drawn annotations or its links. Form fields have labels.
 
-The viewer's setup takes no tools or commands of your own, and no colors or fillable fields for forms. Register the
-tools and commands, and call ``FormCapability/updateSettings(_:)``, once the viewer or document is open:
-<doc:AnnotationTools>, <doc:Commands> and <doc:FormsAndSignatures>.
+The viewer's setup takes no commands of your own, and no colors or fillable fields for forms. Register the commands, and
+call ``FormCapability/updateSettings(_:)``, once the viewer or document is open: <doc:Commands> and
+<doc:FormsAndSignatures>.
 
 You can't write a plugin of your own. Commands, tools, action executors and overlays are the places to
 add behavior: <doc:Concepts>.

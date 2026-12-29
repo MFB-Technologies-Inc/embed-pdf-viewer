@@ -24,6 +24,8 @@ struct ApprovedButton: View {
     let events = stamps.events
     // The name is the same in every language, the label isn't.
     stamp = (try? await stamps.assets())?.first { $0.name == "Approved" }
+    let armed = try? await stamps.armedAsset(in: session.document)
+    isArmed = armed != nil && armed?.id == stamp?.id
     for await event in events {
       switch event {
       case let .armChanged(document, asset) where document == session.document.id:

@@ -1,4 +1,4 @@
-// Keep one row per annotation on a server, under the annotation's name.
+// Keep one row per annotation on a server, under its page and name.
 
 // snippet.hide
 import EmbedPDF
@@ -6,24 +6,24 @@ import Foundation
 
 // snippet.show
 protocol AnnotationRows: Sendable {
-  func put(_ name: String, json: String) async throws
-  func delete(_ name: String) async throws
+  func put(_ key: String, json: String) async throws
+  func delete(_ key: String) async throws
   /// Makes these the document's only rows.
   func replaceAll(_ rows: [String: String]) async throws
 }
 
 /// Runs until the document closes. An error ends it: start it again, and it sends everything first.
 func mirror(_ annotations: AnnotationCapability, to rows: some AnnotationRows) async throws {
-  // `.deleted` carries refs, so remember which name each one had.
-  var names: [AnnotationRef: String] = [:]
+  // `.deleted` carries refs, so remember which key each one had.
+  var keys: [AnnotationRef: String] = [:]
 
   func sendAll() async throws {
-    names = [:]
+    keys = [:]
     var all: [String: String] = [:]
     for info in try await annotations.list() {
-      guard let name = name(of: info) else { continue }
-      names[info.annotationRef] = name
-      all[name] = info.fieldsJSON
+      guard let key = rowKey(of: info) else { continue }
+      keys[info.annotationRef] = key
+      all[key] = info.fieldsJSON
     }
     try await rows.replaceAll(all)
   }
@@ -35,13 +35,13 @@ func mirror(_ annotations: AnnotationCapability, to rows: some AnnotationRows) a
     switch event {
     case let .created(event), let .updated(event):
       let info = event.annotationInfo
-      guard let name = name(of: info) else { continue }
-      names[info.annotationRef] = name
-      try await rows.put(name, json: info.fieldsJSON)
+      guard let key = rowKey(of: info) else { continue }
+      keys[info.annotationRef] = key
+      try await rows.put(key, json: info.fieldsJSON)
     case let .deleted(event):
       for ref in event.refs {
-        guard let name = names.removeValue(forKey: ref) else { continue }
-        try await rows.delete(name)
+        guard let key = keys.removeValue(forKey: ref) else { continue }
+        try await rows.delete(key)
       }
     case .resynced:
       try await sendAll()
@@ -50,16 +50,18 @@ func mirror(_ annotations: AnnotationCapability, to rows: some AnnotationRows) a
   }
 }
 
+/// The page and the name, since a name is unique only on its page and a duplicated page repeats them.
 /// `nil` for an annotation from another app that has no name. It's in the file, and gets no row.
-func name(of info: AnnotationInfo) -> String? {
+func rowKey(of info: AnnotationInfo) -> String? {
   struct Fields: Decodable { var nm: String? }
-  return try? JSONDecoder().decode(Fields.self, from: Data(info.fieldsJSON.utf8)).nm
+  guard let name = try? JSONDecoder().decode(Fields.self, from: Data(info.fieldsJSON.utf8)).nm else { return nil }
+  return "\(info.page.pageObjectNumber)/\(name)"
 }
 // snippet.hide
 actor Server: AnnotationRows {
   var rows: [String: String] = [:]
-  func put(_ name: String, json: String) { rows[name] = json }
-  func delete(_ name: String) { rows[name] = nil }
+  func put(_ key: String, json: String) { rows[key] = json }
+  func delete(_ key: String) { rows[key] = nil }
   func replaceAll(_ new: [String: String]) { rows = new }
 }
 let data = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments.dropFirst().first ?? "Sample.pdf"))

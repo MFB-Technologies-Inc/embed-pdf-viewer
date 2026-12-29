@@ -48,7 +48,8 @@ struct CommentsMenu: View {
       // `restore`, the default, would write other people's names from a file nobody checked.
       let result = try await annotations.import(
         json, optionsJSON: #"{"pages": "by-position", "attribution": "stamp"}"#)
-      message = "\(result.annotationInfos.count) imported"
+      let left = result.droppedJson == "[]" ? "" : ". Some parts were left out."
+      message = "\(result.annotationInfos.count) imported\(left)"
     } catch {
       message = "Couldn't import the comments. Nothing was changed."
     }

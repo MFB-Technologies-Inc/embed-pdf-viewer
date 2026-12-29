@@ -39,7 +39,7 @@ _ = try await annotations.create(
 ```
 
 `contents` always reads the plain text. ``AnnotationInfo/note``, like each kind's own member, has the `richText`, which is
-`nil` for a comment without styles. A patch of `contents` alone
+`nil` for a comment that never had styles. A patch of `contents` alone
 replaces the text and drops its styles, and `richText: .null` keeps the text and drops only the styles. Leave the font and
 size out: most PDF apps show a comment in their own, with just the bold, italic, underline, strikethrough and color.
 
@@ -144,7 +144,7 @@ let popup = try await annotations.create(json, on: info.page)
 try await annotations.update(popup, #"{"open":false}"#)
 ```
 
-Its `rect` and `open` change like that. To give it to another annotation, delete it and create a new one. A note and its
+Its `rect` and `open` change like that. To give it to another annotation, patch its `parent`, then call ``AnnotationCapability/refresh()``. A note and its
 popup share one `open`, so setting either changes both. Other kinds have it only on the popup. The `popup` key of an
 annotation's `fieldsJSON` is the popup's ref, or `null`. The annotation at the other end of the link reads as before until
 ``AnnotationCapability/refresh()``.

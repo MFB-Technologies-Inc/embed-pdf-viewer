@@ -1,4 +1,4 @@
-// Keep a list of who drew, changed and deleted what since the document was opened.
+// Keep a list of what was drawn, changed and deleted since the document was opened, with each annotation's author.
 
 import EmbedPDF
 import SwiftUI

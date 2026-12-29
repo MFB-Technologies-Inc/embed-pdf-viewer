@@ -95,7 +95,8 @@ The typed layer leaves out popup and widget. The JSON field bag,
 
 Four members repeat across the drafts and patches:
 
-- `contents` is the comment that PDF apps show for the annotation, on every kind. `.null` clears it.
+- `contents` is the comment that PDF apps show for the annotation. On a text box it's the text itself, and on a
+  measurement the label, which the engine writes. `.null` clears it.
 - `common` is an ``AnnotationCommonFields``: the name, subject, flags, reply and group every kind
   shares.
 - `richText` is an ``AnnotationRichText`` of styled runs, on every kind but link and widget.
@@ -121,7 +122,7 @@ appearance, and it draws neither.
 
 | Member | What it is |
 |---|---|
-| `nm` | The annotation's name, unique on its page. The engine makes one. You can choose it in a draft, but one the page already has throws ``PDFError/Code/invalidInput`` and creates nothing. In a patch it's ignored. |
+| `nm` | The annotation's name, unique on its page. The engine makes one. You can choose it in a draft, but one the page already has throws ``PDFError/Code/invalidInput`` and creates nothing. In a typed patch it's ignored, and in a JSON patch another name throws. |
 | `subject` | A short label that PDF apps show with the comment. `.null` clears it. |
 | `reply` | The annotation this one answers, or is grouped with. Both have to be on one page. |
 | The flags | See Flags, below |

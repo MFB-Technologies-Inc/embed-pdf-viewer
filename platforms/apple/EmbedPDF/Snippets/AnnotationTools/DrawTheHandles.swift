@@ -19,6 +19,7 @@ struct SelectionHandles: View {
   }
 
   /// The box before its turn. Lines and polygons have a handle on each point instead, and ink has none.
+  /// A redaction mark over an area has the handles too: add it if your app redacts.
   private var turnedBox: (box: Rect, degrees: Double, turns: Bool)? {
     switch annotation.details {
     case let .square(shape), let .circle(shape): (shape.box, shape.rotation ?? 0, true)

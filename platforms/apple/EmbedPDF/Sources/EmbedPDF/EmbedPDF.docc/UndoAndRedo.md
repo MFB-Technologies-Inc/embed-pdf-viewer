@@ -28,7 +28,9 @@ Tell the user when it isn't `0`.
 
 An annotation you added stays when someone changed or answered it since, through sync or with `history: false`, and an
 inserted page stays when it got an annotation that way. A reorder goes back beside the old neighbors, except for what was moved since. Undoing a deletion brings an annotation back
-as it was: the same ref, its place in the order, its replies and its author.
+as it was: the same ref, its replies and its author. Its place in the order is right in the file, but
+``AnnotationCapability/list(_:)`` and ``AnnotationCapability/hitTest(at:on:)`` treat it as the one in front until you call
+``AnnotationCapability/refresh()``.
 
 `.undoFailed` has a `reason`. After `.refused` the step is still there and you can try again.
 An undo needs the permission its change needs: someone who may add annotations but not delete them can't undo
@@ -40,8 +42,9 @@ before it.
 
 One call is one step. A call that takes a list, such as deleting five pages or attaching three files,
 is one step for all of them. Typing in one place joins into one step. Scrolling, zooming and selecting
-aren't changes, so they aren't steps. Neither is a call that finds nothing to change, such as a reset of form fields that are
-at their defaults. An annotation update always is, even with the values it already has.
+aren't changes, so they aren't steps. Some calls that find nothing to change aren't steps either, such as a reset of form fields that are
+at their defaults. ``AnnotationCapability/update(_:_:)`` always is, even with the values the annotation already has, and so
+are a reorder to the same place and a status it already has.
 
 A few calls make several steps:
 
