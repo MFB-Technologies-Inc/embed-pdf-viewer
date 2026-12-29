@@ -59,6 +59,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 // Annotations: typed drafts and patches, events, stamps, measurements and
 // redaction.
@@ -106,8 +110,8 @@ suspend fun highlightTheSelection(viewer: PdfViewer, document: DocumentInfo, pag
 suspend fun listAnnotations(viewer: PdfViewer, document: DocumentInfo, page: PageRef) {
     // region list
     val annotations = viewer.annotations(document)
-    // Annotations load on demand: refresh reads every one and waits for it.
-    annotations.refresh()
+    // They load by themselves when the document opens. This waits until they're in.
+    annotations.whenSynced()
     for (info in annotations.list(AnnotationFilter(pages = listOf(page)))) {
         println("${info.subtype} by ${info.author ?: "unknown"}: ${info.contents.orEmpty()}")
     }
@@ -144,6 +148,43 @@ suspend fun CoroutineScope.followAnnotationChanges(viewer: PdfViewer, document: 
     }
     // endregion
     return changes
+}
+
+/** Tells the user when somebody else changes one of their annotations. [userId] is the one in the viewer's identity. */
+suspend fun noticeOthersChanges(viewer: PdfViewer, document: DocumentInfo, userId: String, notify: (String) -> Unit) {
+    // region others-changes
+    viewer.annotations(document).observeEvents().collect { event ->
+        if (event !is AnnotationEventUpdated) return@collect
+        val info = event.event.annotationInfo
+        val fields = Json.parseToJsonElement(info.fieldsJson).jsonObject
+        val owner = fields["userId"]?.jsonPrimitive?.contentOrNull
+        val editor = fields["modifiedBy"]?.jsonPrimitive?.contentOrNull
+        if (owner == userId && editor != null && editor != userId) {
+            notify("Someone changed your ${info.subtype.value}")
+        }
+    }
+    // endregion
+}
+
+/** A viewer whose built-in tools start with the app's own look, in every document. */
+fun viewerWithToolDefaults(): PdfViewer {
+    // region tool-settings
+    val viewer = PdfViewer(
+        ViewerConfigBuilder().interaction().selection().annotation(
+            """
+            {
+              "tools": [
+                {"id": "square", "defaults": {"interiorColor": "#fff3bf", "strokeWidth": 2}},
+                {"id": "highlight", "defaults": {"color": "#7fdbff", "opacity": 0.6}},
+                {"id": "free-text", "defaults": {"fontFamily": "times-roman", "fontSize": 16}},
+                {"id": "note", "defaults": {"icon": "help"}}
+              ]
+            }
+            """,
+        ),
+    )
+    // endregion
+    return viewer
 }
 
 /** Imports a stamp library and places its first stamp on a page. */
@@ -206,8 +247,8 @@ suspend fun measureADistance(viewer: PdfViewer, document: DocumentInfo, page: Pa
 /** Redacts every match of an account code in the pages' text and saves a rewritten file, or `null` when the user may not. */
 suspend fun redactAName(viewer: PdfViewer, document: DocumentInfo): ByteArray? {
     // region redaction
-    // Marks are redaction annotations: load the annotations first.
-    viewer.annotations(document).refresh()
+    // Marks are redaction annotations: wait until the annotations are in.
+    viewer.annotations(document).whenSynced()
     val redaction = viewer.redaction(document)
     // Marking needs the search plugin. The marks stay pending, for review, until applied.
     val marks = redaction.markMatches(SearchQuery(text = "ACCOUNT-1234"))

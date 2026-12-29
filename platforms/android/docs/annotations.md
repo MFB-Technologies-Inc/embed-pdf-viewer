@@ -1,5 +1,10 @@
 # Annotations, stamps, measurements and redaction
 
+An annotation is a standard PDF mark on top of a page, such as a highlight, a shape, a note or a stamp.
+It's kept apart from the page's own content, so you can change or remove it later. `viewer.save` writes
+the annotations into the PDF. The engine draws each one and stores that picture with it, so other PDF
+apps such as Acrobat show the same, and can still edit it.
+
 Use `viewer.annotations(document)` to get an [`AnnotationCapability`] for one open document.
 Enable `interaction` and `annotation` in the [viewer config](plugins.md) before running
 these examples. Add the plugins each example uses as described below.
@@ -61,18 +66,26 @@ selection.selectPage(page)
 viewer.annotations(document).drafts.createFromSelection(ToolId.HIGHLIGHT)
 ```
 
-Use the started `viewer`, open `document`, and its `page` ref to load the annotations and
-list the ones on that page.
+Use the started `viewer`, open `document`, and its `page` ref to list the annotations on that page.
 
 <!-- sample: Annotations.kt#list -->
 ```kotlin
 val annotations = viewer.annotations(document)
-// Annotations load on demand: refresh reads every one and waits for it.
-annotations.refresh()
+// They load by themselves when the document opens. This waits until they're in.
+annotations.whenSynced()
 for (info in annotations.list(AnnotationFilter(pages = listOf(page)))) {
     println("${info.subtype} by ${info.author ?: "unknown"}: ${info.contents.orEmpty()}")
 }
 ```
+
+A document's annotations load when it opens, and later changes arrive on their own. Until they're in, a
+list is empty, so show a loading state until `whenSynced()` returns. `annotations.status()` answers without
+waiting: `IDLE`, `LOADING`, `READY`, `FORBIDDEN` when the user may not read annotations, or `ERROR`.
+`refresh()` reads everything again, which you need only after a page was [deleted](#keep-a-list-up-to-date).
+
+`list()` gives what the viewer already holds and doesn't ask the engine, but it copies every record. In a big
+document, pass `pages` as here. `AnnotationFilter(subtype = "highlight")` lists one kind, by its name in JSON,
+and goes together with `pages`.
 
 Give the started `viewer`, open `document`, and annotation `ref` to a suspend function.
 Set fields in the matching patch type to change them, and use `Nullable.Clear` for fields
@@ -132,7 +145,7 @@ several creates or updates into one.
 | `AnnotationEventDeleted` | Annotations on one page are gone. Not sent when the page itself is deleted: `viewer.observeDocumentEvents()` reports that as `DocumentEventPagesChanged`. |
 | `AnnotationEventReordered` | A page's drawing order changed. `order` lists it from back to front. |
 | `AnnotationEventResynced` | The list was read again, for all pages or some. Read yours again too. |
-| `AnnotationEventWriteFailed` | A change was refused and taken back. It carries the refs and the error. |
+| `AnnotationEventWriteFailed` | A change was refused and taken back. It carries the refs and the error. For a change made by hand it's the only sign, because no call of yours throws. |
 | `AnnotationEventSelectionChanged` | Other annotations are selected |
 | `AnnotationEventDraftChanged` | A polygon or polyline the user is drawing got a point, was finished or was dropped |
 | `AnnotationEventEditingChanged` | A text box opened for typing, or closed |
@@ -141,8 +154,70 @@ several creates or updates into one.
 
 Other people's edits arrive as the same created, updated and deleted events when you use
 [sync](sync.md), but never as `AnnotationEventThreadChanged`. An event doesn't say
-whether a change is the user's own or came from somebody else, so if you need to know, compare the
-annotation's author.
+whether a change is the user's own or came from somebody else, and the annotation's author doesn't
+either: that stays the same when somebody else edits it. Compare `modifiedBy` in its `fieldsJson` with the
+`userId` your viewer was built with:
+
+<!-- sample: Annotations.kt#others-changes -->
+```kotlin
+viewer.annotations(document).observeEvents().collect { event ->
+    if (event !is AnnotationEventUpdated) return@collect
+    val info = event.event.annotationInfo
+    val fields = Json.parseToJsonElement(info.fieldsJson).jsonObject
+    val owner = fields["userId"]?.jsonPrimitive?.contentOrNull
+    val editor = fields["modifiedBy"]?.jsonPrimitive?.contentOrNull
+    if (owner == userId && editor != null && editor != userId) {
+        notify("Someone changed your ${info.subtype.value}")
+    }
+}
+```
+This needs a [`SyncIdentity`](#set-the-author) in every viewer that edits. Without one, `modifiedBy` is `null`. A
+deletion names no user. If you call `apply` yourself, you know whose change you pass, and
+[`applied`](sync.md#read-what-an-apply-did) lists what it wrote, deletions included.
+
+### Keep a list up to date
+
+Read the list once, and again after each event that changes it. This shows a count, and tells the user when a
+change couldn't be saved:
+
+<!-- sample: AnnotationPanels.kt#live-list -->
+```kotlin
+@Composable
+fun AnnotationCount(session: PdfReaderModel.Session, onNotSaved: (reason: String) -> Unit) {
+    val notSaved by rememberUpdatedState(onNotSaved)
+    val rows by produceState<List<AnnotationInfo>?>(null, session) {
+        try {
+            val annotations = session.viewer.annotations(session.document)
+            coroutineScope {
+                // Subscribed before the first read, so no change falls between the two.
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    annotations.observeEvents().collect { event ->
+                        when (event) {
+                            is AnnotationEventCreated, is AnnotationEventUpdated, is AnnotationEventDeleted,
+                            is AnnotationEventReordered, is AnnotationEventResynced,
+                            -> value = annotations.list()
+                            // The change is already gone from the page.
+                            is AnnotationEventWriteFailed -> notSaved(event.error.message)
+                            else -> Unit
+                        }
+                    }
+                }
+                annotations.whenSynced()
+                value = annotations.list()
+            }
+        } catch (e: PdfException) {
+            Log.w("Reader", e.detail) // the document closed, say
+        }
+    }
+    BasicText(rows?.let { "${it.size} annotations" } ?: "Loading…")
+}
+```
+`error.message` is English and meant for logs, so choose your own words by `error.code`, such as
+`permission-denied`.
+
+Deleting a page, or undoing one that was added, sends no annotation event, and its annotations stay in the list.
+Where pages can change, call `refresh()` on `DocumentEventPagesChanged` from `viewer.observeDocumentEvents()`. It
+sends `AnnotationEventResynced`.
 
 ## Move, convert and delete
 
@@ -216,9 +291,18 @@ if (annotations.canDuplicate(listOf(ref))) {
 `reorder` keeps the annotations on their page, so the neighbour for `Before` and `After` has to be
 on it too. The order isn't synced.
 
-To put the copies elsewhere, set `offset` in the options. To make one land in a rectangle you choose, [give it a
+Without an `offset` in the options, a copy lies exactly on its original, where nobody sees it. `offset` is in page
+points. On another `page` a copy keeps its distance from the page's top left corner, moved by the `offset`. To
+make one land in a rectangle you choose, [give it a
 `rect`](#move-convert-and-delete) with an update after that, which is a second undo step. No call works out which `box` or points a
 `rect` stands for.
+
+Enable a Duplicate button with `canDuplicate(refs)`, or `selection.canDuplicate()` for what's selected. Both are
+`false` with nothing named or selected, without the right to create annotations, and for a locked annotation, whose
+copy would be locked too. `duplicate` still copies that one from code. Leave the button out for marks on text, where
+`isMovable(ref)` is `false`: nobody could drag the copy off the original. Copying needs `annotations:create` and not
+`doc.download`, even for a stamp or an attached file. For a form field's box, `canDuplicate(refs)` is `false` and
+`annotations.duplicate` throws: use `viewer.form(document).duplicateWidgets`.
 
 `duplicate` is one undo step. A copy has its own ref and name, and keeps its look, file and link. A
 reply is copied only if you name it, and `droppedJson` lists what couldn't be copied, with the
@@ -527,6 +611,28 @@ Labels are in English. For another language, translate each one with
 `annotation.style.color`. The packs that ship with the i18n plugin don't have these keys, so add
 yours, as in [Choose the languages](appearance.md#choose-the-languages).
 
+To give built-in tools a look of your own in every document, list them under `tools` in the settings:
+
+<!-- sample: Annotations.kt#tool-settings -->
+```kotlin
+val viewer = PdfViewer(
+    ViewerConfigBuilder().interaction().selection().annotation(
+        """
+        {
+          "tools": [
+            {"id": "square", "defaults": {"interiorColor": "#fff3bf", "strokeWidth": 2}},
+            {"id": "highlight", "defaults": {"color": "#7fdbff", "opacity": 0.6}},
+            {"id": "free-text", "defaults": {"fontFamily": "times-roman", "fontSize": 16}},
+            {"id": "note", "defaults": {"icon": "help"}}
+          ]
+        }
+        """,
+    ),
+)
+```
+A default can be any field of the tool's kind, except where the annotation goes, such as `box`, `rect` or the
+points. A field the kind doesn't have, such as `fontSize` on `square`, makes every open throw `operation-failed`.
+
 A tool's defaults last as long as the document is open. To keep the user's style, store them:
 
 <!-- sample: Annotations.kt#remember-defaults -->
@@ -577,6 +683,13 @@ val drafts = viewer.annotations(document).drafts
 if (drafts.creationDraft() == null) return // no corner tapped yet
 drafts.finishCreationDraft() // drafts.cancel() drops it instead
 ```
+
+`creationDraft()` and the event's `draft` hold the shape as JSON in `draftJson`. Keep Done disabled until its
+`canFinish` is `true`: `pointCount` is how many corners there are, and `minPoints` how many it takes. To put the
+buttons beside the shape, place them with [`localRect`](compose-reader.md#select-move-and-resize-annotations) by its
+`bounds`, a rectangle in page points, and read them again on each event. While a polygon, polyline, callout or
+distance line waits for its next tap, that tap is the shape's, also on top of another annotation. Done can't finish
+the last two early, so only Cancel helps there: `hasCreationAwaitingClick()` is `true` for all four.
 
 `finishCreationDraft` returns `null` even when it saved the shape. Take the new annotation from
 `AnnotationEventCreated`. A polygon with fewer than three corners, or a polyline with fewer than two, is
@@ -800,10 +913,34 @@ the viewer was built with.
 An annotation the user moves snaps to the edges and middles of the page and of the other annotations
 on it. Resizing doesn't snap, and neither do icons that keep their size, such as notes.
 
+| Key of `snap` | Default | What it does |
+|---|---|---|
+| `alignment` | `true` | Snaps to edges and middles during a move |
+| `alignmentThresholdPx` | `6` | How near that has to be, in dp on the screen, so it feels the same at every zoom |
+| `rotation` | `true` | Snaps to angles during a turn |
+| `rotationAngles` | `[0, 90, 180, 270]` | Those angles |
+| `rotationThresholdDeg` | `4` | How near a turn has to be, in degrees |
+
+`updateSettings("""{"snap": {"rotationAngles": [0, 45, 90, 135, 180, 225, 270, 315]}}""")` also stops at 45 degrees.
+Your list replaces the default one. In a view of your own that passes `Modifiers` with its samples, holding Shift
+switches snapping off. `PdfReader` and `StageReader` don't report Shift.
+
 The library doesn't draw handles or an outline, so most of `chrome` only describes them for a
 drawing of your own. These parts change what a touch hits, drawn or not: `handles.size` (8),
 `handles.hitSize` (24), and `enabled`, `offset` (32) and `hitSize` (24) of `rotationHandle`. For a finger
 the two hit sizes count double, and for a mouse they count as given.
+
+Where a touch finds a handle depends on the kind:
+
+| Selected | Resize handles | Rotation handle |
+|---|---|---|
+| A rectangle, ellipse, stamp or text box | The corners and the middle of each side | Yes |
+| A link, or a redaction mark over an area | The same | No |
+| A line, polyline or polygon | One on each point, and for a distance one more at each end of its arrow line | Yes |
+| A callout | Those of its box, one at the tip and one at the bend | No |
+| Ink | None | Yes |
+| A mark on text, a caret, a note or an attached file | None | No |
+| Several on one page | The corners and sides of one box around them all, if each is a rectangle, ellipse, stamp, text box, line, polyline, polygon or ink; otherwise none | On that box, in the same case |
 
 A box has eight resize handles on its outline, one at each corner and side. While a side is shorter than six
 handles on screen, 48 dp by default, only the four at the corners are there. They stand half a handle outside
@@ -935,8 +1072,8 @@ from a suspend function. Review the pending marks before you apply them in your 
 
 <!-- sample: Annotations.kt#redaction -->
 ```kotlin
-// Marks are redaction annotations: load the annotations first.
-viewer.annotations(document).refresh()
+// Marks are redaction annotations: wait until the annotations are in.
+viewer.annotations(document).whenSynced()
 val redaction = viewer.redaction(document)
 // Marking needs the search plugin. The marks stay pending, for review, until applied.
 val marks = redaction.markMatches(SearchQuery(text = "ACCOUNT-1234"))
