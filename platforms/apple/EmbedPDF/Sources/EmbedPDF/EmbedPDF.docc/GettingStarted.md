@@ -66,6 +66,9 @@ machine.
 > `ios-arm64-simulator` and `macos-arm64_x86_64`. There's no x86_64 simulator slice, so an iOS
 > simulator on an Intel Mac can't run it.
 
+The engine makes a finished iOS app about 48 MB larger, or about 21 MB in a zip. Turning features or plugins off doesn't change that,
+because the engine is prebuilt. App Store Connect shows the real size for each device after an upload.
+
 ## Let a macOS app read the file
 
 A sandboxed macOS app opens a file only where its entitlements reach. Turn them on under
@@ -199,6 +202,12 @@ to every call that works on one document, including each plugin's accessor, such
 
 Call ``PDFViewer/destroy()`` when you're done. It closes every document and finishes every
 stream the viewer handed out. After it, every call throws ``PDFError/Code/instanceClosed``.
+
+You can make the viewer and start it before you have a document, such as at launch, so that the first open has less to wait for.
+
+In a unit test, use the real engine: it runs on the Mac and in a simulator. Make a viewer, `start()` it, open a small PDF from the
+test bundle, and `destroy()` it, once per test. A test of scrolling or zoom also calls ``StageCapability/setViewportSize(_:)``, because
+without a view the stage has no size.
 
 > Note: Every document call is `async` and safe from any task or actor. The engine runs on a
 > thread of its own and starts your calls in the order you make them, but a call that waits on
