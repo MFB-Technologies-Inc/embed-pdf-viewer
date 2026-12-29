@@ -46,6 +46,33 @@ public static class OpeningAndSaving
     public static Task<DocumentInfo?> OpenButton(PdfViewer viewer, Func<Task<string?>> pickPdf, Action<string> showError) =>
         OpenPickedAsync(viewer, pickPdf, showError);
 
+    #region drop
+    static async Task OpenDroppedAsync(PdfViewer viewer, IEnumerable<string> paths, Action<string> showError)
+    {
+        foreach (var path in paths)
+        {
+            var known = (await viewer.GetDocumentsAsync()).Select(tab => tab.Id).ToHashSet();
+            try
+            {
+                await viewer.OpenFileAsync(path);
+            }
+            catch (Exception error) when (error is PdfException or IOException or UnauthorizedAccessException)
+            {
+                showError($"{Path.GetFileName(path)} can't be opened: {error.Message}");
+
+                // A file that isn't a PDF leaves a failed tab.
+                foreach (var tab in await viewer.GetDocumentsAsync())
+                {
+                    if (tab.Status == DocumentStatus.Failed && !known.Contains(tab.Id)) await viewer.CloseAsync(tab);
+                }
+            }
+        }
+    }
+    #endregion
+
+    public static Task Drop(PdfViewer viewer, IEnumerable<string> paths, Action<string> showError) =>
+        OpenDroppedAsync(viewer, paths, showError);
+
     public static async Task OpenUrl(PdfViewer viewer)
     {
         #region open-url
