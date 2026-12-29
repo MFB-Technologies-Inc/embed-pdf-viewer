@@ -607,12 +607,10 @@ Keep a flag of your own from the events of the plugins you install. This one nee
 <!-- sample: OpeningAndSaving.kt#unsaved-changes -->
 ```kotlin
 class UnsavedChanges {
-    private val _hasChanges = MutableStateFlow(false)
-    val hasChanges: StateFlow<Boolean> = _hasChanges.asStateFlow()
-    private val _isSaving = MutableStateFlow(false)
+    private val _lastChange = MutableStateFlow<Any?>(null)
 
-    /** True while a save runs. `hasChanges` is false by then, but the file isn't written yet. */
-    val isSaving: StateFlow<Boolean> = _isSaving.asStateFlow()
+    /** Another object for each change, and `null` once everything is saved. */
+    val lastChange: StateFlow<Any?> = _lastChange.asStateFlow()
 
     /** Run it in one coroutine for as long as the document is open, and cancel that to stop. */
     suspend fun observe(viewer: PdfViewer, document: DocumentInfo) {
@@ -629,29 +627,24 @@ class UnsavedChanges {
         }
         // Bringing back something deleted has no event of its own. Undone covers redo too.
         val undone = viewer.history(document).observeEvents().filter { it is HistoryEventUndone }
-        merge(annotations, form, pages, undone).collect { _hasChanges.value = true }
+        merge(annotations, form, pages, undone).collect { _lastChange.value = Any() }
     }
 
     private val saving = Mutex()
 
     // One at a time, or an older save could finish last and replace a newer one.
-    suspend fun save(viewer: PdfViewer, document: DocumentInfo, output: File) = saving.withLock {
-        _isSaving.value = true
-        // Cleared first, so a change made while the save runs sets it again.
-        val hadChanges = _hasChanges.getAndUpdate { false }
-        try {
-            val bytes = viewer.save(document)
-            writeWhole(output, bytes)
-        } catch (e: Throwable) {
-            if (hadChanges) _hasChanges.value = true
-            throw e
-        } finally {
-            _isSaving.value = false
+    suspend fun save(viewer: PdfViewer, document: DocumentInfo, output: File) {
+        saving.withLock {
+            val change = _lastChange.value
+            writeWhole(output, viewer.save(document))
+            // Only now, so a save that fails or is cancelled leaves it. A change made meanwhile stays unsaved.
+            _lastChange.compareAndSet(change, null)
         }
     }
 }
 ```
 
+Keep `changes`, the object you make of this class, beside the viewer in a ViewModel, and run `observe` in its scope. In a `remember`, a rotation would forget the edits.
 Launch `observe` before the user can edit, since it sees only the changes made while it collects.
 Merge in a flow for each other plugin that edits: outline, attachments, metadata, redaction,
 measurement and signatures each have an `observeEvents()` of their own. From measurement, keep only
@@ -659,14 +652,14 @@ measurement and signatures each have an `observeEvents()` of their own. From mea
 attachments first, or they report nothing, and keep only their `Changed` events: loading sends a
 `Resynced` one. Metadata and signatures send events for things that aren't edits, too. From metadata, keep only
 `MetadataEventUpdated` and `MetadataEventCustomUpdated`. From signatures, keep only `SignatureEventSigned`,
-`SignatureEventFilled` and `SignatureEventCleared`, and set the flag yourself after `addValidationInfo`. Some form changes send
+`SignatureEventFilled` and `SignatureEventCleared`, and set the flag yourself, with `_lastChange.value = Any()`, after `addValidationInfo`. Some form changes send
 no event this class listens for. Set the flag yourself after `repair`, `updateWidget`,
 `reorderCalculations`, and an annotation `reorder` of form boxes. Moving, resizing, turning or
 restyling a form box in design mode is silent too, by touch or through the annotation selection, and a
 touch makes no call you could set the flag after. So count the document as changed while design mode is
-on, and after it, until a save made with design mode off. Changes made by your own code count too, and so do those of a script the PDF runs as it opens: clear the flag after your
-own setup if they shouldn't. Otherwise the flag errs on the side of asking. A drawing that the save itself finishes can report a change after the flag was cleared, and an undo
-back to the saved state still counts as one.
+on, and after it, until a save made with design mode off. Changes made by your own code count too, and so do those of a script the PDF runs as it opens: clear the flag with `null` after your
+own setup if they shouldn't. Otherwise the flag errs on the side of asking. A drawing that the save itself finishes still counts as a change after it, and so do an undo
+back to the saved state and what a script in the PDF changes at every save.
 
 This puts a dot before the title and turns the Save button on while there's something to save:
 
@@ -674,12 +667,11 @@ This puts a dot before the title and turns the Save button on while there's some
 ```kotlin
 @Composable
 fun DocumentTitle(name: String, changes: UnsavedChanges, onSave: () -> Unit) {
-    val hasChanges by changes.hasChanges.collectAsState()
-    val isSaving by changes.isSaving.collectAsState()
+    val lastChange by changes.lastChange.collectAsState()
     Row(verticalAlignment = Alignment.CenterVertically) {
         // The dot stays until the file is written.
-        Text(if (hasChanges || isSaving) "● $name" else name, Modifier.weight(1f))
-        TextButton(onClick = onSave, enabled = hasChanges) { Text(if (isSaving) "Saving…" else "Save") }
+        Text(if (lastChange != null) "● $name" else name, Modifier.weight(1f))
+        TextButton(onClick = onSave, enabled = lastChange != null) { Text("Save") }
     }
 }
 ```
@@ -720,16 +712,18 @@ private fun send(connection: HttpURLConnection, token: String, bytes: ByteArray,
 }
 ```
 
-An answer that isn't a success has to throw, so that `hasChanges` goes back to `true`. The next save waits for this one, which is why it has a time limit. After the limit or a cancel the server can have
+An answer that isn't a success has to throw, so that the last change still counts as unsaved. The next save waits for this one, which is why it has a time limit. After the limit or a cancel the server can have
 the file all the same, so let it accept the same one twice.
 
 ### Ask before closing
 
 With `changes` from above, this asks about unsaved changes before it closes, from your own button and from Back alike. It also asks while a save runs, because
-closing then would lose the edits if that save fails:
+the last change isn't in the file yet:
 
 <!-- sample: OpeningAndSaving.kt#ask-to-close -->
 ```kotlin
+enum class Leaving { NO, ASKING, SAVING, CLOSING }
+
 /** [hasDrafts] is whether text in an open editor isn't in the document yet, which no event tells. */
 @Composable
 fun AskBeforeClosing(
@@ -739,71 +733,66 @@ fun AskBeforeClosing(
     close: suspend () -> Unit,
     screen: @Composable (onClose: () -> Unit) -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
-    var asking by remember { mutableStateOf(false) }
-    var problem by remember { mutableStateOf<String?>(null) }
-    var isBusy by remember { mutableStateOf(false) }
-    var job by remember { mutableStateOf<Job?>(null) }
-    fun isUnsaved() = changes.hasChanges.value || hasDrafts()
-
-    // One at a time, so that two taps don't save or close twice.
-    fun start(work: suspend () -> Unit) {
-        if (isBusy) return
-        isBusy = true
-        job = scope.launch {
-            work()
-            isBusy = false
+    // Kept through a rotation, which starts the effect again.
+    var step by rememberSaveable(changes) { mutableStateOf(Leaving.NO) }
+    var problem by rememberSaveable(changes) { mutableStateOf("") }
+    LaunchedEffect(changes, step) {
+        when (step) {
+            Leaving.SAVING -> {
+                val failure = try {
+                    save()
+                    // Once more for a change made meanwhile. Not in a loop: a script in the PDF can change something at every save.
+                    if (changes.lastChange.value != null) save()
+                    when {
+                        hasDrafts() -> "the form doesn't take some of the text"
+                        changes.lastChange.value != null -> "the document changed again while it was saved"
+                        else -> null
+                    }
+                } catch (e: Exception) {
+                    e.message ?: "$e"
+                }
+                // After Cancel nothing may close. A timeout inside save isn't that, and gets a message.
+                currentCoroutineContext().ensureActive()
+                if (step != Leaving.SAVING) return@LaunchedEffect // Cancel, and no frame since
+                problem = failure?.let { "Not everything is saved: $it" }.orEmpty()
+                step = if (failure == null) Leaving.CLOSING else Leaving.ASKING
+            }
+            Leaving.CLOSING -> close()
+            else -> Unit
         }
     }
     fun leave() {
-        problem = null
-        if (isUnsaved() || changes.isSaving.value) asking = true else start(close)
-    }
-    // Stops a save that runs, or it would close the document when it's done.
-    fun stay() {
-        job?.cancel()
-        isBusy = false
-        asking = false
+        if (step != Leaving.NO) return // a second tap
+        problem = ""
+        step = if (changes.lastChange.value != null || hasDrafts()) Leaving.ASKING else Leaving.CLOSING
     }
 
     BackHandler { leave() }
     screen { leave() }
-    if (!asking) return
+    if (step != Leaving.ASKING && step != Leaving.SAVING) return
+    val isSaving = step == Leaving.SAVING
     AlertDialog(
-        onDismissRequest = { stay() },
+        onDismissRequest = { step = Leaving.NO },
         title = { Text("Save your changes?") },
-        text = { Text(if (isBusy) "Saving…" else problem.orEmpty()) },
+        text = { Text(if (isSaving) "Saving…" else problem) },
         confirmButton = {
-            TextButton(enabled = !isBusy, onClick = {
-                start {
-                    try {
-                        changes.isSaving.first { !it } // one that began before the dialog
-                        if (isUnsaved()) save()
-                    } catch (e: Exception) {
-                        // Throws after Cancel. A timeout inside save isn't that, and gets a message.
-                        currentCoroutineContext().ensureActive()
-                        problem = "Couldn't save: ${e.message}" // the document stays open
-                        return@start
-                    }
-                    currentCoroutineContext().ensureActive()
-                    asking = false
-                    close()
-                }
-            }) { Text("Save") }
+            TextButton(enabled = !isSaving, onClick = { step = Leaving.SAVING }) { Text("Save") }
         },
         dismissButton = {
-            TextButton(onClick = { stay() }) { Text("Cancel") }
-            TextButton(enabled = !isBusy, onClick = {
-                asking = false
-                start(close)
-            }) { Text("Discard") }
+            TextButton(onClick = { step = Leaving.NO }) { Text("Cancel") }
+            TextButton(enabled = !isSaving, onClick = { step = Leaving.CLOSING }) { Text("Discard") }
         },
     )
 }
 ```
 
-`save` calls `changes.save`, and `close` calls `viewer.close(document)` and leaves the screen. Text in an open form editor sends no event. With the form layer, let `hasDrafts`
-return `session.form?.drafts?.value.orEmpty().isNotEmpty()`, and call `session.form?.commitDrafts()` in `save` before `changes.save`. Without it, return `false`. The system can end your app
+`save` has to call `changes.save`: nothing else clears the flag, and the dialog would come back after every save. `close` calls `viewer.close(document)` and leaves the screen.
+
+Text in an open form editor sends no event. With the form layer, let `hasDrafts`
+return `session.form?.drafts?.value.orEmpty().isNotEmpty()`, and call `session.form?.commitDrafts()` in `save` before `changes.save`. Without it, return `false`. Text the form refuses stays a
+draft, so the dialog asks again, and text the form is taking in at the very moment of the tap counts as neither.
+
+After a rotation a running save starts over, and Save in the dialog writes again even when a save that was already running worked. The system can end your app
 without asking anyone, so save on its way to the background too if a lost edit matters.
 
 ## Close a tab and release the viewer

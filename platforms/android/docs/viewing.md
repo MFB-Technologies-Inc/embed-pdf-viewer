@@ -154,7 +154,7 @@ fun PageField(session: PdfReaderModel.Session) {
     val stage = session.reader.stage
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
-    val count by remember(session) { session.viewer.follow { stage.pageCount().toInt() } }.collectAsState(session.pages.size)
+    val count by remember(session) { session.viewer.follow { stage.pageCount() } }.collectAsState(session.pages.size)
     val shown by remember(session) {
         session.viewer.follow { stage.currentItemPages().joinToString("-") { "${it.index + 1u}" } }
     }.collectAsState("")
@@ -576,9 +576,9 @@ scroll, and let a press above or below the thumb call `scrollBy` with one `clien
 | `isPageVisible(page)` | Whether the page is laid out near the view. Like `visiblePages`, it counts up to two pages or spreads past each edge |
 | `viewportSize()` | The size of the view, in dp |
 | `pageAt(point)` | The page at a point of the view, the point on that page and its `scale`, or `null` between pages |
-| `pageFrame(page)` | The page's box in the view, on screen or not |
+| `pageFrame(page)` | The page's box in the view, on screen or not. `null` in `PAGED` flow for a page that isn't shown |
 | `viewportToPage(page, point)` | A point of the view on that page, or `null` for a page that isn't laid out near the view |
-| `pageToViewport(page, point)` | A page's point in the view. For a page further away it lies outside the view |
+| `pageToViewport(page, point)` | A page's point in the view. For a page further away it lies outside the view, or is `null` in `PAGED` flow |
 
 The reader keeps only the pages near the view, so a long document costs little more memory to show than a short one. Its file
 [stays in memory whole](opening-and-saving.md#large-files) all the same.
