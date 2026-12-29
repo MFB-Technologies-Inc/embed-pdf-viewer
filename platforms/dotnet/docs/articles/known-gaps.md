@@ -18,7 +18,8 @@ mention a limit where you'd meet it; this page has the ones that decide what you
 - One bad bookmark hides the outline. When the engine can't follow a bookmark, such as one that runs
   a script or whose page was deleted, every read that includes it throws `invalid-state`.
   [Outline](document-structure.md#outline) lists the cases.
-- The first date set with JavaScript on can fail. The default time limit for scripts can be too short
+- [The first date set with JavaScript on can
+  fail](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/issues/246). The default time limit for scripts can be too short
   while .NET still compiles the script engine. A form with many calculations can fail on every write.
   [Raise the limit](actions.md#give-form-scripts-enough-time).
 
