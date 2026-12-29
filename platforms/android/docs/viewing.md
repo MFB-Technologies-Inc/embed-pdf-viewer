@@ -1019,7 +1019,7 @@ touches, so links and form fields don't work in it. For many pages, make one `Re
 `ThumbnailStrip`. To show another document in the same place, wrap the code in `key(document.id)`.
 
 `PageImageView` has no option to leave out the annotations. It takes a `scale` in pixels per point, a `revision`, and `isOnScreen`, which
-is `false` for a page that needn't render yet. `TiledPageImage` leaves them out when its `TiledPageModel` does.
+makes do with a small picture while it's `false`. `TiledPageImage` leaves them out when its `TiledPageModel` does.
 
 ### What the picture includes
 
