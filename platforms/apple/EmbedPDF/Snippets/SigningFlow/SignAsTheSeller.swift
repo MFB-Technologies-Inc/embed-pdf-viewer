@@ -50,7 +50,7 @@ let verdicts = try await checker.signatures(for: final).validate()
 for name in ["buyer.signature", "seller.signature"] {
   let verdict = verdicts.first { $0.signature.fieldName == name }
   let isTheirs = expected[name].map { verdict?.path?.first == $0 } ?? false
-  print(name, verdict?.shownSummary as Any, isTheirs ? "signed with their certificate" : "not theirs")
+  print(name, verdict?.shownSummary as Any, isTheirs ? "signed with their certificate" : "not confirmed as theirs")
 }
 
 try await checker.destroy()

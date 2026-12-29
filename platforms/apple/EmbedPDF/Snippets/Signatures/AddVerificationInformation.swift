@@ -31,11 +31,10 @@ struct VerificationInformation: View {
       _ = try await signatures.addValidationInfo(verdict.signature.field)
       message = "Added. Save the document to keep it."
     } catch {
-      // `detail` is English, for a log. What people can act on is in `missing`.
-      print(error.detail)
+      // `detail` is English and says why this call failed. `missing` is what the file still lacks.
       let missing = try? await signatures.validate(verdict.signature.field).longTerm.missing
       message = switch missing?.first?.reason {
-      case .noAnswer: "The certificate's issuer didn't answer. Try again later."
+      case .noAnswer: "The file has no answer about a certificate yet: \(error.detail)"
       case .revoked: "A certificate was withdrawn."
       case .untrusted: "A certificate doesn't lead to one you trust."
       case .noTimestamp: "The signature has no timestamp you trust."

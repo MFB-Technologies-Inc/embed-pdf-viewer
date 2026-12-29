@@ -285,7 +285,7 @@ knows there should be one, return `SyncStorageOptions(requireExisting: true)` fr
 > Important: The slot can hold sensitive text, deleted content and attached files, long after they've left the
 > page. Keep it readable by the signed-in user only. When that user loses access, keep it until they have access
 > again or agree to delete it, because edits your server never saw are in it too. To delete a slot, close the document
-first, and delete only the `generation` you looked at, in case something newer was stored since.
+> first, and delete only the `generation` you looked at, in case something newer was stored since.
 
 An open reads the whole slot into memory and keeps the viewer's engine busy meanwhile, so other documents in that viewer
 wait. Open one with a large slot in a viewer of its own.

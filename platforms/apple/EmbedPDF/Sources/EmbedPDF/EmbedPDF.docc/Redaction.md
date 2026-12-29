@@ -173,8 +173,8 @@ doesn't count the marks.
 Applying also ends undo for everything done before it. ``RedactionCapability/isApplying()`` says whether
 one is running, and a save waits for it.
 
-Don't cancel the task that applies. The call throws ``PDFError/Code/operationCancelled`` at once, but an apply that has
-started still finishes, while `isApplying()` already says `false`. If it happens, wait a moment and compare
+Don't count on cancelling the task that applies. An apply that has started finishes, and the call usually returns its
+result. If the call throws ``PDFError/Code/operationCancelled``, wait a moment and compare
 ``RedactionCapability/pending(on:)`` with the marks you passed before you apply again.
 
 ## What gets removed

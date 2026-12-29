@@ -166,8 +166,8 @@ this, in order:
 5. Asks the signer for its signature, and for a timestamp when you set an authority.
 6. Stores validation data when you set `revocation`.
 
-An edit made before step 4 is part of what's checked and signed. When a field is filled in or emptied under it, `finish`
-prepares again, three times at most, and then throws `conflict`. From then until the document is signed, every other change
+An edit made before step 4 is part of what's checked and signed. In a form without groups, a field filled in or emptied
+under it makes `finish` prepare again, up to three times in all, before it throws `conflict`. From then until the document is signed, every other change
 to it throws `conflict`.
 
 The day is the only value `finish` writes, in the field's own pattern, or as `yyyy-mm-dd` without one. Names come from
@@ -245,5 +245,5 @@ filled in.
 
 When a drawn signature is enough, use `SignatureConfig(mode: .visual)` and no signer. `finish` needs a key, so do its
 other steps yourself: call `prefill()`, and accept the form only when ``FormCapability/validateValues()`` finds nothing
-missing or invalid. The day it writes is the day you call it, if the field is still empty, and nothing gets locked. A
+missing or invalid. Mark the signature field as required, or an empty one passes. The day it writes is the day you call it, if the field is still empty, and nothing gets locked. A
 drawn mark proves neither who made it nor whether the document changed later, so keep the file you accepted.

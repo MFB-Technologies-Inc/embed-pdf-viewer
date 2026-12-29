@@ -43,7 +43,8 @@ struct SignaturesPanel: View {
     let field = whole.decidedBy.signature.fieldName
     return switch whole.shownSummary {
     case .valid: "Signed, and all signatures are valid"
-    case .validUntrusted: "A signer isn't trusted: \(field)"
+    case .validUntrusted:
+      whole.decidedBy.trust == .unknown ? "Nobody could say who signed: \(field)" : "Not trusted: \(field)"
     case .invalid: "At least one signature is invalid: \(field)"
     case .indeterminate: "A signature can't be checked: \(field)"
     }

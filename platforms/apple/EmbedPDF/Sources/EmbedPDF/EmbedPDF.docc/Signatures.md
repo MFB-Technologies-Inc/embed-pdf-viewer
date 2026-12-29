@@ -178,7 +178,7 @@ for a document's one and only signature, with no document timestamp to follow.
 
 A timestamp authority vouches that the signature existed by a given time. Without one, a verdict has
 only the signer's own clock, and the signature stops being trusted when its certificate expires. The authority gets
-only a hash of the signature, never the document. The company that issued your signing certificate usually runs one. Its timestamp goes inside the signature, so, unlike a document
+only a hash, never the document. The company that issued your signing certificate usually runs one. Its timestamp goes inside the signature, so, unlike a document
 timestamp, it adds no version to the file.
 
 @Snippet(path: "EmbedPDF/Snippets/Signatures/TimestampASignature")
@@ -282,7 +282,9 @@ The verdict's `longTerm` says where a signature stands:
 `addValidationInfo` fails for the same reasons, and then stores nothing. An answer can stay missing for good: the
 certificate names no address, its issuer doesn't know it, or its revocation list is over 1 MiB, a limit you can't
 change. Whether an address didn't answer or the answer was bad, and which address it was, is only in the error's
-`detail`, as text for a log. To branch on the cause, validate and read `missing`:
+`detail`, as text for a log. To tell people what the file still lacks, validate
+and read `missing`. It doesn't say why the call failed: a certificate that was withdrawn a moment ago is named only in
+`detail`.
 
 @Snippet(path: "EmbedPDF/Snippets/Signatures/AddVerificationInformation")
 
@@ -312,8 +314,8 @@ server, `revocationRoute()` from `@embedpdf/core-signature/server` does all of t
 the `headers` of ``SignatureRevocationRoute`` can carry the person's token.
 
 The route learns which certificate is asked about, and nothing about the document. Everyone who signs with one certificate
-asks the same question, so keep each answer until the time its issuer gives. `revocationRoute()` does, in memory, unless you
-pass `cache: false`.
+asks the same question, so keep each answer until the time its issuer gives. `revocationRoute()` keeps one in memory for as long as the
+issuer's HTTP headers allow, at most 7 days, unless you pass `cache: false`.
 
 ## Sign in two steps
 
@@ -372,7 +374,7 @@ completion.finish(signature: try await signHash(Data(SHA256.hash(data: message))
 `name`, `reason` and `location` are written by whoever has the document open. A signature can also hold facts its key
 signs, called claimed attributes, such as an email address your server checked. ``SignatureSigner`` can't add
 them, and no verdict lists the ones in a file. To write them, build the CMS on your server, where upstream's
-`buildDetachedCms()` takes them from the signer's `claimedAttributes`. Read them back there too. Everyone who has the PDF can
+`buildDetachedCms()`, in `@embedpdf/core-signature` 3.10.0 or later, takes them from the signer's `claimedAttributes`. Read them back there too. Everyone who has the PDF can
 read them and nobody can take them out. Each kind needs an OID of its own, and they take the default format,
 `ETSI.CAdES.detached`.
 
@@ -508,7 +510,7 @@ root certificate you trust, such as your organization's:
 ``SignatureCapability/validate(_:)-(SignatureValidateRequest)`` judges every signature and answers a
 ``SignatureVerdict`` for each. You rarely have to call it: a signed document is checked when it
 opens, after each edit and when the trust changes, and each check ends with a `.validated` event. Edits in quick
-succession share one check, a moment after the last, while a new trust or setting starts one at once.
+succession share one check, a moment after the last, while a new trust or `validationRevocation` starts one at once.
 ``SignatureCapability/validate(_:_:)`` checks a single field, and ``SignatureCapability/verdict(_:)`` returns a field's last
 verdict, `nil` before the first check.
 ``SignatureCapability/verdicts()`` is `nil` until the first one.
@@ -615,7 +617,7 @@ own age: its authority is judged at the time a later timestamp proves, or else n
 certificate expired needs a later one over it. `validationTime` says which time it
 was. Pass `SignatureValidateRequest(validationTime: .now)` to judge everything as of today, or `.timestamp(genTime:)` with an
 ISO 8601 time to judge it as of then. A stored revocation answer
-speaks only for its own time, so a signature that read `.good` from the file then reads `.unknown`, unless
+counts only until its next update. Once that has passed, a signature that read `.good` from the file reads `.unknown`, unless
 `validationRevocation` asks the issuers.
 
 ### Revocation
@@ -794,14 +796,21 @@ what is trusted:
 ``SignatureTrustProvider``.
 
 Adobe's files take another function, `readAdobeTrustList` from `@embedpdf/core-trust-lists/adobe`. It returns the
-entries as `identities`. Send them like this:
+entries in `lists[0].identities`, and a file it refused in `failed`. Let `trustList(snapshot, { lists: ['adobe/approved'] })`
+answer from it, as the route above does for the EU's, because it applies the limits of each entry. The answer then also has `candidates` and `restrictions`, and
+anchors with `policies` and `policiesOn`. The route and the provider above leave those out, so add them to both: without them, a signer Adobe
+limits can read `.trusted`.
+
+To answer from the entries yourself instead, send them like this:
 
 - Only an entry marked `root` is an anchor. Put any other in `candidates` and `restrictions`.
 - Give each `.signatures` and `.timestamps`, and `.certification` only when it's marked `certifiedDocuments`.
 - Copy `certificatePolicies` into `policies`, unless it's empty, with `policiesOn: .signer` when the entry says
   `nonExplicitProcessing` and `.path` otherwise.
 - Leave `periods` out, since Adobe gives no history. Join the EU's lists with ``combineTrust(_:)`` if you need it.
-- Leave out an entry with anything in `notUnderstood`.
+- Don't leave out an entry with anything in `notUnderstood`: it has a limit your server can't read, and without the entry a
+  signer it rules out can read `.trusted`. When the public key in its certificate is the signer's, or that of a certificate on the
+  signer's way up, answer with no anchors and a `.notUnderstood` gap, so the signer reads `.unknown`.
 
 An Adobe file names no next update. It counts for 30 days after Adobe signed it (`issuedAt`), so have your server refuse
 an older one.
@@ -826,7 +835,8 @@ an older one.
 | `.notForTimestamping` | `.untrusted` | The authority's certificate isn't made for timestamps alone. |
 | `.other` | either | Anything else. `trustReason` has it in words, for a log. |
 
-``TrustAnchors`` or `combineTrust` with no certificates counts as no trust set. A provider that answers with no anchors and
+``TrustAnchors`` with no certificates, or `combineTrust` with no ports, counts as no trust set.
+`trustedCertificates([])` says no to everyone. A provider that answers with no anchors and
 nothing `missing` has said no, so the signer reads `.untrusted` with `.noPath`.
 
 A source that fails never fails the check. The verdict lists it in `trustGaps`, with a `reason` and a
@@ -910,7 +920,7 @@ and whatever you enabled from ``PDFViewer/allows(_:in:)``, since a signature can
 | Event | When |
 |---|---|
 | `.signed` | A field was sealed, by any code that has this document open. It doesn't say who signed. Save the document. |
-| `.filled`, `.cleared` | A mark was drawn in, or taken out, also of an image field. Not for an undo or redo: read the field again on ``HistoryCapability/events``. |
+| `.filled`, `.cleared` | A mark was drawn in, also in an image field, or taken out of a signature field. Not for an undo or redo: read the field again on ``HistoryCapability/events``. |
 | `.validated` | A check ended, with every verdict and the document's. One also follows once validation data is stored, with the new `longTerm`. |
 | `.invalidationPredicted` | An unsaved edit would break a signature. |
 | `.protectionChanged` | What the signatures allow changed. |
