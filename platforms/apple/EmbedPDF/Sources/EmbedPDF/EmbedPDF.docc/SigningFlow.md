@@ -152,6 +152,10 @@ initials for the next field.
 
 ## Finish
 
+Let each signer fill in everything first, and sign once, last. A signature seals the document as it is, and
+`finish` locks the signer's own fields with it: signed too early, those that hold a value can't be corrected, and in a form with groups
+the empty ones can't be filled in either. What's filled in afterwards, in a field that's still open, isn't part of what they signed.
+
 Ask for consent before you call ``SignatureCapability/finish(_:with:)``, since nothing undoes it. In
 a reader with a form layer, call `FormLayerModel.finish(_:with:)`, which also writes text still in an
 open editor. Disable the reader while it runs, as the sample above does.

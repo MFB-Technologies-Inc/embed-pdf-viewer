@@ -873,6 +873,10 @@ To report a whole list as `missing`, name it with `.trustList(name:list:)`, for 
 | `.forbidden` | It doesn't, such as a rotated page. `primary` is the change that decided it. |
 | `.indeterminate` | Part of the file can't be read. |
 
+It always compares from a signature: to the document with your unsaved edits, or to the saved file with
+`until: .persisted`. It can't compare two versions of the file with each other. You get the verdict and the one change that decided it,
+not a list of everything that changed, and you can't ask how another certification level would judge the same changes.
+
 ``SignatureCapability/readRevision(_:)`` returns the file as that signature sealed it, a complete PDF
 you can open next to the current one. It needs `doc.download`. It takes a signed field, so a revision
 that no signature seals can't be read. Neither can a signature's raw CMS or the digest it covers.
@@ -883,7 +887,16 @@ A plain signature doesn't stop anyone from editing. You can turn a page after si
 and other PDF apps then report the document as changed. So checks count your unsaved edits: `summary` is
 what a save would give, `persistedSummary` what the file says now. When an edit would break a
 signature, `invalidationPredicted` turns `true` and an `.invalidationPredicted` event names the
-field. Warn then, and offer undo.
+field. Warn then, and offer undo. Put this modifier on your reader:
+
+@Snippet(path: "EmbedPDF/Snippets/Signatures/WarnBeforeASaveBreaksASignature")
+
+The event comes once for each signature, when the risk starts. To keep a warning on screen, read `invalidationPredicted` in the verdicts
+of each `.validated` event, as the banner does. Both come from the check that follows an edit, so a moment after it.
+
+Undo doesn't always end the risk. It does for a new page or a new form field, but a page turned and turned back can still differ from the signed
+file. That's why the banner stays until a check says otherwise, and then offers the saved file. Opening that again drops
+every unsaved change, so ask first.
 
 Label with `shownSummary`. It stays `.invalid` for a file that was already broken when it opened,
 even when an unsaved edit hides the damage. To judge the saved file alone, pass
