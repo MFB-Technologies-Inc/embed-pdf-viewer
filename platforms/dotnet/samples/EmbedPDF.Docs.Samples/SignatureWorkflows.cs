@@ -126,7 +126,7 @@ public static class SignatureWorkflows
         #endregion
     }
 
-    public enum SignChoice { Cancel, DrawOnly, Sign }
+    public enum SignChoice { Cancel, DrawOnly, Sign, Certify }
 
     public static async Task AskFirst(SignatureCapability signatures, ISignatureSigner signer, Func<FormFieldRef, Task<SignChoice>> askHow, CancellationToken stop)
     {
@@ -140,6 +140,9 @@ public static class SignatureWorkflows
                 {
                     case SignChoice.Sign:
                         await signatures.SignAsync(new SignatureSignInput(field) { Mark = mark }, signer);
+                        break;
+                    case SignChoice.Certify: // offer it only while CanCertifyAsync is true
+                        await signatures.SignAsync(new SignatureSignInput(field) { Mark = mark, Certify = 2 }, signer);
                         break;
                     case SignChoice.DrawOnly:
                         await signatures.FillAsync(field, mark);
@@ -254,7 +257,7 @@ public static class SignatureWorkflows
     /// <summary>One person's turn: the group whose fields are theirs, their key, and the artwork they drew.</summary>
     public sealed record Turn(string UserId, string Name, string Group, ISignatureSigner Signer, byte[] Artwork);
 
-    public static async Task<byte[]> SignInOrder(byte[] file, IReadOnlyList<Turn> turns, IEnumerable<X509Certificate2> signerCertificates)
+    public static async Task<byte[]> SignInOrder(byte[] file, IReadOnlyList<Turn> turns, IEnumerable<X509Certificate2> trusted, IReadOnlyDictionary<string, X509Certificate2> expected)
     {
         #region whole-flow
         foreach (var turn in turns)
@@ -283,13 +286,19 @@ public static class SignatureWorkflows
             .Form(new FormConfig())
             .Signature(new SignatureConfig())
             .Build());
-        checker.SetTrust(TrustAnchors.FromCertificates(signerCertificates));
+        checker.SetTrust(TrustAnchors.FromCertificates(trusted));
         var signed = await checker.OpenAsync(file);
         using var check = await checker.GetSignaturesAsync(signed);
         await check.RefreshAsync();
-        foreach (var verdict in await check.ValidateAsync())
+        var verdicts = await check.ValidateAsync();
+        foreach (var turn in turns)
         {
-            Console.WriteLine($"{verdict.Signature.FieldName}: {verdict.Summary}"); // Valid, for each of them
+            var verdict = verdicts.FirstOrDefault(each => each.Signature.FieldName == $"{turn.Group}.signature");
+
+            // Valid alone says that you trust the signer, not that it's the right one. So compare the certificate.
+            var theirs = verdict is { Summary: SignatureSummary.Valid, PersistedSummary: SignatureSummary.Valid, Path: [var own, ..] }
+                && own.Span.SequenceEqual(expected[turn.Group].RawData);
+            if (!theirs) throw new InvalidOperationException($"{turn.Group}.signature has no valid signature by the person expected there");
         }
         #endregion
         return file;
@@ -420,16 +429,30 @@ public static class SignatureWorkflows
     }
 
     public static async Task WarnBeforeSaving(
-        PdfViewer viewer, DocumentInfo document, SignatureCapability signatures, Func<string, Task<bool>> askToUndo, CancellationToken stop)
+        PdfViewer viewer, DocumentInfo document, SignatureCapability signatures, Func<string, Task<bool>> askToUndo, Action showCloseOnly, CancellationToken stop)
     {
         #region warn-before-save
+        async Task<bool> WouldBreak() => (await signatures.ValidateAsync()).Any(verdict => verdict.InvalidationPredicted);
+
         using var history = await viewer.GetHistoryAsync(document);
         await foreach (var change in signatures.ObserveEvents(stop))
         {
             if (change is not SignatureEvent.InvalidationPredicted predicted) continue;
 
-            // The other button closes the document without saving.
-            if (await askToUndo(predicted.Detail) && await history.CanUndoAsync()) await history.UndoAsync();
+            // One event comes for each signature. After an undo, the others are out of date.
+            if (!await WouldBreak()) continue;
+
+            if (!await askToUndo(predicted.Detail) || !await history.CanUndoAsync())
+            {
+                await viewer.CloseAsync(document); // without saving
+                return;
+            }
+            await history.UndoAsync();
+            if (await WouldBreak())
+            {
+                showCloseOnly(); // the undo didn't repair it, and another would take back an edit that did no harm
+                return;
+            }
         }
         #endregion
     }

@@ -61,7 +61,8 @@ several fields is stored once in the file.
 annotation, which needs the `Annotation` plugin.
 
 In `Ask` mode, or when you offer a certification, answer the event. Here `askHow` shows your dialog
-and returns a `SignChoice`, an enum of the sample's own:
+and returns a `SignChoice`, an enum of the sample's own. [Certifying](#certify-a-document) is one
+of its choices:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/SignatureWorkflows.cs#ask-first)]
 
@@ -307,8 +308,10 @@ The date is the only value it writes, in the pattern of the field's own format. 
 changed or emptied after that stays that way.
 
 Nothing changes unseen while it runs. Once the document is prepared, and so while the key signs,
-any other change throws `conflict` until the signing ends. When the fields it has to lock keep
-changing before that, `FinishAsync` gives up with `conflict` after three tries.
+any other change throws `conflict` until the signing ends. For a signature field in no group,
+`FinishAsync` prepares again when somebody fills in or empties a field just before that, up to
+three times in all, and then gives up with `conflict`. That doesn't happen when the field or your
+call names a lock.
 
 The seal locks the signer's part. For a field in a [group](#several-signers-in-order) that is the
 group's other fields, and every field anyone may fill that holds a value. For a field in no group
@@ -393,7 +396,8 @@ afterwards.
 
 Here is the whole flow in one method, from the sender's `file` to the check. In your app each turn
 runs on another person's device, and the check on your server. A turn holds the signer's id, name,
-group, key and artwork, and `signerCertificates` are the certificates you expect:
+group, key and artwork. `trusted` are the certificates of the issuers you trust, or the signers'
+own when those are self-signed. `expected` has the certificate of each group's signer:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/SignatureWorkflows.cs#whole-flow)]
 
@@ -542,14 +546,14 @@ returns the authority's bytes and status as they are. When the authority doesn't
 account. `timestampRoute()` from upstream's `@embedpdf/core-signature/server` is one you can
 deploy, and it leaves that check to you.
 
-The company that issued your signing certificate usually runs an authority too. It receives a hash
-of the signature, never the document. The timestamp sits inside the signature, so it adds no
-revision to the file, unlike a [document timestamp](#keep-a-signature-checkable-for-years). A
-timestamp is never skipped: when the authority doesn't answer, or its token doesn't check out, the
-signing fails and nothing is signed. Once trust is set, an authority it doesn't cover fails the
-signing too. <xref:EmbedPDF.PdfViewer.SetTimestampTrust*> judges authorities apart from the rest,
-which you want when your trust holds more than your own certificates. Give it only certificates
-that are always at hand: a trust source that can't answer stops the signing too.
+The company that issued your signing certificate usually runs an authority too. It receives only a
+hash, never the document. The timestamp of a signature sits inside it, so it adds no revision to
+the file, unlike a [document timestamp](#keep-a-signature-checkable-for-years). A timestamp is
+never skipped: when the authority doesn't answer, or its token doesn't check out, the signing fails
+and nothing is signed. Once trust is set, an authority it doesn't cover fails the signing too.
+<xref:EmbedPDF.PdfViewer.SetTimestampTrust*> judges authorities apart from the rest, which you want
+when your trust holds more than your own certificates. Give it only certificates that are always at
+hand: a trust source that can't answer stops the signing too.
 
 <xref:EmbedPDF.SignatureTimestampAuthority> also takes the `Hash` to stamp with: `Sha256`, the
 default, `Sha384` or `Sha512`. `Policy` is the object identifier of the authority's policy to ask for,
@@ -702,7 +706,9 @@ The engine lets the other breaking changes through and raises
 `SignatureEvent.InvalidationPredicted`, once for each signature it would break, but not for a lock
 on another signature field. Warn there, and keep the warning up while the verdict's
 `InvalidationPredicted` is `true`. This protection can't be turned off on .NET. With the `History`
-plugin you can offer an undo. Here `askToUndo` shows the warning:
+plugin you can offer an undo. It takes back the last edit, whichever that was, so the warning has
+to keep people from editing until they answer. Here `askToUndo` shows it, and `showCloseOnly` says
+that only closing without saving is left:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/SignatureWorkflows.cs#warn-before-save)]
 
