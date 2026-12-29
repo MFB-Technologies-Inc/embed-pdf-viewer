@@ -75,8 +75,8 @@ in other people's names, so it needs `doc.annotate.modify` and `doc.annotate.imp
 in jobs you trust, such as loading from your own database.
 
 With `"stamp"`, each annotation is a new one: it gets a new name and today's date, and the names in
-the bundle are left behind. An attached file keeps its own dates either way. It needs only the
-permission to create annotations. Use it when a user pastes. Here `source` and `target` are the capabilities of two documents and `selected` the refs to
+the bundle are left behind. It needs only the permission to create annotations. Use it when a user
+pastes. An attached file keeps its own dates either way. Here `source` and `target` are the capabilities of two documents and `selected` the refs to
 copy:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/ImportExport.cs#paste)]
