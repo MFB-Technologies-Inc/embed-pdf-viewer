@@ -84,7 +84,8 @@ for (link in links.links(page)) {
 ```
 
 `bounds` is in [page space](concepts.md#page-coordinates). `label` gives the address, the name of the
-action, "Go to destination", or "Link". It's English whatever the viewer's language.
+action, "Go to destination", or "Link". It's English whatever the viewer's language. A link without a target isn't in the list, and a tap on it does nothing.
+A link to a named place reads as the page and spot that name stands for.
 `link(point, page)` finds the link under a point, the smallest one where several overlap, and `link(id, page)` finds one again by its `id`.
 `allLinks()` loads every page's links first, which takes a while in a long document, and cancelling it doesn't stop the reading.
 
@@ -164,6 +165,7 @@ when (val outcome = viewer.link(document).activate(link)) {
 | `LinkActivationNamed` | nothing | carry out `name`, such as `NextPage` or `Print`, if you want to |
 | `LinkActivationReported` | nothing | tell the user, or ignore it |
 | `LinkActivationDispatched` | the link's action went to the actions plugin | nothing here: see [below](#decide-what-a-pdf-may-do) |
+| `LinkActivationNone` | nothing: no call returns it today | nothing |
 
 `resolve(target)` says where a target leads without going there. It doesn't look at the link's
 action or at whether a stage can show the place, so it never answers dispatched or revealed. To hear
