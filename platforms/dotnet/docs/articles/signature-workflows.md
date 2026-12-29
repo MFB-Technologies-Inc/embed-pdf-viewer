@@ -603,7 +603,7 @@ certificate in the file, so whoever made the file chose it. The route has to:
 
 - refuse private and local addresses, and check again after every redirect;
 - look a host name up once and connect to the address it checked, because the name can lead
-  elsewhere the next time (`revocationRoute()` looks it up twice);
+  elsewhere the next time;
 - limit the size and the time;
 - return nothing but OCSP responses, revocation lists and certificates;
 - let only signed-in callers in, because it fetches addresses for whoever asks.
