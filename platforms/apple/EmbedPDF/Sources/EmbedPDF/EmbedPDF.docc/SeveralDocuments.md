@@ -62,7 +62,10 @@ editors of a code editor. Add `viewManager()` to the viewer's configuration. Her
 ``ViewManagerCapability`` keeps the arrangement and draws nothing. In your view, give each entry of
 ``ViewManagerCapability/panes()`` a reader of its own, over its `activeDocumentId`, and read the panes
 again when ``ViewManagerCapability/events`` delivers something. A switch of the tab a pane shows has no
-event, so follow ``PDFViewer/observeStateRevisions()`` for that one.
+event, so follow ``PDFViewer/observeStateRevisions()`` for that one. This view does all three, with a row of tabs above
+each pane:
+
+@Snippet(path: "EmbedPDF/Snippets/SeveralDocuments/ShowPanes")
 
 - ``ViewManagerCapability/splitPane(showing:from:)`` moves a document into a new pane beside another.
 - ``ViewManagerCapability/createPane(documents:)`` makes a pane, empty or with documents moved in.
