@@ -29,9 +29,9 @@ since a problem with one name isn't thrown:
 | `skipped` | Names the form doesn't have, fields this user may not fill in, and values of a kind the field can't take, each with a reason |
 | `failed` | Entries that couldn't be written, with the error |
 
-Two things to watch. The import doesn't run the fields' own checks, so follow it with
-``FormCapability/validateValues()``. And if the document itself refuses one entry, the whole import
-fails and nothing is written; <doc:FormsAndSignatures> says which fields do that.
+Two things to watch. The import doesn't run the fields' own keystroke and validate scripts, so follow
+it with ``FormCapability/validateValues()``. Calculations do run, once, after all the values are in and in
+the same step. And if the document itself refuses one entry, the whole import fails and nothing is written; <doc:FormsAndSignatures> says which fields do that.
 
 The package doesn't read or write FDF or XFDF. To exchange values with a tool that speaks one of
 them, convert it to and from this JSON.
@@ -78,7 +78,9 @@ fields for anyone (`.forAnyone`).
 ## Copy the form itself
 
 A bundle holds fields with their settings, scripts, boxes and values, as one JSON text you can
-store in a file or a database. The value of a `noExport` field stays behind, and nothing reports it:
+store in a file or a database. The value of a `noExport` field stays behind, or the
+picture if it's a button, and nothing reports it. A signature never travels: a signed field arrives as an empty signature field. A bundle doesn't say
+who filled in a field either, since the PDF doesn't record it:
 
 @Snippet(path: "EmbedPDF/Snippets/FormData/MoveFormData", slice: "design")
 
@@ -93,9 +95,10 @@ options are JSON:
 | `values` | `false` leaves the values out. Default `true` |
 | `history` | `false` keeps the import out of undo |
 
-If a page of the bundle has no counterpart, the import throws ``PDFError/Code/invalidInput`` and
-adds nothing. A bundle carries only the fields' pages when you export some fields, but a repeated
-field brings all of its pages.
+If a page of the bundle has no counterpart, the import throws ``PDFError/Code/invalidInput``. That goes
+for a page a button only jumps to, so put it in your list of pairs too, even when no field stands on it. Whatever the
+error, an import that throws has added nothing. A bundle carries only the fields' pages when you export
+some fields, but a repeated field brings all of its pages.
 
 What can't come along is left out and listed in `droppedJson`, and the rest is imported:
 
@@ -106,6 +109,17 @@ What can't come along is left out and listed in `droppedJson`, and the rest is i
 | `unsupported-action` | An action the engine can't write |
 | `unsupported-kind` | A field of a kind the engine doesn't know |
 | `no-field` | A box whose field isn't in the bundle |
+
+An entry has the `ref` of the bundle's field and a `reason`, and for something on a box the box's
+`widget`. With a `field`, only that member was left out and the form field was still made. This one lost its calculation:
+
+```json
+{"ref": {"kind": "objectNumber", "objectNumber": 1006}, "field": "actions.calculate",
+ "reason": "script-not-allowed"}
+```
+
+`name-conflict` also covers a name that comes twice in the bundle, and one that would be the parent or the
+child of a field the document has, such as `a.b` beside `a`.
 
 `refMapJson` maps each field's old ref to its new one. Calculated fields join the end of the
 document's calculation order, in the order they had.
