@@ -66,6 +66,138 @@ public static class Viewing
         #endregion
     }
 
+    public static async Task Presentation(StageCapability stage)
+    {
+        #region presentation
+        var center = new StageAlignValue.Named(StageAlign.Center);
+        await stage.UpdateSettingsAsync(new StageSettingsPatch
+        {
+            Flow = StageFlow.Paged,
+            Zoom = new ZoomSpec.Mode(ZoomMode.FitPage),
+            ArrivalAlign = new StageArrivalAlignment(new StageArrivalAlignValue.Align(center), new StageArrivalAlignValue.Align(center)),
+            ZoomAlign = new StageAlignmentValue(center, center),
+            AnchorAlign = new StageAlignmentValue(center, center),
+        });
+        #endregion
+    }
+
+    public static async Task KeepColumn(StageCapability stage)
+    {
+        #region keep-column
+        // The top of the next page, without moving sideways.
+        await stage.NextPageAsync(new StageGoToOptions
+        {
+            ArrivalAlign = new StagePartialArrivalAlignment { X = new StageArrivalAlignValue.Keep() },
+        });
+        #endregion
+    }
+
+    #region pause
+    /// <summary>Runs something once nothing restarted it for a while. Use it on the UI thread.</summary>
+    sealed class Pause(TimeSpan length)
+    {
+        CancellationTokenSource? waiting;
+
+        public async void Restart(Action done)
+        {
+            waiting?.Cancel();
+            var mine = waiting = new CancellationTokenSource();
+            await Task.Delay(length, mine.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
+            if (!mine.IsCancellationRequested) done();
+        }
+    }
+    #endregion
+
+    public static async Task QuietBar(StageCapability stage, Action<bool> showBar, Func<bool> barHasFocus, CancellationToken stop)
+    {
+        #region quiet-bar
+        var reading = new Pause(TimeSpan.FromSeconds(2));
+        await foreach (var change in stage.ObserveEvents(stop))
+        {
+            if (change is not StageEvent.CameraChanged) continue;
+            showBar(true);
+            reading.Restart(() => showBar(barHasFocus()));
+        }
+        #endregion
+    }
+
+    public static async Task CountViews(StageCapability stage, Action<PageRef> viewed, CancellationToken stop)
+    {
+        #region count-views
+        var resting = new Pause(TimeSpan.FromSeconds(1));
+        var events = stage.ObserveEvents(stop);
+
+        // The page it opens at raises no event.
+        if (await stage.GetCurrentPageAsync(stop) is { } first) resting.Restart(() => viewed(first));
+        await foreach (var change in events)
+        {
+            if (change is StageEvent.PageChanged { Page: { } page }) resting.Restart(() => viewed(page));
+        }
+        #endregion
+    }
+
+    public static async Task PageField(StageCapability stage, string typed, Action<string> setLabel)
+    {
+        #region page-field
+        var count = await stage.GetPageCountAsync();
+        if (int.TryParse(typed, out var number) && number >= 1 && number <= count)
+        {
+            await stage.GoToPageIndexAsync(number - 1);
+        }
+
+        // "4-5 of 12". Read it again on every PageChanged and ZoomChanged.
+        var pages = await stage.GetCurrentPagesAsync();
+        setLabel($"{string.Join("-", pages.Select(page => page.Index + 1))} of {count}");
+        #endregion
+    }
+
+    public static async Task ZoomMenu(StageCapability stage, Action<string, bool, Func<Task>> addItem)
+    {
+        #region zoom-menu
+        var mode = await stage.GetZoomModeAsync();
+        var percent = (int)Math.Round(await stage.GetZoomLevelAsync() * 100);
+
+        foreach (var (text, fit) in new[] { ("Fit width", ZoomMode.FitWidth), ("Fit page", ZoomMode.FitPage) })
+        {
+            var chosen = mode is StageZoomMode.Mode current && current.Value == fit;
+            addItem(text, chosen, () => stage.ZoomToAsync(new StageZoomTarget.Spec(new ZoomSpec.Mode(fit))));
+        }
+        foreach (var level in new[] { 50, 100, 150, 200 })
+        {
+            // While a fit is on, the level it happens to give isn't the user's choice.
+            var chosen = mode is StageZoomMode.Custom && percent == level;
+            addItem($"{level}%", chosen, () => stage.ZoomToAsync(new StageZoomTarget.Level(level / 100.0)));
+        }
+        #endregion
+    }
+
+    #region places
+    /// <summary>A spot worth going to, with its area in page space.</summary>
+    public sealed record Place(string Title, PageRef Page, PdfRect Area);
+
+    static async Task ShowPlaceAsync(StageCapability stage, Place place, Action<Place> mark)
+    {
+        mark(place);
+        await stage.RevealAsync(place.Page, new StageRevealOptions { Rect = place.Area, Zoom = new StageRevealZoom.FitWidth() });
+    }
+    #endregion
+
+    public static Task Places(StageCapability stage, Place place, Action<Place> mark) => ShowPlaceAsync(stage, place, mark);
+
+    public static async Task Contents(StageCapability stage, IReadOnlyList<PageInfo> pages, string clicked)
+    {
+        #region contents
+        var contents = new Dictionary<string, PageDestination>
+        {
+            ["Introduction"] = new PageDestination.Fit(pages[0].Page),
+            // Halfway down the page, at the zoom the reader has.
+            ["Method"] = new PageDestination.Xyz(pages[1].Page, 0, pages[1].Height / 2, null),
+            ["Figure 1"] = new PageDestination.FitR(pages[2].Page, 72, 120, 300, 200),
+        };
+        await stage.GoToDestinationAsync(contents[clicked]);
+        #endregion
+    }
+
     public static async Task Responsive(StageCapability stage)
     {
         #region responsive

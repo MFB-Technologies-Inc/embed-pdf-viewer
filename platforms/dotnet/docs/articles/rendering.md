@@ -33,6 +33,10 @@ is the whole turn and isn't added to the page's own. `Width` is the turned pictu
 A rectangle that hangs over the page's edge is cut to the page. One that misses the page throws
 `invalid-input`.
 
+A picture you render is only a picture: it has no selection, links or tools until you send its [pointer
+events](plugins.md#the-pointer-hub) to the interaction plugin. [Overlays](concepts.md#coordinates) are
+yours to draw from the page's `Geometry`.
+
 ### Annotations and form fields
 
 By default the picture has both, when the document lets you read them. `ContentInclusion` changes
