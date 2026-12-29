@@ -231,6 +231,23 @@ viewer.actions(document).updatePolicy(
 
 There's no `ASK`. Leave the row on `ADAPTER` and ask in your handler, which can do nothing.
 
+There's no row for a script's alerts either. Every one reaches your handler, also from a script that runs as the document opens or a
+pointer moves, so drop the ones nobody asked for by their `origin`, as in the
+[sample below](#handle-web-links-alerts-and-print). A field's own script that runs because someone entered a value counts as `USER`.
+`setUiHandler(handler, ActionUiSupport(alert = false))` drops them all, and no event reports a dropped one.
+
+To keep scripts for clicks but not run the document's own as it opens, block their `lifecycle` column:
+
+<!-- sample: LinksAndActions.kt#block-opening-scripts -->
+```kotlin
+viewer.actions(document).updatePolicy(
+    ActionPolicyPatch(javascript = PartialActionPolicyRow(lifecycle = ActionPolicyDecision.BLOCK)),
+)
+```
+
+Pass the same patch as `policy` in `ActionsConfig` to have it in place from the first document. The document-level scripts still
+run before the first later script, so the functions they define are there.
+
 The rows don't cover the scripts of form fields, which check, format and calculate values. With
 JavaScript on, those run even when `javascript` is `BLOCK`, and a `print()` in one of them reaches your
 handler even when `print` is `BLOCK`. A form it sends does follow the `submitForm` row. To stop them
@@ -259,7 +276,8 @@ class AppActionHandler(
     }
 
     override fun alert(message: String, options: ActionAlertOptions) {
-        main.post { showMessage(message) }
+        // A script can also call this as the document opens, or as a pointer passes over a field.
+        if (options.origin == ActionOrigin.USER) main.post { showMessage(message) }
     }
 
     override fun print(context: ActionUiContext?) {
@@ -324,6 +342,10 @@ class AppSubmitHandler(
 ```kotlin
 viewer.actions(document).setSubmitHandler(handler)
 ```
+
+Nothing checks the required fields before a submission. Before you send, call `validate()` on the document's `FormCapability`, or
+`validateValues()` to run the fields' own rules too, and tell the user what's missing. Both suspend, so call them in the
+coroutine that makes the request and not in `submit`.
 
 `method`, `format` and `charSet` say how the PDF wants the data sent. Without a handler the action
 is blocked and reports `NO_SUBMIT_SINK`.
@@ -444,7 +466,7 @@ viewer.close(document)
 ## Handle a PDF you can't trust
 
 The defaults already refuse the dangerous parts. A file can't start a program or open another file,
-and it can't send a form or reach the network. Three things are left for you.
+and it can't send a form or reach the network. Four things are left for you.
 
 Check every web address before you open it, as [above](#open-links-safely).
 
@@ -456,6 +478,9 @@ reported. A script has 50 ms by default, but the
 memory and stack budgets aren't enforced on Android, only the sandbox's own limits. `OpenSequence.OFF`
 stops the document's opening actions but not its document-level scripts: those run before the first
 script of any kind does.
+
+Take SDK updates soon after they come out. The engine reads a hostile file inside your app's own process, so a flaw in it is
+a flaw in your app.
 
 A script can also read who the user is. It gets the id and the display name from the viewer's
 `identity`, the id twice when there's no name, or empty text without an identity. The organization and

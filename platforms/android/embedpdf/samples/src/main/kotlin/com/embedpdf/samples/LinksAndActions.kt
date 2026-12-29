@@ -198,7 +198,8 @@ class AppActionHandler(
     }
 
     override fun alert(message: String, options: ActionAlertOptions) {
-        main.post { showMessage(message) }
+        // A script can also call this as the document opens, or as a pointer passes over a field.
+        if (options.origin == ActionOrigin.USER) main.post { showMessage(message) }
     }
 
     override fun print(context: ActionUiContext?) {
@@ -331,5 +332,14 @@ suspend fun CoroutineScope.logActions(viewer: PdfViewer, document: DocumentInfo)
             }
         }
     }
+    // endregion
+}
+
+/** Runs scripts for clicks and field values, but not the ones a document runs on its own. */
+suspend fun blockOpeningScripts(viewer: PdfViewer, document: DocumentInfo) {
+    // region block-opening-scripts
+    viewer.actions(document).updatePolicy(
+        ActionPolicyPatch(javascript = PartialActionPolicyRow(lifecycle = ActionPolicyDecision.BLOCK)),
+    )
     // endregion
 }
