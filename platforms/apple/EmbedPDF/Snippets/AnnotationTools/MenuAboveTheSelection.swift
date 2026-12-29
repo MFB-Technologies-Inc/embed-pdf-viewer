@@ -8,6 +8,8 @@ struct EditingReaderScreen: View {
   let url: URL
   @State private var model = PDFReaderModel()
   @State private var selected: [AnnotationInfo] = []
+  @State private var offersDuplicate = false
+  @State private var canDuplicate = false
 
   var body: some View {
     PDFReaderView(
@@ -37,8 +39,10 @@ struct EditingReaderScreen: View {
 
   private func menu(for session: PDFReaderModel.Session) -> some View {
     HStack {
-      Button("Duplicate") { edit(session) { _ = try await $0.duplicate() } }
-        .disabled(!selected.contains(where: \.canUpdate))
+      if offersDuplicate {
+        Button("Duplicate") { edit(session) { _ = try await $0.duplicate() } }
+          .disabled(!canDuplicate)
+      }
       Button("Turn") { edit(session) { try await $0.rotate(by: 90) } }
         .disabled(!selected.contains(where: \.canUpdate))
       Button("Delete", role: .destructive) { edit(session) { _ = try await $0.delete() } }
@@ -66,10 +70,19 @@ struct EditingReaderScreen: View {
     else { return }
     for await event in annotations.events {
       switch event {
-      case .selectionChanged, .updated, .deleted: selected = (try? await annotations.selected()) ?? []
+      case .selectionChanged, .updated, .deleted: await read(annotations)
       default: break
       }
     }
+  }
+
+  private func read(_ annotations: AnnotationCapability) async {
+    selected = (try? await annotations.selected()) ?? []
+    canDuplicate = (try? await annotations.selection.canDuplicate()) ?? false
+    // A copy of a mark on text would lie on the original, and nobody can drag it away.
+    var isMovable = !selected.isEmpty
+    for info in selected where isMovable { isMovable = (try? await annotations.isMovable(info.annotationRef)) ?? false }
+    offersDuplicate = isMovable
   }
 
   private var session: PDFReaderModel.Session? {

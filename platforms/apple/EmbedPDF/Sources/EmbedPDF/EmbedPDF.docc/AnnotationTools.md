@@ -94,15 +94,24 @@ The definition carries the whole picture, so keep it small. For a set the user p
 
 ## Change and remember the defaults
 
+Set what a built-in tool starts with in the settings, by its id. The keys of `defaults` are the fields of the tool's
+kind:
+
+@Snippet(path: "EmbedPDF/Snippets/AnnotationTools/StartingDefaults")
+
+A field the kind doesn't have, such as `fontSize` on a square, makes every open throw `operation-failed`, with the
+tool and the field in its detail.
+
 ``AnnotationToolsCapability/updateDefaults(_:for:)-(AnnotationPatch,_)`` sets what a tool draws with
 next, from the patch of the tool's subtype. ``AnnotationToolsCapability/defaults(for:as:)`` reads it
 back typed:
 
 @Snippet(path: "EmbedPDF/Snippets/Annotations/SetToolDefaults")
 
-Tools that share a `preset` share their defaults. The plugin forgets them when the viewer is destroyed,
-and there's no event for a change, so save them where your own controls change them, or when the app
-goes to the background. ``AnnotationToolsCapability/defaults(for:)`` gives JSON to store, and the string
+A change reaches only that tool and the tools that share its `preset`. It belongs to the open document: the next
+document starts from the settings again, the change is gone when this one closes, and sync never sends it to other
+people. There's no event for a change, so save the defaults where your own controls change them, or when the app
+goes to the background, and put them back after each open. ``AnnotationToolsCapability/defaults(for:)`` gives JSON to store, and the string
 form of `updateDefaults` takes it back:
 
 @Snippet(path: "EmbedPDF/Snippets/AnnotationTools/RememberToolDefaults")
@@ -208,11 +217,18 @@ loaded ones can be selected.
 ### Group, turn and duplicate
 
 ``AnnotationSelectionCapability/group()`` needs two or more on one page, and
-``AnnotationSelectionCapability/canGroup()`` says whether it would work. The group is saved in the PDF.
+``AnnotationSelectionCapability/canGroup()`` says whether it would work.
+``AnnotationSelectionCapability/ungroup()`` breaks up every group the selection touches, and
+``AnnotationSelectionCapability/canUngroup()`` says whether there's one to break up. The PDF stores a group the way Acrobat
+does, so it's a group there too.
 ``AnnotationSelectionCapability/rotate(by:)`` turns the selection clockwise by the degrees you pass, and
 ``AnnotationSelectionCapability/resetRotation()`` puts it upright.
 ``AnnotationSelectionCapability/duplicate(offset:)`` copies it 10 points right and down, or the other
-way where the page ends, selects the copies, and undoes in one step.
+way where the page ends, selects the copies, and undoes in one step. Enable a Duplicate button with
+``AnnotationSelectionCapability/canDuplicate()``: it's `false` with nothing selected, without the right to create, and
+when something selected is locked, because the copy would be locked too. `duplicate` itself still copies that one. Hide
+the button for marks on text, where ``AnnotationCapability/isMovable(_:)`` is `false`: nobody could drag the copy off
+the original.
 
 ## Show the selection, and a menu
 
@@ -264,6 +280,10 @@ To write a value back, pass `{key: value}` as the patch of
   `"cloudyIntensity":null` to every other style you write, or the cloud stays.
 - `orientation`, which a form box selected in design mode has: the patch reports success and changes nothing.
 
+A panel with a control for each, all but `link` and `orientation`:
+
+@Snippet(path: "EmbedPDF/Snippets/AnnotationTools/StylePanel")
+
 > Important: This JSON is the engine's, so a release can add a control or a member. Skip a `control`
 > you don't know instead of failing on it.
 
@@ -288,12 +308,32 @@ draw, so only the sizes and switches below change how the plugin behaves. The co
 | `snap.alignment`, `snap.alignmentThresholdPx` | `true`, `6` | line up with other annotations and the page's edges and middle while moving, and from how close |
 | `snap.rotation`, `snap.rotationAngles`, `snap.rotationThresholdDeg` | `true`, `[0,90,180,270]`, `4` | stop at these angles while turning, and from how close |
 
+Where the plugin takes a drag depends on the kind:
+
+| Selected | Handles | Rotation handle |
+|---|---|---|
+| a rectangle, ellipse, stamp or text box | the four corners and the middle of each side | yes |
+| a link area, or a redaction mark over an area | the same | no |
+| a line, polyline or polygon | every point. A distance line has one more at each end of its arrow line | yes |
+| a callout | those of its box, the tip and the bend | no |
+| ink | none | yes |
+| a mark on text, a caret, a note or an attachment | none | no |
+| several on one page | the corners and sides of one box around them all, if they're all rectangles, ellipses, stamps, text boxes, lines, polylines, polygons or ink; otherwise none | on that box, in the same case |
+
+The rotation handle is above the middle of the box's top edge and turns with it. Where that would be off the page, it's
+below the box.
+
 A touch grabs a handle from twice as far: the areas above double when the sample's `pointerType` is `.touch`, which
 is what `EmbedPDFUI`'s reader always sends.
 
 A box with a side shorter than six handles on screen, 48 points at the default size, is a small one. It has only its
 four corner handles. They stand outside the corners, half a handle out on each side, so that the inside still moves
-the box. Near the page's edge they come back in. Draw yours there, or they won't sit where the plugin takes the drag.
+the box. Near the page's edge they come back in. Draw yours there, or they won't sit where the plugin takes the drag. The box
+around several follows the same rule.
+
+This draws them for one box. It leaves out the shift near the page's edge, which is at most half a handle:
+
+@Snippet(path: "EmbedPDF/Snippets/AnnotationTools/DrawTheHandles")
 
 ```swift
 try await annotations.updateSettings(
