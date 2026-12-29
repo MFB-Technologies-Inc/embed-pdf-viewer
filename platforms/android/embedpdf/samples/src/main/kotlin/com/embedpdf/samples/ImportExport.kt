@@ -1,5 +1,13 @@
 package com.embedpdf.samples
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
 import com.embedpdf.AnnotationEvent
 import com.embedpdf.AnnotationEventCreated
 import com.embedpdf.AnnotationEventDeleted
@@ -17,7 +25,9 @@ import com.embedpdf.PdfException
 import com.embedpdf.PdfViewer
 import com.embedpdf.annotationInfo
 import com.embedpdf.annotations
+import com.embedpdf.models.PdfReaderModel
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -187,6 +197,84 @@ suspend fun mirrorThreads(viewer: PdfViewer, document: DocumentInfo, userId: Str
             }
         }
         pages.cancel()
+    }
+}
+// endregion
+
+/** Exports what the user selected, and one page. */
+suspend fun exportAPart(viewer: PdfViewer, document: DocumentInfo, page: PageRef): Pair<String?, String> {
+    // region part
+    val annotations = viewer.annotations(document)
+    val refs = annotations.selection.refs()
+    val selected = if (refs.isEmpty()) null else annotations.export(refs) // nothing is selected
+    val onePage = annotations.export(pages = listOf(page))
+    // endregion
+    return selected to onePage
+}
+
+// region per-document
+/** Your database: one text for each document. */
+interface AnnotationStore {
+    suspend fun load(documentId: String): String?
+    suspend fun save(documentId: String, bundle: String)
+}
+
+/** Right after the open, on the PDF without annotations. */
+suspend fun loadAnnotations(viewer: PdfViewer, document: DocumentInfo, id: String, store: AnnotationStore) {
+    val bundle = store.load(id) ?: return
+    viewer.annotations(document).import(bundle, """{"attribution": "restore", "history": false}""")
+}
+
+/** When the user is done, before you close the document. */
+suspend fun storeAnnotations(viewer: PdfViewer, document: DocumentInfo, id: String, store: AnnotationStore) {
+    store.save(id, viewer.annotations(document).export())
+}
+// endregion
+
+/** Writes the annotations to a file the user picks, and adds those from one. */
+// region buttons
+@Composable
+fun AnnotationFileButtons(session: PdfReaderModel.Session, onMessage: (String) -> Unit) {
+    val resolver = LocalContext.current.contentResolver
+    val scope = rememberCoroutineScope()
+    fun run(action: suspend () -> String) {
+        scope.launch {
+            val message = try {
+                action()
+            } catch (e: PdfException) {
+                "It didn't work: ${e.detail}" // no doc.download, say, or a file that isn't an export
+            } catch (e: IOException) {
+                "The file can't be read or written"
+            }
+            onMessage(message)
+        }
+    }
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) run {
+            val bundle = session.viewer.annotations(session.document).export()
+            withContext(Dispatchers.IO) {
+                val out = resolver.openOutputStream(uri, "wt") ?: throw IOException("can't write $uri")
+                out.use { it.write(bundle.toByteArray()) }
+            }
+            "Exported"
+        }
+    }
+    val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) run {
+            val bundle = withContext(Dispatchers.IO) {
+                val input = resolver.openInputStream(uri) ?: throw IOException("can't read $uri")
+                input.use { it.readBytes().decodeToString() }
+            }
+            // By position, because a new version of the file can number its pages differently.
+            val result = session.viewer.annotations(session.document)
+                .import(bundle, """{"pages": "by-position", "attribution": "stamp"}""")
+            val leftOut = if (result.droppedJson == "[]") "" else ", and some were left out"
+            "${result.annotations.size} added$leftOut"
+        }
+    }
+    Row {
+        TextButton(onClick = { export.launch("annotations.json") }) { Text("Export") }
+        TextButton(onClick = { import.launch(arrayOf("application/json")) }) { Text("Import") }
     }
 }
 // endregion
