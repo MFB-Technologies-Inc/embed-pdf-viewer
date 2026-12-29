@@ -262,7 +262,7 @@ viewer.setCommandsPlatform(platform)
 | `STAGE` | `zoom:in`, `zoom:out`, `zoom:fit-width`, `zoom:fit-page`, `page:next`, `page:previous`, `page:first`, `page:last`, `view:rotate-clockwise`, `view:rotate-counterclockwise`. The Compose readers [don't turn the pictures of the pages](viewing.md#turn-the-view) |
 | `INTERACTION` | `tool:pointer`, `tool:pan`, `tool:zoom`, and `tool:<id>` for every other registered tool |
 | `SELECTION` | `selection:copy` |
-| `ANNOTATION` | `annotation:delete` |
+| `ANNOTATION` | `annotation:delete`, and `annotation:disarm-stamp`, which puts away a stamp that waits to be placed |
 | `HISTORY` | `history:undo`, `history:redo` |
 | `RENDER` | `tool:snapshot`, `snapshot:copy`, `snapshot:save`, `snapshot:clear` |
 | `DOCUMENT` | `document:download`, `document:print` |
@@ -272,6 +272,23 @@ hidden. `document:print` never prints, because printing isn't implemented. For a
 it's hidden by default, and shows disabled when the `notAllowed` command setting is `DISABLE`. With
 no document, or one that's still loading, locked or failed, it can still show, and running it on
 such a document throws `not-ready`. Leave it out of your menus by its id.
+
+These come with a shortcut, once your app [passes its key presses on](commands-and-tools.md#run-commands-from-a-hardware-keyboard).
+`Mod` is Ctrl:
+
+| Command | Shortcut |
+|---|---|
+| `zoom:in` | `Mod+=`, `Mod+NumpadAdd` |
+| `zoom:out` | `Mod+-`, `Mod+NumpadSubtract` |
+| `page:next`, `page:previous`, `page:first`, `page:last` | `ArrowRight`, `ArrowLeft`, `Home`, `End` |
+| `tool:pointer`, `tool:pan`, `tool:zoom` | `V`, `H`, `Z` |
+| `selection:copy`, `snapshot:copy` | `Mod+C` |
+| `annotation:delete` | `Delete`, `Backspace` |
+| `annotation:disarm-stamp`, `snapshot:clear` | `Escape` |
+| `history:undo` | `Mod+Z` |
+| `history:redo` | `Mod+Shift+Z`, `Mod+Y` |
+| `document:download` | `Mod+S` |
+| `document:print` | `Mod+P`. It never prints, so [replace it](commands-and-tools.md#replace-a-built-in-command) with a command that does |
 
 To add commands, show them in a toolbar or turn some off, see
 [Add commands, panels and tools](commands-and-tools.md).
