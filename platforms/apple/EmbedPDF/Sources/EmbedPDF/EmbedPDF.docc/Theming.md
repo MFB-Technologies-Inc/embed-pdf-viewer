@@ -39,7 +39,11 @@ every document in the viewer, and `resetSettings()` on the same capability goes 
 viewer started with. A form on screen needs a ``FormCapability/refresh()`` before it shows a new tint. The colors are CSS strings: `#7c3aed`, or `rgb(124 58 237 / 0.5)`.
 
 ``PDFViewer/updateSettings(_:)`` has an `accent`, a `pageBackground` and a `pageShadow`. They're hints
-for an interface you draw yourself, and no view in the package reads them.
+for an interface you draw yourself, and no view in the package reads them. They start as `#3858e9`, `#ffffff` and
+`0 6px 18px rgb(0 0 0 / 0.18)`.
+
+The search hits are multiplied with the page, which hides them on a dark or a dark scanned one. Set `blendMode` to `.normal` there, with translucent
+colors so that the text shows through.
 
 ## Dark mode
 
@@ -51,10 +55,14 @@ A background behind the pages is yours to set, as in the snippet. Use one that s
 appearance, such as a color from your asset catalog: the search bar and messages have it behind them too,
 and their text is dark in light mode.
 
+`preferredColorScheme(_:)` on your screen keeps the controls light or dark whatever the system does, and changing it switches them at once:
+
+@Snippet(path: "EmbedPDF/Snippets/Theming/NightButton")
+
 ## Colors saved in the PDF
 
 A highlight, a drawing or a text box carries its color in the file, and everyone who opens the PDF
-sees it. No theme setting touches those. Set the color a tool starts with through its defaults
+sees it. So do a redaction's fill and label, a form field's own border and background, and a stamp's colors. No theme setting touches those. Set the color a tool starts with through its defaults
 (<doc:AnnotationTools>), and change an existing annotation with an update (<doc:Annotations>).
 
 The accent color, search colors and field tints are the other kind. They're only on screen, never

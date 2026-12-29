@@ -8,6 +8,39 @@ models from a `PDFViewer` and its capabilities, one set per open document, and g
 views. A view that observes a model runs the model's `task()` for you, so don't run it again: a
 second run of most models' `task()` supersedes the first.
 
+## One piece at a time
+
+Start with the pages alone. This is a whole reader that scrolls, zooms and does nothing else:
+
+@Snippet(path: "EmbedPDF/Snippets/Components/FirstReader")
+
+Text selection comes next. Its plugin needs `interaction()` beside it, and its model and the size of each page go to an
+overlay. `annotation()` is in the configuration for the highlighter further down:
+
+@Snippet(path: "EmbedPDF/Snippets/Components/ReaderStepByStep", slice: "selectionModel")
+
+@Snippet(path: "EmbedPDF/Snippets/Components/ReaderStepByStep", slice: "selectionView")
+
+You can now show `SelectablePages` in place of the `StageReaderView`, and select text with a long press and a drag. Zoom
+buttons need no plugin, since the stage does the work:
+
+@Snippet(path: "EmbedPDF/Snippets/Components/ReaderStepByStep", slice: "zoom")
+
+A highlighter button marks the selected text, and the page draws itself again with the highlight:
+
+@Snippet(path: "EmbedPDF/Snippets/Components/ReaderStepByStep", slice: "highlight")
+
+Saving returns the PDF as bytes, for you to write where you like:
+
+@Snippet(path: "EmbedPDF/Snippets/Components/ReaderStepByStep", slice: "save")
+
+The screen puts them together. `copyURL` is a file your app may write to:
+
+@Snippet(path: "EmbedPDF/Snippets/Components/ReaderStepByStep", slice: "screen")
+
+What you give up against ``PDFReaderView`` is everything not listed here: the password prompt, search, links, form
+fields and the drawing tools.
+
 ## The stage
 
 ``StageReaderView`` scrolls and zooms one document over a `StageReaderModel`. A drag pans, a
@@ -33,7 +66,7 @@ An overlay that needs every touch, such as a drawing tool or a UIKit recognizer,
 `isPanEnabled` to `false` while it works. That stops only the pan: pinch stays active, and so do
 taps and double taps you don't report. Set the model's `doubleTapZoom` to `.off` to stop the
 double tap's zoom as well, or to `.toggle(1, 2)` to switch between two zoom levels instead of the
-stage's ladder. ``StageReaderView/init(model:onLinkActivation:)`` builds a reader with no overlay.
+stage's ladder: the automatic fit, the page's width, 2.5 times the automatic fit, and back. It skips a step that's nearly the same as another. ``StageReaderView/init(model:onLinkActivation:)`` builds a reader with no overlay.
 
 ``StageReaderView/pageBackground(_:)`` draws your view under each page image, in the same frame
 as the overlay. While a page renders the background shows in place of the spinner, so a white
@@ -54,12 +87,25 @@ Past that zoom it lays detail tiles over the visible part of the page once the z
 small print stays sharp. Set the model's `drawsDetailTiles` to `false` to keep only the capped
 image, which goes soft at deep zoom but holds no tiles.
 
+| View | Tiles | Annotations and form fields |
+|---|---|---|
+| ``PageImageView`` | no | always drawn |
+| ``TiledPageImage`` | yes | drawn, unless its `TiledPageModel` has `includeAnnotations: false`, which leaves out both |
+| ``ThumbnailCell`` | no | always drawn |
+
+`PageImageView` and `ThumbnailCell` draw only what the user may see. `TiledPageImage` stays blank for a user who may not
+read annotations, so pass `includeAnnotations: false` there. To leave out more, render the page yourself with `RenderCapability.renderPage(_:options:)`.
+
 ## Thumbnails
 
 ``ThumbnailStrip`` shows a scrolling strip of page thumbnails over a `ThumbnailModel`. Make one
 model per page list and give the strip the same `pages`. A cell loads its thumbnail when it
-appears and again when the engine invalidates its page. ``ThumbnailCell`` is the strip's cell, public
-for layouts of your own, such as an adaptive grid.
+appears and again when the engine invalidates its page. Its cells are 96 points across the strip, always.
+``ThumbnailCell`` is the strip's cell, public
+for layouts of your own, such as an adaptive grid, and takes a `size`. Neither draws a page number, though VoiceOver reads one, so put a
+`Text` under your own cells:
+
+@Snippet(path: "EmbedPDF/Snippets/Components/PagePicker")
 
 Beside a reader, give the strip the session's pages and go to the page that's tapped:
 
@@ -159,12 +205,18 @@ confirmations and file operations belong to the model they were given, so giving
 model drops what was pending.
 
 - ``OutlinePanel`` follows a bookmark through the stage when it's tapped. Pass `onActivation` for
-  outcomes you handle, such as a web address.
+  outcomes you handle, such as a web address. It has Reload and Add bookmark, and a long press or a right-click on a row
+  opens Select, Edit, Add child, Add sibling, Move and Delete. Without the right to edit, Add is disabled and only Select is left in
+  the menu.
 - ``AttachmentPanel`` reads picked files off the main actor and balances security-scoped access
   to them. Saving starts only after an explicit Save copy, and removing asks first. A file saves
-  through ``AttachmentExportDocument`` as `.data`, with its original name and extension.
+  through ``AttachmentExportDocument`` as `.data`, with its original name and extension. It has Reload, Import files, Show on
+  page, Save copy and Remove, the last two for one selected file, and disables what the user may not do. It takes no dropped
+  files: put a `dropDestination(for:)` around it and pass the bytes to `AttachmentCapability.add(_:)`.
 - ``HistoryControls`` clears its "submitting" state as soon as an undo or redo call returns,
   which is before the engine confirms it.
+
+None of them takes a button of yours inside, so put yours above or below the panel.
 
 These three are all the panels there are. Comments, annotation styles, stamps, signatures, redaction
 and measurement have capabilities in `EmbedPDF` and no view here.

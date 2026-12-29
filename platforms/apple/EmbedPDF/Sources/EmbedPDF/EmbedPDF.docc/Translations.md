@@ -41,8 +41,19 @@ in the log.
 @Snippet(path: "EmbedPDF/Snippets/Translations/TranslateCommands", slice: "strings")
 
 ``I18nCapability/addTranslations(_:to:)`` adds strings to a registered language, or replaces the
-package's under the same key. The keys for command labels are `commands.zoom.in`, `commands.page.next`
-and so on.
+package's under the same key. It takes flat dotted keys. For nested JSON, such as strings from your server, make a pack with
+`LocalePack.decode(json:)` and register that. Strings for a language in `lazyLocales` that hasn't loaded wait, and go on top of the
+file's own once it has. For a language that's in `locales` as well, add them after the file has loaded, because the file
+replaces what's there. To add a whole language while the app runs, pass a ``LocalePack`` to
+``I18nCapability/register(_:)``, which replaces the pack of a code you've registered before.
+``Registration/unregister()`` on what it returns takes the language out again. Switch to another one first: the
+current language stays the current one, with its strings gone.
+
+The keys for command labels are `commands.zoom.in`, `commands.page.next`
+and so on: `commands.`, and the id with its colon as a dot. Four are written
+differently: `commands.zoom.fitWidth`, `commands.zoom.fitPage`, `commands.view.rotateClockwise` and
+`commands.view.rotateCounterclockwise`. ``I18nCapability/hasKey(_:)`` says whether the current or the fallback
+language has a string, without a line in the log.
 
 ### Your own commands
 
@@ -59,8 +70,15 @@ the `labelKey` shows as it is, which is why `labelKey: "Approve"` works in an ap
 
 @Snippet(path: "EmbedPDF/Snippets/Translations/TranslateCommands", slice: "switch")
 
-The choice isn't stored. Keep the code yourself and pass it as `locale` next time.
-``I18nCapability/events`` yields `.localeChanged` and `.localeLoadFailed`.
+The choice isn't stored. Keep the code yourself, from ``I18nCapability/locale()``, and pass it as `locale` next time. Without a `locale` the viewer
+starts in `fallbackLocale`, which is `en` unless you set it. A picker marks the row with the same code, and each language also has its
+`direction` and whether it's `loaded`.
+
+``I18nCapability/events`` yields `.localeChanged`, with the new code and the previous one, and `.localeLoadFailed`, with the code and
+the error.
+
+When someone picks a second language before the first has loaded, the first `setLocale` throws ``PDFError/Code/operationCancelled``. Ignore
+that one. Cancelling the task that waits in it doesn't stop the switch.
 
 ## Load a language when it's needed
 
@@ -86,7 +104,14 @@ any other spelling of that key is ignored.
 Until its file has loaded, ``I18nCapability/locales()`` gives a lazy language its code as the name, so a
 picker needs `Locale.current.localizedString(forIdentifier:)` or names of your own.
 `setLocale` waits for the load, and ``I18nCapability/loadingLocale()`` names the one on its way. If it
-fails, the old language stays and the call throws.
+fails, the old language stays and the call throws. Call it again to try the load once more.
+
+A viewer that starts in a lazy language shows the fallback one until the file is in. To have words on screen from the start, put the
+fallback language in both `locales` and `lazyLocales`: its strings from `locales` show first, and the file's then replace them all. For any
+other language in both, the ones from `locales` don't show.
+
+A fallback language in `lazyLocales` loads at the start, and every switch waits for it. If it can't be loaded, the other languages show without it, and
+a string they miss reads as its key.
 
 > Important: The `code` in the file must be the one you listed. With `es-ES` in the file for `es`, `setLocale`
 > never returns and the language doesn't change.

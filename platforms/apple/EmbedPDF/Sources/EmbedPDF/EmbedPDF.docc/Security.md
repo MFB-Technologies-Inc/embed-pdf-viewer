@@ -20,7 +20,7 @@ two `URLSession` classes follow redirects, so a server can send a request on to 
 | Request | When | Turned on by |
 |---|---|---|
 | GET of a document | you call `open` with a remote URL | the default ``URLSessionDocumentFetcher`` |
-| POST to a timestamp authority | you sign, with a timestamp | `timestampAuthority` and ``PDFViewer/setSignatureTransport(_:)`` |
+| POST of a hash, not the document, to a timestamp authority | you sign, with a timestamp | `timestampAuthority` and ``PDFViewer/setSignatureTransport(_:)`` |
 | POST to your revocation route | after you sign | `revocation`, trust anchors and the transport |
 | POST to your revocation route | you check signatures, on open included | `validationRevocation`, trust anchors and the transport |
 

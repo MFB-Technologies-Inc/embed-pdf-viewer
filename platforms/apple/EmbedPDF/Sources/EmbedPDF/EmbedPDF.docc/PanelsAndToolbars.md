@@ -36,6 +36,11 @@ To let buttons, menus and keys share one definition, build the toolbar from <doc
 Change the active tool when the mode changes, as the snippet does. Otherwise the last mode's tool stays
 active with no button to show it.
 
+`ToolPicker` is a row, and a column only at the accessibility text sizes. For a column beside the pages, draw your own buttons over the
+`ToolModel`:
+
+@Snippet(path: "EmbedPDF/Snippets/PanelsAndToolbars/ToolRail")
+
 ## Panels
 
 A panel can be plain SwiftUI state: a `Bool` and an `.inspector` or a `.sheet`. The shell plugin
@@ -47,7 +52,7 @@ open and draws nothing.
 
 A panel is an id you choose; there's nothing to declare. Panels opened with the same `exclusive` tag
 replace each other, so one side holds one panel. Without a tag they open independently.
-``ShellCapability/closeAll()`` closes every one. The state belongs to one document, and a new document
+``ShellCapability/closeAll()`` closes every one, and leaves menus open. The state belongs to one document, and a new document
 starts with nothing open, so open your default panel in the same place you start following events.
 
 ``ShellCapability/open(_:exclusive:props:)`` hands the panel something to show, as a `Codable` struct,
@@ -57,7 +62,7 @@ and ``ShellCapability/updateProps(of:props:)`` changes it while it's open. The p
 ### Open one from a command
 
 A ``CommandDefinition`` with a `panel`, `modal` or `menu` toggles it, and its button is `active` while
-it's open:
+it's open. So pressing its key a second time closes the panel. It doesn't put the cursor back in it:
 
 ```swift
 CommandDefinition(
@@ -74,7 +79,8 @@ command runs and nothing opens.
 
 ``ShellCapability/openMenu(_:)``, ``ShellCapability/closeMenu(_:)`` and
 ``ShellCapability/toggleMenu(_:)`` keep the open state of menus you draw yourself. SwiftUI's `Menu`
-keeps its own, so you rarely need them.
+keeps its own, so you rarely need them. ``ShellCapability/closeAllMenus()`` is for a click outside or Escape,
+``ShellCapability/openMenus()`` lists the open ones with the topmost last, and ``ShellCapability/isMenuOpen(_:)`` asks about one.
 
 ### Remember the layout
 
@@ -90,19 +96,21 @@ the app: the snapshot isn't `Codable`.
 
 | ``ShellEvent`` | When |
 |---|---|
-| `.surfaceOpened` | a panel that was closed opened; new props on an open one say nothing |
+| `.surfaceOpened` | a panel that was closed opened; new props on an open one say nothing. It has the panel's `id`, and its props through `props(as:)` |
 | `.surfaceClosed` | a panel closed, one replaced by its `exclusive` neighbor included |
 | `.menuOpened`, `.menuClosed` | a menu opened or closed |
 
 ## A menu over a selection
 
 The reader has a page overlay: your view over each visible page, in the page's frame. Convert the
-selection's rectangle with `localRect(_:info:)` and place your menu there, so it follows every scroll
-and zoom. <doc:Text> has one over selected text, and <doc:AnnotationTools> one over a selected
+selection's rectangle with `localRect(_:info:)` and put a clear view there, so it follows every scroll
+and zoom. Put the menu itself in an overlay over the whole reader, at that view's place. In the page overlay, a tap on a
+button also reaches the page and clears the selection before the button's action reads it. <doc:Text> has one over selected text, and <doc:AnnotationTools> one over a selected
 annotation.
 
 There's no helper that flips a menu below the selection or keeps it on screen, so clamp its position
-yourself. The same rectangle works for a `.popover`, which the system does place.
+yourself, and hide it once the selection has scrolled out of the reader. The same rectangle works for a `.popover`, which the system does place. A page's overlay isn't cut off at the page's edge, but
+the next page is drawn over what sticks out.
 
 For a form field, ``FormCapability/widgetAnchor(_:)`` gives the box's page and rectangle.
 
@@ -132,7 +140,9 @@ a `StageReaderView` you build yourself, the pan tool scrolls only after you call
 > connect it yourself: <doc:ViewingPages>.
 
 ``InteractionCapability/activateTool(_:)`` switches, and
-``InteractionCapability/activateDefaultTool()`` goes back. ``InteractionCapability/canUseTool(_:)``
+``InteractionCapability/activateDefaultTool()`` goes back to ``InteractionCapability/defaultToolID()``. ``InteractionCapability/tools()``
+lists every registered tool, yours included, and ``InteractionCapability/tool(_:)`` and ``InteractionCapability/hasTool(_:)`` look one up.
+``InteractionCapability/canUseTool(_:)``
 says whether the document allows a tool, and `ToolModel` already grays out a button for you.
 
 To start in the pan tool, call `activateTool(.pan)` once the document is open. Or change the default:
@@ -172,8 +182,16 @@ working under your tool. A tool on the reader gets its drags and taps like any o
 ``ToolPermission`` to `registerTool` to turn its button and command off for some users. ``InteractionCapability/activateTool(_:)``
 doesn't ask it, so check in your handler too.
 
+Tools and handlers belong to one document and have no place in the configuration, so register them again for each document you open. An id that's taken throws
+``PDFError/Code/conflict`` unless you pass `replace: true`. A tool's `touch`, `.draw` or `.tap`, does nothing in the package's reader: every drag
+under a tool other than the default goes to the tool.
+
 Don't act on the down alone. A drag and a pinch to zoom start with one too, and the reader can deliver a quick
 tap twice, so the handler above waits for the up and skips a repeat.
+
+For a ruler or a crop box, follow the drag: take the press in `onDown`, send on the `page` point of each `onMove`, and finish in `onUp`. Off the
+pages `page` is `nil`. `onHover` is for moves with no button pressed, and the package's readers never send those. It takes a view of
+yours that calls ``InteractionCapability/dispatchPointer(_:)``.
 
 > Important: ``InteractionHandler`` methods run on the viewer's kernel thread for every sample. Return
 > quickly, and never wait for the viewer or the main actor.
@@ -188,8 +206,8 @@ No view in the package applies it, so on the Mac the pointer stays as it is unti
 
 | ``InteractionEvent`` | When |
 |---|---|
-| `.toolChanged` | a tool was made active, also when it already was |
-| `.gestureStarted`, `.gestureEnded`, `.gestureCancelled` | a handler took a press, and how it ended |
+| `.toolChanged` | a tool was made active, also when it already was. It has the `toolId` and the `previousToolId` |
+| `.gestureStarted`, `.gestureEnded`, `.gestureCancelled` | a handler took a press, and how it ended. They have the `toolId`, the `pointerType`, and the `page` it began on, `nil` between pages |
 | `.cursorChanged` | the cursor's name changed |
 
 ## iPhone, iPad and Mac
@@ -207,6 +225,13 @@ menu: people look for those first.
 `ToolPicker`, `SearchBar` and `HistoryControls` stack vertically at the accessibility text sizes, so
 leave them room to grow.
 
+From a keyboard, the buttons and the search field are ordinary SwiftUI controls and follow the system's keyboard navigation setting. The pages
+take no focus, so give each reader a focus of its own to send it keys, as <doc:Commands> does.
+
 The reader stays inside the safe area unless you tell it otherwise. `ignoresSafeArea()` on
 `PDFReaderView` takes its search bar under the notch with it. To run only the pages to the edge,
 build the reader from `StageReaderView` and give the stage padding (<doc:ViewingPages>).
+
+A full screen reader hides your bars, and needs a button that brings them back:
+
+@Snippet(path: "EmbedPDF/Snippets/PanelsAndToolbars/FullScreenReader")

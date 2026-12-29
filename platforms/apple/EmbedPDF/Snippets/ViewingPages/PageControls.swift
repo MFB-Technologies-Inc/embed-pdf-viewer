@@ -10,6 +10,8 @@ struct PageControls: View {
   @State private var zoom: Double?
   @State private var canGoBack = false
   @State private var canGoOn = false
+  @State private var canZoomIn = false
+  @State private var canZoomOut = false
 
   var body: some View {
     let stage = session.reader.stage
@@ -21,9 +23,11 @@ struct PageControls: View {
         .disabled(!canGoOn)
       Button("Zoom out", systemImage: "minus") { Task { try? await stage.zoomOut() } }
         .keyboardShortcut("-")
+        .disabled(!canZoomOut)
       if let zoom { Text(zoom, format: .percent.precision(.fractionLength(0))) }
       Button("Zoom in", systemImage: "plus") { Task { try? await stage.zoomIn() } }
         .keyboardShortcut("=")
+        .disabled(!canZoomIn)
       Button("Fit width") { Task { try? await stage.fitWidth() } }
     }
     .labelStyle(.iconOnly)
@@ -44,6 +48,31 @@ struct PageControls: View {
     zoom = try? await stage.zoomLevel()
     canGoBack = await (try? stage.canGoPrevious()) ?? false
     canGoOn = await (try? stage.canGoNext()) ?? false
+    canZoomIn = await (try? stage.canZoomIn()) ?? false
+    canZoomOut = await (try? stage.canZoomOut()) ?? false
+  }
+}
+// snippet.end
+
+// snippet.field
+struct PageNumberField: View {
+  let session: PDFReaderModel.Session
+  @State private var text = ""
+
+  var body: some View {
+    HStack {
+      TextField("Page", text: $text)
+        .frame(width: 48)
+        .onSubmit {
+          if let number = Int(text), (1...session.pages.count).contains(number) {
+            Task { try? await session.reader.stage.goToPageIndex(number - 1) }
+          } else {
+            text = "\(session.reader.pageIndex + 1)"
+          }
+        }
+      Text("of \(session.pages.count)")
+    }
+    .onChange(of: session.reader.pageIndex, initial: true) { _, index in text = "\(index + 1)" }
   }
 }
 // snippet.end

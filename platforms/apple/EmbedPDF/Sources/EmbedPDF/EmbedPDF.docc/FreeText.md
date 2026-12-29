@@ -29,7 +29,8 @@ annotation with a line that points at something:
 | `rotation` | Degrees clockwise about the middle of the box | none |
 | `calloutLine`, `lineEnding` | A callout's line, and what's drawn at the end that points | none |
 
-The three colors are easy to mix up: `color` is the border here, not the text.
+The three colors are easy to mix up: `color` is the border here, and a callout's line and its ending, not the text.
+`opacity` fades the border, the fill and the text together.
 
 ### Where the text sits
 
@@ -48,10 +49,13 @@ Give `box` as it is before the turn, with `rotation`. To move or resize a turned
 On a callout only the text box turns. The line's `from` end and its knee stay. When you turn or move a callout
 that exists, `to` follows the box. In a draft, give `to` where the turned box is.
 
+Acrobat shows a box at any angle, but straightens it when someone edits its text there, unless it's a quarter turn.
+
 ## Fonts
 
 `fontFamily` takes the 14 standard PDF fonts, by these exact names. Every PDF app has them, so
-nothing is embedded in the file.
+nothing is embedded in the file. The engine draws them with faces of its own, so a box looks the same on every device.
+Form fields take the same names; <doc:BuildingForms> shows where.
 
 | Family | Names |
 |---|---|
@@ -63,7 +67,8 @@ nothing is embedded in the file.
 Any other name, `Helvetica` with a capital included, throws ``PDFError/Code/invalidInput``: "is not a
 standard font and this host has no font registry". There's no call that lists the names. For a font
 menu, take them from the table, or read the `options` of the `fontFamily` property as
-<doc:AnnotationTools> shows for a style panel.
+<doc:AnnotationTools> shows for a style panel. A box from another app can have a font that isn't one of them. It keeps that
+font until you change `fontFamily`, so show the name as the current choice and don't offer it for other boxes.
 
 > Important: You can't add a font. The standard ones draw Western European text only: English, French,
 > German, Spanish and their neighbors, with `€` and curly quotes. Hebrew, Arabic, Greek, Cyrillic,
@@ -80,7 +85,10 @@ These follow from the same limit:
 - `fontFamily` can't name a font the document embeds, but the `family` of a rich text run can, when it's a TrueType
   or OpenType font. It's used only if its license flags allow editing, it still has its Unicode character table, which many PDFs
   leave out, and it has every character of the text that asks for it. Otherwise that text is drawn in
-  Helvetica, and no call tells you. Give the font's family name, such as `Roboto`, not `Roboto-Regular`.
+  Helvetica, and no call tells you. Give the font's family name, such as `Roboto`, not `Roboto-Regular`. Type 1, CFF and
+  Type 3 fonts, and fonts the PDF only names, never work.
+- Most PDFs embed only the characters they use. A box in such a font keeps it while it has every character of the new
+  text. One it lacks sends the whole text to Helvetica, though `fontFamily` still reads the old name.
 - A bold or italic run in an embedded font needs the bold or italic face in the PDF too. When only the regular one is
   there, the run draws regular.
 - A run whose `family` the engine doesn't know throws no error. It keeps the name and draws in
@@ -92,7 +100,8 @@ These follow from the same limit:
 
 The pages of a PDF are a separate matter. Text in an embedded font of any script renders. When a PDF
 only names a font, the engine substitutes one the system has: on macOS, a page naming `STSong-Light`
-drew its Chinese text. iOS ships other fonts, so try your own documents on a device.
+drew its Chinese text. iOS ships other fonts, so try your own documents on a device. When such text stays blank, the fix is
+in the PDF: embed the fonts where it's made, because your app can't add one.
 
 ## Callouts
 
@@ -111,7 +120,8 @@ A draft with a `calloutLine` gets the callout intent by itself. In a patch the t
 | Give a plain box a line | `intent: .value(.freeTextCallout)` and `calloutLine` |
 | Make a callout a plain box | `intent: .value(.freeText)`, `calloutLine: .null` and `lineEnding: .null` |
 
-A line without the callout intent throws ``PDFError/Code/invalidInput``.
+A line without the callout intent throws ``PDFError/Code/invalidInput``. A box another app made as a typewriter reads the
+intent `free-text-typewriter` and keeps it. You can't create one.
 
 ## Styled text
 
@@ -121,7 +131,8 @@ what differs from the body, the style of the whole box:
 @Snippet(path: "EmbedPDF/Snippets/FreeText/StyledText")
 
 `contents` always reads back as the plain text, with a `\n` between paragraphs. Every text box you
-read has rich text: one written plain has one unstyled run per line.
+read has rich text: one written plain has one unstyled run per line. `fontFamily` and `fontSize` read the body's, so a run
+with a font of its own shows it only here.
 
 A style is a `[String: JSONValue]` with these keys:
 
@@ -182,7 +193,8 @@ An edit starts in one of two ways:
 
 Send the whole text to ``AnnotationDraftsCapability/draftContents(_:of:)`` on each keystroke. The
 annotation takes it at once, and the engine writes it after a 250 ms pause in typing or when the edit
-ends. ``AnnotationDraftsCapability/endTextEdit()`` ends it, and so does any tap that reaches the page,
+ends. A format on selected letters waits with it. A save, an export or any other change writes it first, so you never have
+to wait for the pause. ``AnnotationDraftsCapability/endTextEdit()`` ends it, and so does any tap that reaches the page,
 inside the box or outside it.
 
 That's why the snippet lays its editor over the whole reader and not in the page overlay, whose taps
@@ -199,6 +211,16 @@ go on to the page too: there, tapping to move the cursor would close the editor.
 > Note: The page image still draws the annotation while it's edited, so give the editor an opaque
 > background. The editor in the snippet uses the system font at its own size, not the annotation's.
 
+A view that appears during an edit asks ``AnnotationDraftsCapability/editingRef()`` which box it is.
+
+This gives a text view the box's font, size and color, and turns what the user styled in it into rich text:
+
+@Snippet(path: "EmbedPDF/Snippets/FreeText/SaveStyledTyping")
+
+The text looks close to the page, not the same. The system's fonts are other faces than the engine's, and no call tells
+where the engine breaks lines, so widths and breaks can change when the page draws again. And without `draftContents`,
+nothing is in the document until `save` has run: a save of the PDF before that misses the typing.
+
 ## Build a formatting toolbar
 
 ``AnnotationSelectionCapability/toggle(_:)`` turns bold, italic or underline on and off, and
@@ -213,10 +235,19 @@ on whatever is selected. ``AnnotationSelectionCapability/props()`` tells the but
 | A range of letters in the box being edited | Those letters only |
 | A bare cursor in the box being edited | Nothing you type next: `draftContents` sends plain text |
 
+A property that isn't about letters, such as `opacity` or the border, changes the whole box, even with a range of letters
+selected. At a bare cursor, `props()` reports the style of the letter before it, or of the first letter at the start.
+
 For the second row, report your editor's selection with
 ``AnnotationDraftsCapability/setTextSelection(_:in:)``, in UTF-16 units as `NSRange` counts them. A
 `UITextView` or `NSTextView` gives you the range directly. SwiftUI's `TextEditor` reports its
 selection only from iOS 18 and macOS 15.
+
+This editor does so before each format. Command-B, I and U aren't bound for you, so it binds them to its buttons:
+
+@Snippet(path: "EmbedPDF/Snippets/FreeText/FormatWhileTyping")
+
+The next letter typed drops the format again, as under Edit text on the page, above.
 
 `mixed` in ``AnnotationSelectionProps`` names the properties the selection doesn't agree on, such as
 `bold` for a box with one bold word. `valuesJson` still holds a value for them, so check `mixed` first
@@ -226,6 +257,8 @@ A bold box reads back `helvetica-bold` as its `fontFamily`, because the standard
 and italic as fonts of their own.
 
 ## How it's stored
+
+Acrobat keeps styled text the same way, so it shows the same formatting.
 
 For readers who know PDF: `contents` is `/Contents`, `richText` is `/RC` and `/DS`, the border color
 is in `/DA`, the fill is `/C`, `calloutLine` is `/CL` and `intent` is `/IT`. `fontColor` is the color of

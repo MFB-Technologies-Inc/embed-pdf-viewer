@@ -19,9 +19,20 @@ when the page is rotated, scrolled or zoomed. It changes only when the page's bo
 
 ``PageInfo``'s `width` and `height` are the unrotated size, and its `rotation` is degrees
 clockwise. Its `geometry` is a ``PageGeometry``, which converts points and rects between page
-space and the page as shown, turned clockwise. Both spaces put the origin at the top left with y
+space and the page as shown, turned clockwise. Angles are degrees clockwise as you look at the page, for pages,
+annotations and the view alike. Both spaces put the origin at the top left with y
 pointing down. For a page of unrotated width `w` and height `h` turned 90 degrees, `(x, y)` shows
 at `(h - y, x)`.
+
+A ``Point`` is `x` and `y`. A ``Rect``'s `x` and `y` are its top left corner, with `width` and `height` beside them. A
+``Quad`` has four named corners, `upperLeft`, `upperRight`, `lowerLeft` and `lowerRight`, in the same order whichever program
+wrote it. The points of a polygon, a polyline or an ink stroke come in the order the file has them.
+
+| Coordinates | Use them for |
+|---|---|
+| Page points | Everything you store, and every call |
+| View points | Drawing and gestures. Convert to them at the moment you draw |
+| The file's own numbers | Other PDF tools, and nothing here |
 
 Renders follow the same split. A page render is unrotated unless you pass the page's
 ``PageGeometry/turn`` as the rotation in its `RenderPageOptions`. A thumbnail render has no
@@ -45,11 +56,21 @@ unlabeled initializer.
 Another PDF tool may give you the file's own numbers, which start at the bottom left with y pointing
 up. For a crop box with left edge `left` and top edge `top`, a point `(px, py)` of theirs is
 `(px - left, top - py)` here. ``PageInfo`` has the page's size and not where its box starts, and
-nothing here converts, so get the box from the tool that gave you the numbers.
+nothing here converts, so get the box from the tool that gave you the numbers. The way back is
+`px = left + x`, `py = top - y`.
+
+A box `[x1 y1 x2 y2]` of theirs, with `x1` at its left and `y2` at its top, starts here at `x = x1 - left`,
+`y = top - y2`, and is `x2 - x1` wide and `y2 - y1` high. Take a page with the media box `[0 0 612 792]` and the crop
+box `[36 36 576 756]`: `left` is 36 and `top` is 756. A highlight the file puts at `[108 600 300 620]` reads here
+as `Rect(x: 72, y: 136, width: 192, height: 20)`. Back again, `x1 = left + x`, `y2 = top - y`, `x2 = x1 + width` and
+`y1 = y2 - height`. Convert a ``Quad`` corner by corner, each as a point.
+
+Convert a destination by hand too, with the crop box of the page it goes to, not of the page the link is on. Lengths
+such as a line width, a font size or a dash are the same in both, so only positions change.
 
 ### Colors
 
-A color is a string, `#rrggbb` in lowercase, and opacity is a number of its own beside it. A gray or
+A color is a string, `#rrggbb`. You can send either case, and it reads back in lowercase. Its opacity is a number of its own beside it. A gray or
 CMYK color in the file reads converted to RGB. Writing the color you read leaves the file's own value alone,
 and a different one is written as RGB.
 
@@ -71,18 +92,27 @@ An annotation is an ``AnnotationRef``. Nearly all are `.objectNumber`, the annot
 file, and that one holds through edits, saves and reopening. A file can also write an annotation
 straight into its page, without an object. Its ref is `.index`, its place in the list the page had when
 it was opened, and it's good only until you save: the saved file can give it an object number. Read
-``AnnotationCapability/list(_:)`` again after opening a saved copy.
+``AnnotationCapability/list(_:)`` again after opening a saved copy. As with pages, a deleted annotation's number isn't used again
+while the document is open, but a `.rewrite` save frees it, so drop the refs you stored for one you delete.
 
 Copies of a file edited apart from each other can use one object number for different annotations. To
 match annotations across copies, use the name, `nm` in ``AnnotationInfo/fieldsJSON``. Every annotation
 created here gets a unique one, and an `annotationNamePrefix` at open puts text of yours in front. An
-annotation from another program may have none.
+annotation from another program may have none, and several can share one, so a match by `nm` can find more than one.
 
 A form field is a ``FormFieldRef``: `.objectNumber`, or `.fqn` with its full name. Use the name in code
 written for a known form. Use the `fieldRef` you were given everywhere else, since a rename changes the
 name and not the object.
 
-Refs aren't `Codable`. Store the numbers, or the name, and make the ref again. You also can't reserve an
+Refs are `Hashable`, so `==`, sets and dictionary keys work. They aren't `Codable`. Store the numbers, or the name, and make the
+ref again:
+
+```swift
+let page = PageRef(pageObjectNumber: storedPage)
+let annotation = AnnotationRef.objectNumber(page: page, annotObjectNumber: storedAnnotation)
+```
+
+You also can't reserve an
 object number: an annotation or a page has its ref once the call that creates it returns.
 
 ## Permissions
@@ -105,7 +135,8 @@ group's fields.
 A document that is loading, locked or failed has a tab and no content. ``PDFViewer/pages(of:)`` gives an
 empty list for it, `allows` answers `false`, and every per-document accessor, such as
 ``PDFViewer/annotations(for:)``, throws ``PDFError/Code/notReady``. Look at the ``DocumentInfo``'s
-`status`, or wait for `.opened` on ``PDFViewer/documentEvents``.
+`status`, or wait for `.opened` on ``PDFViewer/documentEvents``. Before the first open only the config, and the plugins that belong to the viewer,
+such as commands, can set anything.
 
 One document at a time is the active one: the last one opened, unless you passed `activate: false` or
 called ``PDFViewer/setActive(_:)``. It can be one that's loading, locked or failed. It matters only where you
@@ -117,11 +148,18 @@ open, name the document.
 The viewer pushes changes to you as `AsyncStream`s, in three kinds:
 
 - ``PDFViewer/documentEvents`` delivers tab lifecycle events: opened, open failed, locked, closed,
-  active changed and pages changed. Each read of the property is a new subscription.
+  active changed and pages changed. Each read of the property is a new subscription. `.opened` carries the ``DocumentInfo``,
+  `.openFailed` the id and the error, `.closed` and `.pagesChanged` the id, and `.activeChanged` an id or `nil`.
 - Each capability's `events` delivers that plugin's events for one document, such as
   ``SearchCapability/events``. It finishes when the document closes.
 - ``PDFViewer/observeStateRevisions()`` delivers a revision number whenever the viewer's state
   changes.
+
+No stream has every change to a document. For "anything changed", follow the events of each plugin you installed and
+`documentEvents`, or use the state revisions, which also come for a scroll.
+
+`.pagesChanged` is the one event for a turn, a move, a deletion, an insert and the undo of any. It doesn't say which, so compare
+the new ``PDFViewer/pages(of:)`` with your old list when it matters.
 
 Each subscription is installed before the call returns, so subscribe before the call whose
 events you want. Cancelling the task that iterates one ends that subscription and no other, and
@@ -149,7 +187,8 @@ sees only errors reported after it returns.
 Search, selection and stage events describe the screen. The ones that say something in the document
 changed come after the engine applied it, so an event is a confirmation. Reads are earlier: a list
 shows an edit at once, while ``AnnotationCapability/isPending(_:)`` is still `true`. If the engine then
-refuses, the edit is taken back and `.writeFailed` arrives.
+refuses, the edit is taken back and `.writeFailed` arrives. Your loop can read an edit's event before or after the call that
+made the edit returns, so don't rely on the order.
 
 Some form changes send no event at all: <doc:FormsAndSignatures> lists them. An undo or redo doesn't always send
 the event the edit sent, either. Undoing an annotation's deletion sends `.resynced` and no `.created`, and undoing
@@ -176,7 +215,7 @@ annotations and the form are read again a moment after `.undone`, and <doc:UndoA
 | actions | | `.executed`, `.openSequenceCompleted`, `.diagnosticReported`, `.scriptDiagnosticReported`, `.scriptFailed` |
 | shell | | `.surfaceOpened`, `.surfaceClosed`, `.menuOpened`, `.menuClosed` |
 
-`.resynced` means "read it all again": the first load, a change too broad to list, or an undo or redo that brought
+`.resynced` means "read it all again": the first load, a change too broad to list, a repaired form, or an undo or redo that brought
 back an annotation or a page. Stamps, commands,
 translations and panes have streams for the whole viewer, which finish with it and not with a document.
 
@@ -185,10 +224,12 @@ translations and panes have streams for the whole viewer, which finish with it a
 Outline and attachment changes carry an `origin`, a ``DocumentEventOrigin``. Its `kind` is always
 `.local` here: sync carries only annotations, so no outline or attachment change arrives as `.remote`. When one write
 makes several events, they share a `transaction` with an `index` and a `count`, so you can wait for the last.
-An event caused by an undo has `undoOf` set. Form events have the same as text, in `originJson`.
+An event caused by an undo has `undoOf` set. `at` is the time, as ISO 8601 text, `sessionId` names the open document, and `subject` is
+`nil` for a change made here. Form events have the same as text, in `originJson`.
 
 Annotation, metadata and redaction events have no origin. To send only this person's annotation edits
-somewhere, use ``ClientDocumentSync/observeChanges()``, which leaves out what sync applied.
+somewhere, use ``ClientDocumentSync/observeChanges()``, which leaves out what sync applied. To show who made one, compare the
+annotation's author, or `userId` in its fields, with the identity you gave the viewer.
 
 ## Errors
 
@@ -207,12 +248,23 @@ matching.
 | ``PDFError/Code/unsupported`` | The plugin isn't in the config, or the engine can't do this | Add the plugin |
 | ``PDFError/Code/notFound`` | No such document, page, annotation or field | Read the list again: yours is old |
 | ``PDFError/Code/notReady`` | The document is loading, locked or failed | Wait for `.opened`, or unlock it |
-| ``PDFError/Code/invalidInput`` | An argument is wrong, a scope name is unknown, input is past a size limit, or a URL didn't return a PDF | Fix the input. A retry fails the same way |
-| ``PDFError/Code/conflict`` | The document changed under the call, or its state doesn't allow it now | Read again, then retry once |
+| ``PDFError/Code/invalidInput`` | An argument is wrong, a scope name is unknown, input is past a size limit, a URL didn't return a PDF, or a part of the file is too damaged to use | Fix the input. A retry fails the same way |
+| ``PDFError/Code/conflict`` | The document changed under the call, or its state doesn't allow it now | Read again, then retry once. If it still fails, see below |
 | ``PDFError/Code/instanceClosed`` | The document or the viewer is closed | Drop the capability |
 | ``PDFError/Code/operationCancelled`` | Your task was cancelled | Nothing. Don't show it |
 | ``PDFError/Code/operationFailed`` | Anything else, and opening bytes that aren't a PDF | Show a message and log `detail` |
 | ``PDFError/Code/invalidState`` | A value didn't survive the trip across the boundary | Report it: it's a bug in the bindings |
+
+Two of them deserve words of your own in an editor that several people use:
+
+@Snippet(path: "EmbedPDF/Snippets/Concepts/ExplainARefusedEdit")
+
+A document can't grow without end: once its object numbers pass 8,000,000, a create throws ``PDFError/Code/conflict``
+however often you retry. The way
+out is a `.rewrite` save: open that file, and go on in it.
+
+The package keeps no log. What you don't await arrives on ``PDFViewer/observeReportedErrors()``, timing goes to the
+signposts below, and the render plugin writes its warnings to standard error.
 
 A synced document has codes of its own:
 
@@ -242,6 +294,9 @@ saving, and the long reads and writes of search, render, outline, attachments, p
 metadata, selection, annotations, forms, redaction, measurement, stamps and signatures all pass
 your cancel on. The call then throws ``PDFError/Code/operationCancelled``.
 
+A cancelled edit may already be in the document, if the engine had taken it before the cancel arrived. Read
+again before you repeat it, or you can end up with two.
+
 The other calls run to completion once they've started, because the engine has no way to
 abandon them.
 
@@ -261,13 +316,18 @@ pass, and `resetSettings()`, which goes back to the config. This one shows two f
 
 @Snippet(path: "EmbedPDF/Snippets/Concepts/ChangeSettingsLater")
 
-Stage settings belong to one document. The others apply to every document the viewer has, whichever
+Stage settings belong to one document, and a document you open later starts with those of the config, not with what you
+changed in another. The others apply to every document the viewer has, whichever
 document's capability you changed them through. The viewer's own ``PDFViewer/settings()`` are three
 colors for your interface to read. For a calm reading screen, keep that layout, leave `.tools` out of
 the reader's features, and restore the last position as `EmbedPDFUI`'s reader guide shows.
 
+Only the stage and the history report a change, as `.settingsChanged`. For any other plugin, read `settings()` again on
+``PDFViewer/observeStateRevisions()``. A new language does send `.localeChanged`. Turning a command off sends nothing.
+
 What you can't change is the set of plugins, the scope and the identity. For those, create another
-viewer. ``FormCapability/updateSettings(_:)`` with new tools, and turning JavaScript on or off with
+viewer. It starts empty: save the open documents, open them again in it, and expect the undo history and the reader's
+place to be gone. ``FormCapability/updateSettings(_:)`` with new tools, and turning JavaScript on or off with
 ``ActionsCapability/updateSettings(_:)``, reach only documents you open afterwards.
 
 ## Your own additions

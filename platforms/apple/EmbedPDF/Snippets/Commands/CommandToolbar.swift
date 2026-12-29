@@ -27,7 +27,7 @@ struct CommandReaderScreen: View {
               Task { await run(command.id) }
             }
             .disabled(!command.enabled)
-            .help(command.disabledReason ?? command.label)
+            .help(command.disabledReason ?? ([command.label] + command.shortcuts.prefix(1)).joined(separator: "  "))
           }
         }
     }

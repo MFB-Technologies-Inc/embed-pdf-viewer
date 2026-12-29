@@ -13,7 +13,8 @@ file URL to write the copy to:
 Each open makes a tab in the viewer and returns its ``DocumentInfo``. A tab is loading, locked,
 ready or failed, and `status` says which. The viewer keeps failed and locked tabs, so
 ``PDFViewer/documents()`` lists them beside the ready ones. The viewer makes up the `id`, and no open takes one of
-yours, so keep a table from your own key to the `id` if you need one.
+yours, so keep a table from your own key to the `id` if you need one. Take the `id` from the ``DocumentInfo`` the open returns:
+while a tab loads, ``PDFViewer/documents()`` can list it under a temporary one. Its `pageCount` is 0 until it's ready.
 
 There are three ways in:
 
@@ -36,6 +37,10 @@ There are three ways in:
 > `stopAccessingSecurityScopedResource()` after the open returns; the whole file has been read by then.
 
 @Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/OpenAPickedFile")
+
+A PDF dropped on the reader takes the same access:
+
+@Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/OpenADroppedFile")
 
 `activate` makes the new tab the active one, which the calls that take an optional document act
 on when you pass `nil`. <doc:SeveralDocuments> has tabs, panes and opening a list of files.
@@ -70,7 +75,7 @@ let viewer = try PDFViewer(
 ``ViewerConfigBuilder/identity(_:)`` says who the user is. New annotations carry the name and the
 `groupId`, a rule ending in `:self` is checked against the `userId`, and a ``SyncStorage`` keeps its
 data under the `userId`. A `:group=<id>` rule looks at the annotation's group, not at the user's
-`groups`. The package takes your word for all of it, so sign the user in yourself.
+`groups`. The package takes your word for all of it, so sign the user in yourself. No call gives the identity back, so keep your own copy.
 
 ``ViewerConfigBuilder/scope(_:)`` says what they may do, and `nil` follows the PDF's own restrictions.
 Neither can change after the viewer is made, and no open takes its own. A document that needs another
@@ -85,14 +90,16 @@ A wrong password, or none, doesn't fail the open. The document opens locked, and
 ``PDFError/Code/permissionDenied`` ("incorrect document password") and the tab stays locked.
 
 Read the document again after unlocking, with ``PDFViewer/document(id:)``: the ``DocumentInfo``
-you hold is a snapshot, and its `status` still says locked.
+you hold is a snapshot, and its `status` still says locked. This asks until the document opens or the user gives up:
+
+@Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/AskForThePassword")
 
 Until then a locked document refuses nearly everything. Its page list is empty, ``PDFViewer/allows(_:in:)``
 answers `false`, and saving it or asking for a plugin's capability throws ``PDFError/Code/notReady``.
 
 A PDF can have two passwords, and either one opens it. The user password leaves the file's restrictions
 in force, such as no printing or no copying. The owner password lifts them. The package doesn't say which
-one it got, so ask ``PDFViewer/allows(_:in:)`` for what you need. To go from the user password to the
+one it got, nor which one a locked document waits for, and can't insist on the owner's. Ask ``PDFViewer/allows(_:in:)`` for what you need. To go from the user password to the
 owner's, close the document and open it again: ``PDFViewer/unlock(_:password:)`` on an open document
 throws ``PDFError/Code/invalidInput``.
 
@@ -106,6 +113,9 @@ your app keeps files. ``SaveMode`` picks how:
 - `.rewrite` writes a fresh, smaller file without the revision history. A signed document refuses
   it with ``PDFError/Code/permissionDenied``.
 
+Stay with `.incremental` unless old content has to go or the file has to shrink. It's the faster one, and leaves everything you didn't
+touch as it was.
+
 > Warning: An `.incremental` file still holds the document as you opened it. Redacted text, a deleted
 > page, a removed attachment and an old author name are all in there, and PDF tools can get them back.
 > Don't hand out the original or a ``PDFViewer/saveLayer(_:)`` pair either, which includes it. A
@@ -114,8 +124,10 @@ your app keeps files. ``SaveMode`` picks how:
 > how to get each out.
 
 A document you haven't changed saves incrementally as the exact bytes you opened, unless the file has stray bytes
-before its `%PDF-` header: the save leaves those out. A `.rewrite` never gives the same bytes, not even twice in a row,
-so don't compare its bytes or hashes to find changes.
+before its `%PDF-` header: the save leaves those out. Adding a mark and deleting it again saves as the bytes you
+opened too. Two edits leave a few hundred bytes behind even when you take them back, by hand or with undo: a text box
+in a PDF without form fonts, and turning a page that doesn't state its rotation. A `.rewrite` never gives the same bytes, not even twice in a row,
+so don't compare bytes or hashes to find changes.
 
 Saving needs the ``DocumentPermission/download`` permission, which
 ``PDFViewer/canDownload(_:)`` asks about. Cancelling the task throws
@@ -123,7 +135,8 @@ Saving needs the ``DocumentPermission/download`` permission, which
 
 ``PDFViewer/saveLayer(_:)`` is the other way out: an artifact that holds only your edits, which
 needs its original PDF to open again. It's smaller to store than a full save when the base PDF
-is kept elsewhere anyway. The cost is that the artifact is useless without that exact base.
+is kept elsewhere anyway. The cost is that the artifact is useless without that exact base. It works on any open document,
+changed or not, so there's no special way to start one. Two documents over the same base each keep it in memory.
 
 A save doesn't end the editing. The document stays open with its undo history, and every save writes
 the document as it stands then. A second `.incremental` save holds the first one's edits too: it
@@ -178,6 +191,10 @@ the flag alone. It finishes that input, waits for edits that are still running a
 ``DocumentPermission/download`` permission: where ``PDFViewer/canDownload(_:)`` is `false`, go by the flag.
 Text in an editor of your own is yours to send first.
 
+Hand its answer to a dialog when the user closes a document:
+
+@Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/AskBeforeClosing")
+
 Run the saves of one document one after another, as the sample does. Two that overlap can finish in either
 order, and then the older bytes replace the newer ones. An upload to your server needs the same queue.
 
@@ -201,6 +218,15 @@ To replace the stored PDF, send what ``PDFViewer/save(_:mode:)`` returns. To sto
 leave the original PDF where it is, store the ``PDFViewer/saveLayer(_:)`` artifact beside it, and
 reopen the pair with `open(base:layer:name:password:activate:sync:syncStorage:annotationNamePrefix:)`.
 
+An upload is a `PUT` with the bytes as its body:
+
+@Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/UploadASave")
+
+In the sample that tracks unsaved changes, call it where `write(_:to:)` writes the file. When it throws, the
+sample sets the unsaved flag again, so a failed upload still counts as unsaved. The next save waits until this
+one ends. That's why the request has a `timeoutInterval`, which ends an upload that has stopped moving. For a limit on the
+whole upload, use a session with a `timeoutIntervalForResource`.
+
 ### Share or export it
 
 The bytes go through the system's own controls. `ShareLink` covers mail, AirDrop and other apps, and
@@ -209,7 +235,8 @@ The bytes go through the system's own controls. `ShareLink` covers mail, AirDrop
 @Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/ShareASavedCopy")
 
 You choose the file name. ``DocumentInfo``'s `name` is a good start when you passed one to the open, but
-it can be `nil`, and nothing adds `.pdf` to it.
+it can be `nil`, and nothing adds `.pdf` to it. When the user cancels the export, nothing was written, so clear an unsaved flag only
+in its success result.
 
 Text the form refuses, or can't write, isn't in the copy. The export button says so, except for one from a
 page that has scrolled away that the form has since forgotten, as above. A share sheet has no place for a message, so check the
@@ -223,11 +250,17 @@ opened it with the owner password. The sample prints an extract of the pages the
 
 @Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/PrintASavedCopy")
 
+With the actions plugin, print inside ``ActionsCapability/runDocumentVerb(_:operation:)`` with `.print`, so that the PDF's own
+actions before and after printing run. Save before that call: a save inside it never returns.
+
 Check first: the system doesn't know your scope, and an extract no longer carries the PDF's restrictions.
 ``DocumentPermission/print`` alone allows only pictures of the pages at 150 DPI.
 ``DocumentPermission/printHigh`` allows full quality, and printing the PDF itself takes
 ``DocumentPermission/download`` as well. Where a document grants less than that, render the pages
-(<doc:Rendering>) and print the images.
+(<doc:Rendering>) and print the images. That takes `doc.render` too: a scope with `doc.print` alone can't make the pictures.
+
+A `scale` of the DPI divided by 72 gives a print resolution, so 150 DPI is about 2.08 and 300 DPI about 4.17. An A4 page at 300 DPI
+takes about 35 MB, and a large drawing far more, so limit the `width` to the paper's.
 
 To print some of the pages, pass only those to ``PageEditCapability/extract(_:)`` and print the PDF it returns. They
 come out in the order you list them. To print without the annotations, render the pages with
@@ -235,7 +268,8 @@ come out in the order you list them. To print without the annotations, render th
 of real text.
 
 A rendered picture shows what the screen does. An annotation whose `print` flag is off is in it, and a print-only one,
-with `noView`, isn't. No render option changes that, so print the PDF when those flags matter.
+with `noView`, isn't. Nor is a layer the PDF shows only on paper, such as a watermark. No render option changes that, so print the PDF
+when those matter.
 
 > Important: An extract shows layers the PDF hides, such as an answer layer or an older revision of a
 > drawing. If your protected documents have layers, print rendered pages instead.
@@ -247,7 +281,7 @@ with `noView`, isn't. No render option changes that, so print the PDF when those
 
 ``PDFViewer/close(_:)`` closes one tab in any state; closing a loading tab cancels its load.
 Unsaved edits are gone, and the tab's capabilities throw ``PDFError/Code/instanceClosed`` from
-then on. ``PDFViewer/closeAll()`` closes every tab in order.
+then on. Closing a tab that's already closed does nothing. ``PDFViewer/closeAll()`` closes every tab in order.
 
 ## Fetch documents yourself
 

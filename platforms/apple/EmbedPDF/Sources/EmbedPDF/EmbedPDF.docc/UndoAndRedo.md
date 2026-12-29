@@ -26,6 +26,12 @@ and ``OutlineCapability/refresh()`` for where bookmarks go.
 someone changed since, through sync or a later change that isn't a step, is left as it is and counted.
 Tell the user when it isn't `0`.
 
+An annotation you added stays when someone changed or answered it since, through sync or with `history: false`, and an
+inserted page stays when it got an annotation that way. A reorder goes back beside the old neighbors, except for what was moved since. Undoing a deletion brings an annotation back
+as it was: the same ref, its replies and its author. Its place in the order is right in the file, but
+``AnnotationCapability/list(_:)`` and ``AnnotationCapability/hitTest(at:on:)`` treat it as the one in front until you call
+``AnnotationCapability/refresh()``.
+
 `.undoFailed` has a `reason`. After `.refused` the step is still there and you can try again.
 An undo needs the permission its change needs: someone who may add annotations but not delete them can't undo
 adding one, though ``HistoryCapability/canUndo()`` is `true`.
@@ -36,7 +42,9 @@ before it.
 
 One call is one step. A call that takes a list, such as deleting five pages or attaching three files,
 is one step for all of them. Typing in one place joins into one step. Scrolling, zooming and selecting
-aren't changes, so they aren't steps.
+aren't changes, so they aren't steps. Some calls that find nothing to change aren't steps either, such as a reset of form fields that are
+at their defaults. ``AnnotationCapability/update(_:_:history:)-(AnnotationRef,AnnotationPatch,Bool)`` always is, even with the values the annotation already has, and so
+are a reorder to the same place and a status it already has.
 
 A few calls make several steps:
 
@@ -51,7 +59,7 @@ So a highlight over three pages takes three undos. A call that makes 100 steps o
 earlier step out of a history with the default limit.
 
 You can't group calls into one step. When an edit of yours takes several calls, it takes as many undos,
-so prefer a call that does it in one step.
+so prefer a call that does it in one step. Nor can you take back one earlier change by itself: `undo()` takes the newest step.
 
 ## What can't be undone
 
@@ -59,6 +67,7 @@ so prefer a call that does it in one step.
 |---|---|
 | metadata, standard fields and your own keys | not a step; earlier steps stay |
 | ``FormCapability/setButtonImage(_:image:)`` | not a step; earlier steps stay |
+| ``SignatureCapability/addValidationInfo(_:)`` | not a step; earlier steps stay, unless `documentTimestamp` is set, which signs the file and ends it |
 | an annotation change made with `history: false` | not a step; earlier steps stay |
 | applying redactions | ends it: every earlier step is gone |
 | completing a signature | ends it |

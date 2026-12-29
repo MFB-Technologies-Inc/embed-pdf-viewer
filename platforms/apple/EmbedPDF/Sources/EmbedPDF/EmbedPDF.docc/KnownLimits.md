@@ -14,6 +14,7 @@ Each row names the article with the details, and the workaround when there is on
 | A render is pixels on opaque white, with no image encoder | Encode the `CGImage` with ImageIO: <doc:Rendering> |
 | No server engine | The engine runs on the device only: <doc:Security> |
 | No call adds, changes or removes a password | None: <doc:OpeningAndSaving> |
+| A thumbnail's long side is always 512 pixels | Render the page at the scale you want: <doc:Rendering> |
 | A signed document refuses a `.rewrite` save | Extract the pages: <doc:Pages> |
 | A redacted document can still hold some of what was removed, also after a rewrite | Delete the annotations and replies under the marks before you apply, then share an extracted copy: <doc:Redaction> |
 | In some files, redacted words, pictures or drawings stay where the page no longer shows them, also in an extracted copy | Share pictures of the pages: <doc:Redaction> |
@@ -39,7 +40,8 @@ device. <doc:FreeText> has the names you can use.
 Page labels, page boxes, tab order and named pages aren't exposed, and nothing converts to the PDF's own
 bottom-up coordinates (<doc:Concepts>). A document has one stage, so it can't show in two independent
 views. The reader has no scrollbars, no dark pages and no lock for a view setting: <doc:ViewingPages> and
-<doc:Theming> say what you can change.
+<doc:Theming> say what you can change. It always draws the annotations the user may see, and it can't hand
+its page pictures to a drawing layer of yours: <doc:Rendering> has the calls to draw pages yourself.
 
 The zoom tool does nothing until you add a handler for it: <doc:ViewingPages>.
 
@@ -51,7 +53,7 @@ The zoom tool does nothing until you add a handler for it: <doc:ViewingPages>.
 |---|---|
 | Separate calls can't be joined into one undo step | <doc:UndoAndRedo> |
 | Listing thousands of annotations takes seconds | List the pages you show, or read an export: <doc:Annotations> |
-| No check that a value is unchanged before a write, and no operation id for a safe retry | Read again before you write: <doc:UndoAndRedo> |
+| No check that a value is unchanged before a write, and no operation id for a safe retry. The form import takes an `opId`, but only to name it in its events | Read again before you write: <doc:UndoAndRedo> |
 | Metadata edits, a form repair and applied redactions can't be undone | <doc:UndoAndRedo> |
 | An attached file's bytes and a placed stamp's picture can't be replaced | Delete it and add another: <doc:Annotations>, <doc:Stamps> |
 | No way to draw an annotation yourself in place of the engine | Lay a view over the page: <doc:ViewingPages> |
@@ -95,6 +97,10 @@ panels for comments, styles, stamps, signatures or page organizing. The articles
 each. Only `HistoryControls` and `AttachmentPanel` bind keys: <doc:Commands>.
 
 VoiceOver can't read a page's text, its drawn annotations or its links. Form fields have labels.
+
+The viewer's setup takes no commands of your own, and no colors or fillable fields for forms. Register the commands, and
+call ``FormCapability/updateSettings(_:)``, once the viewer or document is open: <doc:Commands> and
+<doc:FormsAndSignatures>.
 
 You can't write a plugin of your own. Commands, tools, action executors and overlays are the places to
 add behavior: <doc:Concepts>.
