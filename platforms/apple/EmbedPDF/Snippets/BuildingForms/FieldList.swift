@@ -32,7 +32,7 @@ struct FieldList: View {
   private func follow() async throws {
     let form = try await session.viewer.form(for: session.document)
     let annotations = try await session.viewer.annotations(for: session.document)
-    // Unlike the form's events, this also reports an added box and an undone delete.
+    // Unlike the form's events, this also reports an undone delete.
     let changes = annotations.drafts.overlayChanges
     try await load(form)
     for await _ in changes { try await load(form) }

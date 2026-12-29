@@ -165,7 +165,7 @@ struct FormDesigner<Settings: View>: View {
   }
 
   private func design(_ on: Bool, with tools: ToolModel) async {
-    // Text still in an open editor would be lost with it.
+    // Writes the text in an open editor before the fields stop taking input.
     if on { await session?.form?.commitDrafts() }
     await tools.activate(on ? .formEdit : .pointer)
   }

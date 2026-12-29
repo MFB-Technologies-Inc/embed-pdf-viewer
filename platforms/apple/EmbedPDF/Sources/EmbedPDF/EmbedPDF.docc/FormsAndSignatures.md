@@ -13,8 +13,8 @@ document's AcroForm. The form is read after the document opens: until that's don
 
 Ask `status()` before you tell people that a PDF has no form. `.forbidden` means this user may not read it
 (no `doc.forms.read`), and `.error` that reading it failed, so offer to try again with `refresh()`. `.idle` means
-nothing has read it yet. In each of these `fields(_:)` is empty as well, and
-``FormCapability/validate()`` answers that the form is valid. A PDF without a form is `.ready` with an empty list, and
+nothing has read it yet. Until a read has worked, `fields(_:)` is empty in each of these, and
+``FormCapability/validate()`` answers that the form is valid. When a later read fails, both still answer from the last one that worked. A PDF without a form is `.ready` with an empty list, and
 its `formKind` below is `.none`.
 
 This page covers reading and filling. <doc:BuildingForms> creates and changes fields,
@@ -66,8 +66,8 @@ An option has a `label` to show, a `value` to store, and `selected` when it's ch
 same. In a box's `toggle`, use `exportValue`: `onState` is the PDF's internal name for the checked state.
 
 A field's creator has no typed member. `createdBy`, `createdAt` and `importedBy` are in
-`fieldsJson`, the engine's whole record of the field. The first two come from the ``SyncIdentity`` the viewer was built
-with, and are null for a field made without one or in another app. `importedBy` is who imported the field while keeping its
+`fieldsJson`, the engine's whole record of the field. `createdBy` is the `userId` of the ``SyncIdentity`` the
+viewer was built with, and `createdAt` is when the field was made. Both are null for a field made without a `userId` or in another app. `importedBy` is who imported the field while keeping its
 creator. The engine writes all three, you can't, and the boxes have none.
 
 Nothing in the PDF says who filled in a field. An app that needs to know has to write it down itself, for

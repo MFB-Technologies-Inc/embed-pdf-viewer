@@ -109,10 +109,11 @@ private struct OwnTextField: View {
     .onSubmit { Task { await write() } }
     .onChange(of: isFocused) {
       Task {
+        // Write first, so an action on leaving the field sees the new value.
+        if !isFocused { await write() }
         if let widget = item.annotationRef {
           try? await form.notifyWidgetEvent(item.fieldRef, widget: widget, event: isFocused ? .focus : .blur)
         }
-        if !isFocused { await write() }
       }
     }
     // Another box of the field, a script or an undo can change the value.

@@ -62,8 +62,8 @@ A text field, a dropdown or a checkbox takes more boxes the same way, on any pag
 same value. A checkbox's new box gets the first one's export value unless you give it one, so the two are
 checked together. One whose export value is already the checked one starts checked.
 
-A box added without a place takes the look and size of the field's last box on that page and
-continues the row or column. At the page's edge a new row or column starts. On a page where the field has
+A box added without a place takes the size of the field's last box on that page and continues the row or column. Its
+colors and font are those of the field's last box, whatever page that's on. At the page's edge a new row or column starts. On a page where the field has
 no box yet, leaving out the place throws ``PDFError/Code/invalidInput``.
 
 An image field is a push button that takes a picture, for a logo, a photo or initials:
@@ -78,7 +78,7 @@ button share it, and one added later gets it too, on an image field with the sam
 
 To turn a button you already have into an image field, in Acrobat too, update it with
 `FormFieldPatch(takesImage: true)`, and set its box's `layout`. `false` turns it back. Although it stores
-a script, this needs `doc.forms.modify` only.
+a script, the `takesImage` update needs `doc.forms.modify` only. Setting the `layout` needs `doc.annotate.modify` too.
 
 That script, on the click of every box, is all that makes an image field: not the name, the `layout` or a picture.
 So `takesImage` throws for a button without a box, and changing or removing the `activate` action of one box
@@ -114,8 +114,9 @@ Without `widgets` the field stands on no page until you add a box.
               "rect": {"x": 72, "y": 200, "width": 120, "height": 24}}]}
 ```
 
-An entry of `widgets`, or a `placementJSON`, takes everything in "The look of a box" below, its
-`rotation` and `actions` included. So a button can work from the start:
+An entry of `widgets`, or a `placementJSON`, takes the keys in "The look of a box" below, `rotation` and
+`actions` included, but not `hidden`, `noView`, `print` or `readOnly`. Those are ignored without an error, so set them
+with ``FormCapability/updateWidget(_:_:)`` afterwards. A button can work from the start:
 
 @Snippet(path: "EmbedPDF/Snippets/BuildingForms/AmountsAndButtons", slice: "button")
 
@@ -140,7 +141,7 @@ of its own.
 
 Use the `form…` tools for an ordinary form. The `signer…` tools are for a document you send out to
 be signed: each sets the field's purpose, draws no border, and makes the field required.
-A field from a `form…` tool isn't required, and its white box with a gray border of 1 point prints. An empty one from
+A field from a `form…` tool isn't required, and its box prints: white, or light gray for a push button, with a gray border of 1 point. An empty one from
 a `signer…` tool prints nothing. These are only settings, so you can turn either kind of field into the other later.
 
 | Tool | Places | Click size |
@@ -481,8 +482,9 @@ field copied together become one new field with all of them.
 
 Both return the new `fields` and `widgets`, and in `droppedJson` what was left out and why, with the reasons
 <doc:FormData> lists. A date or time format comes along even without `doc.forms.script`. A ref
-the form doesn't have throws ``PDFError/Code/notFound``, and then nothing is copied. One call takes at most 10,000 fields
-or boxes.
+the form doesn't have throws ``PDFError/Code/notFound``, and then nothing is copied. Copy a few hundred
+fields at a time at most: 500 copies of one field took about 30 seconds on a Mac, and 2,000 fields about 4 minutes. More than
+10,000 fields in one `duplicate` are refused, but only after a long wait.
 
 ### The same field on every page
 
@@ -533,7 +535,7 @@ or signature fields. It answers what it did as JSON:
 ```
 
 In order: whether the PDF got a form it didn't have, the fields and boxes put into it, the fields that couldn't be, the
-boxes drawn, and whether the flag was cleared. A second repair finds nothing to do, so it's safe to run on every file.
+boxes drawn, and whether the flag was cleared. There's also a `meta` member, which you can ignore. A second repair finds nothing to do, so it's safe to run on every file.
 
 > Warning: A repair can't be undone, and it clears the undo history. Run it right after opening.
 
