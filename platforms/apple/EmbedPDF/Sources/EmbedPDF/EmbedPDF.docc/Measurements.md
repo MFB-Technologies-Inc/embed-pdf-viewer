@@ -16,7 +16,9 @@ install the plugin with `PDFReaderModel(configure: { $0.measurement(MeasurementC
 ## Set the scale
 
 Each page has its own scale. A page without one measures in the default, 1:1 in metres, which is the size
-on paper. `defaultScale` in ``MeasurementConfig`` changes that.
+on paper. `defaultScale` in ``MeasurementConfig`` changes that: `.metric`, `.imperial` for 1:1 in feet, or
+`.measure(measure:)` with a ``PdfMeasurement`` of your own. For drawings in feet, build the viewer with
+`measurement(MeasurementConfig(defaultScale: .imperial))`.
 
 | Call | Use it when |
 |---|---|
@@ -78,7 +80,9 @@ it. `fraction` and `precision` say how the last one is written.
 ``MeasurementCapability/measureDistance(on:from:to:)`` and ``MeasurementCapability/measureArea(on:vertices:)``
 give a value without creating anything, for a label that follows a drag. For an existing annotation, call
 ``MeasurementCapability/readout(_:)-(AnnotationInfo)``. A ``MeasurementReadout`` has the `value`, the written
-`label`, and for an area the label of its `perimeter`.
+`label`, and for an area the label of its `perimeter`. This panel shows the selected one:
+
+@Snippet(path: "EmbedPDF/Snippets/Measurements/ShowSelectedValue")
 
 No call writes a number of your own, such as the total of several walls, the way a scale does. Add up the `value`s
 and write the text yourself, but only for measurements with the same unit. Each `value` is in the first unit of that
