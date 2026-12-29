@@ -35,10 +35,14 @@ val note = viewer.annotations(document).create(
 | Field | What it is |
 | --- | --- |
 | `rect` | Where the icon goes |
-| `icon` | `COMMENT`, `KEY`, `NOTE`, `HELP`, `NEW_PARAGRAPH`, `PARAGRAPH` or `INSERT` |
-| `color`, `opacity` | How the icon looks |
+| `icon` | `COMMENT`, `KEY`, `NOTE` (the default), `HELP`, `NEW_PARAGRAPH`, `PARAGRAPH` or `INSERT` |
+| `color`, `opacity` | How the icon looks. Its outline is black or white, whichever stands out from the color. |
 | `contents` | The comment |
-| `open` | Whether other PDF apps show the comment's window when the file opens |
+| `open` | Whether other PDF apps show the comment's window when the file opens. `false` by default |
+
+The icon fills `rect`, so a larger one draws it larger and one that isn't square stretches it. 20 by 20 points is the
+usual size. A note from another app with an icon that isn't in this list reads and draws as `note`. The kind is
+`AnnotationSubtype.TEXT`, or `text` in JSON. `FREE_TEXT` is the text box.
 
 For most other annotations, `contents` is the comment as well: set it when you create a highlight
 or a rectangle, or later with `threads.setText(text, ref)`. Two kinds differ. A text box's `contents` is
@@ -64,8 +68,10 @@ val comment = AnnotationRichText(
 viewer.annotations(document).update(note, NoteAnnotationPatch(richText = Nullable.Value(comment)))
 ```
 
-A comment isn't drawn on the page, so its fonts and sizes are only a hint to the app that shows it.
-Your own list gets plain text from `contents`. For the styles, read the annotation's rich text.
+A comment isn't drawn on the page, so its fonts and sizes are only a hint to the app that shows it. Most PDF apps show
+the bold, italic, underline, strikethrough and color in a font of their own.
+Your own list gets plain text from `contents`. For the styles, read the annotation's rich text, which is `null` for a
+plain comment. `richText = Nullable.Clear` in a patch keeps the words and drops the styles.
 `setText` puts in new words and drops the bold, italic and other styles inside the old ones.
 
 ## List the comments
@@ -90,7 +96,8 @@ val threads = annotations.threads.threads().filter { thread ->
 
 Threads come in reading order: by page, then from the top. Each `AnnotationCommentThread` has:
 
-- `root`, the annotation the thread is about, and `replies`, oldest first. Both are comments with an
+- `root`, the annotation the thread is about, and `replies`, oldest first. A reply to a reply, as another app can write
+  it, is in the same list. Both are comments with an
   `author`, `contents` and `modifiedAt`, a date in ISO 8601 form.
 - `status`, the latest review state anyone set, in lowercase such as `accepted`, or `null`.
 - `markedBy`, who ticked the thread off: user ids, or the author's name for someone without an id. To
@@ -143,8 +150,8 @@ annotations.selection.select(listOf(target.annotationRef))
 This needs the `stage` plugin, which a reader already has.
 
 To go the other way and show a thread in a sheet when the user selects an annotation, look it up on
-`AnnotationEventSelectionChanged`. `thread(ref)` takes any annotation in the thread, a reply
-included:
+`AnnotationEventSelectionChanged`. `thread(ref)` takes any annotation in the thread: a reply, or the note behind a
+review state or a mark, included:
 
 <!-- sample: Comments.kt#selected -->
 ```kotlin
@@ -154,6 +161,66 @@ val thread = annotations.selection.refs()
     .mapNotNull { annotations.threads.thread(it) }
     .distinctBy { it.root.annotationRef }
     .singleOrNull()
+```
+
+A tap on a note only selects it, and nothing opens. This reader shows the comments in a card beside whatever is
+selected, and the card goes away with the selection. The page's edge cuts off a card that's too tall:
+
+<!-- sample: Reviews.kt#thread-card -->
+```kotlin
+/** A reader that shows the selected annotation's thread in a card beside it. */
+@Composable
+fun ThreadCardReader(model: PdfReaderModel, modifier: Modifier = Modifier) {
+    val phase by model.phase.collectAsState()
+    val session = (phase as? PdfReaderModel.Phase.Ready)?.session
+    val shown by produceState<Pair<AnnotationInfo, AnnotationCommentThread>?>(null, session) {
+        value = null
+        if (session == null) return@produceState
+        try {
+            val annotations = session.viewer.annotations(session.document)
+            suspend fun read() {
+                val thread = threadOfTheSelection(session.viewer, session.document)
+                value = thread?.let { annotations.get(it.root.annotationRef) }?.let { it to thread }
+            }
+            coroutineScope {
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    annotations.observeEvents().collect { event ->
+                        when (event) {
+                            is AnnotationEventSelectionChanged, is AnnotationEventCreated, is AnnotationEventUpdated,
+                            is AnnotationEventDeleted, is AnnotationEventResynced,
+                            -> read()
+                            else -> Unit
+                        }
+                    }
+                }
+                read()
+            }
+        } catch (e: PdfException) {
+            Log.w("Reader", e.detail) // the document closed, say
+        }
+    }
+    PdfReader(
+        model,
+        modifier,
+        pageOverlay = { visiblePage, document ->
+            val info = document.pageInfo(visiblePage)
+            val (annotation, thread) = shown ?: return@PdfReader
+            if (info == null || annotation.page != visiblePage.page) return@PdfReader
+            val rect = visiblePage.localRect(annotation.rect, info)
+            val height = visiblePage.transform.viewHeight.toFloat()
+            val left = rect.left.coerceAtMost(visiblePage.transform.viewWidth.toFloat() - 240).coerceAtLeast(0f).dp
+            // Under the annotation in the upper half of the page, and over it in the lower half.
+            val above = rect.centerY() > height / 2
+            Box(Modifier.fillMaxSize(), contentAlignment = if (above) AbsoluteAlignment.BottomLeft else AbsoluteAlignment.TopLeft) {
+                Card(Modifier.absoluteOffset(left, if (above) (rect.top - height).dp else rect.bottom.dp).width(240.dp)) {
+                    for (comment in listOf(thread.root) + thread.replies) {
+                        Text("${comment.author ?: "No name"}: ${comment.contents ?: "no comment"}", Modifier.padding(8.dp))
+                    }
+                }
+            }
+        },
+    )
+}
 ```
 
 ## Reply and resolve
@@ -188,6 +255,7 @@ val reply = annotations.create(
     page = answered.page, // a reply on another page throws invalid-input
 )
 ```
+
 To take a reply out of its thread, patch it with `common = AnnotationCommonFields(reply = Nullable.Clear)`. It stays
 as a note of its own.
 
@@ -198,8 +266,46 @@ state notes from `annotations.list()`: those whose `details` is an `AnnotationIn
 `stateModel` `review`. Each has its `state`, `author` and `modifiedAt`, and `inReplyTo` leads to the
 comment, or to an earlier state.
 
+This gets the latest of each:
+
+<!-- sample: Comments.kt#latest-verdicts -->
+```kotlin
+val annotations = viewer.annotations(document)
+val root = annotations.threads.thread(comment)?.root?.annotationRef
+val latest = mutableMapOf<String, String>()
+// A state can answer the one before it instead of the comment, so ask which thread each is in.
+for (note in annotations.list().sortedBy { it.modifiedAt ?: 0 }) {
+    val state = note.note?.takeIf { it.stateModel == "review" }?.state ?: continue
+    if (annotations.threads.thread(note.annotationRef)?.root?.annotationRef != root) continue
+    latest[note.author ?: "unknown"] = state
+}
+val verdicts = latest.filterValues { it != "none" } // "none" takes a state back
+```
+
+A state another app made up reads as it was written. To write one of your own, create the note yourself with both `state`
+and `stateModel` in its `NoteAnnotationDraft`: without the model, a state that isn't standard throws `invalid-input`.
+
 `setMarked(true, ref)` is a tick for each person, for "I've seen this". It doesn't change the
 `status`.
+
+### Tell people about an answer
+
+<!-- sample: Comments.kt#answers -->
+```kotlin
+val annotations = viewer.annotations(document)
+annotations.observeEvents().filterIsInstance<AnnotationEventCreated>().collect { created ->
+    val answer = created.event.annotationInfo
+    // Review states and marks answer a comment too. Parts of a group name another annotation as well.
+    if (answer.inReplyTo == null || answer.note?.stateModel != null) return@collect
+    val thread = annotations.threads.thread(answer.annotationRef) ?: return@collect
+    if (thread.replies.none { it.annotationRef == answer.annotationRef }) return@collect
+    if (thread.root.author == displayName && answer.author != displayName) {
+        notify("${answer.author ?: "Someone"} answered: ${answer.contents.orEmpty()}")
+    }
+}
+```
+
+`displayName` is the user's, as in [Run a review](#run-a-review). Two people with the same name count as one here.
 
 ## Delete comments
 
@@ -299,6 +405,7 @@ private fun ThreadRow(session: PdfReaderModel.Session, thread: AnnotationComment
     }
 }
 ```
+
 Show it with `val threads by rememberComments(session)` and `CommentsPanel(session, threads.orEmpty())`. The dates are
 in UTC as the file has them: format them for your users.
 
@@ -308,10 +415,12 @@ in UTC as the file has them: format them for your users.
 
 | Answer | True when the user may |
 | --- | --- |
-| `canReply`, `canSetStatus` | Create annotations (`annotations:create`), so they're also true for a link, which takes no reply. They can reply to other people's comments even when they can't edit them. |
-| `canEditText` | Change this comment. Never for a measurement, whose text is its value. |
-| `canDelete` | Delete this comment and every reply to it |
+| `canReply`, `canSetStatus` | Create annotations (`annotations:create`), so they're also true for a link, which takes no reply. They can reply to other people's comments even when they can't edit them. `canSetStatus` answers for `setMarked` too. |
+| `canEditText` | Change this comment (`annotations:update`), and it isn't `lockedContents`. Never for a measurement, whose text is its value. |
+| `canDelete` | Delete this comment and every reply to it (`annotations:delete`), and it isn't `locked` |
 | `canDeleteThread` | Delete every comment in the thread |
+
+A user who may only read still gets every thread. Hide the reply field and the buttons then.
 
 ## Run a review
 
@@ -451,6 +560,7 @@ private fun ReviewSide(
     }
 }
 ```
+
 The ticks aren't saved anywhere, and the row is laid out for a tablet: on a phone, put the side in a bottom sheet. A
 note from Request changes is empty until you [ask for its comment](#run-a-review), so start that as well.
 
@@ -484,4 +594,12 @@ annotations.create(
 ```
 
 An annotation has at most one, on the same page; a second is refused. A note and its popup share
-`open`: in the saved file, changing it on either changes both.
+`open`: in the saved file, changing it on either changes both. Other annotations have no `open` of their own, only their
+popup does.
+
+`update` takes a new `rect` or `open` as JSON. To put another popup in its place, delete it and create one. An
+annotation's `fieldsJson` has its popup's ref as `popup`, or `null`. After you create one, that stays `null` until you
+call `refresh()`.
+
+For readers who know PDF: a reply or a part of a group has `/IRT` and `/RT`, a popup hangs on `/Popup` and `/Parent`,
+`open` is `/Open`, a review state is `/State` with `/StateModel`, and a formatted comment is `/RC`.

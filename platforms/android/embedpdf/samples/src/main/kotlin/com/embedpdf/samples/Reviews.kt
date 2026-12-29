@@ -2,14 +2,18 @@ package com.embedpdf.samples
 
 import android.util.Log
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -24,11 +28,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.embedpdf.AnnotationCommentPermissions
 import com.embedpdf.AnnotationCommentThread
+import com.embedpdf.AnnotationEventCreated
+import com.embedpdf.AnnotationEventDeleted
+import com.embedpdf.AnnotationEventResynced
+import com.embedpdf.AnnotationEventSelectionChanged
+import com.embedpdf.AnnotationEventUpdated
+import com.embedpdf.AnnotationInfo
 import com.embedpdf.AnnotationThreadStatus
 import com.embedpdf.PdfException
 import com.embedpdf.SaveMode
@@ -36,6 +47,8 @@ import com.embedpdf.ToolId
 import com.embedpdf.annotations
 import com.embedpdf.compose.PdfReader
 import com.embedpdf.models.PdfReaderModel
+import com.embedpdf.models.localRect
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -182,5 +195,61 @@ private fun ReviewSide(
         }
         CommentsPanel(session, threads.orEmpty(), Modifier.weight(1f))
     }
+}
+// endregion
+
+// region thread-card
+/** A reader that shows the selected annotation's thread in a card beside it. */
+@Composable
+fun ThreadCardReader(model: PdfReaderModel, modifier: Modifier = Modifier) {
+    val phase by model.phase.collectAsState()
+    val session = (phase as? PdfReaderModel.Phase.Ready)?.session
+    val shown by produceState<Pair<AnnotationInfo, AnnotationCommentThread>?>(null, session) {
+        value = null
+        if (session == null) return@produceState
+        try {
+            val annotations = session.viewer.annotations(session.document)
+            suspend fun read() {
+                val thread = threadOfTheSelection(session.viewer, session.document)
+                value = thread?.let { annotations.get(it.root.annotationRef) }?.let { it to thread }
+            }
+            coroutineScope {
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    annotations.observeEvents().collect { event ->
+                        when (event) {
+                            is AnnotationEventSelectionChanged, is AnnotationEventCreated, is AnnotationEventUpdated,
+                            is AnnotationEventDeleted, is AnnotationEventResynced,
+                            -> read()
+                            else -> Unit
+                        }
+                    }
+                }
+                read()
+            }
+        } catch (e: PdfException) {
+            Log.w("Reader", e.detail) // the document closed, say
+        }
+    }
+    PdfReader(
+        model,
+        modifier,
+        pageOverlay = { visiblePage, document ->
+            val info = document.pageInfo(visiblePage)
+            val (annotation, thread) = shown ?: return@PdfReader
+            if (info == null || annotation.page != visiblePage.page) return@PdfReader
+            val rect = visiblePage.localRect(annotation.rect, info)
+            val height = visiblePage.transform.viewHeight.toFloat()
+            val left = rect.left.coerceAtMost(visiblePage.transform.viewWidth.toFloat() - 240).coerceAtLeast(0f).dp
+            // Under the annotation in the upper half of the page, and over it in the lower half.
+            val above = rect.centerY() > height / 2
+            Box(Modifier.fillMaxSize(), contentAlignment = if (above) AbsoluteAlignment.BottomLeft else AbsoluteAlignment.TopLeft) {
+                Card(Modifier.absoluteOffset(left, if (above) (rect.top - height).dp else rect.bottom.dp).width(240.dp)) {
+                    for (comment in listOf(thread.root) + thread.replies) {
+                        Text("${comment.author ?: "No name"}: ${comment.contents ?: "no comment"}", Modifier.padding(8.dp))
+                    }
+                }
+            }
+        },
+    )
 }
 // endregion
