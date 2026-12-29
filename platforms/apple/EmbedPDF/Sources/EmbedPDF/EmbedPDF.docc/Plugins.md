@@ -23,6 +23,10 @@ Its parameter list grows with every plugin we add, which is why the builder exis
 a second spelling we keep in step; a test fails when `ViewerConfig` gains a field the builder
 lacks.
 
+This one sets several things together. Some colors aren't in the configuration, so they follow once there's a viewer:
+
+@Snippet(path: "EmbedPDF/Snippets/Plugins/ConfigureSeveralPlugins")
+
 | Plugin | What it gives you | Guide |
 |---|---|---|
 | render | a page, or part of one, as an image | <doc:Rendering> |
@@ -177,7 +181,8 @@ reaches, and what needs a new viewer instead.
 ## One viewer or several
 
 One viewer holds any number of documents (<doc:SeveralDocuments>), and that's the usual choice for an
-app. Make a second one when something fixed at creation has to differ: another person's identity,
+app. Keep it, or the one `PDFReaderModel`, in the state of your app or scene, and pass it down or put it in the environment. A view that makes
+its own starts another engine. Make a second one when something fixed at creation has to differ: another person's identity,
 another scope, another set of plugins. Two viewers can run side by side and share nothing. Each has an
 engine thread of its own, and a document open in both is loaded twice, with edits that don't meet.
 

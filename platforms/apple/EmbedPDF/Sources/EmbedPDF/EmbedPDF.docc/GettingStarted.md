@@ -161,6 +161,8 @@ every plugin, its model and its view.
 
 ## Make it yours
 
+<doc:Plugins> has one configuration that sets the layout, the colors, the features and a button together.
+
 | Change | How |
 |---|---|
 | Your brand color | `AccentColor` in the asset catalog, and `.tint(_:)` for the controls (<doc:Theming>) |
