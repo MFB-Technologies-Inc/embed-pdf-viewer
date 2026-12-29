@@ -36,7 +36,7 @@ lists every case, which is what you need for an app that runs without a network.
 If you know the web viewer, a few of its options have no counterpart here:
 
 - Fonts. You can't register a font, set a fallback one or list the fonts. Text whose font isn't in
-  the PDF is drawn with a substitute, so check your own files if they use Chinese, Japanese or
+  the PDF is drawn with a substitute, and a character the substitute lacks as an empty box, so check your own files if they use Chinese, Japanese or
   Korean text without embedding the font.
 - An image encoder. A page image arrives as raw pixels, and your app encodes it.
 - A policy for editing signed documents, and a render policy.
@@ -464,10 +464,56 @@ PdfViewer(ViewerConfigBuilder().search(SearchConfig())).use { viewer ->
 }
 ```
 
+This goes from a PDF to a marked copy: it draws page 1, searches, highlights the first hit, saves and closes.
+
+<!-- sample: GettingStarted.kt#start-to-end -->
+```kotlin
+val config = ViewerConfigBuilder().render(RenderConfig()).search(SearchConfig()).interaction().annotation()
+return PdfViewer(config).use { viewer ->
+    viewer.start()
+    val document = viewer.open(bytes, name = "report.pdf")
+
+    val first = viewer.pages(document).first()
+    // Turned as the file stores the page, and 1000 pixels wide before that.
+    val options = RenderPageOptions(width = 1000.0, rotation = first.geometry.turn)
+    val picture = viewer.render(document).renderPage(first.page, options)
+    picture.image.toBitmap().compress(Bitmap.CompressFormat.PNG, 100, preview)
+
+    val hit = viewer.search(document).findAll(SearchQuery(text = "total")).firstOrNull()
+    if (hit != null) {
+        viewer.annotations(document).create(
+            HighlightAnnotationDraft(quadPoints = hit.segments.map { it.quad }, color = AnnotationColor("#ffd400")),
+            page = hit.page,
+        )
+    }
+
+    val marked = viewer.save(document)
+    viewer.close(document)
+    viewer.destroy()
+    marked
+}
+```
+
 You can call the viewer from any thread or dispatcher. The engine runs on a thread of its own.
 Calls you make one after another in a coroutine run in that order, because each suspends until it's
 done. Calls that overlap, from separate coroutines, can start and finish in any order, so wait for
 a save to return before you close the document.
+
+### When something is missing
+
+| You see | Cause | Fix |
+|---|---|---|
+| Plugins that don't work, with no clear error | `open` ran before `start()` returned. Nothing checks the order | Wait for `start()`, then open |
+| `UNSUPPORTED` from `viewer.search(document)` and the like | The plugin isn't in the config | [Add it](plugins.md#plugin-settings) before you make the viewer |
+| `INVALID_STATE` from a model | Its `run()` isn't running | Launch `run()` for as long as the screen shows. The Compose views do it themselves |
+| A URL open that ends in `FAILED`, or `Phase.Failed` in the reader | The app has no `INTERNET` permission | [Declare it](#package-your-app) |
+| `UnsatisfiedLinkError` from the first viewer you make | The app has no native library for the device's ABI | [Ship that ABI](#package-your-app) |
+
+### Test code that uses the viewer
+
+The native libraries are built for Android's ABIs only, so a test on your computer's JVM can't open a PDF. Put it in `androidTest`
+and run it on a device or an emulator. Make, start and destroy a viewer in each test, so no document or setting
+reaches the next one.
 
 ### Use one viewer or several
 
