@@ -13,6 +13,11 @@ People measure by hand with the tools `.distance`, `.perimeter` and `.area`, whi
 and an area take a tap per corner, and in `EmbedPDFUI`'s reader they need a Done button. For the reader,
 install the plugin with `PDFReaderModel(configure: { $0.measurement(MeasurementConfig()) })`.
 
+A measurement is selected, moved and restyled like any other annotation, and other PDF apps show it with its label.
+``MeasurementCapability/createMeasurement(_:)`` uses the page's scale and the defaults of the measuring tool of that kind,
+such as its line, endings and leader, or of the `tool` you name. A perimeter measures the path you give and doesn't close
+it. Repeat the first point to count the last side.
+
 ## Set the scale
 
 Each page has its own scale. A page without one measures in the default, 1:1 in metres, which is the size
@@ -36,10 +41,15 @@ try await measurement.updateSettings(
   MeasurementConfig(presets: [ScalePreset(id: "site", label: "1:500", paper: 1, real: 500, unit: "m")]))
 ```
 
+A calibration sets the scale of the page it was measured on. Pass `MeasurementCalibrateOptions(applyTo: .all)` for every
+page. A length or a ratio that isn't above 0 throws ``PDFError/Code/invalidInput``. A PDF can make a page's points larger
+than usual (its user unit), and presets and calibrations allow for that.
+
 A new scale recalculates the measurements already on those pages, and undoes together with them as one
 step. Pass `recalculate: false` to keep their values, at the cost of a page that mixes two scales. The
-call returns a ``ScaleChangeReport`` per page. Read `skipped` in it: a locked measurement, or one
-the user may not change, keeps its old value. When you name one page a failure throws. With several, or
+call returns a ``ScaleChangeReport`` per page, with the measurements it recalculated. Read `skipped` in it: a measurement
+keeps its old value when it's `.locked`, when the user may not change it (`.noAuthority`), when its scale is of another
+kind (`.foreignMeasure`), or when no value can be worked out (`.unavailable`). When you name one page a failure throws. With several, or
 `.all`, it comes back as `.scaleFailed`.
 
 > Warning: `clearScale` doesn't bring back the values another app's scale gave. That scale returns, but the
@@ -57,7 +67,8 @@ the user may not change, keeps its old value. When you name one page a failure t
 
 The unit has to be one of ``MeasurementCapability/units()``: `pt`, `mm`, `cm`, `m`, `km`, `in`, `ft`, `yd` or
 `mi`. A picker over that list is safer than the text field here. Drop a request with
-``MeasurementCapability/dismissCalibration()``.
+``MeasurementCapability/dismissCalibration()``. A view that appears later finds the line still waiting for its length in
+``MeasurementCapability/calibrationRequest()``.
 
 ## Units, precision, feet and inches
 
@@ -73,12 +84,17 @@ Feet and inches need a ``PdfMeasurement`` of your own, with two distance formats
 @Snippet(path: "EmbedPDF/Snippets/Measurements/ScaleInFeetAndInches")
 
 In each list the first `conversion` starts from the unit of `x`, and each next one from the format before
-it. `fraction` and `precision` say how the last one is written.
+it. `fraction` and `precision` say how the last one is written. `precision` is a power of ten for decimals, 100 if you leave
+it out, and the denominator for a fraction: 16 is sixteenths. The factors in `x` and `distance` do the work. `ratio` is only
+the text people see for the scale, as in this badge:
+
+@Snippet(path: "EmbedPDF/Snippets/Measurements/ScaleBadge")
 
 ## Read a value
 
 ``MeasurementCapability/measureDistance(on:from:to:)`` and ``MeasurementCapability/measureArea(on:vertices:)``
-give a value without creating anything, for a label that follows a drag. For an existing annotation, call
+give a value without creating anything, for a label that follows a drag. The label is the one that's saved when you create
+the measurement. There's none for a perimeter: measure each segment and add up the values. For an existing annotation, call
 ``MeasurementCapability/readout(_:)-(AnnotationInfo)``. A ``MeasurementReadout`` has the `value`, the written
 `label`, and for an area the label of its `perimeter`. This panel shows the selected one:
 
@@ -107,6 +123,10 @@ A ``MeasurementReading`` with no value says why:
 The value is the annotation's `contents`, and the engine writes it. A `contents` you set is ignored, and
 ``AnnotationThreadsCapability/setText(_:of:)`` throws `invalid-input`. Reply in the thread to add a remark.
 
+A label shows every decimal of its precision, as Acrobat's do: `2.00 ft`. Feet and inches stop at a whole foot, `2 ft`, but
+only when the value is exactly that. One that rounds to it reads `2 ft 0 in`. The engine writes a label again when the
+points, the scale or the `intent` change. A new style leaves it alone, so a label from another app stays as it was written.
+
 A caption draws the value on the page. The measuring tools turn it on. Change it with a patch:
 
 | Field | On | What it does |
@@ -117,7 +137,13 @@ A caption draws the value on the page. The measuring tools turn it on. Change it
 | `captionCenter` | a perimeter or an area | the middle of the label on the page |
 | `leader` | a distance | the lines from the measured points to the drawn line |
 
-A distance without a caption reads `false`. A perimeter or an area that never had one reads `nil`.
+A distance without a caption reads `false`. A perimeter or an area that never had one reads `nil`, and `.null` in a patch
+removes its caption along with the place it had. A distance is `.inline`, with no offset and no leader, unless a tool or a
+patch says otherwise. `.null` for `captionOffset` or `captionCenter` puts the label back in its automatic place. One you
+placed moves and turns with the whole shape, and stays where it is when single points change.
+
+A leader's `extension` is how far its lines run past the drawn line, and its `offset` the gap between the measured points and
+where they start.
 
 A positive `length` of the `leader`, and a positive `perpendicular` of the `captionOffset`, go to the left of the line as you
 travel from its start to its end. For a line drawn from left to right, that's above it.
@@ -133,13 +159,22 @@ read theirs. ``MeasurementCapability/pageScale(_:)`` says whose it is:
 | `.foreign` | one another app wrote, whose viewport covers the middle of the page |
 | `.default` | none of these, so your `defaultScale`. The page can still have viewports elsewhere |
 
+``MeasurementCapability/pageScale(_:)`` answers for every page as soon as the document is open.
+``MeasurementCapability/ensureLoaded(_:)`` loads nothing, and only throws for a page that doesn't exist.
+
 Each measurement also carries a copy of its scale, so it keeps its value in another file.
+
+A map's geographic scale, or one of an unknown kind, stays in the file untouched and gives no value. You can send back the
+`measure` you read, but not write a new one of that kind. Set a scale for the page and new measurements work.
+
+For readers who know PDF: the intents of the three kinds are `/LineDimension`, `/PolyLineDimension` and
+`/PolygonDimension`.
 
 ### A sheet with several scales
 
 A drawing can hold details at different scales, each in its own viewport. The tools handle that: a
-measurement drawn by hand uses the viewport under its first point, or your `defaultScale` where there is
-none. Calls from code don't. `pageScale(_:)`,
+measurement drawn by hand uses the viewport under its first point, the last one in the page where they overlap, or your
+`defaultScale` where there is none. Calls from code don't. `pageScale(_:)`,
 `measureDistance`, `measureArea` and `createMeasurement` use one scale for the whole page, the one in the table,
 and nothing says when that's the wrong one. No call lists the viewports.
 
@@ -150,7 +185,9 @@ and nothing says when that's the wrong one. No call lists the viewports.
 
 ## Follow changes
 
-``MeasurementCapability/events`` delivers `.scaleChanged` for each page rewritten, and the calibration events.
+``MeasurementCapability/events`` delivers `.scaleChanged` for each page rewritten, with its ``ScaleChangeReport``.
+`.calibrationRequested` comes when the user has drawn a length, `.calibrationCompleted` when its scale is written, and
+`.calibrationDismissed` when the request is dropped.
 An undo or redo of a scale doesn't send it, so read the scale again on history's `.undone` too.
 ``MeasurementCapability/isBusy()`` is `true` while a change runs, and
 ``MeasurementCapability/lastReports()`` has the latest reports.
