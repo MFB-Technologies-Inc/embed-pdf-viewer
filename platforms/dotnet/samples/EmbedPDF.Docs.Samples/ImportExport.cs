@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using EmbedPDF;
@@ -68,6 +69,20 @@ public static class ImportExport
         }
         #endregion
     }
+
+    #region text-key
+    static string? KeyOf(AnnotationRef annotation) => annotation is AnnotationRef.ObjectNumber number
+        ? FormattableString.Invariant($"{number.Page.PageObjectNumber}-{number.AnnotObjectNumber}")
+        : null; // an Index ref doesn't last, so it gets no key
+
+    static AnnotationRef RefOf(string key)
+    {
+        var parts = key.Split('-');
+        return new AnnotationRef.ObjectNumber(
+            new PageRef(int.Parse(parts[0], CultureInfo.InvariantCulture)),
+            int.Parse(parts[1], CultureInfo.InvariantCulture));
+    }
+    #endregion
 
     public static async Task OwnChanges(
         PdfViewer viewer, DocumentInfo document, Func<SyncKey, AnnotationInfo, Task> save, Func<SyncKey, Task> remove, CancellationToken stop)
