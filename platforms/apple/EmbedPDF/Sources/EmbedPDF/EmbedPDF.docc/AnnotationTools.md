@@ -267,7 +267,8 @@ does, so it's a group there too.
 ``AnnotationSelectionCapability/resetRotation()`` puts it upright. What would stick out of the page after either is moved
 back in by the least that does it. Several move together and keep their spacing.
 ``AnnotationSelectionCapability/duplicate(offset:)`` copies it 10 points right and down, or the other
-way where the page ends, selects the copies, and undoes in one step. Enable a Duplicate button with
+way where the page ends, selects the copies, and undoes in one step, which selects the originals again. In design mode it
+copies the selected form boxes too, as ``FormCapability/duplicateWidgets(_:options:)`` does. Enable a Duplicate button with
 ``AnnotationSelectionCapability/canDuplicate()``: it's `false` with nothing selected, without the right to create, and
 when something selected is locked, because the copy would be locked too. `duplicate` itself still copies that one. Hide
 the button for marks on text, where ``AnnotationCapability/isMovable(_:)`` is `false`: nobody could drag the copy off
