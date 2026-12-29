@@ -85,7 +85,7 @@ public static class ImportExport
     #endregion
 
     public static async Task OwnChanges(
-        PdfViewer viewer, DocumentInfo document, Func<SyncKey, AnnotationInfo, Task> save, Func<SyncKey, Task> remove, CancellationToken stop)
+        PdfViewer viewer, DocumentInfo document, Func<SyncKey, SyncKey?, AnnotationInfo, Task> save, Func<SyncKey, Task> remove, CancellationToken stop)
     {
         #region own-changes
         var sync = viewer.GetClientSync(document); // opened with Sync = OpenSync.Client
@@ -102,7 +102,9 @@ public static class ImportExport
                 }
                 else if (await sync.RefOfAsync(key, stop) is { } changed && await annotations.GetAsync(changed, stop) is { } info)
                 {
-                    await save(key, info); // the annotation as it is now
+                    // For a reply or a member of a group, the annotation it belongs to.
+                    var parent = info.InReplyTo is { } above ? await sync.KeyOfAsync(above, stop) : null;
+                    await save(key, parent, info); // the annotation as it is now
                 }
             }
         }

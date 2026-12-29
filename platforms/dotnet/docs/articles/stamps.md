@@ -100,9 +100,8 @@ Your picker shows a button for each asset. Here `stamps` is the capability and `
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Stamps.cs#picker)]
 
-Show the asset's `Label`, which can be translated. Its `Name` is the lasting one: `UpdateAssetAsync`
-changes only the label, and a placed stamp gets the name, so you can find every `Approved` in a
-document later.
+Show the asset's `Label`, which can be translated. Its `Name` is the one to go by: `UpdateAssetAsync`
+can't change it, and a placed stamp gets it, so you can find every `Approved` in a document later.
 
 The stamp stays armed after a click, so your user can place it again. `DisarmAsync` goes back to the
 tool that was active before, and switching to another tool puts the stamp away too. Escape doesn't:
@@ -181,7 +180,10 @@ from its stamps folder.
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Stamps.cs#manage-library)]
 
-A moved stamp gets a new id, so drop the one you had. None of this touches stamps already placed on a
+A moved stamp gets a new id, so drop the one you had. It also gets a new generated `Name`, and so does a
+duplicate, so code that looks for `Approved` no longer finds it. To keep the name, call
+`CreateAssetAsync` in the other library with the same `Name` and `Label`, and what `GetAssetBytesAsync`
+returns as the `Source`, and then delete the original. None of this touches stamps already placed on a
 page.
 
 ### Make a stamp from annotations

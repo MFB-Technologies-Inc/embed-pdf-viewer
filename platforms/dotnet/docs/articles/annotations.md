@@ -29,7 +29,9 @@ before you list or change annotations right after an open. Until then the list i
 that it's loading, or your user takes it for a document without annotations. `GetStatusAsync`
 answers without waiting: `Idle`, `Loading`, `Ready`, `Forbidden` when the user may not read
 annotations, or `Error`. `RefreshAsync` reads every annotation from the engine again. Changes arrive
-without it, except after a page was [deleted](#follow-changes).
+without it, except after a page was [deleted](#follow-changes). Undoing a deletion can also list the
+annotation as the one in front [until you call
+it](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/issues/236).
 
 > [!NOTE]
 > The typed drafts and patches cover the fields most apps set. For a subtype or field they leave
@@ -127,8 +129,8 @@ the `Box`, so a thicker one doesn't make the shape larger.
 
 A shape without a line keeps its `StrokeWidth`: the fill stops where the middle of the line would be,
 and a new color brings the line back. Ink without a color draws nothing. A `StrokeWidth` of 0 takes the
-line off a rectangle, an ellipse or a polygon only; a line or a polyline still draws as a hairline. Ink
-needs a width above 0.
+line off a rectangle, an ellipse or a polygon only. A line or a polyline still draws as a hairline, or not
+at all when it's exactly level or upright. Ink needs a width above 0.
 
 A polygon needs three points, and closes itself, and a polyline two. Fewer throw `invalid-input`, and so
 does ink without strokes or with an empty one. Ink is drawn as a smooth curve along its points with
@@ -265,7 +267,7 @@ so a step on the same annotation may no longer put anything back.
 A patch moves an annotation through the member that holds its geometry: `Box`, `Vertices`, `InkList`,
 `QuadPoints` or `Rect`. A line takes `Start` and `End` together. `Rect` is the member of a note, a link,
 an attached file and a popup. On the others it's the box around everything drawn, line width, endings
-and clouds included, so it's larger than the `Box` or the points. In JSON, `rect` moves any kind:
+and clouds included, so it can be larger than the `Box` or the points. In JSON, `rect` moves any kind:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#move)]
 
