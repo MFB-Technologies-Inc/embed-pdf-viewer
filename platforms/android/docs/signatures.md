@@ -568,7 +568,7 @@ before the first: the signature fields, the `protection` and the file's `revisio
 An incremental save adds a part at the end of the file and leaves the older bytes alone. Each part is a revision, and a
 signature covers every byte up to the end of its own, except the hole that holds the signature. An entry of `revisions` has
 its `index`, its `end` in bytes and the `signatureIndex` that seals it, or `null`. `chainValid` beside it is false for a file
-whose structure was broken or rebuilt, and then nothing about its bytes can be relied on. `coverage` is
+whose structure was broken or rebuilt. `coverage` is
 `WHOLE_REVISION` in the normal case, `PARTIAL` for a signature that seals no revision, and `MALFORMED` when its range or
 the signature can't be used.
 
@@ -668,9 +668,8 @@ fun SignaturesPanel(viewer: PdfViewer, document: DocumentInfo) {
 fun statusLine(rows: SignatureRows): String {
     val whole = rows.whole
     return when {
-        rows.checking -> "Checking the signatures…"
-        rows.failed -> "The check failed"
-        whole == null -> "Not checked yet"
+        rows.failed && !rows.checking -> "The check failed"
+        rows.checking || whole == null -> "Checking the signatures…"
         whole.shownSummary == SignatureSummary.VALID && !whole.invalidationPredicted -> "All signatures are valid"
         else -> "${label(whole.decidedBy)}: ${whole.decidedBy.signature.fieldName}"
     }

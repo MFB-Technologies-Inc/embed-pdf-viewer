@@ -84,9 +84,8 @@ fun SignaturesPanel(viewer: PdfViewer, document: DocumentInfo) {
 fun statusLine(rows: SignatureRows): String {
     val whole = rows.whole
     return when {
-        rows.checking -> "Checking the signatures…"
-        rows.failed -> "The check failed"
-        whole == null -> "Not checked yet"
+        rows.failed && !rows.checking -> "The check failed"
+        rows.checking || whole == null -> "Checking the signatures…"
         whole.shownSummary == SignatureSummary.VALID && !whole.invalidationPredicted -> "All signatures are valid"
         else -> "${label(whole.decidedBy)}: ${whole.decidedBy.signature.fieldName}"
     }
