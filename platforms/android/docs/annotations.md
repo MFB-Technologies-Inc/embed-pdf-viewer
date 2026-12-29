@@ -1030,9 +1030,8 @@ buttons beside the shape, place them with [`localRect`](compose-reader.md#select
 distance line waits for its next tap, that tap is the shape's, also on top of another annotation. Done can't finish
 the last two early, so only Cancel helps there: `hasCreationAwaitingClick()` is `true` for all four.
 
-`finishCreationDraft` returns `null` even when it saved the shape. Take the new annotation from
-`AnnotationEventCreated`. A polygon with fewer than three corners, or a polyline with fewer than two, is
-dropped.
+`finishCreationDraft` returns the new annotation's ref, or `null` when it made none. A polygon with fewer than
+three corners, or a polyline with fewer than two, is dropped.
 
 ### Let the user pick a file
 

@@ -1032,9 +1032,8 @@ public class AnnotationDraftsCapability internal constructor(
     public suspend fun creationDraft(): AnnotationCreationDraft? = viewer.call { handle.creationDraft() }
 
     /**
-     * Commits the polygon or polyline being drawn. Returns `null`, also when
-     * it saved the shape: take the new annotation from
-     * [AnnotationEventCreated]. A polygon with fewer than three corners, or a
+     * Commits the polygon or polyline being drawn. Returns the new
+     * annotation, or `null` when it made none. A polygon with fewer than three corners, or a
      * polyline with fewer than two, is dropped. A commit that started lands even when the caller is
      * cancelled (see the
      * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
