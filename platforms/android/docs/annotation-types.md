@@ -25,8 +25,11 @@ Each draft has a patch of the same name, such as `CircleAnnotationPatch`, and st
 files have one too. The measuring tools make lines, polylines and polygons with a scale: see
 [Measure on a page](measurements.md).
 
+The engine draws what you create here. What another app drew stays as it is until you change how the annotation looks,
+and from then on the engine draws it.
+
 `list()` also returns kinds you can't create, such as a sound or a 3D model. Their `subtype` is
-`AnnotationSubtype.UNSUPPORTED`. You get their position and common fields, and can't change them, although `canUpdate` says `true`. A
+`AnnotationSubtype.UNSUPPORTED`. You get their position and common fields, and can't change them, although `canUpdate` says `true`. They stay in the PDF untouched when you save. A
 note's popup window is listed as `POPUP`. Form fields are never in the list: read them with
 [`viewer.form(document)`](forms-and-signatures.md).
 
@@ -73,7 +76,8 @@ The others are flags. `print` is on for a new annotation and the rest are off.
 | `toggleNoView` | Some events turn `noView` around |
 
 Flags stop people, not code: see [What people may change](annotations.md#what-people-may-change).
-The Android library doesn't print, so `print` counts in the app that prints your file.
+The Android library doesn't print, so `print` counts in the app that prints your file. Annotations from other apps can
+have it off, so set it on those that should be on paper.
 
 In a PDF that's tagged for screen readers, an annotation can have a place in the document's structure. Its
 `fieldsJson` gives it as `structurePosition`: a list of positions, one for each level of the tree from the top, so
@@ -100,13 +104,15 @@ Each kind's draft has the ones that apply to it.
 | `strokeWidth` | The line's width in points | 1 |
 | `borderStyle` | `SOLID` or `DASHED` | `SOLID` |
 | `dashArray` | Dash and gap lengths in points. It shows only with `borderStyle = DASHED`: on a `SOLID` border it's kept and draws nothing. Don't clear it on a dashed border: the engine then draws 3 on and 3 off, but Acrobat draws the line solid. | `[3, 3]` when dashed |
-| `cloudyIntensity` | How large the bumps of a cloudy border are, above 0. Rectangles, ellipses, polygons and text boxes only. A text box keeps the value, but its border is drawn as a plain line. | no cloud |
-| `rotation` | Degrees clockwise | none |
-| `blendMode` | How it mixes with the page under it | `NORMAL`; `MULTIPLY` for a highlight, so the text stays readable |
+| `cloudyIntensity` | How large the bumps of a cloudy border are, above 0, usually 1 or 2. `Nullable.Clear` makes it straight again. The border is always solid, whatever `borderStyle` says. Rectangles, ellipses, polygons and text boxes only. A text box keeps the value, but its border is drawn as a plain line. | no cloud |
+| `rotation` | Degrees clockwise as you see it on the page, like every `rotation` in the library | none |
+| `blendMode` | How it mixes with the page under it | `NORMAL`; `MULTIPLY` for a highlight, so the text stays readable. A `NORMAL` highlight paints over the words: give it an `opacity` of about 0.4. |
 
 A color has no transparency of its own, so use `opacity`. On a shape, `color = Nullable.Clear`
-leaves out the line. A file from another app can read back a `beveled` or `inset` border, which you
-can't write.
+leaves out the line, and `color` reads `null`. The shape keeps its `strokeWidth`: the fill stops where the middle of the
+line would be, and a new color brings the line back. Ink without a color draws nothing. `strokeWidth = 0.0` leaves the
+line out of closed shapes only, and a line or a polyline can still draw as a hairline. A file from another app can read
+back a `beveled` or `inset` border, which is drawn solid and which you can't write.
 
 > Note: These defaults are for a draft you create from code. The tools have their own, brighter
 > ones: `SQUARE` draws a `#e5484d` line 6 points wide. To start a draft from a tool's style, pass
@@ -130,9 +136,10 @@ for (ref in annotations.drafts.createFromSelection(ToolId.HIGHLIGHT)) {
 ```
 
 From code, `quadPoints` takes one `Quad` per line of text, so a single highlight can cover a whole
-paragraph. Take them from a search hit's segments or from `selection.segments(page)`. If you build
+paragraph. An empty list throws `invalid-input`. The mark's `rect` is the box around them all. Take them from a search hit's segments or from `selection.segments(page)`. If you build
 one yourself, `upperLeft` and `upperRight` are the start and end of the line's top edge as the text
-reads, and `lowerLeft` and `lowerRight` those of its bottom edge.
+reads, and `lowerLeft` and `lowerRight` those of its bottom edge. You read them back that way too, whatever order the
+app that made the mark used.
 
 A mark doesn't follow its text and can't be dragged. To cover other words, send new `quadPoints` in
 a patch. They replace the old ones.
@@ -185,7 +192,9 @@ annotations.create(
     page,
 )
 ```
+
 The caret carries the suggestion: its words, author, replies and review states. The strikeout is only a part of it.
+In the PDF the strikeout has `/IRT` with `/RT /Group` and `/IT /StrikeOutTextEdit`, and the caret has `/IT /Replace`.
 
 ## Draw shapes and lines
 
@@ -235,12 +244,21 @@ annotations.create(
 ```
 
 A polyline needs at least 2 points and a polygon at least 3. An empty dash list throws
-`invalid-input`.
+`invalid-input`. The line of a rectangle or an ellipse is drawn inside its `box`, so a thicker one doesn't make the
+shape bigger.
 
 The line endings are `SQUARE`, `CIRCLE`, `DIAMOND`, `OPEN_ARROW`, `CLOSED_ARROW`, `BUTT`, `SLASH`,
 `REVERSED_OPEN_ARROW`, `REVERSED_CLOSED_ARROW` and `NONE`. `interiorColor` fills the square, circle,
-diamond and closed arrows. Without it they're outlines. A patch sets both ends at once, so repeat
-the one you keep.
+diamond and closed arrows. Without it they're outlines. `BUTT` is a short line across the end, `SLASH` a slanted one,
+and the reversed arrows point back along the line. Endings grow with the line: the sides of an arrowhead are 9 times
+the `strokeWidth` long. A line or polyline has none unless you set `lineEndings`. A patch sets both ends at once, so
+repeat the one you keep.
+
+Two intents are only labels for other apps and draw nothing: `AnnotationLineIntent.LINE_ARROW`, where the arrowhead
+comes from `lineEndings`, and `AnnotationPolygonIntent.POLYGON_CLOUD`, where the bumps come from `cloudyIntensity`.
+
+For readers who know PDF: the points are `/L`, `/Vertices` and `/InkList`, the endings `/LE`, the fill `/IC`, and a
+cloud `/BE` with `/RD`. An empty `/C` is a shape without a line.
 
 ### Draw ink from points
 
@@ -258,7 +276,9 @@ viewer.annotations(document).create(
 )
 ```
 
-`strokeWidth` has to be above 0 here. Ink has no fill, and no pressure: a stroke has one width.
+`strokeWidth` has to be above 0 here. Ink has no fill, and no pressure: a stroke has one width. It's drawn as a smooth
+curve along its points, with round ends, and a stroke of one point as a dot. An empty `inkList`, or a stroke without
+points, throws `invalid-input`.
 
 For a highlighter stroke, start from the highlighter tool:
 
@@ -270,11 +290,14 @@ viewer.annotations(document).create(
     tool = ToolId.INK_HIGHLIGHT, // its color, width and blend mode
 )
 ```
+
 ### Turned shapes
 
 `rotation` turns a shape clockwise about its middle, as it shows on the page. `box` is the shape
 before the turn. `rect`, which the typed drafts and patches don't take, is the upright rectangle around the result,
-line width and cloud included. So use `box` to resize, and `rect` to place something beside it.
+line width and cloud included. So use `box` to resize, and `rect` to place something beside it. `Nullable.Clear`
+straightens a shape where it is. The file keeps the box and the angle in `/EMBD_Metadata`, and counts the angle
+counterclockwise there, as PDF does.
 
 At a quarter turn you can also create a rectangle, an ellipse, a text box or a caret by where it stands:
 
@@ -291,8 +314,9 @@ The engine works out the `box`. At any other angle than 0, 90, 180 or 270 a crea
 `invalid-input`, because many boxes stand in the same `rect`. When you give both, the `box` counts. A stamp can't be created from
 JSON: [`placeStamp`](stamps.md#place-a-picture) takes a center and a `rotation`.
 
-Lines, polylines, polygons and ink read back with their points before the turn, and no call gives the points as the page
-shows them. To get those, turn each point clockwise by `rotation` about the middle of the box around all of the
+Lines, polylines, polygons and ink take a `rotation` too, about the middle of the box around their points. They read back
+with their points before the turn, and no call gives the points as the page
+shows them. After another app has moved a turned one, its points read as drawn and its `rotation` is `null`. To get those, turn each point clockwise by `rotation` about the middle of the box around all of the
 annotation's points, the strokes of an ink drawing taken together. With that middle at (cx, cy) and the angle r, a point
 (x, y) lands at cx + (x - cx) cos r - (y - cy) sin r and cy + (x - cx) sin r + (y - cy) cos r. `cos` and `sin` in
 Kotlin take radians, so convert the degrees first.
@@ -318,12 +342,15 @@ val box = viewer.annotations(document).create(
 ```
 
 The three colors are easy to mix up: `fontColor` is the text, `color` the border and `interiorColor`
-the fill. You get black 12 point Helvetica, left and top aligned, in a 1 point black border and no
+the fill. In a callout `color` is the line and its ending as well. You get black 12 point Helvetica, left and top aligned, in a 1 point black border and no
 fill. `strokeWidth = 0.0` removes the border.
 
 The text starts twice the border's width inside the box and wraps there. Text that doesn't fit is
-cut off, in the file too, and the box doesn't grow. `JUSTIFY` shows here, but PDF apps that ignore
-rich text show it left aligned.
+cut off, in the file too, and the box doesn't grow. `\n` starts a new line, and `contents` reads back with `\n` for each.
+
+`textAlign` is `LEFT`, `CENTER`, `RIGHT` or `JUSTIFY`, and `verticalAlign` is `TOP`, `MIDDLE` or `BOTTOM`. `JUSTIFY`
+shows here, but PDF apps that ignore rich text show it left aligned. PDF has no field for `verticalAlign`, so another app
+shows the text where it's drawn here, and moves it to the top once somebody edits the box there.
 
 To let people type on the page, see
 [Edit free text on the page](annotations.md#edit-free-text-on-the-page).
@@ -338,6 +365,9 @@ To let people type on the page, see
 | Times | `times-roman`, `times-bold`, `times-italic`, `times-bold-italic` |
 | Courier | `courier`, `courier-bold`, `courier-oblique`, `courier-bold-oblique` |
 | Symbols | `symbol`, `zapf-dingbats` |
+
+The library draws them with fonts of its own, so they look the same on every device. Every PDF app has them, so nothing
+is embedded in the file, and there's no setting for how much of a font to embed.
 
 The same names go for redaction labels and form fields. For a font picker, take the names
 and their labels from `tools.properties(ToolId.FREE_TEXT)`: they're the `options` in the `propertyJson` of
@@ -361,7 +391,9 @@ the document. It's used only if:
 - it still has its Unicode character table, which many PDFs leave out of the fonts they embed
 - it has every character of all the text in the box that asks for that font in the same weight and slant
 
-Otherwise all of that text is drawn in another font, usually Helvetica, and no call tells you.
+Otherwise all of that text is drawn in another font, usually Helvetica, and no call tells you. This is easy to run into
+when somebody edits a box from another app. Most PDFs embed only the characters they use, so one new letter can send the
+whole box to Helvetica.
 
 A bold or italic run needs the bold or italic face of that font in the document too. If only the regular one is
 embedded, the run is drawn in that, neither bold nor italic.
@@ -414,7 +446,8 @@ callout is about, and there's none by default.
 
 A draft with a `calloutLine` gets the callout intent by itself. To turn a plain box into a callout later, send both in
 one patch: `calloutLine`, and `intent = Nullable.Value(AnnotationFreeTextIntent.FREE_TEXT_CALLOUT)`. The line without
-that intent throws `invalid-input`. `freeText.intent` tells the two apart: `free-text-callout` or `free-text`.
+that intent throws `invalid-input`. `freeText.intent` tells the two apart: `free-text-callout` or `free-text`. A box
+another app made as a typewriter reads `free-text-typewriter` and keeps it. You can't create one.
 
 ### Style part of the text
 
@@ -449,11 +482,12 @@ for (paragraph in annotations.get(ref)?.freeText?.richText?.paragraphs.orEmpty()
 ```
 
 A run lists only what differs from the box. The optional `body` is the style of the whole box, and a
-paragraph can have `properties` of its own.
+paragraph can have `properties` of its own. `freeText.fontFamily` and `fontSize` read the box's style, whatever single
+runs use. Acrobat keeps styled text the same way, so it shows the same bold, colors and sizes.
 
 | Key | Value | Where |
 |---|---|---|
-| `family` | a font name, or a family in the document | body, run |
+| `family` | one of the [14 names](#fonts), which sets weight and slant too, a common name such as `Arial` or `Times New Roman`, or the family name of a font in the document, such as `Roboto`. Any other draws in Helvetica and still reads back as you wrote it. | body, run |
 | `weight` | 700 for bold, 400 for regular | body, run |
 | `italic` | `true` or `false` | body, run |
 | `size` | points | body, run |
@@ -474,8 +508,12 @@ What a change through `annotations.update` does to the styles depends on what yo
 | `richText` with `body` | is replaced | all new. A key you leave out of `body` goes back to its default. |
 | `fontFamily`, `fontSize`, `fontColor`, `textAlign` | stays | changes the box. A run with a style of its own keeps it. |
 
+If one patch has both, `fontFamily`, `fontSize`, `fontColor` and `textAlign` win over the same keys in `body`.
 `selection.update` with a font, size or color for the whole box also removes the one that single words
 had.
+
+For readers who know PDF: `contents` is `/Contents`, `richText` is `/RC` and `/DS`, the border color is in `/DA`, the
+fill is `/C`, a callout's line is `/CL`, and `verticalAlign` is in `/EMBD_Metadata`.
 
 ### Turned text boxes
 
@@ -515,13 +553,17 @@ A new link has no border or color, so nothing on the page shows where it is. The
 | `PageDestinationXyz(page, x, y, zoom)` | that point at the top left. `zoom` is a factor: 1.5 is 150%. |
 | `PageDestinationFitH(page, y)`, `PageDestinationFitV(page, x)` | the page's full width from `y` down, or its full height from `x` on |
 | `PageDestinationFitR(page, x, y, width, height)` | that area |
-| `PageDestinationFitB(page)`, `PageDestinationFitBh(page, y)`, `PageDestinationFitBv(page, x)` | like the first three, fitted to the page's content instead of the page |
+| `PageDestinationFitB(page)`, `PageDestinationFitBh(page, y)`, `PageDestinationFitBv(page, x)` | like `Fit`, `FitH` and `FitV`, fitted to the page's content instead of the page. This viewer uses the whole page for them. |
 
-`null` for a coordinate or a zoom keeps what the reader has now. `AnnotationLinkTarget.Named` takes
+The coordinates are those of the page the link goes to. A page the document doesn't have throws `not-found`. `null` for a coordinate or a zoom keeps what the reader has now. `AnnotationLinkTarget.Named` takes
 `NEXT_PAGE`, `PREVIOUS_PAGE`, `FIRST_PAGE` or `LAST_PAGE`.
 
+To make a link do nothing, patch it with `LinkAnnotationPatch(target = Nullable.Clear)`. The area stays. A draft always
+needs a target.
+
 A link in a file can also run a script, start a program or open another file. The engine keeps such
-a link and never runs it. You can't create one, and a copy or an import leaves the action out. What
+a link and never runs it. Moving or editing the link keeps the action too. A new `target` replaces all of it, with any
+steps that followed the first. You can't create one, and a copy or an import leaves the action out. What
 your app does with a tapped link is in [Handle links and actions](links-and-actions.md). Links need
 the same permissions as other annotations.
 
@@ -550,15 +592,18 @@ println("${file?.name}, ${file?.sizeBytes} bytes")
 val bytes = annotations.drafts.readAttachment(ref)
 ```
 
-The file needs a name. For one the user picked, `AnnotationAttachmentFile(resolver, uri)` reads it,
+The file needs a name. `mimeType` and `description` are optional, and the type is never guessed: without one,
+`file.mimeType` reads `null`. For one the user picked, `AnnotationAttachmentFile(resolver, uri)` reads it,
 up to 64 MiB. From code, the icon is 24 by 24 points with `point` at its top left. The `ATTACHMENT`
 tool places one of 20 by 20 with the tap in its middle. Zoomed in, it's drawn larger than
 [the part that takes a tap](#note-and-file-icons). It's
 one of `PAPERCLIP`, `PUSH_PIN`, `GRAPH` and `TAG`, a yellow paperclip unless you change it, and an
 icon it doesn't know from another app reads as `PUSH_PIN`.
 
-`file` also has the MIME type, the description, an MD5 and two dates. Files from other apps often
-leave the dates out, and they're `null` then. `readAttachment` needs `doc.download`. Attaching needs
+`file` also has the MIME type, the description, an MD5 and two dates. `createdAt` is when it was attached, and
+`modifiedAt` is `null` for a file attached here. Files from other apps often
+leave the dates out, and they're `null` then. `fileAttachment.file` is `null` itself when another app attached no file,
+so check it first. `readAttachment` needs `doc.download`. Attaching needs
 the right to create annotations, not `doc.attachments.modify`.
 
 A button that saves the file where the user says:
@@ -603,13 +648,16 @@ fun SaveAttachedFile(session: PdfReaderModel.Session, ref: AnnotationRef) {
     )
 }
 ```
+
 The name, type and description can change, but only as JSON:
 `annotations.update(ref, """{"file": {"name": "loads-2.csv", "mimeType": "text/csv"}}""")`. Send all you want to
 keep: a member you leave out of `file` is removed, as the description is here, and without `name` the call throws
 `invalid-input`.
 
 You can't replace the bytes: delete the annotation and attach the new file. `duplicate` copies an
-attachment with its file, up to [50 MiB](import-export.md#limits).
+attachment with its file, up to [50 MiB](import-export.md#limits). The file keeps its name and dates, and the icon is
+drawn anew, in this library's look. To copy one into another document,
+[export it and import it there](import-export.md).
 
 A PDF can also hold files that belong to the document and not to a page. The attachment plugin's
 `files()` lists both, and each entry's `home` says which it is. See
@@ -619,6 +667,6 @@ A PDF can also hold files that belong to the document and not to a page. The att
 
 Pass `includeAnnotations = false` when you render: see
 [What the picture includes](viewing.md#what-the-picture-includes). You can't render one annotation
-as an image. For a drawing of annotations alone, make a one-page PDF of those on a page, as
+as an image, nor the states of a check box or radio button: draw those yourself from the field's value. For a drawing of annotations alone, make a one-page PDF of those on a page, as
 [Get a stamp's drawing](stamps.md#get-a-stamps-drawing) does. Its `createAsset` takes several refs,
 of any kind, and needs the `stamp` plugin and `doc.download`.
