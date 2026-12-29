@@ -92,6 +92,32 @@ safely](links-and-actions.md#open-links-safely) has the function, and says what 
 > waiting for the save picker across configuration changes. The typed password stays out of
 > saved state.
 
+### Show screens of your own
+
+`PdfReader` draws nothing while the phase is `Idle`, and only a message, without a button, when it's `Failed`. Draw those two yourself:
+
+<!-- sample: Reader.kt#own-screens -->
+```kotlin
+/** The reader, with screens of the app's own for nothing open and for an open that failed. */
+@Composable
+fun ReaderOrStart(model: PdfReaderModel, pick: () -> Unit, openAgain: () -> Unit) {
+    val phase by model.phase.collectAsState()
+    when (val current = phase) {
+        PdfReaderModel.Phase.Idle -> Column(Modifier.fillMaxSize().padding(16.dp)) {
+            BasicText("No document is open")
+            Button(onClick = pick) { Text("Open a PDF") } // or your list of recent files
+        }
+        is PdfReaderModel.Phase.Failed -> Column(Modifier.fillMaxSize().padding(16.dp)) {
+            BasicText("The document didn't open: ${current.error.detail}")
+            Button(onClick = openAgain) { Text("Try again") } // calls model.open with the same source
+        }
+        else -> PdfReader(model, Modifier.fillMaxSize())
+    }
+}
+```
+
+`PdfReader` isn't there to call `onError` for a failed open then. The error is in the phase.
+
 ### Change the reader's controls
 
 `PdfReader` has a fixed bar. You choose the tools, and each panel comes and goes with
@@ -105,9 +131,9 @@ These panels come with the package. The rest are for you to draw from a capabili
 
 | Panel | Use |
 |---|---|
-| Thumbnails | `ThumbnailStrip` |
-| Bookmarks | `OutlinePanel` |
-| Attachments | `AttachmentPanel` |
+| Thumbnails | `ThumbnailStrip`. A tap goes to a page, and that's all it does |
+| Bookmarks | `OutlinePanel`. It goes to a bookmark, reloads and adds. A long press on a row, or the row's button, opens a menu to select it and, for a user who may edit, to edit it, add a child or sibling, move or delete it |
+| Attachments | `AttachmentPanel`. It reloads, imports, saves a copy, removes, and shows a file on its page |
 | Search | `SearchBar`. For a list of hits, see [Show the results](text.md#show-the-results) |
 | Comments | none: see [Comments](comments.md) |
 | Signatures | none: see [Signatures](signatures.md) |
@@ -137,7 +163,11 @@ PdfReader(
     pageOverlay = { visiblePage, shown ->
         val info = shown.pageInfo(visiblePage)
         val last = if (visiblePage.page == menuPage) selected[menuPage]?.lastOrNull() else null
-        if (selection != null && info != null && last != null && !dragging) {
+        // A popup isn't cut off at the reader's edge, so take it away once the rect has scrolled out.
+        val shows = visiblePage.visibleRect
+        val inView = last != null && last.x < shows.x + shows.width && last.x + last.width > shows.x &&
+            last.y < shows.y + shows.height && last.y + last.height > shows.y
+        if (selection != null && info != null && last != null && inView && !dragging) {
             // The rect in this page's frame, in dp, zoom and rotation included.
             val rect = visiblePage.localRect(last, info)
             Box(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
@@ -188,7 +218,8 @@ For an annotation, use the `rect` of the selected one, read as in
 [the outline below](#select-move-and-resize-annotations). For a form field, call
 `viewer.form(document).widgetAnchor(widget)`, which gives the page and bounds, or `null` when it isn't
 on a page. `localRect` takes either. Compose moves the popup when the page scrolls or zooms, since its
-anchor moves. If you scroll the reader yourself to show something, leave room for the menu.
+anchor moves. It isn't cut off at the reader's edge, which is why the sample takes it away once the selection is out of view.
+Close to the reader's bottom edge it can still lie over what's below the reader. If you scroll the reader yourself to show something, leave room for the menu.
 
 ## Know what a touch does
 
@@ -342,7 +373,9 @@ stage.provideInitialView(object : StageInitialViewProvider {
 
 The provider with the highest `priority` that returns a view wins. It's asked once, when the document first
 gets a size on screen, and a page you went to before that wins over all of them. `StageViewState` holds every
-stage setting along with the place, and isn't serializable.
+stage setting along with the place, and isn't serializable. While the document stays open, `stage.viewState()` returns
+it and `applyViewState(view)` puts the settings and the place back. The [responsive rules](viewing.md#fit-the-layout-to-the-window) that match then
+apply again on top.
 
 > Important: With the `actions` plugin, a PDF's own opening action can move the view after yours. By default it
 > waits for a [UI handler](links-and-actions.md#know-when-actions-run-by-themselves) or the first action
@@ -499,7 +532,8 @@ stage's.
 
 A drag your overlay consumes never pans the page. A tap is different: one your overlay handles
 still reaches the reader, where it follows a link or selects an annotation, unless your overlay
-also consumes the lift. `Modifier.pointerInput(Unit) { detectTapGestures { } }` does that. It
+also consumes the lift. `Modifier.pointerInput(Unit) { detectTapGestures { } }` does that, and so do `clickable` and the
+Material buttons, so a button of yours keeps the selection. It
 consumes the down too, so a drag that starts there neither pans nor draws. Put it only on the parts
 of the overlay that handle taps. Where your overlay has a `pointerInput` or `clickable`, text
 selection and form fields under it get no touches, not even ones you don't consume. When an

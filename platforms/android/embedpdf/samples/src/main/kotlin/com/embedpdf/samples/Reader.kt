@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -284,7 +286,11 @@ fun SelectionMenuReader(model: PdfReaderModel, onAsk: (String) -> Unit) {
         pageOverlay = { visiblePage, shown ->
             val info = shown.pageInfo(visiblePage)
             val last = if (visiblePage.page == menuPage) selected[menuPage]?.lastOrNull() else null
-            if (selection != null && info != null && last != null && !dragging) {
+            // A popup isn't cut off at the reader's edge, so take it away once the rect has scrolled out.
+            val shows = visiblePage.visibleRect
+            val inView = last != null && last.x < shows.x + shows.width && last.x + last.width > shows.x &&
+                last.y < shows.y + shows.height && last.y + last.height > shows.y
+            if (selection != null && info != null && last != null && inView && !dragging) {
                 // The rect in this page's frame, in dp, zoom and rotation included.
                 val rect = visiblePage.localRect(last, info)
                 Box(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
@@ -376,3 +382,22 @@ fun PageOrganizer(viewer: PdfViewer, document: DocumentInfo) {
     }
     // endregion
 }
+
+// region own-screens
+/** The reader, with screens of the app's own for nothing open and for an open that failed. */
+@Composable
+fun ReaderOrStart(model: PdfReaderModel, pick: () -> Unit, openAgain: () -> Unit) {
+    val phase by model.phase.collectAsState()
+    when (val current = phase) {
+        PdfReaderModel.Phase.Idle -> Column(Modifier.fillMaxSize().padding(16.dp)) {
+            BasicText("No document is open")
+            Button(onClick = pick) { Text("Open a PDF") } // or your list of recent files
+        }
+        is PdfReaderModel.Phase.Failed -> Column(Modifier.fillMaxSize().padding(16.dp)) {
+            BasicText("The document didn't open: ${current.error.detail}")
+            Button(onClick = openAgain) { Text("Try again") } // calls model.open with the same source
+        }
+        else -> PdfReader(model, Modifier.fillMaxSize())
+    }
+}
+// endregion
