@@ -213,6 +213,10 @@ through `ApplyAsync`. `save` and `remove` stand for your database:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/ImportExport.cs#own-changes)]
 
+A deletion has a record for the annotation alone. Its replies, and the members of its group, go with it
+but get no record, and an undo sends only the annotation again. So keep their rows with the parent's key,
+and leave out a row whose parent is gone or left out itself.
+
 Use [sync](sync.md) when several people edit at once, or when the rows have to be applied to a PDF
 again. It gives each annotation a key that's the same on every copy, carries deletions, and lets
 your server refuse an edit.

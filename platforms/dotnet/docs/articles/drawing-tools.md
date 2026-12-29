@@ -72,7 +72,8 @@ name such as `crosshair`. Map it to your framework's cursors, and ask again on
 | `crosshair`, `copy` | A tool that draws, and `Stamp` |
 | `pointer`, `move` | Over an annotation, and over a selected one that can move |
 | `nwse-resize`, `nesw-resize`, `ns-resize`, `ew-resize` | Over a handle that resizes, by the direction it pulls |
-| `grab` | Over the handle that turns the selection, and with the hand tool |
+| `grab`, `grabbing` | Over the handle that turns the selection, and with the hand tool, `grabbing` while it drags |
+| `zoom-in`, `zoom-out` | The zoom tool, `zoom-out` while Alt is down |
 
 While a polygon, polyline, callout or distance is being made, the tool's own name stays, also over an
 annotation.
