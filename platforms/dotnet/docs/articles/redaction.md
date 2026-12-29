@@ -289,7 +289,8 @@ made, changed or removed. <xref:EmbedPDF.RedactionCapability.IsApplyingAsync*> s
 is running, and <xref:EmbedPDF.RedactionCapability.GetLastResultAsync*> returns the result of the
 last one. An apply that finds no marks raises nothing and leaves that result as it was. A save waits
 for a running apply. The count of pending marks can lag an apply for a moment, so refresh a badge
-from the events rather than right after the call.
+from the events rather than right after the call. A change of the settings raises no event: read
+`GetSettingsAsync` again after your own.
 
 An apply [pauses annotation sync](sync.md#what-pauses-the-exchange), so the redacted file has to be
 saved, shared and opened as a new one. While server-ordered edits wait for an answer, it throws
