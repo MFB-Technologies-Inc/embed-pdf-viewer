@@ -115,7 +115,8 @@ Multilingual Plane takes one slot and two UTF-16 units. Convert with
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/EngineReader.cs#geometry)]
 
-Each run of the geometry has its text's `Rotation`, in degrees clockwise. The viewer gives only a
+A run of turned or sheared text is an <xref:EmbedPDF.Engine.OrientedRun>, whose `Rotation` is in degrees
+clockwise. An <xref:EmbedPDF.Engine.UprightRun> isn't turned. The viewer gives only a
 segment's `Quad`, from which you'd work out the angle yourself.
 
 To lay out a page at a zoom on a display, <xref:EmbedPDF.Engine.PageTransforms> does the

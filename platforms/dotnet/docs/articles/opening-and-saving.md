@@ -232,9 +232,8 @@ stack: each one appends everything changed since the open to the bytes you opene
 you saved last. The file does grow by one revision each time you open it, edit it and save it
 incrementally. A document you haven't edited saves incrementally as the exact bytes you opened, unless
 the file has stray bytes before its `%PDF-` header: the save leaves those out. The same goes for a change
-you took back, such as an annotation added and deleted again, with two exceptions that add a few hundred
-bytes: a text box in a PDF without form fonts, and a turn of a page that had no rotation of its own. A
-rewrite gives other
+you took back, such as an annotation added and deleted again, but some leave a few hundred bytes behind,
+such as a text box, a page turn, a title, an attachment or a bookmark. A rewrite gives other
 bytes each time, so don't compare files to find out whether something changed.
 
 Nothing saves on its own, and the viewer never writes back to the file, stream or URL a document
@@ -245,14 +244,16 @@ disk or on your server.
 ### Save as
 
 A document opened from bytes has no `Name` unless you gave it one, and a name can lack `.pdf` or hold
-characters a file can't have. This makes one to propose, and `askWhere` is your framework's save
-dialog, `null` when it's canceled:
+characters a file can't have. This makes one to propose. `askWhere` is your framework's save
+dialog, `null` when it's canceled, and `unsaved` [counts the
+edits](#know-when-theres-something-to-save):
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#save-as)]
 
 Ask before you save, as this does, so that a canceled dialog leaves the changes counted as unsaved.
-When the dialog gives you a stream instead of a path, write the bytes to it. You then have no
-`WriteWholeAsync` to protect the old file.
+From then on, save to the path it returns, also when the user closes the document. The old one still
+holds the file they wanted to keep. When the dialog gives you a stream instead of a path, write the
+bytes to it. You then have no `WriteWholeAsync` to protect the old file.
 
 ### Save only the edits
 
@@ -294,20 +295,36 @@ file unless they're finished first:
 
 There's no unsaved-changes flag. <xref:EmbedPDF.PdfViewer.ObserveStateRevisions*> isn't one, because
 a scroll is a revision too. Neither is `CanUndoAsync` on the history capability, which stays `true`
-after a save. Count the edits yourself, from the events of the plugins you install:
+after a save. Count the edits yourself, from the events of the plugins you install. A shape or text
+counts once it's finished. One that's still being drawn counts only when `SettleAsync` looks for it:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#unsaved-changes)]
 
-Before you close, finish what's still in progress. `askToDropShape` is your own prompt, and returns
-`true` to close without the shape:
+An edit's event comes only once the engine has made the edit, so right after one `HasChanges` can
+still be `false`. That's what `SettleAsync` is for: the engine takes calls in order, so by the time a
+save returns, the events of every edit before it are in the stream. It waits as long as the engine is
+busy, also with another document of the same viewer. An [import](import-export.md#limits) there can
+hold it up until the import is done, so show that something is going on. In one test that was 10
+seconds for 1,600 annotations spread over 14 pages, and a minute with all of them on one page. When
+`CanDownloadAsync` answers `false`, nothing can be saved and `SettleAsync` throws, so close without
+asking.
 
-[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#ready-to-close)]
+Ask before you close, and ask again until everything is in the file. `askToSave` is your own prompt.
+It gets what went wrong the last time, or `null`. `hasUnsentText` says whether an editor of your own,
+such as a box over a form field, holds text you haven't sent yet or the form refused:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#may-close)]
+
+A polygon that still waits for a click, or a stroke whose pen is still down, is never finished or
+dropped for the user. The question comes back after the save, and they can go back and finish it, or
+close without it.
 
 Start following right after the open, since it sees only changes made from then on. Here
-`annotations`, `form` and `history` are the document's capabilities, and `closeRequested` returns when
-the user closes the window. `askToSave` is a prompt of yours too: `true` saves, `false` drops the
-changes, and `null` goes back to the document. Keep the window from taking input while a save runs, or
-a shape started meanwhile is lost with the document:
+`annotations`, `form`, `history` and `interaction` are the document's capabilities, `sendText` sends
+the text of your own editors, and `showError` shows why a save failed. The document then stays open,
+with its changes still unsaved. `closeRequested` returns when the user closes the window. Keep the
+window from taking input from then on, except while the user is back in the document. An edit made
+after the last check is lost with the document:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#follow-changes)]
 
@@ -330,10 +347,12 @@ limit matters. `HttpClient` gives up after 100 seconds unless you set its `Timeo
 part of that, so raise it for large files.
 
 Pass the `ObserveEvents` stream of every other plugin that edits as well: outline, attachments,
-metadata, measurement, redaction and signatures. Always pass the history's: undoing a deleted
-annotation or form field raises no other event that says so. Undoing back to the saved state counts
-as a change too, so the prompt can come up with nothing new to save. So do the edits your own code makes,
-and those a script in the PDF makes as it opens, when you [run scripts](actions.md#run-document-javascript).
+metadata, measurement, redaction and signatures. Always pass the interaction's, which tells when the
+pen is down, and the history's: undoing a deleted annotation or form field raises no other event that
+says so. Undoing back to the saved state counts as a change too, so the prompt can come up with
+nothing new to save. So do the edits your own code makes,
+and those an [opening action](actions.md#opening-and-closing-actions) makes, such as a form reset, or a
+script when you [run scripts](actions.md#run-document-javascript).
 
 The outline reports edits only once it's loaded, so call `EnsureLoadedAsync` on it before you follow
 it.
@@ -341,11 +360,6 @@ it.
 Four calls change the file without an event you can count: `UpdateWidgetAsync`, `RepairAsync` and
 `ReorderCalculationsAsync` on the form capability, and `AddValidationInfoAsync` on the signature
 capability. Call `MarkChanged` after each.
-
-A drawing or text that's still in progress raises no event until it's committed, which is why the
-example finishes it before it reads `HasChanges`. A shape that waits for a click never raises one, so
-`HasChanges` can't warn about it. Text in an editor of your own isn't known to the
-viewer at all: send it first.
 
 ## Print
 

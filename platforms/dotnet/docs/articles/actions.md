@@ -40,6 +40,9 @@ and the rest go to the browser as before:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#app-links)]
 
+The document chose that path, and nobody was asked. Let it only show something, never change or send
+anything, and accept only the paths you know.
+
 The viewer never passes an address with a scheme of your own, such as `acme:invoice/42`, to `OpenUri`. For
 a link, read it from the `TargetJson` of <xref:EmbedPDF.LinkEvent.Activated>, as
 `{"kind":"uri","uri":"acme:invoice/42"}`. A button or a bookmark with one raises only a
@@ -79,6 +82,9 @@ This lists the document's links beside the pages. `addRow` is your own, and gets
 what a click on it does:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#link-list)]
+
+Without the `Actions` plugin, a web address comes back as <xref:EmbedPDF.LinkActivation.Uri> and nothing
+opens: pass it to `WebLinks.OpenAsync`.
 
 `GetAllLinksAsync` does the same in one call. A canceled token ends only your wait for it: the reads of
 all pages have started by then and go on. `ActivateAsync` also takes a target by itself, as its JSON or an
@@ -201,6 +207,9 @@ because someone changed a value counts as theirs. The document's start-up script
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#quiet-alerts)]
 
+This leaves out the alerts of opening and hover scripts. One gets through all the same: when such a
+script sets a field, the alert of a calculation it sets off counts as the person's.
+
 Install the handler for each document you open. `documentUi` and `inbox` are your two handlers:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#handlers)]
@@ -255,6 +264,8 @@ became of it, `Blocked` here:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#try-rule)]
 
+The rule stays, for every document, until you set `User` back to what it was.
+
 ## Run or replace an action
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#execute)]
@@ -268,7 +279,8 @@ is your own:
 
 The <xref:EmbedPDF.ActionContext> of `ExecuteAsync` has the same `Origin`, which picks the column of the
 policy, beside the `Source` and the `Event` it came from. `CanDispatchAsync` says whether an
-<xref:EmbedPDF.ActionTrigger> would run anything.
+<xref:EmbedPDF.ActionTrigger> of that kind may run under your settings, not whether there's an action
+for it: `GetActionTreeAsync` shows that.
 
 `GetActionTreeAsync` reads an action without running it, from the
 document, a page, an annotation, a field or an outline item. The last three take a
@@ -413,10 +425,11 @@ go. The first save, print or `PrepareCloseAsync` runs them too, so a server that
 file runs its opening action unless you choose `Off`. `Headless` runs them as the document opens.
 `Off` never runs them. The document goes to its page first and runs the action after that. Changing
 `OpenSequence` with `UpdateSettingsAsync` counts for every document whose opening actions haven't run
-yet, but an action the policy stopped doesn't run later: open the document again for that.
+yet, except one opened with `Off`. An action the policy stopped doesn't run later either. Open the
+document again for both.
 
-An opening script that fills in a field makes an edit, so a document can have unsaved changes before your
-user touches it.
+An opening action that resets the form makes an edit, and so does an opening script that fills in a
+field, so a document can have unsaved changes before your user touches it.
 
 A PDF that prints itself as it opens needs a rule for that and your handler:
 
@@ -486,9 +499,10 @@ button does nothing:
 
 Actions have no permission of their own. What they do keeps its usual one: printing needs
 `doc.print`, setting, resetting or hiding fields needs `doc.forms.fill`, and hiding an annotation
-needs `doc.annotate.modify`. One that isn't allowed doesn't run and nothing throws: its node is `Blocked`,
-and the `Detail` names the permission. Writing scripts into a form needs `doc.forms.script`: see [Designing
-forms](designing-forms.md#scripts-and-calculations).
+needs `doc.annotate.modify`. One that isn't allowed doesn't run and nothing throws. Its node is `Blocked`
+for a print, `Failed` for a hide, and `Inert` for a reset, and only the first two say in `Detail` which
+permission was missing, for an annotation as `annotations:update`. Writing scripts into a form needs
+`doc.forms.script`: see [Designing forms](designing-forms.md#scripts-and-calculations).
 
 ## A PDF you can't trust
 

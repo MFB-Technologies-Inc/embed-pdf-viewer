@@ -371,7 +371,7 @@ group but not take it away: `null` throws `invalid-input`. It doesn't join annot
 [`GroupAsync`](#tools-selection-and-comments) does that, or a [`Reply` of the type `Group`](#comments)
 when you create them.
 `Nm`, a name of your own, can only be set in the draft that creates the annotation, and has to be
-unique on its page. A typed `UpdateAsync` patch ignores it without an error, and a JSON one with another
+unique on its page: a taken one throws `invalid-input`, and nothing is created. A typed `UpdateAsync` patch ignores it without an error, and a JSON one with another
 `nm` throws `invalid-input`.
 
 `CanUpdateAsync` and `CanDeleteAsync` answer `false` for an annotation that's `Locked`, `ReadOnly`,
@@ -442,6 +442,8 @@ people, [Sync](sync.md).
 
 A call that changes many annotations, such as an import, raises an event for each, and nothing marks the
 last one. Refresh once, when the call returns.
+
+No event says that the settings changed. Read `GetSettingsAsync` again after your own change.
 
 ## Comments
 
@@ -604,6 +606,7 @@ Here `target` is the <xref:EmbedPDF.PageRef> to go to:
 | `FitR` | A rectangle |
 
 This viewer uses the whole page for `FitB`, `FitBH` and `FitBV`. Other readers may fit the content.
+A new link is written with a border of zero, so that other readers don't draw a frame around it.
 
 `X` and `Y` are points on the page the link goes to, from its top left. A page the document doesn't have
 throws `not-found`. A link to a named destination reads as a `GoTo` with its page and position. Setting

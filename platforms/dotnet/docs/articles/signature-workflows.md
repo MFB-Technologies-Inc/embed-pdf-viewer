@@ -675,7 +675,7 @@ your signing service already gave you, or to read the stored ones back. `Added` 
 
 Storing validation data has no event of its own, but the check that follows raises `Validated`. An
 undo or redo of a mark raises neither `Filled` nor `Cleared`: the form's `FieldUpdated` tells, or a
-fresh read.
+fresh read. A change of the settings raises nothing, so read `GetSettingsAsync` again after your own.
 
 After `Signed`, read again whatever the signature may have changed: the signatures and their
 verdicts, `GetProtectionAsync`, your `Can...Async` checks, because signing can lock fields, and the

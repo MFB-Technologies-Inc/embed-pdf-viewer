@@ -588,6 +588,11 @@ original, and on a smaller page it's moved in from the edge. A page that already
 skipped, so call it again after you added pages; with `As` set to `Fields`, each call makes new
 fields.
 
+A repeat is one undo step. The undo leaves out what changed since without an undo step of its own, as a
+button's picture does: a new field that changed stays while the others go, and when a field that got
+more widgets changed, it keeps them all. `Skipped` counts the second case and not the first: it's 0
+when some of the new fields stay.
+
 One `RepeatAsync` takes at most 2,000 pages and 10,000 new widgets and fields together, and throws
 past that without making anything. Copy at most a few hundred fields at a time with `DuplicateAsync`:
 in our tests 100 copies took 0.1 to 0.2 seconds, 500 took 2 to 3 and 1,000 took 27. More than
