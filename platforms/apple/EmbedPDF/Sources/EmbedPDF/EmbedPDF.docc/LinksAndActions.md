@@ -278,7 +278,8 @@ handler, or set `submitForm` to `.block` in the policy.
 ### Print
 
 The package doesn't print. A print action, once allowed, calls your handler's `print`, and runs the
-document's own print actions before and after it. <doc:OpeningAndSaving> shows how to hand the saved PDF to the system.
+document's own print actions before and after it. <doc:OpeningAndSaving> shows how to hand the saved PDF to the system. Call that one
+function from here, from your own button and from the `document:print` command you register (<doc:Commands>).
 
 ### Run, preview or replace an action
 
