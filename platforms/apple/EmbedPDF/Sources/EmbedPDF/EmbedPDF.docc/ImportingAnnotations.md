@@ -56,7 +56,9 @@ engine can't read throws ``PDFError/Code/operationFailed``.
 ## Keep the authors, or become the author
 
 By default an import restores who wrote each annotation, and when. That needs `doc.annotate.modify`
-and `doc.annotate.import`, because it writes comments in other people's names.
+and `doc.annotate.import`, because it writes comments in other people's names. It keeps the `author`, both dates,
+`userId`, `createdBy`, `modifiedBy` and `groupId` as the bundle has them, and nothing checks that they're true. Use it in
+code you trust, such as a sync from your own database, and never for what a user pastes.
 
 Pass `{"attribution": "stamp"}` to leave the old names out and date the annotations now. That's right for
 pasting or for reusing a set of marks, and needs only the right to create annotations. An annotation that
@@ -156,6 +158,11 @@ change. When `.resynced` arrives, after a load, a flatten, applied redactions, o
 brings an annotation back, read
 ``AnnotationCapability/list(_:)`` again. Events don't say who made a change: one that sync applied
 looks like the user's own.
+
+@Snippet(path: "EmbedPDF/Snippets/ImportingAnnotations/OneRowPerAnnotation")
+
+A row holds the annotation's fields, not the picture of a stamp or the bytes of an attached file. If you need to put
+annotations back from the server, store a snapshot too.
 
 For several people at once, use <doc:SyncingAnnotations>, which merges edits instead of replacing
 them.
