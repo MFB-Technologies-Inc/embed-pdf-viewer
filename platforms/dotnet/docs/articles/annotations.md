@@ -1,5 +1,10 @@
 # Annotations
 
+An annotation is a standard PDF mark on top of a page, such as a highlight, a shape, a note or a
+stamp. It's kept apart from the page's own content, so you can change or remove it later. The engine
+draws each one and stores the drawing with it, so other PDF apps such as Acrobat show the same.
+`SaveAsync` writes annotations into the PDF. Without a save, they're gone when the document closes.
+
 The `Annotation` plugin reads, creates, changes and deletes a document's annotations. Install
 `Interaction` beside it.
 
@@ -20,7 +25,11 @@ is optional. `CreateAsync` returns the new annotation's <xref:EmbedPDF.Annotatio
 engine has confirmed it. A value the engine refuses throws `invalid-input` and names the field.
 
 `WhenSyncedAsync` waits until the plugin has read the document's existing annotations. Call it
-before you list or change annotations right after an open.
+before you list or change annotations right after an open. Until then the list is empty, so show
+that it's loading, or your user takes it for a document without annotations. `GetStatusAsync`
+answers without waiting: `Idle`, `Loading`, `Ready`, `Forbidden` when the user may not read
+annotations, or `Error`. `RefreshAsync` reads every annotation from the engine again. Changes arrive
+without it, except after a page was [deleted](#follow-changes).
 
 > [!NOTE]
 > The typed drafts and patches cover the fields most apps set. For a subtype or field they leave
@@ -79,15 +88,32 @@ reply. `replacement` is the text your user suggests:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#suggest-replacement)]
 
+Without a selection, create the parts yourself. `after` is the point at the bottom of the line where
+the new words belong, and `oldText` the quad of the words to replace. The two intents and the
+strikeout's `Reply` are what make PDF apps treat them as one suggestion:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#suggest-from-code)]
+
 ### Draw shapes
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#shapes)]
 
 Every shape shares `Color` for the line, `InteriorColor` for the fill (ink has none), `Opacity`,
-`StrokeWidth`, `BorderStyle` and `DashArray`. A color has no transparency of its own; use `Opacity`.
+`StrokeWidth`, `BorderStyle` and `DashArray`. A color has no transparency of its own; use `Opacity`,
+which is 1 unless you set it.
 Set `Color` to `JsonNullable<AnnotationColor>.Null` for a shape with no line. `CloudyIntensity`
 takes a number above 0, usually 1 or 2, on rectangles, ellipses and polygons, and
 `JsonNullable<double>.Null` for no clouds.
+
+A border is `Solid` unless you set `BorderStyle` to `Dashed`. A `DashArray` alone changes nothing
+you see: a solid border keeps it for later. A dashed border without one gets 3 points on and 3 off.
+Don't set it to `Null` on a dashed border, because the engine then draws its default dashes while
+Acrobat draws the line solid. An empty list throws `invalid-input`.
+
+For the stroke of a highlighter pen, start from that tool. `strokes` holds one list of points for
+each stroke:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#ink-highlighter)]
 
 `BlendMode` says how an annotation's colors mix with the page under it. A highlight you create starts
 as `Multiply`, which keeps the text readable, and every other kind as `Normal`, which paints over the
@@ -139,8 +165,13 @@ Here `annotations` is the capability and `page` the page to read:
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#list)]
 
 Each <xref:EmbedPDF.AnnotationInfo> carries the subtype, the rectangle in page space and the
-subtype's own fields. Leave the filter out to list every annotation in the document. They come in
-drawing order.
+subtype's own fields. Leave the filter out to list every annotation in the document. That copies
+every one of them and gets slow with thousands, so list page by page where you can, and
+[export](import-export.md#export) when you need them all. They come in drawing order.
+
+To keep a list or a count on screen, read it once and again after each change. `show` is your own:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#live-list)]
 
 Replies, review statuses and check marks are in the list too, as annotations of the subtype `Text`,
 most of them without text. Their `InReplyTo` names the annotation they belong to. To list or count
@@ -212,8 +243,16 @@ still deletes it.
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#copy-reorder)]
 
 A copy has its own identity, dates and author, the user who made it. Set `Page` to copy to another
-page. Replies are copied only when you name them too, and `DroppedJson` lists what a copy couldn't
-carry. `CanDuplicateAsync` answers `false` for a locked annotation.
+page, where the copy keeps its distance from the page's top left corner, moved by `Offset`. Without
+an `Offset`, a copy lies exactly on its original, where nobody sees it; only the [call on the
+selection](#tools-selection-and-comments) moves the copies by itself. Replies are copied only when
+you name them too, and `DroppedJson` lists what a copy couldn't carry. One call takes as much as [an
+export](import-export.md#limits) and throws past that, so copy a large set in parts.
+
+Enable a Duplicate button with `CanDuplicateAsync`, on the capability or the selection. It answers
+`false` with nothing selected, without the right to create annotations, and for a locked annotation,
+whose copy would be locked too. Leave the button out where `IsMovableAsync` answers `false`, as for
+marks on text: nobody could drag the copy off the original. Copying doesn't need `doc.download`.
 
 No call works out the `Box` or the points that put an annotation at a rectangle of your choice. To
 place a copy somewhere, duplicate it and then set the copy's `rect`, as under [Move](#move).
@@ -247,7 +286,8 @@ reordered: otherwise deleting any of them can delete them all.
 | `Invisible` | Hides an annotation of a kind no viewer knows |
 
 `Common` also takes a `Subject` and a `GroupId`, the group of people that a scope with `:group=`
-compares. It doesn't join annotations: [`GroupAsync`](#tools-selection-and-comments) does that.
+compares. It doesn't join annotations: [`GroupAsync`](#tools-selection-and-comments) does that, or
+a [`Reply` of the type `Group`](#comments) when you create them.
 `Nm`, a name of your own, can only be set in the draft that creates the annotation, and has to be
 unique on its page. An `UpdateAsync` patch ignores it without an error.
 
@@ -342,7 +382,25 @@ a small comment icon at the annotation's top left. The status is `Accepted`, `Re
 `Cancelled`, `Completed` or `None`, and the latest one counts. The mark is a personal check:
 `MarkedBy` lists the `UserId` of everyone who set theirs. Without an `Identity` in the viewer
 options, setting it succeeds and nobody is listed. Hide the buttons that
-<xref:EmbedPDF.AnnotationCommentPermissions> answers `false` for.
+<xref:EmbedPDF.AnnotationCommentPermissions> answers `false` for:
+
+| Answer | Takes | Also `false` when |
+|---|---|---|
+| `CanReply` | `annotations:create` | |
+| `CanSetStatus`, for the check mark too | `annotations:create` | |
+| `CanEditText` | `annotations:update` | The comment is `LockedContents` or `ReadOnly`, or a measurement's |
+| `CanDelete` | `annotations:delete` | The comment is `Locked` or `ReadOnly`, or a reply to it can't be deleted |
+| `CanDeleteThread` | `annotations:delete` | Anything in the thread can't be deleted |
+
+To choose a reply's place, icon and color yourself, create it as a note with a `Reply`. `comment` is
+the annotation it answers, which has to be on the same page:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#own-reply)]
+
+A `Reply` of the type `Group` joins the new annotation to the other one's
+[group](#tools-selection-and-comments) instead, with nothing selected. A patch with `Reply` set to
+`JsonNullable<AnnotationReply>.Null` takes a reply out of its thread and leaves an annotation of its
+own.
 
 `Status` is one answer for the thread. When several people review, each status is an annotation of
 its own with its author, so you can show what each of them decided:
@@ -377,11 +435,14 @@ command](commands-and-panels.md#add-your-own-command).
 
 ### Notes and formatted comments
 
-A note is an icon with a comment. A comment can have paragraphs and styled words:
+A note is an icon with a comment. The comment of any kind but a link and a popup can have paragraphs
+and styled words:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#formatted-comment)]
 
 `Contents` then holds the plain text. Set one or the other; when you send both, they have to match.
+Setting `Contents` alone replaces the text and drops the styles, and `RichText` set to `Null` keeps
+the text and drops them. `RichText` reads `null` for a comment that never had any.
 [Style words in a text box](drawing-tools.md#style-words) lists the style keys. The page doesn't
 draw a comment, so its fonts and sizes are a hint to whoever shows it. The other icons are
 `Comment`, `Key`, `NewParagraph`, `Paragraph` and `Insert`. An icon of another app that isn't one of
@@ -467,6 +528,11 @@ drags](viewing.md#with-stagereadermodel) to `StageReaderModel` as pointer events
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#selection)]
 
+`SelectAsync(refs, adding: true)` adds to the selection instead of replacing it. `SelectAllAsync`
+takes a page, or the whole document without one. It selects replies as well, and grouping those
+[breaks their threads](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/issues/198). For a
+label such as "3 selected", count `GetSelectedAsync` on `SelectionChanged`.
+
 A change to the selection is one undo step however many annotations it covers. `DuplicateAsync` puts
 the copies 10 points right and down, or left or up where they'd leave the page, unless you pass an
 offset. A group isn't a thread: its members are parts of one drawing, and selecting one selects them
@@ -494,9 +560,17 @@ A card with the comment, shown while the mouse rests on an annotation, works the
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#hover-card)]
 
+
 `HoverChanged` needs the mouse moves [forwarded](drawing-tools.md#forward-the-pointer), also those
 with no button down. A finger doesn't hover, so on touch show the card on a tap. Pick your own delay
 before the card opens: the event comes at once.
+
+A mark that stays on its annotation, such as a badge with the number of replies, needs a place for
+each. `show` draws your badges, each beside a rectangle in viewport units:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#reply-badges)]
+
+Run it again on `CameraChanged` and on the events that [change a thread](#comments).
 
 After its document closes, every call on the capability throws `instance-closed`.
 
