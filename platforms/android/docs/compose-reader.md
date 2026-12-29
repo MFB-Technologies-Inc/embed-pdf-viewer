@@ -226,8 +226,7 @@ Close to the reader's bottom edge it can still lie over what's below the reader.
 
 ## Know what a touch does
 
-On a ready document, a drag pans, a pinch zooms and a double tap zooms. A pinch zooms around the point where the two fingers came down and doesn't scroll
-the pages along with them. A double tap steps through automatic, fit width and 2.5 times automatic, and then starts again. Touches hit what the user sees only
+On a ready document, a drag pans, a pinch zooms and a double tap zooms. Touches hit what the user sees only
 while [the page fits in the reader](viewing.md#keep-pages-inside-the-reader). The features add to that:
 
 - With `SELECTION`, a long press and then a drag selects text, and a tap clears the selection.
@@ -238,6 +237,9 @@ while [the page fits in the reader](viewing.md#keep-pages-inside-the-reader). Th
   back.
 - With `FORMS`, a tap on a field goes to the field, unless a tool other than the default is
   active.
+
+A pinch zooms around the point where the two fingers came down and doesn't scroll the pages along with them. A double tap steps through automatic, fit width
+and 2.5 times automatic, and then starts again.
 
 While a tool draws, one finger draws and two only zoom. A second finger cancels the stroke that was
 going on, and moving both without spreading them doesn't scroll. To move the page then, drag from the space
