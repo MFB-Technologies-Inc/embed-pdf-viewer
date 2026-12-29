@@ -44,6 +44,12 @@ Ask ``PDFViewer/allows(_:in:)`` about a permission to decide whether a toolbar s
 the capability's own `can` call when there is one: it knows about the item, the plugin's settings and
 the document's signatures too. `DocumentPermission` has a constant for each name.
 
+An answer holds for that moment. It changes when another annotation is selected, when one is locked or when a signature
+is added, so ask again on each element of ``PDFViewer/observeStateRevisions()``. A call can still be refused after a
+check said yes, so handle its error too. These buttons follow their checks:
+
+@Snippet(path: "EmbedPDF/Snippets/Permissions/FollowTheChecks")
+
 | Permission | Allows | Check |
 |---|---|---|
 | `doc.open` | Nothing extra: any scope opens a document. List it so the scope says what it means | |
@@ -79,6 +85,11 @@ No PDF flag grants `doc.download`, `doc.download.flattened`, `doc.annotate.impor
 `doc.forms.import`, `doc.forms.script`, `doc.forms.submit` or `doc.sign.certify`, and no other name
 includes them. They take `nil`, `*`, or their own name. So a scope with `doc.annotate.modify` still
 can't restore the authors of imported annotations.
+
+`doc.forms.script` is apart from `doc.forms.modify` because a script reaches other people. It runs for everyone who
+fills in the form later, and can change what they type or hide a field. In another PDF app, a script or a submit button
+can send their answers anywhere. The default scope, `nil`, grants it, so name the permissions of people who may design a
+form but not put code in it.
 
 A refused call throws ``PDFError/Code/permissionDenied``. A thrown ``PDFError`` has no field for the
 permission that was missing, only `detail`, whose wording can change. The errors that arrive in
