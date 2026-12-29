@@ -389,7 +389,7 @@ public static class OpeningAndSaving
         /// <summary>Returns once every edit made before this call is counted, and a shape still being drawn.</summary>
         public async Task SettleAsync()
         {
-            int seen;
+            int seen, passes = 0;
             do
             {
                 seen = gestures;
@@ -406,8 +406,9 @@ public static class OpeningAndSaving
                     await EndAsync(earlier);
                 }
             }
-            while (seen != gestures); // A stroke that ended meanwhile may have come too late for the save.
-            if (await IsDrawingAsync()) MarkChanged();
+            while (seen != gestures && ++passes < 2); // A stroke that ended meanwhile may have come too late for the save.
+            // Somebody is still drawing: count that as a change instead of waiting for them.
+            if (seen != gestures || await IsDrawingAsync()) MarkChanged();
         }
 
         /// <summary>Whether a stroke is still under the pen or mouse, or a shape waits for its next click.</summary>
