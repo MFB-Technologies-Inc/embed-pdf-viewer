@@ -343,7 +343,8 @@ one by a signature both arrive as `permission-denied`. The errors that come thro
 Pointer tools don't throw at all. A drag with a tool the user may not use draws nothing and saves
 nothing. So ask `interaction.canUseTool(id)` before you offer a tool. The reader's tool picker
 does, and disables the ones that would fail. The snapshot tool is the exception:
-`canUseTool(ToolId.SNAPSHOT)` is always `true`, so ask `render.canSnapshot()`.
+`canUseTool(ToolId.SNAPSHOT)` is always `true`, so ask `render.canSnapshot()`. Forbidding snapshots doesn't stop a
+screen capture. For that, set `FLAG_SECURE` on the window.
 
 The answers can change while a document is open, when it's unlocked or signed, and with the annotation that's selected.
 Ask again when [`observeStateRevisions()`](concepts.md#watch-events-and-handle-errors) emits, as these buttons do:

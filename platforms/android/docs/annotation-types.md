@@ -243,7 +243,7 @@ annotations.create(
 )
 ```
 
-A polyline needs at least 2 points and a polygon at least 3. An empty dash list throws
+A polyline needs at least 2 points and a polygon at least 3. Read from a file, their points and those of ink keep the file's order. An empty dash list throws
 `invalid-input`. The line of a rectangle or an ellipse is drawn inside its `box`, so a thicker one doesn't make the
 shape bigger.
 

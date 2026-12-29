@@ -994,7 +994,8 @@ Imported calculated fields join the end of the calculation order, in the bundle'
 
 An entry's `ref` is the field in the bundle, and `widget` is there when it's about one box. With a `field`, such as
 `actions.calculate`, only that member was left out and the rest was imported. `refMapJson` in the result matches
-each field's ref in the bundle, `from`, to its new one, `to`.
+each field's ref in the bundle, `from`, to its new one, `to`. An `opId` in the options, 1 to 255 visible ASCII
+characters, names the import: it's the transaction's `id` in the `originJson` of the events.
 
 Exporting needs `doc.forms.read` and `doc.download`. A bundle can be 50 MB, with at most 10,000 fields
 and boxes together, 2,000 pages, 2,000 pictures and 16 MB of JSON beside the pictures. Past a limit,
@@ -1033,7 +1034,7 @@ the fields again on it.
 ## Undo, events and permissions
 
 Each call is one undo step, an import or a repeat over many pages included. Undoing an import removes its
-fields, and redo brings them back with the same refs. `observeEvents()` reports
+fields, and redo brings them back with the same refs. Undoing a repeat leaves a copy that somebody changed since. `observeEvents()` reports
 `FormEventFieldCreated`, `FormEventFieldUpdated` and `FormEventFieldDeleted` for your own changes and for
 undo. The first two carry the `field`, the third its `fieldRef`, and all have `originJson`. An import or a
 copy sends one `FormEventFieldCreated` per new field. Those of an import share the `id` of the `transaction`
