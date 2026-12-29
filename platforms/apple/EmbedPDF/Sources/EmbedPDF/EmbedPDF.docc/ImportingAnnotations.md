@@ -9,6 +9,12 @@ images and files they use. Save it as it is, and pass it to
 
 @Snippet(path: "EmbedPDF/Snippets/ImportingAnnotations/CopyAnnotationsToAnotherFile")
 
+| To do this | Pass |
+|---|---|
+| Move a review to a new version of the file | `"pages": "by-position"`, or pairs when pages were added or removed |
+| Paste into another document | pairs, and `"attribution": "stamp"` |
+| Put a stored set back into the same file, from code you trust | neither |
+
 Treat the bundle as opaque. An import refuses text that isn't a bundle, or whose images don't match
 their hashes, with ``PDFError/Code/invalidInput``. To make annotations from your own data, call
 ``AnnotationCapability/create(_:on:tool:select:history:)-(String,_,_,_,_)`` instead. To copy within one document, use
@@ -18,7 +24,15 @@ their hashes, with ``PDFError/Code/invalidInput``. To make annotations from your
 
 With neither argument the bundle holds every annotation. `refs` picks annotations, `pages` picks
 pages, and with both you get the union. Threads stay whole: exporting a comment brings its replies,
-and exporting a reply brings the comments above it. You can't turn that off.
+and exporting a reply brings the comments above it. You can't turn that off. An annotation brings its popup, and a popup its
+annotation. The last edit is in the bundle too, because `export` waits for those still being written.
+
+```swift
+let selection = try await annotations.export(refs: annotations.selected().map(\.annotationRef))
+let firstPage = try await annotations.export(pages: [page])
+```
+
+Each picture or file is in the bundle once, so a logo in a hundred stamps costs its size once.
 
 Form fields aren't in the bundle. <doc:FormData> covers moving their values. Exporting needs
 `doc.download`, and an unknown ref or page throws ``PDFError/Code/notFound``.
@@ -44,7 +58,9 @@ A pair names two pages by object number:
 ```
 
 When a page in the bundle has no match, the import throws ``PDFError/Code/invalidInput``; a `to` page
-the document doesn't have is ``PDFError/Code/notFound``. Annotations keep their position on the page.
+the document doesn't have is ``PDFError/Code/notFound``. A page that a link goes to needs a match as well as the pages
+the annotations are on. The error's `detail` names those without one, such as `obj:3`. Annotations keep their position on
+the page, measured from the top left corner of its visible part.
 Nothing is scaled, so a page of another size can leave them in the wrong place.
 
 > Warning: `"same"` compares object numbers, not files. Two unrelated PDFs can both have a page 2, and
@@ -64,6 +80,8 @@ Pass `{"attribution": "stamp"}` to leave the old names out and date the annotati
 pasting or for reusing a set of marks, and needs only the right to create annotations. An annotation that
 belongs to a group still takes the right to use that group.
 
+An attached file keeps its own dates either way.
+
 > Important: Stamped annotations have no author, even with an ``ViewerConfigBuilder/identity(_:)`` on
 > the viewer. Under a rule such as `annotations:update:self` the person who pasted them can't change
 > them. To make someone the author, create each annotation from a draft instead.
@@ -80,11 +98,13 @@ all three members of ``AnnotationImportResult``:
 
 | Reason | What it means |
 |---|---|
-| `name-conflict` | The document already has an annotation with this name |
+| `name-conflict` | The page already has an annotation with this name, or one earlier in the bundle took it |
 | `parent-missing`, `parent-dropped` | A reply whose comment isn't in the bundle, or was left out |
 | `popup-taken` | The comment already has a popup |
 | `unsupported-kind`, `widget` | A kind the engine doesn't write, or a form field |
-| `unsupported-action`, `unsupported-value`, `unknown-measure`, `geospatial` | A link action, a value or a measurement scale this engine can't write |
+| `unsupported-action` | A link action this engine can't write |
+| `geospatial`, `unknown-measure` | The field `measure`: a map's scale, or one of a kind the engine doesn't know. The line arrives without it |
+| `unsupported-value` | A field the engine can't write, such as a beveled border, or the whole annotation when that value is its shape, such as a polyline of one point |
 
 > Important: An annotation from another app that the engine can't make again isn't left out like that. One of them
 > makes the whole import throw ``PDFError/Code/invalidInput``. The usual ones are a text box in a font outside the
@@ -96,14 +116,29 @@ all three members of ``AnnotationImportResult``:
 > popups of the annotations you do export come along anyway.
 
 An import draws each annotation again from its data, and only stamps keep their own picture. A highlight or a text
-box that another app drew can look a little different afterwards.
+box that another app drew can look a little different afterwards. Notes and attached files get the engine's own icon in the
+same `rect`. Any other `rect` is worked out again from the box, points or quads, so it can differ slightly, and so is a
+measurement's label, from its scale.
+
+With nothing left out, exporting the imported annotations gives the same data and files. Only the refs differ, and with
+`"stamp"` the author, dates and names.
 
 Names are why a second import does no harm. Every annotation made here has one, so importing the same
 bundle twice adds nothing the second time, and `droppedJson` lists each as `name-conflict`. With
 `"stamp"` they get new names, and a second import adds a second copy.
 
 An import is one step to undo, and each annotation arrives as `.created` on
-``AnnotationCapability/events``. Pass `{"history": false}` for annotations the user didn't add.
+``AnnotationCapability/events``. Pass `{"history": false}` for annotations the user didn't add. Nothing in the events marks
+the last one, so take the return of `import` as the end of the batch.
+
+An undo takes each imported thread away whole, but leaves an annotation that someone changed or answered since, and counts
+it in `skipped` of `.undone`. After an import that restored the authors it needs `doc.annotate.modify` and
+`doc.annotate.import`, not the right to delete other people's annotations. A redo brings the annotations back under the same
+refs.
+
+This menu exports and imports in one open document. Importing here makes copies each time, because of `"stamp"`:
+
+@Snippet(path: "EmbedPDF/Snippets/ImportingAnnotations/ExportAndImportButtons")
 
 ## Limits
 
