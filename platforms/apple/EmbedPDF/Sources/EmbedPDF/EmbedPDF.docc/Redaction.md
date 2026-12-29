@@ -263,7 +263,7 @@ whatever you didn't mark is still there to read.
 | ``RedactionCapability/canUpdateLabel(_:)`` | `annotations:update`, for that mark |
 | ``RedactionCapability/canApply()`` | `doc.redact`, `doc.pages.modify` and `doc.annotate.modify`, all three |
 
-Without them, or on a certified document, the apply calls throw ``PDFError/Code/permissionDenied`` and change nothing. Ask
+Without them, or on a document whose certification or field lock forbids it, the apply calls throw ``PDFError/Code/permissionDenied`` and change nothing. Ask
 ``RedactionCapability/canApply()`` before you let the user confirm. An ordinary signature doesn't stop an apply, which
 breaks it.
 

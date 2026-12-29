@@ -60,7 +60,7 @@ private struct ThreadCard: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      ForEach([thread.root] + thread.replies, id: \.annotationRef) { comment in
+      ForEach([thread.root] + thread.groupedParts + thread.replies, id: \.annotationRef) { comment in
         VStack(alignment: .leading) {
           Text(comment.author ?? "No name").font(.caption)
           Text(comment.contents ?? "No text")

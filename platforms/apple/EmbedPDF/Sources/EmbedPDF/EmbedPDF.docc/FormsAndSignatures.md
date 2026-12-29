@@ -239,7 +239,8 @@ A script that sets a field this user may not fill in, or one a signature locked,
 ``FormCapability/refresh()``.
 
 When a script runs out of time, nothing is written. `setValue` and `validateValues()` throw, `setValues` and
-`importValues` list every entry in `failed`, and `reset` returns no fields. All the scripts of one write share the time.
+`importValues` list every entry in `failed`, and `reset` returns no fields. All the scripts of one write share the time:
+50 ms, unless you set another `budget` (<doc:LinksAndActions>).
 
 ## Dates
 

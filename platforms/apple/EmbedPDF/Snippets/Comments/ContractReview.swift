@@ -87,7 +87,7 @@ struct ContractReview<Comments: View>: View {
   private func count(_ annotations: AnnotationCapability) async {
     let threads = (try? await annotations.threads.threads()) ?? []
     openComments = threads.count { thread in
-      (thread.root.contents?.isEmpty == false || !thread.replies.isEmpty)
+      (([thread.root] + thread.groupedParts).contains { $0.contents?.isEmpty == false } || !thread.replies.isEmpty)
         && (thread.status == nil || thread.status == "none")
     }
   }

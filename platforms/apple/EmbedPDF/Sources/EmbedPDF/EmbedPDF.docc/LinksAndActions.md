@@ -344,7 +344,8 @@ process, on a queue of its own and in a bare `JSContext`, so what it can still d
 > enforced. JavaScript on a real document also needs the form and annotation plugins, whose
 > engine paths the script world reads.
 
-A script gets 50 ms unless you set another `budget`, and one action runs 16 scripts at most. To keep
+A script gets 50 ms unless you set another `budget`, and all the scripts of one form write share it. One action runs 16
+scripts at most. To keep
 form calculations but not the scripts that opening, turning a page or closing sets off, block the
 lifecycle column: `ActionPolicyPatch(javascript: PartialActionPolicyRow(lifecycle: .block))`.
 

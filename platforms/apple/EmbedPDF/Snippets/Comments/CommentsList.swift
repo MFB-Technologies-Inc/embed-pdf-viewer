@@ -119,7 +119,9 @@ struct CommentRow: View {
       Text(comment.thread.root.contents ?? "")
       // What is written on the other annotations of a group. These aren't replies.
       ForEach(comment.thread.groupedParts, id: \.annotationRef) { part in
-        if let contents = part.contents, !contents.isEmpty { Text(contents) }
+        if let contents = part.contents, !contents.isEmpty {
+          Text("\(part.author ?? "Unknown"): \(contents)")
+        }
       }
       ForEach(comment.thread.replies, id: \.annotationRef) { reply in
         Text("\(reply.author ?? "Unknown"): \(reply.contents ?? "")").font(.callout)

@@ -61,7 +61,7 @@ check said yes, so handle its error too. These buttons follow their checks:
 | `doc.text.copy` | The text itself | ``SelectionCapability/canCopy()`` |
 | `doc.text.search` | Searching. Snippets need `doc.text.copy` too | ``SearchCapability/canSearch(snippets:)`` |
 | `doc.content.copy` | Part of a page as an image. A snapshot needs `doc.render` too | ``RenderCapability/canSnapshot()`` |
-| `doc.download` | Saving, and everything else that hands out bytes: attached files, extracted pages, annotation bundles, signed revisions, stamps made from annotations | ``PDFViewer/canDownload(_:)`` |
+| `doc.download` | Saving, and everything else that hands out bytes: attached files, extracted pages, annotation bundles (with `doc.annotate.read`), signed revisions, stamps made from annotations | ``PDFViewer/canDownload(_:)`` |
 | `doc.download.flattened` | Nothing yet: no call here makes a flattened copy | |
 | `doc.print`, `doc.print.high` | Printing at 150 or 300 DPI. The package doesn't print, so check these before your own print code runs | ``PDFViewer/allows(_:in:)`` |
 | `doc.pages.modify` | Changing page content. Applying redactions needs it | ``RedactionCapability/canApply()`` |
@@ -200,7 +200,7 @@ signature changes the answer.
 | The document has | Refused for everyone |
 |---|---|
 | An ordinary approval signature | Only a ``PDFViewer/save(_:mode:)`` with `.rewrite`, which would void the signature |
-| A certification, or a field lock with a permission level | Page edits, and changes to attachments, the outline, field designs and field scripts |
+| A certification, or a field lock with a permission level | Page edits, applying redactions, and changes to attachments, the outline, field designs and field scripts |
 | The same at level 2 (forms and signing) | Those, and creating, changing or importing annotations |
 | The same at level 1 (no changes) | Those, and filling, importing fields, metadata and signing |
 

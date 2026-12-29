@@ -81,8 +81,8 @@ belongs to a group still takes the right to use that group.
 
 An attached file keeps its own dates either way.
 
-With an ``ViewerConfigBuilder/identity(_:)`` on the viewer, stamped annotations get its user as author and owner, as if they
-had drawn them, so a rule such as `annotations:update:self` covers them. That writes the user's name and ID into the file.
+With an ``ViewerConfigBuilder/identity(_:)`` on the viewer, stamped annotations get its user as owner, and as author when it has
+a `displayName`, as if they had drawn them, so a rule such as `annotations:update:self` covers them. That writes the user's name and ID into the file.
 Without an identity they have no author.
 
 ## Read the result
@@ -119,8 +119,8 @@ box that another app drew can look a little different afterwards. Notes and atta
 same `rect`. Any other `rect` is worked out again from the box, points or quads, so it can differ slightly, and so is a
 measurement's label, from its scale.
 
-With nothing left out, exporting the imported annotations gives the same data and files. Only the refs differ, and with
-`"stamp"` the author, dates and names.
+With nothing left out, exporting the imported annotations gives the same data and files. Only the refs and `importedBy` differ,
+and with `"stamp"` the author, the user ids, the group, the dates and the names.
 
 Names are why a second import does no harm. Every annotation made here has one, so importing the same
 bundle twice adds nothing the second time, and `droppedJson` lists each as `name-conflict`. With
