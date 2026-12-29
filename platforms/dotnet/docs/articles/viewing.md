@@ -251,7 +251,8 @@ Reveal from the click, not from a change of the choice, or a second click on the
 nothing.
 
 A PDF describes a place as a destination, which is what outline entries and links hold.
-<xref:EmbedPDF.StageCapability.GoToDestinationAsync*> takes any kind of them:
+<xref:EmbedPDF.StageCapability.GoToDestinationAsync*> takes any kind of them, in page space (a
+destination another tool gave you is in [the file's own numbers](concepts.md#the-files-own-numbers)):
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#destination)]
 
