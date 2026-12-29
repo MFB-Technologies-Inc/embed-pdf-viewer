@@ -697,7 +697,7 @@ the document's <xref:EmbedPDF.FormCapability>:
 | After | The engine refuses | What breaks a signature without being refused |
 |---|---|---|
 | An approval signature, with no `Permission` in its lock | `SaveMode.Rewrite` | Most changes beyond filling in, signing and annotating, such as a new field, a bookmark, an attachment or a turned page, and a redaction mark even before it's applied. So does a later signature whose [lock covers another signature field](#lock-fields), and that one isn't announced. |
-| A certification, or a lock with a `Permission` that counts | The same, and what its [level](#certify-a-document) forbids | A later signature whose [lock covers another signature field](#lock-fields), at level 2 an [action](actions.md) that hides or shows a field, and at level 3 a redaction mark, applied or not. |
+| A certification, or a lock with a `Permission` that counts | The same, and what its [level](#certify-a-document) forbids | A later signature whose [lock covers another signature field](#lock-fields), at level 2 an [action](actions.md) that hides or shows a field, and at level 3 a redaction mark. |
 | A field lock | The same, and writing the locked fields | As for an approval signature. |
 
 A refusal throws `permission-denied`. <xref:EmbedPDF.PdfViewer.AllowsAsync*> already counts what a

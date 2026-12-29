@@ -3,7 +3,7 @@
 A document can open with less than full power: a reader who may look but not copy, a reviewer who
 may change only their own comments, a signer who fills in only their own fields. Each thing a person
 may do is a permission, a string such as `doc.download`, and the list you give a viewer is its
-scope. The engine checks each call against it, with [one exception](#applying-redactions-isnt-checked).
+scope. The engine checks every call that changes the document against it, and most reads.
 
 The examples take `viewer`, a started <xref:EmbedPDF.PdfViewer>, and `document`, an open
 <xref:EmbedPDF.DocumentInfo>.
@@ -88,7 +88,7 @@ that's still locked allows nothing, `doc.open` included, so ask again after
 | `doc.text.search` | Finding text, without the words around it | `SearchCapability.CanSearchAsync` |
 | `doc.text.copy` | Reading the text itself, search snippets included | `SelectionCapability.CanCopyAsync` |
 | `doc.content.copy` | The snapshot tool, with `doc.render` | `RenderCapability.CanSnapshotAsync` |
-| `doc.download` | Saving, exporting annotations or form fields, downloading attached files, extracting pages, making a stamp from annotations, reading a signed revision | `PdfViewer.CanDownloadAsync` |
+| `doc.download` | Saving, exporting annotations (with `doc.annotate.read`) or form fields, downloading attached files, extracting pages, making a stamp from annotations, reading a signed revision | `PdfViewer.CanDownloadAsync` |
 | `doc.download.flattened` | Nothing yet: .NET has no flattened save | |
 | `doc.print` | Running a document's own print action. [The viewer doesn't print](known-gaps.md#output) | `AllowsAsync` |
 | `doc.print.high` | Nothing yet: your print code can read it to choose a resolution | `AllowsAsync` |
@@ -106,7 +106,7 @@ that's still locked allows nothing, `doc.open` included, so ask again after
 | `doc.metadata.modify` | Changing the title, the author and other metadata | `MetadataCapability.CanUpdateAsync` |
 | `doc.attachments.modify` | Adding and removing attached files. Removing one pinned to a page takes the right to delete its annotation instead | `AttachmentCapability.CanAddAsync`, `CanRemoveAsync` |
 | `doc.outline.modify` | Editing the outline | `OutlineCapability.CanEditAsync` |
-| `doc.redact` | Applying redactions, with `doc.pages.modify` and `doc.annotate.modify` | `RedactionCapability.CanApplyAsync` |
+| `doc.redact` | Applying redactions, with `doc.pages.modify` and `doc.annotate.modify`. Without all three the apply throws `permission-denied` | `RedactionCapability.CanApplyAsync` |
 | `doc.sign` | Signing, and drawing into a signature field. A field [can ask for a certification](signature-workflows.md#certify-a-document), which this permission then allows. Add `doc.forms.read`, or there are no fields to choose from | `SignatureCapability.CanSignAsync` |
 | `doc.sign.certify` | Certifying the document, with `doc.sign` | `SignatureCapability.CanCertifyAsync`, which stays `false` until the `AllowCertify` setting is on |
 
@@ -121,15 +121,6 @@ opens the file later. It can change what they type, and in another PDF app it ca
 answers to any address. The default scope, `null`, has it. The right to put an annotation or a
 field in another group isn't included either: see `set-group`
 [below](#let-people-change-only-their-own-annotations).
-
-### Applying redactions isn't checked
-
-> [!WARNING]
-> `ApplyAsync`, `ApplyPagesAsync` and `ApplyAllAsync` don't check `doc.redact` or
-> `doc.pages.modify`. Someone who may only comment can mark a page and apply the mark, which removes
-> its content for good, and the same goes for a certified document. It's a defect in the engine. Only
-> <xref:EmbedPDF.RedactionCapability.CanApplyAsync*> gives the right answer, so ask it before every
-> apply, and leave the `Redaction` plugin out of a viewer whose user may not redact.
 
 ## Say who the person is
 
@@ -232,9 +223,9 @@ call, so use the scope for what must not happen.
 
 ## What signatures forbid
 
-A certified document says which changes may follow, and that binds everyone, `["*"]` included,
-except for [applying redactions](#applying-redactions-isnt-checked). Such a refusal is
-`permission-denied` too, and every check above already counts it. After an ordinary signature the
+A certified document says which changes may follow, and that binds everyone, `["*"]` included.
+Applying redactions is refused at every level. Such a refusal is `permission-denied` too, and every
+check above already counts it. After an ordinary signature the
 engine refuses only a rewriting save and lets other edits through, even the ones that break the
 signature. [Signature workflows](signature-workflows.md#what-a-signed-document-refuses) has the
 levels, the field locks and how to warn before an edit.
