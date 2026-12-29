@@ -20,13 +20,14 @@ along.
 > `true`.
 
 ``FormCapability/importValues(_:)`` takes the same shape, so it's also the way to fill in a form from
-your database: build an object with the names you know. It's one step to undo. Read the result,
+your database: build an object with the names you know. It's one step to undo, and sends one `.valueChanged` for each
+field it changed. Read the result,
 since a problem with one name isn't thrown:
 
 | Result | What it holds |
 |---|---|
-| `applied` | The fields that were written |
-| `skipped` | Names the form doesn't have, fields this user may not fill in, and values of a kind the field can't take, each with a reason |
+| `applied` | The fields that were written, and those that already held the value |
+| `skipped` | Names the form doesn't have, fields this user may not fill in, locked ones included, and values of a kind the field can't take, each with a reason |
 | `failed` | Entries that couldn't be written, with the error |
 
 Two things to watch. The import doesn't run the fields' own keystroke and validate scripts, so follow
@@ -61,6 +62,7 @@ values to a server. After importing a bundle, import these values too:
 returns the fields whose value changed. Without an argument it resets every field this user may fill in,
 read-only ones included.
 Locked fields, signatures and the pictures in image fields stay as they are.
+If you name a field that's locked or that this user may not fill in, the call throws ``PDFError/Code/permissionDenied``.
 
 ## Fill in what you know
 
@@ -75,6 +77,10 @@ in the field's own pattern, or `yyyy-mm-dd`. The identity has no email or organi
 yourself, as above. `prefill()` also skips fields that already hold something (`.filled`) and
 fields for anyone (`.forAnyone`).
 
+It fills read-only fields too, which is how you show a name people can't edit. Other signers' fields are left alone and
+not listed. The result has `applied`, `skipped` with a reason for each, and `failed` with an error for each. All of
+it is one step to undo.
+
 ## Copy the form itself
 
 A bundle holds fields with their settings, scripts, boxes and values, as one JSON text you can
@@ -84,16 +90,24 @@ who filled in a field either, since the PDF doesn't record it:
 
 @Snippet(path: "EmbedPDF/Snippets/FormData/MoveFormData", slice: "design")
 
-``FormCapability/export(_:)`` takes the fields to copy, or none for the whole form.
+``FormCapability/export(_:)`` takes the fields to copy, or none for the whole form. It can't take pages: pass the
+`fieldRef`s of `form.fields(FormFilter(page: page))` instead. A field the document doesn't have throws
+``PDFError/Code/notFound``.
 ``FormCapability/import(_:optionsJSON:)`` adds them to another document as one step to undo. The
 options are JSON:
 
 | Option | Values |
 |---|---|
 | `pages` | `"same"` (default) needs the very same pages, as in two copies of one file. `"by-position"` puts page 3 on page 3. A list of `{"from": page, "to": page}` pairs says it exactly. Each page is `{"kind": "objectNumber", "objectNumber": 2}`, with the `pageObjectNumber` of a ``PageRef``: the bundle's own page in `from`, this document's in `to` |
-| `attribution` | `"restore"` (default) keeps who created each field. `"stamp"` makes them yours |
+| `attribution` | `"restore"` (default) keeps who created each field and who fills it in, whatever groups you may set, and records you in `importedBy`. `"stamp"` makes them yours, and throws ``PDFError/Code/permissionDenied`` if you may not set the group of one |
 | `values` | `false` leaves the values out. Default `true` |
 | `history` | `false` keeps the import out of undo |
+| `opId` | A name for the import, 1 to 255 visible ASCII characters. Its events carry it |
+
+An import sends one `.fieldCreated` for each field. The `originJson` of all of them has the same `transaction`, whose `id` is the
+`opId` and whose `count` is the number of fields, so update your screen once for each transaction. One undo takes all the
+fields out, and a redo brings them back with the same refs but without an event. Both return before the form is read
+again, so call ``FormCapability/refresh()`` before you read the fields.
 
 If a page of the bundle has no counterpart, the import throws ``PDFError/Code/invalidInput``. That goes
 for a page a button only jumps to, so put it in your list of pairs too, even when no field stands on it. Whatever the
@@ -118,17 +132,31 @@ An entry has the `ref` of the bundle's field and a `reason`, and for something o
  "reason": "script-not-allowed"}
 ```
 
+Without `doc.forms.script`, actions that go to a page, reset the form or show and hide fields still come along, and so do
+date and time formats and image fields. A `keystroke` script of the field's own doesn't. Neither does the picture script
+of a button that has it on only some of its boxes.
+
 `name-conflict` also covers a name that comes twice in the bundle, and one that would be the parent or the
 child of a field the document has, such as `a.b` beside `a`.
 
 `refMapJson` maps each field's old ref to its new one. Calculated fields join the end of the
-document's calculation order, in the order they had.
+document's calculation order, in the order they had. One whose calculation was left out doesn't. The result doesn't have
+the new order: read `calculationOrder` from ``FormCapability/snapshot()``.
 
 ``FormCapability/importValues(_:)`` doesn't take a bundle. It would read the bundle's own keys as
 field names and skip them all, so export values for that.
 
 A bundle holds at most 10,000 fields and boxes together, 2,000 pages, 2,000 pictures, 16 MB of JSON and 50 MB in all.
-A very large form can reach the 16 MB first. Past a limit, the call throws ``PDFError/Code/invalidInput``.
+A very large form can reach the 16 MB first. Past a limit, the call throws ``PDFError/Code/invalidInput`` and the error names
+the limit.
+
+| Member | What it holds |
+|---|---|
+| `format`, `version` | `"embedpdf/form"` and `1` |
+| `pages` | Each page's ref, position and size |
+| `fields`, `widgets` | The fields with their settings and values, and their boxes |
+| `calculationOrder` | The refs of the fields that calculate, in order |
+| `resources` | The pictures, each a one-page PDF, stored once however many boxes show it |
 
 You can keep bundles. One written before a release added something to the format is still version 1, and an import
 fills in what it lacks:
@@ -174,12 +202,13 @@ taps "No" submits "Yes". See "Checkboxes with several boxes" above. A radio grou
 Two steps in `send` are easy to miss. `commitDrafts()` writes the text that's still in an open
 editor, but it doesn't throw. Text that didn't land goes back into its box while the page is loaded, and is
 gone on a page that has scrolled away. So the kiosk keeps a list of refused answers itself and asks before
-it submits without them. Then the form opens again instead of
-resetting. That costs a moment, but ``FormCapability/reset(_:)`` would leave pictures in image fields and
+it submits without them. Then the form takes no input under a thank-you, until the next person starts. That opens the
+form again instead of resetting it, as "Clear" does. It costs a moment, but ``FormCapability/reset(_:)`` would leave pictures in image fields and
 keep the page and zoom of the last visitor.
 
 "Next empty field" goes to text boxes only, since the layer's checkboxes and lists take no cursor.
-"Submit" reaches the others, because it scrolls to the first field that needs an answer.
+"Submit" and the "Missing" menu reach the others, because they scroll to the field. The question above the form
+changes with the cursor, so it too follows text boxes only.
 
 The kiosk can't fill in an image field, because a tap on one only asks your app for a picture, so leave
 required ones out of its form. <doc:Signatures> shows how to answer that tap, and the values you
