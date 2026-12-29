@@ -61,7 +61,19 @@ text and stamps upright on a page that's shown turned.
 
 `GetCursorAsync` on <xref:EmbedPDF.InteractionCapability> names the pointer shape to show, by its CSS
 name such as `crosshair`. Map it to your framework's cursors, and ask again on
-<xref:EmbedPDF.InteractionEvent.CursorChanged>.
+<xref:EmbedPDF.InteractionEvent.CursorChanged>. These are the names to map:
+
+| Name | When |
+|---|---|
+| `default` | The default tool over an empty part of the page, and the text markup tools |
+| `text` | Over text that can be selected |
+| `crosshair`, `copy` | A tool that draws, and `Stamp` |
+| `pointer`, `move` | Over an annotation, and over a selected one that can move |
+| `nwse-resize`, `nesw-resize`, `ns-resize`, `ew-resize` | Over a handle that resizes, by the direction it pulls |
+| `grab` | Over the handle that turns the selection, and with the hand tool |
+
+While a polygon, polyline, callout or distance is being made, the tool's own name stays, also over an
+annotation.
 
 #### On a touch screen
 
@@ -118,6 +130,9 @@ And when your user presses one:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DrawingTools.cs#finish-draft)]
 
+Escape is yours to handle, because no standard command does. Call `CancelAsync` on the drafts, which
+drops a drag or an unfinished shape, and then `ActivateDefaultToolAsync`.
+
 > [!IMPORTANT]
 > A polygon can finish from three corners and a polyline from two. Finishing earlier drops the
 > corners. In this version `FinishCreationDraftAsync` returns `null` even when it made the shape, so
@@ -151,7 +166,9 @@ A tool of your own extends a built-in one. This is a red arrow:
 To have it in every document from the start, put the same object in the `tools` list of the settings
 JSON you pass as `Annotation` in <xref:EmbedPDF.PdfViewerOptions>. `RegisterAsync` reaches one
 document only. A tool that extends one it can't find, or sets a default its kind doesn't have, throws
-`operation-failed`.
+`operation-failed`. The same list gives the built-in tools a look of your own:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DrawingTools.cs#startup-defaults)]
 
 | Member | What it sets | Left out |
 |---|---|---|
@@ -212,11 +229,17 @@ active. `afterCreate` changes that for one tool, as above, or for all of them:
 | `afterCreate.select` | `true` | Selects what was drawn |
 | `afterCreate.tool` | `"stay"` | `"default"` goes back to the default tool |
 | `afterCreate.editText` | `true` | Opens a new text box for typing |
-| `snap.alignment` | `true` | A dragged annotation lines up with others |
+| `snap.alignment` | `true` | A dragged annotation lines up with the edges and the middle of the others and of the page |
+| `snap.alignmentThresholdPx` | `6` | How near that has to be, in units on screen, so it feels the same at every zoom |
 | `snap.rotation` | `true` | A turn stops at `snap.rotationAngles`, the quarters |
+| `snap.rotationThresholdDeg` | `4` | How near a turn has to be, in degrees |
 | `editable` | `true` | Which kinds the user may change: a list of subtypes, or `false` for none. A measurement counts by its intent: `line-dimension`, `polyline-dimension` or `polygon-dimension`, so `line` leaves distances out |
 | `chrome.handles.hitSize` | `24` | How large the area around a handle is that grabs it |
 | `chrome.rotationHandle` | on, `offset` 32 | The handle that turns the selection |
+
+A list of angles replaces the default one: `{"snap":{"rotationAngles":[0,45,90,135,180,225,270,315]}}`
+also stops at 45 degrees. Holding Shift during a drag or a turn switches snapping off, once you pass
+the modifiers with [each pointer sample](#forward-the-pointer).
 
 The rest of `chrome` is colors and sizes for an app that draws its own handles.
 
@@ -242,6 +265,7 @@ The selection tells you which controls fit it and what they show:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DrawingTools.cs#style-panel)]
 
+With several kinds selected, the panel has only the properties all of them share, such as `opacity`.
 `Mixed` names the properties on which the selected annotations differ. `Label` is English; look
 `LabelKey` up in your own translations. `UpdateAsync` doesn't restyle [a locked
 annotation](annotations.md#flags), and doesn't list it in `Failed`.
@@ -260,10 +284,18 @@ annotation](annotations.md#flags), and doesn't list it in `Failed`.
 names. They can't be set as a tool's defaults either: for bold or italic new text boxes, choose a
 bold or italic `FontFamily`.
 
-One option of `borderStyle` can be read but not written: `cloudy`. Set `cloudyIntensity` instead, as
+Three fields make one border, and `ValuesJson` has all of them: `borderStyle`, `dashArray` and
+`cloudyIntensity`. For a dashed line send `{"borderStyle":"dashed","dashArray":[6,3]}`. One option of
+`borderStyle` can be read but not written: `cloudy`. Set `cloudyIntensity` instead, as
 in `{"borderStyle":"solid","cloudyIntensity":1}`, and take the clouds away with
 `"cloudyIntensity":null`. As a tool's default `cloudy` is accepted without an error, and then every
 shape the tool draws is refused with a `WriteFailed`.
+
+`subtype`, on text marks, rectangles and ellipses, is a choice of [the kinds they can
+become](annotations.md#change-its-kind). A strikeout in a suggested replacement doesn't have it. For
+form fields, leave out `orientation`: writing it here [does
+nothing](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/issues/186), so
+[turn the widget](designing-forms.md#style-move-and-turn-a-widget) instead.
 
 `{"$undefined":true}` is the value of a property nobody has set. Skip a control you don't know: a
 release can add one. With nothing selected, `GetPropertiesAsync` on the tools gives the same for a
@@ -274,6 +306,10 @@ tool's defaults, and `UpdateDefaultsAsync` takes the change.
 A text box is a free text annotation. It has three colors, which are easy to mix up:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DrawingTools.cs#text-box)]
+
+Without these, the border and the text are black and there's no background. `Color` can't be `null`
+here, so for no border set `StrokeWidth` to 0. The border can be dashed. A `CloudyIntensity` is kept
+but the border is drawn plain. `Opacity` fades border, background and text together.
 
 The text starts twice the border's width inside the box. Text that doesn't fit is cut off; the box
 doesn't grow. A text box can have a `Rotation`, but some PDF readers show quarter turns only.
@@ -304,9 +340,15 @@ A callout is a text box with a line to what it's about:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DrawingTools.cs#callout)]
 
-A straight line has no bend: <xref:EmbedPDF.AnnotationCalloutLine.Straight>. To turn a callout into a
-plain box, patch `CalloutLine` to `JsonNullable<AnnotationCalloutLine>.Null` and `Intent` to
-`FreeText` together.
+A straight line has no bend: <xref:EmbedPDF.AnnotationCalloutLine.Straight>. `LineEnding` is drawn at
+the first point, the one the callout is about, and there's none unless you set it. The line takes the
+border's `Color`. `Box` is the text box alone, while `Rect` takes in the line and the arrow too. A
+`Rotation` turns only the text box, and the end of the line moves to where it now meets the box.
+
+A draft with a `CalloutLine` gets the callout intent by itself. To turn a plain box into a callout,
+patch `CalloutLine` and `Intent` together: the line without `FreeTextCallout` throws `invalid-input`.
+To turn a callout into a plain box, patch `CalloutLine` to
+`JsonNullable<AnnotationCalloutLine>.Null` and `Intent` to `FreeText` together.
 
 ### Style words
 
@@ -370,12 +412,18 @@ point instead:
 The plugin writes the text after a quarter of a second without typing, when editing ends, and before a
 save. Pressing elsewhere on the page ends editing.
 
+Give your editor a font of the system that's close to the box's `FontFamily`: Helvetica or Arial,
+Times or Times New Roman, Courier or Courier New. Its size is `FontSize` times the pixels one point
+takes on screen. Nothing gives you the engine's own font or line breaks while your user types, so a
+line can break elsewhere once you draw the page again after `EndTextEditAsync`.
+
 For a formatting toolbar, report what's selected in your editor. `selection` is
 `annotations.GetSelection()`:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DrawingTools.cs#format-words)]
 
-With a range, `ToggleAsync` styles those words, and with no text selection the whole box.
+With a range, `ToggleAsync` styles those words, and with no text selection the whole box. Ctrl+B,
+Ctrl+I and Ctrl+U in your editor are yours to bind to it.
 
 > [!IMPORTANT]
 > `DraftContentsAsync` sends plain text and drops the style of every word, so the next key your user
@@ -396,13 +444,23 @@ corner and a double-click to finish.
 ### Set the scale
 
 A page has a scale: how long a length on paper is in reality. Without one the measurements use
-`DefaultScale` from the options, 1:1 unless you set it.
+`DefaultScale` from <xref:EmbedPDF.MeasurementConfig>: `new MeasurementDefaultScale.Metric()`, which is
+1:1 in meters and what you get when you set nothing, `Imperial()` for 1:1 in feet, or `Measure` with a
+<xref:EmbedPDF.PdfMeasurement> of your own.
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DrawingTools.cs#scale)]
 
-`GetPresetsAsync` lists the presets: `metric-1` to `metric-200`, `imperial-quarter` and
-`imperial-eighth`, or your own from <xref:EmbedPDF.MeasurementConfig>. `GetUnitsAsync` and
-`GetAreaUnitsAsync` list the units. `GetPageScaleAsync` reads the one a page has, for a label in
+`CalibrateAsync` sets the scale of the line's own page. For a set of drawings at one scale, pass
+`new MeasurementCalibrateOptions { ApplyTo = new MeasurementPageTarget.All() }`. Besides `All` and
+`Page` there's `Pages`, which takes a list and writes it as one change.
+
+`GetPresetsAsync` lists the presets, or your own from <xref:EmbedPDF.MeasurementConfig>. Built in are
+`metric-1`, `metric-10`, `metric-20`, `metric-50`, `metric-100` and `metric-200`, for 1:1 to 1:200 in
+meters, `imperial-quarter` for 1/4 in = 1 ft and `imperial-eighth` for 1/8 in = 1 ft. `GetUnitsAsync`
+and `GetAreaUnitsAsync` list the units: `pt`, `mm`, `cm`, `m`, `km`, `in`, `ft`, `yd` and `mi`, the
+square of each, such as `m2`, and `ha` and `acre`. The number in `SetPrecisionAsync` is a power of
+ten: 1 for whole units, 10 for one decimal, 100 for two, the default, up to 1,000,000,000. Any other
+throws `operation-failed`. `GetPageScaleAsync` reads the scale a page has, for a label in
 your toolbar, and `SetScaleAsync` writes a <xref:EmbedPDF.PdfMeasurement> to other pages, such as
 the `Measure` it read.
 
@@ -462,6 +520,13 @@ returns `null` when they cancel:
 `measurement` is the capability from above:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DrawingTools.cs#measure)]
+
+A measurement is a line, polyline or polygon with a dimension `Intent` and a `Measure`, which is how
+you recognize one in `ListAsync`. `CreateMeasurementAsync` takes two points for a `Distance`, two or
+more for a `Perimeter` and three or more for an `Area`, and any other number throws `invalid-input`.
+It uses the look of the matching tool. For a look of your own, create the annotation yourself:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DrawingTools.cs#own-measurement)]
 
 `CreateMeasurementAsync` returns the new annotation's ref as JSON, which only `ReadoutAsync` takes.
 To change or delete the annotation, find it with `ListAsync` or on its `Created` event.

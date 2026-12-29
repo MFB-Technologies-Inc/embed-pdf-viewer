@@ -100,6 +100,26 @@ public static class DrawingTools
         return registration;
     }
 
+    public static async Task<PdfViewer> StartupDefaults()
+    {
+        #region startup-defaults
+        var viewer = await PdfViewer.CreateAsync(new PdfViewerOptions
+        {
+            Interaction = true,
+            Annotation = """
+                {
+                    "tools": [
+                        { "id": "square", "defaults": { "interiorColor": "#fff3bf", "strokeWidth": 2 } },
+                        { "id": "highlight", "defaults": { "opacity": 0.6 } },
+                        { "id": "free-text", "defaults": { "fontFamily": "times-roman", "fontSize": 16 } }
+                    ]
+                }
+                """,
+        });
+        #endregion
+        return viewer;
+    }
+
     public static async Task Settings(AnnotationCapability annotations)
     {
         #region settings
@@ -274,7 +294,7 @@ public static class DrawingTools
         // On each selection change in your editor. Offsets count .NET chars.
         await drafts.SetTextSelectionAsync(box, start, end);
 
-        // When the user presses Bold.
+        // When the user presses Bold or Ctrl+B. There are Italic and Underline too.
         await selection.ToggleAsync(AnnotationTextFormat.Bold);
         #endregion
     }
@@ -372,6 +392,25 @@ public static class DrawingTools
                 await measurement.DismissCalibrationAsync(stop);
             }
             break;
+        }
+        #endregion
+    }
+
+    public static async Task OwnMeasurement(MeasurementCapability measurement, AnnotationCapability annotations, PageRef page)
+    {
+        #region own-measurement
+        if ((await measurement.GetPageScaleAsync(page)).Measure is { } scale)
+        {
+            // The engine writes the label from the points and the scale.
+            await annotations.CreateAsync(
+                new LineAnnotationDraft(new(72, 200), new(216, 200))
+                {
+                    Intent = AnnotationLineIntent.LineDimension,
+                    Measure = scale,
+                    CaptionEnabled = true,
+                    Color = new AnnotationColor(31, 111, 235),
+                },
+                page);
         }
         #endregion
     }
