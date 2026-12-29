@@ -6,7 +6,8 @@ its review state is a thread. Use `viewer.annotations(document).threads`, an
 [`AnnotationThreadsCapability`], to read and change them. You need the `interaction` and `annotation`
 plugins.
 
-There's no ready-made comments panel. This page has the calls to build one.
+There's no ready-made comments panel. This page has the calls to build one, and
+[a small one](#put-the-panel-together) to start from.
 
 [`AnnotationThreadsCapability`]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-annotation-threads-capability/index.html
 
@@ -172,6 +173,24 @@ if (allowed.canSetStatus) threads.setStatus(AnnotationThreadStatus.ACCEPTED, roo
 A thread has one level. Whichever comment you reply to, the reply answers the first one. It's plain
 text, and it's saved as a note of its own, at the first annotation's top-left corner.
 
+For a reply with formatting or a place of its own, create the note yourself:
+
+<!-- sample: Comments.kt#own-reply -->
+```kotlin
+val annotations = viewer.annotations(document)
+val answered = annotations.get(comment) ?: error("the comment is gone")
+val reply = annotations.create(
+    NoteAnnotationDraft(
+        rect = Rect(x = answered.rect.x, y = answered.rect.y, width = 20.0, height = 20.0),
+        richText = Nullable.Value(text),
+        common = AnnotationCommonFields(reply = Nullable.Value(AnnotationReply(comment))),
+    ),
+    page = answered.page, // a reply on another page throws invalid-input
+)
+```
+To take a reply out of its thread, patch it with `common = AnnotationCommonFields(reply = Nullable.Clear)`. It stays
+as a note of its own.
+
 The states are `ACCEPTED`, `REJECTED`, `CANCELLED`, `COMPLETED` and `NONE`, which takes the others back
 (`status` then reads `none`). Setting one adds to the thread's history, so an earlier state stays in
 the file. The thread shows only the latest from anyone. For each reviewer's own, read the
@@ -197,6 +216,91 @@ val result = viewer.annotations(document).threads.deleteThread(thread.root.annot
 // Either everything went, or nothing did and failed names what's in the way.
 result.failed.forEach { println("${it.annotationRef} blocks the delete") }
 ```
+
+## Put the panel together
+
+A panel for beside the reader, with a reply field and a Resolve button on each thread. A tap on a thread jumps to
+it. `loadComments` and `followComments` are the two samples from [List the comments](#list-the-comments), and
+`jumpToAComment` is the one from [Jump to a comment](#jump-to-a-comment):
+
+<!-- sample: Reviews.kt#comments-panel -->
+```kotlin
+/** The document's comments, reloaded whenever one changes. `null` until the first load. */
+@Composable
+fun rememberComments(session: PdfReaderModel.Session): State<List<AnnotationCommentThread>?> =
+    produceState<List<AnnotationCommentThread>?>(null, session) {
+        val oneAtATime = Mutex() // so an older list never replaces a newer one
+        suspend fun reload() = oneAtATime.withLock { value = loadComments(session.viewer, session.document) }
+        try {
+            coroutineScope {
+                followComments(session.viewer, session.document) { reload() }
+                reload()
+            }
+        } catch (e: PdfException) {
+            Log.w("Reader", e.detail) // the document closed, say
+        }
+    }
+
+@Composable
+fun CommentsPanel(session: PdfReaderModel.Session, threads: List<AnnotationCommentThread>, modifier: Modifier = Modifier) {
+    LazyColumn(modifier) {
+        items(threads, key = { it.root.annotationRef.toString() }) { thread -> ThreadRow(session, thread) }
+    }
+}
+
+@Composable
+private fun ThreadRow(session: PdfReaderModel.Session, thread: AnnotationCommentThread) {
+    val scope = rememberCoroutineScope()
+    var draft by rememberSaveable { mutableStateOf("") }
+    val root = thread.root.annotationRef
+    val allowed by produceState<AnnotationCommentPermissions?>(null, thread) {
+        value = try {
+            session.viewer.annotations(session.document).threads.permissions(root)
+        } catch (e: PdfException) {
+            null
+        }
+    }
+    fun run(action: suspend () -> Unit) {
+        scope.launch {
+            try {
+                action()
+            } catch (e: PdfException) {
+                Log.w("Reader", e.detail)
+            }
+        }
+    }
+
+    Column(Modifier.clickable { run { jumpToAComment(session.viewer, session.document, thread) } }.padding(12.dp)) {
+        for (comment in listOf(thread.root) + thread.replies) {
+            Text("${comment.author ?: "No name"}, ${comment.modifiedAt ?: "no date"}")
+            Text(comment.contents.orEmpty())
+        }
+        val resolved = thread.status == "completed"
+        if (allowed?.canSetStatus == true) {
+            TextButton(onClick = {
+                run {
+                    val status = if (resolved) AnnotationThreadStatus.NONE else AnnotationThreadStatus.COMPLETED
+                    session.viewer.annotations(session.document).threads.setStatus(status, root)
+                }
+            }) { Text(if (resolved) "Reopen" else "Resolve") }
+        }
+        if (allowed?.canReply == true) {
+            TextField(draft, onValueChange = { draft = it }, placeholder = { Text("Reply") })
+            TextButton(
+                onClick = {
+                    run {
+                        session.viewer.annotations(session.document).threads.reply(root, draft)
+                        draft = ""
+                    }
+                },
+                enabled = draft.isNotBlank(),
+            ) { Text("Send") }
+        }
+    }
+}
+```
+Show it with `val threads by rememberComments(session)` and `CommentsPanel(session, threads.orEmpty())`. The dates are
+in UTC as the file has them: format them for your users.
 
 ## Check permissions
 
@@ -276,12 +380,90 @@ val reviewed = viewer.save(document, SaveMode.INCREMENTAL)
 standard PDF, so other apps show them. When several people review at the same time, share the changes
 through [sync](sync.md) instead of sending files around.
 
+### A whole review screen
+
+This puts it on one screen: the document, a checklist, the panel from above and the verdict. Approve stays off
+until every item is ticked and every thread has a state:
+
+<!-- sample: Reviews.kt#review-screen -->
+```kotlin
+/** Your app's own status for the document. A PDF has no field for it, so store it yourself. */
+enum class Verdict { APPROVED, CHANGES_REQUESTED }
+
+/** [onVerdict] gets the verdict and, with an approval, the reviewed PDF. */
+@Composable
+fun ReviewScreen(
+    model: PdfReaderModel,
+    checks: List<String>,
+    onVerdict: (Verdict, ByteArray?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val phase by model.phase.collectAsState()
+    val session = (phase as? PdfReaderModel.Phase.Ready)?.session
+    Row(modifier) {
+        PdfReader(model, Modifier.weight(1f))
+        if (session != null) ReviewSide(session, checks, onVerdict, Modifier.width(320.dp).fillMaxHeight())
+    }
+}
+
+@Composable
+private fun ReviewSide(
+    session: PdfReaderModel.Session,
+    checks: List<String>,
+    onVerdict: (Verdict, ByteArray?) -> Unit,
+    modifier: Modifier,
+) {
+    val scope = rememberCoroutineScope()
+    val threads by rememberComments(session)
+    var ticked by remember(session) { mutableStateOf(emptySet<String>()) }
+    val settled = setOf("accepted", "rejected", "cancelled", "completed")
+    val open = threads?.count { it.status !in settled }
+    fun run(action: suspend () -> Unit) {
+        scope.launch {
+            try {
+                action()
+            } catch (e: PdfException) {
+                Log.w("Reader", e.detail)
+            }
+        }
+    }
+
+    Column(modifier) {
+        for (check in checks) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(check in ticked, onCheckedChange = { ticked = if (it) ticked + check else ticked - check })
+                Text(check)
+            }
+        }
+        Text(if (open == null) "Loading…" else "$open open comments")
+        Row {
+            Button(
+                onClick = { run { onVerdict(Verdict.APPROVED, session.viewer.save(session.document, SaveMode.INCREMENTAL)) } },
+                enabled = ticked.size == checks.size && open == 0,
+            ) { Text("Approve") }
+            TextButton(onClick = {
+                onVerdict(Verdict.CHANGES_REQUESTED, null)
+                // The next tap on the page leaves a note that says what to change.
+                run { session.tools?.activate(ToolId.NOTE) }
+            }) { Text("Request changes") }
+        }
+        CommentsPanel(session, threads.orEmpty(), Modifier.weight(1f))
+    }
+}
+```
+The ticks aren't saved anywhere, and the row is laid out for a tablet: on a phone, put the side in a bottom sheet. A
+note from Request changes is empty until you [ask for its comment](#run-a-review), so start that as well.
+
 ## Group or reply
 
 Grouping isn't replying. `selection.group()` makes the selected annotations on a page one thing to
 move and delete, with one thread for all of them. While they're grouped, `threads()` gives only the comment of the
 backmost one. Read what the others say with `annotations.list()`. `selection.ungroup()` splits them
 up again.
+
+From code, group an annotation with one that's already on the same page as you create it, with
+`common = AnnotationCommonFields(reply = Nullable.Value(AnnotationReply(main, AnnotationReplyType.GROUP)))` in its
+draft. `main` is then the one that has the comment.
 
 ## Popups
 

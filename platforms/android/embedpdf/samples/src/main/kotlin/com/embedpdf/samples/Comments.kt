@@ -1,6 +1,7 @@
 package com.embedpdf.samples
 
 import com.embedpdf.AnnotationColor
+import com.embedpdf.AnnotationCommonFields
 import com.embedpdf.AnnotationCommentThread
 import com.embedpdf.AnnotationEventCreated
 import com.embedpdf.AnnotationEventDeleted
@@ -9,6 +10,7 @@ import com.embedpdf.AnnotationEventThreadChanged
 import com.embedpdf.AnnotationEventUpdated
 import com.embedpdf.AnnotationNoteIcon
 import com.embedpdf.AnnotationRef
+import com.embedpdf.AnnotationReply
 import com.embedpdf.AnnotationRichText
 import com.embedpdf.AnnotationSubtype
 import com.embedpdf.AnnotationThreadStatus
@@ -169,6 +171,23 @@ suspend fun answerAThread(viewer: PdfViewer, document: DocumentInfo, thread: Ann
     }
     if (allowed.canSetStatus) threads.setStatus(AnnotationThreadStatus.ACCEPTED, root)
     // endregion
+}
+
+/** Answers a comment with a reply that has a style of its own, and takes one out of its thread. */
+suspend fun writeAReply(viewer: PdfViewer, document: DocumentInfo, comment: AnnotationRef, text: AnnotationRichText): AnnotationRef {
+    // region own-reply
+    val annotations = viewer.annotations(document)
+    val answered = annotations.get(comment) ?: error("the comment is gone")
+    val reply = annotations.create(
+        NoteAnnotationDraft(
+            rect = Rect(x = answered.rect.x, y = answered.rect.y, width = 20.0, height = 20.0),
+            richText = Nullable.Value(text),
+            common = AnnotationCommonFields(reply = Nullable.Value(AnnotationReply(comment))),
+        ),
+        page = answered.page, // a reply on another page throws invalid-input
+    )
+    // endregion
+    return reply
 }
 
 /** Deletes a thread, or says which comment is in the way. */
