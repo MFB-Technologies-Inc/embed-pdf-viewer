@@ -60,6 +60,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -178,6 +180,38 @@ fun viewerWithToolDefaults(): PdfViewer {
                 {"id": "highlight", "defaults": {"color": "#7fdbff", "opacity": 0.6}},
                 {"id": "free-text", "defaults": {"fontFamily": "times-roman", "fontSize": 16}},
                 {"id": "note", "defaults": {"icon": "help"}}
+              ]
+            }
+            """,
+        ),
+    )
+    // endregion
+    return viewer
+}
+
+/** Changes one member of what an annotation holds now and sends all of it back. */
+suspend fun halveOpacity(viewer: PdfViewer, document: DocumentInfo, ref: AnnotationRef) {
+    // region change-one
+    val annotations = viewer.annotations(document)
+    val fields = Json.parseToJsonElement(annotations.get(ref)?.fieldsJson ?: return).jsonObject
+    annotations.update(ref, JsonObject(fields + ("opacity" to JsonPrimitive(0.5))).toString())
+    // endregion
+}
+
+/** Tools with a label and a color for a tool bar, and a link that always goes to the same place. */
+fun viewerWithReviewTools(): PdfViewer {
+    // region review-tools
+    val viewer = PdfViewer(
+        ViewerConfigBuilder().interaction().selection().annotation(
+            """
+            {
+              "tools": [
+                {"id": "question", "extends": "note",
+                 "defaults": {"contents": "Please check: ", "icon": "help", "color": "#ffb300"},
+                 "meta": {"label": "Question", "color": "#ffb300"}},
+                {"id": "terms", "extends": "link",
+                 "defaults": {"target": {"kind": "uri", "uri": "https://example.com/terms"}},
+                 "meta": {"label": "Link to the terms"}}
               ]
             }
             """,

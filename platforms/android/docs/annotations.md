@@ -54,7 +54,8 @@ the selected annotation, or on its rotation handle, gives that annotation, whate
 
 Enable `selection` to mark text from a selection. In a suspend function, use the started
 `viewer`, open `document`, and its `page` ref to highlight a page's selection with the
-highlight tool's defaults.
+highlight tool's defaults. `createFromSelection` takes any tool that marks text, one of [your own](#make-your-own-tool)
+too, and clears the text selection unless you pass `clear = false`.
 
 <!-- sample: Annotations.kt#from-selection -->
 ```kotlin
@@ -102,6 +103,19 @@ annotations.update(
 if (annotations.canDelete(ref)) annotations.delete(ref)
 ```
 
+A member you set is replaced whole, so `inkList`, `vertices`, `quadPoints` and `dashArray` need every point or number
+again. You can also read an annotation, change one member and send all of it back:
+
+<!-- sample: Annotations.kt#change-one -->
+```kotlin
+val annotations = viewer.annotations(document)
+val fields = Json.parseToJsonElement(annotations.get(ref)?.fieldsJson ?: return).jsonObject
+annotations.update(ref, JsonObject(fields + ("opacity" to JsonPrimitive(0.5))).toString())
+```
+
+Members that read the same change nothing. The ones the engine writes, `ref`, `author`, `userId`, `createdAt` and
+`modifiedAt`, are ignored without an error.
+
 Collect changes from a suspend function on your `CoroutineScope` using the started `viewer`
 and open `document`. Cancel the returned `changes` job when the screen stops listening.
 
@@ -141,10 +155,10 @@ several creates or updates into one.
 
 | Event | When |
 |---|---|
-| `AnnotationEventCreated`, `AnnotationEventUpdated` | The engine confirmed a new annotation or a change |
-| `AnnotationEventDeleted` | Annotations on one page are gone. Not sent when the page itself is deleted: `viewer.observeDocumentEvents()` reports that as `DocumentEventPagesChanged`. |
+| `AnnotationEventCreated`, `AnnotationEventUpdated` | The engine confirmed a new annotation or a change. `annotationInfo` is the annotation after it, and nothing says what it was before. |
+| `AnnotationEventDeleted` | Annotations on one page are gone. `refs` has the annotation's own first, then its replies and popup. Not sent when the page itself is deleted: `viewer.observeDocumentEvents()` reports that as `DocumentEventPagesChanged`. |
 | `AnnotationEventReordered` | A page's drawing order changed. `order` lists it from back to front. |
-| `AnnotationEventResynced` | The list was read again, for all pages or some. Read yours again too. |
+| `AnnotationEventResynced` | The list was read again, for all pages or for those in `pages`. Read yours again too. It comes once after a document opens, with no `AnnotationEventCreated` for what the PDF already has, and after redactions are applied. |
 | `AnnotationEventWriteFailed` | A change was refused and taken back. It carries the refs and the error. For a change made by hand it's the only sign, because no call of yours throws. |
 | `AnnotationEventSelectionChanged` | Other annotations are selected |
 | `AnnotationEventDraftChanged` | A polygon or polyline the user is drawing got a point, was finished or was dropped |
@@ -171,9 +185,44 @@ viewer.annotations(document).observeEvents().collect { event ->
     }
 }
 ```
+
 This needs a [`SyncIdentity`](#set-the-author) in every viewer that edits. Without one, `modifiedBy` is `null`. A
 deletion names no user. If you call `apply` yourself, you know whose change you pass, and
 [`applied`](sync.md#read-what-an-apply-did) lists what it wrote, deletions included.
+
+This shows what happened since it appeared, newest first. Nothing is kept, so store the lines yourself if they
+have to outlast the screen:
+
+<!-- sample: AnnotationPanels.kt#activity-log -->
+```kotlin
+@Composable
+fun ActivityLog(session: PdfReaderModel.Session, modifier: Modifier = Modifier) {
+    val lines = remember(session) { mutableStateListOf<String>() }
+    LaunchedEffect(session) {
+        try {
+            session.viewer.annotations(session.document).observeEvents().collect { event ->
+                val line = when (event) {
+                    is AnnotationEventCreated -> "Added: ${describe(event.event.annotationInfo)}"
+                    is AnnotationEventUpdated -> "Changed: ${describe(event.event.annotationInfo)}"
+                    // Only the refs, and no user. The first is the annotation, the others went with it.
+                    is AnnotationEventDeleted -> "Deleted one, with ${event.event.refs.size - 1} replies and popups"
+                    else -> return@collect
+                }
+                lines.add(0, line)
+                if (lines.size > 200) lines.removeAt(lines.lastIndex)
+            }
+        } catch (e: PdfException) {
+            Log.w("Reader", e.detail)
+        }
+    }
+    LazyColumn(modifier) { items(lines) { Text(it) } }
+}
+
+private fun describe(info: AnnotationInfo): String {
+    val time = info.modifiedAt?.let { DateFormat.getTimeInstance().format(Date(it)) } ?: "no time"
+    return "${info.subtype.value} by ${info.author ?: "nobody"}, $time"
+}
+```
 
 ### Keep a list up to date
 
@@ -212,6 +261,7 @@ fun AnnotationCount(session: PdfReaderModel.Session, onNotSaved: (reason: String
     BasicText(rows?.let { "${it.size} annotations" } ?: "Loading…")
 }
 ```
+
 `error.message` is English and meant for logs, so choose your own words by `error.code`, such as
 `permission-denied`.
 
@@ -242,18 +292,22 @@ annotations.update(highlight, """{"subtype": "underline", "color": "#d0021b"}"""
 ```
 
 JSON also takes `{"rect": {"x": 72, "y": 72, "width": 100, "height": 50}}` for any of them. The same
-size moves the drawing and another size stretches it. A turned drawing can only be moved that way,
+size moves the drawing and another size stretches it. The line keeps its width and its endings their size, so the
+`rect` you read afterwards can differ a little from the one you sent. A turned drawing can only be moved that way,
 unless it's a box at a quarter turn: resize its `box` instead. For a drawing, a `rect` together
 with new points or a new `box`, or one that shrinks its width or height to nothing, throws
 `invalid-input`. A note, a link or an attached file takes any `rect`, an empty one too, so check the
 size yourself.
 
 The four marks on text turn into each other, and so do a rectangle and an ellipse. Any other change
-of kind throws `invalid-input`. Send another field along, such as the color: a patch with only `subtype` changes
+of kind throws `invalid-input`, and the error's `detail` lists the kinds this one can become. For those, create a new
+annotation and delete the old one. What changes its kind keeps its ref, name, comment, author, creation date, replies
+and group. Send another field along, such as the color: a patch with only `subtype` changes
 nothing and doesn't throw. A mark that becomes a highlight keeps its `NORMAL` blend mode and paints over the text, so send
 `"blendMode": "multiply"` along. Another change that throws is a strikeout made by `REPLACE_TEXT` while it has its
 intent: clear that first, in a call of its own, with
-`annotations.update(ref, StrikeoutAnnotationPatch(intent = Nullable.Clear))`. That makes two undo steps.
+`annotations.update(ref, StrikeoutAnnotationPatch(intent = Nullable.Clear))`. That makes two undo steps. The caret
+and the group stay. If the suggestion should go, ungroup the two and delete the caret.
 
 `delete` takes everything that hangs on an annotation: replies and their replies, and the popup. If the
 user may not delete one of those, a colleague's reply for instance, nothing is deleted. `canDelete(ref)`
@@ -289,7 +343,8 @@ if (annotations.canDuplicate(listOf(ref))) {
 ```
 
 `reorder` keeps the annotations on their page, so the neighbour for `Before` and `After` has to be
-on it too. The order isn't synced.
+on it too. Several refs end up together, in the order of your list. Form fields always draw above annotations, so
+one can't be the neighbour. The order isn't synced.
 
 Without an `offset` in the options, a copy lies exactly on its original, where nobody sees it. `offset` is in page
 points. On another `page` a copy keeps its distance from the page's top left corner, moved by the `offset`. To
@@ -304,10 +359,17 @@ copy would be locked too. `duplicate` still copies that one from code. Leave the
 `doc.download`, even for a stamp or an attached file. For a form field's box, `canDuplicate(refs)` is `false` and
 `annotations.duplicate` throws: use `viewer.form(document).duplicateWidgets`.
 
-`duplicate` is one undo step. A copy has its own ref and name, and keeps its look, file and link. A
+`duplicate` is one undo step. A copy has its own ref and name, and keeps its look, text, flags, file and link. Its
+author is the viewer's user and its dates are now. The copies come back in the order of your refs, and a ref you name
+twice is copied twice. A
 reply is copied only if you name it, and `droppedJson` lists what couldn't be copied, with the
-reasons in [See what was left out](import-export.md#see-what-was-left-out). It has the same
+reasons in [See what was left out](import-export.md#see-what-was-left-out): an annotation of an unknown kind, a popup
+without its annotation, or a single field, such as a link that runs a script. It has the same
 [limits](import-export.md#limits) as an export.
+
+A reply copied together with its comment answers the copy, and a group copied whole is a group of its own. A reply or a
+member of a group copied alone stands alone. Passing an annotation's `fieldsJson` to `create` isn't a way to copy it: the
+name comes along, so the same page refuses it with `invalid-input`.
 
 ## Style text, set a scale and share fields
 
@@ -500,7 +562,8 @@ selected annotation, say. If you offer either tool, you need an editor: without 
 zooms the page and never starts an edit.
 
 Send the whole text to `drafts.draftContents` on each change. The annotation takes it at once, and
-the engine writes it after a 250 ms pause in typing or when the edit ends. `drafts.endTextEdit()`
+the engine writes it after a 250 ms pause in typing or when the edit ends. A format on selected letters waits with
+it. A save, an export or any other change writes both first, so you don't have to wait. `drafts.endTextEdit()`
 ends it, and so does a tap that reaches the page. That's why the editor takes its own taps with
 `pointerInput`: otherwise a tap to move the cursor would close it.
 
@@ -513,7 +576,12 @@ To style part of the text, report the editor's selection with
 With only a cursor, an empty range, a format does nothing: `draftContents` sends plain text, so what the
 user types next stays as it was. Style a range once it's typed. With no range the format applies to the
 whole box. Text that's partly bold turns bold first, and regular on the next call.
-`selection.update` with a font, size or color follows the same rules.
+`selection.update` with a font, size or color follows the same rules. A field that isn't about letters, such as
+`opacity` or the border, changes the whole box even with a range selected.
+
+`selection.props()` answers for the range too: `bold` is `true` when all of it is bold, and `mixed` names what its
+letters disagree on. With only a cursor it gives the style of the text before it. For a selected box that isn't being
+edited it looks at all the text, so one bold word puts `bold` in `mixed`.
 
 > Important: `draftContents` replaces the text as plain text. The next change you send drops the
 > styling of single words, including styling the box had before the edit. A format on the whole box
@@ -523,13 +591,79 @@ whole box. Text that's partly bold turns bold first, and regular on the next cal
 > Note: The page image still draws the annotation while it's edited, so give the editor an opaque
 > background. This one uses Compose's default font and size, not the annotation's.
 
+To come closer to the page, give the editor the box's font, size and color. Pass this as the text field's `textStyle`,
+with `box.freeText` and what the page overlay gives you:
+
+<!-- sample: FreeText.kt#editor-look -->
+```kotlin
+fun editorStyle(box: AnnotationInfo.FreeText, page: StageVisiblePage, info: PageInfo, density: Density): TextStyle {
+    val name = box.fontFamily.lowercase()
+    val dpPerPoint = page.transform.viewWidth / page.geometry(info).displaySize.width
+    return TextStyle(
+        color = Color(box.fontColor.toColorInt()),
+        // From dp, so the font size in the system settings doesn't change it.
+        fontSize = with(density) { (box.fontSize * dpPerPoint).dp.toSp() },
+        fontWeight = if ("bold" in name) FontWeight.Bold else FontWeight.Normal,
+        fontStyle = if ("italic" in name || "oblique" in name) FontStyle.Italic else FontStyle.Normal,
+        fontFamily = when {
+            name.startsWith("times") -> FontFamily.Serif
+            name.startsWith("courier") -> FontFamily.Monospace
+            else -> FontFamily.SansSerif
+        },
+    )
+}
+```
+
+The device's fonts aren't the engine's, so a line can still break in another place once the page draws the text.
+
+An editor that shows styles, such as one whose text is an `AnnotatedString`, can write them when the typing is done:
+
+<!-- sample: FreeText.kt#styled-typing -->
+```kotlin
+fun AnnotatedString.toRichText(): AnnotationRichText {
+    var start = 0
+    val paragraphs = text.split('\n').map { line ->
+        val end = start + line.length
+        AnnotationRichText.Paragraph(runs(start, end)).also { start = end + 1 }
+    }
+    return AnnotationRichText(paragraphs = paragraphs)
+}
+
+/** One run for each stretch between two places where a style starts or ends. */
+private fun AnnotatedString.runs(start: Int, end: Int): List<AnnotationRichText.Run> {
+    val cuts = spanStyles.flatMap { listOf(it.start, it.end) }.filter { it in start..end } + start + end
+    return cuts.distinct().sorted().zipWithNext { from, to ->
+        val style = spanStyles.filter { it.start <= from && it.end >= to }.fold(SpanStyle()) { all, span -> all.merge(span.item) }
+        val keys = buildMap {
+            if ((style.fontWeight ?: FontWeight.Normal) >= FontWeight.SemiBold) put("weight", JsonPrimitive(700))
+            if (style.fontStyle == FontStyle.Italic) put("italic", JsonPrimitive(true))
+            if (style.color.isSpecified) put("color", JsonPrimitive(AnnotationColor.fromColorInt(style.color.toArgb()).hex))
+            if (style.textDecoration?.contains(TextDecoration.Underline) == true) {
+                put("decoration", JsonArray(listOf(JsonPrimitive("underline"))))
+            }
+        }
+        AnnotationRichText.Run(text.substring(from, to), keys.ifEmpty { null })
+    }
+}
+
+suspend fun saveStyledText(annotations: AnnotationCapability, ref: AnnotationRef, typed: AnnotatedString) {
+    annotations.drafts.endTextEdit()
+    annotations.update(ref, FreeTextAnnotationPatch(richText = typed.toRichText()))
+}
+```
+
+Don't call `draftContents` with such an editor, or the box loses its styles while the user types. The cost is that
+nothing is in the document until `saveStyledText` runs, and a save of the PDF before that misses the typing.
+
 ## Set tool defaults and build a style panel
 
 `tools.updateDefaults` sets what a tool draws with next, from the patch type of the tool's
 subtype. `selection.update` takes the same kind of patch for the annotations selected now, and
 reports what the engine refused in `failed` instead of throwing. On a locked annotation it
 changes only the flags and the text, and `lockedContents` keeps the text too. One that the user may not
-change is left as it is. Both are still listed in `applied`, so ask `canUpdate(ref)` first.
+change is left as it is. Both are still listed in `applied`, so ask `canUpdate(ref)` first. In a mixed selection each
+annotation takes the fields its kind has and skips the others. All of them get the same value. To change each by its
+own, such as doubling every width, call `annotations.update` for each of `annotations.selected()`, one undo step each.
 
 <!-- sample: Annotations.kt#tool-defaults -->
 ```kotlin
@@ -562,6 +696,8 @@ for (property in props.properties) {
 println(props.valuesJson) // one object, keyed by property.key
 ```
 
+For a selection of several kinds, the list has only what they all share, such as `opacity`.
+
 Each property's `propertyJson` repeats `key`, `control`, `label` and `labelKey`, and adds what the
 control needs:
 
@@ -583,7 +719,9 @@ their own: `selection.toggle(format)` for `textFormat`, and `selection.updateLin
 that one as a number, with `form.updateWidget(ref, """{"rotation":90}""")` for each box.
 
 A value that's none is `null`, and one that isn't set is `{"$undefined":true}`. `valuesJson` can hold
-companion fields no property lists: `dashArray` and `cloudyIntensity` beside `borderStyle`.
+companion fields no property lists: `dashArray` and `cloudyIntensity` beside `borderStyle`. A text box from another
+app can have a `fontFamily` that isn't among the options. Show that name as the current choice without offering it: the
+box keeps the font until the user picks another.
 
 Those three make one border, so write all three when the user picks an option. `borderStyle` offers
 `cloudy`, when its `cloudy` member is `true`, but never has that value, and writing it is refused:
@@ -603,12 +741,139 @@ ellipse, the first property is `subtype`, with the kinds they can become. Write 
 `subtype` isn't in the list when the selection has a strikeout that's part of a replacement, because
 that one keeps its kind. The `editable` [setting](#change-the-settings) also limits which kinds it offers.
 
+This panel has a control for each color, number and choice, except line endings:
+
+<!-- sample: AnnotationPanels.kt#style-panel -->
+```kotlin
+@Composable
+fun StylePanel(session: PdfReaderModel.Session, modifier: Modifier = Modifier) {
+    val scope = rememberCoroutineScope()
+    val read by produceState<AnnotationSelectionProps?>(null, session) {
+        try {
+            val annotations = session.viewer.annotations(session.document)
+            coroutineScope {
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    annotations.observeEvents().collect { event ->
+                        when (event) {
+                            is AnnotationEventSelectionChanged, is AnnotationEventUpdated, is AnnotationEventDeleted,
+                            is AnnotationEventResynced,
+                            -> value = annotations.selection.props()
+                            else -> Unit
+                        }
+                    }
+                }
+                value = annotations.selection.props()
+            }
+        } catch (e: PdfException) {
+            Log.w("Reader", e.detail)
+        }
+    }
+    fun write(patch: JsonObject) {
+        scope.launch {
+            try {
+                val result = session.viewer.annotations(session.document).selection.update(patch.toString())
+                for (failure in result.failed) Log.w("Reader", failure.error.message)
+            } catch (e: PdfException) {
+                Log.w("Reader", e.detail)
+            }
+        }
+    }
+
+    val props = read ?: return
+    val values = remember(props) { Json.parseToJsonElement(props.valuesJson).jsonObject }
+    Column(modifier.verticalScroll(rememberScrollState())) {
+        for (property in props.properties) {
+            val spec = remember(property) { Json.parseToJsonElement(property.propertyJson).jsonObject }
+            val value = values[property.key] as? JsonPrimitive // null for a value that isn't set
+            // Different values across the selection. The control shows the first one's.
+            val label = if (property.key in props.mixed) "${property.label} (mixed)" else property.label
+            when (property.control) {
+                "color" -> Swatches(label, value?.contentOrNull, spec["allowsNone"]?.jsonPrimitive?.booleanOrNull == true) {
+                    write(buildJsonObject { put(property.key, it) })
+                }
+                "number" -> NumberSlider(label, value?.floatOrNull, spec) {
+                    write(buildJsonObject { put(property.key, it) })
+                }
+                // A line has an ending at each end, and `update` ignores orientation. Both need a control of their own.
+                "choice" -> if (property.key != "lineEndings" && property.key != "orientation") {
+                    val cloudy = property.key == "borderStyle" && ((values["cloudyIntensity"] as? JsonPrimitive)?.floatOrNull ?: 0f) > 0f
+                    Choice(label, if (cloudy) "cloudy" else value?.contentOrNull, spec) { write(choicePatch(property.key, it, spec)) }
+                }
+                else -> Unit // flags, text, formats and links, and what a later release adds
+            }
+        }
+    }
+}
+
+private fun choicePatch(key: String, option: String, spec: JsonObject) = buildJsonObject {
+    put(key, option)
+    if (key == "subtype" && option == "highlight") put("blendMode", "multiply")
+    if (key == "borderStyle") {
+        // Three fields make one border.
+        put(key, if (option == "dashed") "dashed" else "solid")
+        put("dashArray", if (option == "dashed") JsonArray(listOf(JsonPrimitive(3), JsonPrimitive(3))) else JsonNull)
+        if (spec["cloudy"]?.jsonPrimitive?.booleanOrNull == true) {
+            put("cloudyIntensity", if (option == "cloudy") JsonPrimitive(1) else JsonNull)
+        }
+    }
+}
+
+@Composable
+private fun Swatches(label: String, current: String?, allowsNone: Boolean, onPick: (String?) -> Unit) {
+    Text(label)
+    Row {
+        for (hex in listOf("#000000", "#d0021b", "#1f6feb", "#2e7d32", "#ffd400")) {
+            Box(
+                Modifier
+                    .padding(4.dp)
+                    .size(32.dp)
+                    .background(Color(AnnotationColor(hex).toColorInt()))
+                    .border(if (hex == current) 3.dp else 1.dp, Color.Gray)
+                    .clickable { onPick(hex) },
+            )
+        }
+        if (allowsNone) TextButton(onClick = { onPick(null) }) { Text("None") }
+    }
+}
+
+@Composable
+private fun NumberSlider(label: String, current: Float?, spec: JsonObject, onPick: (Float) -> Unit) {
+    val least = spec["min"]?.jsonPrimitive?.floatOrNull ?: 0f
+    val most = spec["max"]?.jsonPrimitive?.floatOrNull ?: 100f
+    var dragged by remember(current) { mutableFloatStateOf((current ?: least).coerceIn(least, most)) }
+    Text("$label: $dragged")
+    // Writes once, when the finger lifts: each write is a step to undo.
+    Slider(dragged, onValueChange = { dragged = it }, valueRange = least..most, onValueChangeFinished = { onPick(dragged) })
+}
+
+@Composable
+private fun Choice(label: String, current: String?, spec: JsonObject, onPick: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { open = true }) { Text("$label: ${current ?: "none"}") }
+        DropdownMenu(open, onDismissRequest = { open = false }) {
+            for (option in spec["options"]?.jsonArray.orEmpty()) {
+                val name = option.jsonObject.getValue("label").jsonPrimitive.content
+                DropdownMenuItem(
+                    text = { Text(name) },
+                    onClick = {
+                        open = false
+                        onPick(option.jsonObject.getValue("value").jsonPrimitive.content)
+                    },
+                )
+            }
+        }
+    }
+}
+```
+
 > Important: This JSON is the engine's, so a release can add a control or a member. Skip a
 > `control` you don't know instead of failing on it.
 
 Labels are in English. For another language, translate each one with
 `viewer.i18n().t(key, fallback = property.label)`, where `key` is `property.labelKey`, such as
-`annotation.style.color`. The packs that ship with the i18n plugin don't have these keys, so add
+`annotation.style.color`. Go by the `labelKey` and not by the `key`: `color` is `annotation.style.stroke` on a
+rectangle and `annotation.style.outline` on a redaction mark. The packs that ship with the i18n plugin don't have these keys, so add
 yours, as in [Choose the languages](appearance.md#choose-the-languages).
 
 To give built-in tools a look of your own in every document, list them under `tools` in the settings:
@@ -630,10 +895,12 @@ val viewer = PdfViewer(
     ),
 )
 ```
+
 A default can be any field of the tool's kind, except where the annotation goes, such as `box`, `rect` or the
 points. A field the kind doesn't have, such as `fontSize` on `square`, makes every open throw `operation-failed`.
 
-A tool's defaults last as long as the document is open. To keep the user's style, store them:
+`updateDefaults` changes that tool and any that share its [`preset`](#make-your-own-tool). Sync never sends defaults
+to other people. They last as long as the document is open. To keep the user's style, store them:
 
 <!-- sample: Annotations.kt#remember-defaults -->
 ```kotlin
@@ -663,12 +930,15 @@ A tool starts with its own style and decides what a touch makes. Activate one wi
 | `FREE_TEXT` | Drags a box, or taps for one of 180 by 40 points, then types |
 | `FREE_TEXT_CALLOUT` | Points at the spot, places the bend and the box, then types |
 | `NOTE`, `ATTACHMENT` | Taps to place a 20 by 20 point icon. The note is empty until you [ask for its comment](comments.md#run-a-review) |
-| `STAMP` | Taps to place a picture |
+| `STAMP` | Taps to place a picture, one point for each pixel, or a PDF page at 150 by 150 points |
 | `LINK` | Drags the area. The link leads nowhere until you set its target: on `AnnotationEventCreated`, ask for one and [update it](#create-read-and-update-annotations) with a `LinkAnnotationPatch` |
 
 `DISTANCE`, `PERIMETER`, `AREA` and `CALIBRATE` are for [measuring](measurements.md), and `REDACT`
 for [redaction](redaction.md). On a turned page, the text, stamps, notes and shapes that people place with
 these tools read upright. What you create from code follows the page before its rotation.
+
+The middle of a tapped shape, line, icon or stamp lands on the tap, and so does the top left corner of a text box.
+Near the edge of the page it's moved in.
 
 A finished shape is selected, a new text box opens for typing, and the tool stays active. You can
 [change that](#change-the-settings).
@@ -711,7 +981,9 @@ viewer.annotations(document).setFilePicker(object : AnnotationFilePicker {
 ```
 
 `accept` is a list of MIME types with commas between them, `image/png,image/jpeg,application/pdf`
-for a stamp, and `null` for any file. If the user changes the tool while your picker is open, the
+for a stamp, and `null` for any file. The request also has the `toolId`, the `subtype`, the `page` and the `point` of the
+tap, so you can show your own pictures for one tool and the system's files for another. `setFilePicker(null)` takes the
+picker away again. If the user changes the tool while your picker is open, the
 file is dropped.
 
 ### Show where it lands
@@ -719,9 +991,11 @@ file is dropped.
 With a mouse or a stylus, `NOTE` and `ATTACHMENT` show a half transparent preview
 under the pointer. [`AnnotationOverlay`](compose-reader.md#compose-the-pieces) draws it if hover
 reaches the document's pointer hub. From your own pointer code, call
-`drafts.hoverGhost(tool, point, page)`, and `drafts.clearGhost()` when the pointer leaves.
+`drafts.hoverGhost(tool, point, page)`, and `drafts.clearGhost()` when the pointer leaves. The preview has the tool's
+defaults of the moment, so it follows `updateDefaults`. When it comes from the hub, it hides over an annotation and
+for a user who may not create any.
 
-Shapes, lines and text boxes start without a preview. Turn it on with the tool's `ghost` member:
+The form's field tools show one from the start too. Shapes, lines and text boxes start without a preview. Turn it on with the tool's `ghost` member:
 `tools.register("""{"id": "square", "ghost": true}""")`. `true` draws it at half opacity, `{"opacity": 0.3}` at another
 one, and `false` turns it off, for `note` too. It shows what a tap would make, and
 a shape's tool needs a `clickCreate` for that, so `POLYGON` and `INK` have none. It goes away during a drag. `STAMP` never shows one on Android, whatever its `ghost` says.
@@ -740,7 +1014,8 @@ viewer.interaction(document).activateTool(redPen)
 // registration.unregister() takes the tool away again.
 ```
 
-`extends` copies the tool as registered, without what `updateDefaults` changed. `flags` sets flags such as `{"print": false}` on what it
+`extends` copies the tool as registered, without what `updateDefaults` changed. A later change to that tool doesn't
+reach the copy, and entries under `tools` in the settings apply from first to last. `flags` sets flags such as `{"print": false}` on what it
 draws, and `clickCreate` is `false` or what a tap draws: `{"width": 40, "height": 40}`, or `{"length": 80}` for a
 line. The middle of it lands on the tap. Add `"anchor": "top-left"` to put a box's top left corner there, or
 `"start"` or `"end"` for that end of a line, and `"rotation"` in degrees to draw the line at an angle. An entry
@@ -771,6 +1046,94 @@ An entry can also set these. With `extends`, a member you leave out comes from t
 | `ink` | How a pen [joins and straightens strokes](#join-and-straighten-ink-strokes): `{"groupStrokesMs": 800}` for the wait, and `"straighten": {"deviationThreshold": 0.15, "axisSnapDegrees": 15}` | Neither |
 | `fieldsKind` | The kind whose properties `tools.properties(id)` lists for a style panel | The `subtype` |
 | `meta` | An object of your own, for a toolbar say. Read it back from `toolJson` of `tools.tool(id)` | None |
+
+These two go in the settings, each with a label for a toolbar in its `meta`:
+
+<!-- sample: Annotations.kt#review-tools -->
+```kotlin
+val viewer = PdfViewer(
+    ViewerConfigBuilder().interaction().selection().annotation(
+        """
+        {
+          "tools": [
+            {"id": "question", "extends": "note",
+             "defaults": {"contents": "Please check: ", "icon": "help", "color": "#ffb300"},
+             "meta": {"label": "Question", "color": "#ffb300"}},
+            {"id": "terms", "extends": "link",
+             "defaults": {"target": {"kind": "uri", "uri": "https://example.com/terms"}},
+             "meta": {"label": "Link to the terms"}}
+          ]
+        }
+        """,
+    ),
+)
+```
+
+`tools.tools()` lists every annotation tool, yours included, and `tools.tool(id)` gives one, or `null` for an unknown
+id. This toolbar has a button for each tool with a label, and a slider for the line width of the active one. Pass it
+`session.tools`:
+
+<!-- sample: AnnotationPanels.kt#tool-bar -->
+```kotlin
+@Composable
+fun AnnotationToolBar(session: PdfReaderModel.Session, tools: ToolModel, modifier: Modifier = Modifier) {
+    val scope = rememberCoroutineScope()
+    val active by tools.activeToolId.collectAsState()
+    val buttons by produceState(emptyList<Pair<ToolId, JsonObject>>(), session) {
+        try {
+            value = session.viewer.annotations(session.document).tools.tools().mapNotNull { tool ->
+                val meta = Json.parseToJsonElement(tool.toolJson).jsonObject["meta"] as? JsonObject
+                meta?.takeIf { "label" in it }?.let { ToolId(tool.id) to it }
+            }
+        } catch (e: PdfException) {
+            Log.w("Reader", e.detail)
+        }
+    }
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        for ((id, meta) in buttons) {
+            val color = meta["color"]?.jsonPrimitive?.contentOrNull?.let(AnnotationColor::fromHex)
+            Text(
+                meta.getValue("label").jsonPrimitive.content,
+                Modifier.clickable { scope.launch { tools.activate(id) } }.padding(12.dp),
+                color = color?.let { Color(it.toColorInt()) } ?: Color.Unspecified,
+                fontWeight = if (id == active) FontWeight.Bold else null,
+            )
+        }
+        active?.let { ToolWidth(session, it, Modifier.weight(1f)) }
+    }
+}
+
+/** The line width [tool] draws with next. Nothing for a tool without one. */
+@Composable
+fun ToolWidth(session: PdfReaderModel.Session, tool: ToolId, modifier: Modifier = Modifier) {
+    val scope = rememberCoroutineScope()
+    var width by remember(session, tool) { mutableStateOf<Float?>(null) }
+    LaunchedEffect(session, tool) {
+        try {
+            val defaults = Json.parseToJsonElement(session.viewer.annotations(session.document).tools.defaults(tool))
+            width = ((defaults as? JsonObject)?.get("strokeWidth") as? JsonPrimitive)?.floatOrNull
+        } catch (e: PdfException) {
+            Log.w("Reader", e.detail) // the pointer isn't an annotation tool, for example
+        }
+    }
+    Slider(
+        value = width ?: return,
+        onValueChange = { width = it },
+        modifier = modifier,
+        valueRange = 0.5f..30f,
+        onValueChangeFinished = {
+            scope.launch {
+                try {
+                    val changes = buildJsonObject { put("strokeWidth", width) }
+                    session.viewer.annotations(session.document).tools.updateDefaults(changes.toString(), tool)
+                } catch (e: PdfException) {
+                    Log.w("Reader", e.detail)
+                }
+            }
+        },
+    )
+}
+```
 
 Extending a built-in tool saves you the tags. If you start from nothing, give `annotation-draw` and `annotation-edit` to
 draw, `annotation-place` and `annotation-edit` to place an icon or a stamp, or `text-select` and `annotation-edit` to mark text.
@@ -805,9 +1168,14 @@ if (selection.canDuplicate()) selection.duplicate(offset = Point(24.0, 0.0))
 selection.clear()
 ```
 
+`select(refs, adding = true)` adds to what's selected, and `selectAll()` without a page takes the whole document.
+Selecting one member of a group selects all of it. An area has to touch what an annotation draws: one inside a
+rectangle without a fill doesn't select the rectangle, and neither does a box the user drags there.
+
 A group is selected, moved and deleted as one, but one that holds a mark on text can't be moved. It needs at least two annotations on one page.
-`ungroup()` splits it. `rotate` turns the selection about its middle, except kinds that don't turn,
-such as marks on text. `resetRotation()` puts everything upright again. Without an `offset`, copies
+`ungroup()` splits it. The PDF stores a group the way Acrobat does, so it's one there too. `rotate` turns the selection about its middle, except kinds that don't turn,
+such as marks on text. `resetRotation()` puts everything upright again. What would stick out of the page after either
+is moved in just far enough, and several keep their distances. Undoing a `duplicate` selects the originals again. Without an `offset`, copies
 land 10 points to the right and down, or to the left or up where that keeps them on the page.
 `create(..., select = true)` selects what you create.
 
@@ -879,7 +1247,10 @@ before the first, and `canUpdate(ref)` for each selected annotation before the o
 
 The `editable` setting limits by kind what people can change by hand. `update`, `delete` and `rotate` on
 `selection` follow it too, and skip the kinds it leaves out without an error. `canUpdate` and `canDelete`
-don't know about it.
+don't know about it, and no other call tells, so keep the list you set and compare. People can still select and comment
+on a kind it leaves out, and `selection.props()` is empty for it. Changing one kind into another by hand takes both in
+the list. Your own `annotations.update` and `annotations.delete` ignore the setting. It writes nothing into the PDF, so
+another app still lets people change everything.
 
 ## Change the settings
 
@@ -928,7 +1299,18 @@ switches snapping off. `PdfReader` and `StageReader` don't report Shift.
 The library doesn't draw handles or an outline, so most of `chrome` only describes them for a
 drawing of your own. These parts change what a touch hits, drawn or not: `handles.size` (8),
 `handles.hitSize` (24), and `enabled`, `offset` (32) and `hitSize` (24) of `rotationHandle`. For a finger
-the two hit sizes count double, and for a mouse they count as given.
+the two hit sizes count double, and for a mouse they count as given. All of these are dp on the screen, the same at
+every zoom. Below a `hitSize` of 24 the handles get hard to touch.
+
+The rest of `chrome` changes nothing by itself. Read it from `settings()` if your drawing should follow it:
+
+| Key of `chrome` | Members and defaults |
+|---|---|
+| `accent` | `null`. The color for the outline and handles where theirs is `null` |
+| `outline` | `color` `null`, `style` `"solid"`, `width` `1` |
+| `handles` | `shape` `"square"`, `fill` `"#ffffff"`, `stroke` `null` |
+| `rotationHandle` | `size` `10`, `stalk` `true` for the line down to the box, `fill` and `stroke` `null` |
+| `guides`, `marquee`, `textOutline`, `readout` | Snapping lines, the selection box, the outline while typing, and the angle while turning. Nothing on Android draws them. |
 
 Where a touch finds a handle depends on the kind:
 
