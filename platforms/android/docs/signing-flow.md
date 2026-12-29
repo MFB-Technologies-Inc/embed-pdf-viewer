@@ -27,7 +27,9 @@ viewer.form(document).setGroups(
 
 `setGroups` writes nothing into the PDF and lasts while the document is open. Send the same list to
 the sender's device and to each signer's, and everyone sees the same names and colors. A group you
-leave out still works, with one of eight colors and no label. `groups()` reads the list.
+leave out still works, with one of eight colors and no label. `groups()` reads the list. Each call replaces the whole list, an
+empty one clears it, and none needs a permission. Call it right after `open`, before the page is on screen, or the
+colors change in front of the user.
 
 A field is for one of three:
 
@@ -39,7 +41,8 @@ A field is for one of three:
 
 `groupId` is the short form of the first. A field you create without either is unassigned, whatever
 group you're in yourself. Naming both throws `invalid-input`, and so does `Anyone` on a signature
-field or on one with the purpose `date-signed`, which belong to one signer.
+field or on one with the purpose `date-signed`, which belong to one signer. `groupId` is `null` both for a field for anyone
+and for an unassigned one, so read `assignment` to tell the two apart.
 
 ## Place the fields
 
@@ -92,7 +95,10 @@ To let the sender place fields by hand, call `setDesignGroup("buyer")` and activ
 signing tools: `signer-signature`, `signer-initials`, `signer-name`, `signer-email`,
 `signer-organization`, `signer-organization-title` or `signer-date-signed`. Each places a field with
 that purpose in the group you set, required except for the date. `setDesignAssignment` does the same
-for `Anyone`, but `signer-signature` and `signer-date-signed` then place nothing.
+for `Anyone`, but `signer-signature` and `signer-date-signed` then place nothing. `setDesignGroup(null)`, where it starts, places
+fields in no group, and `setDesignGroup("buyer")` is short for
+`setDesignAssignment(FormFieldAssignmentGroup("buyer"))`. Both throw `permission-denied` for a group the user may not place
+fields for. `designGroup()` and `designAssignment()` say who the next fields are for.
 
 This toolbar has a button for each signer and for each kind of field, for a `PdfReaderModel` with `Feature.FORMS` and
 `Feature.TOOLS`:
@@ -159,7 +165,22 @@ form.moveToGroup(fields, "seller")
 A sender whose scope isn't `["*"]` needs `doc.forms.modify`, and `fields:set-group:group=buyer` for
 each group they put fields in. Giving a field to anyone needs `fields:set-group:all`. Taking one out
 of a group needs no more than `doc.forms.modify`, and neither does the group in the sender's own
-`identity`. `canSetGroup` and `canAssign` answer before you show a control.
+`identity`. `canSetGroup` and `canAssign` answer before you show a control. Written out, the sender's scope is:
+
+<!-- sample: SigningFlow.kt#sender-scope -->
+```kotlin
+val scope = listOf(
+    "doc.open",
+    "doc.render",
+    "doc.annotate.read",
+    "doc.annotate.modify", // to move, resize and restyle the boxes
+    "doc.forms.modify",
+    "doc.download",
+    "fields:set-group:group=buyer",
+    "fields:set-group:group=seller",
+    "fields:set-group:all", // only when some fields are for anyone
+)
+```
 
 Turn sideways scans upright before anyone signs. A page turned after the first signature
 [breaks it](signatures.md#warn-before-a-save-breaks-a-signature).
@@ -240,8 +261,7 @@ suspend fun openForSigner(
 }
 ```
 
-The model adds the render, stage, interaction and form plugins itself. Until `setGroups` runs, the fields show in default
-colors.
+The model adds the render, stage, interaction and form plugins itself.
 
 Keep `doc.annotate.read` in. Without it the pages show no text boxes, stamps or comments that are
 already in the PDF, and the person signs over things they never saw.
@@ -283,7 +303,8 @@ for (field in result.failed) println("${field.name}: ${field.error.message}")
 It writes the identity's `displayName` into empty `name` fields and today's date into empty
 `date-signed` fields. It leaves filled fields and fields for anyone alone, and `skipped` says why.
 `SyncIdentity` has no email address, organization or title, so for those purposes nothing is
-written: set them with `setValue`.
+written: set them with `setValue`. `finish` doesn't run it, so a name the signer emptied stays empty, and comes back in
+`missing` when it's required.
 
 `canFill(field)` and `signatures.canSign(field)` answer for one field, after what a signature
 locked. No single call lists the groups a user may fill in, so ask per field. A refused write throws
@@ -318,8 +339,8 @@ coroutineScope {
 ```
 
 `validate()` counts this signer's required fields. A signature field counts once it holds a mark, and
-the date of signing never does, since nobody types it. A **Next** button goes to the first one
-that's missing:
+the date of signing never does, since nobody types it. A required field for anyone is in every signer's `missing` until
+someone fills it in. A **Next** button goes to the first one that's missing:
 
 <!-- sample: SigningFlow.kt#next -->
 ```kotlin
@@ -385,6 +406,69 @@ In `FINISH` mode the mark is drawn and nothing is sealed. Placing another replac
 `clearField` takes it out. To offer a mark they made before, see
 [Keep a person's signature](signatures.md#keep-a-persons-signature-for-next-time).
 
+### One bar for all of it
+
+The counter, **Next** and **Finish** share one read of `validate()`. **Next** is on while something is missing, and
+**Finish** once nothing is and no signing runs:
+
+<!-- sample: SigningScreens.kt#finish-bar -->
+```kotlin
+/** Counts what's left, goes to the next field, and finishes once the person agrees. */
+@Composable
+fun SigningBar(session: PdfReaderModel.Session, askForConsent: suspend () -> Boolean, onSigned: suspend () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var check by remember(session) { mutableStateOf<FormValidationResult?>(null) }
+    var canFinish by remember(session) { mutableStateOf(false) }
+    LaunchedEffect(session) {
+        attempt {
+            val form = session.viewer.form(session.document)
+            val signatures = session.viewer.signatures(session.document)
+            form.refresh()
+            // isBusy() has no event, so read everything again whenever the viewer changes.
+            session.viewer.observeStateRevisions().onStart { emit(0) }.conflate().collect {
+                check = form.validate()
+                canFinish = signatures.canFinish() && !signatures.isBusy()
+            }
+        }
+    }
+    val current = check ?: return
+    val next = current.missing.firstOrNull()
+    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        BasicText("${current.required.size - current.missing.size} of ${current.required.size}")
+        BasicText(
+            "Next",
+            Modifier.clickable(enabled = next != null) { scope.launch { attempt { next?.let { goTo(session, it) } } } },
+        )
+        BasicText(
+            "Finish",
+            Modifier.clickable(enabled = canFinish && next == null) {
+                scope.launch {
+                    attempt {
+                        // The words the person agrees to are yours.
+                        if (!askForConsent()) return@attempt
+                        // The form layer's finish writes text that is still in an open editor first.
+                        when (val result = session.form?.finish()) {
+                            is SignatureFinishResultSigned -> onSigned()
+                            is SignatureFinishResultIncomplete ->
+                                (result.missing.firstOrNull() ?: result.invalid.firstOrNull()?.field)?.let { goTo(session, it) }
+                            null -> Unit
+                        }
+                    }
+                }
+            },
+        )
+    }
+}
+
+/** Scrolls to a field, and opens its editor if it's a text field. */
+private suspend fun goTo(session: PdfReaderModel.Session, field: FormField) {
+    val form = session.viewer.form(session.document)
+    val box = field.widgets.firstOrNull()?.annotationRef?.let { form.widgetAnchor(it) }
+    if (box != null) session.viewer.stage(session.document).reveal(box.page, StageRevealOptions(rect = box.bounds))
+    form.focus(field.fieldRef)
+}
+```
+
 ## Finish the signer's part
 
 Ask for consent first. What the signer agrees to is your app's own text, and the viewer asks
@@ -392,7 +476,7 @@ nothing. Then call `finish` as in
 [Finish a signer's part](forms-and-signatures.md#finish-a-signers-part). It works in this order:
 
 1. Finds their unsigned signature field, the first in document order unless you name one.
-2. Writes today's date into their `date-signed` fields.
+2. Writes today's date into their `date-signed` fields, in each field's own date pattern. It writes no other value.
 3. Writes what the form plugin still holds as typed text.
 4. Checks their required fields, the form's own rules, and that the signature field holds a mark. If
    something is wrong it returns `SignatureFinishResultIncomplete`, and the key isn't asked.
@@ -403,14 +487,19 @@ nothing. Then call `finish` as in
 `finish` runs: keep the form still until it's done. The date stays written when a later step fails,
 and you can call `finish` again.
 
+An edit made before step 5 is part of what is checked and signed. From then on it throws `conflict`. In a form without
+groups, a field filled in or emptied at that very moment makes `finish` prepare again, up to three times in all. Then it throws
+`conflict` with "the form kept changing".
+
 | Throws | When |
 |---|---|
 | `not-found` | No signature field is left for this person, or the one you named doesn't exist. |
 | `permission-denied` | The field isn't theirs to sign, or `certify` without `doc.sign.certify`. |
 | `invalid-input` | There's no signer. |
 | `conflict` | The field is signed, another `finish` or a prepared signing is under way, or the form kept changing. |
+| `operation-failed` | The key or the timestamp authority failed, or a script in the form didn't run to its end during the check. A key prompt the person cancels throws `operation-cancelled`. |
 
-A key or a timestamp authority that fails throws its own error, and nothing is signed.
+Nothing is signed after any of these.
 
 ### Which fields finish locks
 
@@ -438,7 +527,45 @@ With `EXCLUDE`, name every other signature field. Otherwise use `INCLUDE`.
 
 Save incrementally and send the file to your server. The viewer doesn't order the signers: your
 server does, by giving the next person their scope when the one before is done. They open the new
-file, see the finished part locked, and do the same for theirs.
+file, see the finished part locked, and do the same for theirs. This signs the seller's part without a screen, and then
+checks the finished file with a viewer of your own:
+
+<!-- sample: SigningFlow.kt#second-signer -->
+```kotlin
+val viewer = PdfViewer(signerConfig(seller, "seller"))
+val finished = try {
+    viewer.start()
+    viewer.setSigner(sellersKey)
+    val document = viewer.open(signedByBuyer, name = "contract.pdf")
+    viewer.form(document).setGroups(groups)
+    viewer.form(document).prefill()
+    val signatures = viewer.signatures(document)
+    signatures.refresh()
+    val field = signatures.unsignedFields().firstOrNull { signatures.canSign(it.field) }?.field ?: return null
+    signatures.place(SignatureMarkSource(mark), SignaturePlaceTargetField(field))
+    // Incomplete means the seller has something left to fill in. Nothing is signed then.
+    if (signatures.finish() !is SignatureFinishResultSigned) return null
+    viewer.save(document, SaveMode.INCREMENTAL)
+} finally {
+    viewer.close()
+}
+
+val checker = PdfViewer(ViewerConfigBuilder().interaction().form(FormConfig()).signature(SignatureConfig()))
+try {
+    checker.start()
+    checker.setTrust(TrustAnchors.fromBytes(companyRoot))
+    val document = checker.open(finished, name = "contract.pdf")
+    for (verdict in checker.signatures(document).validate()) {
+        println("${verdict.signature.fieldName}: ${verdict.shownSummary}, ${verdict.signerName}")
+    }
+} finally {
+    checker.close()
+}
+return finished
+```
+
+`signerConfig` is [the config above](#open-it-for-a-signer), as a function. On screen the seller draws the mark and calls
+`finish` as the buyer did.
 
 When the last one is done, [check the signatures](signatures.md#check-the-signatures) and, if you
 left it for the end, call `addValidationInfo()` for all of them. One signature that no timestamp you

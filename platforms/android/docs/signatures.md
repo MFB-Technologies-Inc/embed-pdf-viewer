@@ -561,7 +561,7 @@ certification level it declares, `null` for an ordinary signature, and `widget` 
 and `annotation`. No verdict is in it: match the two lists by `field`, or start from `verdicts()`, whose entries
 carry the `signature`. Reading takes `doc.forms.read`, which `doc.sign` alone [doesn't bring](#permissions).
 
-`status()` says whether the signatures are read: `LOADING`, `READY`, `FORBIDDEN` without that permission, or `ERROR`, so an
+`status()` says whether the signatures are read: `IDLE`, `LOADING`, `READY`, `FORBIDDEN` without that permission, or `ERROR`, so an
 unsigned document isn't mistaken for one that hasn't been read. `snapshot()` has the last read in one value, `null`
 before the first: the signature fields, the `protection` and the file's `revisions`.
 

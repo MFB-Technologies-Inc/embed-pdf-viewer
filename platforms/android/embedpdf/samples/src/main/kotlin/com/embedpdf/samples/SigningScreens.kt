@@ -21,13 +21,18 @@ import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.embedpdf.FormField
 import com.embedpdf.FormFieldFamily
 import com.embedpdf.FormGroup
 import com.embedpdf.FormGroupInput
+import com.embedpdf.FormValidationResult
 import com.embedpdf.FormWidgetAnchor
 import com.embedpdf.SignatureConfig
+import com.embedpdf.SignatureFinishResultIncomplete
+import com.embedpdf.SignatureFinishResultSigned
 import com.embedpdf.SignatureMode
 import com.embedpdf.SignatureSigner
+import com.embedpdf.StageRevealOptions
 import com.embedpdf.SyncIdentity
 import com.embedpdf.ToolId
 import com.embedpdf.compose.PdfReader
@@ -36,6 +41,8 @@ import com.embedpdf.form
 import com.embedpdf.models.PdfReaderModel
 import com.embedpdf.models.localRect
 import com.embedpdf.setSigner
+import com.embedpdf.signatures
+import com.embedpdf.stage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.map
@@ -160,5 +167,62 @@ fun TaggedReader(model: PdfReaderModel, session: PdfReaderModel.Session) {
             }
         },
     )
+}
+// endregion
+
+// region finish-bar
+/** Counts what's left, goes to the next field, and finishes once the person agrees. */
+@Composable
+fun SigningBar(session: PdfReaderModel.Session, askForConsent: suspend () -> Boolean, onSigned: suspend () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var check by remember(session) { mutableStateOf<FormValidationResult?>(null) }
+    var canFinish by remember(session) { mutableStateOf(false) }
+    LaunchedEffect(session) {
+        attempt {
+            val form = session.viewer.form(session.document)
+            val signatures = session.viewer.signatures(session.document)
+            form.refresh()
+            // isBusy() has no event, so read everything again whenever the viewer changes.
+            session.viewer.observeStateRevisions().onStart { emit(0) }.conflate().collect {
+                check = form.validate()
+                canFinish = signatures.canFinish() && !signatures.isBusy()
+            }
+        }
+    }
+    val current = check ?: return
+    val next = current.missing.firstOrNull()
+    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        BasicText("${current.required.size - current.missing.size} of ${current.required.size}")
+        BasicText(
+            "Next",
+            Modifier.clickable(enabled = next != null) { scope.launch { attempt { next?.let { goTo(session, it) } } } },
+        )
+        BasicText(
+            "Finish",
+            Modifier.clickable(enabled = canFinish && next == null) {
+                scope.launch {
+                    attempt {
+                        // The words the person agrees to are yours.
+                        if (!askForConsent()) return@attempt
+                        // The form layer's finish writes text that is still in an open editor first.
+                        when (val result = session.form?.finish()) {
+                            is SignatureFinishResultSigned -> onSigned()
+                            is SignatureFinishResultIncomplete ->
+                                (result.missing.firstOrNull() ?: result.invalid.firstOrNull()?.field)?.let { goTo(session, it) }
+                            null -> Unit
+                        }
+                    }
+                }
+            },
+        )
+    }
+}
+
+/** Scrolls to a field, and opens its editor if it's a text field. */
+private suspend fun goTo(session: PdfReaderModel.Session, field: FormField) {
+    val form = session.viewer.form(session.document)
+    val box = field.widgets.firstOrNull()?.annotationRef?.let { form.widgetAnchor(it) }
+    if (box != null) session.viewer.stage(session.document).reveal(box.page, StageRevealOptions(rect = box.bounds))
+    form.focus(field.fieldRef)
 }
 // endregion
