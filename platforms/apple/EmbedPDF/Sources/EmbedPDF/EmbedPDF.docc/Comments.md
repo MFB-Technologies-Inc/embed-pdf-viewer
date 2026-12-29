@@ -47,7 +47,10 @@ A thread has no page or position. ``AnnotationCapability/get(_:)`` on `root.anno
 
 Two shapes grouped as one are parts of one annotation, not replies. They make a single thread, and
 `replies` never lists the second part. Text written on that part is only in its `contents`, from
-``AnnotationCapability/list(_:)``, so read those too when no comment may be missed.
+``AnnotationCapability/list(_:)``, so read those too when no comment may be missed. To group a part with another
+annotation as you create it, set `reply` in its `common` to `AnnotationReply(to: main, type: .group)`. For what the
+user has selected, call ``AnnotationSelectionCapability/group()``, but leave replies out of the selection: they would
+become parts too, and drop out of their thread.
 
 ### Reply, edit and delete
 
@@ -55,6 +58,21 @@ Two shapes grouped as one are parts of one annotation, not replies. They make a 
 a thread is one level deep. The reply's note sits at the root's top left corner and stays there when
 the root moves. For a styled reply, send plain text first and then a ``NoteAnnotationPatch`` with
 `richText`.
+
+A reply is a note, so you can also create one with a place and style of your own. In a patch, `reply = .null` takes
+it out of the thread, and it becomes an annotation of its own:
+
+```swift
+var answering = AnnotationCommonFields()
+answering.reply = .value(AnnotationReply(to: note, type: .reply))
+let styled = try await annotations.create(
+  NoteAnnotationDraft(rect: Rect(x: 72, y: 96, width: 20, height: 20), contents: "Checked.", common: answering),
+  on: page)
+
+var onItsOwn = AnnotationCommonFields()
+onItsOwn.reply = .null
+try await annotations.update(styled, NoteAnnotationPatch(common: onItsOwn))
+```
 
 ``AnnotationThreadsCapability/delete(_:)`` removes one comment. On a root it takes the whole thread, as
 Acrobat does. ``AnnotationThreadsCapability/deleteThread(_:)`` does that from any comment in the
@@ -124,6 +142,10 @@ little for a shared list.
 | `canDelete` | Deleting this comment | `annotations:delete` |
 | `canDeleteThread` | Deleting everything in the thread | `annotations:delete` on each one |
 
+The answers count the flags of the annotation too. `lockedContents` turns `canEditText` off, and `locked` turns
+`canDelete` off. In a viewer that may only read, the list still shows every thread and all five are `false`, so hide the
+reply field and the buttons.
+
 A user who may change only their own annotations can still reply to anyone's. `canReply` is about the
 session, so it's `true` for a link too, where a reply throws ``PDFError/Code/operationFailed``.
 
@@ -135,7 +157,10 @@ comment and accepts it. Nothing but the PDF passes between them:
 @Snippet(path: "EmbedPDF/Snippets/Comments/ReviewDocument")
 
 A document has no verdict of its own. Whether a review is finished is your app's rule, such as the one
-above: no comment without a status. Keep the final Approve button disabled until it holds.
+above: no comment without a status. Keep the final Approve button disabled until it holds, as this screen does. It
+puts a verdict and a checklist of your own around the reader and the list from the first screen:
+
+@Snippet(path: "EmbedPDF/Snippets/Comments/ContractReview")
 
 Passing a file around means one reviewer at a time. For several at once, <doc:SyncingAnnotations> keeps
 each viewer's annotations the same while they work, and the list above updates by itself. To send only
