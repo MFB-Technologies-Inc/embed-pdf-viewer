@@ -243,6 +243,13 @@ i18n.addTranslations(
 println(i18n.t("app.pages", params = mapOf("count" to I18nParamNumber(3.0)))) // "3 pages"
 ```
 
+The keys of the built-in names follow the commands' ids: `page:next` is `commands.page.next`, and `tool:ink` is `commands.tool.ink`. Five
+don't match word for word: `commands.zoom.fitWidth`, `commands.zoom.fitPage`, `commands.view.rotateClockwise`,
+`commands.view.rotateCounterclockwise` and `commands.annotation.disarmStamp`. A translator can start from
+[the package's `en.json`][command strings], which has them all.
+
+[command strings]: https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/0.0.0-android.15/crates/plugins/i18n/src/strings/en.json
+
 `addTranslations` also needs a registered language, and overrides the package's own words. The
 sentences for [commands that can't run](commands-and-tools.md#say-why-a-command-cant-run) are English
 only. Translate them under `commands.notAllowed.default`, `commands.turnedOff` and
