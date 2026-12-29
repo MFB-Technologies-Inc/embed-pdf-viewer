@@ -93,7 +93,8 @@ A command that arms one stamp works the same way. Its `active` answer is whether
 
 `commandIds()` lists every id, for a settings screen that turns commands off. `hasCommand(id)` checks one, `command(id)` gives its definition or `null`, and
 `canExecute(id, document)` says whether it can run now. For an id nobody registered, `resolve(id)` is `null`, so a toolbar can leave that button out,
-`canExecute` is `false`, and `execute` returns `CommandExecuteResultRejected` with the reason `NOT_FOUND`.
+`canExecute` is `false`, and `execute` returns `CommandExecuteResultRejected` with the reason `NOT_FOUND`. An id that starts with `tool:` is the exception with the `INTERACTION` list: it's
+there, but hidden, and `execute` answers `HIDDEN`.
 
 Without the i18n plugin, the label is the `labelKey` itself. With it,
 [add a string](appearance.md#choose-the-languages) for the command's id or for that key in your fallback
@@ -284,7 +285,7 @@ added. An empty text finds all of them.
 ```kotlin
 var query by remember { mutableStateOf("") }
 val scope = rememberCoroutineScope()
-val found by produceState(emptyList<ResolvedCommand>(), query) {
+val found by produceState(emptyList<ResolvedCommand>(), query, document.id) {
     value = try {
         viewer.commands().search(query, document).filter { it.enabled }
     } catch (e: PdfException) {
@@ -353,6 +354,8 @@ fun strokeOf(event: KeyEvent): CommandKeyStroke? {
         Key.DirectionDown -> "ArrowDown"
         Key.MoveHome -> "Home"
         Key.MoveEnd -> "End"
+        Key.PageUp -> "PageUp"
+        Key.PageDown -> "PageDown"
         Key.Backspace -> "Backspace"
         Key.Delete -> "Delete"
         Key.Escape -> "Escape"
@@ -412,10 +415,10 @@ silent about a command you turned off yourself, skip the message when `refusal.r
 If you do catch keys before a text field, pass `inTextField = true` while it has the focus. No
 command matches then: neither the standard commands nor yours can ask for keys in a text field.
 
-With two readers on screen, wrap each in a box like this with a `FocusRequester` of its own, and pass its document to `matchStroke`'s follow-up `execute`. A key then
-goes to the one that has the focus.
+With two readers on screen, wrap each in a box like this with a `FocusRequester` of its own, and call `viewer.setActive(document)` when it gets the focus. `matchStroke` takes no
+document and judges by the active one, and so does an `execute` without a document.
 
-Escape has no standard command. This drops a drag or a shape that's begun, and then goes back to the default tool:
+The standard commands use Escape only to put a stamp away and to clear a snapshot. This drops a drag or a shape that's begun, and then goes back to the default tool:
 
 <!-- sample: CommandsAndTools.kt#escape -->
 ```kotlin
@@ -788,8 +791,11 @@ For a tool you drag with, such as a ruler, follow the moves too:
 ```kotlin
 val RULER = ToolId("app-ruler")
 
-/** Reports a line while it's drawn, in page space. Register it as [PinHandler] is. */
-class RulerHandler(private val onLine: (PageRef, from: Point, to: Point, isDone: Boolean) -> Unit) : InteractionHandler {
+/** Reports a line while it's drawn, in page space, or that it's gone. Register it as [PinHandler] is. */
+class RulerHandler(
+    private val onLine: (PageRef, from: Point, to: Point, isDone: Boolean) -> Unit,
+    private val onGone: () -> Unit,
+) : InteractionHandler {
     private var start: Pair<PageRef, Point>? = null
     private var end: Point? = null
 
@@ -809,7 +815,9 @@ class RulerHandler(private val onLine: (PageRef, from: Point, to: Point, isDone:
         start = null
     }
 
+    // The system took the touch away, so nothing was measured.
     override fun onCancel(sample: PointerSample) {
+        if (start != null) onGone()
         start = null
     }
 
@@ -865,7 +873,8 @@ fun Modifier.showsCursor(viewer: PdfViewer, interaction: InteractionCapability, 
 ```
 
 The names are `default`, `crosshair`, `text`, `pointer`, `copy`, `move`, `grab`, `grabbing`, `zoom-in`, `zoom-out`, `ns-resize`, `ew-resize`, `nesw-resize` and
-`nwse-resize`. The cursor changes with what's under the pointer: `move` or a resize cursor over a selected annotation and its handles, `text` over text. While
+`nwse-resize`. The cursor changes with what's under the pointer, once your app sends the mouse's moves too, as [the hover card](viewing.md#show-a-card-on-hover) does. Without them it
+follows only the tool and the presses. Over a selected annotation and its handles it's `move` or a resize cursor, and over text it's `text`. While
 a polygon, polyline, callout or distance waits for its next click, the tool's cursor stays, over other annotations too.
 
 `"pen"` is a name of your own. `interaction.setToolCursor(ToolId.INK, mapOf("crosshair" to "pen"))` puts it in place of the tool's `crosshair`, and `null` brings the
