@@ -27,12 +27,7 @@ The redact tool and marking the selection also need `selection`, and marking sea
 
 Turn on the redact tool and let the user select text or drag a box over an area. The tool stays on
 until another one is activated. In the readers, [read each page's text first](commands-and-tools.md#get-the-text-ready-for-a-tool), or a drag over
-text always draws a box.
-
-> Important: In the readers, a box lands in the wrong place while the page is
-> [larger than the reader](viewing.md#keep-pages-inside-the-reader), such as in landscape at the default zoom or
-> after the user zooms in. The apply still reports success, and the text stays. Call `fitPage()` before you turn the tool on, tell people
-> not to zoom in, and read the page's text after you apply. Or mark from code.
+text always draws a box. After you apply, read the page's text again to check that what you marked is gone.
 
 <!-- sample: Redaction.kt#tool -->
 ```kotlin

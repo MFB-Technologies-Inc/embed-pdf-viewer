@@ -85,7 +85,7 @@ fun DocumentPages(
 }
 ```
 
-This shows pages that scroll, and zoom only [up to the reader's size](viewing.md#keep-pages-inside-the-reader). For links, tools, search and text selection, add the models
+This shows pages that scroll and zoom. For links, tools, search and text selection, add the models
 the [Compose reader guide](compose-reader.md#compose-the-pieces) composes, and give
 [`openLink`](links-and-actions.md#open-links-safely) the links that come back.
 

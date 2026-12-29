@@ -226,8 +226,7 @@ Close to the reader's bottom edge it can still lie over what's below the reader.
 
 ## Know what a touch does
 
-On a ready document, a drag pans, a pinch zooms and a double tap zooms. Touches hit what the user sees only
-while [the page fits in the reader](viewing.md#keep-pages-inside-the-reader). The features add to that:
+On a ready document, a drag pans, a pinch zooms and a double tap zooms. The features add to that:
 
 - With `SELECTION`, a long press and then a drag selects text, and a tap clears the selection.
 - With `LINKS`, a tap on a link activates it. The reader moves to a link inside the document
@@ -463,9 +462,7 @@ Column(Modifier.fillMaxSize()) {
 
 `StageReader` renders each page and redraws it when the engine invalidates it, so edits, undo and
 redo show. It caps each page image at `StageReaderModel.MAX_PAGE_PIXELS`, the pixels of a 4096 by
-4096 image, and draws no detail tiles. Neither it nor `PdfReader` shows a page
-[larger than the reader](viewing.md#keep-pages-inside-the-reader), so zooming in doesn't enlarge it, and neither [turns the picture of a turned page](viewing.md#turn-the-view), such as a scan the file
-stores sideways. `PageImageView` renders one page straight from a `RenderCapability`, with no model, and
+4096 image, and draws no detail tiles. `PageImageView` renders one page straight from a `RenderCapability`, with no model, and
 unturned.
 `TiledPageImage` composes a page from a base image and detail tiles over a `TiledPageModel`, for a
 surface of your own that zooms deep. Make one `RenderViewDemand` for the surface with
@@ -477,11 +474,6 @@ Neither follows edits by itself. Pass a new `revision` when the page is invalida
 `OutlinePanel` moves the stage to a bookmark's page itself. Pass `onActivation` to open a bookmark
 that holds a web address, which otherwise does nothing. Beside a `StageReader` whose viewer has the link
 plugin, leave it out: the reader's `onLinkActivation` gets the address already.
-
-> Important: `PdfReader` with bookmarks and `LINKS` reports a web address in a bookmark twice, so
-> `onLinkActivation` runs twice for one tap. Ignore the same address when it comes again within a second,
-> or install the `actions` plugin and open it from your
-> [UI handler](links-and-actions.md#handle-web-links-alerts-and-print), which is called once.
 
 `AttachmentPanel` imports files with the system's document picker, saves one only after
 "Save copy…", and asks before it removes one. When you give a panel a new model, an open form,
@@ -561,7 +553,7 @@ The engine leaves search highlights to the UI. `SearchHighlightOverlay` draws ea
 each hit on the page, using `highlight.color`, `highlight.activeColor`, and the
 `highlight.blendMode` from `SearchModel.highlight`. By default a hit is yellow (`#ffd500`) and the
 active one orange (`#ff9632`), both multiplied with the page. The overlay maps page coordinates to the
-frame, so it follows zoom and rotation while [the page fits in the reader](viewing.md#keep-pages-inside-the-reader). `PdfReader` places it below the text selection.
+frame, so it follows zoom and rotation. `PdfReader` places it below the text selection.
 The overlay takes no touches and adds no semantics. Pass it `color`, `activeColor` or `blendMode` to
 override the settings.
 
@@ -578,7 +570,8 @@ layout `PdfReader` starts a child smaller than the page at the right edge, so pl
 `Box(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft)`. In a `StageReader`
 of your own, `visiblePage.localRect(rect, info)` turns a page-space rect into one in that frame, in
 dp, and `visiblePage.pagePoint` turns a point back. Both include the page's own rotation and the
-stage's.
+stage's. Read `LocalDensity` inside the overlay: at a deep zoom it's lower there than outside, so pixels you
+worked out elsewhere don't fit.
 
 A drag your overlay consumes never pans the page. A tap is different: one your overlay handles
 still reaches the reader, where it follows a link or selects an annotation, unless your overlay
@@ -690,8 +683,7 @@ before exporting a document with form input.
 ## Change the pages of an open document
 
 The reader follows a [page edit](document-structure.md#read-and-edit-pages) by itself: its pages
-move, appear and disappear. A page you turn gets a turned frame, but
-[its picture stays as it was](viewing.md#turn-the-view). `session.pages` doesn't. It's the list from when the document
+move, turn, appear and disappear. `session.pages` doesn't change. It's the list from when the document
 opened, so `session.pageInfo(visiblePage)` is `null` for an added page, and `PdfReader` draws no
 search highlight, text selection, form field or live drawing over it. Its image still shows. In an
 overlay of your own, read a page's info with `viewer.page(page, document)` instead.
@@ -757,7 +749,7 @@ Column {
 }
 ```
 
-The strip shows a turned page turned, although the reader doesn't. It has no drag to reorder, and marks one page at a time. Both need a list of your own over
+The strip shows a turned page turned. It has no drag to reorder, and marks one page at a time. Both need a list of your own over
 `ThumbnailModel`. Turning, moving and deleting take several pages in one call, so pass everything that's selected. For
 a hardware keyboard, map the arrows to `pageEdit.select`, Alt with an arrow to `movePages`, and Delete to `deletePages`. A
 [drop of a PDF](document-structure.md#merge-pdfs) between two pages is in the page editing guide.

@@ -391,8 +391,7 @@ To leave a feature out as well, name the others when you make the model, such as
 `PdfReaderModel(features = setOf(Feature.SEARCH, Feature.SELECTION, Feature.TOOLS), actionScope = viewModelScope)` for a reader without links. [Several settings
 at once](plugins.md#build-a-viewer-config) adds a layout and the colors of marks.
 
-[Share a copy](opening-and-saving.md#share-or-print-a-copy) has a share function. Zooming in
-[stops enlarging the page](viewing.md#keep-pages-inside-the-reader) at the reader's size. For zoom modes,
+[Share a copy](opening-and-saving.md#share-or-print-a-copy) has a share function. For zoom modes,
 page navigation and layouts, see [Pages, zoom and layout](viewing.md). To give an action a label,
 a shortcut and an enabled state that several buttons share, register a
 [command](commands-and-tools.md). [Appearance](appearance.md) covers dark mode, page colors and
