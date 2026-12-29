@@ -30,8 +30,9 @@ viewer.setTrust(trustedCertificates(listOf(SignatureTrustedCertificate(companyRo
 ```
 
 `setSigner` only stores the signer. Its key is used once per signature, after the document is prepared.
-`AndroidKeyStoreSigner` shows no prompt, so authenticate the user before `sign` when the key needs it. A
-`SignatureProvider` of your own that shows a `BiometricPrompt` shows it during `sign`.
+`AndroidKeyStoreSigner` shows no prompt, so authenticate the user before `sign` when the key needs it. A key that
+needs a prompt for every use only works with a `SignatureProvider` of your own that shows a `BiometricPrompt`, which then
+appears during `sign`.
 
 ## Choose what a signing does
 
@@ -106,7 +107,7 @@ what is about to be signed, [sign in two steps](#sign-with-a-service-in-two-step
 | The field is signed already | `operation-failed`, "already signed" in `detail` | Check `signature(field)?.signed` after `refresh()`. `finish` throws `conflict`. |
 | The field is read-only | `operation-failed` | Check `form.field(field)?.readOnly`: `canSign` answers `true` for it ([issue 232]). |
 | The scope doesn't allow it, or an earlier signature locked the field | `permission-denied` | Ask `canSign(field)` first. |
-| The Keystore key needs the user to authenticate, or is no longer valid | `permission-denied`, the reason in `detail` | `canSign` is `true` here. Authenticate the user and sign again. A key that's no longer valid needs replacing. |
+| The Keystore key needs the user to authenticate, or is no longer valid | `permission-denied`, the reason in `detail` | `canSign` is `true` here. Authenticate the user and sign again, or use a `SignatureProvider` for a key that needs a prompt every time. A key that's no longer valid needs replacing. |
 | The person cancelled the key's prompt, and your signer throws `OPERATION_CANCELLED` for it | `operation-cancelled` | Offer to sign again. |
 | A prepared signing or another `sign` is under way | `conflict` | Complete or cancel that one. |
 | No signer, an unusable `mark`, or typed text the form refuses | `invalid-input` | Read `detail`. A mark is a PNG, a JPEG or a PDF of one page. |
@@ -1068,7 +1069,7 @@ From Adobe's list, send only the entries marked as a root as `anchors`. Send the
 `restrictions`: leave them out, and a path through one isn't held to its limits. An entry with
 anything in `notUnderstood` has a limit you can't pass on, so it vouches for nobody. When its key belongs to a certificate
 on the signer's way, answer with no anchors and a `NOT_UNDERSTOOD` gap. Don't only leave it out: a path through it would
-then lose the limit. Every other entry vouches for `SIGNATURES` and
+then lose the limit. When only its name is that of an issuer on the way, leave it out and report the same gap. Every other entry vouches for `SIGNATURES` and
 `TIMESTAMPS`, and for `CERTIFICATION` only when Adobe allows it for certified documents. When an entry has certificate
 policies, copy them into `policies`, with `SignaturePoliciesOn.SIGNER` if it says `nonExplicitProcessing` and `PATH`
 otherwise. Adobe's files name no next update, so stop vouching from one 30 days after Adobe signed it, as

@@ -1,5 +1,6 @@
 package com.embedpdf.samples
 
+import android.content.ActivityNotFoundException
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -164,7 +165,11 @@ fun PictureButtons(visiblePage: StageVisiblePage, session: PdfReaderModel.Sessio
             Row(Modifier.absoluteOffset(box.left.dp, box.bottom.dp)) {
                 TextButton(onClick = {
                     chosen = item.fieldRef
-                    picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
+                    try {
+                        picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
+                    } catch (e: ActivityNotFoundException) {
+                        println("this device has no app for choosing a photo")
+                    }
                 }) { Text("Choose") }
                 if (control.hasImage) TextButton(onClick = { scope.launch { put(item.fieldRef, null) } }) { Text("Remove") }
             }

@@ -1034,7 +1034,8 @@ the fields again on it.
 ## Undo, events and permissions
 
 Each call is one undo step, an import or a repeat over many pages included. Undoing an import removes its
-fields, and redo brings them back with the same refs. Undoing a repeat leaves a copy that somebody changed since. `observeEvents()` reports
+fields, and redo brings them back with the same refs. Undoing an import or a repeat leaves a field that changed since. A
+repeat as boxes stays whole when its field changed. `observeEvents()` reports
 `FormEventFieldCreated`, `FormEventFieldUpdated` and `FormEventFieldDeleted` for your own changes and for
 undo. The first two carry the `field`, the third its `fieldRef`, and all have `originJson`. An import or a
 copy sends one `FormEventFieldCreated` per new field. Those of an import share the `id` of the `transaction`

@@ -115,7 +115,8 @@ annotations.update(ref, JsonObject(fields + ("opacity" to JsonPrimitive(0.5))).t
 
 Members that read the same change nothing. The ones the engine writes, `ref`, `author`, `userId`, `createdAt` and
 `modifiedAt`, are ignored without an error. A text box from another app can read an empty `fontFamily`, which `update`
-refuses: leave that member out.
+refuses: leave that member out. And a new `opacity`, `strokeWidth` or `interiorColor` can turn another app's text box from
+Times to Helvetica for good: undo doesn't bring the font back ([issue 245](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/issues/245)).
 
 Collect changes from a suspend function on your `CoroutineScope` using the started `viewer`
 and open `document`. Cancel the returned `changes` job when the screen stops listening.
