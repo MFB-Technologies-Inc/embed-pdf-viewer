@@ -1,6 +1,16 @@
 package com.embedpdf.samples
 
 import android.content.Context
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import com.embedpdf.AttachedFile
 import com.embedpdf.AttachmentCapability
 import com.embedpdf.AttachmentEventChanged
 import com.embedpdf.AttachmentEventResynced
@@ -39,11 +49,14 @@ import com.embedpdf.PageRef
 import com.embedpdf.PdfViewer
 import com.embedpdf.Size
 import com.embedpdf.attachments
+import com.embedpdf.compose.AttachmentExportDocument
 import com.embedpdf.history
 import com.embedpdf.metadata
+import com.embedpdf.models.AttachmentModel
 import com.embedpdf.outline
 import com.embedpdf.pageEdit
 import java.io.File
+import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -348,3 +361,48 @@ fun CoroutineScope.followStructure(outline: OutlineCapability, attachments: Atta
     // endregion
     return following
 }
+
+// region clean-name
+/** An attached file's name for your list, without the characters that can disguise it. */
+fun cleanName(name: String): String =
+    name.replace(Regex("[\\p{Cc}\\u061C\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]"), "")
+        .trim()
+        .ifEmpty { "attachment" }
+// endregion
+
+// region attachment-buttons
+@Composable
+fun SaveFileButton(model: AttachmentModel, file: AttachedFile) {
+    val scope = rememberCoroutineScope()
+    val resolver = LocalContext.current.contentResolver
+    val picker = rememberLauncherForActivityResult(AttachmentExportDocument.contract()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                // Null when the download failed. `model.error` says why.
+                val content = model.download(file) ?: return@launch
+                try {
+                    AttachmentExportDocument.write(content.data, uri, resolver)
+                } catch (e: IOException) {
+                    model.fileOperationFailed(e)
+                }
+            }
+        }
+    }
+    val canDownload by model.canDownload.collectAsState()
+    // The PDF chose the name, so it can hold slashes. The user can still change it in the picker.
+    Button(onClick = { picker.launch(cleanName(file.name).replace(Regex("[/\\\\]"), "_")) }, enabled = canDownload) {
+        Text("Save a copy")
+    }
+}
+
+@Composable
+fun AttachFilesButton(model: AttachmentModel) {
+    val scope = rememberCoroutineScope()
+    val resolver = LocalContext.current.contentResolver
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) scope.launch { model.importFiles(uris, resolver) }
+    }
+    val canAdd by model.canAdd.collectAsState()
+    Button(onClick = { picker.launch(arrayOf("*/*")) }, enabled = canAdd) { Text("Attach files") }
+}
+// endregion

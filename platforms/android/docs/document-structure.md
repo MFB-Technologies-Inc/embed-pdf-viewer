@@ -338,8 +338,64 @@ With the annotation plugin installed, `files()` also lists the file attachment a
 package never opens a downloaded file. `content.name` has control characters removed but can still
 hold path separators, so choose your own filename when you write the bytes to disk.
 
+> Important: An attached file can be harmful, whatever its name and MIME type say. Save it, and open it only when
+> the user asks for that.
+
 `AttachedFile.name` is the name as the PDF stores it, hidden and direction-changing characters
-included. Those can make `gpj.exe` read as something else, so clean a name before you show it.
+included. Those can make `gpj.exe` read as something else, so clean a name before you show it:
+
+<!-- sample: DocumentStructure.kt#clean-name -->
+```kotlin
+/** An attached file's name for your list, without the characters that can disguise it. */
+fun cleanName(name: String): String =
+    name.replace(Regex("[\\p{Cc}\\u061C\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]"), "")
+        .trim()
+        .ifEmpty { "attachment" }
+```
+
+These two buttons need `embedpdf-compose` and an [`AttachmentModel`](compose-reader.md) whose `run()` is running. The
+first saves a file where the user chooses. The second attaches the files they pick, each with the name and type its
+provider gives:
+
+<!-- sample: DocumentStructure.kt#attachment-buttons -->
+```kotlin
+@Composable
+fun SaveFileButton(model: AttachmentModel, file: AttachedFile) {
+    val scope = rememberCoroutineScope()
+    val resolver = LocalContext.current.contentResolver
+    val picker = rememberLauncherForActivityResult(AttachmentExportDocument.contract()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                // Null when the download failed. `model.error` says why.
+                val content = model.download(file) ?: return@launch
+                try {
+                    AttachmentExportDocument.write(content.data, uri, resolver)
+                } catch (e: IOException) {
+                    model.fileOperationFailed(e)
+                }
+            }
+        }
+    }
+    val canDownload by model.canDownload.collectAsState()
+    // The PDF chose the name, so it can hold slashes. The user can still change it in the picker.
+    Button(onClick = { picker.launch(cleanName(file.name).replace(Regex("[/\\\\]"), "_")) }, enabled = canDownload) {
+        Text("Save a copy")
+    }
+}
+
+@Composable
+fun AttachFilesButton(model: AttachmentModel) {
+    val scope = rememberCoroutineScope()
+    val resolver = LocalContext.current.contentResolver
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) scope.launch { model.importFiles(uris, resolver) }
+    }
+    val canAdd by model.canAdd.collectAsState()
+    Button(onClick = { picker.launch(arrayOf("*/*")) }, enabled = canAdd) { Text("Attach files") }
+}
+```
+
+Without the model, read the name and the type through the `ContentResolver` yourself and pass them to `add`.
 
 ### Read the file list
 
@@ -420,8 +476,10 @@ it. Keep the old values if you want to offer an undo.
 If the PDF also keeps this data in an XMP packet, an update changes both, so they don't disagree. A
 PDF without a packet doesn't get one, and a damaged packet is left as it is, without an error.
 
-> Important: The old values stay readable in an incremental save. To remove an author's name for
-> good, clear it and save with `SaveMode.REWRITE`. A damaged XMP packet keeps the old name even then.
+> Important: The old values stay readable in an incremental save. To take an author's name out of this field for
+> good, clear it and save with `SaveMode.REWRITE`. That doesn't make a file anonymous. Everything else in the XMP
+> packet stays, also after a rewrite, and an editing history in it can still name people and apps. A damaged packet
+> keeps the old author too.
 
 ### Dates
 
