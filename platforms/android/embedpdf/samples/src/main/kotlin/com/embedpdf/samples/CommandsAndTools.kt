@@ -1,7 +1,9 @@
 package com.embedpdf.samples
 
+import android.graphics.Bitmap
 import android.util.Log
 import android.view.KeyEvent as AndroidKeyEvent
+import android.view.PointerIcon as AndroidPointerIcon
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -10,10 +12,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -33,6 +39,8 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.unit.dp
 import com.embedpdf.CommandDefinition
 import com.embedpdf.CommandHandler
@@ -61,17 +69,21 @@ import com.embedpdf.ShellSnapshotSurface
 import com.embedpdf.ShellSurface
 import com.embedpdf.StageVisiblePage
 import com.embedpdf.ToolId
+import com.embedpdf.annotations
 import com.embedpdf.commands
 import com.embedpdf.compose.ToolPicker
 import com.embedpdf.compose.toolLabel
 import com.embedpdf.interaction
 import com.embedpdf.models.PdfReaderModel
+import com.embedpdf.models.ToolModel
 import com.embedpdf.selection
 import com.embedpdf.shell
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -533,3 +545,137 @@ suspend fun CoroutineScope.logTools(viewer: PdfViewer, document: DocumentInfo) {
     }
     // endregion
 }
+
+// region duplicate-command
+/** Ctrl+D for the selected annotations of [document]. Runs until the document closes. */
+suspend fun addDuplicateCommand(viewer: PdfViewer, document: DocumentInfo) {
+    val selection = viewer.annotations(document).selection
+    val commands = viewer.commands()
+    val registration = commands.register(
+        CommandDefinition(
+            id = "app:duplicate",
+            labelKey = "Duplicate",
+            shortcuts = listOf("Mod+D"),
+            handler = CommandHandler(
+                enabled = { it.documentId == document.id && JSONObject(it.appStateJson).optBoolean("canDuplicate") },
+                run = { selection.duplicate() },
+            ),
+        ),
+    )
+    try {
+        viewer.follow { selection.canDuplicate() }.collect { canDuplicate ->
+            // Add your app's other members here: this replaces them all.
+            commands.setAppState(JSONObject().put("canDuplicate", canDuplicate).toString().encodeToByteArray())
+        }
+    } finally {
+        withContext(NonCancellable) { registration.unregister() }
+    }
+}
+// endregion
+
+@Composable
+fun EscapeKey(viewer: PdfViewer, document: DocumentInfo, reader: @Composable () -> Unit) {
+    // region escape
+    val scope = rememberCoroutineScope()
+    Box(
+        Modifier.onKeyEvent { event ->
+            if (event.key != Key.Escape || event.type != KeyEventType.KeyDown) return@onKeyEvent false
+            scope.launch {
+                try {
+                    viewer.annotations(document).drafts.cancel()
+                    viewer.interaction(document).activateDefaultTool()
+                } catch (e: PdfException) {
+                    Log.w("Shortcuts", e.detail) // the document closed, say
+                }
+            }
+            true
+        },
+    ) { reader() }
+    // endregion
+}
+
+// region tool-rail
+/** Put it in a `Row`, beside a reader that takes the rest with `Modifier.weight(1f)`. */
+@Composable
+fun ToolRail(tools: ToolModel, ids: List<ToolId>) {
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(tools) { tools.run() } // no ToolPicker does it here
+    // Reading these draws the buttons again when they change.
+    val active by tools.activeToolId.collectAsState()
+    val usable by tools.usable.collectAsState()
+    val submitting by tools.submitting.collectAsState()
+    Column {
+        for (id in ids) {
+            key(id, active, usable, submitting) {
+                TextButton(onClick = { scope.launch { tools.buttonTapped(id) } }, enabled = !tools.isDisabled(id)) {
+                    Text(if (tools.isSelected(id)) "● ${toolLabel(id)}" else toolLabel(id))
+                }
+            }
+        }
+    }
+}
+// endregion
+
+// region drag-tool
+val RULER = ToolId("app-ruler")
+
+/** Reports a line while it's drawn, in page space. Register it as [PinHandler] is. */
+class RulerHandler(private val onLine: (PageRef, from: Point, to: Point, isDone: Boolean) -> Unit) : InteractionHandler {
+    private var start: Pair<PageRef, Point>? = null
+    private var end: Point? = null
+
+    override fun enabledFor(tool: InteractionTool) = tool.id == RULER.value
+
+    override fun onDown(sample: PointerSample): Boolean {
+        val hit = sample.page ?: return false
+        start = hit.page to hit.point
+        end = hit.point
+        return true
+    }
+
+    override fun onMove(sample: PointerSample) = report(sample, isDone = false)
+
+    override fun onUp(sample: PointerSample) {
+        report(sample, isDone = true)
+        start = null
+    }
+
+    override fun onCancel(sample: PointerSample) {
+        start = null
+    }
+
+    private fun report(sample: PointerSample, isDone: Boolean) {
+        val (page, from) = start ?: return
+        // Between pages `page` is null, and on another page the point means something else.
+        sample.page?.takeIf { it.page == page }?.let { end = it.point }
+        onLine(page, from, end ?: from, isDone)
+    }
+}
+// endregion
+
+// region cursor
+/** Shows the viewer's cursor over the reader. The tip of [pen] is 2 pixels from its left and 30 from its top. */
+@Composable
+fun Modifier.showsCursor(viewer: PdfViewer, interaction: InteractionCapability, pen: Bitmap): Modifier {
+    val name by remember(interaction) { viewer.follow { interaction.cursor() } }.collectAsState("default")
+    val penIcon = remember(pen) { PointerIcon(AndroidPointerIcon.create(pen, 2f, 30f)) }
+    val icon = when (name) {
+        "pen" -> penIcon
+        "crosshair" -> PointerIcon.Crosshair
+        "text" -> PointerIcon.Text
+        "pointer" -> PointerIcon.Hand
+        "copy" -> PointerIcon(AndroidPointerIcon.TYPE_COPY)
+        "move" -> PointerIcon(AndroidPointerIcon.TYPE_ALL_SCROLL)
+        "grab" -> PointerIcon(AndroidPointerIcon.TYPE_GRAB)
+        "grabbing" -> PointerIcon(AndroidPointerIcon.TYPE_GRABBING)
+        "zoom-in" -> PointerIcon(AndroidPointerIcon.TYPE_ZOOM_IN)
+        "zoom-out" -> PointerIcon(AndroidPointerIcon.TYPE_ZOOM_OUT)
+        "ns-resize" -> PointerIcon(AndroidPointerIcon.TYPE_VERTICAL_DOUBLE_ARROW)
+        "ew-resize" -> PointerIcon(AndroidPointerIcon.TYPE_HORIZONTAL_DOUBLE_ARROW)
+        "nesw-resize" -> PointerIcon(AndroidPointerIcon.TYPE_TOP_RIGHT_DIAGONAL_DOUBLE_ARROW)
+        "nwse-resize" -> PointerIcon(AndroidPointerIcon.TYPE_TOP_LEFT_DIAGONAL_DOUBLE_ARROW)
+        else -> PointerIcon.Default
+    }
+    return pointerHoverIcon(icon, overrideDescendants = true)
+}
+// endregion
