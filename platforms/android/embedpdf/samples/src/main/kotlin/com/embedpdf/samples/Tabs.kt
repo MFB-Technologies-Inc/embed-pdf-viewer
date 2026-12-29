@@ -22,8 +22,10 @@ import androidx.compose.ui.Modifier
 import com.embedpdf.DocumentInfo
 import com.embedpdf.DocumentStatus
 import com.embedpdf.LinkActivation
+import com.embedpdf.PaneInfo
 import com.embedpdf.PdfException
 import com.embedpdf.PdfViewer
+import com.embedpdf.ViewManagerCapability
 import com.embedpdf.compose.StageReader
 import com.embedpdf.models.StageReaderModel
 import com.embedpdf.render
@@ -31,6 +33,7 @@ import com.embedpdf.stage
 import com.embedpdf.viewManager
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 
 // Several open documents: a tab bar, renaming and reordering, and panes.
@@ -131,3 +134,62 @@ suspend fun splitTheView(viewer: PdfViewer, left: DocumentInfo, right: DocumentI
     manager.removePane(second, movingDocumentsTo = first)
     // endregion
 }
+
+// region split-reader
+/** What the panes hold now. */
+class Panes(val all: List<PaneInfo>, val focused: String?, val documents: Map<String, DocumentInfo>)
+
+@Composable
+fun SplitReader(viewer: PdfViewer) {
+    val scope = rememberCoroutineScope()
+    fun run(action: suspend ViewManagerCapability.() -> Unit) = scope.launch {
+        try {
+            viewer.viewManager().action()
+        } catch (e: PdfException) {
+            Log.w("Tabs", e.detail) // the tab or the viewer closed first, say
+        }
+    }
+    val panes by produceState<Panes?>(null, viewer) {
+        try {
+            val manager = viewer.viewManager()
+            suspend fun read() = Panes(manager.panes(), manager.focusedPaneId(), viewer.documents().associateBy { it.id })
+            coroutineScope {
+                // The second flow says when a document has loaded or got a new name.
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    merge(manager.observeEvents(), viewer.observeDocumentEvents()).collect { value = read() }
+                }
+                value = read()
+            }
+        } catch (e: PdfException) {
+            Log.w("Tabs", e.detail) // the viewer was destroyed
+        }
+    }
+    val shown = panes ?: return
+    Row(Modifier.fillMaxSize()) {
+        for (pane in shown.all) key(pane.id) {
+            Column(Modifier.weight(1f)) {
+                Row(Modifier.horizontalScroll(rememberScrollState())) {
+                    for (tab in pane.documentIds.mapNotNull { shown.documents[it] }) {
+                        val mark = if (tab.id == pane.activeDocumentId && pane.id == shown.focused) "● " else ""
+                        TextButton(onClick = {
+                            run {
+                                setActiveDocument(tab, pane.id)
+                                setFocusedPane(pane.id)
+                                viewer.setActive(tab) // for calls that name no document
+                            }
+                        }) { Text(mark + (tab.name ?: "Untitled")) }
+                        if (pane.documentIds.size > 1) TextButton(onClick = { run { splitPane(tab, pane.id) } }) { Text("Split") }
+                    }
+                }
+                val document = shown.documents[pane.activeDocumentId]
+                when (document?.status) {
+                    DocumentStatus.READY -> key(document.id) { DocumentPages(viewer, document, Modifier.weight(1f).fillMaxWidth()) }
+                    DocumentStatus.LOCKED -> Text("${document.name} needs a password")
+                    DocumentStatus.FAILED -> Text("${document.name} didn't open")
+                    else -> Unit
+                }
+            }
+        }
+    }
+}
+// endregion
