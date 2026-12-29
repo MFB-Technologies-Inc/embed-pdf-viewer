@@ -54,6 +54,26 @@ and an area anywhere else, once your view sends it
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Redaction.cs#tool)]
 
+### Make a mark of your own
+
+`MarkMatchesAsync` marks every match, and the calls above give each mark the look in the settings. A
+mark is a `redact` annotation, so you can also create one yourself. Here `search` is the document's
+<xref:EmbedPDF.SearchCapability>, `annotations` its <xref:EmbedPDF.AnnotationCapability>, `isTheOne`
+your choice among the matches, and `mark` the <xref:EmbedPDF.AnnotationRef> of a mark:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Redaction.cs#own-marks)]
+
+With `QuadPoints` you leave `Rect` out, and the quads decide what's removed. For an area, give a
+`Rect` and no `QuadPoints`.
+
+A <xref:EmbedPDF.RedactionAnnotationPatch> restyles one mark with the members a draft has:
+`FontFamily`, `FontSize`, `FontColor` and `TextAlign`, which is `Left` unless you set it and
+refuses `Justify` with `invalid-input`. A draft takes nothing from the settings: its label is 12
+points unless you set `FontSize`. `Color` isn't the fill but the outline, shown only until you
+apply: `#e44234` on marks from the tool and the `Mark` calls, and `#ff0000` on a draft that names
+none. The settings can't say "no fill", so to leave an area blank, set both members to null as the
+sample does.
+
 ## Review the marks
 
 <xref:EmbedPDF.RedactionCapability.GetPendingAsync*> lists the marks, on every page or on one,
@@ -63,6 +83,13 @@ or count them. Here `annotations` is the document's <xref:EmbedPDF.AnnotationCap
 your reviewer's decision about a mark:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Redaction.cs#review)]
+
+With the `Stage` plugin, a click on a row of your list can bring its mark into view:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Redaction.cs#reveal)]
+
+`GetPendingItemAsync` returns the mark behind an annotation ref, or `null` when that isn't waiting
+to be applied. `GetPendingCountAsync` counts the marks, on every page or on the one you pass.
 
 A mark's `PageIndex` counts from 0. `UnmarkAsync` skips a ref that isn't a mark and lists it under
 `Skipped`. <xref:EmbedPDF.RedactionCapability.ClearPendingAsync*> removes every mark. Each mark made
@@ -167,7 +194,10 @@ versions. These two aren't for sharing:
 
 Nothing changes the file, stream or URL you opened, or any copy of it. The source still has
 everything until you replace or delete it, and so do your backups. If the viewer runs on the user's
-own device, the user already had the content.
+own device, the user already had the content. So when somebody may see only the redacted version,
+redact before the file reaches them: run the viewer on your server, and send them the rewritten
+file. That file [can still hold something you removed](#when-a-rewrite-isnt-enough), and pictures
+of the pages can't.
 
 To check a redacted file, open the saved bytes in a new document and search it for what you removed.
 Open the bytes you're about to hand out, not the document you still have open: that one looks right

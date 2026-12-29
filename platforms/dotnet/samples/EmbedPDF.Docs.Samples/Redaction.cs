@@ -57,6 +57,44 @@ public static class Redaction
         #endregion
     }
 
+    public static async Task OwnMarks(SearchCapability search, AnnotationCapability annotations, PageRef page, AnnotationRef mark, Func<SearchHit, bool> isTheOne)
+    {
+        #region own-marks
+        // Only the matches you choose, each with a look of its own.
+        foreach (var hit in await search.FindAllAsync(new SearchQuery("Dana Smith")))
+        {
+            if (!isTheOne(hit)) continue;
+            await annotations.CreateAsync(
+                new RedactionAnnotationDraft
+                {
+                    QuadPoints = [.. hit.Segments.Select(segment => segment.Quad)],
+                    InteriorColor = new AnnotationColor(0x11, 0x18, 0x27),
+                    OverlayText = "NAME",
+                    FontColor = new AnnotationColor(0xff, 0xff, 0xff),
+                    TextAlign = AnnotationTextAlignment.Center,
+                },
+                hit.Page);
+        }
+
+        // An area without InteriorColor or OverlayText: once applied, nothing is painted there.
+        await annotations.CreateAsync(new RedactionAnnotationDraft { Rect = new PdfRect(72, 100, 200, 40) }, page);
+
+        // The same for a mark that exists.
+        await annotations.UpdateAsync(mark, new RedactionAnnotationPatch
+        {
+            InteriorColor = JsonNullable<AnnotationColor>.Null,
+            OverlayText = JsonNullable<string>.Null,
+        });
+        #endregion
+    }
+
+    public static async Task Reveal(StageCapability stage, RedactionMark mark)
+    {
+        #region reveal
+        await stage.RevealAsync(mark.Page, new StageRevealOptions { Rect = mark.Bounds });
+        #endregion
+    }
+
     public static async Task UseTool(PdfViewer viewer, DocumentInfo document)
     {
         #region tool
