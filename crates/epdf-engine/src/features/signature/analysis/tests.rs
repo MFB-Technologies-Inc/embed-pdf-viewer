@@ -1730,6 +1730,242 @@ fn a_value_handed_over_for_an_object_the_step_wrote_is_not_read() {
     assert_eq!(verdict(&s), "permitted", "{s}");
 }
 
+// ── evaluateStep: a comment, and what it points at (`signature-later-changes`) ──
+
+/// The page, as its own comment names it: object 40, listed second, holds `/P 3 0 R`.
+fn page_with_comment(old: &str, new: &str) -> Value {
+    let uses = [edge(2, "Kids/[0]"), edge_via(3, "Annots/[1]/P", &[40])];
+    change(3, Some(old), Some(new), both(&uses))
+}
+
+fn judge(changes: &[Value]) -> Value {
+    let before = structure(json!({}));
+    step(1, 2, changes, &before, &before)
+}
+
+#[test]
+fn a_page_is_not_its_own_comments_turned_or_cropped_it_stays_a_page_change() {
+    for key in ["/Rotate 180", "/CropBox [0 0 612 400]"] {
+        let s = judge(&[page_with_comment(
+            "<</Annots [21 0 R 40 0 R]>>",
+            &format!("<</Annots [21 0 R 40 0 R]{key}>>"),
+        )]);
+        assert_eq!(verdict(&s), "forbidden", "{key}");
+        assert!(!rules(&s).contains(&"annotation"), "{s}");
+    }
+}
+
+#[test]
+fn a_new_signature_field_on_a_page_with_a_comment_is_permitted_after_p2() {
+    let before = signed_with(json!([certification(2)]));
+    let mut after = before.clone();
+    after["fields"].as_array_mut().unwrap().push(
+        json!({ "objectNumber": 60, "name": "Signature1", "kind": "signature", "widgets": [60] }),
+    );
+    let s = step(
+        1,
+        2,
+        &[
+            page_with_comment("<</Annots [21 0 R 40 0 R]>>", "<</Annots [21 0 R 40 0 R 60 0 R]>>"),
+            change(
+                10,
+                Some("<</Fields [20 0 R 30 0 R]>>"),
+                Some("<</Fields [20 0 R 30 0 R 60 0 R]>>"),
+                both(&[edge(1, "AcroForm")]),
+            ),
+            change(
+                60,
+                None,
+                Some("<</FT /Sig/P 3 0 R/Rect [0 0 0 0]/Subtype /Widget/T (Signature1)>>"),
+                new_only(&[edge(10, "Fields/[2]"), edge(3, "Annots/[2]")]),
+            ),
+        ],
+        &before,
+        &after,
+    );
+    assert!(forbidden(&s).is_empty(), "{s}");
+    assert_eq!(verdict(&s), "permitted");
+}
+
+#[test]
+fn what_only_a_comment_uses_changes_with_it_what_the_page_uses_too_does_not() {
+    let border = change(
+        41,
+        Some("<</W 1>>"),
+        Some("<</W 3>>"),
+        both(&[edge_via(3, "Annots/[1]/BS", &[40])]),
+    );
+    assert_eq!(verdict(&judge(&[border])), "permitted");
+
+    let shared = judge(&[change(
+        43,
+        Some("<</BaseFont /Helvetica>>"),
+        Some("<</BaseFont /Symbol>>"),
+        both(&[
+            edge_via(3, "Annots/[1]/AP/N/Resources/Font/F1", &[40, 42]),
+            edge(3, "Resources/Font/F1"),
+        ]),
+    )]);
+    assert_eq!(verdict(&shared), "forbidden");
+    assert!(forbidden(&shared).iter().any(|f| f["rule"] == "unexplained"), "{shared}");
+}
+
+#[test]
+fn a_font_of_the_forms_that_a_comment_draws_in_too_is_allowed_where_both_uses_are() {
+    let changes = [
+        change(
+            10,
+            Some("<</DR <</Font <</Helv 43 0 R>>>>>>"),
+            Some("<</DR <</Font <</Helv 43 0 R>>>>/Q 0>>"),
+            both(&[edge(1, "AcroForm")]),
+        ),
+        change(
+            43,
+            Some("<</BaseFont /Helvetica>>"),
+            Some("<</BaseFont /Helvetica/LastChar 255>>"),
+            both(&[
+                edge(10, "DR/Font/Helv"),
+                edge_via(3, "Annots/[1]/AP/N/Resources/Font/Helv", &[40, 42]),
+            ]),
+        ),
+    ];
+    assert_eq!(verdict(&judge(&changes)), "permitted");
+    // Form filling alone does not reach into a comment.
+    let certified = signed_with(json!([certification(2)]));
+    assert_eq!(verdict(&step(1, 2, &changes, &certified, &certified)), "forbidden");
+}
+
+#[test]
+fn listing_an_object_among_the_comments_explains_none_of_its_other_uses() {
+    let on_page = edge(3, "Resources/Font/F1");
+    let s = judge(&[
+        page_with_comment("<</Annots [21 0 R 40 0 R]>>", "<</Annots [21 0 R 40 0 R 43 0 R]>>"),
+        change(
+            43,
+            Some("<</BaseFont /Helvetica>>"),
+            Some("<</BaseFont /Symbol>>"),
+            Usage { old: vec![on_page.clone()], new: vec![on_page, edge(3, "Annots/[2]")] },
+        ),
+    ]);
+    assert_eq!(verdict(&s), "forbidden");
+    let causes: Vec<_> =
+        forbidden(&s).iter().map(|f| (f["objectNumber"].clone(), f["edge"].clone())).collect();
+    let font = (json!(43), json!("3:Resources/Font/F1"));
+    assert_eq!(causes, [font.clone(), font]);
+}
+
+#[test]
+fn a_changed_comment_keeps_its_place_in_a_tagged_document_and_its_popups_way_back() {
+    let comment = |uses: &[Value]| {
+        change(
+            40,
+            Some("<</C [0 0 1]/Subtype /Square>>"),
+            Some("<</C [1 0 0]/Subtype /Square>>"),
+            both(uses),
+        )
+    };
+    let tagged = comment(&[
+        edge(3, "Annots/[1]"),
+        edge_via(3, "Annots/[2]/Parent", &[44]),
+        edge_via(1, "StructTreeRoot/K/…/K/[0]/Obj", &[70, 71, 72]),
+    ]);
+    assert_eq!(verdict(&judge(&[tagged])), "permitted");
+    // The same, where the page's list is an object of its own that this step wrote as well.
+    let s = judge(&[
+        comment(&[edge(90, "[1]"), edge_via(90, "[2]/Parent", &[44])]),
+        change(
+            90,
+            Some("[21 0 R 40 0 R 44 0 R]"),
+            Some("[21 0 R 40 0 R 44 0 R 45 0 R]"),
+            both(&[edge(3, "Annots")]),
+        ),
+        change(45, None, Some("<</Subtype /Circle>>"), new_only(&[edge(90, "[3]")])),
+    ]);
+    assert!(forbidden(&s).is_empty(), "{s}");
+    assert_eq!(verdict(&s), "permitted");
+}
+
+// ── evaluateStep: a signature field added under a lock (`signature-later-changes`) ──
+
+/// `Seal` is added after signature 0, which locks `lock`. `written`: its object is new and
+/// signed in the step; otherwise the form gains an object the signed revision already held.
+fn sealed(lock: Value, written: bool) -> Value {
+    let first = signature(0, 30, json!({ "fieldMdp": lock }));
+    let before = signed_with(json!([first]));
+    let mut after = before.clone();
+    after["fields"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({ "objectNumber": 60, "name": "Seal", "kind": "signature", "widgets": [60] }));
+    let mut changes = vec![change(
+        10,
+        Some("<</Fields [20 0 R 30 0 R]>>"),
+        Some("<</Fields [20 0 R 30 0 R 60 0 R]>>"),
+        both(&[edge(1, "AcroForm")]),
+    )];
+    if written {
+        after["signatures"].as_array_mut().unwrap().push(signature(
+            1,
+            60,
+            json!({ "fieldName": "Seal", "revisionIndex": 2 }),
+        ));
+        changes.extend([
+            change(
+                3,
+                Some("<</Annots [21 0 R]>>"),
+                Some("<</Annots [21 0 R 60 0 R]>>"),
+                both(&[edge(2, "Kids/[0]")]),
+            ),
+            change(
+                60,
+                None,
+                Some("<</FT /Sig/Subtype /Widget/T (Seal)/V 61 0 R>>"),
+                new_only(&[edge(10, "Fields/[2]"), edge(3, "Annots/[1]")]),
+            ),
+            change(61, None, Some("<</Type /Sig>>"), new_only(&[edge(60, "V")])),
+        ]);
+    }
+    step(1, 2, &changes, &before, &after)
+}
+
+#[test]
+fn a_lock_that_covers_the_new_field_forbids_it_with_one_cause() {
+    for lock in [
+        json!({ "action": "all", "fields": [] }),
+        json!({ "action": "exclude", "fields": ["name"] }),
+        json!({ "action": "include", "fields": ["Seal"] }),
+    ] {
+        let s = sealed(lock.clone(), true);
+        assert_eq!(verdict(&s), "forbidden", "{lock}");
+        let causes: Vec<_> = findings(&s)
+            .iter()
+            .filter(|f| f["verdict"] != "permitted")
+            .map(|f| (f["rule"].clone(), f["verdict"].clone(), f["objectNumber"].clone()))
+            .collect();
+        assert_eq!(causes, [(json!("field-lock"), json!("forbidden"), json!(60))], "{lock}");
+    }
+}
+
+#[test]
+fn a_lock_that_does_not_cover_the_new_field_permits_it() {
+    for lock in [
+        json!({ "action": "exclude", "fields": ["Seal"] }),
+        json!({ "action": "include", "fields": ["name"] }),
+    ] {
+        assert_eq!(verdict(&sealed(lock.clone(), true)), "permitted", "{lock}");
+    }
+}
+
+#[test]
+fn an_object_the_signed_revision_held_becomes_a_field_forbidden_though_nothing_wrote_it() {
+    let include = json!({ "action": "include", "fields": ["name"] });
+    assert_eq!(verdict(&sealed(include, false)), "permitted");
+    let s = sealed(json!({ "action": "all", "fields": [] }), false);
+    assert_eq!(verdict(&s), "forbidden");
+    let first = forbidden(&s)[0];
+    assert_eq!((&first["rule"], &first["objectNumber"]), (&json!("field-lock"), &json!(60)));
+}
+
 // ── restrictionsFor: a document timestamp after a no-changes certification ──
 
 fn restricted(before: &Value, judged: Option<&Value>) -> super::Restrictions {

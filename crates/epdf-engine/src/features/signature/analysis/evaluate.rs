@@ -1998,21 +1998,53 @@ fn rule_annotation(ctx: &StepContext<'_>, st: &mut State) {
         matches!(dict_entries(side).and_then(|e| e.get("Subtype")), Some(PdfValue::Name(v)) if v == "Widget")
     };
     let holders = annots_holders(ctx);
-    let mut annots: Vec<&ObjectChange> = Vec::new();
-    for c in ctx.changes {
-        if c.kind != ObjectChangeKind::Dictionary || ctx.is_identical(c) {
-            continue;
+    // From a page's list, which is an array inside the page or an object of its
+    // own: `Annots/[2]` or `[2]` names a comment. A longer path, `Annots/[2]/BS`,
+    // goes on through a comment this step left alone.
+    let path_in_list = |e: &ObjectReferrer| -> Option<String> {
+        if holder_page(&holders, e.parent).is_some() {
+            return Some(e.label.clone());
         }
-        // Listed by a page: in the array inside the page, or in the page's
-        // list object.
-        let on_page = c.usage.old.iter().chain(&c.usage.new).any(|e| {
-            (page_set.contains(&e.parent) && e.label.starts_with("Annots/"))
-                || (holder_page(&holders, e.parent).is_some() && is_index_label(&e.label))
-        });
-        if on_page && !is_widget(c) {
-            annots.push(c);
+        if !page_set.contains(&e.parent) {
+            return None;
         }
-    }
+        e.label.strip_prefix("Annots/").map(str::to_string)
+    };
+    let is_listed = |e: &ObjectReferrer| path_in_list(e).is_some_and(|path| is_index_label(&path));
+    let is_in_list = |e: &ObjectReferrer| path_in_list(e).is_some();
+    let candidates: Vec<&ObjectChange> = ctx
+        .changes
+        .iter()
+        .filter(|c| c.kind == ObjectChangeKind::Dictionary && !ctx.is_identical(c) && !is_widget(c))
+        .collect();
+    let listed: HashSet<u32> = candidates
+        .iter()
+        .filter(|c| SIDES.iter().any(|side| c.usage.get(*side).iter().any(is_listed)))
+        .map(|c| c.object_number)
+        .collect();
+    let roots = [ctx.input.before.root, ctx.input.after.root];
+    let is_comment_use = |e: &ObjectReferrer| {
+        is_in_list(e)
+            || listed.contains(&e.parent)
+            || (roots.contains(&e.parent) && e.label.starts_with("StructTreeRoot/"))
+    };
+    // What a comment points at changes with it only when every other use of it
+    // was allowed by its own rule, as in `claim_subtree`. A comment names its
+    // page (`/P`), and may draw in a font the page draws in: those stay the
+    // page's (fixtures `signature-later-changes`). An object whose every use is
+    // explained already, a page that gained a signature field, is not asked again.
+    let changes_with_comment = |st: &State, c: &ObjectChange| {
+        SIDES.iter().any(|side| {
+            c.usage.get(*side).iter().any(|e| is_in_list(e) && !st.is_claimed(c, *side, e))
+        }) && SIDES.iter().all(|side| {
+            c.usage.get(*side).iter().all(|e| is_comment_use(e) || st.is_allowed(c, *side, e))
+        })
+    };
+    let annots: Vec<&ObjectChange> = candidates
+        .iter()
+        .copied()
+        .filter(|c| listed.contains(&c.object_number) || changes_with_comment(st, c))
+        .collect();
     if !ctx.allows(ModificationLevel::Annotate) {
         for c in annots {
             st.forbidden(
@@ -2026,7 +2058,13 @@ fn rule_annotation(ctx: &StepContext<'_>, st: &mut State) {
     }
     let mut parents: HashSet<u32> = HashSet::new();
     for c in &annots {
-        st.claim_all(c, rule, true);
+        // Only as a comment: listing an object among the comments explains none
+        // of its other uses.
+        for side in SIDES {
+            for e in c.usage.get(side).iter().filter(|e| is_comment_use(e)) {
+                st.claim_edge(c, side, e, rule, true);
+            }
+        }
         st.permitted(c, rule, Some(format!("{} annotation", change_kind_name(c.change))));
         parents.insert(c.object_number);
     }
@@ -2129,17 +2167,38 @@ fn is_index_label(label: &str) -> bool {
         && label[1..label.len() - 1].bytes().all(|b| b.is_ascii_digit())
 }
 
+/// `ruleFieldLock`. The fields a signature locked: nothing about one may change, and no
+/// signature field may be added under a name the lock covers. A lock on every field so also
+/// ends signing and document timestamps, which each need a field. Validation data needs none
+/// (fixtures `signature-later-changes`).
 fn rule_field_lock(ctx: &StepContext<'_>, st: &mut State) {
     if ctx.locks.is_empty() {
         return;
     }
-    let locked_fields: Vec<&RevisionField> = ctx
-        .input
-        .before
-        .fields
-        .iter()
-        .filter(|f| ctx.locks.iter().any(|l| lock_covers(&l.spec, &f.name)))
-        .collect();
+    let is_locked = |f: &RevisionField| ctx.locks.iter().any(|l| lock_covers(&l.spec, &f.name));
+    for n in new_signature_fields(ctx) {
+        let Some(field) = ctx.after.field_by_obj.get(n).filter(|f| is_locked(f)) else { continue };
+        let detail = format!(
+            "signature field \"{}\" was added, and a signature locks that name",
+            field.name
+        );
+        if let Some(c) = ctx.change(n) {
+            st.locked.insert(n);
+            st.forbidden(c, "field-lock", detail, None);
+        } else {
+            // An object the signed revision already held became a field: the form
+            // gained it, and nothing wrote it.
+            st.findings.push(ChangeFinding {
+                rule: "field-lock".into(),
+                verdict: FindingVerdict::Forbidden,
+                object_number: n,
+                edge: None,
+                detail: Some(detail),
+            });
+        }
+    }
+    let locked_fields: Vec<&RevisionField> =
+        ctx.input.before.fields.iter().filter(|f| is_locked(f)).collect();
     let mut frontier: HashSet<u32> = HashSet::new();
     for f in &locked_fields {
         frontier.insert(f.object_number);
