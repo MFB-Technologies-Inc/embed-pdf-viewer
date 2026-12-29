@@ -31,6 +31,20 @@ parent `billing`.
 | `.pushbutton` | `takesImage`, `layout`; the caption is in the box's JSON |
 | `.signature` | None. It can't be for `.anyone` |
 
+Every family takes these too, signature fields included, when you create the field or change it:
+
+| Setting | What it's for |
+|---|---|
+| `alternateName` | The name people see and VoiceOver reads |
+| `mappingName` | A second name, for other apps that export the form's data |
+| `readOnly` | People can't change the value. Your code can |
+| `required` | ``FormCapability/validate()`` lists the field while it's empty |
+| `noExport` | A submission and a bundle leave the value out |
+| `groupId` or `assignment` | Who fills it in. Without either it's `.unassigned` |
+| `purpose`, `placeholder` | See "Purpose and placeholder" below |
+
+`defaultValue` is what a reset puts back.
+
 A dropdown's options have a label people see and a value the form stores:
 
 @Snippet(path: "EmbedPDF/Snippets/BuildingForms/CreateFields", slice: "dropdown")
@@ -41,12 +55,25 @@ button is chosen.
 
 @Snippet(path: "EmbedPDF/Snippets/BuildingForms/CreateFields", slice: "radio")
 
+A text field, a dropdown or a checkbox takes more boxes the same way, on any page, and they all show the
+same value. A checkbox's new box gets the first one's export value unless you give it one, so the two are
+checked together. One whose export value is already the checked one starts checked.
+
+A box added without a place takes the look and size of the field's last box on that page and
+continues the row or column. At the page's edge a new row or column starts. On a page where the field has
+no box yet, leaving out the place throws ``PDFError/Code/invalidInput``.
+
 An image field is a push button that takes a picture, for a logo, a photo or initials:
 
 @Snippet(path: "EmbedPDF/Snippets/BuildingForms/CreateFields", slice: "image")
 
 `layout` says where a button shows its caption and image: `.caption`, `.image`, `.captionBelow`,
 `.captionAbove`, `.captionRight`, `.captionLeft` or `.captionOver`.
+Without one it's `.caption`, also for an image field: a picture set on it is stored but doesn't show.
+
+To turn a button you already have into an image field, in Acrobat too, update it with
+`FormFieldPatch(takesImage: true)`, and set its box's `layout`. `false` turns it back. Although it stores
+a script, this needs `doc.forms.modify` only.
 
 ### Create with JSON
 
@@ -66,6 +93,22 @@ left without an answer:
 The object number is your page's `pageObjectNumber`. ``FormCapability/update(_:patchJSON:)`` and
 ``FormCapability/addWidget(to:placementJSON:)`` take JSON the same way. Malformed JSON, or JSON that
 isn't an object, throws ``PDFError/Code/invalidInput`` before anything changes.
+
+`comb` spreads a text over equal cells, one character in each, for a code or an account number. Set
+`maxLength` with it, since that's the number of cells. `multiline` and `password` go in the same place:
+
+```json
+{"kind": "text", "name": "code", "comb": true, "maxLength": 6,
+ "widgets": [{"page": {"kind": "objectNumber", "objectNumber": 2},
+              "rect": {"x": 72, "y": 200, "width": 120, "height": 24}}]}
+```
+
+An entry of `widgets`, or a `placementJSON`, takes everything in "The look of a box" below, its
+`rotation` and `actions` included. So a button can work from the start:
+
+@Snippet(path: "EmbedPDF/Snippets/BuildingForms/AmountsAndButtons", slice: "button")
+
+The caption stands in the middle of the button, in the box's own font, size and color.
 
 ## Let people place fields
 
@@ -106,6 +149,34 @@ Design mode needs `doc.forms.modify`, and `doc.annotate.modify` to move, resize,
 box. Without the second, a drag does nothing and reports nothing. Ask ``FormCapability/canDesign()``
 before you show the button for it: it answers for the first permission only.
 
+> Important: The current version draws nothing over the fields in design mode: no tint, no edge and no
+> placeholder. A field placed with a `signer…` tool has no border or background of its own, so nobody can see
+> it or tell whose it is. Draw them yourself as below until
+> [issue 228](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/issues/228) is fixed. Take the
+> overlay out when you move to a version with the fix, or both will draw.
+
+A box's ``AnnotationInfo`` says what to draw. `accent` is the tint: its group's color, else
+`fields.anyoneTintColor` or `fields.tintColor` from the form settings. `outline` is the edge of a box that
+has neither a tint nor a border, in your own accent color when its `color` is `nil`. `placeholder` is the text.
+``AnnotationCapability/list(_:)`` leaves form boxes out, so ask ``AnnotationCapability/get(_:)`` for
+each one. It has them in design mode only.
+
+@Snippet(path: "EmbedPDF/Snippets/BuildingForms/FormDesigner", slice: "paint")
+
+### Put a designer together
+
+This screen has a palette of tools, the page with the overlay from above, an outline and handles for
+what's selected, and a switch between designing and filling in. Pass it the panel from "Build a settings
+panel" below, as in `FormDesigner(data: data) { FieldSettingsPanel(form: $0, field: $1) }`:
+
+@Snippet(path: "EmbedPDF/Snippets/BuildingForms/FormDesigner", slice: "designer")
+
+A list of the fields beside it reaches the ones that are hard to find on the page:
+
+@Snippet(path: "EmbedPDF/Snippets/BuildingForms/FieldList", slice: "list")
+
+It names fields as the form does, and a radio group once for each button.
+
 ### Say who new fields are for
 
 Before the sender places fields for a signer, pass the signer to
@@ -113,6 +184,14 @@ Before the sender places fields for a signer, pass the signer to
 Every field placed after that goes to them. While it's `.anyone`, the tools for signatures and the signing date
 place nothing and report no error, because those fields belong to one signer. The initials tool does place a field,
 and the first signer's initials then fill it for everyone. Set a group before you use any of them.
+
+It starts as `.unassigned`. ``FormCapability/setDesignGroup(_:)`` is short for the group case, and
+`nil` goes back to `.unassigned`. ``FormCapability/designAssignment()`` and
+``FormCapability/designGroup()`` tell a toolbar which signer is chosen. Only the tools follow it:
+`create`, `duplicate` and an import don't, so pass `groupId` or `assignment` from code. For a group this
+user may not give fields to, and for `.anyone` without that right, both setters throw
+``PDFError/Code/permissionDenied``. Leaving fields to no one, or taking one out of its group, needs no
+`fields:set-group`.
 
 For fields already on the page,
 ``FormCapability/assign(_:to:)`` takes the fields and the new assignment, as in
@@ -158,6 +237,25 @@ so a panel needs no list of families:
 
 @Snippet(path: "EmbedPDF/Snippets/BuildingForms/FieldSettingsPanel")
 
+What to draw for the other controls, and what to send:
+
+| `control` | Draw | Write |
+|---|---|---|
+| `.text` | A text box. With `trimmed`, trim the text; `maxLength` is the most it takes, 256 for a placeholder | The text, or `null` when nothing is left |
+| `.flag` | A switch | `true` or `false` |
+| `.number` | A number box, from `min` up | The number, or `null` for none |
+| `.choice` | A menu of `options`. With `free`, people may type another value | The option's `value`, or `null` |
+| `.choices` | A list of `options` where several can be chosen | An array of values |
+| `.options` | An editor for a dropdown's or list's own options | An array of `{"label": …, "value": …}` |
+| `.assignment` | A menu of `assignments`, "Filled in by" | The assignment, such as `{"kind": "group", "groupId": "buyer"}` |
+| `.format` | A menu of `datePatterns` and `timePatterns` | `{"kind": "date", "pattern": "yyyy-mm-dd"}`, or `null` |
+
+Labels are English, and `labelKey` is there for your own translations. While the document has groups, a `groupId` menu
+comes along, with the groups this user may give the field to. Often there's an `assignment` too, with the same label: draw that
+one and leave `groupId` out. `purpose` offers the ids it knows and the field's own;
+``FormCapability/purposes()`` has labels to show for them. When ``FormCapability/canWriteScripts()``
+is `false`, hide what your app offers for scripts, submissions and links.
+
 ## Purpose and placeholder
 
 A `purpose` says what belongs in a field, so an app can fill it in for people (see <doc:FormData>).
@@ -186,9 +284,15 @@ pattern. It's lenient: with `yyyy-mm-dd` it takes `3 March` and `2025-3-4` too, 
 
 Separate the parts with a space, `/`, `-`, `.` or `,`. Two parts written in digits can't touch, so
 `yyyymmdd` is refused. A date pattern may end in one time; a time on its own is
-`.time(pattern: "HH:MM")`. The `format` entry of ``FormCapability/fieldSettings(_:)`` has patterns to
-offer in a menu. A field with a format some other app wrote reads as `.other`, which you can clear
+`.time(pattern: "HH:MM")`. For a menu, the `format` property of ``FormCapability/fieldSettings(_:)``
+has Acrobat's 14 date patterns in `datePatterns`, such as `mm/dd/yy` and `mmmm d, yyyy`, and its 4 time
+patterns in `timePatterns`. Write the chosen one back as `.date(pattern:)` or `.time(pattern:)`. A field with a format some other app wrote reads as `.other`, which you can clear
 but not set.
+
+The format is stored as Acrobat's own format scripts. So Acrobat treats the field as a date field, with its
+date picker, and a date field made in Acrobat reads as one here. Setting a format replaces the
+field's `format` and `keystroke` scripts, and undo brings them back. A patch that has a `format` and also names
+one of those two scripts in `actions` throws ``PDFError/Code/invalidInput``.
 
 A format needs no script permission. <doc:FormsAndSignatures> shows how to turn a `Date` into a
 field's text, and what goes wrong with date and time fields while JavaScript is on.
@@ -208,9 +312,15 @@ A box's style has no typed members. ``FormCapability/updateWidget(_:_:)`` takes 
 | `checkStyle` | A checkbox's or radio button's mark: `check`, `cross`, `star`, `circle`, `square`, `diamond` |
 | `caption`, `layout` | Push buttons only. `layout` is `caption`, `image`, `caption-below`, `caption-above`, `caption-right`, `caption-left` or `caption-over` |
 | `rotation` | 0, 90, 180 or 270 |
+| `hidden`, `noView`, `print` | `true` for `hidden` keeps the box off the screen and off paper, and for `noView` off the screen only. `false` for `print` keeps it off paper |
 | `actions` | What it does, see below |
 
 A key that doesn't fit the family throws ``PDFError/Code/invalidInput``.
+`fontFamily` takes one of the 14 names in <doc:FreeText>; any other font throws too. A new `fontSize` or
+`fontColor` alone keeps the font the box has, even one the PDF embeds. Without a `checkStyle` a checkbox
+draws a check and a radio button a circle, and `null` goes back to that.
+
+A `readOnly` here is the box's own flag and stops nobody from filling in. Set the field's `readOnly` instead.
 
 `rotation` on its own turns the box about its middle. In design mode, `selection.rotate(by: 90)` on
 the document's ``AnnotationCapability`` does the same for the selected fields. Fields turn in
@@ -273,14 +383,21 @@ become an image field until you remove the action.
 
 ## Scripts and totals
 
-A field's `actions` hold up to four scripts: `keystroke`, `validate`, `format` and `calculate`. They
-have no typed member either, so create the field with JSON:
+A field's `actions` hold up to four scripts. `keystroke` checks what's typed, `validate` accepts or
+refuses the finished value, `format` changes only how it shows, and `calculate` works the value out from
+other fields. They have no typed member either, so create the field with JSON:
 
 @Snippet(path: "EmbedPDF/Snippets/BuildingForms/CalculateATotal")
 
 In JSON you write a script as `{"type": "javascript", "script": "…"}`. Reading `fieldsJson` back
-gives it wrapped in a `root`; don't write that form. Scripts need `doc.forms.script`, which
-``FormCapability/canWriteScripts()`` tells you.
+gives it wrapped in a `root`; don't write that form. These four take scripts only, and any other action
+belongs on a box. For more than one script on an event, put the others in `next`. An update changes only the scripts
+it names, and `null` removes one: `{"actions": {"validate": null}}`. Writing a script needs
+`doc.forms.script`, which ``FormCapability/canWriteScripts()`` tells you. Removing one doesn't.
+
+Acrobat's own functions work in a script. This field shows its number as an amount in dollars:
+
+@Snippet(path: "EmbedPDF/Snippets/BuildingForms/AmountsAndButtons", slice: "price")
 
 Calculations run in the form's order, `calculationOrder` in the snapshot. A new one joins at the
 end, so a total that was made before the tax it adds comes out one step behind. Move the tax:
@@ -289,8 +406,11 @@ end, so a total that was made before the tax it adds comes out one step behind. 
 
 > Important: Keep to one script per write for now. A second calculated field, or a `format` script
 > on the total, makes every write that triggers both fail with `operation-failed`. A `keystroke`
-> script fails even by itself, since it runs twice.
+> script fails even by itself, since it runs twice. So does a price with a `format` script as soon as a total adds it up.
 > <doc:FormsAndSignatures> has the details.
+
+A calculated value proves nothing to a server. Another app can skip the script and save any total, so work it
+out again from the fields it adds up.
 
 ## Copy fields
 
@@ -310,7 +430,8 @@ radio button's copy is one more button in its group. Any other box becomes a new
 What ``FormCapability/repeat(_:options:)`` makes depends on the field. An image field, such as
 initials, becomes a new field on each page, to be filled in one by one. A text box, a checkbox or
 a dropdown gets another box on each page that shows the same value. `repeatAs` set to `.boxes` or
-`.fields` decides it yourself.
+`.fields` decides it yourself. For some pages only, name them:
+`FormRepeatOptions(pages: .pages(pages: [second, third]))`, each a ``PageRef``.
 
 As boxes, a page that already shows the field is skipped, so it's safe to repeat again after adding
 pages. As fields, it makes new ones each time. Signature fields can't be repeated, and one call
@@ -326,6 +447,10 @@ covers at most 2,000 pages.
 
 Many PDFs store a field with a single box as one object. Such a box can't be deleted or removed on
 its own, and both calls throw ``PDFError/Code/invalidInput``; delete the field.
+
+In design mode, ``AnnotationSelectionCapability/delete()`` deletes the selected boxes, as a Delete key would. Unlike
+`deleteWidget(_:)`, it takes the whole field along with its last box. ``AnnotationCapability`` knows the boxes in
+that mode only, so from code use the calls above.
 
 ## Repair a form
 
