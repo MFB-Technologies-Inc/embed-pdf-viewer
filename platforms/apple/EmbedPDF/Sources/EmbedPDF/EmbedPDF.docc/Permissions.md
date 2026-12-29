@@ -36,7 +36,10 @@ quotes it. The exception is a name shaped like a plugin's own permission, such a
 which is accepted.
 
 There's no scope for a single document. Create one viewer per scope when documents need different
-rights.
+rights. No call reads the scope or the user's groups back, so keep the values you passed.
+
+Build and test with the scope your users will get. The default one allows nearly everything, so a refusal you
+didn't handle shows up only after release.
 
 ## Every permission and its check
 
@@ -66,7 +69,7 @@ check said yes, so handle its error too. These buttons follow their checks:
 | `doc.pages.assemble` | Adding, moving, rotating and deleting pages | ``PageEditCapability/canEdit()`` |
 | `doc.forms.read` | Fields and their values | ``FormCapability/canRead()`` |
 | `doc.forms.fill` | Filling fields. Includes `doc.forms.read` | ``FormCapability/canFill(_:)`` |
-| `doc.forms.modify` | Creating, changing and deleting fields. Moving or restyling their boxes needs `doc.annotate.modify` too. Includes `doc.forms.fill` | ``FormCapability/canDesign()`` |
+| `doc.forms.modify` | Creating, changing and deleting fields. Moving or restyling their boxes needs `doc.annotate.modify` or `annotations:update:all` too: a box has no author, so a `self` rule gives no right to it. Includes `doc.forms.fill` | ``FormCapability/canDesign()`` |
 | `doc.forms.import` | Creating fields that keep who made them and when | ``FormCapability/canRestoreAttribution()`` |
 | `doc.forms.script` | Writing scripts, submit buttons and links into fields. It doesn't govern running them | ``FormCapability/canWriteScripts()`` |
 | `doc.forms.submit` | Nothing by itself: your ``ActionSubmitHandler`` is called without it. Check it there if you use it | ``PDFViewer/allows(_:in:)`` |
@@ -84,7 +87,8 @@ check said yes, so handle its error too. These buttons follow their checks:
 No PDF flag grants `doc.download`, `doc.download.flattened`, `doc.annotate.import`,
 `doc.forms.import`, `doc.forms.script`, `doc.forms.submit` or `doc.sign.certify`, and no other name
 includes them. They take `nil`, `*`, or their own name. So a scope with `doc.annotate.modify` still
-can't restore the authors of imported annotations.
+can't restore the authors of imported annotations. Give `doc.annotate.import` and `doc.forms.import` only to code
+you trust: whoever has them can write in anyone's name, and nothing checks it.
 
 `doc.forms.script` is apart from `doc.forms.modify` because a script reaches other people. It runs for everyone who
 fills in the form later, and can change what they type or hide a field. In another PDF app, a script or a submit button
@@ -117,6 +121,8 @@ Leave `doc.annotate.modify` out of such a scope, and `pdf.permissions`, which gr
 A rule narrows only the action it names: with `["pdf.permissions", "annotations:update:self"]` people
 can still delete everyone's annotations. If you do need the broad name, use `annotations:*:self`.
 
+Under such a rule someone else's annotation can still be selected and answered, but not moved, resized or restyled.
+
 In a list, read ``AnnotationInfo/canUpdate`` and ``AnnotationInfo/canDelete`` from each row. They also
 cover locked and read-only annotations. For the buttons of a comment thread, <doc:Comments> has the
 checks.
@@ -137,7 +143,8 @@ A field nobody assigned matches only `fields:fill:all`, or `doc.forms.fill` in a
 `fields:fill` rule, so a buyer in this
 sample can't fill the rest of the form. A field assigned to `.anyone` can be filled by everyone who
 may fill some field. Assigning fields takes `doc.forms.modify` plus the right to use that group;
-``FormCapability/canAssign(_:)`` answers for both. Without a `fields:fill` rule, `doc.forms.modify`
+``FormCapability/canAssign(_:)`` answers for both. The user's own group, the assignment a field already has, and
+taking a field out of its group need no `fields:set-group`. Without a `fields:fill` rule, `doc.forms.modify`
 also includes filling every field, so give it only to whoever prepares the form.
 
 > Warning: Leave `pdf.permissions` out of a signer's scope too, beside the group rules. For most files it grants
@@ -151,7 +158,9 @@ also includes filling every field, so give it only to whoever prepares the form.
 - `userId` is what `self` and `createdBy=` compare. It's stored with each annotation the person makes.
 - `displayName` is the author name annotations show.
 - `groupId` is the group new annotations go into, so `group=<id>` rules find them. A person needs no
-  `set-group` right for their own group.
+  `set-group` right for their own group. Moving an annotation to another group takes
+  `annotations:set-group:group=<id>` for the new one, and no call takes an annotation out of its group. Form fields
+  don't get this group: one you create without a group is unassigned.
 - `groups` lists every group they belong to, and no rule reads it. Write out each group's rules in the
   scope.
 
@@ -225,5 +234,9 @@ its children with it. When the scope refuses `document:download`, `document:prin
 ### Read-only
 
 There's no read-only switch. Use the scope at the top of this page, and leave the features that edit
-out of your reader. For a form people may fill in but not annotate, add `doc.forms.fill`. Add
+out of your reader. Tell people too, or the missing buttons look like a fault:
+
+@Snippet(path: "EmbedPDF/Snippets/Permissions/ViewOnlyLabel")
+
+For a form people may fill in but not annotate, add `doc.forms.fill`. Add
 `doc.download` as well if they may keep the result, since saving needs it.
