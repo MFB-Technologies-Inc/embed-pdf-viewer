@@ -181,7 +181,8 @@ from its stamps folder.
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Stamps.cs#manage-library)]
 
 A moved stamp gets a new id, so drop the one you had. It also gets a new generated `Name`, and so
-does a duplicate, so code that looks for `Approved` no longer finds it. To keep the name, call
+does a duplicate, so code that looks for `Approved` no longer finds it
+([an open bug](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/issues/247)). To keep the name, call
 `CreateAssetAsync` in the other library with the same `Name`, `Label`, `Kind`, `Subject` and
 `Categories`, and what `GetAssetBytesAsync` returns as the `Source`, and then delete the original.
 None of this touches stamps already placed on a page.
