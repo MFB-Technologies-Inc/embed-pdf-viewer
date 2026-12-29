@@ -22,6 +22,9 @@ disposes it with the container.
 > says so: an open runs while the plugins have had no setup. `PdfViewer.CreateAsync` can't go wrong
 > that way, since it returns a started viewer.
 
+Start it while the app starts, not at the first open. That loads the native library and sets up the
+plugins, which needs no document, so your user's first open doesn't wait for it.
+
 Only the viewer is registered. Take a document's capabilities from the viewer, and dispose them
 yourself. Construct [the models](binding-models.md#threads) on your UI thread, because a container
 that resolves one elsewhere gives it the wrong thread. Callbacks you set on the viewer, such as
