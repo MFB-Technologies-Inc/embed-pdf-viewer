@@ -223,11 +223,11 @@ call, so use the scope for what must not happen.
 
 ## What signatures forbid
 
-A certified document says which changes may follow, and that binds everyone, `["*"]` included.
-Applying redactions is refused at every level. Such a refusal is `permission-denied` too, and every
-check above already counts it. After an ordinary signature the
-engine refuses only a rewriting save and lets other edits through, even the ones that break the
-signature. [Signature workflows](signature-workflows.md#what-a-signed-document-refuses) has the
+A certified document, or one with a [lock's `Permission`](signature-workflows.md#lock-fields) that
+counts, says which changes may follow, and that binds everyone, `["*"]` included. Applying redactions
+is refused at every level. Such a refusal is `permission-denied` too, and every check above already
+counts it. After any other signature the engine refuses only a rewriting save and writing to locked
+fields, and lets other edits through, even the ones that break the signature. [Signature workflows](signature-workflows.md#what-a-signed-document-refuses) has the
 levels, the field locks and how to warn before an edit.
 
 ## A scope doesn't protect the file
