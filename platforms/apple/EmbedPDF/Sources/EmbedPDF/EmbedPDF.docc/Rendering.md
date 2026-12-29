@@ -52,6 +52,11 @@ The thumbnail and epoch calls take the same choice as a ``ContentInclusion``.
 A render follows the flags for the screen, not for paper: it draws an annotation whose `print` flag is off, and leaves
 out one with `noView`.
 
+A reader view always draws the annotations and form fields the session may read: neither `PDFReaderView` nor
+`StageReaderView` has an option to leave them out. To show pages without them, give the viewer a scope
+without `doc.annotate.read` and `doc.forms.read`, which also ends editing them, or draw the pages yourself with
+`includeAnnotations: false`.
+
 ## Render several pages
 
 ``RenderCapability/renderPages(_:options:concurrency:)`` renders up to `concurrency` pages at a
@@ -60,6 +65,12 @@ images in `applied` and the failures in `failed`. Every image is in memory at on
 document call it with a few pages at a time and write each group out before the next.
 
 Cancelling the task throws ``PDFError/Code/operationCancelled``, and you get no partial result.
+
+## What's cached
+
+Whole unturned pages are cached for each open document, up to about 128 MiB, so asking for the same page at the
+same width again is quick. That's memory of your app's, once per document you keep open. A part of a page and a
+turned page aren't cached, so keep those images yourself.
 
 ## Save as PNG or JPEG
 
@@ -96,6 +107,9 @@ The trailing closure is what shows until the first image arrives, a spinner when
 A page whose first render fails shows "Page unavailable". `onPhase` reports `.began`, `.painted`
 and `.settled`. A render that ends without `.painted` has failed, and the phase doesn't carry the
 error; call ``RenderCapability/renderPage(_:options:)`` yourself when you need it.
+
+It's a picture and takes no touches: links, text selection, form fields and annotation tools don't work in it. Use a
+`StageReaderView` where they should.
 
 In a `StageReaderView`, `pageBackground(_:)` sets the placeholder and `onPagePhase(_:)` reports the
 same phases for each page. Nothing reports that a render is slow, so time it from `.began` if you
