@@ -192,6 +192,22 @@ public static class Text
 
     public static async Task SelectHit(SearchCapability search, SelectionCapability selection)
     {
+        #region hit-text
+        if (await search.GetActiveHitAsync() is { } found)
+        {
+            var range = new SelectionTextRange(
+                new(found.Page, (long)found.Start), new(found.Page, (long)(found.Start + found.Count)));
+            Console.WriteLine(await selection.ReadTextAsync(range));
+        }
+        #endregion
+
+        #region jump-to-hit
+        await search.UpdateSettingsAsync(new SearchSettingsPatch
+        {
+            Reveal = new SearchRevealPatch { Behavior = SearchScrollBehavior.Instant },
+        });
+        #endregion
+
         #region select-hit
         // A search hit selects as a text range.
         if (await search.GetActiveHitAsync() is { } hit)
