@@ -46,7 +46,9 @@ every open end in `Failed`.
 
 Three panels need a plugin no feature installs. Add it in `configure`, and `PdfReader` shows
 its view: `outline()` adds a Bookmarks toggle, `attachment()` an Attachments toggle, and
-`history()` undo and redo under the pages. The thumbnails panel is always there.
+`history()` undo and redo under the pages. The thumbnails panel is always there. The toggles follow the plugin, not the document: they
+show for a PDF without bookmarks or files too, so leave the plugin out if yours have none. Each document starts with its panels closed, also when one was open for the
+document before it.
 The model calls `configure` on the main thread for each viewer it starts, so again for an open after
 `close()`.
 
@@ -124,7 +126,8 @@ fun ReaderOrStart(model: PdfReaderModel, pick: () -> Unit, openAgain: () -> Unit
 [its plugin](#what-each-feature-installs), but no parameter reorders, removes or adds a button, and
 your code can't open a panel. Put your own buttons in a row beside the reader, as in
 [Add your own toolbar and colors](getting-started.md#add-your-own-toolbar-and-colors), or
-[compose the pieces](#compose-the-pieces) for a screen that's all yours. Colors, languages and the
+[compose the pieces](#compose-the-pieces) for a screen that's all yours. The cost of that shows with updates: `PdfReader` gets new controls and fixes by
+itself, while in a layout of your own only the pieces you use change, and new controls are yours to add. Colors, languages and the
 sizes of the panels are in [Colors, layout and languages](appearance.md).
 
 These panels come with the package. The rest are for you to draw from a capability:
@@ -215,15 +218,16 @@ object BelowOrAbove : PopupPositionProvider {
 ```
 
 For an annotation, use the `rect` of the selected one, read as in
-[the outline below](#select-move-and-resize-annotations). For a form field, call
+[the outline below](#select-move-and-resize-annotations). For the active search match, use the `bounds` of its `SearchHit`. For a form field, call
 `viewer.form(document).widgetAnchor(widget)`, which gives the page and bounds, or `null` when it isn't
-on a page. `localRect` takes either. Compose moves the popup when the page scrolls or zooms, since its
+on a page. `localRect` takes any of them. Compose moves the popup when the page scrolls or zooms, since its
 anchor moves. It isn't cut off at the reader's edge, which is why the sample takes it away once the selection is out of view.
 Close to the reader's bottom edge it can still lie over what's below the reader. If you scroll the reader yourself to show something, leave room for the menu.
 
 ## Know what a touch does
 
-On a ready document, a drag pans, a pinch zooms and a double tap zooms. Touches hit what the user sees only
+On a ready document, a drag pans, a pinch zooms and a double tap zooms. A pinch zooms around the point where the two fingers came down and doesn't scroll
+the pages along with them. A double tap steps through automatic, fit width and 2.5 times automatic, and then starts again. Touches hit what the user sees only
 while [the page fits in the reader](viewing.md#keep-pages-inside-the-reader). The features add to that:
 
 - With `SELECTION`, a long press and then a drag selects text, and a tap clears the selection.
@@ -319,6 +323,8 @@ capability's `selection` updates, rotates, duplicates and deletes what's selecte
 > a drag that starts there rotates it. The reader doesn't draw that handle either. If you don't,
 > turn it off with
 > `configure = { it.annotation("""{"chrome":{"rotationHandle":{"enabled":false}}}""") }`.
+
+[Change the settings](annotations.md#change-the-settings) says which kinds have which handles and where they stand, for an outline that shows them.
 
 ## Return to where the reader was
 
@@ -475,10 +481,44 @@ for passwords, closes documents and destroys the viewer.
 `HistoryControls` enables its buttons again once an undo or redo is submitted, before the engine
 confirms it. [Undo a change](document-structure.md#undo-a-change) shows how to hear the outcome.
 
-`ThumbnailStrip` doesn't scroll to `current` and shows no error. The page list is a snapshot, so
+`ThumbnailStrip` doesn't scroll to `current` and shows no error. Its cells are 96 dp across, which you can't set, and show the picture without a page
+number. The page list is a snapshot, so
 after a page edit make a new `ThumbnailModel` from the new list. The strip's cell isn't public. For a
 layout of your own, such as a grid, run the `ThumbnailModel` with `run()`, call `load(page)` when a
-cell appears and again when its entry in `pageRevisions` changes, and draw the bitmaps in `images`.
+cell appears and again when its entry in `pageRevisions` changes, and draw the bitmaps in `images`. This strip has numbers and follows the reader. Pass it
+the reader's `pageIndex`. For a page picker, put the same cells in a `LazyVerticalGrid`:
+
+<!-- sample: Reader.kt#numbered-strip -->
+```kotlin
+@Composable
+fun NumberedStrip(model: ThumbnailModel, pages: List<PageInfo>, currentIndex: Int, onSelect: (PageInfo) -> Unit) {
+    val list = rememberLazyListState()
+    val images by model.images.collectAsState()
+    val revisions by model.pageRevisions.collectAsState()
+    LaunchedEffect(model) { model.run() } // hears of pages that need a new picture
+    LaunchedEffect(currentIndex) { if (currentIndex in pages.indices) list.animateScrollToItem(currentIndex) }
+    LazyColumn(state = list, horizontalAlignment = Alignment.CenterHorizontally) {
+        itemsIndexed(pages) { index, page ->
+            // Loads when the cell appears, and again when the page changed.
+            LaunchedEffect(page.page, revisions[page.page]) { model.load(page.page) }
+            val image = images[page.page]
+            val picture = remember(image) { image?.asImageBitmap() }
+            val size = page.geometry.displaySize
+            Column(Modifier.clickable { onSelect(page) }.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(
+                    Modifier
+                        .width(120.dp)
+                        .aspectRatio((size.width / size.height).toFloat())
+                        .border(2.dp, if (index == currentIndex) Color.Blue else Color.LightGray),
+                ) {
+                    if (picture != null) Image(picture, contentDescription = null, modifier = Modifier.fillMaxSize())
+                }
+                Text("${index + 1}")
+            }
+        }
+    }
+}
+```
 
 When `PAN` isn't the default tool, it scrolls only after the stage's `registerScrollHandler()` is called, and
 until you call `unregister()` on what it returns. The same goes for a drag between the pages under any
@@ -708,4 +748,6 @@ Column {
 ```
 
 The strip shows a turned page turned, although the reader doesn't. It has no drag to reorder, and marks one page at a time. Both need a list of your own over
-`ThumbnailModel`. Moving and deleting take several pages in one call.
+`ThumbnailModel`. Turning, moving and deleting take several pages in one call, so pass everything that's selected. For
+a hardware keyboard, map the arrows to `pageEdit.select`, Alt with an arrow to `movePages`, and Delete to `deletePages`. A
+[drop of a PDF](document-structure.md#merge-pdfs) between two pages is in the page editing guide.
