@@ -60,6 +60,16 @@ throws a <xref:EmbedPDF.PdfException> whose code is `unsupported`, so install wh
 one document, including each plugin's accessor. The accessor returns a capability, such as
 <xref:EmbedPDF.SearchCapability>, that you dispose when you're done with it.
 
+### Change it and save a copy
+
+This finds the first `invoice`, highlights it and writes a new file. Put it below the two lines at the
+top of `Program.cs`, in place of the rest:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/GettingStarted.cs#marked-copy)]
+
+The file you opened stays as it was. [Opening and saving](opening-and-saving.md#save) has the two kinds
+of save, and how to replace a file safely.
+
 ## 3. Draw the page
 
 `rendered` is the page the previous step rendered. Its image is a <xref:EmbedPDF.PixelBuffer>:
