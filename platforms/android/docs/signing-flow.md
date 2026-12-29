@@ -93,7 +93,57 @@ signing tools: `signer-signature`, `signer-initials`, `signer-name`, `signer-ema
 `signer-organization`, `signer-organization-title` or `signer-date-signed`. Each places a field with
 that purpose in the group you set, required except for the date. `setDesignAssignment` does the same
 for `Anyone`, but `signer-signature` and `signer-date-signed` then place nothing.
-[Tools](commands-and-tools.md) has how to activate one.
+
+This toolbar has a button for each signer and for each kind of field, for a `PdfReaderModel` with `Feature.FORMS` and
+`Feature.TOOLS`:
+
+<!-- sample: SigningScreens.kt#sender-toolbar -->
+```kotlin
+/** A button for each signer, then one for each kind of field. A tap on the page places that field. */
+@Composable
+fun SenderToolbar(session: PdfReaderModel.Session, signers: List<FormGroupInput>) {
+    val scope = rememberCoroutineScope()
+    var groups by remember(session) { mutableStateOf(emptyList<FormGroup>()) }
+    // The signers this sender may place fields for.
+    var allowed by remember(session) { mutableStateOf(emptySet<String>()) }
+    var current by remember(session) { mutableStateOf<String?>(null) }
+    LaunchedEffect(session, signers) {
+        attempt {
+            val form = session.viewer.form(session.document)
+            form.setGroups(signers)
+            form.observeEvents().map { }.onStart { emit(Unit) }.collect {
+                groups = form.groups()
+                allowed = groups.map { it.id }.filter { form.canSetGroup(it) }.toSet()
+                current = form.designGroup()
+            }
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        for (group in groups.filter { it.id in allowed }) {
+            val mark = if (group.id == current) "✓ " else ""
+            BasicText(
+                mark + (group.label ?: group.id),
+                Modifier.clickable {
+                    scope.launch { attempt { session.viewer.form(session.document).setDesignGroup(group.id) } }
+                },
+            )
+        }
+    }
+    val tools = session.tools
+    if (tools != null && current != null) ToolPicker(tools, FIELD_TOOLS.keys.toList(), label = { FIELD_TOOLS.getValue(it) })
+}
+
+val FIELD_TOOLS = mapOf(
+    ToolId("signer-signature") to "Signature",
+    ToolId("signer-initials") to "Initials",
+    ToolId("signer-name") to "Name",
+    ToolId("signer-date-signed") to "Date",
+)
+```
+
+`attempt` is a function of your own that catches a `PdfException` and logs it. The tools turn on
+[design mode](build-forms.md#turn-on-design-mode), and the reader draws nothing over the fields while it's on. Draw their
+boxes yourself, as described there, so the sender sees where the fields are.
 
 Move fields that exist already with `moveToGroup`, or with `assign` for any of the three:
 
@@ -114,7 +164,11 @@ of a group needs no more than `doc.forms.modify`, and neither does the group in 
 Turn sideways scans upright before anyone signs. A page turned after the first signature
 [breaks it](signatures.md#warn-before-a-save-breaks-a-signature).
 
-Then [save the document](opening-and-saving.md) and hand it to your server.
+Then [save the document](opening-and-saving.md) and hand it to your server. The PDF holds each field's group, purpose,
+format, value and whether it's required, and the marks and signatures. The labels and colors from `setGroups` and each
+user's scope and identity are only in your app. A [form design](build-forms.md#copy-a-design-to-another-document) you export carries the groups too, so an imported form keeps who
+fills in what. Other PDF apps show plain form fields that anyone can fill in there until a signature locks them, and check the
+signatures like any others. So check the file your server gets back.
 
 ## Open it for a signer
 
@@ -145,6 +199,49 @@ val config = ViewerConfigBuilder()
 
 Start it, call [`setSigner`](forms-and-signatures.md#sign-with-an-android-keystore-key) with that
 person's key, open the document and call `setGroups`.
+
+On screen, pass the same to a `PdfReaderModel` with `Feature.FORMS`, and set the key and the groups before you show it:
+
+<!-- sample: SigningScreens.kt#signer-model -->
+```kotlin
+/** The reader one signer gets: their own fields, and nothing else to change. */
+fun signerModel(signer: SyncIdentity, groupId: String, actionScope: CoroutineScope) = PdfReaderModel(
+    features = setOf(PdfReaderModel.Feature.SEARCH, PdfReaderModel.Feature.FORMS),
+    configure = { builder ->
+        builder
+            .identity(signer)
+            .scope(
+                listOf(
+                    "doc.open",
+                    "doc.render",
+                    "doc.annotate.read",
+                    "doc.download",
+                    "fields:fill:group=$groupId",
+                    "fields:sign:group=$groupId",
+                ),
+            )
+            .signature(SignatureConfig(mode = SignatureMode.FINISH))
+    },
+    actionScope = actionScope,
+)
+
+/** Opens the contract. Show `PdfReader(model)` once this returns true, so nobody sees the colors change. */
+suspend fun openForSigner(
+    model: PdfReaderModel,
+    contract: ByteArray,
+    groups: List<FormGroupInput>,
+    key: SignatureSigner,
+): Boolean {
+    model.open(contract, name = "contract.pdf")
+    val session = (model.phase.value as? PdfReaderModel.Phase.Ready)?.session ?: return false
+    session.viewer.setSigner(key)
+    session.viewer.form(session.document).setGroups(groups)
+    return true
+}
+```
+
+The model adds the render, stage, interaction and form plugins itself. Until `setGroups` runs, the fields show in default
+colors.
 
 Keep `doc.annotate.read` in. Without it the pages show no text boxes, stamps or comments that are
 already in the PDF, and the person signs over things they never saw.
@@ -237,6 +334,48 @@ form.focus(next.fieldRef)
 `focusNext(FormFocusNextOptions(empty = true, wrap = true))` also moves on, but it stops at optional
 fields too. On Android only text fields take the cursor, so it passes over checkboxes, choices,
 images and signature fields. That's why the sample scrolls to the field itself.
+
+To point at the field on the page, draw a tag beside it in the reader's `pageOverlay`:
+
+<!-- sample: SigningScreens.kt#tag -->
+```kotlin
+/** Pins a tag beside the first required field that is still empty. It moves with scroll and zoom. */
+@Composable
+fun TaggedReader(model: PdfReaderModel, session: PdfReaderModel.Session) {
+    val next by produceState<Pair<FormFieldFamily, FormWidgetAnchor>?>(null, session) {
+        attempt {
+            val form = session.viewer.form(session.document)
+            form.refresh()
+            // Marks and values both change what's missing, so read again whenever the viewer changes.
+            session.viewer.observeStateRevisions().onStart { emit(0) }.conflate().collect {
+                val field = form.validate().missing.firstOrNull()
+                val box = field?.widgets?.firstOrNull()?.annotationRef?.let { form.widgetAnchor(it) }
+                value = if (field != null && box != null) field.family to box else null
+            }
+        }
+    }
+    PdfReader(
+        model,
+        Modifier.fillMaxSize(),
+        pageOverlay = { visiblePage, shown ->
+            val info = shown.pageInfo(visiblePage)
+            val (family, box) = next ?: return@PdfReader
+            if (info != null && box.page == visiblePage.page) {
+                val rect = visiblePage.localRect(box.bounds, info)
+                Box(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
+                    BasicText(
+                        if (family == FormFieldFamily.SIGNATURE) "Sign" else "Fill in",
+                        Modifier
+                            .absoluteOffset(rect.right.dp + 4.dp, rect.top.dp)
+                            .background(Color.Yellow)
+                            .padding(4.dp),
+                    )
+                }
+            }
+        },
+    )
+}
+```
 
 ### Collect the mark
 

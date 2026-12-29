@@ -115,7 +115,7 @@ suspend fun revealSignature(viewer: PdfViewer, document: DocumentInfo, signature
 // endregion
 
 /** Logs what the viewer refuses, for instance because the document was closed. */
-private suspend fun attempt(block: suspend () -> Unit) {
+internal suspend fun attempt(block: suspend () -> Unit) {
     try {
         block()
     } catch (e: PdfException) {
