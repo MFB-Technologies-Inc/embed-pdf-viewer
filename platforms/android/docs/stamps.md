@@ -114,6 +114,40 @@ otherwise, `signatures` for saved signatures, or a word of your own. `libraries(
 which keeps signatures out of a stamp picker. To save a person's signature in one, see
 [Keep a person's signature for next time](signatures.md#keep-a-persons-signature-for-next-time).
 
+### Ship new stamps in an update
+
+The sample above keeps the copy a store brought back, so stamps you add to the file in a new version of your app
+never show. To avoid that, import the file at every start and keep it out of the store:
+
+1. After `restore`, call `stamps.deleteLibrary("standard")`, in case an earlier version of your app stored it.
+2. Import the file under `standard`, without the early return.
+3. Add the id to those `persist` leaves out: `stamps.persist(store, except = skipped + "standard")`. The store then
+   has only the user's own libraries.
+
+Leave Rename and Delete out of your panel for that id, because the next start undoes both. Nothing in a
+`StampLibrary` says that it came with your app, so compare the ids. A stamp the user adds to it is gone at the next
+start too: put those in a library of their own.
+
+### Make a library file
+
+Any tool that writes PDFs can make one. The document's title is the library's name, and each page is one stamp, as
+large as the page. Give each page an entry in the PDF's page names (`/Names /Pages` in the catalog) of the form
+`identifier=label`, such as `Approved=Goedgekeurd`. The part before the first `=` becomes the asset's `name` and that of
+the stamps placed from it. The rest becomes the `label`, and the subject of the placed stamps. An empty identifier, or
+the same one twice, makes the import throw `invalid-input`. Files from Acrobat and from `exportLibrary` have these
+entries already.
+
+### Keep libraries in a store of your own
+
+To keep them in your database, say, implement `StampLibraryStore`. `list` returns each library as a
+`StoredStampLibrary`, an id with the bytes of a PDF, `put` writes one and `delete` removes one. The calls come on an engine
+thread, never the main thread, and that thread waits for them. So they may block for a disk, but don't wait for a server
+in them: write to disk and upload from there. A burst of changes to a library is one `put`, and two writes of the same
+library never overlap.
+
+Throw a `HostExceptionFailed` when something goes wrong. From `list` it makes `restore` throw. From `put` or `delete` only
+that write is lost, and no call or event tells your app, so let the store itself report it.
+
 ### Rename, move and delete
 
 `library` and `archive` are the ids of two libraries, and `asset` is the id of a stamp in the first:
