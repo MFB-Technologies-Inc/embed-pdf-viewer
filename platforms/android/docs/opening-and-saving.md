@@ -586,7 +586,8 @@ first:
 
 - Text in a form layer's open editor. Call `session.form?.commitDrafts()`.
 - A polygon or polyline the user is still clicking. When `drafts.creationDraft()` isn't `null`, call
-  `drafts.finishCreationDraft()`, or leave the shape out. Without that check the call also ends a
+  `drafts.finishCreationDraft()`, or leave the shape out. The call drops a polygon with
+  fewer than three corners, or a polyline with fewer than two. Without that check it also ends a
   stroke that's still being drawn, and drops the rest of it. A callout or a distance line that waits for its next click is left out too, and
   only that click finishes it. `drafts.hasCreationAwaitingClick()` is true while any of them
   waits.
@@ -671,7 +672,7 @@ no event this class listens for. Set the flag yourself after `repair`, `updateWi
 restyling a form box in design mode is silent too, by touch or through the annotation selection, and a
 touch makes no call you could set the flag after. So count the document as changed while design mode is
 on, and after it, until a save made with design mode off. Changes made by your own code count too, and so do those of a script the PDF runs as it opens: launch `observe` after your
-own setup if they shouldn't, or call `forget()`, which can miss the last of them. Without a [UI handler](links-and-actions.md#know-when-actions-run-by-themselves) such a script waits for the user's first action or the save, and counts all the same. Otherwise the flag errs on the side of asking. A tap that only selects an annotation counts for a user who may change it, and so do a drawing the user cancelled and a text editor that was only opened. A drawing that the save itself finishes still counts as a change after it, and so do an undo
+own setup if they shouldn't, or call `forget()`, which can miss the last of them. Without a [UI handler](links-and-actions.md#know-when-actions-run-by-themselves) such a script waits for the first PDF action the user sets off, such as a press on a button, or for the save, and counts all the same. Otherwise the flag errs on the side of asking. A tap that only selects an annotation counts for a user who may change it, and so do a drawing the user cancelled and a text editor that was only opened. A drawing that the save itself finishes still counts as a change after it, and so do an undo
 back to the saved state and what a script in the PDF changes at every save.
 
 While a polygon, polyline, callout or distance line isn't finished, `save` writes everything else and then throws, so the
