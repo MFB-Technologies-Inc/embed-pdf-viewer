@@ -143,7 +143,7 @@ public static class DocumentStructure
         // Every page of another PDF, at the end. PageIndexes picks some of them instead.
         var added = await pageEdit.InsertAsync(appendix);
 
-        // Two blank US Letter pages at the start; without a Size they take their neighbour's.
+        // Two blank US Letter pages at the start. Without a Size they take their neighbour's.
         await pageEdit.InsertBlankAsync(new PageEditBlankOptions
         {
             Count = 2,
@@ -153,6 +153,42 @@ public static class DocumentStructure
 
         // A copy of a page, right after it.
         await pageEdit.DuplicateAsync([page]);
+        #endregion
+    }
+
+    public static async Task MoveOnePlace(PdfViewer viewer, DocumentInfo document, PageEditCapability pageEdit, PageRef page)
+    {
+        #region move-one-place
+        var pages = await viewer.GetPagesAsync(document);
+        var index = await viewer.GetPageIndexAsync(page, document);
+        if (index > 0)
+        {
+            await pageEdit.MovePagesAsync([page], new PageEditPlacement.Before(pages[index - 1].Page));
+        }
+        #endregion
+    }
+
+    public static async Task InsertHere(StageCapability stage, PageEditCapability pageEdit, byte[] appendix)
+    {
+        #region insert-here
+        if (await stage.GetCurrentPageAsync() is { } current)
+        {
+            var insertion = await pageEdit.InsertAsync(
+                appendix, new PageEditBytesOptions { Placement = new PageEditPlacement.After(current) });
+            await stage.GoToPageAsync(insertion.Inserted[0]);
+        }
+        #endregion
+    }
+
+    public static async Task AddKeyword(MetadataCapability metadata)
+    {
+        #region add-keyword
+        await metadata.EnsureLoadedAsync();
+        var keywords = (await metadata.GetSnapshotAsync())?.Keywords;
+        await metadata.UpdateAsync(new MetadataPatch
+        {
+            Keywords = string.IsNullOrEmpty(keywords) ? "approved" : $"{keywords}, approved",
+        });
         #endregion
     }
 

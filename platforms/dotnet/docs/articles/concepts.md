@@ -189,7 +189,8 @@ Outline and attachment `Changed` events carry a <xref:EmbedPDF.DocumentEventOrig
 change was made, which transaction it belongs to, and which change it undoes. In these events its
 `Kind` is always `Local`, because [sync](sync.md) carries only annotations, and its `Subject`, meant
 for who made the change, is always `null`. Form events have the same as JSON, in `OriginJson`.
-Annotation and metadata events have no origin.
+Annotation and metadata events have no origin. A call that writes doesn't return its transaction, so
+use the id to group events, not to find the ones your own call raised.
 
 The streams don't all buffer the same way, and it matters for a reader that falls behind:
 
