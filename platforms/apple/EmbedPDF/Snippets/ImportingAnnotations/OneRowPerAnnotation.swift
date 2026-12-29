@@ -12,8 +12,11 @@ protocol AnnotationRows: Sendable {
   func replaceAll(_ rows: [String: String]) async throws
 }
 
+enum MirroredChange { case annotation(AnnotationEvent), pages }
+
 /// Runs until the document closes. An error ends it: start it again, and it sends everything first.
-func mirror(_ annotations: AnnotationCapability, to rows: some AnnotationRows) async throws {
+func mirror(_ document: DocumentInfo, of viewer: PDFViewer, to rows: some AnnotationRows) async throws {
+  let annotations = try await viewer.annotations(for: document)
   // `.deleted` carries refs, so remember which key each one had.
   var keys: [AnnotationRef: String] = [:]
 
@@ -28,10 +31,28 @@ func mirror(_ annotations: AnnotationCapability, to rows: some AnnotationRows) a
     try await rows.replaceAll(all)
   }
 
-  let events = annotations.events
+  // One stream for both kinds of event, so that two writes never run at once.
+  let (changes, all) = AsyncStream.makeStream(of: MirroredChange.self)
+  let annotationEvents = annotations.events
+  let documentEvents = viewer.documentEvents
+  let following = [
+    Task {
+      for await event in annotationEvents { all.yield(.annotation(event)) }
+      all.finish()
+    },
+    Task { for await event in documentEvents where event == .pagesChanged(documentId: document.id) { all.yield(.pages) } },
+  ]
+  defer { following.forEach { $0.cancel() } }
+
   try await annotations.whenSynced()
   try await sendAll()
-  for await event in events {
+  for await change in changes {
+    guard case let .annotation(event) = change else {
+      // A deleted page takes its annotations along, and no annotation event says so.
+      try await annotations.refresh()
+      try await sendAll()
+      continue
+    }
     switch event {
     case let .created(event), let .updated(event):
       let info = event.annotationInfo
@@ -65,13 +86,13 @@ actor Server: AnnotationRows {
   func replaceAll(_ new: [String: String]) { rows = new }
 }
 let data = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments.dropFirst().first ?? "Sample.pdf"))
-let viewer = try PDFViewer(ViewerConfigBuilder().interaction().annotation().history())
+let viewer = try PDFViewer(ViewerConfigBuilder().interaction().annotation().pageEdit().history())
 try await viewer.start()
 let document = try await viewer.open(data)
 let page = try await viewer.pages(of: document)[0].page
 let annotations = try await viewer.annotations(for: document)
 let server = Server()
-let mirroring = Task { try await mirror(annotations, to: server) }
+let mirroring = Task { try await mirror(document, of: viewer, to: server) }
 func show(_ what: String) async throws {
   try await Task.sleep(for: .milliseconds(300))
   print(what, await server.rows.count)
@@ -85,4 +106,9 @@ try await annotations.delete(square)
 try await show("without them")
 try await viewer.history(for: document).undo()
 try await show("undone")
+let pageEdit = try await viewer.pageEdit(for: document)
+_ = try await pageEdit.duplicate([page])
+try await show("with the page twice")
+_ = try await pageEdit.deletePages([page])
+try await show("without the first of the two")
 try await viewer.destroy()

@@ -195,6 +195,9 @@ brings an annotation back, read
 ``AnnotationCapability/list(_:)`` again. Events don't say who made a change: one that sync applied
 looks like the user's own.
 
+Deleting a page, or undoing one that was added, sends none of these. When ``PDFViewer/documentEvents`` delivers
+`.pagesChanged`, call ``AnnotationCapability/refresh()`` and send everything again:
+
 @Snippet(path: "EmbedPDF/Snippets/ImportingAnnotations/OneRowPerAnnotation")
 
 A row holds the annotation's fields, not the picture of a stamp or the bytes of an attached file. If you need to put
@@ -205,7 +208,7 @@ them.
 
 ### Which id to store
 
-Store the annotation's name, `nm` in ``AnnotationInfo/fieldsJSON``, with your document's id. It's in the
-file, it survives every save, and it's the same in every copy. An annotation from another app may have
+Store the annotation's name, `nm` in ``AnnotationInfo/fieldsJSON``, with its page's object number
+and your document's id. The name is in the file, it survives every save, and it's the same in every copy. An annotation from another app may have
 none, and importing one of those again adds it twice. An ``AnnotationRef`` identifies the
 annotation in this file only: <doc:Concepts> says how long it holds.

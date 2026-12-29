@@ -21,7 +21,7 @@ struct PageOrganizer: View {
             ThumbnailCell(
               model: thumbnails, page: page, isCurrent: selected.contains(page.page), axis: .vertical
             ) { toggle(page.page) }
-            .draggable(Dropped.mark + String(page.page.pageObjectNumber))
+            .draggable(mark(of: page.page))
             // A drop on a page puts the pages before it.
             .dropDestination(for: Dropped.self) { items, _ in
               guard let item = items.first else { return false }
@@ -80,8 +80,7 @@ struct PageOrganizer: View {
           contentsOf: Data(contentsOf: url), options: PageEditBytesOptions(placement: placement))
       }
     case let .text(text):
-      guard text.hasPrefix(Dropped.mark),
-        let dragged = pages.map(\.page).first(where: { text == Dropped.mark + String($0.pageObjectNumber) })
+      guard let dragged = pages.map(\.page).first(where: { text == mark(of: $0) })
       else { return false }
       // A selected page takes the whole selection along. Another one moves alone.
       let moving = selected.contains(dragged) ? inOrder(selected) : [dragged]
@@ -91,6 +90,9 @@ struct PageOrganizer: View {
     }
     return true
   }
+
+  /// Names the document too, since the pages of another one can have the same numbers.
+  private func mark(of page: PageRef) -> String { "organizer-page:\(document.id)/\(page.pageObjectNumber)" }
 
   private func inOrder(_ refs: [PageRef]) -> [PageRef] { pages.map(\.page).filter(refs.contains) }
 
@@ -106,12 +108,10 @@ struct PageOrganizer: View {
   }
 }
 
-/// What can land on a page: a PDF from outside, or the mark and page number of a drag that began in this grid.
+/// What can land on a page: a PDF from outside, or the mark of a page dragged from a grid.
 enum Dropped: Transferable {
   case file(URL)
   case text(String)
-
-  static let mark = "organizer-page:"
 
   static var transferRepresentation: some TransferRepresentation {
     ProxyRepresentation { (url: URL) in Dropped.file(url) }
