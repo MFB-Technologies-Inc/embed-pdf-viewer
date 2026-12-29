@@ -73,7 +73,7 @@ extension OwnReader {
     do {
       _ = try await viewer.annotations(for: document).drafts.createFromSelection(tool: .highlight)
     } catch {
-      failure = (error as? PDFError)?.detail
+      failure = error.detail
     }
   }
 }
