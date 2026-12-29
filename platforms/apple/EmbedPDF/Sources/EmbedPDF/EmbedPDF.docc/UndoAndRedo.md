@@ -43,7 +43,7 @@ before it.
 One call is one step. A call that takes a list, such as deleting five pages or attaching three files,
 is one step for all of them. Typing in one place joins into one step. Scrolling, zooming and selecting
 aren't changes, so they aren't steps. Some calls that find nothing to change aren't steps either, such as a reset of form fields that are
-at their defaults. ``AnnotationCapability/update(_:_:)`` always is, even with the values the annotation already has, and so
+at their defaults. ``AnnotationCapability/update(_:_:history:)-(AnnotationRef,AnnotationPatch,Bool)`` always is, even with the values the annotation already has, and so
 are a reorder to the same place and a status it already has.
 
 A few calls make several steps:
