@@ -45,7 +45,14 @@ unlabeled initializer.
 Another PDF tool may give you the file's own numbers, which start at the bottom left with y pointing
 up. For a crop box with left edge `left` and top edge `top`, a point `(px, py)` of theirs is
 `(px - left, top - py)` here. ``PageInfo`` has the page's size and not where its box starts, and
-nothing here converts, so get the box from the tool that gave you the numbers.
+nothing here converts, so get the box from the tool that gave you the numbers. The way back is
+`px = left + x`, `py = top - y`.
+
+A box `[x1 y1 x2 y2]` of theirs, with `x1` at its left and `y2` at its top, starts here at `x = x1 - left`,
+`y = top - y2`, and is `x2 - x1` wide and `y2 - y1` high. Take a page with the media box `[0 0 612 792]` and the crop
+box `[36 36 576 756]`: `left` is 36 and `top` is 756. A highlight the file puts at `[108 600 300 620]` reads here
+as `Rect(x: 72, y: 136, width: 192, height: 20)`. Back again, `x1 = left + x`, `y2 = top - y`, `x2 = x1 + width` and
+`y1 = y2 - height`. Convert a ``Quad`` corner by corner, each as a point.
 
 ### Colors
 
@@ -214,6 +221,10 @@ matching.
 | ``PDFError/Code/operationFailed`` | Anything else, and opening bytes that aren't a PDF | Show a message and log `detail` |
 | ``PDFError/Code/invalidState`` | A value didn't survive the trip across the boundary | Report it: it's a bug in the bindings |
 
+Two of them deserve words of your own in an editor that several people use:
+
+@Snippet(path: "EmbedPDF/Snippets/Concepts/ExplainARefusedEdit")
+
 A synced document has codes of its own:
 
 | Code | What to do |
@@ -241,6 +252,9 @@ Cancelling the Swift task that awaits a long call cancels the engine's work. Ope
 saving, and the long reads and writes of search, render, outline, attachments, page editing,
 metadata, selection, annotations, forms, redaction, measurement, stamps and signatures all pass
 your cancel on. The call then throws ``PDFError/Code/operationCancelled``.
+
+A cancelled edit may already be in the document, if the engine had taken it before the cancel arrived. Read
+again before you repeat it, or you can end up with two.
 
 The other calls run to completion once they've started, because the engine has no way to
 abandon them.
