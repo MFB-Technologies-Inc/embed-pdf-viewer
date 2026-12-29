@@ -35,10 +35,11 @@ let question = AnnotationRichText(paragraphs: [
   .init(runs: [.init(text: "Is this total "), .init(text: "right", style: ["weight": .number(700)]), .init(text: "?")])
 ])
 _ = try await annotations.create(
-  NoteAnnotationDraft(rect: Rect(x: 72, y: 72, width: 20, height: 20), richText: question), on: page)
+  NoteAnnotationDraft(rect: Rect(x: 72, y: 72, width: 20, height: 20), richText: .value(question)), on: page)
 ```
 
-`contents` always reads the plain text, and `richText` reads `nil` for a comment without styles. A patch of `contents` alone
+`contents` always reads the plain text. ``AnnotationInfo/note``, like each kind's own member, has the `richText`, which is
+`nil` for a comment without styles. A patch of `contents` alone
 replaces the text and drops its styles, and `richText: .null` keeps the text and drops only the styles. Leave the font and
 size out: most PDF apps show a comment in their own, with just the bold, italic, underline, strikethrough and color.
 
