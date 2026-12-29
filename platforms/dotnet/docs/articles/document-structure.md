@@ -506,9 +506,11 @@ that was changed and set back counts as unchanged. What it leaves alone:
 | A new page | Someone annotated or turned it since, or it's the only page left |
 | A page move | The page moved again. The others go back to follow the page they followed |
 | A page turn | The page has another turn by now |
-| A new stacking order | The annotation moved again | `UndoFailed` has a `Reason`: `Unavailable` when the
-change can no longer be undone, and `Refused` when the engine turned it down, as it does when the
-person has lost the permission the edit needs. A refused step stays in the history.
+| A new stacking order | The annotation moved again |
+
+`UndoFailed` has a `Reason`: `Unavailable` when the change can no longer be undone, and `Refused` when
+the engine turned it down, as it does when the person has lost the permission the edit needs. A refused
+step stays in the history.
 
 The history belongs to the open document. It survives a save and ends with the close. It keeps 100
 steps; change that with `UpdateSettingsAsync`, for every document in the viewer at once. The engine
