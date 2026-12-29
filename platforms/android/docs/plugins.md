@@ -41,7 +41,8 @@ Use named arguments for `config` when you already have the settings you want to 
 val config = ViewerConfig(render = RenderConfig(), search = SearchConfig(), history = true)
 ```
 
-This reader sets several things at once. Its config has pages side by side, and the two colors follow when a document is ready, because the config has no place for them:
+This reader sets several things at once. Its config has pages side by side, and the two colors follow when a document is ready, because `SearchConfig` has no colors and
+a tool's color goes into the config only as JSON:
 
 <!-- sample: Plugins.kt#configured-reader -->
 ```kotlin
