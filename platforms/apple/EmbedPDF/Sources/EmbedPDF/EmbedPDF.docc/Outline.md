@@ -80,6 +80,9 @@ are worth knowing. Without a `title`, the item takes the selected text, or else 
 `target`, it goes to where the main view is, and nowhere when there's no stage. Set `clearTarget` for
 a heading that should go nowhere.
 
+Pass `options: OutlineCreateOptions(select: true)` to select the new item and expand the ones above it, so
+that you can open your rename field on it.
+
 A `target` you write is a page (`.goto`), a web address (`.uri`) or one of the names `NextPage`,
 `PrevPage`, `FirstPage` and `LastPage` (`.named`). The engine reads the other kinds and refuses to
 write them, with ``PDFError/Code/invalidInput``. The same goes for a color that isn't `#rrggbb` and a
@@ -89,6 +92,9 @@ title past 32,767 characters.
 `nil` field keeps its value. To remove an item's target or color, name it in `clear`, as
 `clear: [.target, .color]`. `open` holds only on an item with children, so set it after you've added
 them.
+
+``OutlineCapability/currentViewTarget()`` is the place the main view shows now, as a target. Write it to an item for
+a "Point here" button. It's `nil` without the stage plugin.
 
 ``OutlineCapability/move(_:to:position:)`` moves items together, each with the items under it. An item
 can't go under itself, be listed twice, or be listed together with one under it.
