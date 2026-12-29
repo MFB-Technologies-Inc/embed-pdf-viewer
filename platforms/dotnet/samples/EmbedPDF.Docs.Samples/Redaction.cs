@@ -88,6 +88,26 @@ public static class Redaction
         #endregion
     }
 
+    public static async Task ApplyButton(RedactionCapability redaction, Action<int, bool> showApply, CancellationToken stop)
+    {
+        #region apply-button
+        async Task Refresh()
+        {
+            var count = await redaction.GetPendingCountAsync(cancellationToken: stop);
+            var enabled = count > 0 && await redaction.CanApplyAsync(stop) && !await redaction.IsApplyingAsync(stop);
+            showApply(count, enabled);
+        }
+
+        // Subscribed before the first read, so no change falls between the two.
+        var changes = redaction.ObserveEvents(stop);
+        await Refresh();
+        await foreach (var change in changes)
+        {
+            if (change is RedactionEvent.PendingChanged or RedactionEvent.Applied) await Refresh();
+        }
+        #endregion
+    }
+
     public static async Task Reveal(StageCapability stage, RedactionMark mark)
     {
         #region reveal

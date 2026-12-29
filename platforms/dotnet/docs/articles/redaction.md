@@ -27,7 +27,10 @@ start.
 
 A mark is an annotation. It removes nothing yet: the text under it can still be read and copied,
 the user can move, resize, delete or undo it, and it's saved with the PDF and shows in other apps.
-A file saved with marks nobody applied still has all its content, whatever the save mode.
+A file saved with marks nobody applied still has all its content, whatever the save mode. Until you
+apply it, a mark is a thin outline, and its fill and label don't show. Some PDF apps preview them
+under the pointer. The .NET packages don't, so draw the fill over the mark's `Bounds` yourself if
+reviewers need it.
 
 The examples from here on take `redaction`, the document's <xref:EmbedPDF.RedactionCapability>, and
 `page`, the <xref:EmbedPDF.PageRef> of a page:
@@ -35,12 +38,15 @@ The examples from here on take `redaction`, the document's <xref:EmbedPDF.Redact
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Redaction.cs#mark)]
 
 `MarkSelectionAsync` needs the `Selection` plugin and `MarkMatchesAsync` the `Search` plugin, or
-they throw `unsupported`. After selecting from code, check with `GetPendingAsync` that each page you
-meant has a mark: `MarkSelectionAsync` makes none, with no error, on a page whose text [wasn't
+they throw `unsupported`. After selecting from code, check with `GetPendingAsync` that each page
+you meant has a mark: `MarkSelectionAsync` makes none, with no error, on a page whose text [wasn't
 loaded first](text.md#select-text), and past 64 pages it returns only some of the marks it made.
 `MarkMatchesAsync` runs the query as the document's search, so it replaces the one the user had.
 Cancelling it keeps the marks made so far, and when another search starts meanwhile, it can return
 few marks or none, with no error.
+
+Offer "Redact the selection" only while `SelectionCapability.HasSelectionAsync` is `true`: marking
+clears the selection. "Redact this page" takes the page from `StageCapability.GetCurrentPageAsync`.
 
 > [!IMPORTANT]
 > A search finds only text the PDF has as text. A scanned page without a text layer has none, a word
@@ -89,7 +95,13 @@ With the `Stage` plugin, a click on a row of your list can bring its mark into v
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Redaction.cs#reveal)]
 
 `GetPendingItemAsync` returns the mark behind an annotation ref, or `null` when that isn't waiting
-to be applied. `GetPendingCountAsync` counts the marks, on every page or on the one you pass.
+to be applied. `GetPendingCountAsync` counts the marks, on every page or on the one you pass. Show
+that count on an Apply button, and "Remove all" only while it's above 0. The sample turns Apply off
+without marks, and when `CanApplyAsync` says no. No event says that an apply has started, so turn
+the button off yourself when it's pressed. Here `showApply` updates your button, and `stop` is a
+token you cancel when the button goes away:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Redaction.cs#apply-button)]
 
 A mark's `PageIndex` counts from 0. `UnmarkAsync` skips a ref that isn't a mark and lists it under
 `Skipped`. <xref:EmbedPDF.RedactionCapability.ClearPendingAsync*> removes every mark. Each mark made
@@ -108,12 +120,14 @@ text belongs to each mark. Here `mark` is a mark's <xref:EmbedPDF.AnnotationRef>
 | `Fill` | The color of the area | `#000000` |
 | `OverlayText.Color` | The label's color | `#ffffff` |
 | `OverlayText.FontFamily` | The label's font | `helvetica` |
-| `OverlayText.FontSize` | Its size in points; 0 fits it to the area | 0 |
+| `OverlayText.FontSize` | Its size in points; 0 fits it to the area, or draws a label that repeats at 12 | 0 |
 
 The settings are for every document in the viewer, and a change reaches only the marks made after
 it. Pass the same <xref:EmbedPDF.RedactionConfig> as `PdfViewerOptions.Redaction` to start with
 them. In a <xref:EmbedPDF.RedactionLabelPatch>, `Repeat` fills the area with the label over and
-over, and `ClearOverlayText` removes it.
+over, and `ClearOverlayText` removes it. To edit a label in a form, fill the form from the
+`OverlayText` and `Repeat` of the <xref:EmbedPDF.RedactionMark>, and send an emptied text box as
+`ClearOverlayText = true`.
 
 A mark from another app keeps the look it came with. If it brings a finished drawing, that is what
 stays in its place, unless you set a label or `Repeat` on it: the label then replaces the drawing, and
@@ -136,14 +150,16 @@ after it throws `invalid-input`, in every document.
 
 Other annotations and form fields that overlap a mark, even in part, are removed too, because they
 could show what was there. <xref:EmbedPDF.RedactionCapability.EstimateCollateralAsync*> says how
-many annotations before you apply. It doesn't count form fields, or popups outside the mark. Here
-`confirm` asks the user:
+many annotations before you apply. Pass it the marks when you apply only some. `Refs` in its result
+names the annotations, so you can show them. The count leaves out form fields, and popups outside
+the mark. Here `confirm` asks the user:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Redaction.cs#apply)]
 
 `ApplyAllAsync` applies every mark in the document, including marks another app or another person
-left there. <xref:EmbedPDF.RedactionCapability.ApplyPagesAsync*> applies the ones on some pages, and
-<xref:EmbedPDF.RedactionCapability.ApplyAsync*> the ones you name.
+left there. <xref:EmbedPDF.RedactionCapability.ApplyPagesAsync*> applies the ones on some pages,
+and <xref:EmbedPDF.RedactionCapability.ApplyAsync*> the ones you name. It skips a ref that isn't a
+waiting mark without telling you, and throws `not-found` when none of them is one.
 
 An apply is all or nothing. When a page fails, no page changes and the call throws. The
 <xref:EmbedPDF.RedactionApplyResult> has a <xref:EmbedPDF.RedactionPageStatus> for each page,
@@ -163,9 +179,10 @@ it](#when-a-rewrite-isnt-enough).
 | Under a mark | What happens |
 |---|---|
 | Text | The characters are deleted. Text beside the mark stays. |
-| Images | The pixels inside the mark are erased. |
+| Images | The pixels inside the mark are erased. For a slanted mark, as over turned text, that's the upright box around it. |
 | Lines, shapes and fills | The parts inside the mark are cut away. |
-| Annotations and form fields | Removed whole when they overlap the mark, with their popups. A form field with a box elsewhere stays, with its value. |
+| Annotations and form fields | Removed whole when they overlap the mark, with their popups. For a mark over several lines of text, each line counts, not the box around them all. A form field with a box elsewhere stays, with its value. |
+| Content that several pages share, such as a letterhead | Removed from the marked page only. Mark it on the others too. |
 
 > [!IMPORTANT]
 > `MarkPageAsync` marks the part of the page people see. A cropped page can have text and pictures
