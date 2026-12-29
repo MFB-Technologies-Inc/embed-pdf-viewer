@@ -583,6 +583,75 @@ whole box. Text that's partly bold turns bold first, and regular on the next cal
 letters disagree on. With only a cursor it gives the style of the text before it. For a selected box that isn't being
 edited it looks at all the text, so one bold word puts `bold` in `mixed`.
 
+This editor has buttons, and Ctrl+B, Ctrl+I and Ctrl+U, which nothing binds for you. Use it in place of
+`FreeTextEditor` above, with the box's width and height:
+
+<!-- sample: FreeText.kt#formatting-editor -->
+```kotlin
+@Composable
+fun FormattingEditor(annotations: AnnotationCapability, box: AnnotationInfo, width: Dp, height: Dp, modifier: Modifier = Modifier) {
+    val focus = remember { FocusRequester() }
+    val scope = rememberCoroutineScope()
+    var typed by remember { mutableStateOf(TextFieldValue(box.contents.orEmpty())) }
+    // One call after the other, in the order they were made: a format needs the text before it.
+    val inOrder = remember { Mutex() }
+    fun run(action: suspend () -> Unit) {
+        scope.launch {
+            try {
+                inOrder.withLock { action() }
+            } catch (e: PdfException) {
+                Log.w("Reader", e.detail)
+            }
+        }
+    }
+    fun format(action: suspend (AnnotationSelectionCapability) -> Unit) {
+        val letters = typed.selection
+        if (letters.collapsed) return // with only a cursor a format does nothing
+        run {
+            annotations.drafts.setTextSelection(letters.min until letters.max, box.annotationRef)
+            action(annotations.selection)
+        }
+    }
+    Column(modifier) {
+        BasicTextField(
+            value = typed,
+            onValueChange = { next ->
+                val changed = next.text != typed.text // false when only the cursor moved
+                typed = next
+                if (changed) run { annotations.drafts.draftContents(next.text, box.annotationRef) }
+            },
+            modifier = Modifier
+                .size(width, height)
+                .background(Color.White)
+                .focusRequester(focus)
+                .onPreviewKeyEvent { event ->
+                    val format = when (event.key) {
+                        Key.B -> AnnotationTextFormat.BOLD
+                        Key.I -> AnnotationTextFormat.ITALIC
+                        Key.U -> AnnotationTextFormat.UNDERLINE
+                        else -> null
+                    }
+                    if (format == null || !event.isCtrlPressed) return@onPreviewKeyEvent false
+                    if (event.type == KeyEventType.KeyDown) format { it.toggle(format) }
+                    true
+                }
+                // Keeps the editor's taps off the page, where a tap ends the edit.
+                .pointerInput(Unit) { detectTapGestures { } },
+        )
+        Row(Modifier.background(Color.White)) {
+            TextButton(onClick = { format { it.toggle(AnnotationTextFormat.BOLD) } }) { Text("Bold") }
+            TextButton(onClick = { format { it.toggle(AnnotationTextFormat.ITALIC) } }) { Text("Italic") }
+            TextButton(onClick = {
+                format { it.update(FreeTextAnnotationPatch(fontColor = AnnotationColor("#d0021b"))) }
+            }) { Text("Red") }
+        }
+    }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+}
+```
+
+The page's edge cuts the buttons off under a box at the bottom of the page. A bar outside the reader avoids that.
+
 > Important: `draftContents` replaces the text as plain text. The next change you send drops the
 > styling of single words, including styling the box had before the edit. A format on the whole box
 > stays. Style a range once the typing is done, or write styled text with
