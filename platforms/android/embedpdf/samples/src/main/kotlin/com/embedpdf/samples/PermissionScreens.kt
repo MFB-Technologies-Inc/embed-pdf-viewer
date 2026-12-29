@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -15,8 +16,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.embedpdf.AnnotationRef
 import com.embedpdf.DocumentInfo
+import com.embedpdf.DocumentPermission
 import com.embedpdf.PdfViewer
+import com.embedpdf.SaveMode
 import com.embedpdf.ToolId
+import com.embedpdf.ViewerConfigBuilder
 import com.embedpdf.annotations
 import com.embedpdf.toolSwitcher
 import kotlinx.coroutines.flow.onStart
@@ -59,5 +63,43 @@ fun AnnotationBar(viewer: PdfViewer, document: DocumentInfo) {
             },
         )
     }
+}
+// endregion
+
+// region view-only
+/** Says why there are no tools, for a person who may only read this document. */
+@Composable
+fun ViewOnlyLabel(viewer: PdfViewer, document: DocumentInfo) {
+    val viewOnly by produceState(false, viewer, document.id) {
+        attempt {
+            viewer.observeStateRevisions().onStart { emit(0) }.collect {
+                value = listOf(
+                    DocumentPermission.ANNOTATIONS_CREATE,
+                    DocumentPermission.FORMS_FILL,
+                    DocumentPermission.SIGN,
+                    DocumentPermission.PAGES_ASSEMBLE,
+                ).none { viewer.allows(it, document) }
+            }
+        }
+    }
+    if (viewOnly) BasicText("View only")
+}
+// endregion
+
+// region change-role
+/** Opens the same document again under the person's new rights. The caller closes the viewer it returns. */
+suspend fun reopenWithScope(old: PdfViewer, document: DocumentInfo, name: String, scope: List<String>): PdfViewer {
+    // Before anything else, so no edit is lost. It needs doc.download in the old scope.
+    val bytes = old.save(document, SaveMode.INCREMENTAL)
+    val viewer = PdfViewer(ViewerConfigBuilder().interaction().annotation().scope(scope))
+    try {
+        viewer.start()
+        viewer.open(bytes, name = name)
+    } catch (e: Throwable) {
+        viewer.close()
+        throw e
+    }
+    old.close() // or close(document), when others are open in it
+    return viewer
 }
 // endregion
