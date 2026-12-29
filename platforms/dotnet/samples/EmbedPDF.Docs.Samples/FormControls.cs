@@ -110,7 +110,13 @@ public static class FormControls
         }
 
         /// <summary>Call it for Escape: the field's own text comes back, and the cursor stays. Wait for it before you take the cursor away, or the typed text is written.</summary>
-        public Task RevertAsync() => ShowAsync(overTyped: true);
+        public async Task RevertAsync()
+        {
+            await ShowAsync(overTyped: true);
+            var shownNow = new TaskCompletionSource();
+            ui.Post(_ => shownNow.SetResult(), null); // ShowAsync only posts the text, so wait until the box has it
+            await shownNow.Task;
+        }
 
         /// <summary>Call it when the text box loses the cursor.</summary>
         public async Task LeaveAsync(string typed)

@@ -428,24 +428,18 @@ public static class SignatureWorkflows
         #endregion
     }
 
-    public static async Task WarnBeforeSaving(
-        PdfViewer viewer, DocumentInfo document, SignatureCapability signatures, Func<HistoryChangeLabel?, Task<bool>> warn, CancellationToken stop)
+    public static async Task WarnBeforeSaving(SignatureCapability signatures, Action<bool> showWarning, CancellationToken stop)
     {
         #region warn-before-save
-        using var history = await viewer.GetHistoryAsync(document);
-        var keep = false;
-        await foreach (var change in signatures.ObserveEvents(stop))
+        void Show(IReadOnlyList<SignatureVerdict> verdicts) => showWarning(verdicts.Any(verdict => verdict.InvalidationPredicted));
+
+        // Subscribed before the first look, so no check falls between the two.
+        var events = signatures.ObserveEvents(stop);
+        if (await signatures.GetVerdictsAsync(stop) is { } current) Show(current); // null until the first check
+        await foreach (var change in events)
         {
-            // Comes once after each check, however many signatures there are. While another check is due, wait for that one.
-            if (change is not SignatureEvent.Validated || await signatures.HasPendingVerdictsAsync()) continue;
-
-            var breaks = (await signatures.GetVerdictsAsync())?.Any(verdict => verdict.InvalidationPredicted) ?? false;
-            if (!breaks) keep = false;
-            if (!breaks || keep) continue;
-
-            var last = await history.GetUndoLabelAsync(); // null when there's nothing to undo
-            keep = !await warn(last) || last is null;
-            if (!keep) await history.UndoAsync(); // the check after it asks again when that wasn't enough
+            // Comes after every check: when an edit would break a signature, and when an undo has repaired it.
+            if (change is SignatureEvent.Validated validated) Show(validated.Verdicts);
         }
         #endregion
     }
