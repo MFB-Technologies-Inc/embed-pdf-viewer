@@ -369,7 +369,7 @@ for (origin in listOf(ActionOrigin.USER, ActionOrigin.LIFECYCLE)) {
 }
 ```
 
-Both runs are refused, the click without a word and the document's own with a diagnostic.
+Both runs are blocked, the click without a word and the document's own with a diagnostic.
 
 ### Handle web links, alerts and print
 
