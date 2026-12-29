@@ -38,6 +38,13 @@ to new text, and there's no setting for them.
 > error tells you. If your users write in those scripts, check what they type, or place the text
 > as a picture with a [stamp](stamps.md#place-a-picture).
 
+New text in a box or a field that already uses an embedded font is a case of its own, since most files
+embed only the letters they show. A form field keeps its font for the letters it has and draws the
+others in Helvetica, in the same line. A text box moves all its text to Helvetica as soon as one letter
+is missing. Many files also leave out the table that says which letters the font has, and then
+Helvetica is used for everything. No error or event tells you, and the box still reads as having its
+old font.
+
 Text already in a PDF draws in any script when the file embeds its fonts, which most files do. When
 it doesn't, the engine substitutes a font installed on the machine, or one of its own for Western
 European text. In any other script the letters can be missing: on a Linux container with no fonts,
