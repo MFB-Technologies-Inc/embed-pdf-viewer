@@ -30,7 +30,7 @@ public static class AppLinks
     {
         // Compare the whole host: app.example.com.evil.test ends differently.
         if (Uri.TryCreate(address, UriKind.Absolute, out var uri)
-            && uri.Scheme == Uri.UriSchemeHttps && uri.IdnHost == "app.example.com")
+            && uri.Scheme == Uri.UriSchemeHttps && uri.IdnHost == "app.example.com" && uri.IsDefaultPort)
         {
             showInApp(uri.PathAndQuery);
             return;
