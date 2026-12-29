@@ -56,10 +56,15 @@ func mirror(_ document: DocumentInfo, of viewer: PDFViewer, to rows: some Annota
     }
     switch event {
     case let .created(event), let .updated(event):
-      // As it is now, since its page may be gone by this time. Once the document is closed, the event's copy is the last.
-      var current: AnnotationInfo? = event.annotationInfo
-      do { current = try await annotations.get(event.annotationInfo.annotationRef) } catch {}
-      guard let info = current, let key = rowKey(of: info) else { continue }
+      let info = event.annotationInfo
+      do {
+        // Its page may be gone by this time.
+        guard try await annotations.get(info.annotationRef) != nil else { continue }
+      } catch {
+        // The document is closed. Without a row, a changed annotation went with its page.
+        if case .annotation(.updated) = change, keys[info.annotationRef] == nil { continue }
+      }
+      guard let key = rowKey(of: info) else { continue }
       keys[info.annotationRef] = key
       try await rows.put(key, json: info.fieldsJSON)
     case let .deleted(event):
