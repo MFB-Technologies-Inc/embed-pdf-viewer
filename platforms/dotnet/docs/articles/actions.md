@@ -273,9 +273,9 @@ policy, beside the `Source` and the `Event` it came from. `CanDispatchAsync` say
 `GetActionTreeAsync` reads an action without running it, from the
 document, a page, an annotation, a field or an outline item. The last three take a
 <xref:EmbedPDF.PdfObjectRef>, which holds JSON: `{"kind":"objectNumber","objectNumber":22}` with the
-outline item's object number, or `{"kind":"fqn","name":"total"}` for a field. An annotation's also
-needs its page:
-`{"kind":"objectNumber","objectNumber":100,"page":{"kind":"objectNumber","objectNumber":10}}`. For
+outline item's object number, or `{"kind":"fqn","name":"total"}` for a field. An annotation's takes
+the first shape too, with the annotation's object number, and its page is the
+<xref:EmbedPDF.PageRef> you pass beside it. For
 an outline item, a shape the engine doesn't know gives `null`, the same as no action; for an
 annotation it throws `invalid-input`. Run what it returns with `ExecuteAsync`, and ask
 `CanExecuteAsync` first if you need to gray out a button.
@@ -344,33 +344,26 @@ the script goes on. Any other missing call throws, which stops the script and ra
 
 XFA scripts never run.
 
+### Give form scripts enough time
+
+All the scripts that one write to a form runs share the time limit, 50 ms by default: a
+date format's checks, every calculation and every number format. When the time runs out, nothing is
+written. `SetValueAsync`, `ValidateValuesAsync` and
+[`FinishAsync`](signature-workflows.md#finish-a-signers-part) throw `operation-failed`, and
+`SetValuesAsync` and `ImportValuesAsync` list the entries in `Failed`. `ResetAsync` doesn't throw: it
+returns an empty list, and only `ScriptFailed` in the [events](#watch-what-runs) says why.
+
 > [!IMPORTANT]
-> In this version, a change that runs field scripts more than once fails with the message
-> `ScriptBudget.maxExecutionMs must be a positive safe integer`, and the value isn't set. A larger
-> budget doesn't help.
->
-> A form whose calculations need more than one script fails for every field, a check box that has
-> nothing to do with them included. That's a form with two or more calculated fields, or with one
-> that has a `format` script too, such as a total shown as a currency.
->
-> - `SetValueAsync` throws `operation-failed` in such a form. It also does for a text field with a
->   `keystroke` script, which every date and time format adds, for a field with both a `validate` and
->   a `format` script, and for a field with either of them when the form has a calculated field.
-> - `SetValuesAsync`, `ImportValuesAsync` and `PrefillAsync` skip the scripts of the field itself, so
->   they can still write dates. In such a form they fail too, and list the fields in `Failed`.
-> - `ResetAsync` hides it. In such a form it doesn't throw, returns an empty list and leaves every
->   answer in place. `MoveInGroupAsync` answers `true` without a change, and a button's script or
->   reset changes nothing either. Only `ScriptFailed` in the [events](#watch-what-runs) tells you.
->
-> `ValidateValuesAsync` and [`FinishAsync`](signature-workflows.md#finish-a-signers-part) fail the
-> same way as soon as one filled-in text field has a `keystroke` script, which every date and time
-> format adds. One such field is enough, and the signer can't finish. The check skips fields with the
-> `date-signed` purpose. `FinishAsync` writes the date into them, though, so with one of those it
-> also fails in a form whose calculations need more than one script, even when the check passes.
->
-> For forms like these, leave JavaScript off: dates are still checked without it, and totals aren't
-> calculated. `FormValidation.None` also lets the values and the signing date be written, and a reset
-> work, but the check of a field with a `keystroke` script still fails.
+> Raise the limit for forms with dates or many calculated fields. The first date script in a process
+> also waits while .NET compiles the script engine. In one test on Linux, the first date set failed
+> each time with 50 ms, and with a higher limit it took 0.4 seconds. The next took 13 ms. A form with
+> 60 small calculations failed on every write.
+
+Pass this as `JavaScript` in the <xref:EmbedPDF.ActionsConfig> above:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#script-time)]
+
+The cost is that a script that never ends takes that long to fail.
 
 ### Limits
 
@@ -380,7 +373,7 @@ their nodes in `Executed` are `Inert`, and no `ScriptFailed` comes.
 
 | Limit | Default | Set with |
 |---|---|---|
-| Time per script | 50 ms | `ActionsJavaScriptConfig.Budget` |
+| Time per script, or for all the scripts of one write to a form | 50 ms | `ActionsJavaScriptConfig.Budget` |
 | Effects per script, such as setting a field | 256 | `ActionsJavaScriptConfig.Budget` |
 | Output per script | 1 MiB | `ActionsJavaScriptConfig.Budget` |
 | Scripts in one run of actions | 16 | `ActionsJavaScriptConfig.MaxScriptNodesPerDispatch` |

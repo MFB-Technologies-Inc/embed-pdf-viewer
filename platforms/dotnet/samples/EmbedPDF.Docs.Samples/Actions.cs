@@ -321,6 +321,20 @@ public static class Actions
         #endregion
     }
 
+    public static ActionsJavaScriptConfig ScriptTime()
+    {
+        #region script-time
+        var javaScript = new ActionsJavaScriptConfig(Enabled: true)
+        {
+            Engine = new JintScriptEngineFactory(),
+            // Only the time differs from the defaults. A budget has to name all five.
+            Budget = new ActionsScriptBudget(
+                MaxExecutionMs: 1000, MaxMemoryBytes: 16_777_216, MaxStackBytes: 524_288, MaxEffects: 256, MaxOutputBytes: 1_048_576),
+        };
+        #endregion
+        return javaScript;
+    }
+
     public static async Task Identity(ActionsCapability actions)
     {
         #region identity
