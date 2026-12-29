@@ -132,6 +132,8 @@ the values into a type of your own:
 
 @Snippet(path: "EmbedPDF/Snippets/ReaderView/RestoreAPosition")
 
+It restores correctly in a window of another size, because it's a spot on the page and not a scroll offset.
+
 The snippet keeps one position. Key yours by document. A page index stops matching once pages are
 added, moved or removed before it. If the user can change stage settings, such as the page layout,
 store the ones you offer and set them with `updateSettings(_:)` before you restore the position.

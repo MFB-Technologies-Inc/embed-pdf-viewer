@@ -49,6 +49,12 @@ the one that comes as the document is first placed, and show them again on a tap
 
 @Snippet(path: "EmbedPDF/Snippets/ViewingPages/PageControls", slice: "numbers")
 
+### Move past the pages
+
+`bounded` keeps the view on the pages. Set it to `false` and the user can move past them in any direction, as on an
+endless canvas. The cost is that they can lose the pages, so give them a way back, such as
+``StageCapability/resetView()``. Going to a page still lands where it does otherwise.
+
 ### Rules for narrow and wide views
 
 A `StageResponsiveRule` applies settings while the stage's view matches a size or an orientation.
@@ -60,6 +66,15 @@ Later rules win over earlier ones, and a matching rule wins over
 ``StageCapability/updateSettings(_:)`` for the settings it names. Leave out `responsive` and you
 get one rule, `compact`, which drops the padding to 4 at 600 points wide or less. Pass `[]` for
 none. ``StageCapability/activeRules()`` lists the rules that match now.
+
+A `StageBoxQuery` can test `minWidth`, `maxWidth`, `minHeight`, `maxHeight` and `orientation`, and every
+one you set has to match. A rule can't be a function of yours. For anything else, watch `.viewportChanged`
+and call ``StageCapability/updateSettings(_:)``, or replace the rules with
+``StageCapability/setResponsiveRules(_:)``, which applies the new ones at once.
+
+A rule acts when the view starts or stops matching it, not on every resize, so a zoom the reader picked
+in between stays. While a rule that names `zoom` matches, though, ``StageCapability/fitWidth()`` and the
+other fit calls give you the rule's zoom, and theirs applies once the rule stops matching.
 
 The Swift API can't lock a setting against later changes. If the user shouldn't change one, don't
 offer the control.
@@ -88,6 +103,8 @@ zooms:
 | ``StageCapability/fitAll()`` | Every page |
 
 ``StageCapability/zoomLevel()`` and ``StageCapability/zoomMode()`` read them back.
+``StageCapability/canZoomIn()`` and ``StageCapability/canZoomOut()`` are `false` at `maxZoom` and `minZoom`,
+to disable your zoom buttons there, as the page controls further down do.
 
 At 100% a PDF point takes 1.333 view points, the size a web browser shows. Set `viewUnitsPerPoint`
 to 1 for one view point per PDF point. For a page as large as it prints, set it to your display's
@@ -132,6 +149,9 @@ pass the event to the view around yours.
 stage. Next and previous step a whole spread when it fits the view. An index past the end goes to
 the last page, and a ``PageRef`` that isn't in the document does nothing.
 
+You can make any of these moves as soon as the document is open. Before the first layout the last one waits,
+and the document opens at that place, without a glide.
+
 Moves animate. Pass `StageGoToOptions(behavior: .instant)` for one jump, or set `scrollBehavior`
 to `.instant` for all of them.
 
@@ -159,6 +179,10 @@ and outlines use: `.xyz(page:x:y:zoom:)` for a point, `.fit(page:)`, `.fitH(page
 place the reader is at, or `nil` before any page is laid out. To store one, save its page's
 `pageObjectNumber` with `x` and `y`; `RestoreAPosition` in the `EmbedPDFUI` reader guide saves the
 zoom too.
+
+To put back everything, the layout and zoom settings included, read ``StageCapability/viewState()`` and pass
+it to ``StageCapability/applyViewState(_:)``. That's for as long as your app runs, such as when a tab comes
+back: the value isn't `Codable`. The responsive rules that match apply again on top of its settings.
 
 ### Choose where a document opens
 
@@ -189,6 +213,20 @@ reader guide shows.
 ``StageCapability/setViewRotation(_:)`` sets 0, 90, 180 or 270. The file doesn't change, so a saved
 copy opens the way it did before. To turn a page in the file, see <doc:Pages>.
 
+## Where a page is on screen
+
+``StageCapability/visiblePages()`` has the pages on screen, each with its origin in the view (`screenX`, `screenY`)
+and `visibleRect`, the part that shows, in page points. In a vertical or horizontal layout it also has up to two pages or spreads past
+each edge, and ``StageCapability/isPageVisible(_:)`` is `true` for those too. For what a person really sees,
+check that `visibleRect` isn't empty.
+
+``StageCapability/pageFrame(_:)`` says the same of any page, on screen or not. ``StageCapability/viewportSize()``
+is the size of the view. To turn a place on a page into view points, use
+``StageCapability/pageToViewport(_:_:)`` or ``StageCapability/pageRectToViewport(_:_:)``, and for the way back
+``StageCapability/viewportToPage(_:_:)`` or ``StageCapability/page(at:)``. The way back answers `nil` for a page that
+isn't in `visiblePages()`. In `.paged` flow only the page or spread you're on is laid out, so all of them answer `nil`
+for any other.
+
 ## Follow the page and the zoom
 
 `StageReaderModel.pageIndex` is observable, which is all a page label needs. Stage events carry
@@ -196,13 +234,19 @@ the rest:
 
 @Snippet(path: "EmbedPDF/Snippets/ViewingPages/PageControls", slice: "controls")
 
+To let people type a page number instead of reading a label:
+
+@Snippet(path: "EmbedPDF/Snippets/ViewingPages/PageControls", slice: "field")
+
 If your app adds or removes pages while the reader is open, these controls need two more things: the count from
 ``StageCapability/pageCount()``, and another read when `viewer.documentEvents` sends `.pagesChanged`. See <doc:Pages>.
 
 The current page is the one at the center of the view. In a spread it's the page nearest the center, and the first
 one when the spread sits in the middle. After a jump to a page, link
 or search match, it's the page you went to, even when that's the second of its spread.
-``StageCapability/currentPages()`` lists the pages navigation steps past together.
+``StageCapability/currentItemPages()`` has both pages of the spread you're on, for a label such as "2-3 of 10".
+``StageCapability/currentPages()``, the pages navigation steps past together, has both only while the spread fits
+across the view, and the current page alone once you zoom in past that.
 
 | Event | Arrives when |
 | --- | --- |
@@ -215,7 +259,17 @@ or search match, it's the page you went to, even when that's the second of its s
 
 The readers draw no scrollbar. Build one from ``StageCapability/scrollMetrics()``, which has the
 offset, the content size and the view size, reading it on `.cameraChanged` and moving with
-``StageCapability/scrollTo(_:)``.
+``StageCapability/scrollTo(_:)``. The thumb is to the track what `clientHeight` is to `scrollHeight`, but keep a
+smallest size, or nobody can grab it in a long document. This one hides a moment after the last move, and a
+press above or below the thumb moves by one view:
+
+@Snippet(path: "EmbedPDF/Snippets/ViewingPages/Scrollbar")
+
+## A quiet reader
+
+Put together, a screen for reading and nothing else: facing pages, search, copy, and one bar.
+
+@Snippet(path: "EmbedPDF/Snippets/ViewingPages/QuietReader")
 
 ## Keyboard
 
