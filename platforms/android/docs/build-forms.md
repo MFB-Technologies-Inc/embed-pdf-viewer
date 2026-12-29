@@ -609,7 +609,8 @@ refused.
 `label` in the viewer's language for a menu: `name` (the full name), `email`, `organization` (the company),
 `organization-title` (the job title), `date-signed` (the day they signed), `signature` and `initials`. You
 can write your own word too. The viewer keeps it but doesn't act on it, and has no label for it, so give
-such a field a `placeholder`. A purpose doesn't change the kind of field.
+such a field a `placeholder`. A purpose doesn't change the kind of field. The
+`hint` of a `date-signed` field says "Filled in when you sign", in the viewer's language.
 
 An empty field shows its `placeholder`, or else the name of its purpose. Text fields, dropdowns,
 signature fields and image fields show one; checkboxes, radio buttons and list boxes don't. While people
