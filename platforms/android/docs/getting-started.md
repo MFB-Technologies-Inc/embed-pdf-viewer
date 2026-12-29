@@ -139,7 +139,8 @@ dependencies {
 > Note: The zip contains both ABIs and the engine's native debug symbols. You can check the
 > unzipped directory in, keep it in Git LFS, or download and unpack it in CI. The
 > [release workflow] builds the demo with the same repository settings from the unzipped
-> artifact before publication.
+> artifact before publication. It holds only the EmbedPDF artifacts, so a machine without internet also needs mirrors
+> of `google()` and `mavenCentral()`.
 
 [release workflow]: https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/0.0.0-android.15/.github/workflows/release-android.yml
 
@@ -386,6 +387,10 @@ MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF00696D))) {
 }
 ```
 
+To leave a feature out as well, name the others when you make the model, such as
+`PdfReaderModel(features = setOf(Feature.SEARCH, Feature.SELECTION, Feature.TOOLS), actionScope = viewModelScope)` for a reader without links. [Several settings
+at once](plugins.md#build-a-viewer-config) adds a layout and the colors of marks.
+
 [Share a copy](opening-and-saving.md#share-or-print-a-copy) has a share function. Zooming in
 [stops enlarging the page](viewing.md#keep-pages-inside-the-reader) at the reader's size. For zoom modes,
 page navigation and layouts, see [Pages, zoom and layout](viewing.md). To give an action a label,
@@ -395,8 +400,8 @@ the reader's languages.
 
 ## Add bookmarks, attachments and history
 
-The features cover search, selection, tools, links and forms. Add any other plugin in the
-model's `configure`. For the outline, attachment and history plugins, the reader adds their
+The features cover search, selection, tools, links and forms. They're fixed when you make the `PdfReaderModel`, so another set needs a new
+model. Add any other plugin in the model's `configure`. For the outline, attachment and history plugins, the reader adds their
 views itself:
 
 <!-- sample: GettingStarted.kt#reader-panels -->
@@ -507,7 +512,9 @@ a save to return before you close the document.
 | `UNSUPPORTED` from `viewer.search(document)` and the like | The plugin isn't in the config | [Add it](plugins.md#plugin-settings) before you make the viewer |
 | `INVALID_STATE` from a model | Its `run()` isn't running | Launch `run()` for as long as the screen shows. The Compose views do it themselves |
 | A URL open that ends in `FAILED`, or `Phase.Failed` in the reader | The app has no `INTERNET` permission | [Declare it](#package-your-app) |
-| `UnsatisfiedLinkError` from the first viewer you make | The app has no native library for the device's ABI | [Ship that ABI](#package-your-app) |
+| `UnsatisfiedLinkError` from the first viewer you make, or the first `open` of a `PdfReaderModel` | The app has no native library for the device's ABI | [Ship that ABI, or keep the app off the device](#package-your-app) |
+
+The engine writes no log. Errors that no call throws arrive in [`viewer.observeReportedErrors()`](concepts.md#errors).
 
 ### Test code that uses the viewer
 
@@ -522,6 +529,9 @@ One viewer holds many documents, and one is enough for most apps. The permission
 or documents with other permissions, need a viewer of their own. Two viewers share no documents,
 settings or history and can be on screen together. Each one costs threads of its own and the memory
 of what it has open.
+
+Make the viewer once and keep it where every screen can reach it, in your `Application` or in a shared `ViewModel`. Call `start()` early, before the first
+document is needed: that open is then quicker.
 
 ### Change settings later
 
@@ -566,7 +576,11 @@ android {
 
 You can ship only `arm64-v8a` with `defaultConfig { ndk { abiFilters += "arm64-v8a" } }`. This
 drops `x86_64` emulators and devices. Keep `packaging { jniLibs { useLegacyPackaging = false } }`,
-the default at `minSdk` 23 and above, and run `zipalign -c -P 16 4` on the APK you ship.
+the default at `minSdk` 23 and above, and run `zipalign -c -P 16 4` on the APK you ship. Leaving out a plugin doesn't make the library smaller.
+
+An APK with such a filter doesn't install on a device of another ABI. Without one it can: JNA and Compose bring libraries for 32-bit devices too, so Android takes the
+app for a match. Making the first viewer there throws `UnsatisfiedLinkError`, and a later one `NoClassDefFoundError`. Neither is a `PdfException`, so the
+reader's `onError` doesn't get it and the app crashes. `catch (e: LinkageError)` gets both.
 
 | ABI | Measured `libepdf_viewer_host.so` | Measured `libc++_shared.so` | Per-ABI total |
 |---|---|---|---|
