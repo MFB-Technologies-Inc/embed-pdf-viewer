@@ -29,6 +29,20 @@ When you want every match without touching that state, for an index or an export
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Text.cs#find-all)]
 
+`SearchAsync` returns when the scan ends. Its `Status` is `Complete`, `Superseded` when a newer search
+replaced it, or `Cancelled`, and only with `Complete` is `HitCount` the document's whole count. A
+search that fails throws.
+
+A find bar that opens again can read all it shows from the capability:
+
+| Read | What it gives |
+|---|---|
+| `GetQueryAsync` | The current search with its options, or `null` |
+| `GetStatusAsync` | `Idle`, `Searching`, `Complete`, `Cancelled` or `Error` |
+| `GetActiveHitIndexAsync` | The active hit's place for a "3 of 12", from 0, or `null` when none is active |
+| `GetHitCountAsync` | How many hits so far, in the document or on one page |
+| `GetErrorAsync` | Why the last search failed |
+
 > [!NOTE]
 > A hit's `Snippet`, the text around the match, needs the `doc.text.copy` permission. By default a
 > document that forbids copying gives you hits without snippets. Pass `ContentInclusion.Always`
@@ -75,7 +89,17 @@ To fill a results panel, ask for the pages that have hits:
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Text.cs#hits-by-page)]
 
 Hits arrive page by page while a search runs. <xref:EmbedPDF.SearchCapability.GetProgressAsync*>
-says how many pages are done, and `ObserveEvents` has a `ProgressChanged` event to redraw on.
+says how many pages are done, and `ObserveEvents` tells you when to redraw:
+
+| Event | When | Carries |
+|---|---|---|
+| `Started` | A search begins, also the one that follows an edit | `Query` |
+| `ProgressChanged` | A few more pages are done, or the count goes back for a new search | `PagesSearched`, `PageCount`, `HitCount` |
+| `Completed` | Every page is done | `HitCount` |
+| `Cancelled` | A search stopped before its end | `Reason`: `Superseded` by a newer one, `Cancelled`, or `Cleared` |
+| `Failed` | A search failed | `Error` |
+| `ActiveHitChanged` | Another hit is the active one, or none is | `Index`, `Hit` |
+
 <xref:EmbedPDF.SearchCapability.CancelAsync*> stops the scan and keeps the hits it found, while
 `ClearAsync` drops them. The search starts at the page the stage shows and wraps around, and
 `GetHitsAsync` keeps that order. Pass `from` to start at another page.
@@ -176,9 +200,15 @@ handle can be dragged past the other.
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Text.cs#select-from-code)]
 
-Positions count the page's characters as the engine reads them, from 0. They aren't offsets into
+Positions count the page's characters as the engine reads them, from 0. A range's `End` is one past
+the last character, so from `new(page, 0)` to `new(page, 40)` is the characters 0 to 39. A
+`SelectionInput.Span` takes a start and a count instead.
+
+Positions aren't offsets into
 the string `ReadTextAsync` returns, so don't cut that string with them. To get part of a page's
-text, read a smaller range. To select across pages, pass a `SelectionInput.Range` with a start on
+text, read a smaller range. The other way doesn't exist in the viewer either: when you search the
+string yourself, you can't select or mark what you found. `TextGeometry` in [the engine
+reader](engine-reader.md#coordinates-and-indexes), a separate package, converts both ways. To select across pages, pass a `SelectionInput.Range` with a start on
 one page and an end on another.
 
 ### Show a menu beside the selection
