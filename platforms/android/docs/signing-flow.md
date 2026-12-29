@@ -148,8 +148,8 @@ val FIELD_TOOLS = mapOf(
 ```
 
 `attempt` is a function of your own that catches a `PdfException` and logs it. The tools turn on
-[design mode](build-forms.md#turn-on-design-mode), and the reader draws nothing over the fields while it's on. Draw their
-boxes yourself, as described there, so the sender sees where the fields are.
+design mode, and the reader draws nothing over the fields while it's on.
+[Draw them yourself](build-forms.md#draw-the-fields-in-design-mode), or the sender can't see where they are.
 
 Move fields that exist already with `moveToGroup`, or with `assign` for any of the three:
 
