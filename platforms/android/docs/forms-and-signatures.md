@@ -22,7 +22,9 @@ val config = ViewerConfigBuilder()
 ```
 
 In a suspend function, use the started `viewer` and open `document`. Use the names that
-`form.fields()` lists to address the fields you need to change.
+`form.fields()` lists to address the fields you need to change. A value is part of the PDF as soon as it's
+entered: after [`viewer.save`](opening-and-saving.md#save-a-pdf-or-just-its-edits) the same answers show in
+every PDF app. Export the values only to send them somewhere else.
 
 <!-- sample: FormsAndSignatures.kt#fill -->
 ```kotlin
@@ -45,7 +47,10 @@ val result = form.setValues(
 for (failure in result.failed) println("${failure.fieldRef}: ${failure.error.message}")
 ```
 
-`form.setValue(value, ref)` writes one field and returns it as it reads after the write. A value the
+`form.setValue(value, ref)` writes one field and returns it as it reads after the write. It runs the same
+checks and scripts as typing does, and what those calculate is written along with it as one undo step. For a
+name the form doesn't have it throws `not-found`, `setValues` lists it in `failed`, and `form.field(ref)`
+returns `null`. A value the
 form's own validation refuses doesn't throw: the result's `status` is `FormSetValueStatus.REJECTED`
 and the field keeps its old value, so check it. `setValues` and `importValues` don't run each field's keystroke,
 validation and format scripts, but the form's calculations do run once, after all the values are in.
@@ -83,7 +88,8 @@ times. It can't run the form's other scripts.
 a PDF that came with values in it, and for values you wrote with `validation` set to `NONE`. The scripts run in page order
 in an engine of their own, so a variable that a script set earlier isn't there. `message` is the text a script would have
 shown in an alert, or the viewer's own words about a date, and `null` when the rule gives none. It waits for writes on
-their way, and throws when the form couldn't be read. `validate()` only looks for empty required fields, and answers at
+their way, and throws when the form couldn't be read. An empty field is never in `invalid`. `validate()`
+only looks for empty required fields, and answers at
 once.
 
 Both count the same as filled in, and so does `empty` on a [fill item](#draw-on-top-of-fields-or-draw-them-yourself):
@@ -102,7 +108,9 @@ Both count the same as filled in, and so does `empty` on a [fill item](#draw-on-
 not read them. Before that it's `Idle` or `Loading`, and `Error` when reading failed: offer to try again with
 `refresh()`. The list of fields is empty in all of these, and `validate()` finds nothing missing, so ask for the status
 before you say that a PDF has no form. `form.field(ref)` returns one field, `form.field(widget)` the field a box
-belongs to, and `form.snapshot()` the whole form with its `formKind`: `NONE`, `ACROFORM` or `XFA`.
+belongs to, and `form.snapshot()` the whole form with its `formKind`: `ACROFORM`, `XFA`, or `NONE` for a PDF
+without a form, where `fields()` is empty. All of this needs only `doc.forms.read`, and the boxes don't need
+`doc.annotate.read` either.
 
 `form.fields(FormFilter(family = FormFieldFamily.SIGNATURE, page = page))` lists only the fields that match. `name` is
 the third filter, and you can use any of them alone. `form.widget(point, page)` gives the box under a point of the
@@ -117,8 +125,8 @@ page as a `FormWidgetHit` with its `field`, or `null`.
 | `readOnly`, `required` | The author's flags |
 | `placeholder`, `purpose`, `format` | What an empty field shows, what the field is for, and its date or time pattern |
 | `groupId`, `assignment` | [Who fills it in](#fill-in-a-form-for-several-people) |
-| `lockedBy` | The signature that locks it, or `null` |
-| `recovered` | The file lists the field wrongly. [Repair the form](build-forms.md#repair-a-form). |
+| `lockedBy` | The signature that locks it, or `null`. `source` is `FIELD_MDP` for a lock in the signature itself, and `LOCK` for one on the signature field that was signed. Locks from other PDF apps count too, with or without `readOnly`. |
+| `recovered` | The file lists the field wrongly. It fills in like any other, but other apps may not see it. [Repair the form](build-forms.md#repair-a-form). |
 | `widgets` | Its boxes on the pages |
 
 `family` is one of the seven kinds [below](#set-each-kind-of-value), or `UNKNOWN` for a type this version doesn't
@@ -134,11 +142,15 @@ read. `detail` holds:
 | `FormFieldDetailPushbutton` | `takesImage`: it's an image field. `hasImage`: it holds a picture, which any button can. |
 
 An option has the `label` people see, the `value` the form stores and you write, and `selected`. A checkbox's or radio
-button's box has a `toggle`, whose `exportValue` is what the form's data holds while that box is on.
+button's box has a `toggle`, whose `exportValue` is what the form's data holds while that box is on. Three
+members show how the PDF stores a value, and filling in never needs them: `hasValuesList`, the toggle's
+`onState`, and `valueEntry` in `fieldsJson`. No call gives the picture a PDF stores for a box in each state:
+render the page instead.
 
 Who created a field has no typed member. It's in the record JSON, `fieldsJson`, as `createdBy`,
-`createdAt` and `importedBy`. A viewer whose identity has no `userId` records neither the first nor
-the second. Nothing records who filled a field in.
+`createdAt` and `importedBy`, who brought the field in from another document while its creator was kept. The
+viewer writes them, and you can't. A field from another app has neither of the first two, and nor does one
+from a viewer whose identity has no `userId`. Nothing records who filled a field in.
 
 One field can have several boxes: a radio group has one per button, and a name can show on every page.
 `form.widgets(ref)` lists them with their page and `bounds`, in page space.
@@ -185,7 +197,8 @@ form.setValues(
 for `contact` above. In a radio group with `radiosInUnison`, an export value turns on every button that has it.
 
 A `setValues` call is one undo step, and its `applied` list includes fields that already had the
-value. `setValue` tells them apart: `APPLIED`, `UNCHANGED` or `REJECTED`.
+value. Its `skipped` is always empty: only `importValues` fills that. `setValue` tells them apart:
+`APPLIED`, `UNCHANGED` or `REJECTED`.
 
 A value the field can't hold throws `invalid-input` from `setValue` and lands in `failed` from
 `setValues`. That's an option or an export value the field doesn't have, a second choice in a
@@ -204,7 +217,8 @@ font the typed characters [don't show at all](https://github.com/MFB-Technologie
 `form.reset()` puts every field the user may fill in back to its default value, or empties it, and
 returns the ones that changed. That includes read-only fields, so a customer number your app wrote goes
 too. To keep those, pass the fields to reset yourself. `form.reset(listOf(ref))` resets only those, and throws
-`permission-denied` if one is locked. Push buttons, pictures and signatures stay as they are.
+`permission-denied`, with nothing reset, if one is locked or another signer's. Without a list, those are
+left out, and by a reset button in the form too. Push buttons, pictures and signatures stay as they are.
 
 ## Store values and fill them in later
 
@@ -227,7 +241,9 @@ for (failure in result.failed) println("${failure.name}: ${failure.error.message
 ```
 
 A name the form doesn't have, a field the user may not fill in and a value of the wrong type are
-skipped. An option that isn't in the list is in `failed`, and so is `null` for a radio group that must
+skipped. So is a field that's locked. `reason` is text for a log, such as `you may not fill in this field`,
+not a value to branch on. An option that isn't in the list is in `failed`, and so is `null` for a radio
+group that must
 keep a choice. If that group is empty already, ignore it. The rest is applied in one undo step.
 
 A checkbox is `true` or `false` in the JSON, and `true` checks its first box. When a checkbox has
@@ -266,9 +282,9 @@ keep those.
 
 | Event | When |
 | --- | --- |
-| `FormEventValueChanged` | A field's value changed: the user, your code, a script or an undo |
+| `FormEventValueChanged` | A field's value was written: by the user, your code, a script or an undo. `setValues`, `importValues` and `reset` send one per field. |
 | `FormEventValidationRejected` | The form [refused a value](#calculations-formats-and-refused-values) |
-| `FormEventFocusChanged` | The cursor went to another field, or left the form |
+| `FormEventFocusChanged` | The cursor went to another field, or left the form. `field` and `widget` say where it is, for a calendar that opens there. |
 | `FormEventFieldCreated`, `FormEventFieldUpdated`, `FormEventFieldDeleted` | A field was added, changed or removed |
 | `FormEventGroupsChanged`, `FormEventDesignGroupChanged` | The named groups, or who the next placed field is for |
 | `FormEventResynced` | The fields were read again: read what you show again too |
@@ -286,6 +302,8 @@ With it on, a change that needs more than one script
 [fails in this version](plugins.md#enable-pdf-javascript), so test your form before you turn it on. A text
 field with a date or time format is one of those, and `validateValues()` throws once one is filled in.
 A `reset` that fails this way changes nothing and returns an empty list. It doesn't throw.
+
+The first time the cursor enters a field, the script engine starts. Scripts see values that are still being written.
 
 The reader keeps a refused text in its box for the user to correct, until its page scrolls out of
 view. It doesn't show why, so tell the user yourself:
@@ -320,6 +338,9 @@ val form = viewer.form(document)
 return form.focusNext(FormFocusNextOptions(backward = backward, empty = true, wrap = true))
 ```
 
+`from` starts at a field you name instead of the one with the cursor, and
+`form.focus(ref, FormFocusOptions(select = true))` selects the text, so typing replaces it.
+
 It goes through the pages in order. Within a page the PDF decides, with the page's own tab order setting:
 
 | The PDF says | Order on the page |
@@ -335,7 +356,8 @@ each page. You can't read or change the setting here.
 In `PdfReader`, the keyboard's Next key goes to the next text field in this order, on another page too, and the view
 scrolls to it. A text field with several lines has no Next key. For screen readers each open text field also has
 Previous field and Next field actions. The Tab key of a hardware keyboard doesn't follow the form's order, so call
-`focusNext` from a key handler of your own if your users have one.
+`focusNext` from a key handler of your own if your users have one. No key brings back the old text of a box:
+leaving it writes what's there.
 
 For the arrow keys in a radio group, call `form.moveInGroup(widget, backward)` from such a key handler. It goes to the
 group's next button and chooses it. The button has to be a [control of your own](#draw-on-top-of-fields-or-draw-them-yourself)
@@ -365,10 +387,14 @@ signature locks. It includes read-only ones: a required total stays empty withou
 
 ## Fill in dates
 
+A `FormFieldFormatOther` is a format only the PDF's own script knows, such as a number's. Without PDF
+JavaScript such a field takes any text.
+
 A date field's `format` is a `FormFieldFormatDate` with a `pattern` such as `dd/mm/yyyy`, also for a date field made in
 Acrobat. The field
 refuses a date that doesn't exist, when the user types it or you write it with `setValue`. There's no call that formats or parses a date for you, so convert
-the pattern yourself when you write one.
+the pattern yourself when you write one. A dropdown with a date format is checked by the label it shows, and
+stores the option's value.
 
 The page shows the date in the pattern, but `form.value(ref)` and `exportValues` return the text as it
 was typed. The field takes more than its pattern: `3-1-26` is fine for `dd/mm/yyyy`, and so is a month's
@@ -395,7 +421,8 @@ fun dateText(date: Calendar, pattern: String): String {
 }
 ```
 
-`PdfReader` has no calendar. This composable adds a button to each text field that takes a date. A
+`PdfReader` has no calendar. This composable adds a button to each text field that takes a date. It calls
+`commitText` rather than `setValue`, because the text in an open editor would overwrite the picked day. A
 dropdown can have a date format too, and shows its own list. Call it from
 [`pageOverlay`](compose-reader.md#draw-over-a-page-and-take-its-touches) with the visible page and the
 session.
@@ -451,6 +478,50 @@ return viewer.form(document).setFieldImage(FormFieldRefFqn("applicant.photo"), p
 `setFieldImage` is one undo step and throws `invalid-input` for a button that takes no picture. To
 change the picture on an ordinary button, [design the form](build-forms.md#buttons-and-image-fields).
 
+Putting a picture in is filling in: it needs what `setValue` needs, so ask `canFill(ref)`. Where
+[signing locks filled-in fields](signing-flow.md#which-fields-finish-locks), an image field with a picture is one of them.
+
+`PdfReader` doesn't offer photos, and has no way to take a picture out. These buttons under each image field
+do both:
+
+<!-- sample: FormControls.kt#picture-button -->
+```kotlin
+val info = session.pageInfo(visiblePage) ?: return
+val items by (session.form ?: return).items(visiblePage.page).collectAsState()
+val context = LocalContext.current
+val scope = rememberCoroutineScope()
+var chosen by remember { mutableStateOf<FormFieldRef?>(null) }
+
+suspend fun put(field: FormFieldRef, picture: ByteArray?) {
+    try {
+        session.viewer.form(session.document).setFieldImage(field, picture)
+    } catch (e: PdfException) {
+        println("the picture wasn't changed: ${e.detail}") // it's neither PNG nor JPEG, say
+    }
+}
+
+val picker = rememberLauncherForActivityResult(PickVisualMedia()) { uri: Uri? ->
+    val field = chosen
+    if (uri != null && field != null) scope.launch {
+        val bytes = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }
+        if (bytes != null) put(field, bytes)
+    }
+}
+Box(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
+    for (item in items.filter { !it.disabled }) {
+        val control = item.control as? FormFillControlImage ?: continue
+        val box = visiblePage.localRect(item.bounds, info)
+        Row(Modifier.absoluteOffset(box.left.dp, box.bottom.dp)) {
+            TextButton(onClick = {
+                chosen = item.fieldRef
+                picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
+            }) { Text("Choose") }
+            if (control.hasImage) TextButton(onClick = { scope.launch { put(item.fieldRef, null) } }) { Text("Remove") }
+        }
+    }
+}
+```
+
 ## Fill in what you already know
 
 `form.prefill()` writes into empty text fields and dropdowns by their
@@ -476,7 +547,9 @@ form.setValues(entries)
 
 Set the identity with `ViewerConfigBuilder.identity`. The result's `skipped` list gives a reason:
 `FILLED`, `NO_VALUE`, or `FOR_ANYONE` for a field that anyone may fill in. A field
-assigned to nobody is filled.
+assigned to nobody is filled. The date is written in the field's pattern, or as `yyyy-mm-dd` when it has
+none. Read-only fields are filled too, and fields the user may not fill in are left alone. It's one undo
+step.
 
 ## Fill in a form for several people
 
@@ -506,13 +579,18 @@ The settings apply to every open document. A form that's on screen keeps its old
 still be filled in, until `refresh()` is called for its document. `resetSettings()` brings back the ones the plugin started
 with. These colors are drawn over the page and never saved in the PDF.
 
+Only fields this user fills in get a tint, an edge and a placeholder. The rest look as they do in the PDF
+and take no input: read-only ones, the day of signing among them, fields that are signed, locked or another
+person's, and kinds that `fillable` leaves out. `fillable` stops people and not your code, and `canFill`
+doesn't take it into account. To stop your code too, leave `doc.forms.fill` out of the viewer's scope.
+
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `validation` | `SCRIPTS` | With `NONE`, writing a value runs no scripts and checks no dates. A field still refuses a value it can't hold, and `validateValues()` still checks everything. |
 | `fillable` | `FormFillableAll` | What the user may fill in by hand: `FormFillableNone`, or `FormFillableKinds(families)`. Your code can still write. |
 | `fields.tint` | `0.16` | How strong a field's tint is, from 0 to 1 |
 | `fields.tintColor` | None | The tint of fields in no group. Without one they have no tint. |
-| `fields.anyoneTintColor` | `#0891b2` | The tint of fields for anyone |
+| `fields.anyoneTintColor` | `#0891b2` | The tint of fields for anyone. Without one they take `fields.tintColor`. |
 | `fields.border` | None | The edge of a field with no tint and no border of its own |
 | `fields.required` | None | The edge of a required field that's still empty |
 | `fields.color` | `#1f2a44` | Text while the user types |
@@ -560,7 +638,84 @@ Box(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
 You can't replace a single control: `PdfReader`'s form layer takes no builder for one. Either draw
 over it, or leave out the `FORMS` feature and draw every field yourself. Without that feature the reader has no
 form plugin, so add it with `configure = { it.interaction().form(FormConfig()) }`. `form.widgets(page)` returns
-the same items without the reader, so this works with Android views too.
+the same items without the reader, so this works with Android views too. Draw over a field, or put a tag or
+a button beside it, when the reader's control is nearly right. Draw them all yourself when it isn't: you
+then own the cursor, the errors and the screen reader texts. Either way only the screen changes, and the
+saved PDF and other apps show the field as before.
+
+A tag can also show a signer's name from `form.groups()`, or a check mark on a field that isn't `empty`.
+Keep it small, because the room beside a field shrinks with the page. For a menu or a card at one field,
+`form.widgetAnchor(widget)` gives its page and `bounds`.
+
+This tag leads to the next required field that's still empty:
+
+<!-- sample: FormControls.kt#next-tag -->
+```kotlin
+/** Calls [show] with the next required field that's still empty, now and after each change. */
+suspend fun followNextRequired(session: PdfReaderModel.Session, show: (FormFieldRef?) -> Unit) {
+    val form = session.viewer.form(session.document)
+    // Before the fields are read, nothing is missing.
+    form.refresh()
+    show(form.validate().missing.firstOrNull { !it.readOnly }?.fieldRef)
+    form.observeEvents().collect { show(form.validate().missing.firstOrNull { !it.readOnly }?.fieldRef) }
+}
+
+/** Call it from `pageOverlay` with the field [followNextRequired] found. */
+@Composable
+fun NextFieldTag(visiblePage: StageVisiblePage, session: PdfReaderModel.Session, next: FormFieldRef?) {
+    val info = session.pageInfo(visiblePage) ?: return
+    val items by (session.form ?: return).items(visiblePage.page).collectAsState()
+    val item = items.firstOrNull { it.fieldRef == next } ?: return
+    val scope = rememberCoroutineScope()
+    val box = visiblePage.localRect(item.bounds, info)
+    Box(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
+        BasicText(
+            "Next",
+            Modifier
+                .absoluteOffset(box.left.dp, (box.top - 20f).dp)
+                .background(Color.Yellow)
+                .clickable(role = Role.Button) { scope.launch { goTo(session, item.fieldRef) } },
+        )
+    }
+}
+
+/** Puts the cursor in a field, or brings its first box into view when it takes none. */
+suspend fun goTo(session: PdfReaderModel.Session, field: FormFieldRef) {
+    val form = session.viewer.form(session.document)
+    if (form.focus(field)) return
+    val box = form.widgets(field).firstOrNull() ?: return
+    session.viewer.stage(session.document).reveal(box.page, StageRevealOptions(rect = box.bounds))
+}
+```
+
+Collect `followNextRequired` in a `LaunchedEffect` for the session, and catch the `PdfException` it throws
+when the document closes. A button over each filled-in text box can empty it and keep the cursor there:
+
+<!-- sample: FormControls.kt#clear-button -->
+```kotlin
+val form = session.form ?: return
+val info = session.pageInfo(visiblePage) ?: return
+val items by form.items(visiblePage.page).collectAsState()
+val scope = rememberCoroutineScope()
+Box(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
+    for (item in items.filter { it.control is FormFillControlText && !it.disabled && !it.empty }) {
+        val box = visiblePage.localRect(item.bounds, info)
+        BasicText(
+            "✕",
+            Modifier
+                .absoluteOffset((box.right - 20f).dp, box.top.dp)
+                .semantics { contentDescription = "Clear ${item.label}" }
+                .clickable(role = Role.Button) {
+                    scope.launch {
+                        // Replaces the text in an open editor too.
+                        form.commitText("", item)
+                        form.focus(item)
+                    }
+                },
+        )
+    }
+}
+```
 
 | `FormFillItem` member | Use |
 | --- | --- |
@@ -573,8 +728,8 @@ the same items without the reader, so this works with Android views too.
 | `canFill` | Whether the user has the permission and no signature locks it, whatever `fillable` and read-only say |
 | `yours`, `required`, `empty` | Whether it's waiting for this user. It's `yours` when they may fill it in, it takes input and it still takes a value |
 | `groupId`, `assignment`, `purpose` | Whose field it is, and what belongs in it |
-| `placeholder`, `format` | What it shows while empty, and its date or time pattern |
-| `accent`, `lookJson` | The tint, and the border, background and font the author chose |
+| `placeholder`, `placeholderAlign`, `format` | What it shows while empty, the side of the box the value will stand on, and its date or time pattern. `placeholder` is the field's own text or its purpose's label, and `null` unless the box is `yours` and empty, with no mark in it. The side is one of the screen, also for right-to-left text. |
+| `accent`, `lookJson` | The tint, and the border, background and font the author chose. `accent` has a color and a strength, and is `null` when there's no tint or the box isn't `yours`. |
 
 | `control` | Draw | It holds |
 | --- | --- | --- |
@@ -597,6 +752,12 @@ After you write the value of a checkbox or radio button, call `form.activate(wid
 click does and writes nothing itself. A tap on a push button is `activate` alone. A tap on a signature or image box is
 `viewer.signatures(document).setTarget(item.fieldRef)`, unless the box is `disabled` or signed, and your app
 [puts the mark there](#draw-a-signature-without-a-certificate). Your signature box can also open a signing screen of its own instead.
+
+The [colors](#change-how-fields-look-and-what-can-be-filled-in) from `form.settings()` are yours to draw as
+well: `fields.required` around a required field that's empty, `fields.border` around a box with neither a
+border nor a tint, and `focus.color` around the one with the cursor. The reader's text boxes give the
+keyboard no autofill hint, so it offers no saved name or email address. In a text box of your own, make one
+from the item's `purpose`.
 
 Your controls also have to join the form's order, or `focusNext` and scripts skip them. Lend each one
 as a focus target, tell the form when it gets and loses the cursor, and write its value:
@@ -679,6 +840,9 @@ class FieldEditor(private val viewer: PdfViewer, private val document: DocumentI
 }
 ```
 
+Return `false` from `takesCursor()` for a control that takes no cursor, and `focusNext` passes it over.
+`focus(select = true)` asks your control to select its text too.
+
 Close what `bind` returns when the view goes away. A field that's off screen has no target
 yet. With the stage plugin, `focus` scrolls to it and waits up to two seconds for you to lend one.
 Without the plugin it returns `false`.
@@ -693,7 +857,8 @@ hear that a field is required, or its `hint`. Put that in the description when y
 
 In controls of your own, say `label`, then that the field is `required`, and the `hint` when there's one. A radio
 button's `label` names its option too, as in `Size: Large`, and the group's label or "Anyone" always comes last, in the
-viewer's language. `hint` is `null` except for the day of signing. For "2 of 3" on a radio button, take `position` and
+viewer's language. `hint` is `null` except for the day of signing, where it says "Filled in when you sign"
+in that language. For "2 of 3" on a radio button, take `position` and
 `size` from the `inGroup` of its `FormFillControlToggle`.
 
 ## Run a form kiosk
@@ -777,6 +942,87 @@ When the form can't be opened, `model.phase` is `Failed`; `start()` tries again.
 `validate()` only looks for empty required fields, which makes it cheap enough to run on every change.
 The answers hold no pictures or signatures, and this scope can't sign, so a required signature field
 isn't counted. A required image field is: [put its picture in](#put-a-picture-in-an-image-field) from your code.
+
+The screen around the kiosk shows the question being answered, lists what's missing, offers Clear once something is
+filled in, and thanks people after the send:
+
+<!-- sample: FormControls.kt#kiosk-screen -->
+```kotlin
+/** The screen around a [FormKiosk]. [scope] is the `ViewModel`'s, so a send outlives the screen. */
+@Composable
+fun KioskScreen(kiosk: FormKiosk, scope: CoroutineScope) {
+    val phase by kiosk.model.phase.collectAsState()
+    val session = (phase as? PdfReaderModel.Phase.Ready)?.session
+    val submitting by kiosk.submitting.collectAsState()
+    var question by remember(session) { mutableStateOf("") }
+    var missing by remember(session) { mutableStateOf(emptyList<FormField>()) }
+    var changed by remember(session) { mutableStateOf(false) }
+    var listing by remember(session) { mutableStateOf(false) }
+    var thanks by remember { mutableStateOf(false) }
+
+    LaunchedEffect(session) {
+        if (session == null) return@LaunchedEffect
+        try {
+            val form = session.viewer.form(session.document)
+            form.refresh()
+            val blank = form.exportValues()
+            suspend fun read(form: FormCapability) {
+                missing = form.validate().missing.filter { !it.readOnly }
+                changed = form.exportValues() != blank
+            }
+            read(form)
+            form.observeEvents().collect { event ->
+                if (event is FormEventFocusChanged) question = event.field?.let { it.alternateName ?: it.name }.orEmpty() else read(form)
+            }
+        } catch (e: PdfException) {
+            if (e.code != PdfException.Code.INSTANCE_CLOSED) throw e // the next person's form replaced this one
+        }
+    }
+
+    Box {
+        Column {
+            Text(question.ifEmpty { "Tap a field to answer it" })
+            PdfReader(kiosk.model, Modifier.weight(1f))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton(enabled = changed && !submitting, onClick = { scope.launch { kiosk.start() } }) { Text("Clear") }
+                Box {
+                    TextButton(enabled = missing.isNotEmpty(), onClick = { listing = true }) { Text("${missing.size} left") }
+                    DropdownMenu(expanded = listing, onDismissRequest = { listing = false }) {
+                        for (field in missing) DropdownMenuItem(
+                            text = { Text(field.alternateName ?: field.name) },
+                            onClick = {
+                                listing = false
+                                if (session != null) scope.launch { goTo(session, field.fieldRef) }
+                            },
+                        )
+                    }
+                }
+                Button(enabled = !submitting, onClick = {
+                    scope.launch {
+                        try {
+                            thanks = kiosk.submit()
+                        } catch (e: Exception) {
+                            question = "That didn't work. Please try again."
+                        }
+                    }
+                }) { Text("Submit") }
+            }
+        }
+        // A Surface takes the touches, so nothing under it can be filled in.
+        if (submitting || thanks) Surface(Modifier.matchParentSize()) {
+            Column(verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(if (thanks) "Thank you!" else "Sending…")
+                // The next person's empty form is already open behind this.
+                if (thanks) Button(onClick = { thanks = false }) { Text("Start") }
+            }
+        }
+    }
+}
+```
+
+`goTo` is the function from the [Next tag](#draw-on-top-of-fields-or-draw-them-yourself). `PdfReader` always
+has a button for its page thumbnails. For a screen without it, build one from `StageReader` and a
+`FormLayer`, as in [Compose the pieces](compose-reader.md#compose-the-pieces).
 
 ## Design fields
 
@@ -1136,6 +1382,9 @@ signatures.observeEvents().collect { event ->
 | `FINISH` | Is drawn in. `finish` seals it later. |
 | `ASK` | Isn't drawn. `SignatureEventSignRequested` arrives, and your app decides. |
 
+`place` returns which of these happened: `SignaturePlaceResultSigned`, `SignaturePlaceResultFilled` or
+`SignaturePlaceResultRequested`. `SignaturePlaceResultPlaced` is for a mark put freely on a page.
+
 With `ASK`, your app answers with a dialog of its own. In this sample, `ask` shows it and returns the choice. When your app
 does nothing, nothing happens to the field.
 
@@ -1159,10 +1408,19 @@ signatures.observeEvents().collect { event ->
 ```
 
 A tap on an image field makes it the target too, and `place` puts the mark in as its picture
-whatever the mode. If your form has image fields, check which kind `askForMark` was given.
+whatever the mode. That's filling in, so it needs `canFill`, never signs or asks, and is one undo step. A
+push button that isn't an image field throws `invalid-input`. If your form has image fields, check which
+kind `askForMark` was given.
 
 `signatures.fill(field, mark)` draws a mark in whatever the mode, and `signatures.clearField(field)`
 takes it out again.
+
+<!-- sample: SigningOptions.kt#fill-mark -->
+```kotlin
+if (!viewer.form(document).canFill(field)) return
+val signatures = viewer.signatures(document)
+if (bytes != null) signatures.fill(field, SignatureMarkSource(bytes)) else signatures.clearField(field)
+```
 
 > Important: A drawn mark proves nothing about who made it or whether the document changed since.
 > The field still counts as unsigned: it stays in `unsignedFields()`, and `validate()` has no
@@ -1193,6 +1451,8 @@ when (val result = signatures.finish()) {
 A required field that's still empty, or a signature field with no mark in it, comes back in
 `missing`, and nothing is signed. With the Compose form layer, call `session.form?.finish()`
 instead, as [described below](#save-or-sign-with-open-editors).
+
+`finish` works in every mode. `FINISH` only decides that a placed mark is drawn and waits.
 
 [Build a signing flow](signing-flow.md) has the steps `finish` takes, the fields it locks, its errors,
 and several signers on one document.
