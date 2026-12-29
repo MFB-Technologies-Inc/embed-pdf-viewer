@@ -99,7 +99,7 @@ Each kind's draft has the ones that apply to it.
 | `opacity` | 0 to 1, for the whole annotation | 1 |
 | `strokeWidth` | The line's width in points | 1 |
 | `borderStyle` | `SOLID` or `DASHED` | `SOLID` |
-| `dashArray` | Dash and gap lengths in points | `[3, 3]` when dashed |
+| `dashArray` | Dash and gap lengths in points. It shows only with `borderStyle = DASHED`: on a `SOLID` border it's kept and draws nothing. Don't clear it on a dashed border: the engine then draws 3 on and 3 off, but Acrobat draws the line solid. | `[3, 3]` when dashed |
 | `cloudyIntensity` | How large the bumps of a cloudy border are, above 0. Rectangles, ellipses, polygons and text boxes only. A text box keeps the value, but its border is drawn as a plain line. | no cloud |
 | `rotation` | Degrees clockwise | none |
 | `blendMode` | How it mixes with the page under it | `NORMAL`; `MULTIPLY` for a highlight, so the text stays readable |
@@ -154,6 +154,38 @@ for (ref in annotations.drafts.createFromSelection(ToolId.REPLACE_TEXT)) {
 The two are one group, so people select and delete them together. Neither can be moved. `ToolId.INSERT_TEXT` makes
 only the caret, at the end of the selection. Nothing changes the page's own text: a suggestion is a
 comment for whoever edits the original.
+
+Without a selection, create the parts yourself. The two intents and the strikeout's `reply` are what make PDF apps
+treat them as one suggestion:
+
+<!-- sample: AnnotationTypes.kt#suggest-from-code -->
+```kotlin
+val annotations = viewer.annotations(document)
+// An insertion: a caret that stands at the bottom of the line, centered between the two letters.
+annotations.create(
+    CaretAnnotationDraft(box = Rect(at.x - 4, at.y - 8, 8.0, 8.0), contents = Nullable.Value("not ")),
+    page,
+)
+// A replacement: a caret with the new words at the end of the old ones, and the old ones struck out.
+val end = oldText.lowerRight
+val caret = annotations.create(
+    CaretAnnotationDraft(
+        box = Rect(end.x - 4, end.y - 8, 8.0, 8.0),
+        intent = Nullable.Value(AnnotationCaretIntent.REPLACE),
+        contents = Nullable.Value(newWords),
+    ),
+    page,
+)
+annotations.create(
+    StrikeoutAnnotationDraft(
+        quadPoints = listOf(oldText),
+        intent = Nullable.Value(AnnotationStrikeoutIntent.STRIKEOUT_TEXT_EDIT),
+        common = AnnotationCommonFields(reply = Nullable.Value(AnnotationReply(caret, AnnotationReplyType.GROUP))),
+    ),
+    page,
+)
+```
+The caret carries the suggestion: its words, author, replies and review states. The strikeout is only a part of it.
 
 ## Draw shapes and lines
 
@@ -228,6 +260,16 @@ viewer.annotations(document).create(
 
 `strokeWidth` has to be above 0 here. Ink has no fill, and no pressure: a stroke has one width.
 
+For a highlighter stroke, start from the highlighter tool:
+
+<!-- sample: AnnotationTypes.kt#ink-highlighter -->
+```kotlin
+viewer.annotations(document).create(
+    InkAnnotationDraft(inkList = strokes, intent = Nullable.Value(AnnotationInkIntent.INK_HIGHLIGHT)),
+    page,
+    tool = ToolId.INK_HIGHLIGHT, // its color, width and blend mode
+)
+```
 ### Turned shapes
 
 `rotation` turns a shape clockwise about its middle, as it shows on the page. `box` is the shape
@@ -367,6 +409,13 @@ annotations.update(
 `AnnotationCalloutLine.Straight` leaves out the bend. When you move or turn the box without giving a
 line, the end at the box follows it.
 
+`box` is only the text box, and `rect` takes in the line and its arrow too. `lineEnding` is drawn at the point the
+callout is about, and there's none by default.
+
+A draft with a `calloutLine` gets the callout intent by itself. To turn a plain box into a callout later, send both in
+one patch: `calloutLine`, and `intent = Nullable.Value(AnnotationFreeTextIntent.FREE_TEXT_CALLOUT)`. The line without
+that intent throws `invalid-input`. `freeText.intent` tells the two apart: `free-text-callout` or `free-text`.
+
 ### Style part of the text
 
 `richText` holds paragraphs, and each paragraph holds runs of text with their own style:
@@ -411,8 +460,10 @@ paragraph can have `properties` of its own.
 | `color` | `"#rrggbb"` | body, run |
 | `decoration` | `["underline"]`, `["line-through"]` or both | body, run |
 | `script` | `"normal"`, `"sub"` or `"super"` | body, run |
-| `letterSpacing`, `horizontalScale` | spacing and width of the letters | body, run |
-| `align`, `dir` | alignment and reading direction | body, paragraph |
+| `letterSpacing` | extra points after each character, 0 for normal | body, run |
+| `horizontalScale` | how wide the letters are, as a factor: 1 for normal | body, run |
+| `align` | `"left"`, `"center"`, `"right"` or `"justify"` | body, paragraph |
+| `dir` | the reading direction, `"ltr"` or `"rtl"` | body, paragraph |
 
 What a change through `annotations.update` does to the styles depends on what you send:
 
@@ -509,6 +560,53 @@ icon it doesn't know from another app reads as `PUSH_PIN`.
 `file` also has the MIME type, the description, an MD5 and two dates. Files from other apps often
 leave the dates out, and they're `null` then. `readAttachment` needs `doc.download`. Attaching needs
 the right to create annotations, not `doc.attachments.modify`.
+
+A button that saves the file where the user says:
+
+<!-- sample: AnnotationTypes.kt#save-attached -->
+```kotlin
+@Composable
+fun SaveAttachedFile(session: PdfReaderModel.Session, ref: AnnotationRef) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult // the user backed out
+        scope.launch {
+            try {
+                val bytes = session.viewer.annotations(session.document).drafts.readAttachment(ref)
+                withContext(Dispatchers.IO) {
+                    val out = context.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("can't write $uri")
+                    out.use { it.write(bytes) }
+                }
+            } catch (e: PdfException) {
+                Log.w("Reader", e.detail) // no doc.download, say. The new file stays empty.
+            } catch (e: IOException) {
+                Log.w("Reader", "not saved", e)
+            }
+        }
+    }
+    BasicText(
+        "Save file",
+        Modifier
+            .clickable {
+                scope.launch {
+                    try {
+                        val file = session.viewer.annotations(session.document).get(ref)?.fileAttachment?.file ?: return@launch
+                        // The name comes from the PDF and can hold a path: keep the last part.
+                        save.launch(file.name.substringAfterLast('/').substringAfterLast('\\').ifBlank { "attachment" })
+                    } catch (e: PdfException) {
+                        Log.w("Reader", e.detail)
+                    }
+                }
+            }
+            .padding(12.dp),
+    )
+}
+```
+The name, type and description can change, but only as JSON:
+`annotations.update(ref, """{"file": {"name": "loads-2.csv", "mimeType": "text/csv"}}""")`. Send all you want to
+keep: a member you leave out of `file` is removed, as the description is here, and without `name` the call throws
+`invalid-input`.
 
 You can't replace the bytes: delete the annotation and attach the new file. `duplicate` copies an
 attachment with its file, up to [50 MiB](import-export.md#limits).
