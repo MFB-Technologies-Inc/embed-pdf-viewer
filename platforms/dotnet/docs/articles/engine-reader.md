@@ -96,7 +96,10 @@ installed font can still be used instead, so the same page can look different on
 Page geometry is in PDF points from the top left of the page's crop box, with y growing
 downward, and in `double` throughout. A page's size is never swapped for its `/Rotate`: rotation
 and `UserUnit` stay separate values on <xref:EmbedPDF.Engine.PageInfo>. The same type has the page's
-`Label`, its `TabOrder`, and `PdfCropBox` in the file's own numbers.
+`Label`, its `TabOrder`, and `PdfCropBox` in the file's own numbers. `Boxes` has the media, crop, bleed,
+trim and art boxes in page space. The crop box is where page space starts, so it's always at 0, 0, and
+the media box can start at a negative position. A box the file leaves out has its default from the PDF
+standard: the media box for the crop box, and the crop box for the other three.
 
 A page has two names. <xref:EmbedPDF.Engine.PageIndex> is its position from 0, and
 `PageInfo.Reference` is its PDF object number, which doesn't shift when pages before it move.
@@ -112,6 +115,9 @@ Multilingual Plane takes one slot and two UTF-16 units. Convert with
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/EngineReader.cs#geometry)]
 
+Each run of the geometry has its text's `Rotation`, in degrees clockwise. The viewer gives only a
+segment's `Quad`, from which you'd work out the angle yourself.
+
 To lay out a page at a zoom on a display, <xref:EmbedPDF.Engine.PageTransforms> does the
 rounding and rotation math the viewer does. Fold a `UserUnit` other than 1 into its scales; it
 doesn't apply it for you.
@@ -125,7 +131,8 @@ background. A render leaves out the page's own rotation unless you pass it:
 
 <xref:EmbedPDF.Engine.RgbaImage> is RGBA8 with straight alpha, rows `Stride` bytes apart. It owns
 its bytes, so it stays valid after you dispose the document and the engine. `Area` says which
-part of the page, in page space, the image shows.
+part of the page, in page space, the image shows. With `RenderBackground.Transparent`, alpha is 0
+wherever the page draws nothing, which the viewer can't do.
 
 ## Search
 
