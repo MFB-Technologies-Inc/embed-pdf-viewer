@@ -105,9 +105,13 @@ Marking a redaction, placing a stamp and drawing a measurement each make an anno
 the right to create one. <xref:EmbedPDF.DocumentPermission> has a constant for each name in the table.
 
 No other permission includes `doc.annotate.import`, `doc.forms.import`, `doc.forms.script` or
-`doc.sign.certify`. A list has to name them, or be `["*"]`. Give the first one with care: it lets the
-holder add annotations in someone else's name. The right to put an annotation or a field in another
-group isn't included either: see `set-group` [below](#let-people-change-only-their-own-annotations).
+`doc.sign.certify`. A list has to name them, or be `["*"]`. Give the first one with care: it lets
+the holder add annotations in someone else's name. And give `doc.forms.script` only to people you
+would let write code for your users: a script or a submit button in a field works for everyone who
+opens the file later. It can change what they type, and in another PDF app it can send their
+answers to any address. The default scope, `null`, has it. The right to put an annotation or a
+field in another group isn't included either: see `set-group`
+[below](#let-people-change-only-their-own-annotations).
 
 ### Applying redactions isn't checked
 
