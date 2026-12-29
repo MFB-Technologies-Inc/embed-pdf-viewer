@@ -14,6 +14,11 @@ struct FormKiosk: View {
     features: [.forms],
     configure: { $0.scope(["doc.open", "doc.render", "doc.forms.read", "doc.forms.fill"]) })
   @State private var progress = ""
+  /// The required fields that still need an answer.
+  @State private var missing: [FormField] = []
+  /// The name of the field with the cursor.
+  @State private var question: String?
+  @State private var isDone = false
   @State private var problem: String?
   @State private var busy = false
   /// The answers the form refused, by field name, each until its field takes another one.
@@ -26,15 +31,37 @@ struct FormKiosk: View {
 
   var body: some View {
     PDFReaderView(model: reader)
+      .safeAreaInset(edge: .top) {
+        // Always there, so that the page doesn't move when the cursor enters a field.
+        Text(question ?? " ").font(.headline).padding().frame(maxWidth: .infinity).background(.bar)
+      }
+      .overlay {
+        if isDone {
+          VStack(spacing: 16) {
+            Text("Thank you!").font(.largeTitle)
+            Button("Start") { visitor += 1 }.buttonStyle(.borderedProminent)
+          }
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+          .background(.background)
+        }
+      }
       .safeAreaInset(edge: .bottom) {
         HStack {
           Text(problem ?? progress)
           Spacer()
+          Button("Clear") { visitor += 1 }
+          Menu("Missing") {
+            ForEach(missing, id: \.fieldRef) { field in
+              Button(field.alternateName ?? field.name) { act { try await show(field, $0, $1) } }
+            }
+          }
+          .disabled(missing.isEmpty)
+          .fixedSize()
           Button("Next empty field") { act { try await nextEmptyField($0, $1) } }
           Button("Submit") { act { try await send($0, $1) } }
             .buttonStyle(.borderedProminent)
         }
-        .disabled(busy)
+        .disabled(busy || isDone)
         .padding()
         .background(.bar)
       }
@@ -57,14 +84,16 @@ struct FormKiosk: View {
 
   /// Opens the form and keeps the count of required fields right.
   private func run() async {
-    (refused, writeFailed, isAsking, problem) = ([:], false, false, nil)
+    (refused, writeFailed, isAsking, problem, question) = ([:], false, false, nil, nil)
     await reader.open(blankForm, name: "Registration")
     guard case let .ready(session) = reader.phase,
       let form = try? await session.viewer.form(for: session.document)
     else { return }
     let events = form.events
+    try? await form.updateSettings(FormSettingsPatch(fillable: .all))
     try? await form.refresh()
     await count(form)
+    isDone = false
     for await event in events {
       switch event {
       case let .valueChanged(field, _):
@@ -72,6 +101,7 @@ struct FormKiosk: View {
         problem = nil
         await count(form)
       case .resynced: await count(form)
+      case let .focusChanged(field, _): question = field.map { $0.alternateName ?? $0.name }
       case let .validationRejected(field, messages):
         // With JavaScript on, `messages` isn't a reason to show: use only a text of your own.
         let reason = messages.first ?? "That value doesn't fit."
@@ -84,6 +114,7 @@ struct FormKiosk: View {
 
   private func count(_ form: FormCapability) async {
     guard let check = try? await form.validate() else { return }
+    missing = check.missing
     let done = check.required.count - check.missing.count
     progress = "\(done) of \(check.required.count) required fields filled in"
   }
@@ -115,8 +146,10 @@ struct FormKiosk: View {
     }
     // Doesn't say which box is checked in a checkbox field with several.
     try await submit(try await form.exportValues())
-    // Opening the blank form again leaves nothing of this person's behind.
-    visitor += 1
+    // "Start" opens the blank form again, which leaves nothing of this person's behind.
+    isDone = true
+    try? await form.updateSettings(FormSettingsPatch(fillable: FormFillable.none))
+    try? await form.refresh()
   }
 
   private func show(

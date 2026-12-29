@@ -18,7 +18,8 @@ try await settings.updateSettings(
     toolsJson: """
       [{"id": "form-iban", "extends": "form-text",
         "field": {"placeholder": "NL12 ABCD 0123 4567 89", "required": true},
-        "clickCreate": {"width": 220, "height": 24}}]
+        "clickCreate": {"width": 220, "height": 24}},
+       {"id": "signer-date-signed", "field": {"format": {"kind": "date", "pattern": "dd/mm/yyyy"}}}]
       """))
 // snippet.end
 
