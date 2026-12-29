@@ -69,6 +69,9 @@ part of the page, so a fit leaves space for it, and going to a page shows its la
 endless canvas. The cost is that they can lose the pages, so give them a way back, such as
 ``StageCapability/resetView()``. Going to a page still lands where it does otherwise.
 
+With `bounded` on, a drag in the package's reader still stretches a little past the end and springs back. A view of your own gets the same
+with ``StageCapability/beginGesture(elastic:)`` set to `true`, and ``StageCapability/endGesture()`` when the finger lifts.
+
 ### Rules for narrow and wide views
 
 A `StageResponsiveRule` applies settings while the stage's view matches a size or an orientation.
