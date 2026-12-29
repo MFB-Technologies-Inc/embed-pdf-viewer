@@ -275,7 +275,7 @@ The verdict's `longTerm` says where a signature stands:
 |---|---|---|
 | `.noTimestamp` | No timestamp you trust covers the signature | Set a `timestampAuthority` when you sign, and trust its root |
 | `.untrusted` | A certificate doesn't lead to one you trust | Add its root to your trust anchors |
-| `.noAnswer` | The file has no answer about a certificate, and none came | Try again later |
+| `.noAnswer` | The file has no answer about a certificate | Read the error's `detail`: the issuer may not have answered, or have said that it's withdrawn |
 | `.revoked` | A certificate was withdrawn | Nothing |
 
 `addValidationInfo` fails for the same reasons, and then stores nothing. An answer can stay missing for good: the
@@ -797,8 +797,9 @@ what is trusted:
 Adobe's files take another function, `readAdobeTrustList` from `@embedpdf/core-trust-lists/adobe`. It returns the
 entries in `lists[0].identities`, and a file it refused in `failed`. Let `trustList(snapshot, { lists: ['adobe/approved'] })`
 answer from it, as the route above does for the EU's, because it applies the limits of each entry. The answer then also has `candidates` and `restrictions`, and
-anchors with `policies` and `policiesOn`. The route and the provider above leave those out, so add them to both: without them, a signer Adobe
-limits can read `.trusted`.
+anchors with `policies` and `policiesOn`. The route above leaves `candidates` and `restrictions` out, and the provider all four. Add them, with
+their certificates as base64 again: without them, a signer Adobe limits can read `.trusted`. In the provider, also give an
+anchor whose source has the `kind` `adobe-approved` the source `.adobeApproved`.
 
 To answer from the entries yourself instead, send them like this:
 

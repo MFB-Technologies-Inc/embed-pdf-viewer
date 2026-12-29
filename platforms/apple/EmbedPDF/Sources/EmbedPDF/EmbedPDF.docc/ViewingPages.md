@@ -128,7 +128,7 @@ zooms:
 
 The `zoom` setting takes the same modes as a `ZoomSpec`, so `StageConfig` can set the opening zoom. A spec can also be a
 `.level(level:)`, or `.pageWidth(pageWidth:)` or `.pageHeight(pageHeight:)`: the size in view points of a page, or of a spread,
-whatever the size of the view. In a document with several sizes it's the largest that gets it. That suits a grid of small pages.
+whatever the size of the view. In a continuous flow of several sizes it's the largest that gets it. That suits a grid of small pages.
 
 ``StageCapability/zoomLevel()`` and ``StageCapability/zoomMode()`` read them back.
 ``StageCapability/canZoomIn()`` and ``StageCapability/canZoomOut()`` are `false` at `maxZoom` and `minZoom`,

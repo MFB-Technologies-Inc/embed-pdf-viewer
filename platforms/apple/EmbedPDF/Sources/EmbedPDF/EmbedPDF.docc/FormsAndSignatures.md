@@ -322,6 +322,7 @@ and shows a calendar under a date field once the cursor is in it:
 @Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/AddToFormFields", slice: "overlay")
 
 The calendar writes with `commitText(_:for:)`, since text still in the open editor would otherwise overwrite the day.
+The field keeps the cursor after Set or Close, so the calendar comes back only once people have been in another field.
 Other tags work the same way: the signer's name from the item's `groupId`, or a check mark once a field isn't `empty`.
 
 To lead people through a long form, tag only the next empty required field, as a button. In `FormLayer` only a text box

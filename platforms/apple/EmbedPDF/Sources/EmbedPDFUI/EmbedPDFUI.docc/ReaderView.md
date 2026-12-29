@@ -203,8 +203,16 @@ page's turn, but a view that should turn with the page is yours to rotate. This 
 
 @Snippet(path: "EmbedPDF/Snippets/ReaderView/PinsOnPages")
 
-A menu at a
-selected annotation is one use; the `EmbedPDF` article on annotation tools has it.
+> Important: A tap on a button in the page overlay also reaches the page
+> ([#237](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/issues/237)). It can clear the selection, select an
+> annotation or open a link, so a menu that acts on the selection often finds nothing. Put buttons in an `.overlay` over
+> the whole ``PDFReaderView``, or build the reader from ``StageReaderView`` and claim their place with `overlayTakesTap`.
+
+For a menu, the page overlay holds only a clear view that marks the place. The `EmbedPDF` articles on text and on annotation
+tools each have one that does this.
+
+SwiftUI can miss a change of `@State` that only the overlay's closure reads. Capture the value, as in
+`{ [next] page, session in`, and the overlay is drawn again.
 
 ## Form input
 

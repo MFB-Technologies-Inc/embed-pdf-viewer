@@ -107,12 +107,12 @@ private struct OwnTextField: View {
     .accessibilityHint([item.required ? "Required" : nil, item.hint].compactMap { $0 }.joined(separator: ". "))
     .focused($isFocused)
     .onSubmit { Task { await write() } }
-    .onChange(of: isFocused) {
+    .onChange(of: isFocused) { _, entered in
       Task {
         // Write first, so an action on leaving the field sees the new value.
-        if !isFocused { await write() }
+        if !entered { await write() }
         if let widget = item.annotationRef {
-          try? await form.notifyWidgetEvent(item.fieldRef, widget: widget, event: isFocused ? .focus : .blur)
+          try? await form.notifyWidgetEvent(item.fieldRef, widget: widget, event: entered ? .focus : .blur)
         }
       }
     }

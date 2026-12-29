@@ -34,7 +34,7 @@ struct VerificationInformation: View {
       // `detail` is English and says why this call failed. `missing` is what the file still lacks.
       let missing = try? await signatures.validate(verdict.signature.field).longTerm.missing
       message = switch missing?.first?.reason {
-      case .noAnswer: "The file has no answer about a certificate yet: \(error.detail)"
+      case .noAnswer: "A certificate couldn't be confirmed: \(error.detail)"
       case .revoked: "A certificate was withdrawn."
       case .untrusted: "A certificate doesn't lead to one you trust."
       case .noTimestamp: "The signature has no timestamp you trust."
