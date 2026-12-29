@@ -254,9 +254,10 @@ Entries only add. A permission you name is granted whatever the PDF says, so
 `listOf("pdf.permissions", "doc.text.copy")` copies text out of a file that forbids it. There's no
 entry that takes something away: to leave annotating out, list what you do want.
 
-A signature can take rights away again, `*` included. A certified document, or one with a field lock
-that has a `permission`, refuses changes that would break it, applying redactions included, and every signed one refuses
-`doc.download.flattened`.
+A signature can take rights away again, `*` included. A certified document, or one whose first signature
+has a [field lock](signatures.md#lock-fields) with a `permission`, refuses page edits, applying redactions, and changes
+to attachments, the outline and the form's design. Levels 1 and 2 refuse more. A lock without a `permission` refuses
+only writing to the fields it covers. Every signed document refuses `doc.download.flattened`.
 `allows` and the `can` calls already count that. See
 [What signatures still allow](signatures.md#what-signatures-still-allow).
 

@@ -167,8 +167,8 @@ doesn't have throws `not-found`.
 | `"restore"`, the default | as they were | `doc.annotate.modify`, `doc.annotate.import` and `annotations:create` |
 | `"stamp"` | the viewer's user, now, with new names | `annotations:create`, and the right to use the group of an annotation that's in one |
 
-A stamped annotation stays in the group it was exported from, and one without a group gets the user's own. When that isn't the user's own group, the
-import needs a [right for that group](permissions.md#groups), and without it the whole call throws
+A stamped annotation without a group gets the user's own. One that has a group stays in it, and when that isn't the
+user's own, the import needs a [right for that group](permissions.md#groups). Without it the whole call throws
 `permission-denied`.
 
 Use `restore` to load what you stored, and `stamp` when a user copies annotations into another

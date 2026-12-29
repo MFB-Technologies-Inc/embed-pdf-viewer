@@ -401,8 +401,8 @@ changes and has to be opened over the original file, so it's no way to share a r
 either. [Save a PDF or just its edits](opening-and-saving.md#save-a-pdf-or-just-its-edits) compares
 the three.
 
-A signed document refuses a rewrite, because it would break the signatures. With only ordinary signatures
-it doesn't refuse the apply, which breaks them all the same and can't be undone. Redact before you sign.
+A signed document refuses a rewrite, because it would break the signatures. Unless a
+certification or a field lock forbids it, it doesn't refuse the apply, which breaks them all the same and can't be undone. Redact before you sign.
 
 The file you opened isn't touched. The original on the device, in the document provider or on your
 server still has everything, and so does any copy you made of it. Replacing or deleting those is up

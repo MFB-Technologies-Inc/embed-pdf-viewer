@@ -449,7 +449,10 @@ suspend fun totalFor(context: Context, form: ByteArray, quantity: String, isScri
 documents opened afterwards.
 
 > Important: A script that runs past its time budget, 50 ms by default, is abandoned. All the scripts of one
-> write to a form share that time, so give a form with many a larger `budget` in `ActionsJavaScriptConfig`. On a WebView
+> write to a form share that time, so give a form with many a larger `budget` in `ActionsJavaScriptConfig`.
+> `ActionsScriptBudget` has no defaults of its own. To raise only the time, pass `maxExecutionMs = 200u`, say, and repeat the
+> defaults for the rest: `maxMemoryBytes = 16_777_216uL`, `maxStackBytes = 524_288uL`, `maxEffects = 256u` and
+> `maxOutputBytes = 1_048_576uL`. On a WebView
 > whose sandbox can't stop a running script, that script runs on, and the viewer reports
 > `unsupported` once through `observeReportedErrors()`. Memory and stack budgets aren't enforced.
 > The sandbox's own limits apply.
