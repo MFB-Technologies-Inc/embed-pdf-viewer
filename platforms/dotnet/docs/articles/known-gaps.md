@@ -30,7 +30,7 @@ The viewer has no way to register a font, set a fallback font or list the fonts 
 New text in a text box, a form field or a redaction label uses the 14 fonts every PDF reader has,
 and any other `FontFamily` throws `invalid-input`. The exception is a run of rich text, which can
 name [a font the PDF embeds](drawing-tools.md#style-words). Kerning and ligatures are never applied
-to new text, and there's no setting for them.
+to new text, and there's no setting for them, or for how much of a font a save puts into the PDF.
 
 > [!IMPORTANT]
 > Those fonts cover Western European text only. Hebrew, Arabic, Chinese, Japanese, Korean, Greek,
@@ -121,6 +121,9 @@ search, select or redact by search.
 
 - Controls. The packages draw no form controls. The form tells you what goes where, and
   [your app draws them](forms-and-signatures.md#draw-your-own-controls).
+- A list of what's left to fill in. No call lists it for the whole document. `GetFillItemsAsync` gives
+  one page's fields, each with `CanFill`, `Required` and `Empty`, so go through the pages.
+  `FocusNextAsync` can skip the filled fields, but not the optional ones.
 - Dates. A field's date pattern is a string. No call formats or parses a date with it.
   [Convert the pattern](designing-forms.md#dates-and-times) to a .NET one yourself.
 - XFA. The viewer never runs an XFA form. Regular fields in the same file still work.
@@ -133,6 +136,10 @@ search, select or redact by search.
 - Signing without a field, facts under the signer's key and timestamps on other data. None has a call.
   [What a signing can't do on .NET](signature-workflows.md#what-a-signing-cant-do-on-net) says what
   to do instead.
+- The time of signing. It comes from the machine's clock, and no option sets it.
+  [A timestamp](signature-workflows.md#keep-a-signature-checkable-for-years) proves one.
+- Earlier versions of a document. [`ReadRevisionAsync`](forms-and-signatures.md#see-what-changed-after-signing)
+  gives the version a signature sealed. No call reads any other.
 - Test certificates. No test certificate authority or timestamp service is included.
   [Test without a certificate authority](signature-workflows.md#test-without-a-certificate-authority)
   shows how to make a certificate.
