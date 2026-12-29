@@ -558,9 +558,8 @@ The overlay takes no touches and adds no semantics. Pass it `color`, `activeColo
 override the settings.
 
 > Note: Colors accept CSS hex, `rgb()`, `rgba()`, or a basic color name. An unrecognized
-> value uses the plugin's default for that slot. Below API 29 most blend modes, multiply included,
-> paint the plain color over the text: [set `DARKEN`](appearance.md#change-the-colors-on-the-page) if you
-> support those versions. The model reads highlight settings on each state revision, which adds
+> value uses the plugin's default for that slot. Below API 29 only some blend modes are drawn, and
+> [the others multiply](appearance.md#change-the-colors-on-the-page). The model reads highlight settings on each state revision, which adds
 > an engine call during scrolling.
 
 ## Draw over a page and take its touches
