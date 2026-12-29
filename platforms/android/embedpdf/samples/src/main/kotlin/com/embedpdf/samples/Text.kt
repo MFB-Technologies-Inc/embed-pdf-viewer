@@ -21,6 +21,8 @@ import com.embedpdf.SearchRevealOptions
 import com.embedpdf.SearchRevealPatch
 import com.embedpdf.SearchScrollBehavior
 import com.embedpdf.SearchSettingsPatch
+import com.embedpdf.SelectionCapability
+import com.embedpdf.SelectionInputRange
 import com.embedpdf.SelectionTextPosition
 import com.embedpdf.SelectionTextRange
 import com.embedpdf.search
@@ -231,3 +233,31 @@ suspend fun placeSelectionControls(viewer: PdfViewer, document: DocumentInfo) {
     println("menu at $menuAt, handles at $startAt and $endAt")
     // endregion
 }
+
+/** Selects from the middle of one page into another. */
+suspend fun selectAcrossPages(viewer: PdfViewer, document: DocumentInfo, firstPage: PageRef, lastPage: PageRef) {
+    // region select-pages
+    val range = SelectionTextRange(
+        start = SelectionTextPosition(firstPage, 120),
+        end = SelectionTextPosition(lastPage, 35), // character 34 is the last one selected
+    )
+    viewer.selection(document).select(SelectionInputRange(range))
+    // endregion
+}
+
+// region drag-handle
+/** Moves one end of the selection along [moves], points on their pages. The other end stays. */
+suspend fun dragHandle(selection: SelectionCapability, isStart: Boolean, moves: Flow<Pair<PageRef, Point>>) {
+    val ends = selection.snapshot()
+    val fixed = (if (isStart) ends.end else ends.start) ?: return
+    val middle = Point(fixed.rect.x + fixed.rect.width / 2, fixed.rect.y + fixed.rect.height / 2)
+    selection.ensureLoaded(fixed.page)
+    var began = false
+    try {
+        withContext(NonCancellable) { began = selection.beginGesture(middle, fixed.page) }
+        if (began) moves.collect { (page, point) -> selection.extend(point, page) }
+    } finally {
+        if (began) withContext(NonCancellable) { selection.endGesture() }
+    }
+}
+// endregion

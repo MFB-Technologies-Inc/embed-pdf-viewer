@@ -85,7 +85,18 @@ val last = search.hits().lastIndex
 if (last >= 0) search.goToHit(last)
 ```
 
-`SearchModel` has the same `hits` as state for a Compose or View list. Nothing in the SDK reacts to a
+The session also keeps what a search bar shows:
+
+| Call | What it gives |
+|---|---|
+| `query()` | The last `SearchQuery` with its options, or `null` after a clear |
+| `status()` | `IDLE`, `SEARCHING`, `COMPLETE`, `CANCELLED` or `ERROR` |
+| `activeHitIndex()` | The active hit's place from 0, or `null` without one. With `hitCount()` it makes "3 of 12" |
+| `progress()` | `pagesSearched` and `pageCount`, at any time |
+| `error()` | Why the last search failed, for a screen that didn't make the call |
+
+`SearchModel` has the same `hits` as state for a Compose or View list, and `status`, `activeHitIndex`, `hitCount`, `progress`
+and `error` beside it. Nothing in the SDK reacts to a
 tap on a highlight. To make the tapped match the active one, convert the tap to a page point and
 look for it, in a suspend function that returns whether it found one:
 
@@ -206,6 +217,16 @@ val events = launch(start = CoroutineStart.UNDISPATCHED) {
 search.search(SearchQuery(text = "total"))
 ```
 
+| Event | When | Its `event` carries |
+|---|---|---|
+| `SearchEventStarted` | A scan begins, also one that runs again after an edit | `query` |
+| `SearchEventProgressChanged` | More pages were searched. Its counts go back to zero when a search starts or is cleared | `pagesSearched`, `pageCount` and `hitCount` |
+| `SearchEventCompleted` | Every page was searched | `hitCount` |
+| `SearchEventCancelled` | The scan stopped early | `reason`: `SUPERSEDED`, `CLEARED` or `CANCELLED` |
+| `SearchEventFailed` | The scan failed | `error` |
+| `SearchEventActiveHitChanged` | Another hit became the active one, or none is | `index` and `hit`, both `null` for none |
+| `SearchEventCleared` | The query and the hits were dropped | nothing |
+
 ## Select and copy
 
 Use the started `viewer`, open `document`, and Android `context` in a suspend function. This
@@ -242,6 +263,21 @@ Text indices, as in a hit or a range, count the page's own characters. They aren
 Kotlin `String`, so don't cut a page's text with them. To get the text of a part, pass its range to
 `readText`.
 
+No call goes the other way, from an offset in that string to an index, so a match you find in it yourself can't become a
+selection or a highlight. Give the pattern to `findAll` instead, with `regex = true` if you need it: its hits come with
+their indices.
+
+A range that crosses pages takes a position on each, and leaves out the character at its end:
+
+<!-- sample: Text.kt#select-pages -->
+```kotlin
+val range = SelectionTextRange(
+    start = SelectionTextPosition(firstPage, 120),
+    end = SelectionTextPosition(lastPage, 35), // character 34 is the last one selected
+)
+viewer.selection(document).select(SelectionInputRange(range))
+```
+
 ### Place a menu and handles
 
 `TextSelectionOverlay` offers Copy when a drag ends. For other actions, or an interface of your own,
@@ -263,7 +299,28 @@ println("menu at $menuAt, handles at $startAt and $endAt")
 
 No view in the SDK draws selection handles, and `TextSelectionOverlay` has none. To add your own, draw
 them at the two ends of `snapshot()`, and turn a drag on one into a
-[gesture](#select-by-dragging). [Build a Compose reader](compose-reader.md) shows a menu over the
+[gesture](#select-by-dragging) that begins at the other end, which stays put. A gesture begun at the handle
+itself drops the selection and starts a new one:
+
+<!-- sample: Text.kt#drag-handle -->
+```kotlin
+/** Moves one end of the selection along [moves], points on their pages. The other end stays. */
+suspend fun dragHandle(selection: SelectionCapability, isStart: Boolean, moves: Flow<Pair<PageRef, Point>>) {
+    val ends = selection.snapshot()
+    val fixed = (if (isStart) ends.end else ends.start) ?: return
+    val middle = Point(fixed.rect.x + fixed.rect.width / 2, fixed.rect.y + fixed.rect.height / 2)
+    selection.ensureLoaded(fixed.page)
+    var began = false
+    try {
+        withContext(NonCancellable) { began = selection.beginGesture(middle, fixed.page) }
+        if (began) moves.collect { (page, point) -> selection.extend(point, page) }
+    } finally {
+        if (began) withContext(NonCancellable) { selection.endGesture() }
+    }
+}
+```
+
+ [Build a Compose reader](compose-reader.md) shows a menu over the
 ready-made reader.
 
 `rects` are upright boxes. For text that's turned, draw `segments(page)` instead: each is one line,
