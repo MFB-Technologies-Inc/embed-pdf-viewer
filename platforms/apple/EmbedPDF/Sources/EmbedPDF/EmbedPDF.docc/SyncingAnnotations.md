@@ -14,6 +14,20 @@ Sync is off until you choose an order, and a document's order is fixed when it o
 | You send | Each ``SyncChange``, once | Each ``SyncSubmission``, until it's answered |
 | Survives a restart | What you save in the PDF or its layer | Unanswered edits too, with a ``SyncStorage`` |
 
+Set the order when you open, on a viewer that knows who its user is:
+
+```swift
+let viewer = try PDFViewer(
+  ViewerConfigBuilder().interaction().annotation()
+    .identity(SyncIdentity(userId: "u_381", displayName: "Dana Smith")))
+try await viewer.start()
+let document = try await viewer.open(data, sync: .client)
+```
+
+Without an identity, the changes a copy sends carry no author and no user id. The annotations then belong to nobody, and a
+rule such as `annotations:update:self` can't match them later. Give the viewer its ``ViewerConfigBuilder/scope(_:)``
+there too: "Permissions and limits" below has what sync needs.
+
 Start with client order. Server order can refuse an edit, and the price is a server that keeps every
 row and answers every submission.
 
@@ -28,16 +42,33 @@ sends:
 
 @Snippet(path: "EmbedPDF/Snippets/SyncingAnnotations/ExchangeChanges")
 
+An undo and a redo on this device are changes too, like a create, an edit or a delete. The stream from
+``ClientDocumentSync/observeChanges()`` keeps every change until you read it, and finishes when the document closes, so
+read it to its end for the last ones. The close doesn't wait for a send you started from it. Wait for your own sends
+before you close, or use ``ClientDocumentSync/observeSends()`` as "Connect every document" below does.
+
 A change whose send failed isn't sent again. When you're back online, subscribe again, then send the
 others a ``ClientDocumentSync/snapshot()``. In the other order, an edit made between the two reaches
 nobody.
 
-Every copy has to start from the same bytes. A change of another file throws
-``PDFError/Code/otherVersion``. A completed signature makes another file too: sync starts over on the
+Every copy has to start from the same bytes, and from the same saved layer or none. A change of another file or layer
+throws ``PDFError/Code/otherVersion``. A completed signature makes another file too: sync starts over on the
 signed one, and records from before it are refused the same way.
 
 Changes you apply arrive on ``AnnotationCapability/events`` like local ones, aren't sent on, and can't
-be undone here.
+be undone here. The events don't say where a change came from. To tell people that someone else changed a comment, use
+what `apply` returns, where `annotations` is the document's ``AnnotationCapability``:
+
+```swift
+let result = try await sync.apply(change, author: author)
+for record in result.applied {
+  // A deleted annotation has no reference any more.
+  guard !record.deleted, let key = record.key, let ref = try await sync.refOf(key),
+    let info = try await annotations.get(ref)
+  else { continue }
+  print("\(author.identity.displayName ?? "Someone") changed a comment by \(info.author ?? "someone")")
+}
+```
 
 ### Bring a late copy up to date
 
@@ -51,6 +82,10 @@ it's applied. A change the snapshot already contains does nothing the second tim
 The same text is a way to store a session: keep it, and apply it after the next open of the same
 file, before any live change. Keep it whole. A deleted annotation stays in it as a record, and that
 record is what stops an old copy from bringing the annotation back.
+
+Your server can keep the shared copy without opening the PDF. Store one row for each record's `key`, replace it when a
+newer record comes (in its JSON, a higher `rev.n`, or the same `n` and a `rev.session` that sorts later), and keep deletions as rows. A copy that joins gets all the rows as one
+``SyncSnapshot``.
 
 ### Check whose change it is
 
@@ -113,8 +148,18 @@ a retry sends the same id and the same change, even after later edits.
 The answer decides every key in the submission exactly once. The row the server now holds goes in
 `records`, and a key it has no row for goes in `none`. To accept an edit, answer with its record
 under a revision of your own, as step 5 below says. To refuse it, answer with the row you already had, and the annotation
-goes back to that. Other people's rows arrive through `ServerDocumentSync.apply(_:origin:)`, which has no author
+goes back to that. With its key in `none`, a new annotation disappears, and one that came with the file goes back to how
+the file has it, also after a deletion. Other people's rows arrive through `ServerDocumentSync.apply(_:origin:)`, which has no author
 because the server already decided.
+
+This receives those rows:
+
+@Snippet(path: "EmbedPDF/Snippets/SyncingAnnotations/ReceiveServerRows")
+
+A copy that joins loads every row first, and then what the server accepted after that, in order. Move your place in the
+stream on only once `apply` has succeeded. A row in `keptAside` needs nothing from you: the engine uses it once the edit
+that waits is answered. ``ServerDocumentSync/snapshot()`` holds the rows the server accepted, without the edits still in
+``ServerDocumentSync/pending()``.
 
 While submissions wait, a page edit or a signing throws ``PDFError/Code/pendingSubmissions``. Closing
 doesn't wait for them, and without a storage they're gone.
@@ -125,7 +170,18 @@ The server is yours to write, and the package has nothing to run on it. The web 
 decides a submission, `reconcileSyncChange` from `@embedpdf/engine-core/validation`. It reads and writes the same text
 without opening the PDF. We recommend it, though it costs you a Node service. [Its server
 guide](https://www.embedpdf.com/docs/engine/annotations/sync#on-your-server) shows a whole handler around it. In any
-language, handle each submission in one transaction, one at a time per document:
+language, the server needs some facts about the file before the first edit. Collect them once, when you add the document,
+by opening it with sync:
+
+- its `base`, from ``ServerDocumentSync/snapshot()``, and the page references, from ``PDFViewer/pages(of:)``
+- for each annotation in the file: its key, from ``ServerDocumentSync/keyOf(_:)``, who it belongs to, and for a reply or
+  a popup the key of its parent
+- what its signatures forbid, from ``SignatureCapability/protection()``
+- the PDF's own permission flags. No call here returns them, so read those with a PDF library on the server
+
+The first submission is judged by that `base`, no rows, and the annotations that came with the file.
+
+Handle each submission in one transaction, one at a time per document:
 
 1. Take the sender from their login, never from the records, also on a retry.
 2. Look the `submissionId` up under the document and its `base`. If the same person sent the same text before, return
@@ -188,6 +244,14 @@ annotation edits, and opens again only over those exact bytes.
 > still waiting in the slot would be neither restored nor sent. Save what the slot doesn't hold, such as a filled-in
 > field or a new title, as a separate file, and keep the original at least until every submission is answered.
 
+Signing gives the slot back, since the signed file is another one: ``SyncRecovery/status()`` then reads `.reopen`. Save the
+signed file and open it before anyone goes on, because edits made until then aren't stored. The slot of the unsigned file
+stays in your storage until you delete it.
+
+A slot that went missing looks like a first open, so nobody notices that unsent edits are gone. When your app
+knows there should be one, return `SyncStorageOptions(requireExisting: true)` from the storage's
+``SyncStorage/options``. The open then throws ``PDFError/Code/missingCheckpoint``.
+
 > Important: The slot can hold sensitive text, deleted content and attached files, long after they've left the
 > page. Keep it readable by the signed-in user only. When that user loses access, keep it until they have access
 > again or agree to delete it, because edits your server never saw are in it too.
@@ -201,7 +265,8 @@ another writer holds it. The ``SyncStorageSession`` it returns has three methods
   `expected`, which is `nil` for an empty slot. A batch without `changes` claims the slot, whoever
   owned it before. For one with `changes`, the owner must match too. Then store all of the batch or
   none of it.
-- ``SyncStorageSession/release()`` gives the slot back. It isn't async, so don't block in it.
+- ``SyncStorageSession/release()`` gives the slot back. It isn't async, so don't block in it. Refuse a `commit` that
+  arrives after it.
 
 What `commit` returns decides whether the edit stands:
 
@@ -212,14 +277,20 @@ What `commit` returns decides whether the edit stands:
 | `.aborted` | You know nothing was written |
 | Throw | You can't tell |
 
-Keep every list in the order you got it, and store `json` and `changeJson` unchanged. The viewer
-cancels the task of a call it gives up on. ``SyncStorageOptions`` sets how long it waits:
+Keep every list in the order you got it, because it decides which annotation is drawn on top. An entry for a
+key you have replaces the row in its place. An entry whose `record` is `nil` removes the row, and the same key
+added again goes last. A deletion isn't such an entry: its record is a row like any other, and keeps its
+place. Store `json` and `changeJson` unchanged. The viewer cancels the task of a call it gives up on.
+``SyncStorageOptions`` sets how long it waits:
 
 | Option | Limits | Default |
 |---|---|---|
 | `storageTimeoutMs` | Each call of yours | 30 seconds |
 | `workerTimeoutMs` | Each write, restore or recovery copy | 120 seconds |
 | `retryDecisionTimeoutMs` | How long a failed edit waits for ``SyncRecovery/retry()`` | 5 minutes |
+
+An edit that runs past `workerTimeoutMs` throws, and may have reached the PDF all the same. Close the document, open it
+again and look before you repeat the edit.
 
 The package has no test suite for a storage. Test yours for what loses edits: a second `acquire` of a slot in use
 returns `nil`, a `commit` with an old generation, or one with `changes` from another owner, returns `.stale` and
@@ -254,6 +325,11 @@ To give the user a chance first, listen to ``SyncRecovery/failures()`` before th
 edit then waits for your ``SyncRecovery/retry()``:
 
 @Snippet(path: "EmbedPDF/Snippets/SyncingAnnotations/RecoverAFailedStore")
+
+While `canRetry` in the ``SyncRecoveryStatus`` is `true`, `retry()` can still store the edit, also after it was refused,
+until the document closes. Offer the copy before you close: the slot holds only annotations, so a form value, a title or
+any other edit of this session is lost without it. ``SyncRecovery/downloadCopy()`` needs `doc.download`, and throws
+``PDFError/Code/noRecoveryCopy`` when `canDownloadCopy` is `false`.
 
 A `.stale` commit can't be retried. It refuses the edit at once and `failures()` stays silent.
 
@@ -325,6 +401,8 @@ With a ``SyncStorage`` the pause also gives the slot back: ``SyncRecovery/status
 Sending, which is `observeChanges()`, `observeSends()`, `snapshot()` and `pending()`, needs
 `doc.annotate.read` and `doc.download`. Receiving, `apply` and `answer`, needs `doc.annotate.modify` and
 `doc.annotate.import`. So a viewer that may only read can't show other people's edits as they arrive.
+`keyOf(_:)` and `refOf(_:)` need `doc.annotate.read`. In server order every annotation edit needs all four, and so does an
+open with a ``SyncStorage``: a person with less can't annotate there at all.
 <doc:Permissions> has the scopes.
 
 One change or snapshot holds up to 10,000 records, 2,000 images and files, 16 MB of JSON and 50 MB
