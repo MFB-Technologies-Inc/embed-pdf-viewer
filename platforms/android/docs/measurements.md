@@ -39,7 +39,8 @@ with fewer than three, is dropped. An area that crosses itself isn't saved and s
 `drafts.cancel()` drops it.
 
 [Tool defaults](annotations.md#set-tool-defaults-and-build-a-style-panel) set the color and line
-width of new measurements, as for any other tool.
+width of new measurements, as for any other tool. A measurement is moved, restyled and deleted like any other annotation,
+and Acrobat shows the same label.
 
 ## Set the scale
 
@@ -70,6 +71,8 @@ for (report in measurement.setPreset(MeasurementPageTargetAll, "metric-100")) {
 }
 ```
 
+Some PDFs have pages whose units are larger than a point. Presets and calibrations allow for that.
+
 `presets()` lists what you can offer. The built-in ones are `metric-1`, `metric-10`, `metric-20`,
 `metric-50`, `metric-100` and `metric-200`, which read in meters, and `imperial-quarter`
 (1/4 in = 1 ft) and `imperial-eighth` (1/8 in = 1 ft), which read in feet. For another ratio, add a
@@ -92,6 +95,8 @@ val config = ViewerConfigBuilder()
     )
     .build()
 ```
+
+`MeasurementDefaultScaleMeasure(measure)` takes a scale of your own as the default.
 
 The page targets are `MeasurementPageTargetPage(page)`, `MeasurementPageTargetPages(pages)` and
 `MeasurementPageTargetAll`.
@@ -226,9 +231,13 @@ measurement.setScale(
 )
 ```
 
-A whole number of feet usually reads `2 ft 0 in`, and a length just short of one can read
-`1 ft 12 in`. `setUnit` replaces this format and
+A whole number of feet usually reads `2 ft 0 in`, one that's exactly whole reads `2 ft`, and a length just short of one
+can read `1 ft 12 in`. `setUnit` replaces this format and
 `setPrecision` turns its inches into decimals, so set it last.
+
+In a scale, `x` turns page points into the first unit. `distance` and `area` list the units a value is split into, and
+each `conversion` counts from the unit before it. `ratio` is only the text people see, such as `1:100`, and no value is
+worked out from it. For a badge, show `pageScale(page).measure?.ratio`, and read it again on `MeasurementEventScaleChanged`.
 
 ## Read a value
 
@@ -249,6 +258,40 @@ label's first part. For an area, `perimeter` is the label for the length around 
 | `NO_DISTANCE_FORMAT`, `NO_AREA_FORMAT` | Its scale has no unit for this kind of value |
 | `INVALID_FORMAT` | A unit in its scale is malformed |
 | `INVALID_GEOMETRY` | It has too few points, or an area's edges cross, overlap or enclose nothing |
+
+This shows the value of the selected measurement:
+
+<!-- sample: Measurements.kt#selected-value -->
+```kotlin
+@Composable
+fun SelectedValue(session: PdfReaderModel.Session) {
+    val label by produceState<String?>(null, session) {
+        try {
+            val annotations = session.viewer.annotations(session.document)
+            val measurement = session.viewer.measurement(session.document)
+            suspend fun read() {
+                val reading = annotations.selection.refs().singleOrNull()?.let { measurement.readout(it) }
+                value = (reading as? MeasurementReadingValue)?.readout?.label
+            }
+            coroutineScope {
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    annotations.observeEvents().collect { event ->
+                        when (event) {
+                            // A new scale updates the measurements too, so it needs no event of its own.
+                            is AnnotationEventSelectionChanged, is AnnotationEventUpdated, is AnnotationEventResynced -> read()
+                            else -> Unit
+                        }
+                    }
+                }
+                read()
+            }
+        } catch (e: PdfException) {
+            Log.w("Reader", e.detail)
+        }
+    }
+    Text(label ?: "Select a measurement")
+}
+```
 
 ## Measure from code
 
@@ -281,7 +324,7 @@ val reading = viewer.measurement(document).measureDistance(page, from, to)
 val label = (reading as? MeasurementReadingValue)?.readout?.label
 ```
 
-There's no such call for a perimeter. Add up the `value` of each segment.
+The label is the one that gets saved if you create the measurement there. There's no such call for a perimeter. Add up the `value` of each segment.
 
 Nor does a call format a number of your own, such as that sum, the way the scale does. Write the text yourself. The
 units are in the scale's `distance` and `area` lists, and a `value` is in the first one of its list. For `measureDistance` and
@@ -291,7 +334,8 @@ units are in the scale's `distance` and `area` lists, and a `value` is in the fi
 ## Work with labels
 
 The label is the annotation's `contents`, and it's written for you: it follows the points and the
-scale, and any text you put there is replaced. `threads.setText` on a measurement throws
+scale, and any text you put there is replaced. A new color, width or flag leaves it alone, so a label another app wrote
+stays until the points or the scale change. It keeps its trailing zeros, as in Acrobat. `threads.setText` on a measurement throws
 `invalid-input`. To let people comment on one, let them [reply to it](comments.md#reply-and-resolve).
 
 <!-- sample: Measurements.kt#caption -->
@@ -319,14 +363,20 @@ A positive `leader` length, and a positive `perpendicular` in `captionOffset`, g
 you travel from its start to its end: above a line drawn from left to right. A negative one goes to the other
 side. `along` counts from the start toward the end.
 
+A line, polyline or polygon you create yourself has no label shown, no offset and no leader. The measuring tools and
+`createMeasurement` turn the label on. `captionOffset = Nullable.Clear` puts a distance's label back in its automatic
+place. A label the user placed moves and turns with the whole shape, and stays where it is when single points change.
+
 Perimeters and areas take a `PolylineAnnotationPatch` and a `PolygonAnnotationPatch`. On those,
 `captionEnabled = Nullable.Value(false)` hides the label and remembers where it was, while
-`Nullable.Clear` removes the label and its place.
+`Nullable.Clear` removes the label and its place. Without a label they read `null`, and a distance reads `false`.
 
 ## Scales already in the file
 
 A scale is saved in the PDF, on the page and in each measurement, so other PDF apps read it too. A
-file can also arrive with one. `pageScale(page)` returns the scale and its `source`:
+file can also arrive with one. In the PDF, a measurement's `/IT` is `LineDimension`, `PolyLineDimension` or
+`PolygonDimension`. `pageScale(page)` answers for every page as soon as the document is open, with the scale and its
+`source`:
 
 - `OWNED`: set by this library.
 - `FOREIGN`: written by another app.
@@ -335,7 +385,8 @@ file can also arrive with one. `pageScale(page)` returns the scale and its `sour
 
 A page can hold several scales, each for a region, such as a plan with an enlarged detail. Setting
 the page's scale recalculates the measurements in all of them.
-Until you set one, a measurement the user draws takes the scale of the region its first point is in.
+Until you set one, a measurement the user draws takes the scale of the region its first point is in, the last one in the
+page where two overlap.
 After that the page's own scale applies everywhere on it, enlarged details included. `pageScale`
 returns one of them: the one set here, or else another app's that covers the middle of the page.
 There's no call that lists the regions.
@@ -346,7 +397,8 @@ keep using that region's scale, whatever you set later. To put yours on top agai
 
 Map software writes scales in geographic coordinates. Those are kept when you save, but nothing can
 be measured with them here: the readout is unavailable with `FOREIGN_MEASURE`, and `setUnit` or
-`setPrecision` on such a page throws `not-ready`. Setting a scale of your own works.
+`setPrecision` on such a page throws `not-ready`. Setting a scale of your own works. You can send back the `measure` you
+read in a patch, but a new one of such a kind throws `invalid-input`.
 
 A scale from another app can also be in a unit that `units()` doesn't list. On such a page `setUnit` and
 `setAreaUnit` throw `operation-failed` until you calibrate it or set a scale.
@@ -359,7 +411,7 @@ A scale from another app can also be in a unit that `units()` doesn't list. On s
 | `canCalibrate()` | The user may change every annotation (`doc.annotate.modify`). Every scale change needs it. |
 
 `isBusy()` is true while a scale change is being written, and `lastReports()` returns the reports of
-the last one. `observeEvents()` delivers `MeasurementEventScaleChanged` for each page. For a
+the last one. `observeEvents()` delivers `MeasurementEventScaleChanged` for each page, with the report the call returns. For a
 calibration it delivers `MeasurementEventCalibrationRequested` once the line is drawn, then
 `MeasurementEventCalibrationCompleted` or `MeasurementEventCalibrationDismissed`. Starting one sends no
 event.
