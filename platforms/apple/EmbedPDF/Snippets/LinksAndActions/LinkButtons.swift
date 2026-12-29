@@ -27,6 +27,7 @@ struct AccessibleLinksScreen: View {
               }
               .buttonStyle(.plain)
               .accessibilityLabel(labels[item.id] ?? "Link")
+              .help(labels[item.id] ?? "")
               .accessibilityAddTraits(.isLink)
               .frame(width: frame.width, height: frame.height)
               .offset(x: frame.minX, y: frame.minY)

@@ -234,6 +234,9 @@ opened it with the owner password. The sample prints an extract of the pages the
 
 @Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/PrintASavedCopy")
 
+With the actions plugin, print inside ``ActionsCapability/runDocumentVerb(_:operation:)`` with `.print`, so that the PDF's own
+actions before and after printing run. Save before that call: a save inside it never returns.
+
 Check first: the system doesn't know your scope, and an extract no longer carries the PDF's restrictions.
 ``DocumentPermission/print`` alone allows only pictures of the pages at 150 DPI.
 ``DocumentPermission/printHigh`` allows full quality, and printing the PDF itself takes
