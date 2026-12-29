@@ -55,7 +55,7 @@ public sealed class PinHandler(SynchronizationContext ui, Action<PageRef, PdfPoi
 
 public static class CommandsAndPanels
 {
-    public static async Task Pin(InteractionCapability interaction, PinHandler handler)
+    public static async Task RegisterPin(InteractionCapability interaction, PinHandler handler)
     {
         #region register-tool
         ToolId pin = "pin";
@@ -70,6 +70,77 @@ public static class CommandsAndPanels
         tool.Dispose();
         #endregion
     }
+
+    #region show-pins
+    public sealed record Pin(PageRef Page, PdfPoint Point);
+
+    static async Task FollowPinsAsync(
+        StageCapability stage, Func<IReadOnlyList<Pin>> pins, Action<IReadOnlyList<PdfPoint>> show, CancellationToken stop)
+    {
+        // Call PlaceAsync once more yourself when a pin is dropped: that doesn't move the camera.
+        var events = stage.ObserveEvents(stop);
+        await PlaceAsync();
+        await foreach (var change in events)
+        {
+            if (change is StageEvent.CameraChanged) await PlaceAsync();
+        }
+
+        async Task PlaceAsync()
+        {
+            var visible = (await stage.GetVisiblePagesAsync(stop)).Select(page => page.Page).ToHashSet();
+            var placed = new List<PdfPoint>();
+            foreach (var pin in pins().Where(pin => visible.Contains(pin.Page)))
+            {
+                if (await stage.PageToViewportAsync(pin.Page, pin.Point, stop) is { } point) placed.Add(point);
+            }
+            show(placed);
+        }
+    }
+    #endregion
+
+    public static async Task PinCommand(PdfViewer viewer, CommandsCapability commands, I18nCapability i18n)
+    {
+        #region tool-command
+        await i18n.AddTranslationsAsync("en", new Dictionary<string, string> { ["commands.tool.pin"] = "Drop a pin" });
+
+        await commands.RegisterAsync(new CommandDefinition("app:pin", "Drop a pin")
+        {
+            Shortcuts = ["P"],
+            Handler = new CommandHandler(run: async context =>
+            {
+                var documents = await viewer.GetDocumentsAsync();
+                if (documents.FirstOrDefault(document => document.Id == context.DocumentId) is not { } document) return;
+                using var interaction = await viewer.GetInteractionAsync(document);
+                await interaction.ActivateToolAsync("pin");
+            }),
+        });
+        #endregion
+    }
+
+    #region shortcut-text
+    static string ShortcutText(string shortcut)
+    {
+        // The key itself can be a plus, as in "Mod++".
+        var end = shortcut.LastIndexOf('+', shortcut.Length - 2) + 1;
+        var modifiers = shortcut[..end].Split('+', StringSplitOptions.RemoveEmptyEntries);
+        var key = shortcut[end..] switch
+        {
+            "ArrowLeft" => "←",
+            "ArrowRight" => "→",
+            "NumpadAdd" => "Num +",
+            "NumpadSubtract" => "Num -",
+            var other => other,
+        };
+        return OperatingSystem.IsMacOS()
+            ? string.Concat(modifiers.Select(name => name switch { "Mod" or "Meta" => "⌘", "Shift" => "⇧", "Alt" => "⌥", _ => "⌃" })) + key
+            : string.Join("+", modifiers.Select(name => name == "Mod" ? "Ctrl" : name).Append(key));
+    }
+    #endregion
+
+    public static string Tooltip(string shortcut) => ShortcutText(shortcut);
+
+    public static Task ShowPins(StageCapability stage, Func<IReadOnlyList<Pin>> pins, Action<IReadOnlyList<PdfPoint>> show, CancellationToken stop) =>
+        FollowPinsAsync(stage, pins, show, stop);
 
     public static async Task Install(IStandardCommandsPlatform platform)
     {

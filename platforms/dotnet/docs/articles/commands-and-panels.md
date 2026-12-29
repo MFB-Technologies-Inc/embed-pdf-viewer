@@ -63,6 +63,7 @@ of your platform the command calls.
 | | `tool:<id>` | the tool's name | | |
 | `Selection` | `selection:copy` | Copy | `Mod+C` | `CopyTextAsync` |
 | `Annotation` | `annotation:delete` | Delete | `Delete`, `Backspace` | |
+| | `annotation:disarm-stamp` | Cancel stamp | `Escape`, while a stamp waits to be placed | |
 | `History` | `history:undo` | Undo | `Mod+Z` | |
 | | `history:redo` | Redo | `Mod+Shift+Z`, `Mod+Y` | |
 | `Render` | `tool:snapshot` | Snapshot | | |
@@ -76,6 +77,11 @@ of your platform the command calls.
 own. Tool labels come from the [`I18n` plugin](#translate-your-interface). Without it a tool's label
 is its id, `pointer`, while the other commands keep their English labels. The two rotate commands
 turn [the view](viewing.md#rotate-the-view), not the pages in the file.
+
+To [rename or translate](#add-and-change-text) a command, add a text for its key. That's `commands.`
+and the id with a dot for the colon: `commands.page.next`, or `commands.tool.pan`. Five differ:
+`commands.zoom.fitWidth`, `commands.zoom.fitPage`, `commands.view.rotateClockwise`,
+`commands.view.rotateCounterclockwise` and `commands.annotation.disarmStamp`.
 
 A list doesn't install its plugin. Without the plugin its commands are there, but disabled or
 hidden.
@@ -103,6 +109,11 @@ button shows:
 | `Shortcuts` | Keys to show beside it, as written in the table above |
 | `DisabledReason` | A sentence for a tooltip, for a command [ruled out](#turn-commands-off) by the document or a lock |
 
+These are the icon names to map: `zoom-in`, `zoom-out`, `fit-width`, `fit-page`, `next-page`,
+`previous-page`, `first-page`, `last-page`, `rotate-clockwise`, `rotate-counterclockwise`, `copy`,
+`delete`, `undo`, `redo`, `download`, which `snapshot:save` has too, and `print`. A `tool:` command's
+icon is the tool's id. `snapshot:clear` and `annotation:disarm-stamp` have none.
+
 Any change in the viewer can change a button, so resolve again after each state revision. `show` is
 your method that rebuilds the buttons, and `stop` a token you cancel when the toolbar goes away:
 
@@ -111,6 +122,11 @@ your method that rebuilds the buttons, and `stop` a token you cancel when the to
 Started on the UI thread, this calls `show` there. The cost is one read of every command per
 revision, scrolling included, though the stream skips revisions a slow reader missed. Compare
 before you rebuild, or call `ResolveAsync` for the few ids a small toolbar has.
+
+`Shortcuts` come as `Mod+Shift+Z`, which isn't how people read keys. This writes them the way the
+platform does, for a tooltip or a menu:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/CommandsAndPanels.cs#shortcut-text)]
 
 ## Run a command
 
@@ -142,7 +158,9 @@ event and ask which command it means. `editing` is whether a text field has focu
 keypad: `NumpadAdd`. Translate your framework's names once, in one table.
 
 When commands share keys, one that can run now wins, so `Mod+C` copies a snapshot when there's no
-text selection. A match with a `Refusal` is one this document or your settings rule out for good. A
+text selection. When several can, it's the first one registered, and the standard commands come
+before all of yours. To take a key from one of those, turn the standard command off or
+[replace it](#replace-a-standard-command). A match with a `Refusal` is one this document or your settings rule out for good. A
 match without one can still be only disabled for now, and `ExecuteAsync` then answers `Rejected`.
 
 With `inTextField: true` nothing matches, so `Backspace` in an editor doesn't delete the selected
@@ -254,6 +272,17 @@ Register both for each document, with `handler` a `PinHandler`:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/CommandsAndPanels.cs#register-tool)]
 
+The tool puts nothing on the page: that's your view's work. Keep each pin's page and point, and place
+the pins again whenever the camera moves, so they stay on their spot through a scroll, a zoom or a
+turn. `show` replaces the markers you drew before:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/CommandsAndPanels.cs#show-pins)]
+
+With the `Interaction` list, your tool gets a `tool:pin` command, whose label is the bare id until
+you add a text for `commands.tool.pin`. It has no shortcut. For one, register a command of your own:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/CommandsAndPanels.cs#tool-command)]
+
 Go back to the default tool before you unregister yours. The hub doesn't, and the document is left
 with an active tool nobody handles. Your page view has to [send pointer
 events](viewing.md#pointer-touch-and-wheel) for any of this to run.
@@ -295,6 +324,10 @@ The state belongs to the document and goes when it closes. Opening an open panel
 props and `exclusive` name, so leaving them out clears them. `UpdatePropsAsync` changes the props
 alone.
 
+`CloseAsync("comments")` closes a panel, `ToggleAsync("comments", exclusive: "left")` is a button that
+opens and closes it, and `CloseAllAsync` closes every panel of the document and leaves the menus.
+`ListOpenSurfacesAsync` gives the panels that are open.
+
 `ObserveEvents` reports each change of what's open:
 
 | Event | When |
@@ -321,7 +354,8 @@ the number you remember then. `OpenAsync` has no focus argument, so only a
 command can ask for it.
 
 Menus are a stack beside the panels, for menus you draw yourself: `OpenMenuAsync`, `CloseMenuAsync`,
-and `CloseAllMenusAsync` for a click outside. Your framework's own menus need none of it.
+and `CloseAllMenusAsync` for a click outside. `ListOpenMenusAsync` has the open ones in the order they
+opened, the one on top last. Your framework's own menus need none of it.
 
 ### Remember the layout
 
@@ -338,9 +372,23 @@ showing. The first document you open creates a pane, and each later one joins th
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/CommandsAndPanels.cs#panes)]
 
-You draw each pane as a tab strip over a page view. `SetActiveDocumentAsync` shows another tab,
-`SetFocusedPaneAsync` records which pane your user is in, and `MovePaneAsync` and `RemovePaneAsync`
-rearrange them. A document that closes leaves its pane by itself. The pane stays, empty, until you
+You draw each pane as a tab strip over a page view. These are the calls behind it:
+
+| Call | What it does |
+|---|---|
+| `SplitPaneAsync` | Moves a document into a new pane beside the focused one, or beside `from`, and focuses it |
+| `CreatePaneAsync` | Adds a pane at the end, empty or with the documents you pass moved into it, and focuses it |
+| `RemovePaneAsync` | Removes a pane and closes nothing. Its documents go to `movingDocumentsTo`, or else to the focused pane, or to the last one left if this one had the focus |
+| `MovePaneAsync` | Puts a pane at another place in the order |
+| `SetFocusedPaneAsync` | Records which pane your user is in; `null` is none |
+| `SetActiveDocumentAsync` | Shows another of the pane's tabs |
+| `MoveDocumentAsync` | Moves a tab inside its pane, or from one pane to another |
+| `AddDocumentAsync` | Puts an open document in a pane, and takes it out of the one it was in |
+| `RemoveDocumentAsync` | Takes a tab out without closing the document, which then has no tab. The next time a document opens or closes, it comes back in the focused pane |
+| `ListPanesAsync`, `GetPaneAsync` | Every pane in order, or one, `null` for an unknown id |
+| `GetPaneOrderAsync`, `GetFocusedPaneIdAsync` | Only the ids, and only the one with the focus |
+
+A document that closes leaves its pane by itself. The pane stays, empty, until you
 remove it. `ObserveEvents` reports `PaneCreated`, `PaneRemoved`, `FocusChanged` and `DocumentMoved`,
 and none for a changed active tab, so read the panes again on a state revision.
 
@@ -404,6 +452,11 @@ say why a command is refused, which stay English around a translated label. Add 
 packs: `commands.tool.ink-eraser`, `commands.tool.form-button`, `commands.turnedOff`,
 `commands.notAllowed.default` and `commands.locked.default`. The last three take the command's name
 as `{label}`. An error's `Detail` is English too, and meant for your logs.
+
+For a language of your own, translate [the commands and tools](#install-the-standard-commands) you
+show, `outline.untitled` for a bookmark without a name, and if you show a field's purpose,
+`form.purposes.name`, `.email`, `.organization`, `.organization-title`, `.date-signed`, `.signature`
+and `.initials`, `form.hints.date-signed` and `form.anyone`.
 
 ### Switch the language
 
