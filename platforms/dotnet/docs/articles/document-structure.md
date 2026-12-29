@@ -196,10 +196,12 @@ The outline is the document's bookmarks, a tree you read one level at a time:
 <xref:EmbedPDF.OutlineItem> has its `Title`, its `Parent`, its `Target`, and how to draw it: `Color`
 as `#rrggbb`, `Bold` and `Italic`. A `Color` of `null` means your own text color. `Open` is whether the
 file says to show its children at first, and always `false` for an item without any. Its `ItemRef` stays
-the same wherever the item moves, so use it as the key in your list. An item that runs a script or
-opens an address has an `Action`, the tree that [Actions](actions.md#run-or-replace-an-action)
-explains. One that only names a place has a `Target` instead, also when the place goes by a name in the
-file.
+the same wherever the item moves, so use it as the key in your list.
+
+`Target` is where the item goes: a place, also when the place goes by a name in the file, or a web
+address. An item stored in the file as an action has its `Action` as well, the tree that
+[Actions](actions.md#run-or-replace-an-action) explains. That includes each target you write, so look
+at `Target` to tell a place from an address.
 
 `GetStatusAsync` tells an empty outline from one that's `Loading`, `Forbidden` or in `Error`, and
 `RefreshAsync` reads it from the document again.
@@ -230,8 +232,8 @@ Expanding a row here doesn't change the file. The rows start as the file's `Open
 item's parents, move on from there. `IsExpandedAsync` answers for one item.
 
 `GetCurrentItemAsync` is the bookmark for where the person is reading, and needs the
-[stage](viewing.md). It's the last one in the outline's order that goes to a place at or above the top
-of the view. The plugin also keeps a selection, with `SelectAsync` and `GetSelectedAsync`.
+[stage](viewing.md). Going by page and then down the page, it's the last one that goes to a place at or
+above the top of the view. The plugin also keeps a selection, with `SelectAsync` and `GetSelectedAsync`.
 No call filters the outline: search the titles of `ListAsync` yourself, show the matches with their
 parents, and call `RevealAsync` for the one picked.
 <xref:EmbedPDF.Models.OutlineModel> has all of this ready to [bind](binding-models.md).
@@ -340,8 +342,9 @@ Every file needs a `Name`, or the call throws `invalid-input`. A name that's tak
 such as `data (2).csv`, so nothing is replaced. The `MimeType` is never guessed. The size, the MD5
 checksum and the time are recorded for you.
 
-Your additions and removals show in `ListAsync` at once. `IsPendingAsync` is `true` for a file until the
-engine has stored the change, and <xref:EmbedPDF.Models.AttachmentModel> has `PendingIds` for a spinner.
+Your additions and removals show in `ListAsync` at once. `IsPendingAsync` is `true` for a file you added
+until the engine has stored it. Don't ask it about a removed file: the answer stays `true`.
+<xref:EmbedPDF.Models.AttachmentModel> has `PendingIds` for a spinner.
 When the list is empty and `CanAddAsync` answers `false`, leave the button for the panel out.
 
 > [!WARNING]
@@ -474,7 +477,8 @@ does nothing and no event comes.
 
 Page, outline, attachment, annotation and form edits are recorded, and so is a change to a page's
 measuring scale, but only what this viewer changed. Each call is one step, however many pages or
-items it names, with three exceptions. A call that changes nothing adds no step. Each [redaction mark](redaction.md#review-the-marks) is a
+items it names, with three exceptions. A page turn, a page move or a bookmark update adds a step even
+when it changes nothing, so leave such a call out. Each [redaction mark](redaction.md#review-the-marks) is a
 step, and so is each page when you mark selected text or place a stamp on several pages. You can't
 join several calls into one step, or make them succeed or fail together: when the third of five
 fails, the first two stay.
@@ -504,7 +508,7 @@ that was changed and set back counts as unchanged. What it leaves alone:
 | A deleted form field | Another field has its name by then, or a name above or under it, such as `buyer` for `buyer.email` |
 | A file added or removed | Another file has its name by then |
 | A new page | Someone annotated or turned it since, or it's the only page left |
-| A page move | The page moved again. The others go back to follow the page they followed |
+| A page move | The page moved again, another page came directly before it, or the page it used to follow is gone. The others go back to follow the page they followed |
 | A page turn | The page has another turn by now |
 | A new stacking order | The annotation moved again |
 

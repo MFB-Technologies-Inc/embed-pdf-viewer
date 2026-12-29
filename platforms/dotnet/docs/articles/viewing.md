@@ -236,8 +236,9 @@ To show one place on a page, such as a comment, reveal it. `area` is a rectangle
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#reveal)]
 
-With only a page, `RevealAsync` does nothing when the page is in view already, which suits a strip that
-follows the reader. Pick the zoom by what you show: `FitWidth` for a passage, `Fit` for a tall box,
+With only a page, `RevealAsync` scrolls as little as it takes to show the whole page, and does nothing
+when all of it is in view. That suits a strip that follows the reader. A page taller than the viewport
+goes to its top, and in a `Paged` view the call goes to the page. Pick the zoom by what you show: `FitWidth` for a passage, `Fit` for a tall box,
 `FitHeight` for a whole column, `Level` for a zoom of your choice, and `Keep` for something small, such
 as a word. An anchor can also be a word: `Start`, `Center`, `End`, or `Keep` to scroll only as far as
 needed.

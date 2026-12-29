@@ -151,7 +151,7 @@ public static class CommandsAndPanels
     static string ShortcutText(string shortcut)
     {
         // The key itself can be a plus, as in "Mod++".
-        var end = shortcut.LastIndexOf('+', shortcut.Length - 2) + 1;
+        var end = shortcut.Length > 1 ? shortcut.LastIndexOf('+', shortcut.Length - 2) + 1 : 0;
         var modifiers = shortcut[..end].Split('+', StringSplitOptions.RemoveEmptyEntries);
         var key = shortcut[end..] switch
         {
@@ -161,8 +161,12 @@ public static class CommandsAndPanels
             "NumpadSubtract" => "Num -",
             var other => other,
         };
+        // A Mac menu puts the signs in this order, whatever order the shortcut has.
+        const string macOrder = "⌃⌥⇧⌘";
         return OperatingSystem.IsMacOS()
-            ? string.Concat(modifiers.Select(name => name switch { "Mod" or "Meta" => "⌘", "Shift" => "⇧", "Alt" => "⌥", _ => "⌃" })) + key
+            ? string.Concat(modifiers
+                .Select(name => name switch { "Mod" or "Meta" => '⌘', "Shift" => '⇧', "Alt" => '⌥', _ => '⌃' })
+                .OrderBy(sign => macOrder.IndexOf(sign))) + key
             : string.Join("+", modifiers.Select(name => name == "Mod" ? "Ctrl" : name).Append(key));
     }
     #endregion
