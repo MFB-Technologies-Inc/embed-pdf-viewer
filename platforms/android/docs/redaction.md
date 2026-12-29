@@ -60,6 +60,9 @@ redaction.markMatches(SearchQuery(text = """[\w.+-]+@[\w-]+\.[\w.]+""", regex = 
 Let nobody search while `markMatches` runs. A search from the search bar takes its place, and the marks
 are then incomplete or on the wrong text, with no error.
 
+Turn a "mark selected text" button off while `selection(document).hasSelection()` is false. `markSelection()` clears the
+selection when it's done. A "mark this page" button takes its page from `viewer.stage(document).currentPage()`. `markMatches(query, pages = listOf(page))` marks the matches on those pages only.
+
 `markPage` covers the visible page. Text and pictures in margins the PDF crops off aren't removed, and stay
 in the file.
 
@@ -166,6 +169,10 @@ viewer.annotations(document).refresh()
 val marks = viewer.redaction(document).pending()
 ```
 
+Until you apply it, a mark shows as an outline, red unless you change its `color`, around the area or around each line of
+text. The content stays readable under it. Some PDF apps show the fill and label it will leave while the pointer is
+over it. The reader here doesn't.
+
 Each `RedactionMark` has its `page`, `pageIndex`, `bounds` and `kind` (`TEXT` or `AREA`), which
 is enough for a list whose rows scroll to the mark:
 
@@ -178,7 +185,8 @@ viewer.stage(document).reveal(mark.page, StageRevealOptions(rect = mark.bounds))
 `pending(page)` and `pendingCount(page)` do the same for one page. `pendingItem(ref)` returns the mark behind an
 annotation ref, or `null` when it isn't waiting to be applied.
 
-Take a mark off again with `unmark`, or all of them with `clearPending()`.
+Take a mark off again with `unmark`, or all of them with `clearPending()`. Turn that button off while `pendingCount()`
+is 0.
 
 <!-- sample: Redaction.kt#unmark -->
 ```kotlin
@@ -211,6 +219,8 @@ val job = launch(start = CoroutineStart.UNDISPATCHED) {
 show(redaction.pending())
 ```
 
+`RedactionEventApplied` has only its `result`. It doesn't say who applied, or where the change came from.
+
 ## Choose what shows in its place
 
 An applied mark leaves a filled box, black unless you change it. It can carry a label, which is
@@ -239,7 +249,8 @@ redaction.updateLabel(mark.annotationRef, RedactionLabelPatch(overlayText = "RED
 
 A mark keeps the style it was made with, so change the settings before you mark. To fill the box
 with a repeated label, pass `repeat = true` in the `RedactionLabelPatch`; a repeated label with size
-0 is drawn at 12 points. `clearOverlayText = true` removes a label.
+0 is drawn at 12 points. `clearOverlayText = true` removes a label. A form for the label can start from the mark's own
+`overlayText` and `repeat`, and send `clearOverlayText = true` when the text is empty.
 
 The label becomes ordinary page text, so people can select it and search for it. A mark from
 another app keeps its own look: its drawing if it brings one, or else its own fill and label. With none of these
@@ -292,7 +303,8 @@ a document you can't take back and can't share.
 The result has one entry per page, `APPLIED` or `UNCHANGED` for a page without marks, and a
 `removedAnnotationCount` for each page and for the whole apply. The count covers the annotations
 under the marks, their popups and form fields, but not the marks themselves. `estimateCollateral` is
-an estimate for a confirmation dialog: it compares rectangles of the annotations that are loaded,
+an estimate for a confirmation dialog, for the marks you pass or, without any, for every pending one. Its `refs` name the
+annotations as well as their `count`, so you can list or highlight them. It compares rectangles of the annotations that are loaded,
 and leaves out popups, form fields and annotations whose box is saved with its corners swapped. Expect the
 apply to remove more.
 
@@ -318,7 +330,10 @@ Under a mark:
 - Lines, shapes and shading, cut off at the mark's edge.
 - Other annotations and form fields that touch the mark, even partly, with their popups but not their
   replies. A form field
-  that has no box left elsewhere is removed from the form.
+  that has no box left elsewhere is removed from the form. For a mark on text its lines decide, not the box around all
+  of them, so a note between two marked lines stays.
+- Content the page takes from a shared part of the file, such as a letterhead or a repeated logo, but only on the pages
+  you marked.
 
 The page also loses its stored thumbnail, its metadata and other apps' private data, which could
 hold a copy of what was there.
@@ -410,6 +425,9 @@ to your app.
 > Important: `apply`, `applyPages` and `applyAll` don't check these permissions. Without them the content is
 > still removed, along with other people's annotations and form fields, even in a certified document. Call
 > `canApply()` before every apply.
+
+`canUnmark` and `canUpdateLabel` follow the rules of any annotation, so someone with `annotations:delete:self` can take off
+only the marks they made.
 
 Marking and changing a label throw `permission-denied` without the permission, and `unmark` lists
 the mark in `failed`. Marking doesn't need `doc.redact`, so one person can prepare the marks and
