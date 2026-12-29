@@ -64,6 +64,26 @@ but shows nowhere.
 A page organizer can keep its selection in the plugin: `SelectAsync` replaces it,
 `GetSelectedAsync` reads it, and a page that's deleted leaves it.
 
+### Build a page organizer
+
+This class holds what an organizer does with its pages. Your view draws `Pages` with the pictures of
+`Thumbnails`, and calls the methods from its clicks, buttons, keys and drops. `pages` is the
+document's <xref:EmbedPDF.PageEditCapability>. Create it and call it on the UI thread:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DocumentStructure.cs#page-organizer)]
+
+`show` redraws the list. Each edit throws a <xref:EmbedPDF.PdfException> when it's refused, so catch
+it where your button calls it. `at` counts the gaps between the pages, 0 being the one before the
+first. When someone starts to drag a page that isn't selected, select it first, or the drop moves the
+others.
+
+| Key people expect | What to call |
+|---|---|
+| Left and Right, with Shift to extend | `ClickAsync` with the page beside the last one clicked |
+| Mod+A | `SelectAsync` with every page |
+| Alt with an arrow | `MoveAsync`, with the gap before the page before the first selected one, or after the page after the last |
+| Delete | `DeleteAsync` |
+
 ### Insert and copy pages
 
 Here `pageEdit` is the capability, `page` the <xref:EmbedPDF.PageRef> of a page, and `appendix` the
@@ -282,8 +302,10 @@ dictionary at all: then it stays without one. No metadata event tells you, and
 undoing the copy doesn't bring the old value back. Call `RefreshAsync` to read it again.
 
 > [!WARNING]
-> An incremental save keeps the old values in the file. To share a document without its former
-> author or title, save with `SaveMode.Rewrite`.
+> An incremental save keeps the old values in the file. To take a former author or title out of
+> these fields for good, clear it and save with `SaveMode.Rewrite`. That doesn't make a file
+> anonymous. The rest of the XMP packet stays as it is, also after a rewrite, and an editing history
+> in it can still name people and apps. A packet that isn't well-formed keeps the old author too.
 
 ### Your own fields
 

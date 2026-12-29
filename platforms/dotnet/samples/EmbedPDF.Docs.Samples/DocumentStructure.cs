@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using EmbedPDF;
+using EmbedPDF.Models;
 
 namespace DocsSamples;
 
@@ -39,6 +40,102 @@ public static class DocumentStructure
         }
         #endregion
     }
+
+    #region page-organizer
+    public sealed class PageOrganizer(PdfViewer viewer, DocumentInfo document, RenderCapability render, PageEditCapability pages)
+    {
+        PageRef? anchor;
+
+        public IReadOnlyList<PageInfo> Pages { get; private set; } = [];
+        public ThumbnailModel? Thumbnails { get; private set; }
+
+        /// <summary>Follows the page list, also through an undo, until <paramref name="stop"/> fires.</summary>
+        public async Task RunAsync(Action show, CancellationToken stop)
+        {
+            // Subscribe first, so an edit made during the first read isn't missed.
+            var events = viewer.ObserveDocumentEvents(stop);
+            try
+            {
+                await ReloadAsync();
+                await foreach (var change in events)
+                {
+                    if (change is DocumentEvent.PagesChanged changed && changed.DocumentId == document.Id) await ReloadAsync();
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // The organizer went away.
+            }
+            finally
+            {
+                Thumbnails?.Dispose();
+            }
+
+            async Task ReloadAsync()
+            {
+                Pages = await viewer.GetPagesAsync(document, stop);
+                // A thumbnail model knows only the pages it was made with.
+                Thumbnails?.Dispose();
+                Thumbnails = new ThumbnailModel(render, Pages);
+                show();
+            }
+        }
+
+        /// <summary>Ctrl or Command adds a page or takes it out. Shift selects from the last page clicked.</summary>
+        public async Task ClickAsync(PageRef page, bool toggle, bool extend)
+        {
+            IEnumerable<PageRef> selection = [page];
+            var (from, to) = (IndexOf(anchor), IndexOf(page));
+            if (extend && from >= 0 && to >= 0)
+            {
+                selection = Pages.Take(Math.Max(from, to) + 1).Skip(Math.Min(from, to)).Select(info => info.Page);
+            }
+            else
+            {
+                anchor = page;
+                if (toggle)
+                {
+                    var selected = await pages.GetSelectedAsync();
+                    selection = selected.Contains(page) ? selected.Where(other => other != page) : selected.Append(page);
+                }
+            }
+            await pages.SelectAsync(selection);
+        }
+
+        public async Task TurnAsync() => await pages.RotateAsync(await SelectedAsync(), PageEditTurn.Clockwise);
+
+        public async Task CopyAsync() => await pages.DuplicateAsync(await SelectedAsync());
+
+        /// <summary>The selected pages as a PDF of their own. It needs doc.download.</summary>
+        public async Task<byte[]> ExtractAsync() => await pages.ExtractAsync(await SelectedAsync());
+
+        public async Task DeleteAsync() => await pages.DeletePagesAsync(await SelectedAsync());
+
+        /// <summary>The selected pages were dropped on a gap.</summary>
+        public async Task MoveAsync(int at)
+        {
+            var selected = await SelectedAsync();
+            // The neighbour has to be a page that stays.
+            var before = Pages.Take(at).LastOrDefault(info => !selected.Contains(info.Page));
+            await pages.MovePagesAsync(selected, before is null ? new PageEditPlacement.Start() : new PageEditPlacement.After(before.Page));
+        }
+
+        /// <summary>A PDF was dropped on a gap.</summary>
+        public async Task DropPdfAsync(byte[] pdf, int at) => await pages.InsertAsync(pdf, new PageEditBytesOptions
+        {
+            Placement = at == 0 ? new PageEditPlacement.Start() : new PageEditPlacement.After(Pages[at - 1].Page),
+        });
+
+        /// <summary>In page order. The plugin keeps the order of the clicks.</summary>
+        async Task<IReadOnlyList<PageRef>> SelectedAsync()
+        {
+            var selected = await pages.GetSelectedAsync();
+            return [.. Pages.Select(info => info.Page).Where(selected.Contains)];
+        }
+
+        int IndexOf(PageRef? page) => Pages.ToList().FindIndex(info => info.Page == page);
+    }
+    #endregion
 
     public static async Task InsertPages(PageEditCapability pageEdit, PageRef page, byte[] appendix)
     {
