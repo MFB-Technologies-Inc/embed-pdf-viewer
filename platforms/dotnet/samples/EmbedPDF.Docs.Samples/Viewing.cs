@@ -85,6 +85,79 @@ public static class Viewing
         #endregion
     }
 
+    public static async Task PageNumbers(StageCapability stage, Action<string, PdfRect> drawText)
+    {
+        #region page-numbers
+        // Once. The sides you leave at 0 get no room.
+        const double room = 24;
+        await stage.UpdateSettingsAsync(new StageSettingsPatch { PageFrame = new PageFrameInsets(Top: 0, Right: 0, Bottom: room, Left: 0) });
+
+        // Each time you draw.
+        foreach (var page in await stage.GetVisiblePagesAsync())
+        {
+            var below = new PdfRect(page.ScreenX, page.ScreenY + page.Transform.ViewHeight, page.Transform.ViewWidth, room);
+            drawText($"{page.PageIndex + 1}", below);
+        }
+        #endregion
+    }
+
+    public static async Task Overlay(
+        StageCapability stage, ILookup<PageRef, PdfRect> boxes, Action<IReadOnlyList<PdfRect>> draw, CancellationToken stop)
+    {
+        #region overlay
+        // Subscribe first, so a move during the first read isn't missed.
+        var events = stage.ObserveEvents(stop);
+        await PlaceAsync();
+        await foreach (var change in events)
+        {
+            if (change is StageEvent.CameraChanged) await PlaceAsync();
+        }
+
+        async Task PlaceAsync()
+        {
+            var placed = new List<PdfRect>();
+            foreach (var page in await stage.GetVisiblePagesAsync(stop))
+            {
+                foreach (var box in boxes[page.Page])
+                {
+                    if (await stage.PageRectToViewportAsync(page.Page, box, stop) is { } rect) placed.Add(rect);
+                }
+            }
+            draw(placed);
+        }
+        #endregion
+    }
+
+    public static async Task QuietReader()
+    {
+        #region quiet-reader
+        await using var viewer = await PdfViewer.CreateAsync(new PdfViewerOptions
+        {
+            // Leave doc.text.copy out when nobody may copy.
+            Scope =
+            [
+                "doc.open", "doc.render", "doc.text.search", "doc.text.select", "doc.text.copy",
+                "doc.annotate.read", "doc.forms.read",
+            ],
+            Interaction = true,
+            Render = new RenderConfig(),
+            Search = new SearchConfig(),
+            Selection = true,
+            Stage = new StageConfig
+            {
+                Settings = new StageSettingsPatch { Spread = StageSpreadMode.Odd, Zoom = new ZoomSpec.Mode(ZoomMode.FitWidth) },
+                Responsive =
+                [
+                    new StageResponsiveRule(new StageBoxQuery { MaxWidth = 700 })
+                    {
+                        Settings = new StageSettingsPatch { Spread = StageSpreadMode.None, Padding = 4 },
+                    },
+                ],
+            },
+        });
+        #endregion
+    }
+
     public static async Task Zoom(StageCapability stage, PdfPoint pointer)
     {
         #region zoom

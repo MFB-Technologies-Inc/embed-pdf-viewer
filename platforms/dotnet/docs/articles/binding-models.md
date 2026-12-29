@@ -176,7 +176,10 @@ StageReaderModel](viewing.md#with-stagereadermodel) has the reasons, what the mo
 such as a double-click, and why each page's text has to be loaded before a press can select it.
 
 A point on a page overlay maps to page space with
-<xref:EmbedPDF.Models.StageVisiblePageExtensions.PagePoint*>. Given an
+<xref:EmbedPDF.Models.StageVisiblePageExtensions.PagePoint*>, and a rectangle comes back with
+<xref:EmbedPDF.Models.StageVisiblePageExtensions.LocalRect*>. Both include the page's turn and the
+view's, so make the overlay as big as the page looks, `Transform.ViewWidth` by `ViewHeight`, and don't
+turn it. Given an
 <xref:EmbedPDF.InteractionCapability>, the stage also sends pointer events to the active tool, and
 given a <xref:EmbedPDF.LinkCapability> too, a tap on a link activates it. `PdfReaderModel` passes
 both when its features install them.

@@ -80,6 +80,17 @@ a push. So don't add page turning of your own to the wheel. `TurnGestures` turns
 | `PageFrame` | Room beside each page for something you draw, such as a page number | None |
 | `Bounded` | Whether scrolling stops at the edges of the content | `true` |
 
+A bar of yours that floats over the pages covers the end of the last one. Raise `Padding` by the
+bar's height so your user can scroll clear of it, at the cost of the same space on the other three
+sides. Or report a viewport that ends where the bar begins.
+
+`PageFrame` is in viewport units and stays the same at every zoom, so a label keeps its size. The room
+counts as part of the page: a fit leaves space for it, and going to a page shows it. It lies outside
+the page's box, which starts at `ScreenX` and `ScreenY` and is `Transform.ViewWidth` by `ViewHeight`.
+This puts a number under every page, where `drawText` is your own drawing call:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#page-numbers)]
+
 ### Alignment
 
 | Setting | Decides | Default |
@@ -97,9 +108,21 @@ so repeat it if you want to keep it:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#responsive)]
 
+A rule can ask for `MinWidth`, `MaxWidth`, `MinHeight`, `MaxHeight` and `Orientation`, and matches
+when all the ones you set do. The limits themselves are included, and a square viewport is
+`Portrait`. For any other condition, call `UpdateSettingsAsync` yourself.
+
 When two rules that match set the same thing, the later one wins. A matching rule also wins over
-`UpdateSettingsAsync` on the settings it names. `GetSettingsAsync` returns what's in force. To
+`UpdateSettingsAsync` on the settings it names, and over `FitWidthAsync` and the other fits when it
+names `Zoom`. A rule acts when the viewport starts or stops matching it, not on every resize, so a
+zoom your user pinches to stays until then. `GetSettingsAsync` returns what's in force. To
 have rules from the start, put them in `StageConfig.Responsive`; an empty list is no rules.
+
+Your own panels can follow the same limit. Give the rule a `Name`, and on
+`StageEvent.ViewportChanged` ask `MatchesRuleAsync("wide")`, or `GetActiveRulesAsync` for every name
+that matches, to choose between a side panel and a sheet. Lay that side panel over the pages. One
+that takes its width from them makes the viewport narrower, which can end the match and start it
+again, over and over.
 
 There's no way to lock a setting against your own code or a user's command. If a layout is fixed
 in your app, don't show the controls that change it.
@@ -180,6 +203,13 @@ count. `ZoomChanged` is the event for a zoom box. A model bound to your UI has t
 Some files name their pages "iv" or "A-1". The viewer packages don't have those labels, only the
 position. [The engine reader](engine-reader.md) reads them, as `PageInfo.Label`.
 
+### Screen readers
+
+The packages give you pictures of the pages, which say nothing to a screen reader. Give your page
+area an accessible name, announce the page on `PageChanged`, and offer the page's text, [read without
+selecting it](text.md#read-a-pages-text), as the accessible text. That read needs `doc.text.copy`, so
+a document that forbids copying has no text to offer.
+
 ### Keyboard
 
 The stage has standard commands with shortcuts, such as the left and right arrow keys to turn pages,
@@ -206,6 +236,11 @@ at a time: `90` is clockwise and `-90` counterclockwise. To turn a page in the f
 To place something over a page, such as a comment's marker or [a menu beside an
 annotation](annotations.md#show-a-menu-beside-an-annotation), `PageRectToViewportAsync` maps a
 rectangle. The answers hold until the next camera change.
+
+To draw something of your own on every page, map it again each time the camera moves. `boxes` are
+rectangles in page space, and `draw` replaces what you drew before:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#overlay)]
 
 For a wheel or a trackpad, `deltaX` and `deltaY` are viewport units and `zooms` is whether your
 user holds the zoom key:
@@ -264,7 +299,10 @@ the registration for as long as the tool should work.
 
 The `Interaction`, `PanFallback` and `ZoomGestures` settings are for your view to read. The stage
 stores them and changes nothing itself, so a view that wants no pinch checks `ZoomGestures` and
-doesn't report the pinch.
+doesn't report the pinch. When `Interaction` is `false`, don't send the pointer to the tools. That
+suits a view that should only scroll, where a drag then neither selects nor draws. When `PanFallback`
+is `false`, a drag that starts beside the pages shouldn't scroll while another tool is active: pass
+the setting to `RegisterScrollHandlerAsync` as `panFallback`.
 
 ### Scrollbars
 
@@ -299,6 +337,17 @@ one run of your app. For a rule that applies to every file, such as opening at t
 <xref:EmbedPDF.StageCapability.ProvideInitialViewAsync*> asks your provider when the document is
 first placed. The provider runs on the viewer's own thread, so it must answer from what it already
 has and never wait for the viewer.
+
+## A quiet reader
+
+For an app that only shows documents, start with the settings. This one allows reading, searching and
+copying, shows two pages side by side, and one on a narrow window:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#quiet-reader)]
+
+Draw the pages and one small bar over them, with [the current page](#show-the-current-page), [two
+zoom buttons](#zoom) and [a find bar](binding-models.md#bind-a-find-bar). Nothing here can change the
+document, so you need no save button and no question before closing.
 
 ## Two views of one document
 
