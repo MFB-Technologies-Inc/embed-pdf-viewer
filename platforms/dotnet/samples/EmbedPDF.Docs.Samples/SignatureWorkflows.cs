@@ -219,12 +219,28 @@ public static class SignatureWorkflows
         #endregion
     }
 
+    public static IReadOnlyList<string> SenderScope()
+    {
+        #region sender-scope
+        string[] scope =
+        [
+            "doc.open", "doc.render", "doc.download",
+            "doc.annotate.modify", // to move and restyle the boxes
+            "doc.forms.modify",
+            "fields:set-group:group=buyer", "fields:set-group:group=seller",
+            "fields:set-group:all", // only when some fields are for anyone
+        ];
+        #endregion
+        return scope;
+    }
+
     public static async Task<PdfViewer> OpenForSigner(string userId, string displayName, string group, ISignatureSigner signer)
     {
         #region signer-viewer
         // Take the group and the identity from your server's session for this person.
         var viewer = await PdfViewer.CreateAsync(new PdfViewerOptionsBuilder()
-            .Scope(["doc.open", "doc.render", "doc.download", $"fields:fill:group={group}", $"fields:sign:group={group}"])
+            // doc.annotate.read shows the notes and stamps on the pages they sign.
+            .Scope(["doc.open", "doc.render", "doc.annotate.read", "doc.download", $"fields:fill:group={group}", $"fields:sign:group={group}"])
             .Identity(new SyncIdentity(userId) { DisplayName = displayName, GroupId = group })
             .Interaction()
             .Form(new FormConfig())
@@ -399,6 +415,21 @@ public static class SignatureWorkflows
         foreach (var field in await form.GetFieldsAsync())
         {
             if (field.LockedBy is { } locked) Console.WriteLine($"{field.Name} is locked by signature {locked.SignatureIndex}");
+        }
+        #endregion
+    }
+
+    public static async Task WarnBeforeSaving(
+        PdfViewer viewer, DocumentInfo document, SignatureCapability signatures, Func<string, Task<bool>> askToUndo, CancellationToken stop)
+    {
+        #region warn-before-save
+        using var history = await viewer.GetHistoryAsync(document);
+        await foreach (var change in signatures.ObserveEvents(stop))
+        {
+            if (change is not SignatureEvent.InvalidationPredicted predicted) continue;
+
+            // The other button closes the document without saving.
+            if (await askToUndo(predicted.Detail) && await history.CanUndoAsync()) await history.UndoAsync();
         }
         #endregion
     }
