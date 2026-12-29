@@ -156,8 +156,7 @@ and the second of a polyline. Finishing earlier drops the shape. To put the butt
 rectangle in page points, and place them in the page overlay with `StageVisiblePage`'s `localRect(_:info:)`, as the menu below
 does.
 
-> Note: `finishCreationDraft()` returns `nil` even when it made the shape. The new annotation is
-> selected, so read it from ``AnnotationCapability/selected()``.
+It returns the ref of the annotation it made, or `nil` when there were too few corners and the shape was dropped.
 
 ## Pick a file for a tap
 

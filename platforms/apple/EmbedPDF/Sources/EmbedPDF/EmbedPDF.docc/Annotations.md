@@ -38,10 +38,6 @@ tap or a drag does with each. A measurement is a line, polyline or polygon with 
 
 ## Read
 
-> Important: Listing gets slow with thousands of annotations: about a second for 1,000 and 19 for 4,000, spread over
-> 100 pages on a Mac. List only the pages you show, with ``AnnotationFilter``. When you need them all, read the
-> JSON of ``AnnotationCapability/export(refs:pages:)``, which took 0.2 seconds for 4,000.
-
 ``AnnotationCapability/get(_:)``,
 ``AnnotationCapability/list(_:)``,
 ``AnnotationCapability/selected()`` and
@@ -468,7 +464,7 @@ in the JSON field bag, or in what you pass to `updateDefaults`, does nothing and
 Registering a tool with an `author` in its `defaults` is refused. Editing somebody else's
 annotation leaves their name on it. An import keeps names too:
 ``AnnotationCapability/import(_:optionsJSON:)`` writes each annotation's `author` as the bundle has
-it.
+it by default. With `"attribution": "stamp"` it puts the viewer's user there instead.
 
 ``AnnotationInfo/author`` is a name to show. The ids that permissions go by are in
 ``AnnotationInfo/fieldsJSON``: `userId` for the owner, `createdBy` and `modifiedBy`.
@@ -494,7 +490,8 @@ list.
 | Put the marked words in `contents` | `doc.text.copy` as well, to read them |
 | Copy annotations | `annotations:create` |
 | Attach a file | `annotations:create`, not `doc.attachments.modify` |
-| Read an attached file, or export annotations | `doc.download` |
+| Read an attached file | `doc.download` |
+| Export annotations | `doc.annotate.read` and `doc.download` |
 
 ``AnnotationInfo/canUpdate`` and ``AnnotationInfo/canDelete`` answer for one annotation, for enabling
 your buttons. They count the flags too: a locked annotation says `false`. Your code can still change it,

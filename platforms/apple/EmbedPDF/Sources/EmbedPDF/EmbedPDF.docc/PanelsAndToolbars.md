@@ -128,9 +128,8 @@ four, and <doc:AnnotationTools> covers the rest:
 | ``ToolID/zoom`` | nothing, until you add a handler | see the note below |
 | ``ToolID/snapshot`` | takes that part of the page as an image | a click takes the whole page (<doc:Rendering>) |
 
-In the package's reader, form fields take taps only while the default tool is active, and only if that tool enables
-`form-fill`, as `pointer`, `pan` and `form-fill` do. Under ``ToolID/pan``, or even ``ToolID/formFill``, a tap on a
-field does nothing unless you made that tool the default. In
+In the package's reader, form fields take taps while the active tool enables
+`form-fill`, as `pointer`, `pan` and `form-fill` do. In
 a `StageReaderView` you build yourself, the pan tool scrolls only after you call
 ``StageCapability/registerScrollHandler(panFallback:)``. A `PDFReaderModel` with `.tools` calls it for you.
 
@@ -154,11 +153,11 @@ It holds for the whole viewer, and documents you open later start in it. One tha
 its tool until you call ``InteractionCapability/activateDefaultTool()``.
 
 In the package's reader, a new default also swaps what the two tools do, because every drag under the default tool
-scrolls. With `pan` as the default, form fields take taps under it, but a drag no longer moves an annotation. The
-pointer tool then gets the drags and moves annotations, and form fields take no taps under it.
+scrolls. With `pan` as the default, a drag no longer moves an annotation. The
+pointer tool then gets the drags and moves annotations.
 Long-press selection works only under the default tool too, and the reader draws selected text only then. With `pan` as
 the default, people select text under `pan`, and a tap no longer clears the selection. With `activateTool(.pan)`, they
-have to go back to `pointer` to select text or fill in a field.
+have to go back to `pointer` to select text.
 
 ### Hold a tool for a moment
 

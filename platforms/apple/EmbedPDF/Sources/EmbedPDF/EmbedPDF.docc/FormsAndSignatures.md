@@ -239,21 +239,7 @@ A script that sets a field this user may not fill in, or one a signature locked,
 ``FormCapability/refresh()``.
 
 When a script runs out of time, nothing is written. `setValue` and `validateValues()` throw, `setValues` and
-`importValues` list every entry in `failed`, and `reset` returns no fields.
-
-> Warning: With JavaScript on, a write that has to run more than one script currently throws
-> `operation-failed` with the message `ScriptBudget.maxExecutionMs must be a positive safe integer`.
-> Two calculated fields are enough. So is one field with a keystroke script, which runs twice, and
-> that includes every text field with a date or time format. ``FormCapability/setValues(_:)`` and
-> ``FormCapability/importValues(_:)`` skip keystroke scripts, so dates get in. With two calculated fields
-> they don't throw either: they list every entry in `failed`.
-> ``FormCapability/reset(_:)`` says nothing at all, returns no fields and leaves the values as they
-> were. Raising the script budget doesn't help.
->
-> `FormValidation.none` takes the values without any scripts, but ``FormCapability/validateValues()`` and
-> ``SignatureCapability/finish(_:with:)`` still run keystroke and validate scripts, and throw while a field with a keystroke script holds a value. Only
-> a field that takes the day of signing is spared. So leave JavaScript out when your forms have
-> them: dates and times are still checked, but totals don't update.
+`importValues` list every entry in `failed`, and `reset` returns no fields. All the scripts of one write share the time.
 
 ## Dates
 
@@ -303,10 +289,6 @@ Only fields this user can fill in now get a tint. It's the group's color, else `
 fills in, else `tintColor`. A `tint` of 0 turns them all off, and `clearAnyoneTintColor: true` gives fields for anyone the
 `tintColor`. A tint brings an edge of its color, so `fields.border` shows only on a field with neither a tint nor a border of
 its own. `fields.required` goes before both. Follow the same order in controls you draw.
-
-> Important: A form that's already on screen keeps its old `fillable`, `tint`, `tintColor` and
-> `anyoneTintColor`, so its boxes still take input after `FormFillable.none`. Call ``FormCapability/refresh()`` after the
-> change, for each document on screen.
 
 `fillable` is about the interface, not security: your code can still write, and
 ``FormCapability/canFill(_:)`` doesn't change. To stop writes, leave `doc.forms.fill` out of the scope.

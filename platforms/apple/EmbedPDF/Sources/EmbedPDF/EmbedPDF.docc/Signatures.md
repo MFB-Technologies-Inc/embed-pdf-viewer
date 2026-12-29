@@ -131,9 +131,8 @@ The first signature can certify the document, which says what may change afterwa
 | `2` | Filling in the form, signing, and the title and other metadata. |
 | `3` | Filling in the form, signing, comments, and the title and other metadata. |
 
-Every level refuses page changes, new or changed fields and attachments. Applying a redaction is the
-exception: it goes through and leaves the certification `.invalid`, so ask
-``RedactionCapability/canApply()`` first, which is `false` here. Choose `2` over
+Every level refuses page changes, new or changed fields and attachments. They refuse applying redactions
+too. Choose `2` over
 `1` for a document that has to stay checkable for years: `1` also refuses the validation data and
 document timestamps that need. The PDF standard would allow both, but Acrobat reports such a certification as invalid once
 anything is added. The cost is that fields stay open, so lock the ones that matter.
@@ -902,8 +901,7 @@ everyone to. Only a certification or the first signature's lock `permission` set
 | `.fill` | Filling in, signing and metadata. |
 | `.lta` | Nothing. |
 
-A call that goes past `enforced` throws `permission-denied`, whatever the user's scope, except applying
-redactions (<doc:Redaction>). For all of them
+A call that goes past `enforced` throws `permission-denied`, whatever the user's scope. For all of them
 ``PDFViewer/allows(_:in:)`` answers `false`. The gap between the two levels is yours to handle: hide
 the page tools once something is signed, or warn. To have the edits refused, certify at level `2` or `3` with the
 first signature: a plain one stops nobody. `certification` then holds the certifying signature's index and its level. It's

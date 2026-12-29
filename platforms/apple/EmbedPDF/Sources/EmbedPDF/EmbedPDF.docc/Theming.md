@@ -36,7 +36,7 @@ how. The cost is that you then run the models yourself.
 
 ``SearchCapability/updateSettings(_:)`` and ``FormCapability/updateSettings(_:)`` apply at once, to
 every document in the viewer, and `resetSettings()` on the same capability goes back to what the
-viewer started with. A form on screen needs a ``FormCapability/refresh()`` before it shows a new tint. The colors are CSS strings: `#7c3aed`, or `rgb(124 58 237 / 0.5)`.
+viewer started with. The colors are CSS strings: `#7c3aed`, or `rgb(124 58 237 / 0.5)`.
 
 ``PDFViewer/updateSettings(_:)`` has an `accent`, a `pageBackground` and a `pageShadow`. They're hints
 for an interface you draw yourself, and no view in the package reads them. They start as `#3858e9`, `#ffffff` and
