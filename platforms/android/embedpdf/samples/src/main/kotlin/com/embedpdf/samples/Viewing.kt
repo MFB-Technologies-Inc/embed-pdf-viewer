@@ -6,7 +6,15 @@ import android.graphics.RectF
 import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxSize
@@ -57,6 +65,7 @@ import com.embedpdf.AnnotationEventUpdated
 import com.embedpdf.AnnotationInfo
 import com.embedpdf.ContentInclusion
 import com.embedpdf.DocumentInfo
+import com.embedpdf.DocumentPermission
 import com.embedpdf.Modifiers
 import com.embedpdf.PageFrameInsets
 import com.embedpdf.PageInfo
@@ -74,6 +83,12 @@ import com.embedpdf.RenderPageOptions
 import com.embedpdf.RenderPageViewDemand
 import com.embedpdf.RenderViewDemand
 import com.embedpdf.SearchHit
+import com.embedpdf.StageAlign
+import com.embedpdf.StageAlignValueNamed
+import com.embedpdf.StageAlignmentValue
+import com.embedpdf.StageArrivalAlignValueAlign
+import com.embedpdf.StageArrivalAlignValueKeep
+import com.embedpdf.StageArrivalAlignment
 import com.embedpdf.StageBoxQuery
 import com.embedpdf.StageCapability
 import com.embedpdf.StageConfig
@@ -81,7 +96,11 @@ import com.embedpdf.StageEventPageChanged
 import com.embedpdf.StageFlow
 import com.embedpdf.StageGoToOptions
 import com.embedpdf.StageLayout
+import com.embedpdf.StagePageDestination
+import com.embedpdf.StagePageDestinationFit
+import com.embedpdf.StagePageDestinationFitR
 import com.embedpdf.StagePageDestinationXyz
+import com.embedpdf.StagePartialArrivalAlignment
 import com.embedpdf.StageResponsiveRule
 import com.embedpdf.StageRevealAnchor
 import com.embedpdf.StageRevealAnchorValueFraction
@@ -89,8 +108,10 @@ import com.embedpdf.StageRevealOptions
 import com.embedpdf.StageRevealZoomLevel
 import com.embedpdf.StageScrollBehavior
 import com.embedpdf.StageScrollMetrics
+import com.embedpdf.StageScrollToOptions
 import com.embedpdf.StageSettingsPatch
 import com.embedpdf.StageSpreadMode
+import com.embedpdf.StageVisiblePage
 import com.embedpdf.StageZoomModeMode
 import com.embedpdf.StageZoomTarget
 import com.embedpdf.StageZoomTargetLevel
@@ -228,9 +249,22 @@ fun ReaderWithScrollThumb(session: PdfReaderModel.Session) {
         StageReader(session.reader, Modifier.fillMaxSize())
         val scroll = metrics
         if (scroll != null && scroll.scrollableY) {
-            val height = scroll.clientHeight * scroll.clientHeight / scroll.scrollHeight
-            val top = scroll.scrollTop * scroll.clientHeight / scroll.scrollHeight
-            Box(Modifier.absoluteOffset(y = top.dp).size(4.dp, height.dp).background(Color.Gray))
+            val track = scroll.clientHeight
+            // In a long document the true size would be too small to grab.
+            val height = maxOf(48.0, track * track / scroll.scrollHeight)
+            val perDp = (scroll.scrollHeight - track) / (track - height) // what a dp of the thumb scrolls
+            val density = LocalDensity.current.density
+            val drag = rememberDraggableState { pixels ->
+                stage.scrollBy(StageScrollToOptions(top = pixels / density * perDp))
+            }
+            Box(
+                Modifier
+                    .absoluteOffset(y = (scroll.scrollTop / perDp).dp)
+                    .draggable(drag, Orientation.Vertical)
+                    .size(24.dp, height.dp)
+                    .padding(start = 20.dp)
+                    .background(Color.Gray),
+            )
         }
     }
     // endregion
@@ -500,7 +534,12 @@ fun ReaderWithHoverCard(session: PdfReaderModel.Session) {
         try {
             val annotations = session.viewer.annotations(session.document)
             annotations.observeEvents().collect { event ->
-                if (event is AnnotationEventHoverChanged) hovered = event.annotationRef?.let { annotations.get(it) }
+                when (event) {
+                    is AnnotationEventHoverChanged -> hovered = event.annotationRef?.let { annotations.get(it) }
+                    // Read again, so the card moves along once a drag has landed.
+                    is AnnotationEventUpdated -> hovered = hovered?.let { annotations.get(it.annotationRef) }
+                    else -> {}
+                }
             }
         } catch (e: PdfException) {
             Log.w("Reader", e.detail) // the document closed, say
@@ -669,3 +708,182 @@ fun ReaderWithPageNumbers(model: PdfReaderModel) {
     )
     // endregion
 }
+
+// region layout-menu
+@Composable
+fun LayoutMenu(session: PdfReaderModel.Session) {
+    val stage = session.reader.stage
+    val scope = rememberCoroutineScope()
+    val settings by remember(session) { session.viewer.follow { stage.settings() } }.collectAsState(null)
+    var isOpen by remember { mutableStateOf(false) }
+
+    @Composable
+    fun Choice(label: String, isActive: Boolean, patch: StageSettingsPatch) = DropdownMenuItem(
+        text = { Text(label) },
+        trailingIcon = { if (isActive) Text("✓") },
+        onClick = {
+            isOpen = false
+            scope.launch {
+                try {
+                    stage.updateSettings(patch)
+                } catch (e: PdfException) {
+                    Log.w("Reader", e.detail) // the document closed, say
+                }
+            }
+        },
+    )
+
+    Box {
+        TextButton(onClick = { isOpen = true }) { Text("Layout") }
+        DropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }) {
+            Choice("One page", settings?.spread == StageSpreadMode.NONE, StageSettingsPatch(spread = StageSpreadMode.NONE))
+            Choice("Two pages", settings?.spread == StageSpreadMode.ODD, StageSettingsPatch(spread = StageSpreadMode.ODD))
+            Choice("Scroll", settings?.flow == StageFlow.CONTINUOUS, StageSettingsPatch(flow = StageFlow.CONTINUOUS))
+            Choice("Turn pages", settings?.flow == StageFlow.PAGED, StageSettingsPatch(flow = StageFlow.PAGED))
+        }
+    }
+}
+// endregion
+
+/** One page at a time, whole and centered, as slides. */
+suspend fun present(stage: StageCapability) {
+    // region presentation
+    val center = StageAlignValueNamed(StageAlign.CENTER)
+    val centered = StageAlignmentValue(center, center)
+    stage.updateSettings(
+        StageSettingsPatch(
+            flow = StageFlow.PAGED,
+            zoom = ZoomSpecMode(ZoomMode.FIT_PAGE),
+            arrivalAlign = StageArrivalAlignment(StageArrivalAlignValueAlign(center), StageArrivalAlignValueAlign(center)),
+            zoomAlign = centered,
+            anchorAlign = centered,
+        ),
+    )
+    // endregion
+}
+
+/** The next page, at its top, without moving sideways. */
+suspend fun nextPageInTheSameColumn(stage: StageCapability) {
+    // region arrival
+    stage.nextPage(
+        StageGoToOptions(
+            arrivalAlign = StagePartialArrivalAlignment(
+                x = StageArrivalAlignValueKeep,
+                y = StageArrivalAlignValueAlign(StageAlignValueNamed(StageAlign.START)),
+            ),
+        ),
+    )
+    // endregion
+}
+
+// region places
+/** A spot worth going to. [rect] is in page space. */
+class Place(val title: String, val page: PageRef, val rect: Rect)
+
+@Composable
+fun ReaderWithPlaces(session: PdfReaderModel.Session, places: List<Place>) {
+    var chosen by remember(session) { mutableStateOf<Place?>(null) }
+    LaunchedEffect(chosen) {
+        val place = chosen ?: return@LaunchedEffect
+        try {
+            session.reader.stage.reveal(place.page, StageRevealOptions(rect = place.rect))
+        } catch (e: PdfException) {
+            Log.w("Reader", e.detail) // the document closed, say
+        }
+    }
+    Row(Modifier.fillMaxSize()) {
+        Column(Modifier.width(200.dp)) {
+            for (place in places) {
+                TextButton(onClick = { chosen = place }) { Text(if (place == chosen) "● ${place.title}" else place.title) }
+            }
+        }
+        StageReader(session.reader, Modifier.weight(1f)) { visiblePage ->
+            val place = chosen?.takeIf { it.page == visiblePage.page } ?: return@StageReader
+            val info = session.pageInfo(visiblePage) ?: return@StageReader
+            val rect = visiblePage.localRect(place.rect, info)
+            Box(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
+                Box(Modifier.absoluteOffset(rect.left.dp, rect.top.dp).size(rect.width().dp, rect.height().dp).border(2.dp, Color.Red))
+            }
+        }
+    }
+}
+// endregion
+
+/** The rows of a contents list for one known document. Pass the one that's tapped to `goToDestination`. */
+fun contents(pages: List<PageInfo>): Map<String, StagePageDestination> {
+    // region contents
+    val rows = mapOf(
+        "Introduction" to StagePageDestinationFit(pages[0].page),
+        // Halfway down the page, at the zoom the reader has.
+        "Method" to StagePageDestinationXyz(pages[1].page, 0.0, pages[1].height / 2, zoom = null),
+        "Figure 1" to StagePageDestinationFitR(pages[2].page, 72.0, 120.0, 300.0, 200.0),
+    )
+    // endregion
+    return rows
+}
+
+// region print-scale
+/** Pixels per point for a print at [dpi], or as much as the document allows. null when it may not be printed. */
+suspend fun printScale(viewer: PdfViewer, document: DocumentInfo, dpi: Double): Double? = when {
+    viewer.allows(DocumentPermission.PRINT_HIGH, document) -> dpi / 72
+    viewer.allows(DocumentPermission.PRINT, document) -> minOf(dpi, 150.0) / 72
+    else -> null
+}
+// endregion
+
+// region approval-card
+@Composable
+fun ApprovalCard(hovered: AnnotationInfo?, visiblePage: StageVisiblePage, info: PageInfo) {
+    val approved = hovered?.takeIf { it.stamp?.name == "Approved" }
+    var shown by remember { mutableStateOf<AnnotationInfo?>(null) }
+    val mouse = remember { MutableInteractionSource() }
+    val isOnCard by mouse.collectIsHoveredAsState()
+    LaunchedEffect(approved, isOnCard) {
+        if (approved != null) {
+            shown = approved
+        } else if (!isOnCard) {
+            delay(300) // time to get from the stamp to the card
+            shown = null
+        }
+    }
+    val stamp = shown?.takeIf { it.page == visiblePage.page } ?: return
+    val rect = visiblePage.localRect(stamp.rect, info)
+    BasicText(
+        "Approved by ${stamp.author ?: "somebody"}",
+        Modifier.absoluteOffset(rect.left.dp, rect.bottom.dp).hoverable(mouse).background(Color.White).border(1.dp, Color.Gray).padding(8.dp),
+    )
+}
+// endregion
+
+// region pinned-button
+@Composable
+fun StampButtons(stamps: List<AnnotationInfo>, visiblePage: StageVisiblePage, info: PageInfo, onDetails: (AnnotationInfo) -> Unit) {
+    Box(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
+        for (stamp in stamps.filter { it.page == visiblePage.page }) {
+            val rect = visiblePage.localRect(stamp.rect, info)
+            BasicText(
+                "Details",
+                Modifier.absoluteOffset(rect.left.dp, rect.bottom.dp).clickable { onDetails(stamp) }.background(Color.White).padding(8.dp),
+            )
+        }
+    }
+}
+// endregion
+
+// region annotation-button
+@Composable
+fun TickableStamp(
+    stamp: AnnotationInfo,
+    visiblePage: StageVisiblePage,
+    info: PageInfo,
+    activeTool: ToolId?,
+    isTicked: Boolean,
+    onTick: () -> Unit,
+) {
+    val rect = visiblePage.localRect(stamp.rect, info)
+    val press = if (activeTool == ToolId.POINTER) Modifier.clickable(onClick = onTick) else Modifier
+    Box(Modifier.absoluteOffset(rect.left.dp, rect.top.dp).size(rect.width().dp, rect.height().dp).then(press)) {
+        if (isTicked) BasicText("✓")
+    }
+}
+// endregion
