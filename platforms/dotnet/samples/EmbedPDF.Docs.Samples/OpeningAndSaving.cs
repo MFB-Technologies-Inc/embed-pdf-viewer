@@ -320,6 +320,7 @@ public static class OpeningAndSaving
         int changes;
         int saved;
         bool reported;
+        volatile bool penDown;
 
         public UnsavedChanges(
             PdfViewer viewer, DocumentInfo document, AnnotationCapability annotations,
@@ -362,6 +363,8 @@ public static class OpeningAndSaving
             await foreach (var change in stream)
             {
                 if (IsEdit(change)) MarkChanged();
+                if (change is InteractionEvent.GestureStarted) penDown = true;
+                if (change is InteractionEvent.GestureEnded or InteractionEvent.GestureCancelled) penDown = false;
             }
         }
 
@@ -370,8 +373,6 @@ public static class OpeningAndSaving
             DocumentEvent.PagesChanged pages => pages.DocumentId == document.Id,
             HistoryEvent.Undone => true, // A redo too.
             AnnotationEvent.Created or AnnotationEvent.Updated or AnnotationEvent.Deleted or AnnotationEvent.Reordered => true,
-            // Something being drawn or typed, before it's an annotation.
-            AnnotationEvent.DraftChanged or AnnotationEvent.EditingChanged => true,
             FormEvent.ValueChanged or FormEvent.FieldCreated or FormEvent.FieldUpdated or FormEvent.FieldDeleted => true,
             OutlineEvent.Changed or AttachmentEvent.Changed or MetadataEvent.Updated or MetadataEvent.CustomUpdated => true,
             MeasurementEvent.ScaleChanged or RedactionEvent.Applied => true,
@@ -379,7 +380,7 @@ public static class OpeningAndSaving
             _ => false,
         };
 
-        /// <summary>Returns once every edit made before this call is counted.</summary>
+        /// <summary>Returns once every edit made before this call is counted, and a shape still being drawn.</summary>
         public async Task SettleAsync()
         {
             var earlier = following;
@@ -394,6 +395,14 @@ public static class OpeningAndSaving
             {
                 await EndAsync(earlier);
             }
+            if (await IsDrawingAsync()) MarkChanged();
+        }
+
+        /// <summary>Whether a stroke is still under the pen or mouse, or a shape waits for its next click.</summary>
+        async Task<bool> IsDrawingAsync()
+        {
+            using var drafts = annotations.GetDrafts();
+            return penDown || await drafts.HasCreationAwaitingClickAsync();
         }
 
         static async Task EndAsync((CancellationTokenSource Stop, Task Counting) following)
@@ -426,9 +435,8 @@ public static class OpeningAndSaving
                 lock (gate) covered = changes;
                 await write(await viewer.SaveAsync(document));
 
-                // A shape that waits for its next click isn't in the file, so that's still unsaved.
-                using var drafts = annotations.GetDrafts();
-                if (!await drafts.HasCreationAwaitingClickAsync()) Update(() => saved = covered);
+                // A shape that's still being drawn isn't in the file, so that's still unsaved.
+                if (!await IsDrawingAsync()) Update(() => saved = covered);
             }
             finally
             {
@@ -475,15 +483,16 @@ public static class OpeningAndSaving
 
     public static async Task FollowChanges(
         PdfViewer viewer, DocumentInfo document, AnnotationCapability annotations, FormCapability form,
-        HistoryCapability history, string path, Button saveButton, Button saveAsButton, Func<Task> closeRequested,
-        Func<bool> hasUnsentText, Func<Task> sendText, Func<string, Task<string?>> askWhere, Func<string?, Task<bool?>> askToSave)
+        HistoryCapability history, InteractionCapability interaction, string path, Button saveButton, Button saveAsButton,
+        Func<Task> closeRequested, Func<bool> hasUnsentText, Func<Task> sendText, Func<string, Task<string?>> askWhere,
+        Func<string?, Task<bool?>> askToSave, Action<string> showError)
     {
         #region follow-changes
         // Right after the open: only changes made from here on are counted.
         await using var unsaved = new UnsavedChanges(viewer, document, annotations, stop =>
         [
             viewer.ObserveDocumentEvents(stop), annotations.ObserveEvents(stop),
-            form.ObserveEvents(stop), history.ObserveEvents(stop),
+            form.ObserveEvents(stop), history.ObserveEvents(stop), interaction.ObserveEvents(stop),
         ]);
 
         async Task SaveAsync()
@@ -492,15 +501,30 @@ public static class OpeningAndSaving
             await unsaved.SaveAsync(path);
         }
 
-        saveButton.Click = SaveAsync;
-        saveAsButton.Click = async () =>
+        async Task SaveAsNewAsync()
         {
             await sendText();
             // Every later save goes to the new file, the one before a close too.
             path = await SaveAsAsync(viewer, document, unsaved, askWhere) ?? path;
-        };
+        }
 
-        // The user edits, lets go of the mouse or pen and closes the window. Then again, if they went back.
+        // Uncaught in a click handler, a failed save could end the app and lose the edits.
+        async Task TryAsync(Func<Task> save)
+        {
+            try
+            {
+                await save();
+            }
+            catch (Exception e)
+            {
+                showError(e.Message);
+            }
+        }
+
+        saveButton.Click = () => TryAsync(SaveAsync);
+        saveAsButton.Click = () => TryAsync(SaveAsNewAsync);
+
+        // The user edits, then closes the window. Then again, if they went back.
         do
         {
             await closeRequested();

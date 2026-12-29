@@ -295,17 +295,19 @@ file unless they're finished first:
 
 There's no unsaved-changes flag. <xref:EmbedPDF.PdfViewer.ObserveStateRevisions*> isn't one, because
 a scroll is a revision too. Neither is `CanUndoAsync` on the history capability, which stays `true`
-after a save. Count the edits yourself, from the events of the plugins you install. Something being
-drawn, or typed in a text box on the page, counts from the first move of the pointer. The cost is that
-tapping or dragging an annotation counts as well, so the question can come up with nothing new to save:
+after a save. Count the edits yourself, from the events of the plugins you install. A shape or text
+counts once it's finished. One that's still being drawn counts only when `SettleAsync` looks for it:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#unsaved-changes)]
 
 An edit's event comes only once the engine has made the edit, so right after one `HasChanges` can
 still be `false`. That's what `SettleAsync` is for: the engine takes calls in order, so by the time a
 save returns, the events of every edit before it are in the stream. It waits as long as the engine is
-busy, also with another document of the same viewer. A [large import](import-export.md#limits) there
-can hold it up for more than a minute, so show that something is going on.
+busy, also with another document of the same viewer. An [import](import-export.md#limits) there can
+hold it up until the import is done, so show that something is going on. In one test that was 10
+seconds for 1,600 annotations spread over 14 pages, and a minute with all of them on one page. When
+`CanDownloadAsync` answers `false`, nothing can be saved and `SettleAsync` throws, so close without
+asking.
 
 Ask before you close, and ask again until everything is in the file. `askToSave` is your own prompt.
 It gets what went wrong the last time, or `null`. `hasUnsentText` says whether an editor of your own,
@@ -313,13 +315,14 @@ such as a box over a form field, holds text you haven't sent yet or the form ref
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#may-close)]
 
-A polygon that still waits for a click is never finished or dropped for the user. The question comes
-back after the save, and they can go back and finish it, or close without it.
+A polygon that still waits for a click, or a stroke whose pen is still down, is never finished or
+dropped for the user. The question comes back after the save, and they can go back and finish it, or
+close without it.
 
 Start following right after the open, since it sees only changes made from then on. Here
-`annotations`, `form` and `history` are the document's capabilities, and `sendText` sends the text of
-your own editors. `closeRequested` returns when the user closes the window and has let go of the mouse
-button or pen: a stroke that's still being drawn isn't in the file, and no call tells you so. Keep the
+`annotations`, `form`, `history` and `interaction` are the document's capabilities, `sendText` sends
+the text of your own editors, and `showError` shows why a save failed. The document then stays open,
+with its changes still unsaved. `closeRequested` returns when the user closes the window. Keep the
 window from taking input from then on, except while the user is back in the document. An edit made
 after the last check is lost with the document:
 
@@ -330,8 +333,8 @@ thread's `SynchronizationContext`:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#unsaved-dot)]
 
-A Save button can follow the same event, but then it's off while the only change is text in an editor
-of your own that you haven't sent. Leave it on if they should be able to save that.
+A Save button can follow the same event, but then it's off while someone is still drawing or typing.
+Leave it on if they should be able to save halfway.
 
 To keep the document on your server, save with a function that sends the bytes. `address` is where the
 file lives:
@@ -344,9 +347,10 @@ limit matters. `HttpClient` gives up after 100 seconds unless you set its `Timeo
 part of that, so raise it for large files.
 
 Pass the `ObserveEvents` stream of every other plugin that edits as well: outline, attachments,
-metadata, measurement, redaction and signatures. Always pass the history's: undoing a deleted
-annotation or form field raises no other event that says so. Undoing back to the saved state counts
-as a change too, so the prompt can come up with nothing new to save. So do the edits your own code makes,
+metadata, measurement, redaction and signatures. Always pass the interaction's, which tells when the
+pen is down, and the history's: undoing a deleted annotation or form field raises no other event that
+says so. Undoing back to the saved state counts as a change too, so the prompt can come up with
+nothing new to save. So do the edits your own code makes,
 and those an [opening action](actions.md#opening-and-closing-actions) makes, such as a form reset, or a
 script when you [run scripts](actions.md#run-document-javascript).
 

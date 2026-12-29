@@ -505,8 +505,8 @@ Actions have no permission of their own. What they do keeps its usual one: print
 `doc.print`, setting, resetting or hiding fields needs `doc.forms.fill`, and hiding an annotation
 needs `doc.annotate.modify`. One that isn't allowed doesn't run and nothing throws. Its node is `Blocked`
 for a print, `Failed` for a hide, and `Inert` for a reset, and only the first two say in `Detail` which
-permission was missing. Writing scripts into a form needs `doc.forms.script`: see [Designing
-forms](designing-forms.md#scripts-and-calculations).
+permission was missing, for an annotation as `annotations:update`. Writing scripts into a form needs
+`doc.forms.script`: see [Designing forms](designing-forms.md#scripts-and-calculations).
 
 ## A PDF you can't trust
 
