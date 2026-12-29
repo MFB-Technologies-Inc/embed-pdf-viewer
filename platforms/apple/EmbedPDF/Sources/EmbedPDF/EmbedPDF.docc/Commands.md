@@ -52,6 +52,10 @@ menus by its id.
 > overwrite the PDF. The command also counts as `.executed` once `saveFile` returns, so a write that fails
 > later is yours to report.
 
+To save to your server, upload in `saveFile`, and tell the user when that fails, because nothing else will:
+
+@Snippet(path: "EmbedPDF/Snippets/Commands/UploadFromACommand")
+
 ## Show a command
 
 ``CommandsCapability/commands(document:)`` and ``CommandsCapability/resolve(_:document:)`` give a
@@ -149,7 +153,9 @@ them, such as `ArrowRight`, `Escape` and `Enter`. An unknown modifier makes `reg
 The two `Numpad` shortcuts match only a ``CommandKeyStroke`` with its `code` set. SwiftUI's `KeyPress`
 doesn't have one, so the sample can't zoom in with the keypad's plus key.
 
-When several commands share a stroke, one that can run wins. A match can carry a `refusal`, for a
+When several commands share a stroke, the first one that can run wins, in the order they were registered. The standard
+commands always come before yours, so yours gets a key such as `Mod+S` only while the standard one can't run. To take
+the key for good, turn the standard command off, or register yours under its id with `replace: true`. A match can carry a `refusal`, for a
 command that's turned off, not allowed or locked: show its `message` instead of running it.
 
 On the Mac you can also give a menu item SwiftUI's `keyboardShortcut` and call `execute` from it. The
