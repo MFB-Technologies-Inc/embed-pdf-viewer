@@ -15,6 +15,10 @@ you apply the marks, which removes the content under them.
 >
 > The default incremental save is the worst choice. It keeps the original file, byte for byte, at the
 > start of the new one. The file you opened, on disk or on your server, still has everything too.
+>
+> Redacting on a device hides nothing from the person who holds it, since they already have the file. To keep content
+> from someone, redact before the file reaches them, for example on your server, and send only the result. What can stay in a redacted file, listed below, can stay in that
+> one too.
 
 ``RedactionCapability`` comes from ``PDFViewer/redaction(for:)``. Its plugin needs interaction and
 annotation, and marking text also needs selection or search. The copy takes page edit and metadata too:
@@ -57,6 +61,15 @@ meanwhile. Cancelling
 its task aborts the search, or stops between marks and keeps the ones already made. Search finds only
 text: a name inside a scanned picture needs an area mark.
 
+A query can also be a pattern, for every number of one kind. <doc:Text> has the rules for regular expressions. And a mark
+is an annotation, so you can make one yourself with ``RedactionAnnotationDraft``, to give it a look of its own or to mark
+only the matches you choose:
+
+@Snippet(path: "EmbedPDF/Snippets/Redaction/MarkYourOwn")
+
+With `quadPoints`, the quads decide what's removed and not the box around them, and you leave `rect` out.
+``SearchCapability/findAll(_:snippets:)`` doesn't touch the search the user has open.
+
 A mark is a `redact` annotation, saved in the file like any other. Until you apply it, the text under it
 can still be read, searched and copied.
 
@@ -64,6 +77,11 @@ can still be read, searched and copied.
 
 ``RedactionCapability/pending(on:)`` lists the marks, for one page or all.
 ``RedactionCapability/unmark(_:)`` removes some and ``RedactionCapability/clearPending()`` every one.
+`unmark` doesn't throw for a mark that can't go, one that's locked for example: read `failed` in its result, or ask
+``RedactionCapability/canUnmark(_:)`` first.
+A `RedactionMark` has what a row needs: `kind` (`.text` or `.area`), `pageIndex`, `bounds`, `overlayText` and `repeat`.
+``RedactionCapability/pendingItem(_:)`` returns the mark of one annotation, or `nil` when it isn't pending, and
+``RedactionCapability/pendingCount(on:)`` counts them for a page or the document.
 Each mark made or removed is its own undo step, so a long list takes as many undos: <doc:UndoAndRedo>.
 
 > Important: ``RedactionCapability/applyAll()`` also applies marks that were in the file when you
@@ -114,6 +132,20 @@ try await redaction.updateLabel(
 `repeat` tiles the label over the region, and `clearOverlayText` removes it.
 ``RedactionCapability/updateSettings(_:)`` changes the style for marks made from then on. Marks that
 exist keep theirs.
+
+To restyle a mark that exists, update its annotation:
+
+```swift
+try await annotations.update(
+  mark.annotationRef,
+  RedactionAnnotationPatch(
+    interiorColor: "#336699", fontFamily: "times-roman", fontSize: 9, fontColor: "#ffffff", textAlign: .center))
+```
+
+`textAlign` takes `.left`, `.center` or `.right`, and refuses `.justify`. A `fontSize` of 0 fits the label to the region.
+`color` isn't the fill but the outline shown until you apply: `#e44234` on marks from the tool and the calls above,
+`#ff0000` on a draft of your own unless you set it. To leave the region blank, with the page showing through, pass
+`interiorColor: .null` and `overlayText: .null`. A draft of your own starts out that way.
 
 A mark that another app made keeps its own look too: its drawing if it brings one, or else its own fill and label. With
 none of these, the content is removed and nothing shows in its place.
