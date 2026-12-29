@@ -1,9 +1,7 @@
 # Permissions
 
 A viewer's scope is the list of things its user may do. A call outside it is refused with
-`permission-denied`, with two exceptions. Nothing checks the calls that [apply
-redactions](redaction.md#check-permissions), so ask `redaction.canApply()` yourself before you make
-one. And signing a field that asks for a certification
+`permission-denied`, with one exception: signing a field that asks for a certification
 [certifies the document](signatures.md#choose-what-a-signing-does), even without `doc.sign.certify`. This page has the full list, the scopes for some common roles, and what to do about buttons
 that would be refused.
 
@@ -69,7 +67,7 @@ question, ask `viewer.allows(permission, document)`.
 | `doc.print.high` | Print at full quality | `allows` |
 | `doc.pages.modify` | Change what's drawn on a page | `redaction.canApply()` |
 | `doc.pages.assemble` | Rotate, move, delete and insert pages | `pageEdit.canEdit()` |
-| `doc.redact` | Apply redactions, with `doc.pages.modify` and `doc.annotate.modify`. Your app has to check it | `redaction.canApply()` |
+| `doc.redact` | Apply redactions, with `doc.pages.modify` and `doc.annotate.modify`. Without all three the apply throws `permission-denied` | `redaction.canApply()` |
 | `doc.annotate.read` | See annotations | `annotations.canRead()` |
 | `doc.annotate.modify` | Create, change and delete anyone's annotations | `annotations.canCreate()`, `canUpdate(ref)`, `canDelete(ref)` |
 | `doc.annotate.import` | Import annotations under their original authors, and [edit in server order](sync.md#let-a-server-order-the-edits) | `allows` |
@@ -256,8 +254,8 @@ Entries only add. A permission you name is granted whatever the PDF says, so
 `listOf("pdf.permissions", "doc.text.copy")` copies text out of a file that forbids it. There's no
 entry that takes something away: to leave annotating out, list what you do want.
 
-A signature can take rights away again, `*` included. A certified document, or one with locked
-fields, refuses changes that would break it, apart from an applied redaction, and every signed one refuses
+A signature can take rights away again, `*` included. A certified document, or one with a field lock
+that has a `permission`, refuses changes that would break it, applying redactions included, and every signed one refuses
 `doc.download.flattened`.
 `allows` and the `can` calls already count that. See
 [What signatures still allow](signatures.md#what-signatures-still-allow).

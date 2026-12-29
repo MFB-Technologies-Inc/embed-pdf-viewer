@@ -261,7 +261,7 @@ the content is removed and nothing shows in its place.
 <!-- sample: Redaction.kt#apply -->
 ```kotlin
 val redaction = viewer.redaction(document)
-// Ask first: the apply calls don't check the user's permissions.
+// Ask first, before the user confirms something that would be refused.
 if (!redaction.canApply()) return null
 // apply() skips a mark that's no longer pending, so stop if one went away since the review.
 if (!redaction.pending().map { it.annotationRef }.containsAll(confirmed)) return null
@@ -406,8 +406,8 @@ changes and has to be opened over the original file, so it's no way to share a r
 either. [Save a PDF or just its edits](opening-and-saving.md#save-a-pdf-or-just-its-edits) compares
 the three.
 
-A signed document refuses a rewrite, because it would break the signatures. It doesn't refuse the apply,
-which breaks them all the same and can't be undone. Redact before you sign.
+A signed document refuses a rewrite, because it would break the signatures. With only ordinary signatures
+it doesn't refuse the apply, which breaks them all the same and can't be undone. Redact before you sign.
 
 The file you opened isn't touched. The original on the device, in the document provider or on your
 server still has everything, and so does any copy you made of it. Replacing or deleting those is up
@@ -422,9 +422,9 @@ to your app.
 | `canUpdateLabel(ref)` | It's a pending mark, and the user may change it |
 | `canApply()` | The user has all of `doc.redact`, `doc.pages.modify` and `doc.annotate.modify` |
 
-> Important: `apply`, `applyPages` and `applyAll` don't check these permissions. Without them the content is
-> still removed, along with other people's annotations and form fields, even in a certified document. Call
-> `canApply()` before every apply.
+Without them, or on a document whose certification or field lock forbids it, `apply`, `applyPages` and
+`applyAll` throw `permission-denied` and change nothing. Call `canApply()` before you ask the user to confirm: it's
+`false` in all these cases.
 
 `canUnmark` and `canUpdateLabel` follow the rules of any annotation, so someone with `annotations:delete:self` can take off
 only the marks they made.
