@@ -68,4 +68,45 @@ public static class FormDesigner
         }
     }
     #endregion
+
+    public static async Task Select(FormCapability form, AnnotationCapability annotations, StageCapability stage, PageRef page, FormField field)
+    {
+        using var selection = annotations.GetSelection();
+
+        #region field-list
+        // The list, by page. A field on no page is in none of the groups.
+        var byPage = (await form.GetFieldsAsync())
+            .SelectMany(f => f.Widgets, (f, widget) => (Field: f, Widget: widget))
+            .Where(entry => entry.Widget is { Page: not null, AnnotationRef: not null })
+            .ToLookup(entry => entry.Widget.Page);
+
+        // A click on a field of the list, in design mode: select its first box and scroll to it.
+        if (field.Widgets.FirstOrDefault()?.AnnotationRef is { } box && await form.GetWidgetAnchorAsync(box) is { } anchor)
+        {
+            await selection.SelectAsync([box]);
+            await stage.RevealAsync(anchor.Page, new StageRevealOptions { Rect = anchor.Bounds });
+        }
+        #endregion
+
+        #region select-new
+        // A field made from code isn't selected. In design mode, select its box, or one you added.
+        var made = await form.CreateAsync(new FormCreateFieldInput(FormFieldFamily.Text, "reference", page, new PdfRect(72, 72, 160, 24))
+        {
+            Assignment = new FormFieldAssignment.Anyone(), // whoever signs first fills it in
+        });
+        await selection.SelectAsync(made.Widgets.Select(widget => widget.AnnotationRef).OfType<AnnotationRef>());
+        #endregion
+
+        #region duplicate-selected
+        // "Duplicate" for the selected boxes: the copies stand beside them, and are selected.
+        var copies = await form.DuplicateWidgetsAsync(await selection.GetRefsAsync(), new FormDuplicateOptions { Offset = new PdfPoint(12, 12) });
+        await selection.SelectAsync(copies.Widgets);
+        #endregion
+
+        #region assign-selected
+        // "For Dana": every selected field, in one step.
+        var chosen = await form.GetSelectedFieldsAsync();
+        await form.AssignAsync(chosen.Select(f => f.FieldRef), new FormFieldAssignment.Group("buyer"));
+        #endregion
+    }
 }

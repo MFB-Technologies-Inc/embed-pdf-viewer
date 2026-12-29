@@ -280,6 +280,12 @@ public static class DesigningForms
                       "id": "employee-number", "extends": "form-text",
                       "field": { "maxLength": 6, "required": true },
                       "clickCreate": { "width": 90, "height": 24 }
+                    }, {
+                      "id": "due-date", "extends": "form-text",
+                      "field": { "format": { "kind": "date", "pattern": "dd/mm/yyyy" } }
+                    }, {
+                      "id": "signer-date-signed",
+                      "field": { "format": { "kind": "date", "pattern": "dd/mm/yyyy" } }
                     }]
                     """,
             });
