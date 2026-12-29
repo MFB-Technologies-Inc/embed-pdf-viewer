@@ -56,7 +56,8 @@ throws ``PDFError/Code/otherVersion``. A completed signature makes another file 
 signed one, and records from before it are refused the same way.
 
 Changes you apply arrive on ``AnnotationCapability/events`` like local ones, aren't sent on, and can't
-be undone here. The events don't say where a change came from. To tell people that someone else changed a comment, use
+be undone here. An edit made here raises its event once. In server order an answer that accepts it as sent raises none, and
+one that refuses or corrects it does, since the annotation changes. The events don't say where a change came from. To tell people that someone else changed a comment, use
 what `apply` returns, where `annotations` is the document's ``AnnotationCapability``:
 
 ```swift
@@ -83,6 +84,8 @@ The same text is a way to store a session: keep it, and apply it after the next 
 file, before any live change. Keep it whole. A deleted annotation stays in it as a record, and that
 record is what stops an old copy from bringing the annotation back.
 
+Changes and snapshots carry stamp pictures and attached files inside the text, as base64, so one can be many megabytes.
+
 Your server can keep the shared copy without opening the PDF. Store one row for each record's `key`, replace it
 when a newer record comes (in its JSON, a higher `rev.n`, or the same `n` and a `rev.session` that sorts later),
 and keep deletions as rows. A copy that joins gets all the rows as one ``SyncSnapshot``.
@@ -106,10 +109,15 @@ where you apply their changes. No prefix may start with another's. When the two 
 annotation waits for an owner that may never arrive.
 
 Without prefixes an early change is applied as it comes. An edit of Alice's note that arrives before the note makes its sender the
-owner, and Alice's own note is then left out as older. An early delete keeps the note from ever showing. With
+owner, and Alice's own note is then left out as older. An early delete keeps the note from ever showing. A server
+that passes changes on in the order it received them avoids all this without prefixes. With
 prefixes the early change waits, and it's checked when the note arrives: the call that brings the note then reports
 the refusal in `dropped`, though somebody else sent it. A snapshot doesn't hold a change that waits like that, so keep the changes you receive
 and apply them again after you load one.
+
+A reply that arrives before its note is simpler. It waits, with or without prefixes, a snapshot keeps it, and it shows once
+the note comes. Deleting a note doesn't lose the replies that wait for it or that others made: they come back when the
+deletion is undone.
 
 ### Read what became of each record
 
@@ -126,15 +134,30 @@ and apply them again after you load one.
 ``SyncDropReason`` is `.permissionDenied` or `.protectedDocument` when the author may not make the
 edit, `.unsupportedKind` for a form field or a kind the engine doesn't write, and `.invalidRevision`,
 `.invalidKey`, `.invalidLink` or `.invalidOwner` for a record that's malformed. Don't send those again.
-`.waitingFull` is the exception: too many records are waiting, so send it again once their parents
-have arrived.
+`.waitingFull` is the exception: too many of this author's records are waiting, so send it again once their parents
+have arrived. Each author can have as much waiting as one message holds ("Permissions and limits" below), and one who
+reaches that doesn't hold up the others.
 
 Read every entry before you send anything again. One result can hold a `.waitingFull` beside a refusal of an earlier
 record, and a retry doesn't repeat that refusal. A ``SyncDrop`` has the `record` and the `reason`, but not who sent it.
 Don't assume it was the author of this call: match the record's key with the changes you received.
 
 Records name annotations by ``SyncKey``. ``ClientDocumentSync/keyOf(_:)`` and
-``ClientDocumentSync/refOf(_:)`` translate to and from this document's ``AnnotationRef``.
+``ClientDocumentSync/refOf(_:)`` translate to and from this document's ``AnnotationRef``. `refOf` returns `nil` for an
+annotation this copy doesn't show, such as a deleted one or one that waits. A key has no text form of its own, so make one
+for a log. The record of a deletion has a key too:
+
+```swift
+for drop in result.dropped {
+  let id =
+    switch drop.record.key {
+    case .named(let page, let name): "\(page.pageObjectNumber)/\(name)"
+    case .base(let ref): "from the file: \(ref)"
+    case nil: "no key"
+    }
+  print("left out \(id): \(drop.reason)")
+}
+```
 
 ## Let a server order the edits
 
@@ -143,7 +166,8 @@ In server order each local edit shows at once, and waits as a submission until y
 @Snippet(path: "EmbedPDF/Snippets/SyncingAnnotations/AnswerPendingEdits")
 
 If `submit` throws, the submission keeps waiting. Run the function again when the connection is back:
-a retry sends the same id and the same change, even after later edits.
+a retry sends the same id and the same change, even after later edits. Run it then even if nobody edited since. Run only one
+at a time for each document, and cancel its task before you close the document.
 
 The answer decides every key in the submission exactly once. The row the server now holds goes in
 `records`, and a key it has no row for goes in `none`. To accept an edit, answer with its record
@@ -179,14 +203,17 @@ by opening it with sync:
 - what its signatures forbid, from ``SignatureCapability/protection()``
 - the PDF's own permission flags. No call here returns them, so read those with a PDF library on the server
 
-The first submission is judged by that `base`, no rows, and the annotations that came with the file.
+The first submission is judged by that `base`, no rows, and the annotations that came with the file. After that, load only
+the rows a change needs: those of its keys and of their parents, the old one and the new one.
 
 Handle each submission in one transaction, one at a time per document:
 
 1. Take the sender from their login, never from the records, also on a retry.
 2. Look the `submissionId` up under the document and its `base`. If the same person sent the same text before, return
    the answer you saved. Refuse the id with any other text or sender.
-3. Refuse a change whose `base` isn't the file you hold, or that names a page the file doesn't have.
+3. Refuse a change whose `base` isn't the file you hold, or that names a page the file doesn't have. Report one that
+   can never be valid, such as a reply to itself or a file that doesn't match its id, as an error too, and not as an
+   answer that puts the old row back.
 4. Decide each record: do this person's scope, the PDF's own permissions and its signatures allow the change? Judge an
    edit or a deletion by the owner in the row you hold, or in the file, never by the one in the record you were sent.
    Refuse a record that puts an annotation, new or old, in a group this person may not set, or takes its group away.
@@ -195,8 +222,11 @@ Handle each submission in one transaction, one at a time per document:
 5. Number what you accept. In the record's JSON, set `rev.n` to one more than in the row it replaces, or to 1 for a new
    one, and leave `rev.session` alone. Then write who it belongs to, as the table below says. Change nothing else, and
    store rows by their `key`, deletions included.
-6. Save the rows and the answer together. Send the accepted rows to the other copies after that, with the files they
-   name.
+6. Save the rows and the answer together. Send the accepted rows to the other copies after that, with all the files they
+   name. The answer itself may leave out files the sender just sent, but not any other that its rows name.
+
+Keep a saved answer for as long as a device might retry, which can be weeks when people work offline. Nothing limits how
+many annotations a document gathers. If you want a limit, check it in the same transaction, before you save the rows.
 
 What step 5 writes in a record's `data`:
 
@@ -254,7 +284,11 @@ knows there should be one, return `SyncStorageOptions(requireExisting: true)` fr
 
 > Important: The slot can hold sensitive text, deleted content and attached files, long after they've left the
 > page. Keep it readable by the signed-in user only. When that user loses access, keep it until they have access
-> again or agree to delete it, because edits your server never saw are in it too.
+> again or agree to delete it, because edits your server never saw are in it too. To delete a slot, close the document
+first, and delete only the `generation` you looked at, in case something newer was stored since.
+
+An open reads the whole slot into memory and keeps the viewer's engine busy meanwhile, so other documents in that viewer
+wait. Open one with a large slot in a viewer of its own.
 
 You implement two protocols. ``SyncStorage/acquire(_:)`` reserves the slot, and returns `nil` when
 another writer holds it. The ``SyncStorageSession`` it returns has three methods:
