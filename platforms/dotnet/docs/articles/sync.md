@@ -38,6 +38,11 @@ to end the exchange:
 The code runs until you cancel `stop`, or until `send` fails or a change can't be applied. After
 the document closes, the next change that comes in throws.
 
+The stream carries this device's own edits, an undo and a redo included, and never one that arrived
+through `ApplyAsync`. So copies don't send each other's edits back, and you need no filter for
+that. An edit is in the stream before its own call returns, and one made just before the close can
+still be read afterwards.
+
 A newer version of the packages can write a format this one doesn't read. `ParseChange`,
 `ParseAnswer` and `ParseSnapshot` then throw `invalid-input` before anything is applied. Don't skip
 the message, or this copy misses an edit for good. Keep your place in the stream, stop applying, log
@@ -86,8 +91,13 @@ record in one list:
 
 Of the drop reasons, only `WaitingFull` is worth sending again: the records waiting have reached
 [their limit](#size-limits). Read every entry before you do, because the same result can hold a
-refusal that a second attempt won't repeat. An entry doesn't say who sent its record, and with [name
-prefixes](#check-whose-change-it-is) it can be one that somebody else sent in an earlier call.
+refusal that a second attempt won't repeat. An entry doesn't say who sent its record, and with
+[name prefixes](#check-whose-change-it-is) it can be one that somebody else sent in an earlier
+call. For a log or a database, make a text of the key yourself, because <xref:EmbedPDF.SyncKey> has
+none. This one works for a deleted annotation too:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Sync.cs#key-text)]
+
 `PermissionDenied` and `ProtectedDocument` come only from an apply [with an
 author](#check-whose-change-it-is). The others mean the record itself is wrong. Two changes are lost
 without a place in these lists: an edited link arrives without its script, and deleting an
@@ -95,8 +105,10 @@ annotation of a kind the engine doesn't model isn't sent at all.
 
 An applied change keeps no undo step, so a user's undo never takes back somebody else's edit. It
 does arrive on <xref:EmbedPDF.AnnotationCapability.ObserveEvents*> like any other, and the event
-doesn't say that it came from another copy. To tell the user that somebody else changed a comment,
-use the result. Here `text` is a change your server already checked:
+doesn't say that it came from another copy. Your own edit raises its event once, when you make it.
+In server order, an answer that accepts it as sent raises none, and one that refuses or corrects it
+does. To tell the user that somebody else changed a comment, use the result. Here `text` is a
+change your server already checked:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Sync.cs#who-changed)]
 
@@ -153,7 +165,8 @@ that may never arrive.
 With prefixes, an early change waits, and its sender's rights are checked when the annotation
 arrives. If they fall short, the call that brought the annotation lists the early change in
 `Dropped`, even when that call is a snapshot applied without an author. A snapshot doesn't hold
-changes that wait this way, so keep the ones you received and apply them again after you load one.
+changes that wait this way, unlike a reply that waits for its note, so keep the ones you received
+and apply them again after you load one.
 
 ## Let a server order the edits
 
@@ -164,9 +177,10 @@ ends the loop:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Sync.cs#server-order)]
 
-If `submit` throws, the loop ends and the submission keeps waiting. Run it again when the
-connection is back: a retry sends the same id and the same change, even after later edits. Run one
-loop per document at a time.
+If `submit`, `ParseAnswer` or `AnswerAsync` throws, the loop ends and the submission keeps waiting.
+Run it again when the connection is back: a retry sends the same id and the same change, even after
+later edits. Run one loop per document at a time. Before you close the document, cancel `stop` and
+wait for the loop to end.
 
 Your server answers with a <xref:EmbedPDF.SyncAnswer> for that id. It decides every key in the
 submission exactly once: the row it now holds goes in `Records`, and a key it has no row for goes
@@ -210,8 +224,12 @@ when you add the document, by opening it once with `Sync = OpenSync.Server`:
 - the PDF's own permissions. No call lists them, but a viewer with the scope `["pdf.permissions"]`
   [answers `AllowsAsync` by them](permissions.md#the-pdfs-own-restrictions).
 
-It judges the first submission by that `Base`, with no rows and no files. Handle each submission in
-one transaction, one at a time per document:
+It judges the first submission by that `Base`, with no rows and no files. For a later one, it's
+enough to load the rows of the keys in the change, and of the annotations they link to before and
+after the edit. Nothing limits how many annotations a document collects, so if you want a limit,
+check it where you store the rows.
+
+Handle each submission in one transaction, one at a time per document:
 
 1. Take the sender from their login, never from the records, also on a retry.
 2. Look the `SubmissionId` up under the document and its `Base`. If the same person sent the same text
@@ -237,8 +255,10 @@ one transaction, one at a time per document:
    of `data`, with exactly `author`, `userId`, `createdBy` and `groupId`: copy it from the same place,
    or fill in the sender when you know no such annotation. An edit that brings a deleted annotation
    back finds its owner there. Change nothing else, and store rows by their `Key`, deletions included.
-6. Save the rows and the answer together. Send the accepted rows to the other copies after that, with
-   the files they name.
+6. Save the rows and the answer together. Send the accepted rows to the other copies after that,
+   with the files they name. The answer's `Resources` may leave out files the submission carried,
+   but an older row you answer with needs all of its own. Keep the answer for as long as a device
+   can still send that submission again: with an `ISyncStorage`, that can be weeks.
 
 A <xref:EmbedPDF.SyncAnswer> has no place for a reason, so send one beside it when the user should
 see why an edit was refused. `reconcileSyncChange` names five: `permission-denied`,
@@ -257,10 +277,12 @@ another language.
 
 ### Keep unanswered edits across restarts
 
-Pass an <xref:EmbedPDF.ISyncStorage> of your own to the open. The open restores what's stored before
-it returns, and from then on each edit finishes only once it's stored. Here `bytes` is the PDF,
-`userId` and `displayName` the signed-in user and `storage` your storage. The caller owns the viewer
-this returns.
+Pass an <xref:EmbedPDF.ISyncStorage> of your own to the open. The open restores what's stored
+before it returns, and from then on each edit finishes only once it's stored. Here `bytes` is the
+PDF, `userId` and `displayName` the signed-in user and `storage` your storage. The caller owns the
+viewer this returns. The open reads the whole slot into memory, and holds up calls on the viewer's
+other documents while it restores. If those have to stay responsive, open this one in a second
+viewer.
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Sync.cs#storage)]
 
@@ -289,11 +311,14 @@ user, and returns `null` when another writer holds it, which fails the open with
   block in it. Refuse a commit that comes after it.
 
 > [!IMPORTANT]
-> What you store can be sensitive: the text of comments, attached files and pictures, and the content
-> of a deleted annotation until the server has confirmed the deletion. Replies that went with it can
-> stay longer. Keep each slot where only its
-> user can read it. It can also hold the only copy of edits nobody else has, so don't delete it when
-> the person signs out or loses access. Ask them first, and close the document before you do.
+> What you store can be sensitive: the text of comments, attached files and pictures, and the
+> content of a deleted annotation until the server has confirmed the deletion. Replies that went
+> with it can stay longer. Keep each slot where only its user can read it. It can also hold the
+> only copy of edits nobody else has, so don't delete it when the person signs out or loses access.
+> Ask them first, and close the document before you do. Then compare the slot's `Generation` with
+> the one you asked about, and keep the slot if it changed: a newer edit was stored since. The slot
+> of an unsigned file stays behind once the file is signed, so delete it yourself when nothing in
+> it is waiting.
 
 Within a list, an entry with a value replaces the one with its key in place, or goes last when the
 key is new. An entry with `null` removes it. Keep every list in that order, because it decides which
@@ -450,9 +475,10 @@ These are the permissions of the viewer that applies. An author's scope is check
 
 One change, one snapshot text and one answer each hold at most 10,000 records, 2,000 files and
 images, 16 MiB of record JSON and 50 MiB in all. `StringifySnapshot` throws `invalid-input` past
-them, which is why the snapshot example splits first. `SplitSnapshot` itself throws only when a
-single record with its bytes doesn't fit. The same four numbers limit the records of one author that
-wait for an annotation they need.
+them, which is why the snapshot example splits first. The text holds stamp drawings and attached
+files as base64, so a single attachment can make it many megabytes. `SplitSnapshot` itself throws
+only when a single record with its bytes doesn't fit. The same four numbers limit the records of
+one author that wait for an annotation they need.
 
 An apply can also throw `sync-too-complex`, when one author's records pass those limits and refusing
 one forces it to decide the others again, more than eight times over. Nothing of that change is

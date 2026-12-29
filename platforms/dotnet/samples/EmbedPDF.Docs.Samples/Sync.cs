@@ -284,4 +284,17 @@ public static class Sync
         #endregion
         return viewer;
     }
+
+    #region key-text
+    public static string KeyText(SyncKey key) => key switch
+    {
+        // The name goes last, because it can hold any character.
+        SyncKey.Named named => $"{named.Page.PageObjectNumber}/name/{named.Name}",
+        SyncKey.Base { AnnotationRef: AnnotationRef.ObjectNumber file } =>
+            $"{file.Page.PageObjectNumber}/object/{file.AnnotObjectNumber}",
+        SyncKey.Base { AnnotationRef: AnnotationRef.Index inline } =>
+            $"{inline.Page.PageObjectNumber}/index/{inline.Value}",
+        _ => throw new ArgumentException("an unknown kind of key", nameof(key)),
+    };
+    #endregion
 }
