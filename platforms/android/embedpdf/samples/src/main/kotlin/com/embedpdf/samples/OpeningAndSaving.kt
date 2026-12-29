@@ -27,12 +27,14 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -79,7 +81,6 @@ import kotlin.concurrent.thread
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -88,7 +89,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -294,12 +294,10 @@ suspend fun closeAndShutDown(viewer: PdfViewer, document: DocumentInfo) {
 
 // region unsaved-changes
 class UnsavedChanges {
-    private val _hasChanges = MutableStateFlow(false)
-    val hasChanges: StateFlow<Boolean> = _hasChanges.asStateFlow()
-    private val _isSaving = MutableStateFlow(false)
+    private val _lastChange = MutableStateFlow<Any?>(null)
 
-    /** True while a save runs. `hasChanges` is false by then, but the file isn't written yet. */
-    val isSaving: StateFlow<Boolean> = _isSaving.asStateFlow()
+    /** Another object for each change, and `null` once everything is saved. */
+    val lastChange: StateFlow<Any?> = _lastChange.asStateFlow()
 
     /** Run it in one coroutine for as long as the document is open, and cancel that to stop. */
     suspend fun observe(viewer: PdfViewer, document: DocumentInfo) {
@@ -316,24 +314,18 @@ class UnsavedChanges {
         }
         // Bringing back something deleted has no event of its own. Undone covers redo too.
         val undone = viewer.history(document).observeEvents().filter { it is HistoryEventUndone }
-        merge(annotations, form, pages, undone).collect { _hasChanges.value = true }
+        merge(annotations, form, pages, undone).collect { _lastChange.value = Any() }
     }
 
     private val saving = Mutex()
 
     // One at a time, or an older save could finish last and replace a newer one.
-    suspend fun save(viewer: PdfViewer, document: DocumentInfo, output: File) = saving.withLock {
-        _isSaving.value = true
-        // Cleared first, so a change made while the save runs sets it again.
-        val hadChanges = _hasChanges.getAndUpdate { false }
-        try {
-            val bytes = viewer.save(document)
-            writeWhole(output, bytes)
-        } catch (e: Throwable) {
-            if (hadChanges) _hasChanges.value = true
-            throw e
-        } finally {
-            _isSaving.value = false
+    suspend fun save(viewer: PdfViewer, document: DocumentInfo, output: File) {
+        saving.withLock {
+            val change = _lastChange.value
+            writeWhole(output, viewer.save(document))
+            // Only now, so a save that fails or is cancelled leaves it. A change made meanwhile stays unsaved.
+            _lastChange.compareAndSet(change, null)
         }
     }
 }
@@ -512,6 +504,8 @@ suspend fun writeTo(resolver: ContentResolver, uri: Uri, bytes: ByteArray) = wit
 // endregion
 
 // region ask-to-close
+enum class Leaving { NO, ASKING, SAVING, CLOSING }
+
 /** [hasDrafts] is whether text in an open editor isn't in the document yet, which no event tells. */
 @Composable
 fun AskBeforeClosing(
@@ -521,64 +515,54 @@ fun AskBeforeClosing(
     close: suspend () -> Unit,
     screen: @Composable (onClose: () -> Unit) -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
-    var asking by remember { mutableStateOf(false) }
-    var problem by remember { mutableStateOf<String?>(null) }
-    var isBusy by remember { mutableStateOf(false) }
-    var job by remember { mutableStateOf<Job?>(null) }
-    fun isUnsaved() = changes.hasChanges.value || hasDrafts()
-
-    // One at a time, so that two taps don't save or close twice.
-    fun start(work: suspend () -> Unit) {
-        if (isBusy) return
-        isBusy = true
-        job = scope.launch {
-            work()
-            isBusy = false
+    // Kept through a rotation, which starts the effect again.
+    var step by rememberSaveable(changes) { mutableStateOf(Leaving.NO) }
+    var problem by rememberSaveable(changes) { mutableStateOf("") }
+    LaunchedEffect(changes, step) {
+        when (step) {
+            Leaving.SAVING -> {
+                val failure = try {
+                    save()
+                    // Once more for a change made meanwhile. Not in a loop: a script in the PDF can change something at every save.
+                    if (changes.lastChange.value != null) save()
+                    when {
+                        hasDrafts() -> "the form doesn't take some of the text"
+                        changes.lastChange.value != null -> "the document changed again while it was saved"
+                        else -> null
+                    }
+                } catch (e: Exception) {
+                    e.message ?: "$e"
+                }
+                // After Cancel nothing may close. A timeout inside save isn't that, and gets a message.
+                currentCoroutineContext().ensureActive()
+                if (step != Leaving.SAVING) return@LaunchedEffect // Cancel, and no frame since
+                problem = failure?.let { "Not everything is saved: $it" }.orEmpty()
+                step = if (failure == null) Leaving.CLOSING else Leaving.ASKING
+            }
+            Leaving.CLOSING -> close()
+            else -> Unit
         }
     }
     fun leave() {
-        problem = null
-        if (isUnsaved() || changes.isSaving.value) asking = true else start(close)
-    }
-    // Stops a save that runs, or it would close the document when it's done.
-    fun stay() {
-        job?.cancel()
-        isBusy = false
-        asking = false
+        if (step != Leaving.NO) return // a second tap
+        problem = ""
+        step = if (changes.lastChange.value != null || hasDrafts()) Leaving.ASKING else Leaving.CLOSING
     }
 
     BackHandler { leave() }
     screen { leave() }
-    if (!asking) return
+    if (step != Leaving.ASKING && step != Leaving.SAVING) return
+    val isSaving = step == Leaving.SAVING
     AlertDialog(
-        onDismissRequest = { stay() },
+        onDismissRequest = { step = Leaving.NO },
         title = { Text("Save your changes?") },
-        text = { Text(if (isBusy) "Saving…" else problem.orEmpty()) },
+        text = { Text(if (isSaving) "Saving…" else problem) },
         confirmButton = {
-            TextButton(enabled = !isBusy, onClick = {
-                start {
-                    try {
-                        changes.isSaving.first { !it } // one that began before the dialog
-                        if (isUnsaved()) save()
-                    } catch (e: Exception) {
-                        // Throws after Cancel. A timeout inside save isn't that, and gets a message.
-                        currentCoroutineContext().ensureActive()
-                        problem = "Couldn't save: ${e.message}" // the document stays open
-                        return@start
-                    }
-                    currentCoroutineContext().ensureActive()
-                    asking = false
-                    close()
-                }
-            }) { Text("Save") }
+            TextButton(enabled = !isSaving, onClick = { step = Leaving.SAVING }) { Text("Save") }
         },
         dismissButton = {
-            TextButton(onClick = { stay() }) { Text("Cancel") }
-            TextButton(enabled = !isBusy, onClick = {
-                asking = false
-                start(close)
-            }) { Text("Discard") }
+            TextButton(onClick = { step = Leaving.NO }) { Text("Cancel") }
+            TextButton(enabled = !isSaving, onClick = { step = Leaving.CLOSING }) { Text("Discard") }
         },
     )
 }
@@ -617,12 +601,11 @@ fun Modifier.opensDroppedPdf(onDrop: suspend (Uri) -> Unit): Modifier {
 // region unsaved-title
 @Composable
 fun DocumentTitle(name: String, changes: UnsavedChanges, onSave: () -> Unit) {
-    val hasChanges by changes.hasChanges.collectAsState()
-    val isSaving by changes.isSaving.collectAsState()
+    val lastChange by changes.lastChange.collectAsState()
     Row(verticalAlignment = Alignment.CenterVertically) {
         // The dot stays until the file is written.
-        Text(if (hasChanges || isSaving) "● $name" else name, Modifier.weight(1f))
-        TextButton(onClick = onSave, enabled = hasChanges) { Text(if (isSaving) "Saving…" else "Save") }
+        Text(if (lastChange != null) "● $name" else name, Modifier.weight(1f))
+        TextButton(onClick = onSave, enabled = lastChange != null) { Text("Save") }
     }
 }
 // endregion
