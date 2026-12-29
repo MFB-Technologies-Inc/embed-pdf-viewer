@@ -14,18 +14,30 @@ import android.print.PrintDocumentAdapter
 import android.print.PrintDocumentInfo
 import android.print.PrintManager
 import android.system.Os
+import android.util.Log
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.draganddrop.dragAndDropTarget
+import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draganddrop.DragAndDropEvent
+import androidx.compose.ui.draganddrop.DragAndDropTarget
+import androidx.compose.ui.draganddrop.mimeTypes
+import androidx.compose.ui.draganddrop.toAndroidDragEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
 import com.embedpdf.AnnotationEventCreated
@@ -59,8 +71,10 @@ import com.embedpdf.history
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.concurrent.thread
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -74,9 +88,11 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 
 // Opening and saving: bytes, URLs, content Uris, passwords, saving and the
 // editing layer.
@@ -511,5 +527,67 @@ fun AskBeforeClosing(
             }) { Text("Discard") }
         },
     )
+}
+// endregion
+
+// region drop-to-open
+@Composable
+fun Modifier.opensDroppedPdf(onDrop: suspend (Uri) -> Unit): Modifier {
+    val activity = LocalActivity.current
+    val scope = rememberCoroutineScope()
+    val latest by rememberUpdatedState(onDrop)
+    val target = remember(activity) {
+        object : DragAndDropTarget {
+            override fun onDrop(event: DragAndDropEvent): Boolean {
+                val drop = event.toAndroidDragEvent()
+                val uri = drop.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri ?: return false
+                // Another app's file can be read only between this and the release.
+                val access = activity?.requestDragAndDropPermissions(drop)
+                scope.launch {
+                    try {
+                        latest(uri) // viewer.open(uri), with a ContentResolverDocumentFetcher
+                    } catch (e: PdfException) {
+                        Log.w("Reader", e.detail) // not a PDF, say
+                    } finally {
+                        access?.release()
+                    }
+                }
+                return true
+            }
+        }
+    }
+    return dragAndDropTarget({ "application/pdf" in it.mimeTypes() }, target)
+}
+// endregion
+
+// region unsaved-title
+@Composable
+fun DocumentTitle(name: String, changes: UnsavedChanges, onSave: () -> Unit) {
+    val hasChanges by changes.hasChanges.collectAsState()
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(if (hasChanges) "● $name" else name, Modifier.weight(1f))
+        TextButton(onClick = onSave, enabled = hasChanges) { Text("Save") }
+    }
+}
+// endregion
+
+// region upload
+suspend fun upload(address: URL, token: String, bytes: ByteArray) = withTimeout(60.seconds) {
+    runInterruptible(Dispatchers.IO) {
+        val connection = address.openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = "PUT"
+            connection.doOutput = true
+            connection.connectTimeout = 15_000
+            connection.readTimeout = 30_000
+            connection.setFixedLengthStreamingMode(bytes.size)
+            connection.setRequestProperty("Content-Type", "application/pdf")
+            connection.setRequestProperty("Authorization", "Bearer $token")
+            connection.outputStream.use { it.write(bytes) }
+            if (connection.responseCode !in 200..299) throw IOException("the server answered ${connection.responseCode}")
+        } finally {
+            connection.disconnect()
+        }
+    }
 }
 // endregion
