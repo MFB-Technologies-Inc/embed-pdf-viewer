@@ -25,6 +25,22 @@ public static class Permissions
         #endregion
     }
 
+    public static async Task ViewOnly(PdfViewer viewer, DocumentInfo document, Action<string> showLabel)
+    {
+        #region view-only
+        DocumentPermission[] edits =
+        [
+            DocumentPermission.AnnotationsCreate,
+            DocumentPermission.FormsFill,
+            DocumentPermission.Sign,
+            DocumentPermission.PagesAssemble,
+        ];
+        var canEdit = false;
+        foreach (var edit in edits) canEdit |= await viewer.AllowsAsync(edit, document);
+        if (!canEdit) showLabel("View only");
+        #endregion
+    }
+
     public static async Task NameWhatYouGrant()
     {
         #region override-flags

@@ -115,6 +115,45 @@ public static class SignatureWorkflows
         #endregion
     }
 
+    public static async Task InvisibleSeal(FormCapability form, SignatureCapability signatures, PageRef page, ISignatureSigner companySigner)
+    {
+        #region invisible-seal
+        var seal = await form.CreateAsync(
+            new FormCreateFieldInput(FormFieldFamily.Signature, "company.seal", page, new PdfRect(0, 0, 0, 0)));
+
+        // Certify a file before you send it. Leave Certify out for an ordinary seal.
+        await signatures.SignAsync(new SignatureSignInput(seal.FieldRef) { Certify = 2 }, companySigner);
+        #endregion
+    }
+
+    public enum SignChoice { Cancel, DrawOnly, Sign }
+
+    public static async Task AskFirst(SignatureCapability signatures, ISignatureSigner signer, Func<FormFieldRef, Task<SignChoice>> askHow, CancellationToken stop)
+    {
+        #region ask-first
+        await foreach (var change in signatures.ObserveEvents(stop))
+        {
+            if (change is not SignatureEvent.SignRequested(var field, var mark)) continue;
+            try
+            {
+                switch (await askHow(field))
+                {
+                    case SignChoice.Sign:
+                        await signatures.SignAsync(new SignatureSignInput(field) { Mark = mark }, signer);
+                        break;
+                    case SignChoice.DrawOnly:
+                        await signatures.FillAsync(field, mark);
+                        break;
+                }
+            }
+            catch (PdfException error)
+            {
+                Console.WriteLine($"Nothing was signed: {error.Detail}"); // and go on listening
+            }
+        }
+        #endregion
+    }
+
     public static async Task Lock(SignatureCapability signatures, FormFieldRef field, ISignatureSigner signer)
     {
         #region lock
@@ -128,26 +167,38 @@ public static class SignatureWorkflows
         #endregion
     }
 
-    public static async Task<byte[]?> Finish(PdfViewer viewer, DocumentInfo document, SignatureCapability signatures, ISignatureSigner signer)
+    public static async Task<byte[]?> Finish(PdfViewer viewer, DocumentInfo document, FormCapability form, SignatureCapability signatures, ISignatureSigner signer, Func<Task<bool>> askConsent, Action<bool> setBusy)
     {
         #region finish
         await signatures.RefreshAsync();
-        if (!await signatures.CanFinishAsync()) return null;
+        if (!await signatures.CanFinishAsync() || !await askConsent()) return null;
 
-        switch (await signatures.FinishAsync(new SignatureFinishOptions(), signer))
+        setBusy(true);
+        try
         {
-            case SignatureFinishResult.Signed signed:
-                Console.WriteLine($"Signed {signed.Result.Signature.FieldName}");
-                return await viewer.SaveAsync(document, SaveMode.Incremental);
+            switch (await signatures.FinishAsync(new SignatureFinishOptions(), signer))
+            {
+                case SignatureFinishResult.Signed signed:
+                    Console.WriteLine($"Signed {signed.Result.Signature.FieldName}");
+                    return await viewer.SaveAsync(document, SaveMode.Incremental);
 
-            case SignatureFinishResult.Incomplete incomplete:
-                // Nothing was signed.
-                foreach (var missing in incomplete.Missing) Console.WriteLine($"{missing.Name} is empty");
-                foreach (var invalid in incomplete.Invalid) Console.WriteLine($"{invalid.Field.Name}: {invalid.Message ?? "not accepted"}");
-                return null;
+                case SignatureFinishResult.Incomplete incomplete:
+                    // Nothing was signed.
+                    foreach (var missing in incomplete.Missing) Console.WriteLine($"{missing.Name} is empty");
+                    foreach (var invalid in incomplete.Invalid) Console.WriteLine($"{invalid.Field.Name}: {invalid.Message ?? "not accepted"}");
 
-            default:
-                return null;
+                    // Take the signer to the first problem.
+                    var first = incomplete.Missing.Concat(incomplete.Invalid.Select(value => value.Field)).First();
+                    await form.FocusAsync(first.FieldRef);
+                    return null;
+
+                default:
+                    return null;
+            }
+        }
+        finally
+        {
+            setBusy(false);
         }
         #endregion
     }
@@ -161,20 +212,36 @@ public static class SignatureWorkflows
         var top = 600.0;
         foreach (var group in new[] { "buyer", "seller" })
         {
-            await form.CreateAsync(new FormCreateFieldInput(FormFieldFamily.Text, $"{group}.name", page, new PdfRect(72, top, 180, 24)) { GroupId = group });
+            await form.CreateAsync(new FormCreateFieldInput(FormFieldFamily.Text, $"{group}.name", page, new PdfRect(72, top, 180, 24)) { GroupId = group, Purpose = "name" });
             await form.CreateAsync(new FormCreateFieldInput(FormFieldFamily.Signature, $"{group}.signature", page, new PdfRect(300, top, 200, 48)) { GroupId = group });
             top += 72;
         }
         #endregion
     }
 
-    public static async Task<PdfViewer> OpenForSigner(ISignatureSigner signer)
+    public static IReadOnlyList<string> SenderScope()
+    {
+        #region sender-scope
+        string[] scope =
+        [
+            "doc.open", "doc.render", "doc.download",
+            "doc.annotate.modify", // to move and restyle the boxes
+            "doc.forms.modify",
+            "fields:set-group:group=buyer", "fields:set-group:group=seller",
+            "fields:set-group:all", // only when some fields are for anyone
+        ];
+        #endregion
+        return scope;
+    }
+
+    public static async Task<PdfViewer> OpenForSigner(string userId, string displayName, string group, ISignatureSigner signer)
     {
         #region signer-viewer
         // Take the group and the identity from your server's session for this person.
         var viewer = await PdfViewer.CreateAsync(new PdfViewerOptionsBuilder()
-            .Scope(["doc.open", "doc.render", "doc.download", "fields:fill:group=buyer", "fields:sign:group=buyer"])
-            .Identity(new SyncIdentity("user-381") { DisplayName = "Sample Buyer", GroupId = "buyer" })
+            // doc.annotate.read shows the notes and stamps on the pages they sign.
+            .Scope(["doc.open", "doc.render", "doc.annotate.read", "doc.download", $"fields:fill:group={group}", $"fields:sign:group={group}"])
+            .Identity(new SyncIdentity(userId) { DisplayName = displayName, GroupId = group })
             .Interaction()
             .Form(new FormConfig())
             .Signature(new SignatureConfig { Mode = SignatureMode.Finish })
@@ -182,6 +249,50 @@ public static class SignatureWorkflows
         viewer.SetSigner(signer);
         #endregion
         return viewer;
+    }
+
+    /// <summary>One person's turn: the group whose fields are theirs, their key, and the artwork they drew.</summary>
+    public sealed record Turn(string UserId, string Name, string Group, ISignatureSigner Signer, byte[] Artwork);
+
+    public static async Task<byte[]> SignInOrder(byte[] file, IReadOnlyList<Turn> turns, IEnumerable<X509Certificate2> signerCertificates)
+    {
+        #region whole-flow
+        foreach (var turn in turns)
+        {
+            // OpenForSigner is the sample above.
+            await using var viewer = await OpenForSigner(turn.UserId, turn.Name, turn.Group, turn.Signer);
+            var document = await viewer.OpenAsync(file);
+            using var form = await viewer.GetFormAsync(document);
+            using var signatures = await viewer.GetSignaturesAsync(document);
+            await form.RefreshAsync();
+            await signatures.RefreshAsync();
+            await form.PrefillAsync(); // the name, from the identity
+
+            // In an app, the signer fills in their fields and draws the mark here.
+            foreach (var open in await signatures.GetUnsignedFieldsAsync())
+            {
+                if (await signatures.CanSignAsync(open.Field)) await signatures.FillAsync(open.Field, new SignatureMark.Source(turn.Artwork));
+            }
+
+            if (await signatures.FinishAsync() is not SignatureFinishResult.Signed) throw new InvalidOperationException($"{turn.Group} isn't complete");
+            file = await viewer.SaveAsync(document, SaveMode.Incremental); // the next person opens this
+        }
+
+        await using var checker = await PdfViewer.CreateAsync(new PdfViewerOptionsBuilder()
+            .Interaction()
+            .Form(new FormConfig())
+            .Signature(new SignatureConfig())
+            .Build());
+        checker.SetTrust(TrustAnchors.FromCertificates(signerCertificates));
+        var signed = await checker.OpenAsync(file);
+        using var check = await checker.GetSignaturesAsync(signed);
+        await check.RefreshAsync();
+        foreach (var verdict in await check.ValidateAsync())
+        {
+            Console.WriteLine($"{verdict.Signature.FieldName}: {verdict.Summary}"); // Valid, for each of them
+        }
+        #endregion
+        return file;
     }
 
     #region remote-signer
@@ -243,7 +354,7 @@ public static class SignatureWorkflows
         #endregion
     }
 
-    public static async Task<PdfViewer> Timestamps(ISignatureSigner signer, ReadOnlyMemory<byte> companyRoot, ReadOnlyMemory<byte> authorityRoot, string apiKey)
+    public static async Task<PdfViewer> Timestamps(ISignatureSigner signer, ReadOnlyMemory<byte> companyRoot, ReadOnlyMemory<byte> authorityRoot, string sessionToken)
     {
         #region timestamps
         var viewer = await PdfViewer.CreateAsync(new PdfViewerOptionsBuilder()
@@ -251,9 +362,10 @@ public static class SignatureWorkflows
             .Form(new FormConfig())
             .Signature(new SignatureConfig
             {
-                TimestampAuthority = new SignatureTimestampAuthority("https://tsa.example.com/")
+                // A route on your own server, and the person's own sign-in: never the authority's API key.
+                TimestampAuthority = new SignatureTimestampAuthority("https://api.example.com/timestamp")
                 {
-                    Headers = [new SignatureTransportHeader("Authorization", $"Bearer {apiKey}")],
+                    Headers = [new SignatureTransportHeader("Authorization", $"Bearer {sessionToken}")],
                 },
             })
             .Build());
@@ -303,6 +415,21 @@ public static class SignatureWorkflows
         foreach (var field in await form.GetFieldsAsync())
         {
             if (field.LockedBy is { } locked) Console.WriteLine($"{field.Name} is locked by signature {locked.SignatureIndex}");
+        }
+        #endregion
+    }
+
+    public static async Task WarnBeforeSaving(
+        PdfViewer viewer, DocumentInfo document, SignatureCapability signatures, Func<string, Task<bool>> askToUndo, CancellationToken stop)
+    {
+        #region warn-before-save
+        using var history = await viewer.GetHistoryAsync(document);
+        await foreach (var change in signatures.ObserveEvents(stop))
+        {
+            if (change is not SignatureEvent.InvalidationPredicted predicted) continue;
+
+            // The other button closes the document without saving.
+            if (await askToUndo(predicted.Detail) && await history.CanUndoAsync()) await history.UndoAsync();
         }
         #endregion
     }
