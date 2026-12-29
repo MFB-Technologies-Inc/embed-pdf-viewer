@@ -102,7 +102,9 @@ What you read and what you write depend on the family:
 file. The totals it changes are part of the same step to undo.
 
 Characters the field's own font lacks, because the PDF embeds only part of it, are drawn in Helvetica in the same line.
-Those Helvetica lacks as well, such as Greek letters, show as an empty box. The write still answers `.applied`.
+Those Helvetica lacks as well, such as Greek letters, show as an empty box, and with one kind of embedded font typed
+characters don't show on the page at all. The write still answers `.applied`. While someone types, `FormLayer` shows the
+system font, so the text can change width once the page draws it.
 
 Every write checks the value against the field:
 
