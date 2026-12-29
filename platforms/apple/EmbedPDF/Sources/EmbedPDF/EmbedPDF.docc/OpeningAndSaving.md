@@ -114,8 +114,10 @@ your app keeps files. ``SaveMode`` picks how:
 > how to get each out.
 
 A document you haven't changed saves incrementally as the exact bytes you opened, unless the file has stray bytes
-before its `%PDF-` header: the save leaves those out. A `.rewrite` never gives the same bytes, not even twice in a row,
-so don't compare its bytes or hashes to find changes.
+before its `%PDF-` header: the save leaves those out. Adding a mark and deleting it again saves as the bytes you
+opened too. Two edits leave a few hundred bytes behind even when you take them back, by hand or with undo: a text box
+in a PDF without form fonts, and turning a page that doesn't state its rotation. A `.rewrite` never gives the same bytes, not even twice in a row,
+so don't compare bytes or hashes to find changes.
 
 Saving needs the ``DocumentPermission/download`` permission, which
 ``PDFViewer/canDownload(_:)`` asks about. Cancelling the task throws
@@ -200,6 +202,15 @@ it to wherever the document lives, on disk or on your server.
 To replace the stored PDF, send what ``PDFViewer/save(_:mode:)`` returns. To store only the edits,
 leave the original PDF where it is, store the ``PDFViewer/saveLayer(_:)`` artifact beside it, and
 reopen the pair with `open(base:layer:name:password:activate:sync:syncStorage:annotationNamePrefix:)`.
+
+An upload is a `PUT` with the bytes as its body:
+
+@Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/UploadASave")
+
+In the sample that tracks unsaved changes, call it where `write(_:to:)` writes the file. When it throws, the
+sample sets the unsaved flag again, so a failed upload still counts as unsaved. The next save waits until this
+one ends. That's why the request has a `timeoutInterval`, which ends an upload that has stopped moving. For a limit on the
+whole upload, use a session with a `timeoutIntervalForResource`.
 
 ### Share or export it
 
