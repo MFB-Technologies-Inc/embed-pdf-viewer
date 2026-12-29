@@ -16,12 +16,15 @@ struct SigningScreen: View {
     .identity(SyncIdentity(userId: "u_381", displayName: "Dana Smith"))
     .signature(SignatureConfig(mode: .finish))
   }
+  @State private var isFinishing = false
 
   var body: some View {
     VStack {
       PDFReaderView(model: model)
+        // Nobody should change an answer while it's being signed.
+        .disabled(isFinishing)
       if case .ready(let session) = model.phase {
-        SigningBar(session: session, signer: signer)
+        SigningBar(session: session, signer: signer, isFinishing: $isFinishing)
       }
     }
     .task { await model.open(contract) }
@@ -31,10 +34,10 @@ struct SigningScreen: View {
 struct SigningBar: View {
   let session: PDFReaderModel.Session
   let signer: any SignatureSigner
+  @Binding var isFinishing: Bool
   @State private var progress: FormValidationResult?
   @State private var canFinish = false
   @State private var isAsking = false
-  @State private var isFinishing = false
   @State private var message: String?
   /// The answers the form refused, by field name, each until its field takes another one.
   @State private var refused: [String: String] = [:]

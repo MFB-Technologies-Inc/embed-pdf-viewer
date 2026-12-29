@@ -17,18 +17,36 @@ seller:
 
 ``FormCapability/setGroups(_:)`` names the groups for your interface: a label, and a color the form
 layer tints their fields with. The PDF stores only each field's `groupId`. Labels and colors last as
-long as the open document, so keep the list on your server and set it again on every device.
+long as the open document, so keep the list on your server and set it again on every device. Each call replaces the
+whole list, an empty one clears it, and none needs a permission, since nothing is written.
+
+``FormCapability/groups()`` returns every `FormGroup` with its `id`, its `label` and the `color` its fields show in,
+which makes a legend. Read it again on `.groupsChanged`. A group you didn't name but the PDF's fields are in is there
+too, with a color and no label.
 
 The `purpose` of a text field says what goes in it. `prefill()` writes the signer's name and the
 date from it, and `finish` writes the day of signing into each `date-signed` field the signer
 may fill, over any date already in it. The purposes are `name`, `email`, `organization`, `organization-title`, `date-signed`, `signature` and
 `initials`. To let the sender place fields by hand, set the group new ones get with
 ``FormCapability/setDesignGroup(_:)`` and activate a tool such as ``ToolID/signerSignature``.
-<doc:BuildingForms> covers the tools and the field options.
+<doc:BuildingForms> covers the tools and the field options. This screen has a button for each signer and for each kind
+of field:
+
+@Snippet(path: "EmbedPDF/Snippets/SigningFlow/PlaceSignerFields")
+
+Give each signer one signature field, since that's where their digital signature goes. For initials, or their mark in
+more places, use image fields, which that one signature covers. The signer draws in the signature and initials boxes.
+The name and the date are written for them, and your app writes an email address.
 
 Turn, move, add and delete pages, and place every field, before the first signature. A page change or a
 new field afterwards breaks the signatures already made, and nothing stops it unless the first one
 certified the document.
+
+### What the PDF keeps
+
+The file holds each field's group, purpose, format, `placeholder` and whether it's required, with the values, pictures and
+signatures. The labels and colors of the groups are only in your app. Other PDF apps ignore the groups: they show plain
+form fields that anyone can fill in, and check the signatures as they check any.
 
 ### Who fills a field in
 
@@ -66,9 +84,10 @@ without `doc.sign` can't store the answers, and the result doesn't say so: its `
 `validationInfoError` are both `nil`. Store them where you hold that permission, with
 ``SignatureCapability/addValidationInfo(_:)``.
 
-> Important: Groups decide who writes a field, not who reads it. Every signer sees every value. The
-> scope also binds only this viewer: your server must check that the file it gets back is the one it
-> sent plus this person's signature.
+> Important: Groups decide who writes a field, not who reads it. Every signer sees every value. When
+> one mustn't see another's answers, give each signer a document of their own. The scope also binds
+> only this viewer: your server must check that the file it gets back is the one it sent plus this
+> person's signature.
 
 ``SyncIdentity`` carries a name but no email address, so `prefill()` skips an `email` field. Write it
 with `setValue(_:for:)`.
@@ -99,6 +118,10 @@ puts the reader over a bar with Next and Finish:
 
 @Snippet(path: "EmbedPDF/Snippets/SigningFlow/GuideASigner")
 
+To point at the field on the page, pin a tag to it. This one stays beside the first field that's missing:
+
+@Snippet(path: "EmbedPDF/Snippets/SigningFlow/TagTheNextField")
+
 Don't send people a contract with a checkbox field that has several boxes, such as "Yes" and "No". A tap on
 "No" checks "Yes", and they'd sign that. Use a radio group: <doc:FormsAndSignatures>.
 
@@ -116,7 +139,9 @@ initials for the next field.
 
 Ask for consent before you call ``SignatureCapability/finish(_:with:)``, since nothing undoes it. In
 a reader with a form layer, call `FormLayerModel.finish(_:with:)`, which also writes text still in an
-open editor. It then does this, in order:
+open editor. Disable the reader while it runs, as the sample above does.
+``SignatureCapability/isBusy()`` also answers for a signing that another part of your app started. `finish` does
+this, in order:
 
 1. Picks the signature field: `field` in its options, or the first one this person may sign and
    hasn't.
@@ -124,6 +149,10 @@ open editor. It then does this, in order:
 3. Checks the form: required fields, values, and that the signature has a mark.
 4. Asks the signer for its key, signs, and timestamps when you set an authority.
 5. Stores validation data when you set `revocation`.
+
+`finish` works in every ``SignatureMode``. `.finish` only keeps a mark from sealing the moment it's placed. The other
+members of `SignatureFinishOptions` are `signer`, for the name, reason and location, `certify`, `timestampAuthority` and
+`contentsSizeBytes`, as for `sign` in <doc:Signatures>.
 
 `.incomplete(missing:invalid:)` means the check found something: nothing is signed, and you send the
 person to those fields. `.signed` carries the result. Save the document then.
@@ -163,7 +192,10 @@ The marks and values stay in the document after any of these, so the person can 
 
 Send the saved bytes to your server, and give the next person that file with their own scope and
 identity. Nothing else carries over. Their device sets the same groups, their fields are still open,
-and the earlier ones are locked.
+and the earlier ones are locked. This signs the seller's part, and then checks the finished file with a viewer of your
+own:
+
+@Snippet(path: "EmbedPDF/Snippets/SigningFlow/SignAsTheSeller")
 
 Each signature seals the file as it was, and the next signer's work reads as `.permitted` for the
 earlier ones, so all of them stay `.valid`. To check that on your side, validate the file as
@@ -183,3 +215,11 @@ anchor's `uses` when you check the file. Level `1` allows no other signature.
 One signer needs none of this. Leave the groups out, put `doc.forms.fill` and `doc.sign` in the
 scope in place of the two group entries, and `finish` still checks the form, signs and locks what was
 filled in.
+
+### Without a key
+
+When a drawn signature is enough, use `SignatureConfig(mode: .visual)` and no signer. `finish` needs a key, so do its
+other steps yourself: call `prefill()`, and accept the form only when ``FormCapability/validateValues()`` finds nothing
+missing or invalid. The day it writes is the day you call it, if the field is
+still empty, and nothing gets locked. A drawn mark proves neither who made
+it nor whether the document changed later, so keep the file you accepted.
