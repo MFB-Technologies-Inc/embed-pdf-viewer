@@ -298,10 +298,9 @@ Many forms calculate totals or check answers with JavaScript inside the PDF. Tho
 with [PDF JavaScript](plugins.md#enable-pdf-javascript) on. Without it, totals stay as they are and
 every value is accepted, except in date and time fields, which the viewer
 [checks and formats itself](#fill-in-dates).
-With it on, a change that needs more than one script
-[fails in this version](plugins.md#enable-pdf-javascript), so test your form before you turn it on. A text
-field with a date or time format is one of those, and `validateValues()` throws once one is filled in.
-A `reset` that fails this way changes nothing and returns an empty list. It doesn't throw.
+With it on, all the scripts of one change share a [time budget](plugins.md#enable-pdf-javascript). When they run
+out of it, nothing is written: `setValue` and `validateValues()` throw, `setValues` and `importValues` list every
+entry in `failed`, and `reset` returns an empty list.
 
 The first time the cursor enters a field, the script engine starts. Scripts see values that are still being written.
 

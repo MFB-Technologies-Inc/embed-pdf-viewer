@@ -420,7 +420,7 @@ JavaScript was off as the document opened, or when the sandbox isn't available, 
 that totals won't be calculated. `true` doesn't promise that a script works: with `enabled = true` and no
 `engine` it's `true` too, and every script fails.
 
-This changes one field of an order form and reads the total its script calculates. With `isScriptingOn` the total follows, and without it the old one stays. The form has one calculated field and no scripts on `quantity`, for the reason below:
+This changes one field of an order form and reads the total its script calculates. With `isScriptingOn` the total follows, and without it the old one stays:
 
 <!-- sample: Plugins.kt#calculated-total -->
 ```kotlin
@@ -448,17 +448,8 @@ suspend fun totalFor(context: Context, form: ByteArray, quantity: String, isScri
 `updateSettings(ActionsSettingsPatch(javascript = ActionsJavaScriptSettingsPatch(enabled = true)))` on the actions capability turns scripts on later, and `false` off. It counts only for
 documents opened afterwards.
 
-> Important: In this version, a change that runs more than one field script fails with
-> `operation-failed` and the message `ScriptBudget.maxExecutionMs must be a positive safe integer`,
-> and the value isn't set. A text field with a `keystroke` script is affected, because that script runs
-> twice, and every text field with a date or time format has one. So is a field with both a `validate`
-> and a `format` script, and a form with two or more calculated fields. `setValues` and `importValues` don't throw for it: they
-> list the field in `failed`. A larger budget doesn't help. Leave JavaScript off for forms like
-> these. Totals then aren't calculated, but dates are still checked. If you need JavaScript for something else, set the
-> form's [`validation`](forms-and-signatures.md#change-how-fields-look-and-what-can-be-filled-in) to `NONE`
-> instead, which also stops the date checks on a write.
-
-> Important: A script that runs past its time budget, 50 ms by default, is abandoned. On a WebView
+> Important: A script that runs past its time budget, 50 ms by default, is abandoned. All the scripts of one
+> write to a form share that time, so give a form with many a larger `budget` in `ActionsJavaScriptConfig`. On a WebView
 > whose sandbox can't stop a running script, that script runs on, and the viewer reports
 > `unsupported` once through `observeReportedErrors()`. Memory and stack budgets aren't enforced.
 > The sandbox's own limits apply.
