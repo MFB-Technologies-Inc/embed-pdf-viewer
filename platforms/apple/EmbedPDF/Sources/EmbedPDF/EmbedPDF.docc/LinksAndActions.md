@@ -15,6 +15,10 @@ so call ``LinkCapability/ensureLoaded(_:)`` before ``LinkCapability/links(on:)``
 ``LinkCapability/link(at:on:)``, which finds the one at a point. ``LinkCapability/allLinks()`` loads
 every page itself, which takes a while in a long document.
 
+The `kind` in `targetJson` says where the link goes. `goto` is a place in this document, `uri` an address, and
+`named` a viewer action such as `NextPage`. The rest are only reported and never followed: `goto-remote` (another
+PDF file), `launch` (a program), `javascript`, and `unsupported` for any other.
+
 With the annotation plugin in the viewer, which `PDFReaderModel` adds unless you pass `features` without
 `.tools`, the links come from its list instead, and neither call waits for it. Wait for
 ``AnnotationCapability/whenSynced()`` there, or a page can read as having no links just after opening.
@@ -42,6 +46,10 @@ the same.
 > `mailto` and `tel`. An address with no scheme, such as `example.com`, fails that check too.
 
 @Snippet(path: "EmbedPDF/Snippets/LinksAndActions/ReadLinks", slice: "follow")
+
+With the actions plugin installed, the address of a link that carries an action goes to `openUri` on your
+``ActionUiHandler`` instead of coming back as `.uri`, and so do the addresses of buttons and bookmarks. Call one
+function of yours from both places, so that every website gets the same check.
 
 A tap follows a link under the `pointer`, `pan` and `form-fill` tools, and under a tool of yours that
 enables `link-nav`. A link carried by another annotation, such as a stamp, is the exception: under a tool that can
@@ -96,7 +104,12 @@ Whatever touches the world outside the page asks your ``ActionUiHandler``:
 
 The handler's methods run on the viewer's kernel thread. Hand the work to the main actor and return.
 Set it for each document you open. `ActionUiSupport` says which of `alert` and `gotoPage` you
-implement.
+implement. With either `false`, what a script asks for there is dropped, and no diagnostic says so.
+
+`openUri` gets the address and its options: `isMap`, for a link that wants the point that was clicked, and `origin`,
+what set it off. It doesn't get the document, so keep that in the handler you make for each one. A second
+``ActionsCapability/setUIHandler(_:support:)`` replaces the first from the next action on. Unregistering the first
+afterwards leaves the second in place.
 
 Here the address has been checked: only `http`, `https`, `mailto` and `tel` get through, trimmed. One
 with no scheme passes as it is, so `URL(string:)` needs `https://` put in front. The PDF still wrote it.
@@ -116,6 +129,19 @@ something (`hover`), or a page or the document opening, closing or saving (`life
 `.allow` runs it, `.adapter` hands it to your app, `.report` only says so in a diagnostic, and
 `.block` does nothing, silently. JavaScript is allowed here but still off: scripts need an
 engine first, as "Scripts" below explains.
+
+A script's own requests don't all follow the table:
+
+| A script asks to | What decides |
+|---|---|
+| Submit the form | The `submitForm` row |
+| Print | The `print` row for the script of an action. A form field's own script needs only `doc.print` |
+| Show an alert or go to a page | Nothing: every request reaches your handler |
+| Hide or reset fields | The `javascript` row that let the script run, not `hide` or `resetForm` |
+
+So an alert can come up as the document opens or the pointer moves. The sample above ignores the ones whose
+`origin` isn't `.user`. A field's own script that runs because someone entered a value counts as `.user`. Those scripts,
+which calculate, check and format fields, run whatever the `javascript` row says, once scripts are on.
 
 Some never run, and no policy changes that: starting a program, opening another PDF or an embedded
 one, playing a sound or a movie, and importing data. They come back `.blocked`.
@@ -180,8 +206,11 @@ The viewer never sends a form anywhere. A Submit action hands the values and the
 @Snippet(path: "EmbedPDF/Snippets/LinksAndActions/SubmitAForm")
 
 Without a handler, the action is `.blocked` with a `noSubmitSink` diagnostic. It also needs the form
-plugin, which collects the values. `format` is what the PDF asked for, and turning the entries into
-that format is part of your request.
+plugin, which collects the values. `url`, `method` (`post` or `get`) and `format` are what the PDF asks for. Your
+request needn't follow them, and turning the entries into that format is part of it.
+
+Nothing checks the required fields before a submission. Call ``FormCapability/validate()`` in the task that sends
+the request, before it does, and tell the user what's missing instead of sending.
 
 The `doc.forms.submit` permission doesn't keep your handler from being called. To turn submissions off, install no
 handler, or set `submitForm` to `.block` in the policy.
@@ -230,6 +259,10 @@ The package ships a script engine on JavaScriptCore. Pass
 Without `javascript` every script is skipped, and one attached to an action gives a `noExecutor` diagnostic.
 ``ActionsCapability/isScriptingEnabled()`` is `false`. With `enabled: true` and no `engine` it's `true`,
 and every script fails: writing a form field that has one throws ``PDFError/Code/operationFailed``.
+
+A script can read and change fields and annotations, go to a page, ask to print, show an alert and submit the form. It
+can't reach your app's objects, files or the network. ``JavaScriptCoreEngineFactory`` runs it inside your app's
+process, on a queue of its own and in a bare `JSContext`, so what it can still do is use up its time budget.
 
 > Important: JavaScriptCore has no public execution time limit, so
 > ``JavaScriptCoreEngineFactory`` enforces a script's time budget by abandoning its realm. A

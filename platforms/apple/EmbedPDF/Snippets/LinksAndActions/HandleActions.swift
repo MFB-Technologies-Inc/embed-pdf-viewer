@@ -21,6 +21,8 @@ final class ActionUI: ActionUiHandler {
   }
   func print(context: ActionUiContext?) {}
   func alert(message: String, options: ActionAlertOptions) {
+    // Drop what nobody asked for, such as an alert as the document opens.
+    guard options.origin == .user else { return }
     Task { @MainActor in ask(message) }
   }
   func gotoPage(page: Double, context: ActionUiContext) {}
