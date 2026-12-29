@@ -33,6 +33,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -111,21 +112,26 @@ fun AnnotationCount(session: PdfReaderModel.Session, onNotSaved: (reason: String
 @Composable
 fun StylePanel(session: PdfReaderModel.Session, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
-    val read by produceState<AnnotationSelectionProps?>(null, session) {
+    val now by produceState<AnnotationSelectionProps?>(null, session) {
         try {
             val annotations = session.viewer.annotations(session.document)
+            suspend fun read() {
+                // No panel for locked annotations, or without the right to change them.
+                val canUpdate = annotations.selected().any { annotations.canUpdate(it.annotationRef) }
+                value = if (canUpdate) annotations.selection.props() else null
+            }
             coroutineScope {
                 launch(start = CoroutineStart.UNDISPATCHED) {
                     annotations.observeEvents().collect { event ->
                         when (event) {
                             is AnnotationEventSelectionChanged, is AnnotationEventUpdated, is AnnotationEventDeleted,
                             is AnnotationEventResynced,
-                            -> value = annotations.selection.props()
+                            -> read()
                             else -> Unit
                         }
                     }
                 }
-                value = annotations.selection.props()
+                read()
             }
         } catch (e: PdfException) {
             Log.w("Reader", e.detail)
@@ -142,7 +148,7 @@ fun StylePanel(session: PdfReaderModel.Session, modifier: Modifier = Modifier) {
         }
     }
 
-    val props = read ?: return
+    val props = now ?: return
     val values = remember(props) { Json.parseToJsonElement(props.valuesJson).jsonObject }
     Column(modifier.verticalScroll(rememberScrollState())) {
         for (property in props.properties) {
@@ -236,6 +242,8 @@ private fun Choice(label: String, current: String?, spec: JsonObject, onPick: (S
 fun AnnotationToolBar(session: PdfReaderModel.Session, tools: ToolModel, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     val active by tools.activeToolId.collectAsState()
+    val usable by tools.usable.collectAsState()
+    LaunchedEffect(tools) { tools.run() } // keeps `usable` current, which a ToolPicker does otherwise
     val buttons by produceState(emptyList<Pair<ToolId, JsonObject>>(), session) {
         try {
             value = session.viewer.annotations(session.document).tools.tools().mapNotNull { tool ->
@@ -248,10 +256,15 @@ fun AnnotationToolBar(session: PdfReaderModel.Session, tools: ToolModel, modifie
     }
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         for ((id, meta) in buttons) {
+            val enabled = id in usable || id == active
             val color = meta["color"]?.jsonPrimitive?.contentOrNull?.let(AnnotationColor::fromHex)
             Text(
                 meta.getValue("label").jsonPrimitive.content,
-                Modifier.clickable { scope.launch { tools.activate(id) } }.padding(12.dp),
+                Modifier
+                    // A tap on the active one goes back to the pointer.
+                    .clickable(enabled) { scope.launch { tools.buttonTapped(id) } }
+                    .alpha(if (enabled) 1f else 0.4f)
+                    .padding(12.dp),
                 color = color?.let { Color(it.toColorInt()) } ?: Color.Unspecified,
                 fontWeight = if (id == active) FontWeight.Bold else null,
             )
