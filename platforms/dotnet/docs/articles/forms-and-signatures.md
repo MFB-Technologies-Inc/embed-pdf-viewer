@@ -205,9 +205,11 @@ font. Its font and size are for your control. Map the font to one that's install
 for Helvetica, because nothing gives you the PDF's own font. [Edit text on the
 page](drawing-tools.md#edit-text-on-the-page) has the list.
 
-`Disabled` is true for a field that's read-only, signed, locked by a signature or somebody else's,
-for the date of signing, and for the kinds `Fillable` leaves out. `Placeholder` is `null` for all of
-these, for a field that's filled in, and for a signature field with a mark in it. `PlaceholderAlign`
+`Disabled` is true for a field that's read-only, locked by a signature or somebody else's, and for the
+kinds `Fillable` leaves out. It stays `false` for a signed signature field, so look at `Signed` too.
+It also stays `false` for a date of signing that isn't `ReadOnly`: `FinishAsync` writes that date, so
+take no input for the purpose `date-signed`. `Placeholder` is `null` when `Yours` is `false`, for a
+field that's filled in, and for a signature field with a mark in it. `PlaceholderAlign`
 is the side of the screen it belongs on, also in a right-to-left language.
 
 For an empty signature field, draw a button at its `Bounds`, with the `Label` and the `Placeholder`,
@@ -249,13 +251,14 @@ tool. <xref:EmbedPDF.PdfViewer.ObserveStateRevisions*> covers all of these, and 
 
 ### One control from start to finish
 
-This text box works in any UI toolkit, once you've written the five methods of `ITextBox` for it. It needs the
+This text box works in any UI toolkit, once you've written the four methods of `ITextBox` for it. It needs the
 `Stage` plugin for its place on screen:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/FormControls.cs#text-control)]
 
-Turned fields and fonts are left out, to keep it short. Your text box has to handle three keys itself: Enter sets
-the value, Escape puts the old one back, and Tab [moves on](#move-between-fields).
+Turned fields and fonts are left out, to keep it short. Your text box has to handle three keys
+itself: Enter calls `CommitAsync`, Escape calls `RevertAsync`, and Tab [moves
+on](#move-between-fields).
 
 Other kinds differ only in what they write:
 
@@ -273,8 +276,9 @@ times](designing-forms.md#dates-and-times):
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/FormControls.cs#calendar)]
 
-Don't let the calendar take the cursor, because the field then loses it and the calendar closes. When a day is
-picked, drop what was typed in your text box, or the box writes it over the date when it loses the cursor.
+Don't let the calendar take the cursor, because the field then loses it and the calendar closes.
+When a day is picked, drop what was typed in your text box, with `RevertAsync` in the class above,
+or the box writes it over the date when it loses the cursor.
 
 A "Sign here" tag stands beside the next required field that's still empty:
 
@@ -534,6 +538,10 @@ and sums them up in `Summary`.
 > or macOS trusts reads `Untrusted` until you pass it to `SetTrust`.
 
 ### List the signatures
+
+`GetStatusAsync` says whether the signatures are loading, ready, not yours to read or failed to load.
+`GetSnapshotAsync` returns every signature field, the file's revisions and the protection in one
+read, and `null` until they're loaded.
 
 `GetSignaturesAsync` lists the signature fields without checking anything. Each
 <xref:EmbedPDF.SignatureInfo> has `Signed`, `FieldName`, `Kind` (a signature or a document
@@ -865,8 +873,14 @@ instance, because the list is a signed PDF. Pass what it returns to
 `trustList(snapshot, { lists: ['adobe/approved'] })` in the same route. That applies the limits
 Adobe sets, which you have to apply yourself if you send the entries another way:
 
-- Only entries marked as a root become anchors, and only those Adobe allows for certified documents get the use
-  `Certification`.
+- An entry with anything in `notUnderstood`, or a certificate you can't read, may have a limit you'd miss, so it
+  vouches for nobody. Don't just leave it out: a path through it would then lose the limit. When the key of its
+  certificate is the signer's, or that of a certificate on the signer's way up, answer with no `Anchors` and a
+  `NotUnderstood` gap. Otherwise leave it out, and still report the gap when its name is that of an issuer on the way.
+- Of the other entries, only those marked as a root become `Anchors`. Send the rest as `Candidates` and again as
+  `Restrictions`, or a path through one isn't held to its limits.
+- Each vouches for `Signatures` and `Timestamps`, and for `Certification` only when Adobe allows it for certified
+  documents.
 - An entry's certificate policies go in `Policies`, with `PoliciesOn` set to `Signer` when the entry says
   `nonExplicitProcessing` and to `Path` otherwise. `TrustedCertificates` takes no policies, so this needs an
   <xref:EmbedPDF.ISignatureTrustProvider>.

@@ -32,37 +32,43 @@ public static class FormControls
         /// <summary>Stands at <paramref name="place"/>, in the stage's viewport. Its font size and borders are scaled by <paramref name="zoom"/>.</summary>
         void Place(PdfRect place, double zoom);
         void Show(string text, int? maxLength, string? placeholder, bool enabled);
+        /// <summary>Keeps its text, for when the page comes back into view.</summary>
         void Hide();
         void Focus(bool selectAll);
     }
 
-    /// <summary>A text box over one text field. Make one for each fill item whose control is a <c>FormFillControl.Text</c>.</summary>
+    /// <summary>A text box over one text field. Call its methods on the UI thread too, and make one for each fill item whose control is a <c>FormFillControl.Text</c>.</summary>
     public sealed class TextFieldControl(
         PdfViewer viewer, FormCapability form, StageCapability stage, PageRef page, AnnotationRef widget, ITextBox box, SynchronizationContext ui)
         : IFormFocusTarget
     {
-        FormFillItem? item;
-        volatile bool editing;
+        volatile FormFillItem? item;
+        string shown = "";   // what the box last got from the field; this and the next three are used on the UI thread
+        bool editing;
+        bool ended;
+        int visit;
 
         /// <summary>Keeps the text box on its field until you cancel, which is what to do when the page goes away.</summary>
         public async Task RunAsync(CancellationToken stop)
         {
             var changes = viewer.ObserveStateRevisions(stop);
-            Registration attached = await form.AttachFocusTargetAsync(widget, this, stop);
+            Registration? attached = null;
             try
             {
+                // Before attaching, because the form then asks TakesCursor at once.
                 await ShowAsync();
+                attached = await form.AttachFocusTargetAsync(widget, this, stop);
                 // Covers a new value, an undo, a changed design or setting, and a scroll.
                 await foreach (var _ in changes) await ShowAsync();
             }
             finally
             {
-                attached.Unregister();
-                ui.Post(_ => box.Hide(), null);
+                attached?.Unregister();
+                ui.Post(_ => { ended = true; box.Hide(); }, null);
             }
         }
 
-        async Task ShowAsync()
+        async Task ShowAsync(bool overTyped = false)
         {
             var found = (await form.GetFillItemsAsync(page)).FirstOrDefault(i => i.AnnotationRef == widget);
             item = found;
@@ -71,10 +77,12 @@ public static class FormControls
             double zoom = await stage.GetZoomLevelAsync();
             ui.Post(_ =>
             {
-                if (place is not { } rect || found?.Control is not FormFillControl.Text text) { box.Hide(); return; }
+                if (ended || place is not { } rect || found?.Control is not FormFillControl.Text text) { box.Hide(); return; }
                 box.Place(rect, zoom);
                 // Leave what somebody is typing alone.
-                if (!editing) box.Show(text.Value, text.MaxLength, found.Placeholder, !found.Disabled);
+                if (editing && !overTyped) return;
+                shown = text.Value;
+                box.Show(shown, text.MaxLength, found.Placeholder, !found.Disabled);
             }, null);
         }
 
@@ -82,24 +90,40 @@ public static class FormControls
         public async Task EnterAsync()
         {
             editing = true;
+            visit++;
             if (item is { } field) await form.NotifyWidgetEventAsync(field.FieldRef, widget, FormWidgetEvent.Focus);
         }
 
-        /// <summary>Call it when the text box loses the cursor, and for Enter. For Escape, pass null: the old text comes back.</summary>
-        public async Task LeaveAsync(string? typed)
+        /// <summary>Call it for Enter. The cursor and the text stay, also when the field refuses the text.</summary>
+        public async Task CommitAsync(string typed)
         {
-            if (item is not { Control: FormFillControl.Text text } field) return;
+            if (typed == shown || item is not { } field) return;
+            var result = await form.SetValueAsync(field.FieldRef, new FormValueInput.Value(typed));
+            if (result.Status != FormSetValueStatus.Rejected) shown = typed;
+        }
+
+        /// <summary>Call it for Escape: the field's own text comes back, and the cursor stays.</summary>
+        public Task RevertAsync() => ShowAsync(overTyped: true);
+
+        /// <summary>Call it when the text box loses the cursor.</summary>
+        public async Task LeaveAsync(string typed)
+        {
+            int left = visit;
             try
             {
-                if (typed is not null && typed != text.Value) await form.SetValueAsync(field.FieldRef, new FormValueInput.Value(typed));
+                await CommitAsync(typed);
             }
             finally
             {
-                // The field may have refused the text or cut it, so show what it holds now.
-                editing = false;
-                await ShowAsync();
+                // Unless the cursor came back while the text was written.
+                if (left == visit)
+                {
+                    editing = false;
+                    if (item is { } field) await form.NotifyWidgetEventAsync(field.FieldRef, widget, FormWidgetEvent.Blur);
+                    // The field may have refused the text or cut it, so show what it holds now.
+                    await ShowAsync();
+                }
             }
-            await form.NotifyWidgetEventAsync(field.FieldRef, widget, FormWidgetEvent.Blur);
         }
 
         // The form moves the cursor here, for Tab and FocusAsync.
@@ -173,7 +197,8 @@ public static class FormControls
             await form.SetValueAsync(item.FieldRef, new FormValueInput.Checked(!toggle.Checked));
         }
 
-        // The small button that empties a text box and keeps the cursor in it.
+        // The small button that empties a text box and keeps the cursor in it. A TextFieldControl doesn't refresh
+        // while somebody types, so call its RevertAsync after this.
         if (item.Control is FormFillControl.Text)
         {
             await form.SetValueAsync(item.FieldRef, new FormValueInput.Value(null));
@@ -193,13 +218,14 @@ public static class FormControls
     public static async Task FollowKioskAsync(
         FormCapability form, Action<bool> enableClear, Action<string?> showQuestion, CancellationToken stop)
     {
-        string blank = Answers(await form.ExportValuesAsync());
+        string blank = await AnswersAsync();
         await foreach (var e in form.ObserveEvents(stop))
         {
             switch (e)
             {
-                case FormEvent.ValueChanged:
-                    enableClear(Answers(await form.ExportValuesAsync()) != blank);
+                // A picture that was put in or taken out is a FieldUpdated.
+                case FormEvent.ValueChanged or FormEvent.FieldUpdated:
+                    enableClear(await AnswersAsync() != blank);
                     break;
                 case FormEvent.FocusChanged { Field: var field }:
                     showQuestion(string.IsNullOrEmpty(field?.AlternateName) ? field?.Name : field.AlternateName);
@@ -207,9 +233,16 @@ public static class FormControls
             }
         }
 
-        // A text field that was emptied exports as "", and one nobody touched isn't there at all.
-        static string Answers(string values) => string.Join('\n', JsonNode.Parse(values)!.AsObject()
-            .Select(value => $"{value.Key}: {value.Value?.ToJsonString()}").Where(line => !line.EndsWith(": \"\"")));
+        async Task<string> AnswersAsync()
+        {
+            // A text field that was emptied exports as "", and one nobody touched isn't there at all.
+            var values = JsonNode.Parse(await form.ExportValuesAsync())!.AsObject()
+                .Select(value => $"{value.Key}: {value.Value?.ToJsonString()}").Where(line => !line.EndsWith(": \"\""));
+            // The export has no pictures.
+            var pictures = (await form.GetFieldsAsync())
+                .Where(field => field.Detail is FormFieldDetail.Pushbutton { TakesImage: true, HasImage: true }).Select(field => field.Name);
+            return string.Join('\n', values.Concat(pictures));
+        }
     }
     #endregion
 }
