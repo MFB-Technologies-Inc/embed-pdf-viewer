@@ -28,12 +28,16 @@ public static class Permissions
     public static async Task ViewOnly(PdfViewer viewer, DocumentInfo document, Action<string> showLabel)
     {
         #region view-only
+        // The permissions behind the tools your app has.
         DocumentPermission[] edits =
         [
             DocumentPermission.AnnotationsCreate,
             DocumentPermission.FormsFill,
             DocumentPermission.Sign,
             DocumentPermission.PagesAssemble,
+            DocumentPermission.OutlineModify,
+            DocumentPermission.AttachmentsModify,
+            DocumentPermission.MetadataModify,
         ];
         var canEdit = false;
         foreach (var edit in edits) canEdit |= await viewer.AllowsAsync(edit, document);
