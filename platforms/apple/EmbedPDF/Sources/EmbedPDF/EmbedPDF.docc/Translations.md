@@ -103,8 +103,9 @@ picker needs `Locale.current.localizedString(forIdentifier:)` or names of your o
 `setLocale` waits for the load, and ``I18nCapability/loadingLocale()`` names the one on its way. If it
 fails, the old language stays and the call throws. Call it again to try the load once more.
 
-A viewer that starts in a lazy language shows the fallback one until the file is in. That's so for a code in `locales` as well as
-`lazyLocales` too: its strings from `locales` never show, and the file's replace them all.
+A viewer that starts in a lazy language shows the fallback one until the file is in. To have words on screen from the start, put the
+fallback language in both `locales` and `lazyLocales`: its strings from `locales` show first, and the file's then replace them all. For any
+other language in both, the ones from `locales` don't show.
 
 A fallback language in `lazyLocales` loads at the start, and every switch waits for it. If it can't be loaded, the other languages show without it, and
 a string they miss reads as its key.
