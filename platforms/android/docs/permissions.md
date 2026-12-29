@@ -7,6 +7,9 @@ one. And signing a field that asks for a certification
 [certifies the document](signatures.md#choose-what-a-signing-does), even without `doc.sign.certify`. This page has the full list, the scopes for some common roles, and what to do about buttons
 that would be refused.
 
+Build and test with the scope your users will get. The default allows nearly everything, so a missing entry, or a button
+without a check, only shows up after release.
+
 You set the scope once, on the config, and it holds for every document that viewer opens:
 
 <!-- sample: Permissions.kt#read-only -->
@@ -72,7 +75,7 @@ question, ask `viewer.allows(permission, document)`.
 | `doc.annotate.import` | Import annotations under their original authors, and [edit in server order](sync.md#let-a-server-order-the-edits) | `allows` |
 | `doc.forms.read` | See form fields and their values | `form.canRead()` |
 | `doc.forms.fill` | Fill in fields | `form.canFill(ref)` |
-| `doc.forms.modify` | Create, change and delete fields | `form.canDesign()` |
+| `doc.forms.modify` | Create, change and delete fields. Moving, resizing or restyling a field's box also takes `doc.annotate.modify` or `annotations:update:all`. A box records no author, so a `self` entry gives no right over it | `form.canDesign()` |
 | `doc.forms.import` | Keep who made each field when restoring them, with `doc.forms.modify` | `form.canRestoreAttribution()` |
 | `doc.forms.script` | Write scripts, submit buttons and links into fields, with `doc.forms.modify` | `form.canWriteScripts()` |
 | `doc.forms.submit` | Nothing in this library. It [doesn't guard your submit handler](links-and-actions.md#handle-a-pdf-you-cant-trust), and nothing here delivers a form to a server | `allows` |
@@ -99,7 +102,9 @@ library has no printer to send it to.
 [Replace it](commands-and-tools.md#replace-a-built-in-command) with a command that prints the saved bytes.
 
 `doc.forms.script` guards writing a script, not running one. A form's scripts run without it, but one
-you write into a field runs for everyone who opens the file later.
+you write into a field runs for everyone who opens the file later. That's why `doc.forms.modify` doesn't include it: a
+script can change what those people type or hide a field, and in another PDF app a script or a submit button can send
+their answers to any address. Give it only to people you would let write code for your users. The default scope has it.
 
 Links are read apart from the other annotations when the viewer has no annotation plugin. They can then
 be listed and followed without `doc.annotate.read`.
@@ -163,7 +168,8 @@ a user id, such as one made in another PDF app, belongs to nobody and stays read
 
 Ask about one annotation with `canUpdate(ref)`. It also answers `false` for a locked one.
 `allows(DocumentPermission.ANNOTATE_MODIFY)` can't tell you: it doesn't know which annotation you
-mean.
+mean. In the reader, somebody else's annotation can still be selected and answered, but it shows no handles and can't be moved,
+resized or restyled.
 
 The drawing eraser asks for `doc.annotate.modify`, so it's disabled under this scope, even over the
 user's own ink. A delete button of your own can still remove one of their drawings.
@@ -269,16 +275,67 @@ For a form that people fill in but don't mark up, add `DocumentPermission.FORMS_
 which controls it draws. The scope chooses what's allowed. A feature the scope refuses can leave a
 control that does nothing useful, and a right without its feature is still there for your code.
 
+Tell people why the tools are missing, or it looks like a fault:
+
+<!-- sample: PermissionScreens.kt#view-only -->
+```kotlin
+/** Says why there are no tools, for a person who may only read this document. */
+@Composable
+fun ViewOnlyLabel(viewer: PdfViewer, document: DocumentInfo) {
+    val viewOnly by produceState(false, viewer, document.id) {
+        attempt {
+            viewer.observeStateRevisions().onStart { emit(0) }.collect {
+                value = listOf(
+                    DocumentPermission.ANNOTATIONS_CREATE,
+                    DocumentPermission.FORMS_FILL,
+                    DocumentPermission.SIGN,
+                    DocumentPermission.PAGES_ASSEMBLE,
+                ).none { viewer.allows(it, document) }
+            }
+        }
+    }
+    if (viewOnly) BasicText("View only")
+}
+```
+
+`FORMS_FILL` and `SIGN` ask about every field. For a scope with `fields:` entries, ask `form.canFill(field)` instead.
+
 ## One document at a time
 
 A scope belongs to the viewer. `open` takes none, and you can't change it later. For two documents
 with different rights, or after the user signs in, make a second viewer with its own scope. Each
-viewer keeps its own documents, so close the first when you're done with it.
+viewer keeps its own documents, so close the first when you're done with it. For a user whose role changed:
+
+<!-- sample: PermissionScreens.kt#change-role -->
+```kotlin
+/** Opens the same document again under the person's new rights. The caller closes the viewer it returns. */
+suspend fun reopenWithScope(old: PdfViewer, document: DocumentInfo, name: String, scope: List<String>): PdfViewer {
+    // Before anything else, so no edit is lost. It needs doc.download in the old scope.
+    val bytes = old.save(document, SaveMode.INCREMENTAL)
+    val viewer = PdfViewer(ViewerConfigBuilder().interaction().annotation().scope(scope))
+    try {
+        viewer.start()
+        viewer.open(bytes, name = name)
+    } catch (e: Throwable) {
+        viewer.close()
+        throw e
+    }
+    old.close() // or close(document), when others are open in it
+    return viewer
+}
+```
+
+The undo history starts over in the new viewer.
+
+No call returns the scope or the identity a viewer was built with. For a "you can" list, ask
+`viewer.allows(permission, document)` for each `DocumentPermission` you want to show, or keep the list you passed to
+`scope()`.
 
 ## Find out what's missing
 
 Ask before you act. An exception tells you less than the question does: [`PdfException`] has a
-`code` and a `detail` for your log, but not which permission was missing. A refusal by the scope and
+`code`, and only the text of its `detail` names the missing permission, as in
+`annotation.create requires annotations:create`. It's written for your log. A refusal by the scope and
 one by a signature both arrive as `permission-denied`. The errors that come through events, such as
 `AnnotationEventWriteFailed`, do have a `permission`.
 
@@ -287,8 +344,50 @@ nothing. So ask `interaction.canUseTool(id)` before you offer a tool. The reader
 does, and disables the ones that would fail. The snapshot tool is the exception:
 `canUseTool(ToolId.SNAPSHOT)` is always `true`, so ask `render.canSnapshot()`.
 
-The answers can change while a document is open, when it's unlocked or signed. Ask again when
-[`observeStateRevisions()`](concepts.md#watch-events-and-handle-errors) emits.
+The answers can change while a document is open, when it's unlocked or signed, and with the annotation that's selected.
+Ask again when [`observeStateRevisions()`](concepts.md#watch-events-and-handle-errors) emits, as these buttons do:
+
+<!-- sample: PermissionScreens.kt#follow-checks -->
+```kotlin
+/** Drawing tools, and a delete button for the selected annotation, each on only while it would work. */
+@Composable
+fun AnnotationBar(viewer: PdfViewer, document: DocumentInfo) {
+    val scope = rememberCoroutineScope()
+    var canDraw by remember(document.id) { mutableStateOf(false) }
+    var deletable by remember(document.id) { mutableStateOf<AnnotationRef?>(null) }
+    LaunchedEffect(viewer, document.id) {
+        attempt {
+            val annotations = viewer.annotations(document)
+            // Selecting, locking, unlocking and signing all change the answers.
+            viewer.observeStateRevisions().onStart { emit(0) }.collect {
+                canDraw = annotations.canCreate()
+                deletable = annotations.selected().singleOrNull()?.annotationRef?.takeIf { annotations.canDelete(it) }
+            }
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        for ((label, tool) in listOf("Draw" to ToolId.INK, "Box" to ToolId.SQUARE)) {
+            BasicText(
+                label,
+                Modifier.clickable(enabled = canDraw) {
+                    scope.launch { attempt { viewer.toolSwitcher(document).activateTool(tool) } }
+                },
+            )
+        }
+        val ref = deletable
+        BasicText(
+            "Delete",
+            Modifier.clickable(enabled = ref != null) {
+                // The answer can be out of date by now, so a refusal is still possible.
+                scope.launch { attempt { ref?.let { viewer.annotations(document).delete(it) } } }
+            },
+        )
+    }
+}
+```
+
+`attempt` is a function of your own that catches a `PdfException` and logs it. A call can still be refused after a check
+said yes, so handle its error too.
 
 [`PdfException`]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-pdf-exception/index.html
 

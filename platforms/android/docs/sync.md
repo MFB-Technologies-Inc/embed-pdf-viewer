@@ -14,12 +14,21 @@ choose an order, and a document's order is fixed when it opens.
 | You send | Each [`SyncChange`] once | Each [`SyncSubmission`] until it's answered |
 | Survives a restart | What you save in the PDF or layer | Unanswered edits too, with a [`SyncStorage`] |
 
+Choose client order for a live review, or to save one person's changes and load them again. Choose server order for
+shared documents where your server has the last word, and for work without a connection. The cost of server order is a
+server that [judges each edit](#what-your-server-has-to-do).
+
+Give the viewer an [identity](permissions.md) either way:
+`ViewerConfigBuilder().identity(SyncIdentity(userId = "u_381", displayName = "Dana Smith"))`. Without one the changes
+it sends name no author, and a rule such as `annotations:update:self` can't match them later.
+
 `viewer.sync(document)` asks the document for its order and returns a [`DocumentSync`]:
 `Disabled`, `Client` or `Server`. When you already know the order, `clientSync(document)` and
 `serverSync(document)` return the type without asking. A call that belongs to the other order
-throws `wrong-sync-order`.
+throws `wrong-sync-order`, and every call on a document opened without sync throws `sync-disabled`.
 
 [`SyncChange`]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-sync-change/index.html
+[`SyncKey`]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-sync-key/index.html
 [`SyncSubmission`]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-sync-submission/index.html
 [`SyncStorage`]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-sync-storage/index.html
 [`DocumentSync`]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-document-sync/index.html
@@ -53,6 +62,11 @@ coroutineScope {
 }
 ```
 
+`observeChanges()` emits this copy's own edits, an undo and a redo included. What came in through `apply` isn't among
+them, so copies don't echo each other and you need no filter. The flow keeps every change until you read it, and
+completes after the last one when the document closes. The close doesn't wait for your `send`: only
+[`sends()`](#connect-every-document) on a connected document does that.
+
 A change whose `send` failed isn't sent again. Once you're connected, send the other copies a
 `snapshot()` of the document, which is still open. If you stopped collecting `observeChanges()`,
 start again before you take the snapshot. In the other order, an edit made between the two reaches
@@ -64,11 +78,10 @@ then apply what you held, as for [a late copy](#bring-a-late-copy-up-to-date).
 
 `observeChanges()` and `snapshot()` need the `doc.annotate.read` and `doc.download` permissions.
 `apply` needs `doc.annotate.modify` and `doc.annotate.import`, so a viewer that may only read can't
-take in changes. Without them the calls throw `permission-denied`. The flow doesn't wait for your `send`. If closing the document
-has to wait, collect `sends()` instead, as in [Connect every document](#connect-every-document).
+take in changes. Without them the calls throw `permission-denied`.
 
-Every copy has to start from the same bytes. A change made on another file throws
-`other-version`. A completed signature makes another file too. Sync starts over on the signed one,
+Every copy has to start from the same bytes, and from the same saved layer or none. A change made on another file or
+layer throws `other-version`. A completed signature makes another file too. Sync starts over on the signed one,
 and changes from before it are refused the same way. With a `SyncStorage` it pauses instead, as
 [What pauses the exchange](#what-pauses-the-exchange) says.
 
@@ -114,7 +127,11 @@ the sender split it.
 
 An `AnnotationRef` belongs to one copy. To name an annotation to the others, or to your server, use
 `sync.keyOf(ref)`, and `sync.refOf(key)` to find it. Both are `null` for something that isn't
-synced, and both keep working while the exchange is paused.
+synced, and both keep working while the exchange is paused. Both need `doc.annotate.read`. `refOf` is also `null` for an
+annotation that is deleted or waits, while its key goes on naming it, and `keyOf` needs one that's still there.
+
+No call turns a [`SyncKey`] into text. For a log, or a row's id, make one from its parts: the page and the name of a
+`SyncKeyNamed`, or the ref of a `SyncKeyBase`. A record's `json` has the key too, also for a deletion.
 
 ### Bring a late copy up to date
 
@@ -134,8 +151,22 @@ joining.clientSync(copy).apply(parseSyncSnapshot(text))
 Subscribe the joining copy to incoming changes before you ask for the snapshot, and hold them until
 it's applied. A change the snapshot already contains does nothing the second time: `apply` lists it
 under `superseded`. `stringifySyncSnapshot` throws for a snapshot past the SDK's own limits, such
-as 50 MiB in all or 10,000 records. `splitSyncSnapshot` cuts one into parts within them that each apply on their own, in order. It doesn't know your transport's
-limit, so split the text yourself for a smaller one.
+as 50 MiB in all or 10,000 records. The text holds the pictures of stamps and the attached files, so it can be large, and
+`parseSyncSnapshot` checks each one. `splitSyncSnapshot` cuts a snapshot into parts within the limits:
+
+<!-- sample: Sync.kt#split -->
+```kotlin
+val parts: List<String> = splitSyncSnapshot(source.snapshot()).map(::stringifySyncSnapshot)
+// Store or send all of them together. On the other copy, in the same order:
+for (part in parts) target.apply(parseSyncSnapshot(part))
+```
+
+It doesn't know your transport's limit, so split the text yourself for a smaller one.
+
+Your server can keep the shared copy without opening the PDF. Store one row for each record's `key`, deletions
+included, and replace it when a newer record comes: in the record's JSON, a higher `rev.n`, or the same `n` and a
+`rev.session` that sorts later. Hand all the rows to a copy that joins as one snapshot, to apply before the live
+changes.
 
 ### Restore a saved snapshot
 
@@ -189,7 +220,8 @@ trusted call.
 If an edit can reach a copy before the annotation it edits, give each person a name prefix. Pass it
 as `annotationNamePrefix` when they open the document, such as `alice:`, and pass the same value as
 their author's `namePrefix` where you apply their changes. No prefix may start with another's. When
-the two values differ, a new annotation waits for an owner that may never arrive.
+the two values differ, a new annotation waits for an owner that may never arrive. You don't need prefixes when one server
+passes the changes on in the order it got them. They're for copies that exchange changes with no server in between.
 
 Without prefixes, `apply` can't tell whose annotation an early edit is for. If Bob may change only his own
 notes, and his edit of Alice's note arrives before the note does, the note becomes Bob's, with his name on it. If
@@ -199,6 +231,9 @@ With prefixes, the early change is listed under `waiting` and checked when the a
 brings the annotation then lists a refused one under `dropped`, as `PERMISSION_DENIED`, also when that call has no
 author. Such a change isn't in `snapshot()`. Keep the changes you receive, and apply them again after you
 load a snapshot.
+
+A reply that arrives before its comment is simpler: it waits with or without prefixes, and `snapshot()` keeps it. Deleting a
+comment while replies to it wait doesn't lose them. Undoing the deletion brings them all back.
 
 [`SyncAuthor`]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-sync-author/index.html
 
@@ -224,14 +259,56 @@ sync.pendingFlow.collect {
 
 If `submit` throws, the collection ends and the submission keeps waiting. Run the function again
 when the connection is back: a retry sends the same id and the same change, even after later edits.
-That sends your edits only. To get the rows you missed, receive again but hold what comes in, apply
-a snapshot of your server's rows, and then apply what you held.
+That sends your edits only. This receives what the server accepted, from everyone:
+
+<!-- sample: Sync.kt#receive-rows -->
+```kotlin
+/** Rows your server accepted, as snapshot text, and their place in the document's stream. */
+class ServerRows(val position: Int, val text: String)
+
+/**
+ * Loads every row the server has, then applies what it accepts after that. `follow` is your transport: the
+ * rows accepted after a position, in order. Run it beside the function that sends.
+ */
+suspend fun receiveRows(
+    sync: DocumentSync.Server,
+    load: suspend () -> ServerRows,
+    follow: (position: Int) -> Flow<ServerRows>,
+) {
+    val start = load()
+    sync.apply(parseSyncSnapshot(start.text))
+    var position = start.position
+    while (true) {
+        try {
+            follow(position).collect { rows ->
+                sync.apply(parseSyncSnapshot(rows.text))
+                position = rows.position // only now: rows that failed to apply are read again
+            }
+        } catch (e: IOException) {
+            println("the connection broke: $e")
+        }
+        delay(2_000)
+    }
+}
+```
+
+A copy that joins loads every row the server has, then what it accepted after that, in order. Move your place in the
+stream on only after `apply` returned, so a failed or cancelled one is read again. A record in `keptAside` needs
+nothing from you: the engine uses it when the answer to the user's own edit arrives. `snapshot()` holds only the rows
+the server accepted, not the edits still in `pending()`, so it's no backup of unsent work. A [`SyncStorage`] is.
+
+Run one sending loop per document at a time: end the old one before you start it again after a failure, or two loops send
+the same submissions. Stop both functions before you close the document.
+
+Your own edit raises its event once. An answer that accepts it as sent raises none, while a refusal or a corrected
+record does, because the annotation changes.
 
 Your server answers with a [`SyncAnswer`] for that `submissionId`. It decides every key in the
 submission exactly once: the row it now holds goes in `records`, and a key it has no row for goes in
 `none`. To accept an edit, answer with its record under [a revision number of your
 own](#what-your-server-has-to-do). To refuse it, answer with the row you already had, and the
-annotation goes back to that. Rows from other people's edits arrive through
+annotation goes back to that. With its key in `none`, a new annotation disappears from the user's page, and one that
+came with the file goes back to how the file has it, also after a deletion. Rows from other people's edits arrive through
 `apply`, which has no author here because the server's rows are the record.
 
 At most 1,000 submissions can wait, or 50 MiB of them with their files and pictures. The next edit
@@ -253,12 +330,26 @@ in JavaScript, `reconcileSyncChange`, and its [sync guide] shows a whole handler
 in another language, the npm package `@embedpdf/engine-core` holds examples as JSON in `fixtures/sync`,
 most of them an input with the expected result, and one a list of answers that must be refused.
 
-Whatever it's written in, for each submission your server:
+Whatever it's written in, your server needs some facts about the file before the first edit. Collect them once, when
+you add the document, by opening it with `OpenSync.SERVER`:
+
+- its `base`, from `snapshot()`, and the page refs, from `viewer.pages(document)`
+- for each annotation in the file its key, from `keyOf(ref)`, who it belongs to, and for a reply or a popup the key of
+  its parent
+- what its signatures forbid, from `viewer.signatures(document).protection()`
+- the PDF's own permissions. No call returns them, but a viewer whose scope is `listOf("pdf.permissions")` answers
+  `viewer.allows(permission, document)` by them, for a signed PDF within what the signatures allow
+
+The first submission is judged by that `base`, no rows and no files.
+
+Then, for each submission, your server:
 
 1. Works out who sent it from your own login, on a retry too. The records can claim to be from anyone.
 2. Looks for an answer it saved under that `submissionId`, for this document and file. If the sender and the
    body are the same as before, it returns that answer unchanged. If either differs, it refuses.
-3. Refuses a change whose `base` isn't the file it holds, or that names a page the file doesn't have.
+3. Refuses a change whose `base` isn't the file it holds, or that names a page the file doesn't have. A change that can
+   never be valid, such as a reply to itself or a file that doesn't match its hash, gets an error too, and not a
+   `SyncAnswer` that refuses it.
 4. Decides each record: do the sender's scope, the PDF's own permissions and its signatures allow the
    change? It judges an edit or a deletion by the owner in the row it holds, or in the file, never by the
    one in the record it was sent. It refuses a record that puts an annotation, new or old, in a group the
@@ -285,6 +376,10 @@ An edit that brings a deleted annotation back finds its owner in the deletion's 
 > Important: Don't pass an accepted record on with the number it came with. When two people edited the same
 > version, both records have the same number, and the devices settle it by session. About half the time they
 > show the edit you accepted first, while your server holds the other, with no error.
+
+It doesn't have to load every row for that: those of the keys in the submission and of their parents will do, by the old
+links and the new ones. Keep a saved answer as long as a device might still retry, which can be weeks when people work
+offline.
 
 A row you refuse with can name files the sender doesn't have. Put those in the answer's `resources`. The ones
 the submission brought itself can stay out.
@@ -345,7 +440,11 @@ opens `LOCKED`.
 
 What you store holds the text of comments, the files and pictures in the edits, and what the user deleted.
 Protect it like the PDF itself, keep a slot for each signed-in user, and don't throw a slot away without
-asking that user: its edits may exist nowhere else.
+asking that user: its edits may exist nowhere else. To throw one away, close the document first, and delete the slot only
+if it still has the `generation` you showed them, in case something newer was stored since.
+
+An open reads the whole slot into memory and keeps the viewer's other documents waiting while it restores, so open a
+document with a large slot in a viewer of its own.
 
 You implement two interfaces. `SyncStorage.acquire(scope)` reserves the slot for one file and one
 user, and returns `null` when another writer holds it, which fails the open with `storage-busy`. The
@@ -358,9 +457,13 @@ user, and returns `null` when another writer holds it, which fails the open with
   slot's owner must match too. Then apply all of them with the new generation, or none, and return
   `STORED`. A slot that already holds `batch.generation` from the same owner means a retry of a
   commit that worked, so return `STORED` for that too. Return `STALE` for any other mismatch, or
-  `ABORTED` when you know nothing was written.
+  `ABORTED` when you know nothing was written. Throw when you can't tell whether it was.
 - `release()` gives the slot back. It isn't a suspend function and runs on the viewer's thread, so
-  don't block in it.
+  don't block in it. Refuse a `commit` that arrives after it, because another writer may hold the slot by then.
+
+The order of the rows decides which annotation is drawn on top. An update replaces the row in its place, an entry whose
+`record` is `null` removes the row, and the same key added again goes last. A deletion isn't such an entry: its
+record is a row like any other and keeps its place.
 
 A PDF that opens locked is the exception. `viewer.unlock` acquires its slot and restores its edits,
 so a storage failure such as `storage-busy` comes from that call. Close the document after one,
@@ -381,6 +484,9 @@ two writers at once.
 | `workerTimeoutMs` | 2 minutes | each write, restore or recovery copy in the engine |
 | `retryDecisionTimeoutMs` | 5 minutes | how long a failed edit waits for your `retry()` |
 | `requireExisting` | `false` | not a time: `true` fails the open when the slot is empty |
+
+An edit that runs past `workerTimeoutMs` throws `recovery-required` and may have reached the document all the same.
+Don't repeat it before you've closed the document, opened it again and looked.
 
 An open, or the unlock, that can't use the storage throws one of these:
 
@@ -433,9 +539,16 @@ recovery.failureFlow.collect {
 A waiting edit gets one `retry()`. If it fails, or comes after those 5 minutes, `status().state` is
 `REOPEN`: close the document and open it again. A commit your storage answers with `STALE` can't be
 retried, so it refuses the edit at once and `failureFlow` stays silent. That edit is lost: reopening
-gives you what the slot holds. After any other failed store, `downloadCopy()` returns the file
+gives you what the slot holds.
+
+While `status().canRetry` is `true`, `retry()` can still store the edit, also after it was refused, until the document
+closes. When it's `false`, `retry()` throws `no-storage-retry`. Offer the copy before you close: the slot holds only
+annotations, so form values, a title and the other edits of this session are lost without it.
+
+After any other failed store, `downloadCopy()` returns the file
 with the edits that weren't stored, as a separate PDF, and needs `doc.download`. After a `STALE` it
-throws `no-recovery-copy`, so check `canDownloadCopy` first.
+throws `no-recovery-copy`, so check `canDownloadCopy` first. One that takes longer than `workerTimeoutMs` throws
+`recovery-copy-timeout`.
 
 ## Connect every document
 
@@ -534,7 +647,8 @@ again. Filling in a form doesn't pause anything.
 
 With a `SyncStorage`, a completed signature pauses the exchange too. Whatever caused the pause, the
 storage slot is given back: the status of `recovery()` reads `REOPEN`, and what the user changes
-after that isn't stored until you save the document and open the new file.
+after that isn't stored until you save the document and open the new file. After a signature the signed file gets a slot of its
+own. The one of the unsigned file stays in your storage until you delete it.
 
 > Important: `observeChanges()` doesn't end or throw when the exchange pauses. It stays open and
 > emits nothing more. Watch for `DocumentEventPagesChanged` on `viewer.observeDocumentEvents()` and
