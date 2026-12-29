@@ -523,6 +523,7 @@ script, below, depending on how the file stores it.
 Other apps can fit `.fitB`, `.fitBh` and `.fitBv` to the box around the page's content.
 
 `.named` runs `.nextPage`, `.previousPage`, `.firstPage` or `.lastPage`. A new link has no border.
+You can't create other kinds, or other named actions such as `Print` or `GoBack`. A link that has one keeps it when you save.
 
 Change a link annotation with a ``LinkAnnotationPatch``, where `target: .null` leaves a link that does
 nothing. ``LinkAnnotationDraft`` always needs a target, so create such a link with any and clear it. Any other annotation can
