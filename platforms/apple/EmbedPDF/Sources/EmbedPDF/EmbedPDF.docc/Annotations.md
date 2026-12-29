@@ -3,6 +3,10 @@
 Read, create and change annotations with typed drafts and patches: text markup, shapes, notes, links
 and attached files.
 
+An annotation is a standard PDF mark on top of the page's own content. Acrobat and other PDF apps show it and can
+edit it, and changing or deleting one leaves the page under it alone. ``PDFViewer/save(_:mode:)`` writes annotations,
+comments and stamps into the PDF. They're kept nowhere else, unless you sync or export them.
+
 Here `data` holds the bytes of a PDF you've read, from a file or the network:
 
 @Snippet(path: "EmbedPDF/Snippets/Annotations/CreateAndEditAnnotations")
@@ -56,7 +60,16 @@ nothing and doesn't throw. A list can hold more than what your users drew:
 
 Form fields aren't in it. Their widgets belong to the form plugin: <doc:FormsAndSignatures>.
 
-``AnnotationCapability/refresh()`` re-reads every annotation from the engine and waits for it.
+A document's annotations load by themselves when it opens, and later changes arrive on their own. Until they're in,
+a list is empty: ``AnnotationCapability/whenSynced()`` waits for them.
+``AnnotationCapability/status()`` tells without waiting: `idle`, `loading`, `ready`, `forbidden` when the user may not
+read annotations, or `error`. ``AnnotationCapability/refresh()`` re-reads every annotation from the engine and waits
+for it.
+
+A list of your own reads again after each event, and jumps to a row with ``StageCapability/reveal(_:options:)``. The
+same loop tells the user about an edit that wasn't saved:
+
+@Snippet(path: "EmbedPDF/Snippets/Annotations/ListAnnotations")
 
 ## Create and edit
 
@@ -73,8 +86,9 @@ fill in what the draft leaves out from that tool's defaults, and `select: true` 
 The typed layer leaves out popup and widget. The JSON field bag,
 ``AnnotationCapability/update(_:_:history:)-(AnnotationRef,String,Bool)``, still takes those.
 
-Three members repeat across the drafts and patches:
+Four members repeat across the drafts and patches:
 
+- `contents` is the comment that PDF apps show for the annotation, on every kind. `.null` clears it.
 - `common` is an ``AnnotationCommonFields``: the name, subject, flags, reply and group every kind
   shares.
 - `richText` is an ``AnnotationRichText`` of styled runs, on every kind but link and widget.
@@ -101,7 +115,7 @@ appearance, and it draws neither.
 | Member | What it is |
 |---|---|
 | `nm` | The annotation's name, unique on its page. The engine makes one. You can choose it in a draft; in a patch it's ignored. |
-| `subject` | A short label |
+| `subject` | A short label that PDF apps show with the comment. `.null` clears it. |
 | `reply` | The annotation this one answers, or is grouped with. Both have to be on one page. |
 | The flags | See Flags, below |
 
@@ -165,6 +179,14 @@ another. Form fields always draw above annotations.
 another page, or both. All the copies are one step to undo. A copy has the original's look, text, flags,
 file and link, but its own ref and name, you as its author, and today's dates.
 
+Without an `offset` in ``AnnotationDuplicateOptions``, a copy lies exactly on its original, where nobody sees it. The
+offset is in page points. On another page, a copy keeps its distance from the page's top left corner. `select: true`
+selects the copies.
+
+Ask ``AnnotationCapability/canDuplicate(_:)`` before you offer a Duplicate button. It's `false` for an empty list, when the
+user may not create annotations, and when one of them is locked or of a kind that can't be copied. `duplicate` itself
+does copy a locked one, and the copy is locked too.
+
 Replies and verdicts don't come along, unless you name them. A member of a group copied alone stands
 alone. `droppedJson` in the ``AnnotationDuplicateResult`` lists what the engine had to leave out, as
 `"[]"` when that's nothing. An annotation from another app that the engine
@@ -204,6 +226,11 @@ everything selected the same change, comes closest.
 | `borderStyle` | `.solid` or `.dashed` | `.solid` |
 | `dashArray` | Lengths of line and gap for `.dashed` | `[3, 3]` |
 | `blendMode` | How the color mixes with the page | `.multiply` for a highlight, else `.normal` |
+
+A dashed line takes both members, such as `borderStyle: .dashed, dashArray: [6, 3]`. With `dashArray` alone the line stays
+solid, and keeps the pattern for when you make it `.dashed`. A pattern needs at least one length and none below 0, or
+the call throws ``PDFError/Code/invalidInput``. Don't set it to `.null` on a dashed line: the engine then draws 3 on and 3
+off, but Acrobat draws a solid line.
 
 An ``AnnotationColor`` is `#rrggbb` and never holds transparency; that's what `opacity` is for.
 
@@ -246,6 +273,11 @@ if let caret = try await annotations.drafts.createFromSelection(tool: .replaceTe
 ```
 
 The caret carries the replies, and deleting it deletes the strikeout.
+
+Without a selection, create the parts yourself. The caret's `intent` and the strikeout's `intent` and `reply` are
+what make PDF apps treat the two as one suggestion:
+
+@Snippet(path: "EmbedPDF/Snippets/Annotations/SuggestEdits")
 
 ## Shapes, lines and ink
 
@@ -307,6 +339,21 @@ yellow paperclip, and an icon from another app that isn't one of the four reads 
 
 You can't replace the bytes of an attached file. Attach the new file and delete the old annotation. The
 file's name can't be empty, and `rawModifiedAt` is `nil` for a file attached here.
+
+The name, type and description can change, but only as JSON. Send all you want to keep, because a key you leave out is
+removed, and without `name` the call throws ``PDFError/Code/invalidInput``:
+
+```swift
+try await annotations.update(
+  attached, #"{"file":{"name":"totals-may.csv","mimeType":"text/csv","description":"May"}}"#)
+```
+
+These buttons attach a file the user picks, and save an attached one:
+
+@Snippet(path: "EmbedPDF/Snippets/Annotations/AttachAndSaveFiles")
+
+The name comes from the PDF, so the sample keeps only its last part. <doc:AttachmentsAndMetadata> says what else it
+can hold.
 
 ``AttachmentCapability`` lists these files together with the ones attached to the document as a whole. The
 `home` of each tells you which it is: <doc:AttachmentsAndMetadata>.
