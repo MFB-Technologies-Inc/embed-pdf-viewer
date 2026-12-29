@@ -94,7 +94,7 @@ public static class Stamps
         #endregion
     }
 
-    public static async Task Marks(StampCapability stamps, ReadOnlyMemory<byte> logoPng)
+    public static async Task Marks(StampCapability stamps, ReadOnlyMemory<byte> logoPng, ReadOnlyMemory<byte> sealPdf)
     {
         #region marks
         var library = await stamps.CreateLibraryAsync("My marks");
@@ -112,6 +112,10 @@ public static class Stamps
             Mark = new StampMark.Ink([[new(0, 12), new(8, 20), new(24, 0)]], Color: "#006400", StrokeWidth: 2.5),
         });
         await stamps.CreateAssetAsync(new StampAddAssetInput { LibraryId = library, Label = "Logo", Source = logoPng });
+
+        // As marks: the same picture, and the second page of a longer PDF.
+        await stamps.CreateAssetAsync(new StampAddAssetInput { LibraryId = library, Label = "Mark", Mark = new StampMark.Image(logoPng) });
+        await stamps.CreateAssetAsync(new StampAddAssetInput { LibraryId = library, Label = "Seal", Mark = new StampMark.Pdf(sealPdf, PageIndex: 1) });
 
         var pdf = await stamps.ExportLibraryAsync(library);
         #endregion
@@ -183,6 +187,40 @@ public static class Stamps
         }
         #endregion
         return saving;
+    }
+
+    public static async Task<Registration> StampCommand(PdfViewer viewer, CommandsCapability commands, StampCapability stamps)
+    {
+        #region stamp-command
+        var registration = await commands.RegisterAsync(new CommandDefinition("stamp:check", "Check")
+        {
+            Handler = new CommandHandler(
+                run: async context =>
+                {
+                    var document = (await viewer.GetDocumentsAsync()).FirstOrDefault(open => open.Id == context.DocumentId);
+                    if (document is not null) await stamps.ArmAsync("marks:Check", document);
+                },
+                active: context => context.DocumentId is { } id
+                    && JsonNode.Parse(context.AppStateJson) is JsonObject state
+                    && (string?)state["armed"]?[id] == "marks:Check"),
+        });
+        #endregion
+        return registration;
+    }
+
+    public static async Task StampCommandState(CommandsCapability commands, StampCapability stamps, CancellationToken stop)
+    {
+        #region stamp-command-state
+        var state = new JsonObject { ["armed"] = new JsonObject() };
+        await foreach (var change in stamps.ObserveEvents(stop))
+        {
+            if (change is StampEvent.ArmChanged armed)
+            {
+                state["armed"]![armed.DocumentId] = armed.Asset?.Id;
+                await commands.SetAppStateAsync(state.ToJsonString());
+            }
+        }
+        #endregion
     }
 
     public static async Task<Registration> ShipLibrary(StampCapability stamps, FileStampLibraryStore store, ReadOnlyMemory<byte> shipped)

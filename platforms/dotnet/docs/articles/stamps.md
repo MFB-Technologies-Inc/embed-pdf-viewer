@@ -19,6 +19,11 @@ stamp's middle. For a PNG or a JPEG the height follows the width. A PDF gets a s
 drawing in its middle, so set its `Box` to the right shape afterwards, or place it from a
 [library](#offer-a-library), which keeps its proportions.
 
+Leave out `targetWidth` and a picture gets one point for each pixel, smaller only where the page is, and
+a PDF 150 by 150 points. A picture of more than 14,400 pixels on a side is scaled down to 14,400 points,
+the largest page Acrobat takes. A PNG keeps its transparency, and a JPEG goes into the file as it is,
+without being compressed again.
+
 Some PDFs of one page are refused too, with `invalid-input`: those whose page has no `MediaBox` of its
 own and takes its size from the page tree. Add such a PDF to a library with `CreateAssetAsync`, as in
 [Make stamps](#make-stamps), and place it from there. A signature's mark and a push button's image
@@ -48,8 +53,18 @@ To change a stamp that's on a page, where `stamp` is its ref:
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Stamps.cs#change-stamp)]
 
 `Fit` says how the picture fills a box of another shape: `Contain` shows all of it, `Cover` fills the
-box and cuts the rest, `Fill` stretches it. The picture itself can't be replaced. Delete the stamp and
-place another.
+box and cuts the rest, `Fill` stretches it. A stamp you place starts with `Contain` and remembers its
+`Fit`, so a new `Box` is filled the same way, and going back from `Cover` shows the whole picture again.
+For a stamp from another app `Fit` is `null`, and a new `Box` stretches its picture until you set one.
+`Opacity` goes from 0 to 1 for the picture as a whole, and a new value replaces the old one. `Rotation` is
+in degrees clockwise. The picture itself can't be replaced. Delete the stamp and place another.
+
+No call gives back the picture you placed. `CreateAssetFromAnnotationsAsync` gives the stamp [as it's
+drawn](#make-a-stamp-from-annotations), and [an exported bundle](import-export.md) carries the drawing,
+but as part of its own format.
+
+A placed stamp is an ordinary PDF stamp, so Acrobat shows it and lets people move it, and one turned
+there reads with its `Rotation` and its own `Box`.
 
 `DuplicateAsync` on the capability [copies a stamp](annotations.md#copy-and-reorder) with its picture.
 The file holds the drawing once, however many copies show it, and the same goes for a stamp you place
@@ -96,13 +111,36 @@ ghost](drawing-tools.md#what-the-packages-dont-draw) of it under the pointer. To
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Stamps.cs#place-asset)]
 
+Without a `TargetWidth` the stamp has the `Size` of its asset. One that wouldn't fit is moved or made
+smaller. The new stamp isn't selected, so pass the ref to `SelectAsync` on the selection if it should be.
+
 <xref:EmbedPDF.StampPlacementOptions> has the same `Rotation` for turned pages.
 `PlaceOnPagesAsync` uses one for all its pages, so call it once for each way the pages are turned.
 Each page it stamps is an undo step of its own.
 
+`GetAssetPreviewAsync` gives a stored picture `PreviewWidth` pixels wide, 256 unless you set it in
+<xref:EmbedPDF.StampConfig>, which suits a long list. `RenderAssetPreviewAsync` draws one at a width of
+your own. `GetLibraryAsync` gives one library by its id. A library and a stamp can have `Categories`, to
+group a picker, and `GetAssetsAsync` can filter by one.
+
 Refresh the picker from the events, which cover changes your own code makes too:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Stamps.cs#events)]
+
+`Reason` is `Created`, `Imported`, `Updated`, `AssetCreated`, `AssetUpdated`, `AssetDeleted` or `Deleted`.
+`LibraryCreated`, `LibraryUpdated`, `LibraryDeleted`, `AssetCreated`, `AssetUpdated` and `AssetDeleted`
+come as events of their own too, for an app that updates one button at a time.
+
+For a stamp with a button of its own, import its library under an `Id` you choose. The asset's id is then
+that id, a colon and the stamp's `Name`. This [command](commands-and-panels.md#add-your-own-command)
+arms the stamp `Check` of the library `marks`:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Stamps.cs#stamp-command)]
+
+And this tells the toolbar when it's armed. The call replaces the whole app state, so put your other
+values in the same JSON:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Stamps.cs#stamp-command-state)]
 
 ### Make stamps
 
@@ -110,8 +148,12 @@ A mark becomes a stamp: typed text, strokes, an image, or a page of a PDF.
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Stamps.cs#marks)]
 
-`StampMark.Text` takes the [14 standard fonts](drawing-tools.md#fonts) and no others, so there's no
-handwriting font for typed initials.
+Text and strokes are drawn as vectors, so they stay sharp at any size. `StampMark.Text` takes the [14
+standard fonts](drawing-tools.md#fonts) and no others, so there's no handwriting font for typed initials.
+For one, draw the text with your UI framework and pass the PNG as `Source` or as a `StampMark.Image`.
+
+`Subject` in the input is the short text a placed stamp shows with its comment. Without it, that's the
+label.
 
 Without a `Name` in the input, the stamp gets one in the form Acrobat gives its own, so it stays the
 same stamp when Acrobat opens the library.
@@ -130,7 +172,8 @@ is one stamp. Name the pages in the PDF's `/Names /Pages` tree as `identifier=la
 `Approved=Goedgekeurd`: the first part becomes the asset's `Name`, and the rest its `Label` and the
 subject of the stamps placed from it. An empty identifier, or the same one twice, makes the import
 throw `invalid-input`. In a PDF without page names, the stamps are called `Stamp1`, `Stamp2` and so on.
-A library you exported and Acrobat's stamp files have the names already.
+A library you exported and Acrobat's stamp files have the names already. An export works in Acrobat too,
+from its stamps folder.
 
 ### Rename, move and delete
 
@@ -166,7 +209,8 @@ Libraries live in memory. `directory` is a folder your app owns:
 Only changes made after `PersistAsync` are written, so import and create libraries after it: one
 that was there before isn't stored until it changes. Keep `saving` and call `Unregister` on it to
 stop. The files hold your users' signatures as they are, unencrypted, when a library has any. For
-another place to store them, implement <xref:EmbedPDF.IStampLibraryStore>.
+another place to store them, implement <xref:EmbedPDF.IStampLibraryStore>. Several changes in quick
+succession are written once.
 
 A stored library that can't be imported is skipped, and the others still come back. When the store
 itself can't be read, because the disk or a permission fails, `RestoreAsync` throws and brings
@@ -211,7 +255,9 @@ for the file. `choosePath` opens your file dialog with the accepted types and re
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Stamps.cs#file-picker)]
 
 `request.Accept` lists MIME types for a stamp and is `null` for an attachment, which takes any file.
-An exception you throw cancels the placement, like `null`.
+The request also has the `ToolId`, the `Subtype`, the `Page` and the `Point`, so that each tool can ask
+for something else. An exception you throw cancels the placement, like `null`.
+`SetFilePickerAsync(null)` takes the picker away.
 
 A tool can also carry its picture, for a button that always places the same stamp. `png` is the
 picture's bytes:
@@ -226,15 +272,18 @@ It needs no picker and no `Stamp` plugin.
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Stamps.cs#attach-file)]
 
-The name is required, and the point is the icon's top left. Without a patch, the icon is an opaque
+The point is the icon's top left. Only the name is required. Nothing guesses the type: without a
+`MimeType` it reads back as `null`. Without a patch, the icon is an opaque
 yellow paperclip of 24 by 24 points. `Opacity` in the patch takes 0 to 1. When the user zooms in,
 [clicks can miss the icon](annotations.md#notes-and-formatted-comments). The icons are `Graph`,
 `PushPin`, `Paperclip` and `Tag`, and any other icon another app wrote reads as `PushPin`. A file
-over 50 MiB attaches, but `DuplicateAsync` refuses to copy it. To read it back:
+over 50 MiB attaches, but `DuplicateAsync` refuses to copy it. A copy keeps the file's name, type and
+dates, and gets the engine's own icon, whatever another app had drawn. To read it back:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Stamps.cs#read-file)]
 
-`File` also has the size, the MD5 sum and the dates, any of which another app may have left out. The
+`File` also has the size, the MD5 sum and the dates, any of which another app may have left out. For a
+file you attached, `CreatedAt` is the moment you did, and `ModifiedAt` is `null`. The
 bytes can't be replaced: delete the annotation and attach the new file. The name, the type and the
 description can be, as JSON on the capability:
 
