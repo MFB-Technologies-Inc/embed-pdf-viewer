@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using EmbedPDF;
 
 namespace DocsSamples;
@@ -67,6 +68,25 @@ public static class Sync
         #endregion
     }
 
+    public static async Task WhoChanged(PdfViewer viewer, DocumentInfo document, string text)
+    {
+        #region who-changed
+        var sync = viewer.GetClientSync(document);
+        using var annotations = await viewer.GetAnnotationAsync(document);
+        var result = await sync.ApplyAsync(DocumentSync.ParseChange(text));
+        foreach (var record in result.Applied)
+        {
+            if (record.Deleted || record.Key is null) continue;
+            if (await sync.RefOfAsync(record.Key) is not { } annotationRef) continue;
+            if (await annotations.GetAsync(annotationRef) is not { } annotation) continue;
+
+            // The user id of whoever made it or changed it last.
+            var editor = (string?)JsonNode.Parse(annotation.FieldsJson)?["modifiedBy"];
+            Console.WriteLine($"{annotation.Subtype} by {annotation.Author}, last changed by {editor}");
+        }
+        #endregion
+    }
+
     public static async Task ServerOrder(
         PdfViewer viewer, DocumentInfo document, Func<string, string, Task<string>> submit, CancellationToken stop)
     {
@@ -82,6 +102,38 @@ public static class Sync
                 // Ignored: nothing waited under that id, as when an answer arrives twice.
                 if (outcome == SyncAnswerOutcome.Ignored) Console.WriteLine($"already answered: {submission.SubmissionId}");
             }
+        }
+        #endregion
+    }
+
+    /// <summary>Rows your server accepted, as snapshot text, and their place in the document's stream.</summary>
+    public sealed record ServerRows(long Position, string Text);
+
+    public static async Task ReceiveRows(
+        PdfViewer viewer, DocumentInfo document,
+        Func<Task<ServerRows>> loadAll, Func<long, CancellationToken, IAsyncEnumerable<ServerRows>> follow, CancellationToken stop)
+    {
+        #region receive-rows
+        var sync = viewer.GetServerSync(document);
+        var start = await loadAll();
+        await sync.ApplySnapshotAsync(DocumentSync.ParseSnapshot(start.Text), cancellationToken: stop);
+
+        var position = start.Position;
+        while (!stop.IsCancellationRequested)
+        {
+            try
+            {
+                await foreach (var rows in follow(position, stop))
+                {
+                    await sync.ApplySnapshotAsync(DocumentSync.ParseSnapshot(rows.Text), cancellationToken: stop);
+                    position = rows.Position; // only now: rows that failed to apply are read again
+                }
+            }
+            catch (IOException error)
+            {
+                Console.WriteLine($"the connection broke: {error.Message}");
+            }
+            await Task.Delay(TimeSpan.FromSeconds(2), stop);
         }
         #endregion
     }
