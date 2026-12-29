@@ -296,9 +296,11 @@ part of your app can ask `IsBusyAsync`.
 `SignatureFinishOptions.Field` names one. It writes today's date into the user's own fields with
 the `date-signed` purpose, checks that every required field is filled in and passes the form's
 rules, asks the key, checks the form once more, and seals. An empty signature field is always
-listed in `Missing`: the user places the mark first. A second mark replaces the first, so they can
-redo it, and `ClearFieldAsync` takes it out again. With the `History` plugin each of those is one
-undo step, until the signing empties the history.
+listed in `Missing`: the user places the mark first. `ValidateValuesAsync` counts a required
+signature field as filled in once it holds a mark, and never lists the date of signing, so a
+counter built on it is done before anything is signed. A second mark replaces the first, so they
+can redo it, and `ClearFieldAsync` takes it out again. With the `History` plugin each of those is
+one undo step, until the signing empties the history.
 
 The date is the only value it writes, in the pattern of the field's own format. Names come from
 [`PrefillAsync`](forms-and-signatures.md#fill-in-what-you-know) before it, so a name the signer
@@ -467,9 +469,10 @@ steps. Here `signDigest` sends the digest and the name of its algorithm to your 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/SignatureWorkflows.cs#two-steps)]
 
 Between the steps the document is read-only: every change throws `conflict`, and
-<xref:EmbedPDF.SignatureCapability.GetPendingAsync*> names what is open. The prepared signing lives
-in this open document. Closing it drops the signing, so the document has to stay open while the
-service works.
+<xref:EmbedPDF.SignatureCapability.GetPendingAsync*> names what is open. No event says that a
+signing was prepared or cancelled, so read it again after your own calls. The prepared signing
+lives in this open document. Closing it drops the signing, so the document has to stay open while
+the service works.
 
 `PrepareSignatureAsync` can't measure a key it doesn't know. It reserves 8192 bytes, or 16384 with
 a timestamp authority. Measure a few of your service's signatures and pass `ContentsSizeBytes` with
@@ -614,7 +617,9 @@ with the bytes, or 502 for `null`.
 
 Set `SignatureConfig.DocumentTimestamp` to add a **document timestamp** over the stored answers,
 which a strict validator asks for. It uses the same authority, and shows up in `GetSignaturesAsync`
-with the kind `Timestamp`. No call makes one by itself: it follows validation data.
+with the kind `Timestamp`, in an invisible signature field named `Timestamp1`, `Timestamp2` and so
+on. Leave that kind out of a list of people's signatures. No call makes one by itself: it follows
+validation data.
 
 `LongTerm` in the verdict says how far a signature is:
 
