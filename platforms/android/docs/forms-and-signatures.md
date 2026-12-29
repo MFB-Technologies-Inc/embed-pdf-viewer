@@ -286,7 +286,7 @@ keep those.
 | `FormEventValidationRejected` | The form [refused a value](#calculations-formats-and-refused-values) |
 | `FormEventFocusChanged` | The cursor went to another field, or left the form. `field` and `widget` say where it is, for a calendar that opens there. |
 | `FormEventFieldCreated`, `FormEventFieldUpdated`, `FormEventFieldDeleted` | A field was added, changed or removed |
-| `FormEventGroupsChanged`, `FormEventDesignGroupChanged` | The named groups, or who the next placed field is for |
+| `FormEventGroupsChanged`, `FormEventDesignGroupChanged` | The named groups, or who the next placed field is for. The second carries the `groupId` and the `assignment` |
 | `FormEventResynced` | The fields were read again: read what you show again too |
 
 These are changes to this open document only. [Sync](sync.md) doesn't carry form fields, so pass answers on
@@ -1119,6 +1119,8 @@ before loses its trust.
 ### Sign a field
 
 Use the started `viewer` and open `document` from a suspend function after setting the signer.
+`setSigner` only stores the signer. Its key is used after the document is prepared, once per signature,
+so a prompt for a fingerprint appears during `sign`.
 The `artwork` bytes are the mark's appearance and can be PDF, PNG, or JPEG.
 
 <!-- sample: FormsAndSignatures.kt#sign -->
@@ -1411,6 +1413,9 @@ A tap on an image field makes it the target too, and `place` puts the mark in as
 whatever the mode. That's filling in, so it needs `canFill`, never signs or asks, and is one undo step. A
 push button that isn't an image field throws `invalid-input`. If your form has image fields, check which
 kind `askForMark` was given.
+
+`target()` returns the field the next mark goes to, and `setTarget(field)` chooses one from code, for
+instance from a list of open signatures.
 
 `signatures.fill(field, mark)` draws a mark in whatever the mode, and `signatures.clearField(field)`
 takes it out again.
