@@ -106,3 +106,99 @@ struct ReaderWithHoverCards: View {
   }
 }
 // snippet.end
+
+// snippet.author
+/// Shows who placed a stamp while the pointer is on it. The card stays while the pointer moves onto it.
+struct ReaderWithStampAuthors: View {
+  let session: PDFReaderModel.Session
+  let ask: (AnnotationInfo) -> Void
+  @State private var pointer: CGPoint?
+  @State private var hovered: AnnotationInfo?
+  @State private var isOnCard = false
+
+  var body: some View {
+    StageReaderView(
+      model: session.reader,
+      pageOverlay: { page in
+        if let hovered, hovered.page == page.page, let info = session.pageInfo(for: page) {
+          let frame = page.localRect(hovered.rect, info: info)
+          HStack {
+            Text(hovered.author ?? "Unknown")
+            Button("Ask") { ask(hovered) }
+          }
+          .padding(8)
+          .background(.regularMaterial, in: .rect(cornerRadius: 8))
+          .fixedSize()
+          .onHover { isOnCard = $0 }
+          .offset(x: frame.minX, y: frame.maxY + 4)
+          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+      },
+      // The card has a button, so its taps mustn't reach the page.
+      overlayTakesTap: { _, _ in isOnCard }
+    )
+    .onContinuousHover { phase in
+      if case let .active(location) = phase { pointer = location } else { pointer = nil }
+    }
+    .task(id: pointer) { await lookUp() }
+  }
+
+  private func lookUp() async {
+    guard !isOnCard else { return }
+    if let found = await stamp(at: pointer) { return hovered = found }
+    // Time to reach the card. A new position cancels the wait, and `isOnCard` keeps the card up.
+    try? await Task.sleep(for: .milliseconds(300))
+    if !Task.isCancelled, !isOnCard { hovered = nil }
+  }
+
+  private func stamp(at pointer: CGPoint?) async -> AnnotationInfo? {
+    guard let pointer, let hit = try? await session.reader.stage.page(at: Point(pointer)),
+      let annotations = try? await session.viewer.annotations(for: session.document),
+      let found = try? await annotations.hitTest(at: hit.point, on: hit.page), found.subtype == .stamp
+    else { return nil }
+    return found
+  }
+}
+// snippet.end
+
+// snippet.button
+/// A check button over each stamp. It takes taps while the pointer tool is active, and none while
+/// another tool edits.
+struct ReaderWithCheckableStamps: View {
+  let session: PDFReaderModel.Session
+  /// Read them with `list(_:)`, and again on the annotation events.
+  let stamps: [AnnotationInfo]
+  @State private var checked: Set<AnnotationRef> = []
+
+  var body: some View {
+    StageReaderView(
+      model: session.reader,
+      pageOverlay: { page in
+        ForEach(stamps.filter { $0.page == page.page }, id: \.annotationRef) { stamp in
+          if let frame = frame(of: stamp, on: page) {
+            let isChecked = checked.contains(stamp.annotationRef)
+            Button {
+              checked.formSymmetricDifference([stamp.annotationRef])
+            } label: {
+              Image(systemName: isChecked ? "checkmark.square.fill" : "square")
+                .frame(width: frame.width, height: frame.height)
+            }
+            .buttonStyle(.plain)
+            .position(x: frame.midX, y: frame.midY)
+            .allowsHitTesting(isReading)
+          }
+        }
+      },
+      overlayTakesTap: { page, point in
+        isReading
+          && stamps.contains { $0.page == page.page && frame(of: $0, on: page)?.contains(point) == true }
+      })
+  }
+
+  private var isReading: Bool { session.reader.activeToolID.map { $0 == .pointer } ?? true }
+
+  private func frame(of stamp: AnnotationInfo, on page: StageVisiblePage) -> CGRect? {
+    session.pageInfo(for: page).map { page.localRect(stamp.rect, info: $0) }
+  }
+}
+// snippet.end
