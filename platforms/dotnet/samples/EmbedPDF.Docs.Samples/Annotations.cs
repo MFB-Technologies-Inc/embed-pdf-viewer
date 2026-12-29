@@ -443,9 +443,15 @@ public static class Annotations
 
         foreach (var thread in await threads.GetThreadsAsync())
         {
-            if (string.IsNullOrEmpty(thread.Root.Contents) && thread.Replies.Count == 0) continue;
+            // What's written on the other members of a group. These aren't replies.
+            var parts = thread.GroupedParts.Where(part => !string.IsNullOrEmpty(part.Contents)).ToList();
+            if (string.IsNullOrEmpty(thread.Root.Contents) && parts.Count == 0 && thread.Replies.Count == 0) continue;
 
             Console.WriteLine($"{thread.Root.Author}: {thread.Root.Contents} [{thread.Status}]");
+            foreach (var part in parts)
+            {
+                Console.WriteLine($"  {part.Author}, on a grouped annotation: {part.Contents}");
+            }
             foreach (var reply in thread.Replies)
             {
                 Console.WriteLine($"  {reply.Author}: {reply.Contents}");
@@ -504,7 +510,8 @@ public static class Annotations
 
         foreach (var thread in await threads.GetThreadsAsync())
         {
-            if (string.IsNullOrEmpty(thread.Root.Contents) && thread.Replies.Count == 0) continue; // a drawing nobody commented on
+            var written = thread.GroupedParts.Prepend(thread.Root).Any(part => !string.IsNullOrEmpty(part.Contents));
+            if (!written && thread.Replies.Count == 0) continue; // a drawing nobody commented on
             if (await decide(thread) is not { } decision) continue; // your reviewer left it open
 
             var comment = thread.Root.AnnotationRef;

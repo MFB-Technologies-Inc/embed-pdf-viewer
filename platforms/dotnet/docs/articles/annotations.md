@@ -213,9 +213,7 @@ Here `annotations` is the capability and `page` the page to read:
 
 Each <xref:EmbedPDF.AnnotationInfo> carries the subtype, the rectangle in page space and the
 subtype's own fields. A note reads as the subtype `Text`. Leave the filter out to list every
-annotation in the document. That copies
-every one of them and gets slow with thousands, so list page by page where you can, and
-[export](import-export.md#export) when you need them all. They come in drawing order.
+annotation in the document. They come in drawing order.
 
 To keep a list or a count on screen, read it once and again after each change. `show` is your own:
 
@@ -448,15 +446,17 @@ last one. Refresh once, when the call returns.
 ## Comments
 
 Any annotation's `Contents` is its comment, and other annotations can reply to it. A thread is the
-annotation, its replies and its review status. No comments panel ships with the packages; this
+annotation, its replies, its review status and, in `GroupedParts`, the comments of the annotations
+grouped with one in the thread. No comments panel ships with the packages; this
 reads what one shows:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Annotations.cs#threads)]
 
 Every annotation but a link or a popup starts a thread, whether it has a comment or not, which is
-why the loop skips the silent ones. A group has one thread, on the member the others hang off, so
-read the other members' `Contents` from the annotations themselves. For the thread of one annotation,
-such as the one your user clicked, call `GetThreadAsync` with its ref. A reply's ref or a status's
+why the loop skips the silent ones. A group has one thread, on the member the others hang off. What's
+written on the others is in `GroupedParts`, which also lists the members without text. By the PDF
+standard, other apps show only the comment, author and date of the member the others hang off. For
+the thread of one annotation, such as the one your user clicked, call `GetThreadAsync` with its ref. A reply's ref or a status's
 gives the same thread. Read the threads again on
 `ThreadChanged`, `Created`, `Updated`, `Deleted` and `Resynced`. `showThreads` fills your panel:
 
@@ -526,8 +526,8 @@ deletes the annotation itself with every reply. To clear only that comment's tex
 ### Review a file from start to finish
 
 This opens a file, puts every comment thread before your reviewer and saves the outcome. Text boxes
-and measurements come along, because their text is a comment too. A group has one thread, so what is
-written on its other members doesn't. `viewer` needs an
+and measurements come along, because their text is a comment too. A group has one thread, so show
+its `GroupedParts` in your dialog as well. `viewer` needs an
 [`Identity`](#author), or the replies and verdicts carry no name. `decide` shows your dialog and
 returns `null` for a comment that stays open:
 
