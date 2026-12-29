@@ -20,6 +20,21 @@ public static class Stamps
         return stamp;
     }
 
+    public static async Task PageAsStamp(
+        PdfViewer viewer, DocumentInfo source, PageRef from, AnnotationCapability annotations, PageRef page)
+    {
+        #region page-as-stamp
+        using var pageEdit = await viewer.GetPageEditAsync(source);
+        var onePage = await pageEdit.ExtractAsync([from]);
+
+        using var drafts = annotations.GetDrafts();
+        await drafts.PlaceStampAsync(
+            new AnnotationStampSource(onePage),
+            new AnnotationStampPlacement(page, new PdfPoint(200, 300)),
+            targetWidth: 150);
+        #endregion
+    }
+
     public static async Task Change(AnnotationCapability annotations, AnnotationRef stamp)
     {
         #region change-stamp
@@ -170,6 +185,16 @@ public static class Stamps
         return saving;
     }
 
+    public static async Task<Registration> ShipLibrary(StampCapability stamps, FileStampLibraryStore store, ReadOnlyMemory<byte> shipped)
+    {
+        #region ship-library
+        await stamps.RestoreAsync(store); // your users' own libraries
+        await stamps.ImportLibraryAsync(shipped, new StampImportOptions { Id = "standard" });
+        var saving = await stamps.PersistAsync(store, except: ["standard"]);
+        #endregion
+        return saving;
+    }
+
     public static async Task LibraryKinds(StampCapability stamps)
     {
         #region library-kinds
@@ -246,6 +271,15 @@ public static class Stamps
             Icon = AnnotationFileAttachmentIcon.PushPin,
             Color = new AnnotationColor(29, 78, 216),
         });
+        #endregion
+    }
+
+    public static async Task RenameFile(AnnotationCapability annotations, AnnotationRef attachment)
+    {
+        #region rename-file
+        await annotations.UpdateAsync(attachment, """
+            {"file": {"name": "totals.csv", "mimeType": "text/csv", "description": "Third quarter"}}
+            """);
         #endregion
     }
 
