@@ -27,7 +27,13 @@ let registration = try await commands.register(
     CommandDefinition(
       id: "document:print", labelKey: "Print", icon: "printer", shortcuts: ["Mod+P"],
       handler: CommandHandler(
-        run: { _ in try await printDocument() },
+        run: { context in
+          // The standard command hides when the user may not print. This one has to ask.
+          guard let id = context.documentId, let document = try await viewer.document(id: id),
+            try await viewer.allows(.print, in: document)
+          else { return }
+          try await printDocument()
+        },
         enabled: { $0.documentId != nil })),
   ], replace: true)
 // snippet.hide

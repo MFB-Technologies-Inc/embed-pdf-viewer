@@ -18,6 +18,7 @@ struct LinkList: View {
   }
 
   private func load() async throws {
+    links = []
     let link = try await session.viewer.link(for: session.document)
     // With the annotation plugin, which `.tools` installs, the links come from its list.
     let annotations = try? await session.viewer.annotations(for: session.document)

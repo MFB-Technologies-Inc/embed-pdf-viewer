@@ -90,10 +90,11 @@ image, which goes soft at deep zoom but holds no tiles.
 | View | Tiles | Annotations and form fields |
 |---|---|---|
 | ``PageImageView`` | no | always drawn |
-| ``TiledPageImage`` | yes | annotations unless its `TiledPageModel` has `includeAnnotations: false`; fields always |
+| ``TiledPageImage`` | yes | drawn, unless its `TiledPageModel` has `includeAnnotations: false`, which leaves out both |
 | ``ThumbnailCell`` | no | always drawn |
 
-They draw only what the user may see. To leave out more, render the page yourself with `RenderCapability.renderPage(_:options:)`.
+`PageImageView` and `ThumbnailCell` draw only what the user may see. `TiledPageImage` stays blank for a user who may not
+read annotations, so pass `includeAnnotations: false` there. To leave out more, render the page yourself with `RenderCapability.renderPage(_:options:)`.
 
 ## Thumbnails
 

@@ -208,7 +208,8 @@ still works. `document: false` doesn't stop the open actions: only an `openSeque
 
 The document goes to its opening page first, and then runs its other open actions. They run once. What a rule stopped
 then doesn't run when you loosen the rule, only when the document is opened again. You can change `openSequence` with
-``ActionsCapability/updateSettings(_:)``, which reaches the documents whose open actions haven't run yet. An opening script
+``ActionsCapability/updateSettings(_:)``, which reaches the documents whose open actions haven't run yet. One opened under `.off`
+counts as run. An opening script
 that fills a field is an edit like any other, so a document can have unsaved changes before anyone touched it.
 
 A shipping label that prints itself needs the `lifecycle` column opened for printing, and your UI handler set right after the
@@ -294,7 +295,7 @@ first, to disable a button of yours. They don't know the names, so `canExecuteNa
 
 The `origin` you pass picks the policy's column. As `.lifecycle`, the opening action here can't print or open an
 address. As `.user` it could, so don't pass that for something the user didn't ask for. The policy reads nothing else:
-`source` and `event` only tell your events what started the run. An opening page that the
+`source` and `event` tell your events, and a script in the run, what started it. An opening page that the
 file names without an action has no tree.
 
 The result has a `status` (`.executed`, `.partial`, `.inert`, `.refused` or `.cancelled`), a node for each step, and the diagnostics. A

@@ -32,7 +32,7 @@ A menu for these marks the current choice from ``StageCapability/settings()``, a
 
 @Snippet(path: "EmbedPDF/Snippets/ViewingPages/ViewMenus", slice: "layout")
 
-Only the pages in view and the next few are laid out and drawn, so a document of 2,000 pages scrolls and costs about
+Only the pages in view and the next few are drawn, so a document of 2,000 pages scrolls and costs about
 as much as a short one.
 
 ### One page at a time
@@ -127,8 +127,8 @@ zooms:
 | ``StageCapability/fitAll()`` | Every page |
 
 The `zoom` setting takes the same modes as a `ZoomSpec`, so `StageConfig` can set the opening zoom. A spec can also be a
-`.level(level:)`, or `.pageWidth(pageWidth:)` or `.pageHeight(pageHeight:)`: the size of one page in view points, whatever the
-size of the view. That suits a grid of small pages.
+`.level(level:)`, or `.pageWidth(pageWidth:)` or `.pageHeight(pageHeight:)`: the size in view points of a page, or of a spread,
+whatever the size of the view. In a document with several sizes it's the largest that gets it. That suits a grid of small pages.
 
 ``StageCapability/zoomLevel()`` and ``StageCapability/zoomMode()`` read them back.
 ``StageCapability/canZoomIn()`` and ``StageCapability/canZoomOut()`` are `false` at `maxZoom` and `minZoom`,

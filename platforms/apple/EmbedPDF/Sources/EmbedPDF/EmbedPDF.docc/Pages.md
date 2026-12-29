@@ -164,7 +164,8 @@ let selected = try await pageEdit.selectedPages()
 if !selected.isEmpty { _ = try await pageEdit.rotate(selected, by: .clockwise) }
 ```
 
-This organizer selects with a tap, moves the selected pages in one call when they're dragged to another page, and takes a PDF dropped between two:
+This organizer selects with a tap. A page dragged onto another goes before it, and takes the whole selection along when
+it's selected. A PDF dropped on a page goes before it too, and a drop below the grid puts pages last:
 
 @Snippet(path: "EmbedPDF/Snippets/Pages/PageOrganizer")
 

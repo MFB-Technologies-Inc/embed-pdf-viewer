@@ -148,7 +148,8 @@ The replacement is a whole new command: nothing carries over, its shortcuts incl
 
 @Snippet(path: "EmbedPDF/Snippets/Commands/DefineACommand", slice: "replace")
 
-Download and print are worth replacing: one to save your own way, the other because the standard one never prints. With your print
+Download and print are worth replacing: one to save your own way, the other because the standard one never prints. The standard ones also
+hide when the user may not download or print. A replacement doesn't, so ask ``PDFViewer/allows(_:in:)`` before you print. With your print
 code in a function, the command, its key and your button all call the same one:
 
 @Snippet(path: "EmbedPDF/Snippets/Commands/SaveAndPrintCommands")

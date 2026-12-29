@@ -76,7 +76,8 @@ each pane:
 - ``ViewManagerCapability/removePane(_:movingDocumentsTo:)`` closes a pane and keeps its documents open
   in another: the one you name, or else the focused pane, or the last one left when you close the focused pane.
 - ``ViewManagerCapability/addDocument(_:to:at:)`` puts an open document in a pane, out of the one it was in.
-- ``ViewManagerCapability/removeDocument(_:from:)`` takes a tab out of its pane. The document stays open, in no pane.
+- ``ViewManagerCapability/removeDocument(_:from:)`` takes a tab out of its pane. The document stays open, in no pane, until the
+  next open or close puts it in the focused one.
 - ``ViewManagerCapability/moveDocument(_:within:to:)`` and ``ViewManagerCapability/movePane(_:to:)`` change the order of a pane's tabs, and
   of the panes.
 

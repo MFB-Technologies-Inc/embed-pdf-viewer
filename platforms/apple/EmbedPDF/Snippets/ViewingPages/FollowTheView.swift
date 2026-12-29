@@ -5,7 +5,7 @@ import EmbedPDFUI
 import SwiftUI
 
 // snippet.rule
-/// The search results beside the pages, or in a sheet while the stage's `compact` rule matches.
+/// The search results over the right edge of the pages, or in a sheet while the stage's `compact` rule matches.
 struct ReaderWithResults<Results: View>: View {
   let session: PDFReaderModel.Session
   @ViewBuilder let results: Results
@@ -13,10 +13,11 @@ struct ReaderWithResults<Results: View>: View {
   @State private var showsResults = true
 
   var body: some View {
-    HStack(spacing: 0) {
-      StageReaderView(model: session.reader)
-      if showsResults, !isCompact { results.frame(width: 260) }
-    }
+    // Over the pages, not next to them: the rule measures the stage, so a panel that narrows it would switch itself off.
+    StageReaderView(model: session.reader)
+      .overlay(alignment: .trailing) {
+        if showsResults, !isCompact { results.frame(width: 260).background(.background) }
+      }
     .sheet(isPresented: Binding(get: { showsResults && isCompact }, set: { showsResults = $0 })) { results }
     .task {
       let stage = session.reader.stage

@@ -1,4 +1,4 @@
-// A small page organizer: select pages, drag them to a new place, and drop a PDF between them.
+// A small page organizer: select pages, drag them to a new place, and drop a PDF among them.
 
 import EmbedPDF
 import EmbedPDFUI
@@ -21,15 +21,21 @@ struct PageOrganizer: View {
             ThumbnailCell(
               model: thumbnails, page: page, isCurrent: selected.contains(page.page), axis: .vertical
             ) { toggle(page.page) }
-            // It moves the selected pages, so the drag carries only a mark.
-            .draggable(Dropped.mark)
+            .draggable(Dropped.mark + String(page.page.pageObjectNumber))
             // A drop on a page puts the pages before it.
             .dropDestination(for: Dropped.self) { items, _ in
               guard let item = items.first else { return false }
-              return drop(item, before: page.page)
+              return drop(item, to: .before(page: page.page))
             }
           }
         }
+        // A drop below the grid puts them last.
+        Text("Drop here to put pages last").frame(maxWidth: .infinity, minHeight: 80)
+          .contentShape(Rectangle())
+          .dropDestination(for: Dropped.self) { items, _ in
+            guard let item = items.first else { return false }
+            return drop(item, to: .end)
+          }
       }
     }
     .toolbar {
@@ -64,20 +70,24 @@ struct PageOrganizer: View {
     Task { try? await viewer.pageEdit(for: document).select(selected) }
   }
 
-  private func drop(_ item: Dropped, before page: PageRef) -> Bool {
+  private func drop(_ item: Dropped, to placement: PageEditPlacement) -> Bool {
     switch item {
     case let .file(url):
       edit { pageEdit in
         let hasAccess = url.startAccessingSecurityScopedResource()
         defer { if hasAccess { url.stopAccessingSecurityScopedResource() } }
         _ = try await pageEdit.insert(
-          contentsOf: Data(contentsOf: url), options: PageEditBytesOptions(placement: .before(page: page)))
+          contentsOf: Data(contentsOf: url), options: PageEditBytesOptions(placement: placement))
       }
     case let .text(text):
+      guard text.hasPrefix(Dropped.mark),
+        let dragged = pages.map(\.page).first(where: { text == Dropped.mark + String($0.pageObjectNumber) })
+      else { return false }
+      // A selected page takes the whole selection along. Another one moves alone.
+      let moving = selected.contains(dragged) ? inOrder(selected) : [dragged]
       // The page a move goes next to can't be one that moves.
-      guard text == Dropped.mark, !selected.isEmpty, !selected.contains(page) else { return false }
-      let moving = inOrder(selected)
-      edit { _ = try await $0.movePages(moving, to: .before(page: page)) }
+      if case let .before(page) = placement, moving.contains(page) { return false }
+      edit { _ = try await $0.movePages(moving, to: placement) }
     }
     return true
   }
@@ -96,12 +106,12 @@ struct PageOrganizer: View {
   }
 }
 
-/// What can land on a page: a PDF from outside, or the mark of a drag that began in this grid.
+/// What can land on a page: a PDF from outside, or the mark and page number of a drag that began in this grid.
 enum Dropped: Transferable {
   case file(URL)
   case text(String)
 
-  static let mark = "organizer-pages"
+  static let mark = "organizer-page:"
 
   static var transferRepresentation: some TransferRepresentation {
     ProxyRepresentation { (url: URL) in Dropped.file(url) }

@@ -259,7 +259,8 @@ Two of them deserve words of your own in an editor that several people use:
 
 @Snippet(path: "EmbedPDF/Snippets/Concepts/ExplainARefusedEdit")
 
-An edit that would take a document past object number 8,388,607 throws ``PDFError/Code/conflict`` however often you retry. The way
+A document can't grow without end: once its object numbers pass 8,000,000, a create throws ``PDFError/Code/conflict``
+however often you retry. The way
 out is a `.rewrite` save: open that file, and go on in it.
 
 The package keeps no log. What you don't await arrives on ``PDFViewer/observeReportedErrors()``, timing goes to the

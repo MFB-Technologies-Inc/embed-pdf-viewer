@@ -43,13 +43,16 @@ in the log.
 ``I18nCapability/addTranslations(_:to:)`` adds strings to a registered language, or replaces the
 package's under the same key. It takes flat dotted keys. For nested JSON, such as strings from your server, make a pack with
 `LocalePack.decode(json:)` and register that. Strings for a language in `lazyLocales` that hasn't loaded wait, and go on top of the
-file's own once it has. To add a whole language while the app runs, pass a ``LocalePack`` to
+file's own once it has. For a language that's in `locales` as well, add them after the file has loaded, because the file
+replaces what's there. To add a whole language while the app runs, pass a ``LocalePack`` to
 ``I18nCapability/register(_:)``, which replaces the pack of a code you've registered before.
 ``Registration/unregister()`` on what it returns takes the language out again. Switch to another one first: the
 current language stays the current one, with its strings gone.
 
 The keys for command labels are `commands.zoom.in`, `commands.page.next`
-and so on: `commands.`, and the id with its colon as a dot. ``I18nCapability/hasKey(_:)`` says whether the current or the fallback
+and so on: `commands.`, and the id with its colon as a dot. Four are written
+differently: `commands.zoom.fitWidth`, `commands.zoom.fitPage`, `commands.view.rotateClockwise` and
+`commands.view.rotateCounterclockwise`. ``I18nCapability/hasKey(_:)`` says whether the current or the fallback
 language has a string, without a line in the log.
 
 ### Your own commands

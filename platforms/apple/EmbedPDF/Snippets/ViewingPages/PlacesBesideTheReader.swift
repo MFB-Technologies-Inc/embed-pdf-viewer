@@ -42,6 +42,7 @@ struct ReaderWithPlaces: View {
 // snippet.end
 
 // snippet.contents
+/// The contents of one known document, which has three pages or more.
 struct ContentsList: View {
   let stage: StageCapability
   let pages: [PageInfo]

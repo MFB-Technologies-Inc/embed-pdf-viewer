@@ -59,7 +59,8 @@ struct PageScrollbar: View {
       guard let target else { return }
       try? await stage.scrollTo(StageScrollToOptions(top: target))
     }
-    .task(id: metrics?.scrollTop) {
+    // Again when a drag ends, so the bar doesn't stay after a thumb that was held still.
+    .task(id: [metrics?.scrollTop, dragStart]) {
       isShown = true
       try? await Task.sleep(for: .seconds(1.5))
       if !Task.isCancelled, dragStart == nil { isShown = false }
