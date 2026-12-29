@@ -27,9 +27,35 @@ A name is a dotted path, unique in the document. `CreateAsync` returns the new f
 | `Pushbutton` | A button, or an image field | `TakesImage`, `Layout`, and `Placeholder` for an image field |
 | `Signature` | A place to sign | `Placeholder` |
 
+Every kind also takes these. `FormCreateFieldInput` has `Purpose`, `Placeholder`, `GroupId` and `Assignment`;
+set the others with a patch, as above, or in the JSON:
+
+| Setting | What it does |
+|---|---|
+| `Name` | The dotted name your code and the exported values use |
+| `ReadOnly` | Stops the person, not your code |
+| `Required` | The field is in `Missing` until it's filled in |
+| `NoExport` | Keeps the field out of the PDF's own submit actions |
+| `AlternateName` | The tooltip, and what a screen reader says |
+| `MappingName` | A second name that other apps use when they export the form's data |
+| `Purpose`, `Placeholder` | [What the field is for](#what-a-field-is-for), and what an empty one shows |
+| `GroupId` or `Assignment` | [Who fills it in](#say-who-fills-in-what). Without either it's `Unassigned` |
+
+Text boxes and drop-downs take a `DefaultValue` too, which a reset puts back.
+
 The typed input covers the common settings. For the rest, pass the engine's draft as JSON:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DesigningForms.cs#create-json)]
+
+The JSON also makes several widgets at once, as one undo step, and gives each its look. An entry of
+`widgets` takes the [look keys](#style-move-and-turn-a-widget), `rotation` next to `rect` or `box`, and
+[`actions`](#widget-actions), so a new field needs no second call:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DesigningForms.cs#json-fields)]
+
+`comb` puts one character in each of `maxLength` cells, so set both. A push button draws its `caption` in the
+middle, over its background and border. In a radio group, `radiosInUnison` turns buttons with the same export
+value on and off together, on every page.
 
 ### Drop-downs and radio groups
 
@@ -40,16 +66,33 @@ the value the group takes when that button is chosen. It can't be `Off`, which m
 `AddWidgetAsync` on any other field adds a second place that shows the same value, except a box with
 an `ExportValue` of its own on a check box: ticking it unticks the others.
 
+Leave out `Page` and `Bounds` and the new widget goes next in line after the last one, with the same step,
+size and look, which is all an "Add option" button needs. Where the page ends, it starts a new column or row
+beside the group. A radio button added without an `ExportValue` gets the next free `Choice1`, `Choice2` and so
+on. A box added to a check box without one takes the first box's, so both tick together, and it starts ticked
+when the field already has that value. The JSON overload of `AddWidgetAsync` takes what an entry of `widgets`
+takes, so also colors, fonts and actions.
+
 ### Buttons and image fields
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DesigningForms.cs#image)]
 
 `SetButtonImageAsync` puts a picture on any push button, and undo doesn't cover it. The right to
 fill in the form is enough to call it. `SetFieldImageAsync` fills in an image field, is one undo
-step, and refuses other fields. Pass `null` to either to take the picture out.
+step, and refuses other fields. Pass `null` to either to take the picture out. Both take the bytes of a PNG, a
+JPEG or a one-page PDF. The picture is fitted whole and centered inside the border, and other PDF apps show it
+too.
 
 <xref:EmbedPDF.FormWidgetLayout> places the picture and the caption: only one of them, or the
-caption above, below, left, right or over. It applies to push buttons only.
+caption above, below, left, right or over. It applies to push buttons only. The default, `Caption`, keeps a
+picture in the file but doesn't show it, so set `Image` or one of the layouts with both. For a button you
+already have, send `{ "layout": "image" }` with [`UpdateWidgetAsync`](#style-move-and-turn-a-widget). A button with an icon
+made in Acrobat reads the same way, with the `Layout` of its `GetWidgetAsync` record and `HasImage`.
+
+`TakesImage` in a <xref:EmbedPDF.FormFieldPatch> turns a button you already have into an image field, in Acrobat
+too, or back into a plain button. It needs `doc.forms.modify` only, although the PDF stores it as a script. When
+a click on the button already does something else, `true` throws `invalid-input`: remove that
+[action](#widget-actions) first.
 
 ## Style, move and turn a widget
 
@@ -71,9 +114,12 @@ A field's settings and its look are apart. The look belongs to a widget, one box
 | `rect` | Where the widget stands: `x`, `y`, `width`, `height` |
 | `box` | The frame of the contents before the turn, with the same members as `rect`. For [turning a widget](#style-move-and-turn-a-widget) |
 | `rotation` | A quarter turn clockwise: 0, 90, 180 or 270 |
+| `hidden`, `noView`, `print` | Flags: `"hidden": true` hides the widget everywhere, `"noView": true` hides it on screen, and `"print": false` keeps it off paper. Creating a field or adding a widget ignores them without an error, so send them here |
 | `actions` | What it does when it's used: see [Widget actions](#widget-actions) |
 
 `GetWidgetAsync` reads the look a widget has now.
+
+A `readOnly` flag on a widget stops nobody. To stop people from changing the field, set `ReadOnly` on the field.
 
 A field turns by quarter turns only, since that's all a PDF field can hold. If a page is stored
 sideways, turn the page with the page editor before you place fields.
@@ -138,6 +184,15 @@ once. A time is the hour, then `:MM`, then `:ss` and `tt` if you want them; `HH`
 `Date` needs a date and may add a time; `Time` holds a time only. `Other` is what you read
 for a format the viewer doesn't recognize, and you can't write it.
 
+The PDF stores a format as Acrobat's own two scripts, so a date field made in Acrobat reads as `Date` here.
+Setting `Format` replaces the `format` and `keystroke` scripts the field had, and undo puts them back. To remove
+a format, one that reads as `Other` included, name `FormFieldPatchKey.Format` in `Clear`. It needs
+`doc.forms.modify` only, not `doc.forms.script`. JSON with both a `format` and one of those two scripts in its
+`actions` throws `invalid-input`.
+
+For a menu of patterns, the `format` property of [`GetFieldSettingsAsync`](#build-a-settings-panel) has
+Acrobat's 14 date patterns in `DatePatterns` and its 4 time patterns in `TimePatterns`.
+
 The packages have no call that formats a date with a pattern, and a pattern isn't a .NET format
 string: there `MM` is the month and `mm` the minutes. Passed to `DateTime.ToString` as it is,
 `dd/mm/yyyy` writes the minutes where the month goes, and the field can take the wrong date without
@@ -161,6 +216,18 @@ A field's scripts are JavaScript in its `actions`: `keystroke` and `validate` ch
 `total` are two fields:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DesigningForms.cs#scripts)]
+
+These four events take `javascript` actions only; the other types belong on [a widget](#widget-actions). An
+action's `next` can hold more scripts to run after it. In a patch, an event you leave out keeps its script and
+`null` removes it, which doesn't need `doc.forms.script`. For a script editor, read them back from
+`actions` in `FormField.FieldsJson`, by event. There each script sits in a `root` that you don't write.
+
+Acrobat's own functions work in a script. This `price` field shows its number as an amount:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DesigningForms.cs#amount)]
+
+The page then shows `€ 1,234.50` while the value stays `1234.5`. Without document JavaScript it shows the
+number as it was typed.
 
 A field with a new `calculate` script goes last in the calculation order.
 `ReorderCalculationsAsync` moves fields that have one, and throws `not-found` for a field that
@@ -222,9 +289,14 @@ document's <xref:EmbedPDF.InteractionCapability>:
 delete like annotations. `GetLayerModeAsync` tells your own controls whether to fill in, step
 aside for design, or only show values.
 
+Deleting the selected widgets, with `DeleteAsync` on the annotation plugin's `GetSelection()`, deletes the whole
+field when none of its widgets is left. [`DeleteWidgetAsync`](#delete) never does. `DeleteAsync` on
+<xref:EmbedPDF.AnnotationCapability> takes a widget in design mode only, so from code use `DeleteWidgetAsync`.
+
 There are two families of field tools. The `form-` tools make a form, with a border and a
 background that every PDF app draws. The `signer-` tools prepare a document that has its own lines
-and boxes: the field has no look of its own, is required, and has a purpose.
+and boxes: the field has no look of its own, is required, and has a purpose. Nobody can see such a field
+until [your app draws it](#draw-the-fields-in-design-mode).
 
 | Tool | Places | A tap makes, in points |
 |---|---|---|
@@ -242,6 +314,40 @@ and boxes: the field has no look of its own, is required, and has a purpose.
 <xref:EmbedPDF.ToolId> has constants for the `form-` tools except `form-image`. Activate the
 others by their id.
 
+### Draw the fields in design mode
+
+A rendered page shows a field's own border and background, and nothing else. A field from a `signer-` tool has
+neither, so the person who places it sees an empty page. Your app has to draw three things over each widget: a
+tint, or an edge where there's none, and the placeholder. The widget's <xref:EmbedPDF.AnnotationInfo> says which:
+
+| Member | What to draw |
+|---|---|
+| `Accent` | A tint in `Color`, `Strength` strong: the color of the field's [group](#say-who-fills-in-what), else `Fields.AnyoneTintColor` for a field anyone fills in, else `Fields.TintColor`. That last one is unset, so a field in no group has no tint until you [set it](forms-and-signatures.md#settings) |
+| `Outline` | An edge, for a widget with no border and no tint. Its `Color` is `Fields.Border`, or `null` when that's unset: then use a color of your own |
+| `Placeholder` | The `Text` of an empty field, in its `Color` |
+
+Here `annotations` is the document's <xref:EmbedPDF.AnnotationCapability>:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/FormDesigner.cs#designed-fields)]
+
+Convert `Bounds` as for [the controls people fill in](forms-and-signatures.md#draw-your-own-controls), and let
+the pointer through to the page, or the tools don't get it. For a turned widget, lay the text out in the item's
+`Frame` and turn it by `Rotation`. Nothing of this is saved in the PDF. Outside design mode `GetAsync` returns
+`null` for a widget.
+
+### Put a designer together
+
+This class holds the state of a small form designer: the palette, the switch between designing and filling in,
+and the field for a [settings panel](#build-a-settings-panel). `interaction` is the capability from above:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/FormDesigner.cs#designer)]
+
+In `show`, mark the button of the active tool, fill the panel, and draw the page's fields again with
+`DesignedFieldsAsync`. The sample follows <xref:EmbedPDF.PdfViewer.ObserveStateRevisions*>, because turning or
+restyling a widget sends no event. While somebody drags a widget its `Bounds` stay where they were, so the field
+moves when the drag ends. Turn the switch off when `CanDesignAsync` is `false`, and cancel `stop` before you close
+the document.
+
 ### Make your own field tool
 
 A tool of your own starts from another one. The list goes in the settings as JSON:
@@ -252,6 +358,16 @@ A tool of your own starts from another one. The list goes in the settings as JSO
 and `clickCreate` the size a tap makes. An entry with a built-in tool's `id` and no `extends`
 changes that tool. The list is read when a document opens, and <xref:EmbedPDF.FormConfig> has no
 member for it, so a viewer needs one open document before you can set it.
+
+`field` can hold everything the JSON of `CreateAsync` can, except the kind, the name, the widgets and the
+group. With a `placeholder` there, every field the tool places has one. `ToolsJson` is the whole list: a second
+`UpdateSettingsAsync` drops the tools of the first, so read `GetSettingsAsync` and send them all.
+
+> [!IMPORTANT]
+> `UpdateSettingsAsync` only checks that `ToolsJson` is a JSON list. An entry with a mistake, such as an unknown
+> tool in `extends`, or an `extends` under an `id` that's already taken, makes every document you open after it
+> fail. Set a corrected list or call `ResetSettingsAsync`, and documents open again. Both need a document that's
+> still open; with none open, start a new viewer.
 
 On a page that's shown turned, a field tool turns the field so that what's typed into it reads
 upright there. To lay the fields along the page instead, set `upright` to `false`. This list ignores
@@ -273,7 +389,23 @@ In a document with [groups](#say-who-fills-in-what), both `assignment` and `grou
 the same label. Draw `assignment` and skip `groupId`, as the example does: it can also say anyone,
 and a patch that names both throws `invalid-input`.
 
-`GetSelectedFieldsAsync` returns the fields selected in design mode.
+| `Control` | Draw | Write under the property's `Key` |
+|---|---|---|
+| `Text` | A text box that stops at `MaxLength` | The text. When `Trimmed` is true, as for the placeholder, trim it first and write `null` when nothing is left |
+| `Flag` | A switch | `true` or `false` |
+| `Number` | A number box, from `Min` up | The number, or `null` for none |
+| `Choice` | A menu of `Options`. With `Free`, people may type another value | The option, or `null` |
+| `Choices` | A list of `Options` where several can be chosen | A list of values |
+| `Options` | An editor for the choices of a drop-down or a list | A list of `{ "label": …, "value": … }` |
+| `Assignment` | A menu of `Assignments` | `{ "kind": "group", "groupId": "buyer" }`, `{ "kind": "anyone" }` or `{ "kind": "unassigned" }` |
+| `Format` | A menu of `FormatKinds`, and of `DatePatterns` or `TimePatterns` for the chosen kind | `{ "kind": "date", "pattern": "dd/mm/yyyy" }`, or `null` |
+
+`Label` is English: look `LabelKey` up in your own translations. The options of `purpose` are ids, so show each
+with its label from `GetPurposesAsync`, and each group with its `Label` from `GetGroupsAsync`. A format that
+reads as `Other` has no pattern to show: say so and offer only to remove it. Leave out your own editors for
+scripts, submit buttons and web addresses when `CanWriteScriptsAsync` is `false`.
+
+`GetSelectedFieldAsync` returns the one field selected in design mode, and `GetSelectedFieldsAsync` all of them.
 
 ## Say who fills in what
 
@@ -289,9 +421,17 @@ signer:
 | `Unassigned` | People who may fill in every field |
 
 `SetGroupsAsync` names and colors the groups for this session. The names and colors aren't saved;
-the group ids on the fields are. Putting a field in another group needs a scope for that group, such
-as `fields:set-group:group=buyer`, and giving it to anyone needs `fields:set-group:all`. A signature
-field can't be anyone's, and neither can a field with the `date-signed` purpose.
+the group ids on the fields are. It needs no permission and replaces the whole list, so an empty one
+clears it. A group without a `Color` gets one of eight by its place in the list. Putting a field in
+another group needs a scope for that group, such as `fields:set-group:group=buyer`, and giving it to
+anyone needs `fields:set-group:all`. A signature field can't be anyone's, and neither can a field with
+the `date-signed` purpose.
+
+`GetGroupsAsync` returns each group's `Id`, `Label` and `Color`, for a legend of who fills in what. Groups that
+only the fields name are in it too, with a `null` `Label`. The same list makes the sender's toolbar, a button
+per signer beside the [tools](#let-people-place-fields):
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/DesigningForms.cs#sender-toolbar)]
 
 When you open the document for a signer, give the viewer a scope with that group's permissions,
 such as `fields:fill:group=buyer` and `fields:sign:group=buyer`, in place of `doc.forms.fill`:
@@ -312,9 +452,10 @@ stays as it was, and an entry for it in `SetValuesAsync` comes back in `Failed`.
 They start empty unless you set `Values`, which has the [exception for check
 boxes](#move-a-design-between-documents) a bundle has. `DuplicateWidgetsAsync` copies single
 widgets: a radio button joins its group as another choice, and any other widget becomes a new field.
-A copied or imported field keeps the group it's assigned to, or stays open to anyone, and needs the
-permission to assign that. Copying a field's scripts needs `doc.forms.script`: without it the copy
-has none, and the result's `DroppedJson` says so.
+A copied field keeps the group it's assigned to, or stays open to anyone, and needs the permission to
+assign that. An imported one needs it only with [`"stamp"`](#move-a-design-between-documents). Copying
+a field's scripts needs `doc.forms.script`: without it the copy has none, and the result's
+`DroppedJson` says so.
 
 `RepeatAsync` puts a field at the same place on other pages. A text box, a check box or a
 drop-down gets another widget per page, so filling in one fills in all. An image field becomes a
@@ -360,16 +501,19 @@ A bundle holds whole fields: settings, widgets, looks, scripts and values. Here 
 > FormValueInput.Value("no")`, where `no` is the export value.
 
 The bundle is JSON text, so you can store it and use it later. Pass fields to `ExportAsync` to take
-only those. Signatures don't travel. The import is one undo step, and its options are JSON:
+only those. Signatures don't travel, and a field marked `NoExport` goes without its value or picture, although
+`ExportValuesAsync` does include it. The import is one undo step, and its options are JSON:
 
 | Option | Value |
 |---|---|
 | `pages` | Where the fields go: `"same"`, the default, is the page with the same number inside the file, for a copy of the same PDF only. `"by-position"` is first page to first page, for any other. Or a list that pairs a page of the bundle with one of this document |
-| `attribution` | `"restore"`, the default, keeps who made each field and when, and needs `doc.forms.import`; `"stamp"` records the current person |
+| `attribution` | `"restore"`, the default, keeps who made each field and when, and needs `doc.forms.import`. Each field keeps its group too, whatever groups this person may assign, and `importedBy` in its `FieldsJson` says who imported it. `"stamp"` records the current person. A field in a group this person may not assign, or one for anyone without `fields:set-group:all`, then makes the whole import throw `permission-denied` |
 | `values` | `false` leaves the answers out |
+| `history` | `false` keeps the import out of undo and redo, for fields your app adds by itself |
 
 A page of the bundle that has no match throws `invalid-input`, so a list has to cover every page its
-fields are on. [Choose the pages](import-export.md#choose-the-pages) has more on the three. Each
+fields are on, and every page a go-to-page action in it leads to. Everything is checked first: an import that
+throws has added no field. [Choose the pages](import-export.md#choose-the-pages) has more on the three. Each
 pair names both pages by <xref:EmbedPDF.PageRef.PageObjectNumber>, here 12 in the bundle and 7 in
 this document:
 
@@ -378,9 +522,23 @@ this document:
               "to": { "kind": "objectNumber", "objectNumber": 7 } }] }
 ```
 
-`DroppedJson` lists what was left out and why: `name-conflict`, `no-field`, `unsupported-kind`,
-`script-not-allowed` or `unsupported-action`. A field whose name the document already has isn't
-copied.
+`DroppedJson` lists what was left out. In an entry, `ref` is the field in the bundle and `widget` one widget of
+it. With a `field`, as here, only that member was left out and the rest was imported:
+
+```json
+[{ "ref": { "kind": "objectNumber", "objectNumber": 41 }, "field": "actions.calculate", "reason": "script-not-allowed" }]
+```
+
+| `reason` | What was left out |
+|---|---|
+| `name-conflict` | A field whose name the document already has, that comes twice in the bundle, or that would be the parent or child of another, such as `billing` beside `billing.name` |
+| `script-not-allowed` | A script, a submission or a web address, without `doc.forms.script` |
+| `unsupported-action` | An action the viewer can't write |
+| `unsupported-kind` | A field of an unknown kind |
+| `no-field` | A widget that belongs to no field |
+
+`RefMapJson` pairs each field's ref in the bundle, `from`, with its new one, `to`. Use it when your app keeps
+data of its own per field.
 
 A bundle holds at most 10,000 fields and widgets together, 2,000 pages, 2,000 pictures, 16 MiB of
 JSON and 50 MiB in all, and a picture in it at most 40 million pixels. Past a limit the export or the
@@ -413,7 +571,7 @@ after them.
 | Write scripts, and actions that submit or open an address | `doc.forms.script` | `CanWriteScriptsAsync` |
 | Export a bundle | `doc.forms.read` and `doc.download` | `CanReadAsync` and `PdfViewer.AllowsAsync` |
 | Import and keep who made each field | `doc.forms.import` too | `CanRestoreAttributionAsync` |
-| Assign fields to a group, or to anyone, also by copying or importing them | `fields:set-group:group=<id>`, or `fields:set-group:all` | `CanSetGroupAsync`, `CanAssignAsync` |
+| Assign fields to a group, or to anyone, also by copying them or importing them with `"stamp"` | `fields:set-group:group=<id>`, or `fields:set-group:all` | `CanSetGroupAsync`, `CanAssignAsync` |
 
 > [!IMPORTANT]
 > Finish the form before the first person signs. A certified document that forbids the change

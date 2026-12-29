@@ -48,6 +48,44 @@ public static class DesigningForms
         #endregion
     }
 
+    public static async Task JsonFields(FormCapability form, PageRef page)
+    {
+        #region json-fields
+        string on = $$"""{ "kind": "objectNumber", "objectNumber": {{page.PageObjectNumber}} }""";
+
+        // A whole radio group in one step. Once a button is chosen, one always is.
+        await form.CreateAsync($$"""
+            {
+              "kind": "radio", "name": "delivery", "noToggleToOff": true,
+              "widgets": [
+                { "page": {{on}}, "rect": { "x": 72, "y": 400, "width": 16, "height": 16 }, "exportValue": "mail" },
+                { "page": {{on}}, "rect": { "x": 72, "y": 424, "width": 16, "height": 16 }, "exportValue": "pickup" }
+              ]
+            }
+            """);
+
+        // Six cells with one character in each.
+        await form.CreateAsync($$"""
+            {
+              "kind": "text", "name": "code", "comb": true, "maxLength": 6,
+              "widgets": [{ "page": {{on}}, "rect": { "x": 72, "y": 452, "width": 120, "height": 24 } }]
+            }
+            """);
+
+        // A button with its text, its look and what a click does.
+        await form.CreateAsync($$"""
+            {
+              "kind": "pushbutton", "name": "clear",
+              "widgets": [{
+                "page": {{on}}, "rect": { "x": 72, "y": 488, "width": 120, "height": 28 },
+                "caption": "Clear the form", "fontSize": 11, "color": "#6b7280", "interiorColor": "#e5e7eb",
+                "actions": { "activate": { "type": "reset-form", "fields": null, "exclude": false } }
+              }]
+            }
+            """);
+        #endregion
+    }
+
     public static async Task Choices(FormCapability form, PageRef page)
     {
         #region choices
@@ -88,6 +126,8 @@ public static class DesigningForms
             FormFieldFamily.Pushbutton, "photo", page, new PdfRect(400, 100, 120, 90))
         {
             TakesImage = true,
+            // Without it the picture is saved and never shows.
+            Layout = FormWidgetLayout.Image,
             Placeholder = "Add a photo",
         });
         #endregion
@@ -197,6 +237,20 @@ public static class DesigningForms
         #endregion
     }
 
+    public static async Task Amount(FormCapability form, FormFieldRef price)
+    {
+        #region amount
+        // Two decimals, a comma between the thousands, a minus sign, and the euro sign in front.
+        await form.UpdateAsync(price, """
+            {
+              "actions": {
+                "format": { "type": "javascript", "script": "AFNumber_Format(2, 0, 0, 0, '€ ', true);" }
+              }
+            }
+            """);
+        #endregion
+    }
+
     public static async Task DesignMode(InteractionCapability interaction, FormCapability form)
     {
         #region design-mode
@@ -270,7 +324,23 @@ public static class DesigningForms
         #endregion
     }
 
-    public static async Task Copies(FormCapability form, FormFieldRef email, FormFieldRef initials, PageRef next)
+    public static async Task SenderToolbar(FormCapability form, InteractionCapability interaction)
+    {
+        #region sender-toolbar
+        // A button per signer, in the signer's color. Turn it off when this person may not place fields for them.
+        foreach (FormGroup group in await form.GetGroupsAsync())
+        {
+            bool enabled = await form.CanSetGroupAsync(group.Id);
+            Console.WriteLine($"{group.Label ?? group.Id}: {group.Color}, enabled: {enabled}");
+        }
+
+        // A click on a signer, then on "Signature": the next tap on the page places a field for the buyer.
+        await form.SetDesignGroupAsync("buyer");
+        await interaction.ActivateToolAsync("signer-signature");
+        #endregion
+    }
+
+    public static async Task Copies(FormCapability form, FormFieldRef email, FormFieldRef initials, PageRef next, IReadOnlyList<PageInfo> pages)
     {
         #region copies
         // A new field, email_2, on another page.
@@ -281,6 +351,10 @@ public static class DesigningForms
         {
             await form.RepeatAsync(initials, new FormRepeatOptions(new FormRepeatPages.All()));
         }
+
+        // Or on some pages only, here 3 to 8.
+        var some = pages.Skip(2).Take(6).Select(info => info.Page).ToList();
+        await form.RepeatAsync(email, new FormRepeatOptions(new FormRepeatPages.Listed(some)));
         #endregion
     }
 
@@ -298,10 +372,11 @@ public static class DesigningForms
         #endregion
     }
 
-    public static async Task Panel(FormCapability form, FormFieldRef field)
+    public static async Task Panel(FormCapability form)
     {
         #region panel
-        if (await form.GetFieldSettingsAsync(field) is { } panel)
+        // The one field selected in design mode; null when none is, or several are.
+        if (await form.GetSelectedFieldAsync() is { FieldRef: var field } && await form.GetFieldSettingsAsync(field) is { } panel)
         {
             using var values = JsonDocument.Parse(panel.ValuesJson);
             // "assignment" is also in the list, and says the same as "groupId" and more.
@@ -310,6 +385,9 @@ public static class DesigningForms
                 bool set = values.RootElement.TryGetProperty(property.Key, out var value);
                 Console.WriteLine($"{property.Label} ({property.Control}): {(set ? value.ToString() : "not set")}");
             }
+
+            // When someone turns a switch or leaves a text box, write the value under the property's Key.
+            await form.UpdateAsync(field, JsonSerializer.Serialize(new Dictionary<string, object?> { ["required"] = true }));
         }
         #endregion
     }
