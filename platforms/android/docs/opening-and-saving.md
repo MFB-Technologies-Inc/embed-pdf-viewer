@@ -612,11 +612,20 @@ class UnsavedChanges {
     /** Another object for each change, and `null` once everything is saved. */
     val lastChange: StateFlow<Any?> = _lastChange.asStateFlow()
 
+    // Here and not in rememberSaveable, which would bring them back without the edits after the system ended the app.
+    val step = mutableStateOf(Leaving.NO)
+    val problem = mutableStateOf("")
+
+    fun changed() { _lastChange.value = Any() }
+    fun forget() { _lastChange.value = null }
+
     /** Run it in one coroutine for as long as the document is open, and cancel that to stop. */
     suspend fun observe(viewer: PdfViewer, document: DocumentInfo) {
         val annotations = viewer.annotations(document).observeEvents().filter { event ->
             event is AnnotationEventCreated || event is AnnotationEventUpdated ||
-                event is AnnotationEventDeleted || event is AnnotationEventReordered
+                event is AnnotationEventDeleted || event is AnnotationEventReordered ||
+                // Something being drawn or typed, before it's an annotation.
+                event is AnnotationEventDraftChanged || event is AnnotationEventEditingChanged
         }
         val form = viewer.form(document).observeEvents().filter { event ->
             event is FormEventValueChanged || event is FormEventFieldCreated ||
@@ -627,7 +636,7 @@ class UnsavedChanges {
         }
         // Bringing back something deleted has no event of its own. Undone covers redo too.
         val undone = viewer.history(document).observeEvents().filter { it is HistoryEventUndone }
-        merge(annotations, form, pages, undone).collect { _lastChange.value = Any() }
+        merge(annotations, form, pages, undone).collect { changed() }
     }
 
     private val saving = Mutex()
@@ -635,6 +644,10 @@ class UnsavedChanges {
     // One at a time, or an older save could finish last and replace a newer one.
     suspend fun save(viewer: PdfViewer, document: DocumentInfo, output: File) {
         saving.withLock {
+            val drafts = viewer.annotations(document).drafts
+            drafts.finishCreationDraft()
+            // A callout or a distance line. Only its next click finishes it.
+            if (drafts.hasCreationAwaitingClick()) throw IOException("a shape still waits for its next click")
             val change = _lastChange.value
             writeWhole(output, viewer.save(document))
             // Only now, so a save that fails or is cancelled leaves it. A change made meanwhile stays unsaved.
@@ -652,14 +665,17 @@ measurement and signatures each have an `observeEvents()` of their own. From mea
 attachments first, or they report nothing, and keep only their `Changed` events: loading sends a
 `Resynced` one. Metadata and signatures send events for things that aren't edits, too. From metadata, keep only
 `MetadataEventUpdated` and `MetadataEventCustomUpdated`. From signatures, keep only `SignatureEventSigned`,
-`SignatureEventFilled` and `SignatureEventCleared`, and set the flag yourself, with `_lastChange.value = Any()`, after `addValidationInfo`. Some form changes send
+`SignatureEventFilled` and `SignatureEventCleared`, and set the flag yourself, with `changed()`, after `addValidationInfo`. Some form changes send
 no event this class listens for. Set the flag yourself after `repair`, `updateWidget`,
 `reorderCalculations`, and an annotation `reorder` of form boxes. Moving, resizing, turning or
 restyling a form box in design mode is silent too, by touch or through the annotation selection, and a
 touch makes no call you could set the flag after. So count the document as changed while design mode is
-on, and after it, until a save made with design mode off. Changes made by your own code count too, and so do those of a script the PDF runs as it opens: clear the flag with `null` after your
-own setup if they shouldn't. Otherwise the flag errs on the side of asking. A drawing that the save itself finishes still counts as a change after it, and so do an undo
+on, and after it, until a save made with design mode off. Changes made by your own code count too, and so do those of a script the PDF runs as it opens: clear the flag with `forget()` after your
+own setup if they shouldn't. Otherwise the flag errs on the side of asking. A drawing the user cancelled and a text editor that was only opened count too. A drawing that the save itself finishes still counts as a change after it, and so do an undo
 back to the saved state and what a script in the PDF changes at every save.
+
+`save` finishes a polygon or a polyline the user is still clicking, and drops one with too few corners. While a callout or a distance line waits for
+its next click, it throws.
 
 This puts a dot before the title and turns the Save button on while there's something to save:
 
@@ -733,9 +749,9 @@ fun AskBeforeClosing(
     close: suspend () -> Unit,
     screen: @Composable (onClose: () -> Unit) -> Unit,
 ) {
-    // Kept through a rotation, which starts the effect again.
-    var step by rememberSaveable(changes) { mutableStateOf(Leaving.NO) }
-    var problem by rememberSaveable(changes) { mutableStateOf("") }
+    // Kept in `changes` through a rotation, which starts the effect again.
+    var step by changes.step
+    var problem by changes.problem
     LaunchedEffect(changes, step) {
         when (step) {
             Leaving.SAVING -> {
@@ -789,8 +805,9 @@ fun AskBeforeClosing(
 `save` has to call `changes.save`: nothing else clears the flag, and the dialog would come back after every save. `close` calls `viewer.close(document)` and leaves the screen.
 
 Text in an open form editor sends no event. With the form layer, let `hasDrafts`
-return `session.form?.drafts?.value.orEmpty().isNotEmpty()`, and call `session.form?.commitDrafts()` in `save` before `changes.save`. Without it, return `false`. Text the form refuses stays a
-draft, so the dialog asks again, and text the form is taking in at the very moment of the tap counts as neither.
+return `session.form?.drafts?.value.orEmpty().isNotEmpty()`, and call `session.form?.commitDrafts()` in `save` before `changes.save`. Without it and with no other editor of your own, return `false`. An editor that writes its text only at the end has to
+count in `hasDrafts` too. After `draftContents`, call `changes.changed()`: more text in the same editor sends no event for
+up to 250 ms. Text the form refuses stays a draft, so the dialog asks again. An edit the document is taking in at the very moment of the tap counts as neither.
 
 After a rotation a running save starts over, and Save in the dialog writes again even when a save that was already running worked. The system can end your app
 without asking anyone, so save on its way to the background too if a lost edit matters.

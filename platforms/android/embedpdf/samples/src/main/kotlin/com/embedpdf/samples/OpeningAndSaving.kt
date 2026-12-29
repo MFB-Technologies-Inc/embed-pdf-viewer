@@ -34,7 +34,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +45,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
 import com.embedpdf.AnnotationEventCreated
 import com.embedpdf.AnnotationEventDeleted
+import com.embedpdf.AnnotationEventDraftChanged
+import com.embedpdf.AnnotationEventEditingChanged
 import com.embedpdf.AnnotationEventReordered
 import com.embedpdf.AnnotationEventUpdated
 import com.embedpdf.ContentResolverDocumentFetcher
@@ -299,11 +300,20 @@ class UnsavedChanges {
     /** Another object for each change, and `null` once everything is saved. */
     val lastChange: StateFlow<Any?> = _lastChange.asStateFlow()
 
+    // Here and not in rememberSaveable, which would bring them back without the edits after the system ended the app.
+    val step = mutableStateOf(Leaving.NO)
+    val problem = mutableStateOf("")
+
+    fun changed() { _lastChange.value = Any() }
+    fun forget() { _lastChange.value = null }
+
     /** Run it in one coroutine for as long as the document is open, and cancel that to stop. */
     suspend fun observe(viewer: PdfViewer, document: DocumentInfo) {
         val annotations = viewer.annotations(document).observeEvents().filter { event ->
             event is AnnotationEventCreated || event is AnnotationEventUpdated ||
-                event is AnnotationEventDeleted || event is AnnotationEventReordered
+                event is AnnotationEventDeleted || event is AnnotationEventReordered ||
+                // Something being drawn or typed, before it's an annotation.
+                event is AnnotationEventDraftChanged || event is AnnotationEventEditingChanged
         }
         val form = viewer.form(document).observeEvents().filter { event ->
             event is FormEventValueChanged || event is FormEventFieldCreated ||
@@ -314,7 +324,7 @@ class UnsavedChanges {
         }
         // Bringing back something deleted has no event of its own. Undone covers redo too.
         val undone = viewer.history(document).observeEvents().filter { it is HistoryEventUndone }
-        merge(annotations, form, pages, undone).collect { _lastChange.value = Any() }
+        merge(annotations, form, pages, undone).collect { changed() }
     }
 
     private val saving = Mutex()
@@ -322,6 +332,10 @@ class UnsavedChanges {
     // One at a time, or an older save could finish last and replace a newer one.
     suspend fun save(viewer: PdfViewer, document: DocumentInfo, output: File) {
         saving.withLock {
+            val drafts = viewer.annotations(document).drafts
+            drafts.finishCreationDraft()
+            // A callout or a distance line. Only its next click finishes it.
+            if (drafts.hasCreationAwaitingClick()) throw IOException("a shape still waits for its next click")
             val change = _lastChange.value
             writeWhole(output, viewer.save(document))
             // Only now, so a save that fails or is cancelled leaves it. A change made meanwhile stays unsaved.
@@ -515,9 +529,9 @@ fun AskBeforeClosing(
     close: suspend () -> Unit,
     screen: @Composable (onClose: () -> Unit) -> Unit,
 ) {
-    // Kept through a rotation, which starts the effect again.
-    var step by rememberSaveable(changes) { mutableStateOf(Leaving.NO) }
-    var problem by rememberSaveable(changes) { mutableStateOf("") }
+    // Kept in `changes` through a rotation, which starts the effect again.
+    var step by changes.step
+    var problem by changes.problem
     LaunchedEffect(changes, step) {
         when (step) {
             Leaving.SAVING -> {
