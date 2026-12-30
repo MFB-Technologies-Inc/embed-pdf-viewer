@@ -49,7 +49,7 @@ In upstream every call waits in `WorkerQueue`, so the cancel of an abandoned sig
 prepare's place. Our worker takes calls first in, first out, and only a storage-backed document had a
 line on the kernel thread. Now `signatures.prepare` opens one for any document
 (`crates/epdf-viewer-host/src/native_engine.rs`), and what is asked after it waits until its answer is
-read. The line goes once nothing waits in it. The cost: a call behind a prepare takes one more trip
+read. Without storage, that line takes no more calls once the prepare and its cancel are done. The cost: a call behind a prepare takes one more trip
 to the kernel thread, and an engine destroyed while a prepare runs refuses the calls behind it, as
 upstream does, where they used to run.
 
