@@ -536,7 +536,7 @@ fn a_host_that_can_do_none_of_it_opens_nothing_and_refuses_a_file() {
     let platform = rig.kernel.capability(&PLATFORM, None).unwrap();
     assert_eq!(platform.address_of("www.acme.com").as_deref(), Some("https://www.acme.com"));
     assert!(!platform.open_uri("www.acme.com"));
-    platform.alert("Hello", None);
+    assert!(!platform.alert("Hello", None), "the host shows none");
     refuses_files(&rig.kernel);
     rt::run_until_stalled();
     assert!(rig.reports.borrow().is_empty());
@@ -568,7 +568,8 @@ fn without_a_host_no_address_opens_and_the_apps_functions_do_the_rest() {
     let platform = rig.kernel.capability(&PLATFORM, None).unwrap();
     assert_eq!(platform.address_of("https://a.test"), None);
     assert!(!platform.open_uri("https://a.test"));
-    platform.alert("Hello", None);
+    // As in the TypeScript, a message without a host is nobody's concern.
+    assert!(platform.alert("Hello", None));
     refuses_files(&rig.kernel);
     assert!(take(&log).is_empty());
 
@@ -578,7 +579,7 @@ fn without_a_host_no_address_opens_and_the_apps_functions_do_the_rest() {
         Ok(None)
     });
     rig.kernel.set_app_functions(&AppFunctions { alert: Some(alert), ..Default::default() });
-    platform.alert("Hello", Some("Contract"));
+    assert!(platform.alert("Hello", Some("Contract")));
     assert_eq!(take(&log), [r#"app shows Hello (Some("Contract"))"#]);
     assert!(platform.is_replaced(PlatformFunction::Alert));
     assert!(!platform.is_replaced(PlatformFunction::OpenUri));
@@ -596,7 +597,7 @@ fn reports_what_the_host_or_the_app_fails_with() {
     let platform = rig.kernel.capability(&PLATFORM, None).unwrap();
     let expect_reports = |who: &str| {
         assert!(platform.open_uri("https://a.test"), "{who}: it was asked to open it");
-        platform.alert("Hello", None);
+        assert!(platform.alert("Hello", None), "{who}: it was asked to show it");
         rt::run_until_stalled();
         let reports = std::mem::take(&mut *rig.reports.borrow_mut());
         let messages: Vec<_> = reports.iter().map(|error| error.message.as_str()).collect();
@@ -636,7 +637,7 @@ fn reports_an_address_the_host_fails_to_open_later() {
 
 #[test]
 fn reports_a_message_the_host_fails_to_show_later() {
-    fails_later("alert failed", |platform| platform.alert("Hello", None));
+    fails_later("alert failed", |platform| assert!(platform.alert("Hello", None)));
 }
 
 fn fails_later(message: &str, call: impl FnOnce(&PlatformCapability)) {

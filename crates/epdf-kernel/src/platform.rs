@@ -413,16 +413,20 @@ impl PlatformCapability {
     }
 
     /// Show a message of the document's with the app's `alert` when it gave one, and the host's
-    /// way otherwise. Nothing waits for it.
-    pub fn alert(&self, message: &str, title: Option<&str>) {
+    /// way otherwise. Nothing waits for it. Answers `false`, and shows nothing, where the host has
+    /// no way to show one, so that the caller can say so. The TypeScript answers nothing. A kernel
+    /// without a host is as quiet as there.
+    pub fn alert(&self, message: &str, title: Option<&str>) -> bool {
         if let Some(alert) = self.shared.functions.alert() {
             let title = title.map(str::to_owned);
             let context = AlertContext { document_id: self.document(), title };
-            return self.report_unwaited("alert", alert(message, &context));
+            self.report_unwaited("alert", alert(message, &context));
+            return true;
         }
-        if let Some(shown) = self.shared.host.as_ref().and_then(|host| host.alert(message, title)) {
-            self.report_unwaited("alert", shown);
-        }
+        let Some(host) = &self.shared.host else { return true };
+        let Some(shown) = host.alert(message, title) else { return false };
+        self.report_unwaited("alert", shown);
+        true
     }
 
     /// Whether the app gave the viewer a function of its own in place of the host's way.
