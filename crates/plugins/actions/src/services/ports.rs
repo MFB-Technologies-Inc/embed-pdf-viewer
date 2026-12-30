@@ -1,5 +1,5 @@
 //! `services/ports.ts`: the registration slots, every port a sibling or the
-//! embedder installs. Areas read them at call time, never captured, and
+//! embedder installs, but the UI adapters (`ui.rs`). Areas read them at call time, never captured, and
 //! every disposer is identity-safe: it clears a slot only while the
 //! registrant is still current. Executors are last-wins.
 
@@ -9,11 +9,11 @@ use std::rc::Rc;
 
 use crate::ActionsCapability;
 use crate::contract::{
-    ActionDiagnostic, ActionDiagnosticCode, ActionExecutor, ActionSubmitHandler, ActionUiAdapter,
-    Disposer,
+    ActionDiagnostic, ActionDiagnosticCode, ActionExecutor, ActionSubmitHandler, Disposer,
 };
 use crate::host_contract::{
-    AnnotCommitSink, FormCommitSink, FormFocus, FormReader, SubmitResolver,
+    AnnotCommitSink, FormCommitSink, FormFocus, FormReader, PageNavigator, SubmitAnnouncer,
+    SubmitResolver,
 };
 use crate::services::DiagnosticPlace;
 
@@ -37,9 +37,12 @@ pub(crate) struct Ports {
     /// The form plugin's form, as the user sees it.
     pub(crate) form_reader: RefCell<Option<FormReader>>,
     pub(crate) form_focus: RefCell<Option<FormFocus>>,
-    pub(crate) ui_adapter: RefCell<Option<Rc<ActionUiAdapter>>>,
-    /// Sink 1 of the submit chain (consent is installation).
+    /// The Stage, for a script's `this.pageNum = n`.
+    pub(crate) page_navigator: RefCell<Option<PageNavigator>>,
+    /// The app's handler for submits, before the document's home.
     pub(crate) submit_handler: RefCell<Option<ActionSubmitHandler>>,
+    /// The form plugin's `onSubmitted`.
+    pub(crate) submit_announcer: RefCell<Option<SubmitAnnouncer>>,
     /// The form plugin's dataset resolver.
     pub(crate) submit_resolver: RefCell<Option<SubmitResolver>>,
 }
@@ -123,8 +126,17 @@ impl ActionsCapability {
         slot_disposer(self, reader, |p| &p.form_reader)
     }
 
-    /// Sink 1 of the submit chain. Installing it does not release the open
-    /// latch; that stays the UI adapter's role. `None` force-clears.
+    /// Host lens: the Stage, for a script's `this.pageNum = n`.
+    pub fn register_page_navigator(&self, navigator: PageNavigator) -> Disposer {
+        *self.0.ports.page_navigator.borrow_mut() = Some(navigator.clone());
+        slot_disposer(self, navigator, |p| &p.page_navigator)
+    }
+
+    /// Take the values of every submit, before the document's own home.
+    /// Without a handler, a listener of the form's submits or a home, a
+    /// submit is blocked with a `no-submit-sink` diagnostic. Installing it
+    /// does not start the opening actions; only a UI adapter does. `None`
+    /// force-clears.
     pub fn set_submit_handler(&self, handler: Option<ActionSubmitHandler>) -> Disposer {
         *self.0.ports.submit_handler.borrow_mut() = handler.clone();
         match handler {
@@ -133,6 +145,13 @@ impl ActionsCapability {
             // clearing an empty slot changes nothing.
             None => Rc::new(|| {}),
         }
+    }
+
+    /// Host lens: the form plugin's `onSubmitted`, for every submit that has
+    /// its values.
+    pub fn register_submit_announcer(&self, announcer: SubmitAnnouncer) -> Disposer {
+        *self.0.ports.submit_announcer.borrow_mut() = Some(announcer.clone());
+        slot_disposer(self, announcer, |p| &p.submit_announcer)
     }
 
     /// Host lens: the form plugin's dataset resolver.

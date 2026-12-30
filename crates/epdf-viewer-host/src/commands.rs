@@ -16,6 +16,7 @@ use epdf_kernel::platform::{
 };
 use epdf_kernel::rt::Promise;
 use epdf_kernel::{Error, undefined};
+use epdf_plugin_actions::{DEFAULT_ALLOWED_URI_SCHEMES, sanitize_external_uri};
 use epdf_plugin_commands::{CommandItem, create_document_commands};
 use epdf_plugin_render::PageImage;
 use epdf_plugin_render::commands::{RenderCommandsPlatform, create_render_commands};
@@ -155,12 +156,12 @@ fn file_bytes(bytes: &Value) -> Option<Vec<u8>> {
     }
 }
 
-/// What the viewer does outside itself, as far as a native app can be asked today: it saves files.
-/// Links, a file to pick and a document's message still go their own ways, so the kernel has
-/// nobody for them here.
+/// What the viewer does outside itself, as far as a native app can be asked: it saves files, and
+/// says which addresses may open. It opens and shows nothing and picks no file, so those need a
+/// handler of the app's.
 impl HostPlatform for NativePlatform {
-    fn address_of(&self, _: &str) -> Option<String> {
-        None
+    fn address_of(&self, uri: &str) -> Option<String> {
+        sanitize_external_uri(uri, &DEFAULT_ALLOWED_URI_SCHEMES)
     }
     fn open_uri(&self, _: &str) -> Option<Unwaited> {
         None

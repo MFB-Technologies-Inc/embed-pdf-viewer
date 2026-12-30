@@ -24,7 +24,9 @@ use crate::contract::{
 };
 use crate::host_contract::{
     AnnotCommitEntry, AnnotCommitStatus, FormCommitStatus, ScriptRealmKind, ScriptSurfaceResult,
+    StartedBy,
 };
+use crate::lifecycle::opening::{opening_context, own_scripts_started_by};
 use crate::services::ports::ExecutorKind;
 use crate::services::{Diagnose, DiagnosticPlace, get, str_of};
 use crate::submit::intent::intent_of_submit_effect;
@@ -40,10 +42,12 @@ impl ActionsCapability {
 
     /// Commit one run's document effects through the owner sinks in the
     /// declared order (form first, then annotations); the first failure
-    /// skips the rest across both streams. The failure summary, if any.
+    /// skips the rest across both streams. The calculations its form effects
+    /// cause count for what started the run. The failure summary, if any.
     async fn commit_script_output(
         self,
         output: ScriptOutput,
+        started_by: StartedBy,
         diagnose: Diagnose,
     ) -> Result<Option<String>, Error> {
         let mut failure: Option<String> = None;
@@ -58,7 +62,7 @@ impl ActionsCapability {
                     ),
                 )),
                 Some(sink) => {
-                    let result = sink(output.form_effects.clone())?.await?;
+                    let result = sink(output.form_effects.clone(), &started_by)?.await?;
                     if result.status == FormCommitStatus::Failed {
                         failure = Some(format!(
                             "form effects: {}",
@@ -192,8 +196,7 @@ impl ActionsCapability {
             }
         };
         let script = str_of(&node, "script").to_string();
-        let (this, ctx2, diagnose2, source2) =
-            (self.clone(), action_ctx.clone(), diagnose.clone(), source.clone());
+        let (this, ctx2, diagnose2) = (self.clone(), action_ctx.clone(), diagnose.clone());
         let outcome = host
             .transaction(move |txn: ScriptTransaction| {
                 Ok(Promise::spawn(async move {
@@ -208,18 +211,20 @@ impl ActionsCapability {
                     if let Some(boot) = boot {
                         // Boot effects belong to this first transaction; a boot
                         // fault only degrades. Refetch so the run sees them.
-                        rt::returned(
-                            this.clone().commit_script_output(boot.clone(), diagnose2.clone()),
-                        )
+                        let own = own_scripts_started_by(&ctx2.clone().into());
+                        rt::returned(this.clone().commit_script_output(
+                            boot.clone(),
+                            own,
+                            diagnose2.clone(),
+                        ))
                         .await?;
                         this.surface_script_result(&ScriptSurfaceResult {
                             ui_effects: split_external(&boot, ScriptPhase::Boot),
                             diagnostics: boot.diagnostics.clone(),
                             error: boot.error.clone(),
-                            origin: ctx2.origin,
+                            started_by: ctx2.clone().into(),
                             phase: ScriptPhase::Boot,
                             realm: ScriptRealmKind::Document,
-                            source: Some(source2.clone()),
                         })?;
                         if !boot.form_effects.is_empty() || !boot.annot_effects.is_empty() {
                             built = rt::returned(this.clone().script_world_for(pon)).await?;
@@ -233,16 +238,19 @@ impl ActionsCapability {
                         ui_effects: split_external(&output, ScriptPhase::User),
                         diagnostics: output.diagnostics.clone(),
                         error: output.error.clone(),
-                        origin: ctx2.origin,
+                        started_by: ctx2.clone().into(),
                         phase: ScriptPhase::User,
                         realm: ScriptRealmKind::Document,
-                        source: Some(source2),
                     })?;
                     if let Some(error) = &output.error {
                         return Ok(ActionExecutorResult::Failed { error: error.message.clone() });
                     }
-                    let failure =
-                        rt::returned(this.clone().commit_script_output(output, diagnose2)).await?;
+                    let failure = rt::returned(this.clone().commit_script_output(
+                        output,
+                        ctx2.into(),
+                        diagnose2,
+                    ))
+                    .await?;
                     Ok(match failure {
                         Some(error) => ActionExecutorResult::Failed { error },
                         None => ActionExecutorResult::Executed,
@@ -261,12 +269,11 @@ impl ActionsCapability {
                     .await?;
                 }
                 Some(intent) => {
-                    rt::returned(self.clone().perform_submit(
-                        intent,
-                        action_ctx.clone(),
-                        diagnose.clone(),
-                    ))
-                    .await;
+                    let asks = match phase {
+                        ScriptPhase::Boot => opening_context(),
+                        ScriptPhase::User => action_ctx.clone(),
+                    };
+                    rt::returned(self.clone().perform_submit(intent, asks, diagnose.clone())).await;
                 }
             }
         }

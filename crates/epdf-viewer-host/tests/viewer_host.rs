@@ -2469,6 +2469,72 @@ fn with_actions() -> Arc<ViewerHost> {
     host
 }
 
+/// An app's handler for a document's UI that only opens websites and prints.
+#[derive(Default)]
+struct Websites(Mutex<Vec<String>>);
+
+impl epdf_plugin_actions::ffi::ports::ActionUiHandler for Websites {
+    fn open_uri(
+        &self,
+        uri: String,
+        _: epdf_plugin_actions::ffi::ports::ActionUriOptions,
+    ) -> Result<(), HostError> {
+        self.0.lock().unwrap().push(uri);
+        Ok(())
+    }
+    fn print(&self, _: Option<epdf_plugin_actions::ActionUiContext>) -> Result<(), HostError> {
+        Ok(())
+    }
+    fn alert(
+        &self,
+        _: String,
+        _: epdf_plugin_actions::ffi::ports::ActionAlertOptions,
+    ) -> Result<(), HostError> {
+        unreachable!("not implemented by this handler")
+    }
+    fn goto_page(&self, _: f64, _: epdf_plugin_actions::ActionUiContext) -> Result<(), HostError> {
+        unreachable!("not implemented by this handler")
+    }
+}
+
+/// The app sets this handler and nothing else: links open, and none that
+/// must not.
+#[test]
+fn an_app_with_only_the_ui_handler_opens_websites() {
+    let host = with_actions();
+    let doc =
+        block_on(host.open_document(test_support::fixture(DOCUMENT_ACTIONS), options())).unwrap();
+    let actions = block_on(host.actions(doc.id)).unwrap();
+    let app = Arc::new(Websites::default());
+    let support =
+        epdf_plugin_actions::ffi::ports::ActionUiSupport { alert: false, goto_page: false };
+    let _ui = block_on(actions.set_ui_adapter(Some(app.clone()), support)).unwrap();
+    let open = |uri: &str| {
+        let tree = serde_json::json!({
+            "root": { "type": "uri", "subtype": "URI", "uri": uri, "isMap": false, "next": [] },
+            "incomplete": false, "warnings": [],
+        });
+        let tree = epdf_plugin_actions::ffi::PdfActionTree::from_json(tree.to_string()).unwrap();
+        let context = epdf_plugin_actions::ffi::ActionContext {
+            origin: epdf_plugin_actions::ActionOrigin::User,
+            source: epdf_plugin_actions::ffi::ActionSource::Api,
+            event: epdf_plugin_actions::ActionTriggerEvent::Activate,
+        };
+        block_on(actions.execute(tree, context)).unwrap().nodes[0].status
+    };
+    let statuses = ["https://a.test/x", "www.a.test", "javascript:alert(1)", "/x"].map(open);
+    assert_eq!(*app.0.lock().unwrap(), ["https://a.test/x", "https://www.a.test"]);
+    assert_eq!(
+        statuses,
+        [
+            ActionNodeStatus::Executed,
+            ActionNodeStatus::Executed,
+            ActionNodeStatus::Blocked,
+            ActionNodeStatus::Blocked
+        ]
+    );
+}
+
 #[test]
 fn the_actions_plugin_reads_the_catalog_through_the_native_engine() {
     let host = with_actions();

@@ -19,8 +19,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::contract::{
-    ActionContext, ActionDiagnostic, ActionOrigin, ActionSource, ActionSubmitRequest, FormEffect,
-    FormSnapshot, ScriptPhase, SubmitIntent, page_ref_json,
+    ActionContext, ActionDiagnostic, ActionOrigin, ActionSource, ActionSubmitRequest,
+    ActionTriggerEvent, FormEffect, FormSnapshot, ScriptPhase, SubmitIntent, page_ref_json,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -41,6 +41,53 @@ pub struct PageStateReport {
     /// False until layout exists; unplaced reports are ignored.
     pub placed: bool,
     pub cause: PageStateCause,
+}
+
+// ── who asked ─────────────────────────────────────────────────────────────────
+
+/// `StartedBy`: what set a script going. What the script asks for (a message,
+/// a submit, a print, another page) counts for it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartedBy {
+    pub origin: ActionOrigin,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<ActionSource>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event: Option<ActionTriggerEvent>,
+    /// What it may do with the view and the cursor; `None`: move them, as a
+    /// click does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<StartedView>,
+}
+
+impl StartedBy {
+    /// Started from `origin`, with nothing else known.
+    pub fn origin(origin: ActionOrigin) -> Self {
+        StartedBy { origin, source: None, event: None, view: None }
+    }
+}
+
+impl From<ActionContext> for StartedBy {
+    fn from(context: ActionContext) -> Self {
+        StartedBy {
+            origin: context.origin,
+            source: Some(context.source),
+            event: Some(context.event),
+            view: None,
+        }
+    }
+}
+
+/// `StartedBy['view']`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StartedView {
+    /// The document opens and says where its view starts, until the app or
+    /// the user chose a place.
+    Opening,
+    /// Neither moves: it runs by itself while someone may be reading.
+    Stays,
 }
 
 // ── owner commit sinks ────────────────────────────────────────────────────────
@@ -102,9 +149,11 @@ pub struct FormCommitSinkResult {
 }
 
 /// The form plugin's document commit: a script run's form effects, written
-/// as one change.
+/// as one change. What the calculations of the change ask for counts for what
+/// started the script, so a script a page started never submits the form as
+/// the user.
 pub type FormCommitSink =
-    Rc<dyn Fn(Vec<FormEffect>) -> Result<Promise<FormCommitSinkResult>, Error>>;
+    Rc<dyn Fn(Vec<FormEffect>, &StartedBy) -> Result<Promise<FormCommitSinkResult>, Error>>;
 
 /// The form as the user sees it: the form plugin's fields and widgets with
 /// this session's pending fills, or `None` before it has read the form.
@@ -124,7 +173,8 @@ pub enum ScriptRealmKind {
     Detached,
 }
 
-/// What a script transaction surfaced besides document effects.
+/// What a script transaction surfaced besides document effects, and what set
+/// the script going.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScriptSurfaceResult {
@@ -132,15 +182,15 @@ pub struct ScriptSurfaceResult {
     pub diagnostics: Vec<ScriptDiagnostic>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<ScriptExecutionError>,
-    pub origin: ActionOrigin,
+    /// What set the script going. `onScriptFailed` and diagnostics carry its
+    /// `source`.
+    #[serde(flatten)]
+    pub started_by: StartedBy,
+    /// `boot`: the document's own scripts, which started with this one.
     pub phase: ScriptPhase,
     /// Absent reads as `document`: only `detached` changes the routing.
     #[serde(default)]
     pub realm: ScriptRealmKind,
-    /// What started the script, when an action did: `onScriptFailed` and
-    /// diagnostics carry it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source: Option<ActionSource>,
 }
 
 /// A UI effect tagged with the phase that produced it.
@@ -161,13 +211,12 @@ pub struct ScriptCommitSurface {
     pub error: Option<ScriptExecutionError>,
 }
 
-/// `surfaceScriptCommit`'s context.
+/// `surfaceScriptCommit`'s second argument, `StartedBy & { realm }`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ScriptCommitContext {
-    pub origin: ActionOrigin,
+    #[serde(flatten)]
+    pub started_by: StartedBy,
     pub realm: ScriptRealmKind,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source: Option<ActionSource>,
 }
 
 // ── script realms ─────────────────────────────────────────────────────────────
@@ -274,5 +323,24 @@ pub type SubmitResolver = Rc<
     ) -> Result<Promise<ActionSubmitRequest>, Error>,
 >;
 
-/// Put the cursor in the form field named by a script. False means no reachable field.
-pub type FormFocus = Rc<dyn Fn(&str) -> bool>;
+/// `SubmitAnnouncer`: tells the form's listeners about a submit. False when
+/// nobody listens.
+pub type SubmitAnnouncer = Rc<dyn Fn(&ActionSubmitRequest) -> bool>;
+
+/// `PageNavigator`: goes to the page a script asks for, zero-based and
+/// unchecked. False, and it stays, when what started the script may not move
+/// the view (its `view`).
+pub type PageNavigator = Rc<dyn Fn(f64, &StartedBy) -> bool>;
+
+/// `FormFocusRules`: how a script puts the cursor in a field.
+#[derive(Clone)]
+pub struct FormFocusRules {
+    /// `mayMoveView`: whether a field that isn't in view may be brought into
+    /// it, the `goto` rule. Asked only for such a field, since a `report`
+    /// rule then says that it stopped the script.
+    pub may_move_view: Rc<dyn Fn() -> bool>,
+}
+
+/// `FormFocus`: puts the cursor in the field with this full name, as a
+/// script's `field.setFocus()` asks. False when the cursor stays where it is.
+pub type FormFocus = Rc<dyn Fn(&str, &StartedBy, &FormFocusRules) -> bool>;

@@ -16,7 +16,7 @@ use epdf_kernel::engine::decode;
 use epdf_kernel::rt::Promise;
 use epdf_kernel::{AnyPlugin, AnyToken, Controller, Error, Token, define, is_undefined, undefined};
 use plugin_conformance::{
-    Answer, Callback, FunctionTable, Harness, HarnessPlugin, Outcome, not_ported, with_call_signal,
+    Answer, Callback, FunctionTable, Harness, HarnessPlugin, Outcome, with_call_signal,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -51,6 +51,11 @@ fn ignored(answer: Answer) -> Result<(), Error> {
         Answer::Throws(error) => Err(error),
         _ => Ok(()),
     }
+}
+
+/// A callback's answer where the caller reads a boolean.
+fn said_yes(answer: Answer) -> bool {
+    matches!(answer, Answer::Returns(Value::Bool(true)))
 }
 
 fn function_marker() -> Value {
@@ -312,25 +317,23 @@ fn ui_adapter(spec: &Value, h: &Harness) -> Option<Rc<ActionUiAdapter>> {
         return None;
     }
     let member = |key: &str| spec.get(key).map(|s| h.callback(s));
-    let open_uri = member("openUri");
-    let print = member("print");
-    let alert = member("alert");
-    let goto_page = member("goToPage");
     Some(Rc::new(ActionUiAdapter {
-        open_uri: Rc::new(move |uri: &str, options: &UriOptions| match &open_uri {
-            Some(callback) => ignored(callback.call(vec![json!(uri), to_json(options)])),
-            None => Err(Error::named("TypeError", "ports.uiAdapter.openUri is not a function")),
+        open_uri: member("openUri").map(|callback| {
+            Rc::new(move |uri: &str, options: &UriOptions| {
+                ignored(callback.call(vec![json!(uri), to_json(options)]))
+            }) as Rc<dyn Fn(&str, &UriOptions) -> Result<(), Error>>
         }),
-        print: Rc::new(move |ctx: Option<&ActionUiContext>| match &print {
-            Some(callback) => ignored(callback.call(ctx.map(to_json).into_iter().collect())),
-            None => Err(Error::named("TypeError", "adapter.print is not a function")),
+        print: member("print").map(|callback| {
+            Rc::new(move |ctx: Option<&ActionUiContext>| {
+                ignored(callback.call(ctx.map(to_json).into_iter().collect()))
+            }) as Rc<dyn Fn(Option<&ActionUiContext>) -> Result<(), Error>>
         }),
-        alert: alert.map(|callback| {
+        alert: member("alert").map(|callback| {
             Rc::new(move |message: &str, options: &AlertOptions| {
                 ignored(callback.call(vec![json!(message), to_json(options)]))
             }) as Rc<dyn Fn(&str, &AlertOptions) -> Result<(), Error>>
         }),
-        goto_page: goto_page.map(|callback| {
+        goto_page: member("goToPage").map(|callback| {
             Rc::new(move |page: f64, ctx: &ActionUiContext| {
                 ignored(callback.call(vec![json!(page), to_json(ctx)]))
             }) as Rc<dyn Fn(f64, &ActionUiContext) -> Result<(), Error>>
@@ -385,7 +388,9 @@ const MEMBERS: &[&str] = &[
     "registerFormCommitSink",
     "registerFormReader",
     "registerFormFocus",
+    "registerPageNavigator",
     "setSubmitHandler",
+    "registerSubmitAnnouncer",
     "registerSubmitResolver",
     "isScriptingEnabled",
     "scriptRealm",
@@ -393,8 +398,8 @@ const MEMBERS: &[&str] = &[
     "createScratchScriptRealm",
     "surfaceScriptResult",
     "surfaceScriptCommit",
-    "reportPageState",
     "setUiAdapter",
+    "reportPageState",
     "runDocumentVerb",
     "execute",
     "canExecute",
@@ -553,8 +558,8 @@ fn call_actions(
             let sink = callback(0);
             disposer_ref(
                 h,
-                cap.register_form_commit_sink(Rc::new(move |effects: Vec<Value>| {
-                    answer_to(sink.call(vec![Value::Array(effects)]))
+                cap.register_form_commit_sink(Rc::new(move |effects: Vec<Value>, started_by| {
+                    answer_to(sink.call(vec![Value::Array(effects), to_json(started_by)]))
                 })),
             )
         }
@@ -563,19 +568,36 @@ fn call_actions(
             let callback = callback(0);
             disposer_ref(
                 h,
-                cap.register_form_focus(Rc::new(move |name| {
-                    match callback.call(vec![json!(name)]) {
-                        Answer::Returns(value) => value.as_bool().unwrap_or(false),
-                        _ => false,
-                    }
+                cap.register_form_focus(Rc::new(move |name, started_by, rules| {
+                    let args = vec![
+                        json!(name),
+                        to_json(started_by),
+                        json!({ "mayMoveView": function_marker() }),
+                    ];
+                    said_yes(callback.call_asking(args, |member| match member {
+                        "mayMoveView" => json!((rules.may_move_view)()),
+                        other => panic!("[harness] the focus rules have no {other} to ask"),
+                    }))
                 })),
             )
         }
         "registerPageNavigator" => {
-            Outcome::Threw(not_ported("CU-P2", "actions.registerPageNavigator()"))
+            let callback = callback(0);
+            disposer_ref(
+                h,
+                cap.register_page_navigator(Rc::new(move |page, started_by| {
+                    said_yes(callback.call(vec![json!(page), to_json(started_by)]))
+                })),
+            )
         }
         "registerSubmitAnnouncer" => {
-            Outcome::Threw(not_ported("CU-P1", "actions.registerSubmitAnnouncer()"))
+            let callback = callback(0);
+            disposer_ref(
+                h,
+                cap.register_submit_announcer(Rc::new(move |request| {
+                    said_yes(callback.call(vec![to_json(request)]))
+                })),
+            )
         }
         "surfaceScriptResult" => match cap.surface_script_result(&decoded(args, 0)?) {
             Ok(()) => Outcome::undefined(),

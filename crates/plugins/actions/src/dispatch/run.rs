@@ -25,12 +25,12 @@ use crate::contract::{
     ActionExecutorResult, ActionNodeResult, ActionNodeStatus, ActionPolicyDecision,
     ActionResultStatus, UriOptions,
 };
-use crate::external_uri::{DEFAULT_ALLOWED_URI_SCHEMES, sanitize_external_uri};
 use crate::host_contract::{
-    AnnotCommitEntry, AnnotCommitResultEntry, AnnotCommitStatus, FormCommitStatus,
+    AnnotCommitEntry, AnnotCommitResultEntry, AnnotCommitStatus, FormCommitStatus, StartedBy,
 };
 use crate::services::policy::{DOCUMENT_TYPES, Decision, is_print_verb};
 use crate::services::ports::ExecutorKind;
+use crate::services::ui::UriOutcome;
 use crate::services::{Diagnose, DiagnosticPlace, get, node_type, same_number, str_of, truthy};
 use crate::submit::intent::intent_of_payload;
 
@@ -43,6 +43,7 @@ impl ActionsCapability {
     async fn interpret_hide(
         self,
         node: Value,
+        started_by: StartedBy,
         diagnose: Diagnose,
     ) -> Result<(ActionNodeStatus, Option<String>), Error> {
         let hide = get(&node, "hide").and_then(Value::as_bool).unwrap_or(false);
@@ -107,7 +108,7 @@ impl ActionsCapability {
                 .into_iter()
                 .map(|r| json!({ "kind": "setDisplay", "ref": r, "display": display }))
                 .collect();
-            let result = sink(effects)?.await?;
+            let result = sink(effects, &started_by)?.await?;
             if result.status == FormCommitStatus::Failed {
                 let detail = result.error.unwrap_or_else(|| "failed".into());
                 diagnose(ActionDiagnostic::new(
@@ -389,8 +390,10 @@ impl Walk {
                 self.set(index, ActionNodeStatus::Skipped, None);
                 return Ok(());
             }
+            let asks = self.ctx.clone().into();
             let (status, detail) =
-                rt::returned(self.this.clone().interpret_hide(node, diagnose.clone())).await?;
+                rt::returned(self.this.clone().interpret_hide(node, asks, diagnose.clone()))
+                    .await?;
             self.set(index, status, detail);
             if status == ActionNodeStatus::Failed {
                 self.document_failed.set(true);
@@ -493,35 +496,28 @@ impl Walk {
                 self.set(index, status, detail);
             }
             Deferred::External(node) if node_type(&node) == "uri" => {
-                let adapter = self.this.0.ports.ui_adapter.borrow().clone();
-                let Some(adapter) = adapter else {
-                    self.set(index, ActionNodeStatus::NoExecutor, None);
-                    diagnose(ActionDiagnostic::new(
-                        ActionDiagnosticCode::NoAdapter,
-                        "uri: no UI adapter installed",
-                    ));
-                    return Ok(());
+                let options = UriOptions {
+                    is_map: get(&node, "isMap").and_then(Value::as_bool).unwrap_or(false),
+                    origin: self.ctx.origin,
                 };
-                // The TypeScript's default adapter filters the scheme; Rust has
-                // no default adapter, so no adapter ever sees an unsafe URI.
-                let Some(uri) =
-                    sanitize_external_uri(str_of(&node, "uri"), &DEFAULT_ALLOWED_URI_SCHEMES)
-                else {
-                    self.set(index, ActionNodeStatus::Blocked, Some("scheme not allowed".into()));
-                    diagnose(ActionDiagnostic::new(
-                        ActionDiagnosticCode::Blocked,
-                        "uri: scheme not allowed",
-                    ));
-                    return Ok(());
-                };
-                (adapter.open_uri)(
-                    uri,
-                    &UriOptions {
-                        is_map: get(&node, "isMap").and_then(Value::as_bool).unwrap_or(false),
-                        origin: self.ctx.origin,
-                    },
-                )?;
-                self.set(index, ActionNodeStatus::Executed, None);
+                match self.this.0.ui.open_uri(str_of(&node, "uri"), &options)? {
+                    UriOutcome::Opened => self.set(index, ActionNodeStatus::Executed, None),
+                    UriOutcome::Refused => {
+                        let why = "this address must not open";
+                        self.set(index, ActionNodeStatus::Blocked, Some(why.into()));
+                        diagnose(ActionDiagnostic::new(
+                            ActionDiagnosticCode::Blocked,
+                            format!("uri: {why}"),
+                        ));
+                    }
+                    UriOutcome::Nobody => {
+                        self.set(index, ActionNodeStatus::NoExecutor, None);
+                        diagnose(ActionDiagnostic::new(
+                            ActionDiagnosticCode::NoAdapter,
+                            "uri: nobody opens it",
+                        ));
+                    }
+                }
             }
             Deferred::External(_) => {
                 // The Print verb: will-print, the adapter once, did-print.

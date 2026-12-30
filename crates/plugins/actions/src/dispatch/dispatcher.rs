@@ -23,10 +23,9 @@ use super::triggers::plan_page_steps;
 use crate::ActionsCapability;
 use crate::contract::{
     ActionContext, ActionDiagnostic, ActionDiagnosticCode, ActionDispatchResult,
-    ActionExecutedEvent, ActionOrigin, ActionPolicyDecision, ActionResultStatus, ActionSource,
-    ActionStepResult, ActionTreeSource, ActionTrigger, ActionTriggerEvent, ActionTriggerResult,
-    DocumentTriggerEvent, PageEventKind, PartialActionContext, PdfActionTree, event_of,
-    trigger_origin_of,
+    ActionExecutedEvent, ActionOrigin, ActionResultStatus, ActionSource, ActionStepResult,
+    ActionTreeSource, ActionTrigger, ActionTriggerEvent, ActionTriggerResult, DocumentTriggerEvent,
+    PageEventKind, PartialActionContext, PdfActionTree, event_of, trigger_origin_of,
 };
 use crate::services::catalog::doc_event_tree_key;
 use crate::services::policy::Decision;
@@ -156,7 +155,7 @@ impl ActionsCapability {
         let root = get(tree, "root").cloned().unwrap_or(Value::Null);
         matches!(
             self.decision_for(&root, action_ctx.origin),
-            Decision::Policy(ActionPolicyDecision::Allow | ActionPolicyDecision::Adapter)
+            Decision::Policy(decision) if decision.lets()
         )
     }
 

@@ -12,11 +12,11 @@ use serde_json::{Value, json};
 
 use crate::ActionsCapability;
 use crate::contract::{
-    ActionContext, ActionDiagnostic, ActionDiagnosticCode, ActionOrigin, ActionSource,
-    ActionStepResult, ActionTriggerEvent, ActionTriggerResult, ActionUiAdapter, Disposer,
-    DocumentTriggerEvent, OpenSequence, OpenSequenceCompletedEvent,
+    ActionDiagnostic, ActionDiagnosticCode, ActionSource, ActionStepResult, ActionTriggerResult,
+    ActionUiAdapter, Disposer, OpenSequence, OpenSequenceCompletedEvent,
 };
 use crate::dispatch::fold::fold_steps;
+use crate::lifecycle::opening::opening_context;
 use crate::services::{DiagnosticPlace, get, truthy};
 
 impl ActionsCapability {
@@ -30,11 +30,7 @@ impl ActionsCapability {
     pub(crate) async fn run_open_sequence_op(self) -> ActionTriggerResult {
         let mut diagnostics = Vec::new();
         let mut steps: Vec<ActionStepResult> = Vec::new();
-        let lifecycle_ctx = ActionContext {
-            origin: ActionOrigin::Lifecycle,
-            source: ActionSource::Document,
-            event: ActionTriggerEvent::Document { event: DocumentTriggerEvent::Open },
-        };
+        let lifecycle_ctx = opening_context();
         let attempt: Result<(), Error> = async {
             let snapshot = self.read_document_actions().await?.unwrap_or(Value::Null);
             if let Some(destination) = get(&snapshot, "openDestination").filter(|d| truthy(Some(d)))
@@ -102,10 +98,7 @@ impl ActionsCapability {
             self.release_barrier(false);
             return;
         }
-        if self.0.ports.ui_adapter.borrow().is_none()
-            && self.open_sequence_mode() != OpenSequence::Headless
-            && !self.0.saw_user_activity.get()
-        {
+        if self.open_sequence_mode() != OpenSequence::Headless && !self.0.saw_someone.get() {
             return;
         }
         self.0.open_fired.set(true);
@@ -116,12 +109,17 @@ impl ActionsCapability {
             .run(move || Ok(Promise::spawn(async move { Ok(this.run_open_sequence_op().await) })));
     }
 
-    pub(crate) fn note_user_activity(&self) {
-        self.reset_cascade();
-        if !self.0.saw_user_activity.get() {
-            self.0.saw_user_activity.set(true);
+    /// `noteSomeone()`: someone may be looking at the document, so what
+    /// `auto` waits for is here.
+    fn note_someone(&self) {
+        if !self.0.saw_someone.replace(true) {
             self.maybe_fire_open_sequence();
         }
+    }
+
+    pub(crate) fn note_user_activity(&self) {
+        self.reset_cascade();
+        self.note_someone();
     }
 
     /// Claim the one-shot open for a dispatched document-open trigger: false
@@ -135,30 +133,26 @@ impl ActionsCapability {
     }
 
     /// Arm the latch at bring-up: fires now for `headless`, releases the
-    /// barrier for `off`, waits for an adapter or user activity for `auto`.
+    /// barrier for `off`, waits for a sign of someone for `auto`.
     pub(crate) fn arm_open_sequence(&self) {
         self.maybe_fire_open_sequence();
     }
 
-    /// Identity-safe port install: the disposer clears the slot only while
-    /// this adapter is still current; `None` force-clears.
+    /// Install the app's handlers for this document. A handler wins over the
+    /// function the app gave the viewer and over the viewer's own way; one
+    /// left out goes on to them. With several adapters, the newest that has a
+    /// handler runs it, and the disposer takes out this adapter alone.
+    ///
+    /// `None` takes out all of them and turns the viewer's own way off for
+    /// this document: no website, no message, no script that goes to a page.
+    /// A function the app gave the viewer still runs. The disposer turns it on
+    /// again.
+    ///
+    /// Installing an adapter also starts the document's opening actions.
     pub fn set_ui_adapter(&self, adapter: Option<Rc<ActionUiAdapter>>) -> Disposer {
-        *self.0.ports.ui_adapter.borrow_mut() = adapter.clone();
-        // An adapter arriving is the open latch's usual release.
-        if adapter.is_some() {
-            self.maybe_fire_open_sequence();
-        }
-        let weak = self.weak();
-        Rc::new(move || {
-            let Some(this) = ActionsCapability::upgrade(&weak) else { return };
-            let current = match (&*this.0.ports.ui_adapter.borrow(), &adapter) {
-                (Some(a), Some(b)) => Rc::ptr_eq(a, b),
-                (None, None) => true,
-                _ => false,
-            };
-            if current {
-                *this.0.ports.ui_adapter.borrow_mut() = None;
-            }
-        })
+        let Some(adapter) = adapter else { return self.0.ui.turn_off() };
+        let remove = self.0.ui.install(adapter);
+        self.note_someone();
+        remove
     }
 }

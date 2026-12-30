@@ -77,9 +77,9 @@ pub struct ActionAlertOptions {
     pub title: Option<String>,
 }
 
-/// Which optional UI members the handler implements. Without `alert`, a
-/// script alert is suppressed with a diagnostic; without `goto_page`, a
-/// script page change is.
+/// Which optional UI members the handler implements. What a handler leaves
+/// out goes to the one installed before it, and then to the viewer. When
+/// nobody takes it, a diagnostic says so.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct ActionUiSupport {
     /// `true` when the handler implements `alert`.
@@ -90,15 +90,21 @@ pub struct ActionUiSupport {
     pub goto_page: bool,
 }
 
-/// The UI a document's actions reach. A throw propagates into the dispatch.
+/// The app's own UI for one document's actions, over the viewer's way. A
+/// throw propagates into the dispatch.
 #[uniffi::export(with_foreign)]
 pub trait ActionUiHandler: Send + Sync {
-    /// Already through the scheme allowlist (http, https, mailto, tel), but
-    /// still document-supplied: treat it as untrusted.
+    /// Open a website. `uri` is complete (`www.acme.com` arrives as
+    /// `https://www.acme.com`) and has an allowed scheme (http, https,
+    /// mailto, tel). It is still document-supplied: treat it as untrusted.
     fn open_uri(&self, uri: String, options: ActionUriOptions) -> Result<(), HostError>;
-    /// The Named Print verb and script `print()`.
+    /// Print the document. `context` is absent for the document's own print
+    /// action, which the `print` rule already let through. A script's
+    /// `print()` always arrives, whatever that rule says, also one nobody
+    /// asked for: look at `context.origin` before you print.
     fn print(&self, context: Option<ActionUiContext>) -> Result<(), HostError>;
-    /// Show a script's alert with `message`.
+    /// Show a script's alert with `message`, also one nobody asked for:
+    /// `options.origin` says what started the script.
     fn alert(&self, message: String, options: ActionAlertOptions) -> Result<(), HostError>;
     /// `page` is what the script asked for, zero-based and unchecked.
     fn goto_page(&self, page: f64, context: ActionUiContext) -> Result<(), HostError>;
@@ -141,7 +147,7 @@ fn ui_adapter(
             h.goto_page(page, context.clone()).map_err(Error::from)
         }) as GotoPage
     });
-    plugin::ActionUiAdapter { open_uri, print, alert, goto_page }
+    plugin::ActionUiAdapter { open_uri: Some(open_uri), print: Some(print), alert, goto_page }
 }
 
 /// A submitted value: a string, a list (multi-select), or name only.
@@ -223,7 +229,7 @@ fn bad_entry(name: &str, value: &Value) -> Error {
         .with("code", "invalid-state")
 }
 
-/// Sink 1 of the submit chain. Return to accept (the network call is yours,
+/// The app's own handler for submits. Return to accept (the network call is yours,
 /// and its outcome is yours to report); throw to fail the node.
 #[uniffi::export(with_foreign)]
 pub trait ActionSubmitHandler: Send + Sync {
@@ -309,7 +315,12 @@ impl ActionsHandle {
             .await
     }
 
-    /// `None` uninstalls. Installing one releases an `auto` open sequence.
+    /// Install the app's UI for this document. With several, the newest that
+    /// implements a member runs it, and `unregister` takes out this one alone.
+    /// Installing one releases an `auto` open sequence.
+    ///
+    /// `None` takes out all of them, and turns the viewer's own way off for
+    /// this document until the registration it returns is unregistered.
     pub async fn set_ui_adapter(
         &self,
         handler: Option<Arc<dyn ActionUiHandler>>,

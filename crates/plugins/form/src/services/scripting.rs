@@ -12,6 +12,7 @@ use epdf_acrojs::{ScriptDiagnostic, ScriptExecutionError};
 use epdf_kernel::Error;
 use epdf_plugin_actions::{
     ActionOrigin, PhasedUiEffect, ScriptCommitContext, ScriptCommitSurface, ScriptRealmKind,
+    StartedBy,
 };
 use serde_json::Value;
 
@@ -164,8 +165,10 @@ impl crate::controller::Core {
             diagnostics: result.diagnostics.to_vec(),
             error: result.error.cloned(),
         };
-        let context =
-            ScriptCommitContext { origin, realm: ScriptRealmKind::Document, source: None };
+        let context = ScriptCommitContext {
+            started_by: StartedBy::origin(origin),
+            realm: ScriptRealmKind::Document,
+        };
         actions.surface_script_commit(&commit, &context)
     }
 }

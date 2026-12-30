@@ -92,7 +92,7 @@ impl Core {
         // Script form effects are written through this plugin, which owns
         // the fields, and scripts read the form as the user sees it.
         let me = self.weak();
-        let sink: FormCommitSink = Rc::new(move |effects| match me.upgrade() {
+        let sink: FormCommitSink = Rc::new(move |effects, _| match me.upgrade() {
             Some(core) => Ok(core.commit_script_form_effects(effects)),
             None => Err(Error::new("[form] the document closed")),
         });
@@ -101,7 +101,7 @@ impl Core {
         let me = self.weak();
         let reader: FormReader = Rc::new(move || me.upgrade().and_then(|core| core.get_snapshot()));
         let focus_core = self.weak();
-        let off = actions.register_form_focus(Rc::new(move |name| {
+        let off = actions.register_form_focus(Rc::new(move |name, _, _| {
             focus_core
                 .upgrade()
                 .is_some_and(|core| core.focus(&crate::engine::to_field_ref(name), None))

@@ -1,16 +1,19 @@
-//! `submit/perform.ts`: the one submit door. Sink order: the embedder's
-//! handler (explicit beats ambient; detached-promise contract), then the
-//! document's home (`doc.forms.submit`, awaited), then blocked. Never a
-//! network call from this plugin.
+//! `submit/perform.ts`: the one submit door. Once the values are in, the
+//! form plugin's `onSubmitted` fires, whoever takes them besides its
+//! listeners: the app's handler (its promise is not awaited), else the
+//! document's home (`doc.forms.submit`, awaited). With no handler, no home
+//! and no listener the submit is blocked. Never a network call from this
+//! plugin.
 
 use epdf_kernel::rt;
 
 use super::intent::{iso_string, to_form_submission_request};
 use crate::ActionsCapability;
 use crate::contract::{
-    ActionContext, ActionDiagnostic, ActionDiagnosticCode, ActionNodeStatus, ActionPolicyDecision,
-    SubmitHandlerContext, SubmitIntent, SubmitToDocumentHome,
+    ActionContext, ActionDiagnostic, ActionDiagnosticCode, ActionNodeStatus, SubmitHandlerContext,
+    SubmitIntent, SubmitToDocumentHome,
 };
+use crate::services::policy::Rule;
 use crate::services::{Diagnose, DiagnosticPlace};
 
 impl ActionsCapability {
@@ -30,18 +33,7 @@ impl ActionsCapability {
         action_ctx: ActionContext,
         diagnose: Diagnose,
     ) -> (ActionNodeStatus, Option<String>) {
-        let decision = self.current_policy().submit_form.get(action_ctx.origin);
-        if !matches!(decision, ActionPolicyDecision::Adapter | ActionPolicyDecision::Allow) {
-            // `block` refuses quietly; `report` says so.
-            if decision == ActionPolicyDecision::Report {
-                diagnose(ActionDiagnostic::new(
-                    ActionDiagnosticCode::Blocked,
-                    format!(
-                        "submit-form: policy 'report' for origin '{}'",
-                        action_ctx.origin.as_str()
-                    ),
-                ));
-            }
+        if !self.permits(Rule::SubmitForm, action_ctx.origin, &diagnose) {
             return (ActionNodeStatus::Blocked, None);
         }
         let resolver = self.0.ports.submit_resolver.borrow().clone();
@@ -67,6 +59,8 @@ impl ActionsCapability {
                 return (ActionNodeStatus::Failed, Some(detail));
             }
         };
+        let announcer = self.0.ports.submit_announcer.borrow().clone();
+        let heard = announcer.is_some_and(|announce| announce(&request));
         let home: Option<SubmitToDocumentHome> = match self.doc() {
             Ok(doc) if doc.has("forms.submit") => {
                 let (this, request) = (self.clone(), request.clone());
@@ -134,9 +128,12 @@ impl ActionsCapability {
                 }
             };
         }
+        if heard {
+            return (ActionNodeStatus::Executed, None);
+        }
         diagnose(ActionDiagnostic::new(
             ActionDiagnosticCode::NoSubmitSink,
-            "submit-form: no handler installed and the document has no submit-capable home",
+            "submit-form: nobody listens to the form's onSubmitted, and the document has no submit-capable home",
         ));
         (ActionNodeStatus::Blocked, Some("no submit sink".into()))
     }

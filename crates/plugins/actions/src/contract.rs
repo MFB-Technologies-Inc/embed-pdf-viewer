@@ -591,18 +591,19 @@ pub struct ActionTriggerResult {
 
 // ── policy ────────────────────────────────────────────────────────────────────
 
-/// What the policy does with an action type from one origin.
+/// `ActionPolicyDecision`: what a rule decides.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 #[serde(rename_all = "camelCase")]
 pub enum ActionPolicyDecision {
-    /// Run it.
+    /// Let it happen: the viewer goes to the page, prints, shows the message, opens the website,
+    /// or submits the form.
     Allow,
-    /// Send it to its port: the UI handler, or for a form submit, the submit chain.
+    /// The same as `Allow`. Write `Allow`.
     Adapter,
-    /// Record it as blocked without running it.
+    /// Stop it, and say so with a diagnostic.
     Report,
-    /// Refuse it quietly, with no diagnostic (unlike `Report`).
+    /// Stop it quietly.
     Block,
 }
 
@@ -666,30 +667,44 @@ pub struct PartialActionPolicyRow {
     pub lifecycle: Option<ActionPolicyDecision>,
 }
 
-/// The policy per action type and origin. Remote go-to, embedded go-to, launch, media and
-/// import-data actions never run and aren't configurable.
+/// `ActionPolicy`: the rules, one row per kind of thing a document can do, each with a decision
+/// per origin.
+///
+/// What a document asks of the viewer (`goto`, `print`, `submit-form`, `alert`) follows its row
+/// whoever asks: an action of the document or one of its scripts. The app's own UI handler is the
+/// exception: it gets every request a script makes, and decides for itself. What a script changes
+/// in the document, such as a field it resets or hides, belongs to running the script and follows
+/// `javascript`.
+///
+/// Starting a program, opening another file, playing media and importing data never happen, and a
+/// script never opens a website. No rule changes that.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct ActionPolicy {
-    /// Go-to actions within the document.
+    /// Going to a page or a destination, also from a script.
     pub goto: ActionPolicyRow,
-    /// Named verbs such as `NextPage`, apart from `Print`.
+    /// The next, previous, first and last page.
     pub named: ActionPolicyRow,
-    /// Hide and show actions.
+    /// Showing or hiding form fields and annotations.
     pub hide: ActionPolicyRow,
     /// Form reset actions.
     #[serde(rename = "reset-form")]
     pub reset_form: ActionPolicyRow,
     /// JavaScript actions.
     pub javascript: ActionPolicyRow,
-    /// Link actions to a URI.
+    /// Opening a website.
     pub uri: ActionPolicyRow,
-    /// The Named `Print` verb.
+    /// Printing the document: the Named `Print` action, and a script's `print()` where the viewer
+    /// has a printer. Without one, the app's UI handler gets a script's request whatever this says.
     pub print: ActionPolicyRow,
-    /// Form submit actions. By default only user actions submit; hover and lifecycle submits stay
-    /// blocked.
+    /// Submitting the form: the submit action and a script's `submitForm()`. By default only a
+    /// user action submits.
     #[serde(rename = "submit-form")]
     pub submit_form: ActionPolicyRow,
+    /// Showing a script's message (`app.alert()`). A stored policy without this row reads as one
+    /// with the default row.
+    #[serde(default = "crate::services::policy::default_alert_row")]
+    pub alert: ActionPolicyRow,
 }
 
 impl ActionPolicy {
@@ -704,6 +719,7 @@ impl ActionPolicy {
             "uri" => &self.uri,
             "print" => &self.print,
             "submit-form" => &self.submit_form,
+            "alert" => &self.alert,
             _ => return None,
         })
     }
@@ -746,6 +762,10 @@ pub struct ActionPolicyPatch {
     #[serde(rename = "submit-form", default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "uniffi", uniffi(default = None))]
     pub submit_form: Option<PartialActionPolicyRow>,
+    /// Changes to the alert row. When absent, it stays as it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "uniffi", uniffi(default = None))]
+    pub alert: Option<PartialActionPolicyRow>,
 }
 
 /// A change to the `triggers` setting: only the families it names.
@@ -965,18 +985,26 @@ pub struct AlertOptions {
     pub title: Option<String>,
 }
 
-/// The UI port. Identity is the `Rc`: a disposer clears the slot only while
-/// the same adapter is installed. `Err` is a throw, which propagates.
+/// `ActionUiAdapter`: the app's own handlers for one document, over the
+/// viewer's way. A handler left out goes on to the adapter installed before,
+/// and then to the viewer. `Err` is a throw, which propagates.
+///
+/// The TypeScript deprecates it for the viewer's own `openUri` and `alert`
+/// ([`AppFunctions`](epdf_kernel::AppFunctions)), which serve every document.
+#[derive(Clone, Default)]
 pub struct ActionUiAdapter {
-    /// A link the document asked to open. The dispatcher has already
-    /// passed it through [`sanitize_external_uri`](crate::sanitize_external_uri)
-    /// with the default allowlist (http, https, mailto, tel), but the string
-    /// is still document-supplied: treat it as untrusted.
-    pub open_uri: Rc<dyn Fn(&str, &UriOptions) -> Result<(), Error>>,
-    /// The Named Print verb and script `print()`; `None` when the TypeScript
-    /// calls `print()` with no context.
-    pub print: Rc<dyn Fn(Option<&ActionUiContext>) -> Result<(), Error>>,
+    /// Opens the address of a URI action: one the host's platform lets open,
+    /// complete (`www.acme.com` arrives as `https://www.acme.com`). It is
+    /// still document-supplied: treat it as untrusted.
+    pub open_uri: Option<Rc<dyn Fn(&str, &UriOptions) -> Result<(), Error>>>,
+    /// The Named Print verb and script `print()`, where the kernel has no
+    /// printer. The context is `None` for the verb, which the `print` rule
+    /// already let through. Every script's request comes here whatever that
+    /// rule says, so look at the context's `origin`.
+    pub print: Option<Rc<dyn Fn(Option<&ActionUiContext>) -> Result<(), Error>>>,
+    /// Shows a script's message, also one nobody asked for.
     pub alert: Option<Rc<dyn Fn(&str, &AlertOptions) -> Result<(), Error>>>,
+    /// A script's `this.pageNum = n`, zero-based.
     pub goto_page: Option<Rc<dyn Fn(f64, &ActionUiContext) -> Result<(), Error>>>,
 }
 
@@ -1028,7 +1056,7 @@ pub struct SubmitHandlerContext {
     pub submit_to_document_home: Option<SubmitToDocumentHome>,
 }
 
-/// Sink 1 of the chain. `Ok(None)` is synchronous acceptance; `Ok(Some)` a
+/// The app's own handler for submits. `Ok(None)` is synchronous acceptance; `Ok(Some)` a
 /// promise the dispatcher detaches; `Err` a synchronous throw.
 pub type ActionSubmitHandler =
     Rc<dyn Fn(&ActionSubmitRequest, SubmitHandlerContext) -> Result<Option<Promise<Value>>, Error>>;

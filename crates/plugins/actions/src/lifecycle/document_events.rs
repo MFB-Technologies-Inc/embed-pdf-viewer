@@ -17,12 +17,14 @@ use serde_json::Value;
 use crate::ActionsCapability;
 use crate::contract::{
     ActionContext, ActionDiagnostic, ActionDiagnosticCode, ActionNodeStatus, ActionOrigin,
-    ActionPolicyDecision, ActionSource, ActionStepResult, ActionTriggerEvent, ActionTriggerResult,
+    ActionSource, ActionStepResult, ActionTriggerEvent, ActionTriggerResult, ActionUiAdapter,
     ActionUiContext, DocumentTriggerEvent, DocumentVerb,
 };
 use crate::dispatch::dispatcher::cancelled;
 use crate::dispatch::fold::fold_steps;
+use crate::lifecycle::opening::origin_of_request;
 use crate::services::catalog::doc_event_tree_key;
+use crate::services::policy::Rule;
 use crate::services::{Diagnose, DiagnosticPlace, get, truthy};
 
 /// An `async` function's `return promise`: resolved through the promise's
@@ -87,10 +89,14 @@ impl ActionsCapability {
     /// from the actions plane) go through here. While the latch is held a
     /// nested request is suppressed with `reentrant-print`.
     ///
-    /// With the kernel's print, a user's request starts it and returns; a
-    /// hover or lifecycle request never opens the dialog. Without a printer:
-    /// will-print, the adapter exactly once, did-print, with the latch reset
-    /// on every path. An adapter throw skips did-print.
+    /// With the kernel's print, a request starts it and returns. The runner
+    /// applied the `print` rule to the verb; a script's request
+    /// (`ui_context`) meets it here.
+    ///
+    /// Without a printer: will-print, the adapter's `print` exactly once,
+    /// did-print, with the latch reset on every path. The adapter gets every
+    /// script's request and decides for itself. An adapter throw skips
+    /// did-print.
     pub(crate) async fn fire_print_through_adapter(
         self,
         ui_context: Option<ActionUiContext>,
@@ -113,14 +119,9 @@ impl ActionsCapability {
         let printer = self.0.document_print.clone();
         if (printer.available)() {
             if let Some(ui) = &ui_context
-                && ui.origin != ActionOrigin::User
+                && !self.permits(Rule::Print, origin_of_request(ui), &diagnose)
             {
-                let origin = ui.origin.as_str();
-                diagnose(ActionDiagnostic::new(
-                    ActionDiagnosticCode::Blocked,
-                    format!("print: a {origin} request never prints"),
-                ));
-                return Ok((ActionNodeStatus::Blocked, Some(format!("{origin} print request"))));
+                return Ok((ActionNodeStatus::Blocked, None));
             }
             let started = (printer.start)();
             let diagnose = diagnose.clone();
@@ -134,21 +135,8 @@ impl ActionsCapability {
             });
             return Ok((ActionNodeStatus::Executed, None));
         }
-        // M14: a script's print() is not a dispatched node, so the print row
-        // has not been consulted yet; the dispatch path (no context) already
-        // was. The printer path above refuses every non-user request itself.
-        if let Some(ui) = &ui_context {
-            let decision = self.current_policy().print.get(ui.origin);
-            if matches!(decision, ActionPolicyDecision::Block | ActionPolicyDecision::Report) {
-                let decision = decision.as_str();
-                diagnose(ActionDiagnostic::new(
-                    ActionDiagnosticCode::Blocked,
-                    format!("print: policy '{decision}' for origin '{}'", ui.origin.as_str()),
-                ));
-                return Ok((ActionNodeStatus::Blocked, Some(format!("policy '{decision}'"))));
-            }
-        }
-        if self.0.ports.ui_adapter.borrow().is_none() {
+        let printer = |adapter: &ActionUiAdapter| adapter.print.clone();
+        if self.0.ui.adapter_with(printer).is_none() {
             diagnose(ActionDiagnostic::new(
                 ActionDiagnosticCode::NoAdapter,
                 "print: no UI adapter installed",
@@ -162,14 +150,13 @@ impl ActionsCapability {
                     .run_doc_event_tree_safe(DocumentTriggerEvent::WillPrint, diagnose.clone()),
             )
             .await;
-            let adapter = self.0.ports.ui_adapter.borrow().clone();
-            let Some(adapter) = adapter else {
+            let Some(print) = self.0.ui.adapter_with(printer) else {
                 return Ok((
                     ActionNodeStatus::NoExecutor,
                     Some("UI adapter uninstalled mid-print".into()),
                 ));
             };
-            (adapter.print)(ui_context.as_ref())?;
+            print(ui_context.as_ref())?;
             rt::returned(
                 self.clone()
                     .run_doc_event_tree_safe(DocumentTriggerEvent::DidPrint, diagnose.clone()),
@@ -300,15 +287,11 @@ mod tests {
     use serde_json::json;
 
     use crate::contract::{
-        ACTIONS, ActionDiagnostic, ActionNodeStatus, ActionOrigin, ActionPolicyDecision,
-        ActionPolicyPatch, ActionUiAdapter, ActionUiContext, ActionsConfig, ActionsSettingsPatch,
-        OpenSequence, PartialActionPolicyRow, ScriptPhase,
+        ACTIONS, ActionDiagnostic, ActionDiagnosticCode, ActionNodeStatus, ActionOrigin,
+        ActionPolicyDecision, ActionPolicyPatch, ActionUiAdapter, ActionUiContext, ActionsConfig,
+        ActionsSettingsPatch, OpenSequence, PartialActionPolicyRow, ScriptPhase,
     };
     use crate::{ActionsCapability, actions_plugin};
-
-    fn opened() -> (Kernel, ActionsCapability) {
-        opened_with(KernelOptions::default())
-    }
 
     fn opened_with(options: KernelOptions) -> (Kernel, ActionsCapability) {
         rt::reset();
@@ -421,41 +404,17 @@ mod tests {
         assert_eq!(log.borrow().last().map(String::as_str), Some("printed"), "{:?}", log.borrow());
     }
 
-    #[test]
-    fn m14_a_script_print_reads_the_print_row_with_these_words() {
-        let (_kernel, actions) = opened();
-        let _adapter = actions.set_ui_adapter(Some(Rc::new(ActionUiAdapter {
-            open_uri: Rc::new(|_, _| Ok(())),
-            print: Rc::new(|_| Ok(())),
-            alert: None,
-            goto_page: None,
-        })));
-
-        let (outcome, said) = script_print(&actions, ActionOrigin::Lifecycle);
-        assert_eq!(outcome, (ActionNodeStatus::Blocked, Some("policy 'block'".into())));
-        assert_eq!(messages(&said), ["print: policy 'block' for origin 'lifecycle'"]);
-
-        let row = |user| ActionsSettingsPatch {
-            policy: Some(ActionPolicyPatch {
-                print: Some(PartialActionPolicyRow { user: Some(user), ..Default::default() }),
-                ..Default::default()
-            }),
-            ..Default::default()
+    /// Every row `decision`, for `print`.
+    fn print_rule(decision: ActionPolicyDecision) -> ActionsSettingsPatch {
+        let row = PartialActionPolicyRow {
+            user: Some(decision),
+            hover: Some(decision),
+            lifecycle: Some(decision),
         };
-        actions.update_settings(&row(ActionPolicyDecision::Block));
-        let (outcome, said) = script_print(&actions, ActionOrigin::User);
-        assert_eq!(outcome, (ActionNodeStatus::Blocked, Some("policy 'block'".into())));
-        assert_eq!(messages(&said), ["print: policy 'block' for origin 'user'"]);
-
-        actions.update_settings(&row(ActionPolicyDecision::Report));
-        let (outcome, said) = script_print(&actions, ActionOrigin::User);
-        assert_eq!(outcome, (ActionNodeStatus::Blocked, Some("policy 'report'".into())));
-        assert_eq!(messages(&said), ["print: policy 'report' for origin 'user'"]);
-
-        actions.update_settings(&row(ActionPolicyDecision::Adapter));
-        let (outcome, said) = script_print(&actions, ActionOrigin::User);
-        assert_eq!(outcome, (ActionNodeStatus::Executed, None));
-        assert!(said.is_empty());
+        ActionsSettingsPatch {
+            policy: Some(ActionPolicyPatch { print: Some(row), ..Default::default() }),
+            ..Default::default()
+        }
     }
 
     /// A printer that logs what it stages and prints, and whether the
@@ -519,13 +478,11 @@ mod tests {
         let adapter_prints = Rc::new(RefCell::new(0));
         let count = adapter_prints.clone();
         let _adapter = actions.set_ui_adapter(Some(Rc::new(ActionUiAdapter {
-            open_uri: Rc::new(|_, _| Ok(())),
-            print: Rc::new(move |_| {
+            print: Some(Rc::new(move |_| {
                 *count.borrow_mut() += 1;
                 Ok(())
-            }),
-            alert: None,
-            goto_page: None,
+            })),
+            ..Default::default()
         })));
         let (outcome, said) = script_print(&actions, ActionOrigin::User);
         assert_eq!(outcome, (ActionNodeStatus::Executed, None));
@@ -553,54 +510,108 @@ mod tests {
         assert_eq!(outcome, (ActionNodeStatus::Executed, None));
         assert_eq!(*log.borrow(), ["stage 0"]);
         let [diagnostic] = said.as_slice() else { panic!("{said:?}") };
-        assert_eq!(diagnostic.code, crate::contract::ActionDiagnosticCode::TriggerFailed);
+        assert_eq!(diagnostic.code, ActionDiagnosticCode::TriggerFailed);
         assert_eq!(diagnostic.message, "print: the printer is offline");
         assert!(!actions.0.print_latch.get());
     }
 
+    const ORIGINS: [ActionOrigin; 3] =
+        [ActionOrigin::User, ActionOrigin::Hover, ActionOrigin::Lifecycle];
+
     #[test]
-    fn m14_with_a_printer_a_non_user_print_request_never_prints() {
-        // document-events.ts: `if (uiContext && uiContext.origin !== 'user')`
-        // diagnoses `print: a <origin> request never prints`, blocked.
+    fn with_a_printer_the_print_rule_decides_for_every_origin() {
+        // document-events.ts firePrintThroughAdapter: `permits('print', ...)`
+        // stands before documentPrint.start().
         let (_kernel, actions, log) = with_printer();
-        for origin in [ActionOrigin::Lifecycle, ActionOrigin::Hover] {
+        // By default only a click prints, and the rest is stopped quietly.
+        for origin in ORIGINS {
             let (outcome, said) = script_print(&actions, origin);
-            let name = origin.as_str();
-            assert_eq!(outcome, (ActionNodeStatus::Blocked, Some(format!("{name} print request"))));
-            assert_eq!(messages(&said), [format!("print: a {name} request never prints").as_str()]);
+            let prints = origin == ActionOrigin::User;
+            let status =
+                if prints { ActionNodeStatus::Executed } else { ActionNodeStatus::Blocked };
+            assert_eq!(outcome, (status, None), "{origin:?}");
+            assert!(said.is_empty(), "{said:?}");
+            assert_eq!(log.take().len(), if prints { 3 } else { 0 });
         }
-        assert!(log.borrow().is_empty(), "{:?}", log.borrow());
+        for origin in ORIGINS {
+            for decision in [ActionPolicyDecision::Allow, ActionPolicyDecision::Adapter] {
+                actions.update_settings(&print_rule(decision));
+                let (outcome, said) = script_print(&actions, origin);
+                assert_eq!(outcome, (ActionNodeStatus::Executed, None), "{origin:?}");
+                assert!(said.is_empty(), "{said:?}");
+                assert_eq!(log.take(), ["stage 0", "print latch=Some(true)", "dispose"]);
+            }
+            actions.update_settings(&print_rule(ActionPolicyDecision::Block));
+            let (outcome, said) = script_print(&actions, origin);
+            assert_eq!(outcome, (ActionNodeStatus::Blocked, None));
+            assert!(said.is_empty(), "{said:?}");
+
+            actions.update_settings(&print_rule(ActionPolicyDecision::Report));
+            let (outcome, said) = script_print(&actions, origin);
+            assert_eq!(outcome, (ActionNodeStatus::Blocked, None));
+            let name = origin.as_str();
+            assert_eq!(
+                messages(&said),
+                [format!("print: policy 'report' for origin '{name}'").as_str()]
+            );
+            assert!(log.take().is_empty());
+        }
     }
 
     #[test]
-    fn with_a_printer_a_form_pipeline_print_effect_prints_for_the_user_only() {
-        // scripting/surface.ts:85-97.
-        use crate::host_contract::{ScriptRealmKind, ScriptSurfaceResult};
+    fn with_a_printer_a_start_up_scripts_print_never_counts_as_the_users() {
         let (_kernel, actions, log) = with_printer();
-        let suppressed: Rc<RefCell<Vec<String>>> = Rc::default();
-        let sink = suppressed.clone();
-        let _off = actions.on_script_diagnostic_reported(move |d| {
-            sink.borrow_mut().push(d.message.clone());
+        let ui = ActionUiContext { origin: ActionOrigin::User, phase: ScriptPhase::Boot };
+        let outcome =
+            Promise::spawn(actions.clone().fire_print_through_adapter(Some(ui), Rc::new(|_| {})));
+        rt::run_until_stalled();
+        assert_eq!(outcome.peek().unwrap().unwrap(), (ActionNodeStatus::Blocked, None));
+        surface_print(&actions, ActionOrigin::User, ScriptPhase::Boot);
+        assert!(log.borrow().is_empty(), "{:?}", log.borrow());
+    }
+
+    /// A print a script of the form pipeline asks for.
+    fn surface_print(actions: &ActionsCapability, origin: ActionOrigin, phase: ScriptPhase) {
+        use crate::host_contract::{ScriptRealmKind, ScriptSurfaceResult, StartedBy};
+        actions
+            .surface_script_result(&ScriptSurfaceResult {
+                ui_effects: vec![epdf_acrojs::ScriptUiEffect::Print],
+                diagnostics: vec![],
+                error: None,
+                started_by: StartedBy::origin(origin),
+                phase,
+                realm: ScriptRealmKind::Document,
+            })
+            .unwrap();
+        rt::run_until_stalled();
+    }
+
+    #[test]
+    fn with_a_printer_a_form_scripts_print_follows_the_print_rule() {
+        // surface.ts: `permits('print', ...)` before documentPrint.start().
+        let (_kernel, actions, log) = with_printer();
+        let codes: Rc<RefCell<Vec<ActionDiagnosticCode>>> = Rc::default();
+        let seen = codes.clone();
+        let _off = actions.on_diagnostic_reported(move |event| {
+            seen.borrow_mut().push(event.code);
             Ok(())
         });
-        let result = |origin| ScriptSurfaceResult {
-            ui_effects: vec![epdf_acrojs::ScriptUiEffect::Print],
-            diagnostics: vec![],
-            error: None,
-            origin,
-            phase: ScriptPhase::User,
-            realm: ScriptRealmKind::Document,
-            source: None,
-        };
-        actions.surface_script_result(&result(ActionOrigin::Lifecycle)).unwrap();
-        rt::run_until_stalled();
-        assert_eq!(
-            *suppressed.borrow(),
-            ["script print request from a lifecycle event suppressed"]
-        );
+        for origin in ORIGINS {
+            surface_print(&actions, origin, ScriptPhase::User);
+        }
+        assert_eq!(*log.borrow(), ["stage 0", "print latch=Some(true)", "dispose"]);
+        assert!(codes.borrow().is_empty());
+        log.borrow_mut().clear();
+
+        actions.update_settings(&print_rule(ActionPolicyDecision::Report));
+        for origin in ORIGINS {
+            surface_print(&actions, origin, ScriptPhase::User);
+        }
         assert!(log.borrow().is_empty());
-        actions.surface_script_result(&result(ActionOrigin::User)).unwrap();
-        rt::run_until_stalled();
+        assert_eq!(*codes.borrow(), [ActionDiagnosticCode::Blocked; 3]);
+
+        actions.update_settings(&print_rule(ActionPolicyDecision::Allow));
+        surface_print(&actions, ActionOrigin::Lifecycle, ScriptPhase::User);
         assert_eq!(*log.borrow(), ["stage 0", "print latch=Some(true)", "dispose"]);
     }
 

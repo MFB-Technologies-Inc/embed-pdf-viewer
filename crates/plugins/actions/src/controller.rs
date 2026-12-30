@@ -30,6 +30,7 @@ use crate::host_contract::{PageStateReport, ScriptRealmTarget};
 use crate::lifecycle::page_lifecycle::LastEmitted;
 use crate::scripting::environment::ScriptRealmFactory;
 use crate::services::ports::Ports;
+use crate::services::ui::ActionUi;
 use crate::services::{DocumentPrint, Events};
 use crate::settings::IdentityTable;
 
@@ -46,7 +47,10 @@ pub(crate) struct Inner {
     pub(crate) environment: JavaScriptConfig,
     // ── services ──
     pub(crate) events: Events,
-    pub(crate) ports: Ports,
+    pub(crate) ports: Rc<Ports>,
+    /// Who opens an address, shows a message or moves the view: the app's
+    /// adapter, or the viewer.
+    pub(crate) ui: ActionUi,
     /// The one serial queue every dispatch, verb and open sequence rides.
     pub(crate) queue: SerialQueue,
     /// The JS nodes run in the current queue operation.
@@ -72,12 +76,13 @@ pub(crate) struct Inner {
     pub(crate) cascade_rounds: Cell<f64>,
     // ── lifecycle/open-sequence ──
     pub(crate) open_fired: Cell<bool>,
-    pub(crate) saw_user_activity: Cell<bool>,
+    pub(crate) saw_someone: Cell<bool>,
 }
 
 /// `ActionsCapability` and `ActionsHostCapability`: one runtime object. The
 /// host members (`register_*_commit_sink`, `register_form_reader`,
-/// `register_submit_resolver`, `script_realm`,
+/// `register_form_focus`, `register_page_navigator`,
+/// `register_submit_resolver`, `register_submit_announcer`, `script_realm`,
 /// `create_detached_script_realm`, `surface_script_*`,
 /// `report_page_state`) are for sibling plugins, not applications. Cheap to
 /// clone; clones are the same instance.
@@ -193,6 +198,7 @@ pub(crate) fn create_actions_controller(
     let settings = cx.settings()?;
     table.watch(&settings.store);
     let events = Events::new(&cx);
+    let ports = Rc::new(Ports::default());
     let environment = config.javascript.clone().unwrap_or_default();
     let queue = cx.serial_queue("actions");
     // `javascript.enabled`, as it is when the document opens, decides
@@ -212,7 +218,8 @@ pub(crate) fn create_actions_controller(
             table,
             environment,
             events,
-            ports: Ports::default(),
+            ui: ActionUi::new(cx.clone(), ports.clone()),
+            ports,
             queue,
             script_nodes: Cell::new(0.0),
             catalog: RefCell::new(None),
@@ -227,7 +234,7 @@ pub(crate) fn create_actions_controller(
             last_emitted: RefCell::new(LastEmitted::default()),
             cascade_rounds: Cell::new(0.0),
             open_fired: Cell::new(false),
-            saw_user_activity: Cell::new(false),
+            saw_someone: Cell::new(false),
         }
     });
     let this = ActionsCapability(inner);
@@ -260,8 +267,7 @@ impl ActionsCapability {
         }));
         self.0.cx.listen(unsubscribe);
         // Fires the open sequence at once for 'headless', releases the page
-        // barrier for 'off', and waits for an adapter or user activity for
-        // 'auto'.
+        // barrier for 'off', and waits for a sign of someone for 'auto'.
         self.arm_open_sequence();
         // The document's save actions (/WS, /DS) run around every download
         // of its file, so what WillSave changes is in the bytes. A save's

@@ -1,14 +1,15 @@
 //! `services/`: the plugin-private services every area is built on (the
 //! settings, the events, the policy decision, the registration ports, the
-//! serial queue, the catalog read, the form, session authority, the
-//! kernel's print and the print latch). The queue, the script-node
-//! aggregate and the print latch are fields of
+//! serial queue, the catalog read, the form, session authority, the UI an
+//! action may need, the kernel's print and the print latch). The queue, the
+//! script-node aggregate and the print latch are fields of
 //! [`crate::controller::Inner`]; the rest have modules or helpers here.
 
 pub mod annotation_rows;
 pub mod catalog;
 pub mod policy;
 pub mod ports;
+pub mod ui;
 
 use std::cell::RefCell;
 use std::rc::Rc;
