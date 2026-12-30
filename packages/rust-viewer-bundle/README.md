@@ -27,7 +27,10 @@ Give `#viewer` a height. `createViewer` takes every `EmbedPDF.init` option (`the
 
 An `<embedpdf-viewer src="/report.pdf">` in the page's HTML works too, once the page imports the
 bundle. The import starts loading the kernel right away, so a page that shows no viewer still
-downloads it. If the kernel can't load, the console says why, and the next `createViewer` tries again.
+downloads it. To hear `epdf:ready` from such an element, `await initKernel()` and add the listener before
+you await anything else, or the event can be over. If the kernel can't load, the console says why, and the
+next `createViewer` fetches its wasm again. When a chunk of the viewer's own is what failed, reload the
+page: the browser can keep that failure for as long as the page lives.
 
 Assets resolve relative to the bundle (`new URL(..., import.meta.url)`), so Vite, webpack 5 and
 Rspack emit them into the app's build, and a plain `<script type="module">` works when `dist/` is

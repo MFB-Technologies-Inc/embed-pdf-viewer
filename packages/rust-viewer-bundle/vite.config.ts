@@ -88,6 +88,8 @@ const DEFINE_ELEMENT = `if (typeof customElements !== 'undefined' && !customElem
   customElements.define('embedpdf-viewer', EmbedPdfViewerElement);
 }
 `;
+const REGISTER_ENGINE = 'registerLocalEngine(localEngine, { wasmUrl });\n';
+const DEFINES_ELEMENT = /\bdefine\(\s*['"`]embedpdf-viewer['"`]/;
 
 /**
  * Moves the element's definition from its own module to the end of the snippet door. Defining it
@@ -105,11 +107,15 @@ function elementAfterEngine(): Plugin {
     apply: 'build',
     transform(code, id) {
       const file = path.resolve(id.split('?')[0]);
-      if (file === element && code.includes(DEFINE_ELEMENT)) {
-        moved.add(file);
-        return { code: code.replace(DEFINE_ELEMENT, ''), map: null };
+      const rest = file === element ? code.replace(DEFINE_ELEMENT, '') : code;
+      if (DEFINES_ELEMENT.test(rest)) {
+        this.error(`${file} defines <embedpdf-viewer> too, maybe before the engine is registered.`);
       }
-      if (file === door && code.includes('registerLocalEngine(localEngine')) {
+      if (rest !== code) {
+        moved.add(file);
+        return { code: rest, map: null };
+      }
+      if (file === door && code.includes(REGISTER_ENGINE)) {
         moved.add(file);
         const footer = `import { EmbedPdfViewerElement } from '../kernel';\n${DEFINE_ELEMENT}`;
         return { code: `${code}\n${footer}`, map: null };
