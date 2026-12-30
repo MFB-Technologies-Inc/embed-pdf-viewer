@@ -253,11 +253,10 @@ impl Session {
         }));
         // Once a close finishes, its id is gone, even if `end` has not answered.
         let on_closed = kernel.documents().events().map(|events| {
-            let (connecting, documents) = (connecting.clone(), kernel.documents());
+            let connecting = connecting.clone();
             events.closed.on(move |event: &serde_json::Value| {
                 if let Some(id) = event.get("documentId").and_then(serde_json::Value::as_str) {
-                    // A tab under the id is a newer session's (a retry); this close was not it.
-                    connecting.closed(id, documents.has(id));
+                    connecting.closed(id);
                 }
                 Ok(())
             })

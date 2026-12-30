@@ -209,14 +209,11 @@ impl Connecting {
         self.0.borrow_mut().retain(|held| !(held.id == document_id && Rc::ptr_eq(&held.doc, doc)));
     }
 
-    /// The close of `document_id` finished: whatever `end` still holds, the id is gone. Not
-    /// when `reopened`, a defensive check: the kernel's `is_current` branch would allow a
-    /// session's `closed` after a retry took its id, though no path through its API reaches it,
-    /// and the entry for that id would then be the newer connection's.
-    pub fn closed(&self, document_id: &str, reopened: bool) {
-        if !reopened {
-            self.0.borrow_mut().retain(|held| held.id != document_id);
-        }
+    /// The close of `document_id` finished: whatever `end` still holds, its connection is over.
+    /// Another document may have the id by then, but it connects only once this close is done
+    /// (the kernel's `claim_id`), so an entry under the id is never its own.
+    pub fn closed(&self, document_id: &str) {
+        self.0.borrow_mut().retain(|held| held.id != document_id);
     }
 }
 
@@ -323,5 +320,57 @@ fn connect_with<V: View>(
             connected.set(true);
             Ok(Some(cleanup))
         })))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use epdf_kernel::Unsubscribe;
+    use epdf_kernel::engine::{DocumentSecurity, EngineCall};
+    use serde_json::Value;
+
+    use super::*;
+
+    /// A handle nothing calls.
+    struct Unused;
+    impl DocumentHandle for Unused {
+        fn id(&self) -> String {
+            unreachable!()
+        }
+        fn is_local(&self) -> bool {
+            unreachable!()
+        }
+        fn capabilities(&self) -> Value {
+            unreachable!()
+        }
+        fn security(&self) -> Rc<dyn DocumentSecurity> {
+            unreachable!()
+        }
+        fn has(&self, _: &str) -> bool {
+            unreachable!()
+        }
+        fn call(&self, _: &str, _: Option<u32>, _: Vec<Value>) -> EngineCall<Value> {
+            unreachable!()
+        }
+        fn page_index(&self, _: u32) -> Result<u32, Error> {
+            unreachable!()
+        }
+        fn subscribe(&self, _: Rc<dyn Fn(&Value)>) -> Unsubscribe {
+            unreachable!()
+        }
+    }
+
+    /// `end` may never answer. A document opened again under the id while the
+    /// first one closed already has its tab when that close finishes, and must
+    /// not be answered by the old connection.
+    #[test]
+    fn a_finished_close_forgets_its_connection_and_no_other() {
+        let connecting = Connecting::default();
+        for id in ["a", "b"] {
+            connecting.insert(Held { id: id.into(), doc: Rc::new(Unused), client: None });
+        }
+        connecting.closed("a");
+        assert!(connecting.get("a").is_none());
+        assert!(connecting.get("b").is_some());
     }
 }
