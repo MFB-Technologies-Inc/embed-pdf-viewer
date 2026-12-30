@@ -25,9 +25,10 @@ if (existsSync(place)) {
   throw new Error(`${place} exists: move the viewer's own build away, this check needs its place`);
 }
 
+// Fails when another process made the folder meanwhile, before anything here would delete it.
+mkdirSync(place);
 let status = 1;
 try {
-  mkdirSync(place);
   writeFileSync(mark, '');
   cpSync(dist, place, { recursive: true });
   writeFileSync(
