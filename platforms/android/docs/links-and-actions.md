@@ -654,7 +654,7 @@ Leave scripts off unless your documents need them. They're off by default, and a
 in the main package. With them [on](plugins.md#enable-pdf-javascript), a script can change fields and
 annotations, and ask your handlers to go to a page, print, show an alert or send a form. It can't read
 files or make a request itself: `app.launchURL`, `doc.getURL` and `doc.mailDoc` are blocked and
-reported. A script has 50 ms by default, but the
+reported. A script has 50 ms by default, and all the scripts of one form write share it, but the
 memory and stack budgets aren't enforced on Android, only the sandbox's own limits. `OpenSequence.OFF`
 stops the document's opening actions but not its document-level scripts: those run before the first
 script of any kind does.

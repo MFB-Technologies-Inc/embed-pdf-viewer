@@ -88,8 +88,9 @@ val notComments = annotations.list().filter { info ->
 }.map { it.annotationRef }.toSet()
 // Every shape and highlight is a thread, with or without a comment. Show the ones that say something.
 val threads = annotations.threads.threads().filter { thread ->
-    val root = thread.root
-    val comments = !root.contents.isNullOrBlank() && root.annotationRef !in notComments
+    // What's written on another part of a group counts too.
+    val comments = (listOf(thread.root) + thread.groupedParts)
+        .any { !it.contents.isNullOrBlank() && it.annotationRef !in notComments }
     comments || thread.replies.isNotEmpty() || thread.status != null
 }
 ```
@@ -99,6 +100,9 @@ Threads come in reading order: by page, then from the top. Each `AnnotationComme
 - `root`, the annotation the thread is about, and `replies`, oldest first. A reply to a reply, as another app can write
   it, is in the same list. Both are comments with an
   `author`, `contents` and `modifiedAt`, a date in ISO 8601 form.
+- `groupedParts`, the same for the annotations [grouped](#group-or-reply) with one in the thread. They aren't replies,
+  and most have no text. Other PDF apps show only the comment, author and date of the annotation the others in the
+  group point at.
 - `status`, the latest review state anyone set, in lowercase such as `accepted`, or `null`.
 - `markedBy`, who ticked the thread off: user ids, or the author's name for someone without an id. To
   show names, look the ids up in your own user list.
@@ -213,7 +217,8 @@ fun ThreadCardReader(model: PdfReaderModel, modifier: Modifier = Modifier) {
             val above = rect.centerY() > height / 2
             Box(Modifier.fillMaxSize(), contentAlignment = if (above) AbsoluteAlignment.BottomLeft else AbsoluteAlignment.TopLeft) {
                 Card(Modifier.absoluteOffset(left, if (above) (rect.top - height).dp else rect.bottom.dp).width(240.dp)) {
-                    for (comment in listOf(thread.root) + thread.replies) {
+                    val parts = thread.groupedParts.filter { !it.contents.isNullOrBlank() }
+                    for (comment in listOf(thread.root) + parts + thread.replies) {
                         Text("${comment.author ?: "No name"}: ${comment.contents ?: "no comment"}", Modifier.padding(8.dp))
                     }
                 }
@@ -377,7 +382,9 @@ private fun ThreadRow(session: PdfReaderModel.Session, thread: AnnotationComment
     }
 
     Column(Modifier.clickable { run { jumpToAComment(session.viewer, session.document, thread) } }.padding(12.dp)) {
-        for (comment in listOf(thread.root) + thread.replies) {
+        // Most parts of a group have no text of their own.
+        val parts = thread.groupedParts.filter { !it.contents.isNullOrBlank() }
+        for (comment in listOf(thread.root) + parts + thread.replies) {
             Text("${comment.author ?: "No name"}, ${comment.modifiedAt ?: "no date"}")
             Text(comment.contents.orEmpty())
         }
@@ -572,8 +579,8 @@ note from Request changes is empty until you [ask for its comment](#run-a-review
 ## Group or reply
 
 Grouping isn't replying. `selection.group()` makes the selected annotations on a page one thing to
-move and delete, with one thread for all of them. While they're grouped, `threads()` gives only the comment of the
-backmost one. Read what the others say with `annotations.list()`. `selection.ungroup()` splits them
+move and delete, with one thread for all of them. While they're grouped, the thread's `root` is the
+backmost one, and what's written on the others is in `groupedParts`. `selection.ungroup()` splits them
 up again.
 
 From code, group an annotation with one that's already on the same page as you create it, with

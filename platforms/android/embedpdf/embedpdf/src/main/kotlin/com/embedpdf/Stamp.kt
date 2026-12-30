@@ -166,10 +166,12 @@ public class StampPreview internal constructor(preview: StampAssetPreview) {
  * Without the annotation plugin, placing throws `permission-denied` and
  * [canPlace] reads `false`.
  *
- * A library or asset change, an import, an arm or a placement that started
+ * A library or asset change, an import, an arm or a placement on one page that started
  * lands even when the caller is cancelled, and the caller then sees its
  * cancellation rather than the new id (see the
  * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)). Read [libraries] or [assets] again after a cancelled one.
+ * Cancelling a placement on several pages stops at the page being stamped: the stamps already placed
+ * stay.
  * @sample com.embedpdf.samples.placeAStamp
  */
 public class StampCapability internal constructor(
@@ -352,7 +354,10 @@ public class StampCapability internal constructor(
         handle.placeAsset(document.id, assetId, page, center, targetWidth, rotation, token)
     }
 
-    /** The same placement on every page (`null`) or those listed. */
+    /**
+     * The same placement on every page (`null`) or those listed. Cancelling it stops at the page
+     * being stamped: the stamps already placed stay.
+     */
     public suspend fun place(
         assetId: String,
         document: DocumentInfo,

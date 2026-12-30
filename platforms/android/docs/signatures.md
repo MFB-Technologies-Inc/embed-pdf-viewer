@@ -166,9 +166,8 @@ reports such a certification as invalid once anything is added, and the viewer g
 to stay [checkable for years](#keep-a-signature-checkable-for-years), certify at level 2 and, with the same
 signature, [lock the fields](#lock-fields) that mustn't change. The cost is that the other fields stay open.
 
-At every level the viewer then refuses page changes, attachments, the outline and form design with
-`permission-denied`. Applying redactions isn't refused. It breaks the signatures and can't be undone, so
-check `redaction.canApply()` first. A second certification, or one after an ordinary signature, is
+At every level the viewer then refuses page changes, applying redactions, attachments, the outline and
+form design with `permission-denied`. A second certification, or one after an ordinary signature, is
 refused too. `canCertify()` needs both the `allowCertify` setting and `doc.sign.certify`. It doesn't
 look at the signatures already there, so check `signatures()` as the sample does.
 

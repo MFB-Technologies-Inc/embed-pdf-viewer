@@ -104,7 +104,9 @@ private fun ThreadRow(session: PdfReaderModel.Session, thread: AnnotationComment
     }
 
     Column(Modifier.clickable { run { jumpToAComment(session.viewer, session.document, thread) } }.padding(12.dp)) {
-        for (comment in listOf(thread.root) + thread.replies) {
+        // Most parts of a group have no text of their own.
+        val parts = thread.groupedParts.filter { !it.contents.isNullOrBlank() }
+        for (comment in listOf(thread.root) + parts + thread.replies) {
             Text("${comment.author ?: "No name"}, ${comment.modifiedAt ?: "no date"}")
             Text(comment.contents.orEmpty())
         }
@@ -248,7 +250,8 @@ fun ThreadCardReader(model: PdfReaderModel, modifier: Modifier = Modifier) {
             val above = rect.centerY() > height / 2
             Box(Modifier.fillMaxSize(), contentAlignment = if (above) AbsoluteAlignment.BottomLeft else AbsoluteAlignment.TopLeft) {
                 Card(Modifier.absoluteOffset(left, if (above) (rect.top - height).dp else rect.bottom.dp).width(240.dp)) {
-                    for (comment in listOf(thread.root) + thread.replies) {
+                    val parts = thread.groupedParts.filter { !it.contents.isNullOrBlank() }
+                    for (comment in listOf(thread.root) + parts + thread.replies) {
                         Text("${comment.author ?: "No name"}: ${comment.contents ?: "no comment"}", Modifier.padding(8.dp))
                     }
                 }
