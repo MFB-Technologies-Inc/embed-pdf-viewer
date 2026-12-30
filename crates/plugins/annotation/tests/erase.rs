@@ -118,13 +118,7 @@ fn kernel_answering(
     let kernel = Kernel::new(
         Rc::new(AsEngine(fake.clone())),
         vec![interaction_plugin(InteractionConfig::default()), annotation],
-        KernelOptions {
-            report: None,
-            on_dispatch: None,
-            release_closed_sessions: false,
-            printer: None,
-            fetch: None,
-        },
+        KernelOptions { release_closed_sessions: false, ..KernelOptions::default() },
     )
     .unwrap();
     let _ = kernel.start();

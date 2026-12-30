@@ -413,6 +413,7 @@ impl WasmKernel {
             release_closed_sessions: true,
             printer: None,
             fetch: fetch_url.map(|f| Rc::new(JsFetch(f)) as Rc<dyn HostFetch>),
+            ..KernelOptions::default()
         };
         let bridge: EngineBridge = engine.unchecked_into();
         let registered = settings_json

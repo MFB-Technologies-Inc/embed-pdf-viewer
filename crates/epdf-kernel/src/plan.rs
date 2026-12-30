@@ -25,11 +25,19 @@ impl PluginPlan {
     }
 }
 
-pub fn plan_plugins(plugins: &[Rc<PluginDef>], documents: &AnyToken) -> Result<PluginPlan, Error> {
+/// `BUILT_IN_TOKENS`: what every kernel provides itself. A plugin resolves these without
+/// declaring them, and one that requires them needs no plugin for it.
+pub(crate) fn built_in_tokens() -> [&'static AnyToken; 2] {
+    [crate::kernel::DOCUMENTS.any(), crate::platform::PLATFORM.any()]
+}
+
+pub fn plan_plugins(plugins: &[Rc<PluginDef>]) -> Result<PluginPlan, Error> {
     let mut by_id: HashMap<&str, &Rc<PluginDef>> = HashMap::new();
     let mut provider: HashMap<AnyToken, Rc<PluginDef>> = HashMap::new();
     let mut scope = HashMap::new();
-    scope.insert(documents.clone(), PluginScope::Workspace);
+    for token in built_in_tokens() {
+        scope.insert(token.clone(), PluginScope::Workspace);
+    }
     for plugin in plugins {
         if let Some(prior) = by_id.get(plugin.id.as_str()) {
             return Err(Error::new(if Rc::ptr_eq(prior, plugin) {
@@ -57,7 +65,7 @@ pub fn plan_plugins(plugins: &[Rc<PluginDef>], documents: &AnyToken) -> Result<P
 
     for plugin in plugins {
         for required in &plugin.requires {
-            if required != documents && !provider.contains_key(required) {
+            if !built_in_tokens().contains(&required) && !provider.contains_key(required) {
                 let fix = match required.hint() {
                     Some(hint) => format!(" — {hint}."),
                     None => ".".to_string(),

@@ -16,6 +16,7 @@
 #![allow(clippy::type_complexity)]
 
 pub mod action;
+pub mod app_functions;
 pub mod bytes;
 pub mod cancellable;
 pub mod changes;
@@ -36,11 +37,13 @@ pub mod page_mirror;
 pub mod page_predict;
 pub mod page_view;
 pub mod plan;
+pub mod platform;
 pub mod plugin;
 pub mod print;
 pub mod rt;
 pub mod scope;
 pub mod serial_queue;
+mod setting_handles;
 pub mod settings;
 pub mod settle;
 pub mod shared_by_key;
@@ -53,10 +56,12 @@ pub mod types;
 mod unlock_count;
 
 pub use action::Action;
+pub use app_functions::{AppFunction, AppFunctions, AppFunctionsFollower};
 pub use error::Error;
 pub use kernel::{
     DOCUMENTS, Documents, Kernel, KernelOptions, KernelStatus, OpenOptions, OpenSource,
 };
+pub use platform::{HostPlatform, PLATFORM, PlatformCapability};
 pub use plugin::{AnyPlugin, Controller, ControllerContext, Ctx, EffectCtx, define};
 pub use rt::Promise;
 pub use store::Unsubscribe;

@@ -14,7 +14,7 @@ use epdf_kernel::scope::cancelled;
 use epdf_kernel::signal::AbortSignal;
 use epdf_kernel::store::{SliceJson, SliceReducer, SliceState};
 use epdf_kernel::types::PluginScope;
-use epdf_kernel::{AnyPlugin, AnyToken, DOCUMENTS, Error};
+use epdf_kernel::{AnyPlugin, AnyToken, DOCUMENTS, Error, PLATFORM};
 use serde_json::{Value, json};
 
 use crate::harness::{Harness, HarnessPlugin, Outcome, not_ported};
@@ -52,9 +52,6 @@ fn build(config: &Value, h: &Harness) -> Result<AnyPlugin, Error> {
         if config.get(member).is_some() {
             return Err(not_ported("CU-K4", &format!("the probe's {member}")));
         }
-    }
-    if config["connect"].get("openUri").is_some() {
-        return Err(not_ported("CU-K3", "the probe's openUri"));
     }
     let config = config.clone();
     let name = config["id"].as_str().unwrap_or_default().to_string();
@@ -365,6 +362,10 @@ fn create_api(
                         .and_then(|p| p.get("size").and_then(|s| s.get("width")).cloned())
                         .unwrap_or(Value::Null);
                     h.log(&format!("{name}.page"), vec![index, width]);
+                }
+                if let Some(uri) = connect.get("openUri").and_then(Value::as_str) {
+                    let platform = cx.get(&PLATFORM)?;
+                    h.log(&format!("{name}.openUri"), vec![json!(platform.open_uri(uri))]);
                 }
                 if connect.get("listenActive").and_then(Value::as_bool) == Some(true) {
                     let documents = cx.get(&*DOCUMENTS)?;

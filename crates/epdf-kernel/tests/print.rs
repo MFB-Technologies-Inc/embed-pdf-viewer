@@ -4,7 +4,8 @@
 //! kernel.ts:249-265, registered at 374-376).
 
 use epdf_kernel::{
-    DOCUMENTS, Error, Kernel, KernelOptions, OpenOptions, OpenSource, Promise,
+    AppFunction, AppFunctions, AppFunctionsFollower, DOCUMENTS, Error, Kernel, KernelOptions,
+    OpenOptions, OpenSource, Promise,
     action::CoreAction,
     define,
     engine::{DocumentHandle, DocumentSecurity, Engine, EngineCall},
@@ -314,7 +315,7 @@ fn without_a_printer_nothing_prints() {
     assert_eq!(code(&error), "unsupported");
     assert_eq!(
         error.message,
-        "no printer: pass one to createKernel({ printer }), such as browserPrinter() from @embedpdf/web"
+        "nobody prints: pass createKernel({ printer }), such as browserPrinter() from @embedpdf/web"
     );
     let error = run(docs.print(None, PrintOptions::default())).unwrap_err();
     assert_eq!(code(&error), "unsupported");
@@ -689,4 +690,121 @@ fn a_documents_view_is_kept_per_id_also_after_a_rekey() {
     assert_eq!(after.get_document(None).map(|d| d.id).as_deref(), Some("c2"));
     let before = before.downcast_ref::<epdf_kernel::Documents>().unwrap();
     assert_eq!(before.get_document(None).map(|d| d.id), None, "the old view names no document");
+}
+
+// ── the app's printer ─────────────────────────────────────────────────────────
+
+fn set_printer(kernel: &Kernel, printer: Option<Rc<dyn HostPrinter>>) {
+    let setting = match printer {
+        Some(printer) => kernel.app_function_setting(&AppFunction::Printer(printer)),
+        None => Value::Null,
+    };
+    kernel.update_settings(&json!({ "printer": setting }));
+}
+
+fn shared_printer(log: &Log) -> Rc<dyn HostPrinter> {
+    Rc::new(printer(log))
+}
+
+/// A rig whose document may be printed at every quality.
+fn printable(host: Option<Printer>) -> Rig {
+    let rig = rig(&Rc::default(), host, vec![]);
+    rig.permissions.borrow_mut().extend(["doc.print.high", "doc.download", "doc.forms.read"]);
+    open(&rig.kernel, "doc");
+    rig
+}
+
+fn count_of(log: &[String], what: &str) -> usize {
+    log.iter().filter(|line| line.starts_with(what)).count()
+}
+
+// ts: packages/core/main/test/print.test.ts:401
+#[test]
+fn prints_with_the_apps_printer_before_the_hosts_and_the_hosts_once_it_goes() {
+    let (host, app) = (Log::default(), Log::default());
+    let rig = printable(Some(printer(&host)));
+    let docs = rig.kernel.documents();
+    assert_eq!(docs.get_print_quality(None), Some(PRINT_HIGH));
+
+    set_printer(&rig.kernel, Some(Rc::new(Printer { pdf: true, ..printer(&app) })));
+    assert_eq!(docs.get_print_quality(None), Some(PRINT_PDF));
+    run(docs.print(None, PrintOptions::default())).unwrap();
+    assert_eq!(count_of(&take(&app), "stagePdf"), 1);
+    assert_eq!(count_of(&host.borrow(), "stage"), 0);
+
+    set_printer(&rig.kernel, None);
+    run(docs.print(None, PrintOptions::default())).unwrap();
+    assert_eq!(count_of(&host.borrow(), "stage "), 1);
+}
+
+// ts: packages/core/main/test/print.test.ts:419
+#[test]
+fn replaces_the_apps_printer_whole_one_that_prints_no_pdf_keeps_nothing_of_the_last() {
+    let log = Log::default();
+    let rig = printable(None);
+    let docs = rig.kernel.documents();
+    assert!(!docs.can_print(None));
+    set_printer(&rig.kernel, Some(Rc::new(Printer { pdf: true, ..printer(&log) })));
+    set_printer(&rig.kernel, Some(shared_printer(&log)));
+    assert!(docs.can_print(None));
+    assert_eq!(docs.get_print_quality(None), Some(PRINT_HIGH));
+}
+
+// ts: packages/core/main/test/print.test.ts:428
+#[test]
+fn a_print_that_is_ready_stays_with_the_printer_it_was_made_for_also_when_made_again() {
+    let (first, second) = (Log::default(), Log::default());
+    let rig = printable(None);
+    set_printer(&rig.kernel, Some(shared_printer(&first)));
+    let prepared =
+        run(rig.kernel.documents().prepare_print(None, PrintOptions::default())).unwrap();
+    set_printer(&rig.kernel, Some(shared_printer(&second)));
+    let doc = rig.engine.docs.borrow()[0].clone();
+    doc.events.emit(&json!({ "type": "metadata.updated", "origin": { "kind": "local" } }));
+    run(prepared.print(None)).unwrap();
+
+    let first = take(&first);
+    assert_eq!(count_of(&first, "stage "), 2);
+    assert_eq!(first.last().map(String::as_str), Some("print sheets#2"));
+    assert_eq!(count_of(&second.borrow(), "stage"), 0);
+}
+
+/// Start a print, change the printer the app's prop follows, then print.
+fn printer_changes_while_preparing(rig: &Rig, render: impl Fn(Rc<dyn HostPrinter>), second: &Log) {
+    let first = Log::default();
+    render(shared_printer(&first));
+    let preparing = rig.kernel.documents().prepare_print(None, PrintOptions::default());
+    render(shared_printer(second));
+    let prepared = run(preparing).unwrap();
+    run(prepared.print(None)).unwrap();
+    assert_eq!(count_of(&first.borrow(), "print"), 1);
+    assert_eq!(count_of(&second.borrow(), "stage"), 0);
+}
+
+// ts: packages/core/main/test/print.test.ts:444
+#[test]
+fn a_print_stays_with_the_printer_it_started_with_when_the_prop_it_follows_changes() {
+    let second = Log::default();
+    let rig = printable(None);
+    let follower = AppFunctionsFollower::default();
+    let render = |printer| {
+        let given = AppFunctions { printer: Some(printer), ..AppFunctions::default() };
+        rig.kernel.set_app_functions(&follower.follow(given));
+    };
+    printer_changes_while_preparing(&rig, render, &second);
+
+    run(rig.kernel.documents().print(None, PrintOptions::default())).unwrap();
+    assert_eq!(count_of(&second.borrow(), "stage "), 1);
+}
+
+// ts: packages/core/main/test/print.test.ts:463
+#[test]
+fn also_when_the_printer_it_follows_follows_another_as_a_viewer_inside_a_viewer() {
+    let rig = printable(None);
+    let (outer, inner) = (AppFunctionsFollower::default(), AppFunctionsFollower::default());
+    let render = |printer| {
+        let given = AppFunctions { printer: Some(printer), ..AppFunctions::default() };
+        rig.kernel.set_app_functions(&inner.follow(outer.follow(given)));
+    };
+    printer_changes_while_preparing(&rig, render, &Log::default());
 }

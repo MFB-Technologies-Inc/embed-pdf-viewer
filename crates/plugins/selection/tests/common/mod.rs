@@ -61,13 +61,7 @@ pub fn kernel(pages: u32, allows: &[&str], responses: Vec<Value>) -> (Kernel, Rc
             interaction_plugin(InteractionConfig::default()),
             selection_plugin(SelectionConfig::default()),
         ],
-        KernelOptions {
-            report: None,
-            on_dispatch: None,
-            release_closed_sessions: false,
-            printer: None,
-            fetch: None,
-        },
+        KernelOptions { release_closed_sessions: false, ..KernelOptions::default() },
     )
     .unwrap();
     let _ = kernel.start();

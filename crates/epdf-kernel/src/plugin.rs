@@ -159,9 +159,9 @@ fn gone() -> Error {
 }
 
 /// The tokens a plugin may resolve: its `requires` and `optional`, its own
-/// token, and the documents token.
+/// token, and the built-in ones.
 fn declared_tokens(plugin: &PluginDef) -> Vec<AnyToken> {
-    let mut declared = vec![crate::kernel::DOCUMENTS.any().clone()];
+    let mut declared: Vec<AnyToken> = crate::plan::built_in_tokens().into_iter().cloned().collect();
     declared.extend(plugin.requires.iter().cloned());
     declared.extend(plugin.optional.iter().cloned());
     if let Some(token) = &plugin.token {

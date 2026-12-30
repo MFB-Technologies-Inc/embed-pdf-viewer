@@ -12,8 +12,8 @@ use epdf_kernel::rt::{self, Promise};
 use epdf_kernel::signal::AbortSignal;
 use epdf_kernel::types::*;
 use epdf_kernel::{
-    AnyPlugin, AnyToken, DOCUMENTS, Documents, Error, Kernel, KernelOptions, define, is_undefined,
-    undefined,
+    AnyPlugin, AnyToken, AppFunctions, DOCUMENTS, Documents, Error, HostPlatform, Kernel,
+    KernelOptions, define, is_undefined, undefined,
 };
 use serde_json::{Value, json};
 
@@ -22,6 +22,7 @@ use crate::harness::{
     Answer, Callback, Harness, HarnessPlugin, Outcome, TextMemo, aborted_signal, not_ported,
     with_call_signal,
 };
+use crate::platform::{PlatformAdapter, ScriptedPlatform, registered_settings, settings_change};
 use crate::scrub;
 
 /// The adapters a run may use. Plugin crates add theirs.
@@ -34,6 +35,7 @@ impl Registry {
     pub fn new() -> Self {
         let mut registry = Registry::default();
         registry.add(Rc::new(DocumentsAdapter::default()));
+        registry.add(Rc::new(PlatformAdapter));
         registry.add(Rc::new(crate::probe::Probe));
         registry
     }
@@ -407,7 +409,8 @@ fn kernel_call(kernel: &Kernel, method: &str, args: &[Value], h: &Harness) -> Ou
         "getState" => Outcome::Returned(kernel.state_json()),
         "getSettings" => Outcome::Returned((*kernel.get_settings()).clone()),
         "updateSettings" => {
-            kernel.update_settings(args.first().unwrap_or(&Value::Null));
+            let changes = args.first().unwrap_or(&Value::Null);
+            kernel.update_settings(&settings_change(changes, kernel, h));
             Outcome::undefined()
         }
         "subscribe" => {
@@ -624,10 +627,16 @@ pub fn install_case_entropy() -> CaseEntropy {
 /// is (the signal as the TypeScript runner logs it), answering
 /// `{ok, status, arrayBuffer}`, `arrayBuffer` a scripted callback of its own
 /// whose answer is the file's `{"$bytes": ...}`.
-struct ScriptedFetch(Callback, Harness);
+pub(crate) struct ScriptedFetch(Callback, Harness);
+
+impl ScriptedFetch {
+    pub(crate) fn new(callback: Callback, h: Harness) -> Self {
+        ScriptedFetch(callback, h)
+    }
+}
 
 /// A callback's answer as the promise an `async` caller awaits.
-fn answered(answer: Answer) -> Promise<Value> {
+pub(crate) fn answered(answer: Answer) -> Promise<Value> {
     match answer {
         Answer::Returns(value) => Promise::resolved(value),
         Answer::Throws(error) => Promise::rejected(error),
@@ -694,12 +703,6 @@ pub fn run_case(case: &Value, registry: &Registry) -> Run {
             tokens.insert(token.name().to_string(), token);
         }
     }
-    for (member, what) in [("platform", "the host's platform"), ("settings", "the app's functions")]
-    {
-        if case.get(member).is_some() {
-            panic!("{}", not_ported("CU-K3", what).message);
-        }
-    }
     let h = Harness::new(registry.adapters.clone(), tokens);
     let fake = FakeEngine::new(case.get("engine").cloned().unwrap_or_else(|| json!({})));
     *h.0.fake.borrow_mut() = Some(fake.clone());
@@ -739,6 +742,13 @@ pub fn run_case(case: &Value, registry: &Registry) -> Run {
 
     let report_h = h.clone();
     let dispatch_h = h.clone();
+    let (app_functions, registered) = match case.get("settings") {
+        Some(settings) => {
+            let (functions, rest) = registered_settings(settings, &h);
+            (functions, Some(rest))
+        }
+        None => (AppFunctions::default(), None),
+    };
     let options = KernelOptions {
         report: Some(Rc::new(move |error: &Error| report_h.report(error))),
         on_dispatch: Some(Rc::new(move |slice: &str, action: &dyn epdf_kernel::Action| {
@@ -751,15 +761,20 @@ pub fn run_case(case: &Value, registry: &Registry) -> Run {
         })),
         release_closed_sessions: false,
         printer: None,
-        fetch: case
-            .get("fetch")
-            .map(|spec| Rc::new(ScriptedFetch(h.callback(spec), h.clone())) as Rc<dyn HostFetch>),
+        fetch: case.get("fetch").map(|spec| {
+            Rc::new(ScriptedFetch::new(h.callback(spec), h.clone())) as Rc<dyn HostFetch>
+        }),
+        platform: case
+            .get("platform")
+            .map(|spec| Rc::new(ScriptedPlatform::new(spec, &h)) as Rc<dyn HostPlatform>),
+        app_functions,
     };
-    let kernel = match Kernel::new_with_clock(
+    let kernel = match Kernel::new_with_clock_and_settings(
         Rc::new(crate::fake_engine::AsEngine(fake.clone())),
         plugins,
         options,
         Rc::new(ScenarioClock { frames: case["clock"]["frames"].as_bool() == Some(true) }),
+        registered,
     ) {
         Ok(kernel) => Rc::new(kernel),
         Err(error) => {

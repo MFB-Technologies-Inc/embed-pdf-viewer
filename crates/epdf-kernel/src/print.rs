@@ -117,6 +117,13 @@ pub trait HostPrinter {
             None,
         ))
     }
+
+    /// The printer this one hands its prints to now, for a printer that follows a prop
+    /// ([`AppFunctionsFollower`](crate::app_functions::AppFunctionsFollower)). A print takes it
+    /// when it starts, and keeps it to its end.
+    fn followed(&self) -> Option<Rc<dyn HostPrinter>> {
+        None
+    }
 }
 
 /// The staged print a prepared print holds, and what it saw.

@@ -101,6 +101,36 @@ connection even with the same function. The table drops a connection once neithe
 nor the current settings name it. `SyncConnection::following` models `createSyncFollower()`: its
 `connect` is read when each document starts to open (`sync_at_open`).
 
+## Opening, saving, picking and showing
+
+`src/platform.rs` ports `packages/core/main/src/platform.ts`: what the viewer does outside itself.
+A plugin or a command asks `ctx.get(&PLATFORM)`, which every kernel has and nobody declares, and the
+app's own function wins over the host's:
+
+```rust
+let options = KernelOptions {
+    platform: Some(Rc::new(MyPlatform)), // a `HostPlatform`
+    app_functions: AppFunctions {
+        open_uri: Some(Rc::new(|address, context| {
+            println!("{address} from {:?}", context.document_id);
+            Ok(None)
+        })),
+        ..AppFunctions::default()
+    },
+    ..KernelOptions::default()
+};
+```
+
+The host's `address_of` checks every address first, so an app's `open_uri` never gets one that must
+not open. Without a host no address opens at all. A host that can't do something answers `false` or
+none, and then a save or a pick is refused as `unsupported`.
+
+`AppFunctions` are settings of the viewer, read at each call. `Kernel::set_app_functions` changes
+them, and `Kernel::app_function_setting` gives one as a value for an `update_settings` change, where
+it is `{"$appFunction": n}` in a handle table. The kernel keeps them as long as a setting names
+them, so a function that needs the kernel holds it weakly. `AppFunctionsFollower` is for functions
+that change at every render: it answers with one function per prop that calls the latest one given.
+
 ## Deliberate differences
 
 `ctx.geometry` doesn't cache page spaces. The TypeScript caches one per registry revision and page,

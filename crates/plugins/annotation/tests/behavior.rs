@@ -98,13 +98,7 @@ fn kernel_over(
     let kernel = Kernel::new(
         engine(fake.clone()),
         vec![interaction_plugin(InteractionConfig::default()), annotation_plugin(None)],
-        KernelOptions {
-            report,
-            on_dispatch: None,
-            release_closed_sessions: false,
-            printer: None,
-            fetch: None,
-        },
+        KernelOptions { report, release_closed_sessions: false, ..KernelOptions::default() },
     )
     .unwrap();
     let _ = kernel.start();
@@ -897,13 +891,7 @@ fn kernel_with_queue(listed: Vec<Value>) -> Kernel {
     let kernel = Kernel::new(
         Rc::new(AsEngine(fake)),
         vec![interaction_plugin(InteractionConfig::default()), annotation_plugin(None), probe],
-        KernelOptions {
-            report: None,
-            on_dispatch: None,
-            release_closed_sessions: false,
-            printer: None,
-            fetch: None,
-        },
+        KernelOptions { release_closed_sessions: false, ..KernelOptions::default() },
     )
     .unwrap();
     let _ = kernel.start();

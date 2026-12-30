@@ -21,12 +21,16 @@ use std::sync::LazyLock;
 use serde_json::Value;
 
 use crate::action::{Action, CoreAction};
+use crate::app_functions::{
+    AppFunction, AppFunctions, FUNCTION_SETTINGS, FunctionHandles, ViewerFunctions, printer_now,
+};
 use crate::engine::{DocumentHandle, Engine, EngineCall};
 use crate::error::{Error, to_plugin_error};
 use crate::event_hook::EventHookSource;
 use crate::fetch::{HostFetch, fetch_url_source, is_url_source};
 use crate::geometry::PageRef;
 use crate::plan::{PluginPlan, plan_plugins};
+use crate::platform::{HostPlatform, PLATFORM, PlatformCapability};
 use crate::plugin::{
     AnyPlugin, ConnectFn, ControllerContext, EffectContext, PluginContext, PluginDef, Services,
     SessionView, slice_key,
@@ -168,6 +172,13 @@ pub struct KernelOptions {
     /// `retry()`. Without one, a URL source fails `unsupported`: a native
     /// kernel has no global `fetch` to fall back on.
     pub fetch: Option<Rc<dyn HostFetch>>,
+    /// The host's way out of the viewer: which addresses a document may open, and how it opens
+    /// one, saves a file, asks the user for one and shows a message. Without one no address
+    /// opens, no message shows, and nobody saves or picks files except the app's own functions.
+    pub platform: Option<Rc<dyn HostPlatform>>,
+    /// The app's own functions, registered with the viewer's settings (`createKernel({ settings:
+    /// { openUri } })`). One given here replaces that member of the registered settings.
+    pub app_functions: AppFunctions,
 }
 
 impl Default for KernelOptions {
@@ -178,6 +189,8 @@ impl Default for KernelOptions {
             release_closed_sessions: true,
             printer: None,
             fetch: None,
+            platform: None,
+            app_functions: AppFunctions::default(),
         }
     }
 }
@@ -399,15 +412,24 @@ impl ScopedView {
         ScopedView { token, in_scope, by_document: SharedByKey::default() }
     }
 
-    /// Every view there is. The documents are built in, so theirs is declared
-    /// here; plugins declare theirs (`PluginDef::in_scope`).
+    /// Every view there is. The documents and the platform are built in, so
+    /// theirs are declared here; plugins declare theirs (`PluginDef::in_scope`).
     fn declared(plan: &PluginPlan) -> Vec<ScopedView> {
         let documents: crate::plugin::InScopeFn =
             Rc::new(|capability, document_id| match capability.downcast_ref::<Documents>() {
                 Some(documents) => Rc::new(documents.in_scope(document_id)),
                 None => capability.clone(),
             });
-        let mut views = vec![ScopedView::new(DOCUMENTS.any().clone(), documents)];
+        let platform: crate::plugin::InScopeFn = Rc::new(|capability, document_id| {
+            match capability.downcast_ref::<PlatformCapability>() {
+                Some(platform) => Rc::new(platform.for_document(document_id)),
+                None => capability.clone(),
+            }
+        });
+        let mut views = vec![
+            ScopedView::new(DOCUMENTS.any().clone(), documents),
+            ScopedView::new(PLATFORM.any().clone(), platform),
+        ];
         for plugin in plan.ordered.iter().filter(|p| p.scope != PluginScope::Document) {
             if let (Some(token), Some(in_scope)) = (&plugin.token, &plugin.in_scope) {
                 views.push(ScopedView::new(token.clone(), in_scope.clone()));
@@ -421,6 +443,12 @@ struct Inner {
     viewer_settings: crate::settings::Settings,
     /// The connections the viewer's `sync` setting names, by handle.
     sync_connections: crate::sync_connection::SyncConnections,
+    /// The app's functions the viewer's settings name, by handle.
+    function_handles: Rc<FunctionHandles>,
+    /// The same functions, as the settings have them now.
+    app_functions: ViewerFunctions,
+    /// The viewer's own platform, which names no document.
+    platform: PlatformCapability,
     this: Weak<Inner>,
     engine: Rc<dyn Engine>,
     clock: Rc<dyn crate::clock::HostClock>,
@@ -1405,9 +1433,26 @@ impl Inner {
         })
     }
 
+    /// Write the viewer's settings, then drop what the app gave them and none names any more.
+    fn write_settings(&self, write: impl FnOnce(&crate::settings::Settings)) {
+        let settings = &self.viewer_settings;
+        self.sync_connections
+            .write(settings, || self.function_handles.write(settings, || write(settings)));
+    }
+
+    /// `currentPrinter`: where prints go now, the app's printer, else the host's.
+    fn current_printer(&self) -> Option<Rc<dyn HostPrinter>> {
+        self.app_functions.printer().or_else(|| self.printer.clone())
+    }
+
+    /// How a URL source downloads now: the app's way, else the host's.
+    fn current_fetch(&self) -> Option<Rc<dyn HostFetch>> {
+        self.app_functions.fetch().or_else(|| self.fetch.clone())
+    }
+
     /// `canPrintOn`: a printer, and `doc.print`.
     fn can_print_on(&self, document_id: Option<&str>) -> bool {
-        self.printer.is_some() && self.allows_on(document_id, "doc.print")
+        self.current_printer().is_some() && self.allows_on(document_id, "doc.print")
     }
 
     /// `printQualityOf`: the PDF copy with `doc.print.high`, a right to keep
@@ -1422,7 +1467,7 @@ impl Inner {
         }
         let may_keep_copy = self.allows_on(document_id, "doc.download")
             || self.allows_on(document_id, "doc.download.flattened");
-        let prints_pdf = self.printer.as_ref().is_some_and(|printer| printer.prints_pdf());
+        let prints_pdf = self.current_printer().is_some_and(|printer| printer.prints_pdf());
         Some(if may_keep_copy && prints_pdf { PRINT_PDF } else { PRINT_HIGH })
     }
 
@@ -1583,11 +1628,12 @@ impl Inner {
             );
         }
         let quality = self.print_quality_of(Some(&id));
-        let (Some(printer), Some(quality)) = (self.printer.clone(), quality) else {
+        let (Some(printer), Some(quality)) = (self.current_printer().map(printer_now), quality)
+        else {
             return Promise::rejected(crate::error::plugin_error(
                 "unsupported",
                 "documents",
-                "no printer: pass one to createKernel({ printer }), such as browserPrinter() from @embedpdf/web",
+                "nobody prints: pass createKernel({ printer }), such as browserPrinter() from @embedpdf/web",
                 None,
                 None,
             ));
@@ -1597,6 +1643,7 @@ impl Inner {
             Err(error) => return Promise::rejected(error),
         };
         let staging = self.stage_print(&session, &printer, quality, options.clone());
+        let needs_tap = printer.needs_tap();
         let this = self.clone();
         document_errors(Promise::spawn(async move {
             let first = staging.await?;
@@ -1673,13 +1720,7 @@ impl Inner {
                     document_errors(crate::settle::run_wrapped(wraps, run))
                 })
             };
-            Ok(PreparedPrint {
-                current,
-                disposed,
-                page_count,
-                needs_tap: this.printer.as_ref().is_some_and(|p| p.needs_tap()),
-                print,
-            })
+            Ok(PreparedPrint { current, disposed, page_count, needs_tap, print })
         }))
     }
 
@@ -2355,7 +2396,7 @@ impl Inner {
         // A URL is downloaded here, under the loading tab; closing the tab
         // stops the download.
         if is_url_source(&source) {
-            let download = fetch_url_source(&source, session.cancel.clone(), this.fetch.clone());
+            let download = fetch_url_source(&source, session.cancel.clone(), this.current_fetch());
             // A file that lands after close() won goes back to its host.
             let on_late: Rc<dyn Fn(Value) -> Result<Option<Promise<()>>, Error>> =
                 Rc::new(|late: Value| {
@@ -2627,12 +2668,10 @@ impl Kernel {
         self.0.viewer_settings.revision()
     }
     pub fn update_settings(&self, changes: &Value) {
-        let settings = &self.0.viewer_settings;
-        self.0.sync_connections.write(settings, || settings.update_settings(changes));
+        self.0.write_settings(|settings| settings.update_settings(changes));
     }
     pub fn reset_settings(&self) {
-        let settings = &self.0.viewer_settings;
-        self.0.sync_connections.write(settings, || settings.reset_settings());
+        self.0.write_settings(|settings| settings.reset_settings());
     }
     /// The viewer's `sync` as the settings JSON holds it, to give in an
     /// [`update_settings`](Self::update_settings) change: an order or `null`
@@ -2650,6 +2689,23 @@ impl Kernel {
     pub fn viewer_sync(&self) -> Option<ViewerSync> {
         let settings = self.0.viewer_settings.get();
         settings.get("sync").and_then(|sync| self.0.sync_connections.of_json(sync))
+    }
+    /// One of the app's functions as the settings JSON holds it, to give in an
+    /// [`update_settings`](Self::update_settings) change under its
+    /// [`name`](AppFunction::name). The same function is always the same value; null is the
+    /// viewer's own way. Give the value in the next change: a change that names it nowhere lets
+    /// the function go.
+    pub fn app_function_setting(&self, function: &AppFunction) -> Value {
+        self.0.function_handles.to_json(function)
+    }
+    /// Give the viewer the app's functions, all of them at once: one left out goes back to the
+    /// viewer's own way. The ones it has already change nothing.
+    pub fn set_app_functions(&self, functions: &AppFunctions) {
+        self.update_settings(&Value::Object(self.0.function_handles.all_to_json(functions)));
+    }
+    /// The app's functions as the settings have them now.
+    pub fn app_functions(&self) -> AppFunctions {
+        self.0.app_functions.all()
     }
     pub fn on_settings_changed(&self) -> EventHookSource<crate::settings::SettingsChanged> {
         self.0.viewer_settings.on_settings_changed()
@@ -2688,11 +2744,23 @@ impl Kernel {
                 Some(registered)
             }
         };
+        let function_handles = Rc::new(FunctionHandles::default());
+        let mut given = function_handles.all_to_json(&options.app_functions);
+        given.retain(|_, function| !function.is_null());
+        let registered = if given.is_empty() {
+            registered
+        } else {
+            let mut registered = registered.unwrap_or_else(|| serde_json::json!({}));
+            if let Some(members) = registered.as_object_mut() {
+                members.extend(given);
+            }
+            Some(registered)
+        };
         let report = options
             .report
             .unwrap_or_else(|| Rc::new(|error: &Error| eprintln!("[kernel] {error}")));
         let store = Store::new(report.clone());
-        let plan = plan_plugins(&plugins, DOCUMENTS.any())?;
+        let plan = plan_plugins(&plugins)?;
         let document_plugins =
             plan.ordered.iter().filter(|p| p.scope == PluginScope::Document).cloned().collect();
         let scoped_views = ScopedView::declared(&plan);
@@ -2705,9 +2773,13 @@ impl Kernel {
         let weak_store = Rc::downgrade(&store);
         let viewer_settings = crate::settings::Settings::new(
             crate::settings::SettingsDeclaration {
-                defaults: serde_json::json!({"identity":null,"scope":null,"sync":null,"annotationNamePrefix":null,"accent":"#3858e9","page":{"background":"#ffffff","shadow":"0 6px 18px rgb(0 0 0 / 0.18)"}}),
+                defaults: serde_json::json!({"identity":null,"scope":null,"sync":null,"annotationNamePrefix":null,"openUri":null,"saveFile":null,"pickFile":null,"alert":null,"printer":null,"fetch":null,"accent":"#3858e9","page":{"background":"#ffffff","shadow":"0 6px 18px rgb(0 0 0 / 0.18)"}}),
                 registered,
-                whole: vec!["identity".into(), "sync".into()],
+                whole: ["identity", "sync"]
+                    .into_iter()
+                    .chain(FUNCTION_SETTINGS)
+                    .map(str::to_owned)
+                    .collect(),
             },
             Rc::new(move || {
                 if let Some(store) = weak_store.upgrade() {
@@ -2718,11 +2790,17 @@ impl Kernel {
         );
         let dispose_viewer = viewer_settings.clone();
         workspace_scope.defer_fn(move || dispose_viewer.dispose());
+        let app_functions = ViewerFunctions::new(viewer_settings.clone(), function_handles.clone());
+        let platform =
+            PlatformCapability::new(options.platform, app_functions.clone(), report.clone());
         let release_closed_sessions = options.release_closed_sessions;
         let inner = Rc::new_cyclic(|this| Inner {
             this: this.clone(),
             viewer_settings,
             sync_connections,
+            function_handles,
+            app_functions,
+            platform,
             engine,
             clock,
             store,
@@ -2753,6 +2831,10 @@ impl Kernel {
         let documents: Rc<dyn Any> =
             Rc::new(Documents { inner: Rc::downgrade(&inner), scope: None });
         inner.workspace_capabilities.borrow_mut().push((DOCUMENTS.any().clone(), documents));
+        inner
+            .workspace_capabilities
+            .borrow_mut()
+            .push((PLATFORM.any().clone(), Rc::new(inner.platform.clone())));
 
         for plugin in &inner.plan.ordered {
             if let Some(declaration) = &plugin.settings {
@@ -3055,7 +3137,7 @@ fn close_handle(handle: &Rc<dyn DocumentHandle>) -> Promise<()> {
 /// `return promise` from an `async` function: the function's own promise
 /// adopts it, through a resolve-thenable job that registers one turn after
 /// the return, then the reaction one turn after `promise` settles.
-fn adopt<T: Clone + 'static>(promise: Promise<T>) -> Promise<T> {
+pub(crate) fn adopt<T: Clone + 'static>(promise: Promise<T>) -> Promise<T> {
     Promise::spawn(async move {
         rt::tick().await;
         promise.reaction().await
