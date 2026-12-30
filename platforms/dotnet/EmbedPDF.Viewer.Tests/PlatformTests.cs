@@ -135,6 +135,8 @@ public sealed class PlatformTests
         { "a code of its own", new PdfException("Denied", PdfErrorCode.PermissionDenied, "read only"), "permission-denied" },
         // HttpClient reports its own timeout as a cancellation. Nobody cancelled, so the save failed.
         { "a timeout", new TaskCanceledException("too slow", new TimeoutException()), null },
+        // What Task.WaitAsync throws, the guide's way to limit an upload.
+        { "a time limit of the app's", new TimeoutException(), null },
         { "no task", null, null },
     };
 
@@ -202,6 +204,61 @@ public sealed class PlatformTests
         await Until("the file", () => app.Files.Count == 1);
         await viewer.DisposeAsync();
         Assert.Equal(PdfErrorCode.InstanceClosed, (await Assert.ThrowsAsync<PdfException>(() => saving)).Code);
+    }
+
+    /// <summary>The app may hold a save for as long as a dialog is open. Disposal gives other calls time, but not that one.</summary>
+    [Fact]
+    public async Task DisposingTheViewerDoesNotWaitForASaveTheAppHas()
+    {
+        var log = new RecordingLogger();
+        var app = new RecordingSaver((_, _) => new TaskCompletionSource().Task);
+        var (viewer, document) = await Opened(app, new PdfViewerOptions { Logger = log });
+        var saving = viewer.SaveDocumentAsync(document);
+        await Until("the file", () => app.Files.Count == 1);
+        await viewer.DisposeAsync();
+        Assert.Equal(PdfErrorCode.InstanceClosed, (await Assert.ThrowsAsync<PdfException>(() => saving)).Code);
+        Assert.DoesNotContain(log.Entries, entry => entry.Message.Contains("still in flight"));
+    }
+
+    sealed class ThrowingLogger : Microsoft.Extensions.Logging.ILogger
+    {
+        int asked;
+        public int Asked => Volatile.Read(ref asked);
+        static InvalidOperationException Broken => new("the logger is broken");
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => throw Broken;
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => throw Broken;
+        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            Interlocked.Increment(ref asked);
+            throw Broken;
+        }
+    }
+
+    sealed class BrokenTarget : IFormFocusTarget
+    {
+        public bool Focus(bool select) => throw new InvalidOperationException("no window");
+    }
+
+    /// <summary>The viewer logs on the kernel's thread and before it answers a save, so a logger that throws may not get through.</summary>
+    [Fact]
+    public async Task ALoggerThatThrowsEndsNeitherASaveNorTheViewer()
+    {
+        var log = new ThrowingLogger();
+        var app = new RecordingSaver((_, _) => throw new IOException("no disk"));
+        var (viewer, document) = await Opened(app, new PdfViewerOptions { Logger = log, Interaction = true, Form = new FormConfig() }, "unsigned_sigfield");
+        await using var _v = viewer;
+        var failed = await Assert.ThrowsAsync<PdfException>(() => viewer.SaveDocumentAsync(document).WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Contains("no disk", failed.Detail);
+
+        // A callback on the kernel's thread.
+        using var form = await viewer.GetFormAsync(document);
+        await form.RefreshAsync();
+        var widget = (await form.GetFillItemsAsync((await viewer.GetPagesAsync(document))[0].Page))[0];
+        using var attached = await form.AttachFocusTargetAsync(widget.AnnotationRef!, new BrokenTarget());
+        var before = log.Asked;
+        await form.FocusAsync(widget.FieldRef).WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(log.Asked > before, "the callback's failure was not logged");
+        Assert.Single(await viewer.GetDocumentsAsync());
     }
 
     [Fact]

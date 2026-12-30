@@ -54,6 +54,15 @@ public interface IViewerFileSaver : IViewerPlatform
     /// </summary>
     /// <remarks>
     /// <para>
+    /// A time limit of your own is a failure, so it must not end the task with
+    /// an <see cref="OperationCanceledException"/>, as a
+    /// <see cref="CancellationTokenSource"/> with a delay does: that reads as the
+    /// user's cancel, and nobody hears that the file wasn't stored. Throw a
+    /// <see cref="TimeoutException"/>, which
+    /// <see cref="Task.WaitAsync(TimeSpan)"/> does for you. The timeout of
+    /// <see cref="HttpClient"/> itself counts as a failure already.
+    /// </para>
+    /// <para>
     /// Store it as the document only when <see cref="SaveFileContext.Kind"/> is
     /// <see cref="SaveFileKind.Document"/>. The other kinds are files of their
     /// own.
@@ -233,7 +242,7 @@ internal static partial class Ffi
 /// background threads of its own, never on the kernel's, and takes an error
 /// from every member.
 /// </summary>
-internal sealed class PlatformAdapter(IViewerPlatform app, ILogger logger) : GH.ViewerPlatform
+internal sealed class PlatformAdapter(IViewerPlatform app, ILogger logger, CallsInFlight calls) : GH.ViewerPlatform
 {
     internal static GH.ViewerPlatformSupport SupportOf(IViewerPlatform app) => new(
         OpenUri: app is IViewerUriOpener, SaveFile: app is IViewerFileSaver,
@@ -266,6 +275,7 @@ internal sealed class PlatformAdapter(IViewerPlatform app, ILogger logger) : GH.
     {
         GF.HostFailure? failure = null;
         var cancelled = false;
+        calls.AppHasFile();
         try
         {
             var saving = ((IViewerFileSaver)app).SaveFileAsync(Ffi.ToPublic(file), Ffi.ToPublic(context))
@@ -282,6 +292,7 @@ internal sealed class PlatformAdapter(IViewerPlatform app, ILogger logger) : GH.
             else if (failure is not null) completion.FailWith(failure);
             else completion.Saved();
         });
+        calls.AppAnswered();
     });
 
     public void PickFile(GH.PickFileRequest request, GH.PickFileCompletion completion) => _ = Task.Run(async () =>
@@ -377,7 +388,7 @@ public sealed partial class PdfViewer
         }
         try
         {
-            host.SetPlatform(platform is null ? null : new PlatformAdapter(platform, Logger));
+            host.SetPlatform(platform is null ? null : new PlatformAdapter(platform, Logger, calls));
         }
         catch (Exception error) when (error is ObjectDisposedException or GF.ViewerException)
         {

@@ -40,8 +40,7 @@ public sealed partial class PdfViewer : IAsyncDisposable, IDisposable
     readonly BroadcastHub<DocumentEvent> documentEvents = new(null);
     readonly Lock gate = new();
     readonly HashSet<GF.CancelToken> cancellable = [];
-    readonly TaskCompletionSource drained = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    int inFlight;
+    readonly CallsInFlight calls = new();
     bool closed;
     Task? disposal;
 
@@ -59,6 +58,7 @@ public sealed partial class PdfViewer : IAsyncDisposable, IDisposable
     {
         NativeRuntime.EnsureLoaded();
         options ??= new PdfViewerOptions();
+        options = options with { Logger = new GuardedLogger(options.Logger) };
         logger = options.Logger;
         using var config = options.ToFfi(Mark);
         try
@@ -212,7 +212,7 @@ public sealed partial class PdfViewer : IAsyncDisposable, IDisposable
             {
                 closed = true;
                 tokens = [.. cancellable];
-                if (inFlight == 0) drained.TrySetResult();
+                calls.Close();
             }
             foreach (var token in tokens)
             {
@@ -226,12 +226,14 @@ public sealed partial class PdfViewer : IAsyncDisposable, IDisposable
             {
                 logger.LogDebug(error, "Destroying the viewer failed; shutting it down anyway.");
             }
-            await Settle(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+            // Not for a save the app has: a dialog can stay open for as long as
+            // it likes, and shutdown ends the call that waits for it.
+            await Settle(calls.Settled, TimeSpan.FromSeconds(5)).ConfigureAwait(false);
             // Shutdown joins the kernel thread: it can wait for a PDFium call in
             // progress, so it runs on the thread pool, never on the caller's.
             var release = ReleaseHost;
             await Task.Run(() => ReleaseLogged(host, release, logger)).ConfigureAwait(false);
-            await Settle(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+            await Settle(calls.Drained, TimeSpan.FromSeconds(5)).ConfigureAwait(false);
         }
         catch (Exception error)
         {
@@ -245,11 +247,11 @@ public sealed partial class PdfViewer : IAsyncDisposable, IDisposable
         }
     }
 
-    async Task Settle(TimeSpan limit)
+    async Task Settle(Task ended, TimeSpan limit)
     {
         try
         {
-            await drained.Task.WaitAsync(limit).ConfigureAwait(false);
+            await ended.WaitAsync(limit).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {
@@ -335,7 +337,7 @@ public sealed partial class PdfViewer : IAsyncDisposable, IDisposable
         lock (gate)
         {
             if (closed) throw PdfException.Closed();
-            inFlight++;
+            calls.Enter();
             if (token is not null) cancellable.Add(token);
         }
     }
@@ -345,7 +347,7 @@ public sealed partial class PdfViewer : IAsyncDisposable, IDisposable
         lock (gate)
         {
             if (token is not null) cancellable.Remove(token);
-            if (--inFlight == 0 && closed) drained.TrySetResult();
+            calls.Exit();
         }
     }
 

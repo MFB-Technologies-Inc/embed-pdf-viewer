@@ -186,6 +186,44 @@ public sealed class SignatureClaimsTests
         Assert.Empty(await signatures.GetUnsignedFieldsAsync());
     }
 
+    /// <summary>What an earlier signature forbids holds for a signing with no field too, and leaves nothing behind.</summary>
+    [Theory]
+    [InlineData("all", "operation-failed")]
+    [InlineData("exclude", "operation-failed")]
+    [InlineData("certified", "permission-denied")]
+    public async Task AnEarlierSignatureCanRefuseASigningWithNoField(string earlier, string code)
+    {
+        var (viewer, _, signatures) = await SignatureTests.Opened("unsigned_sigfield");
+        await using var _v = viewer;
+        var first = new SignatureSignInput(await SignatureTests.UnsignedField(signatures));
+        await signatures.SignAsync(earlier switch
+        {
+            "all" => first with { Lock = new SignatureFieldLock(SignatureFieldLockAction.All, []) },
+            "exclude" => first with { Lock = new SignatureFieldLock(SignatureFieldLockAction.Exclude, ["seal"]) },
+            _ => first with { Certify = 1 },
+        });
+        var refused = await Assert.ThrowsAsync<PdfException>(() => signatures.SignAsync(new SignatureSignInput()));
+        Assert.Equal(code, refused.Code.Value);
+        Assert.Null(await signatures.GetPendingAsync());
+        Assert.Single(await signatures.GetSignaturesAsync());
+    }
+
+    /// <summary>What the guide says to do for a seal that follows a lock.</summary>
+    [Fact]
+    public async Task ASealAfterALockNeedsItsFieldNamedInIt()
+    {
+        var (viewer, document, signatures) = await SignatureTests.Opened("unsigned_sigfield");
+        await using var _v = viewer;
+        var first = await SignatureTests.UnsignedField(signatures);
+        using var form = await viewer.GetFormAsync(document);
+        await form.RefreshAsync();
+        var page = (await viewer.GetPagesAsync(document))[0].Page;
+        var seal = await form.CreateAsync(new FormCreateFieldInput(FormFieldFamily.Signature, "seal", page, new PdfRect(0, 0, 0, 0)));
+        await signatures.SignAsync(new SignatureSignInput(first) { Lock = new SignatureFieldLock(SignatureFieldLockAction.Exclude, ["seal"]) });
+        Assert.True((await signatures.SignAsync(new SignatureSignInput(seal.FieldRef))).Signature.Signed);
+        Assert.All(await signatures.ValidateAsync(), verdict => Assert.Equal(SignatureSummary.ValidUntrusted, verdict.Summary));
+    }
+
     [Fact]
     public async Task APreparedSigningOfAFieldYouNamedMakesNone()
     {

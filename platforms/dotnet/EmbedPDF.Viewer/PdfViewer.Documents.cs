@@ -291,7 +291,10 @@ public sealed partial class PdfViewer
     /// One save of a document runs at a time. The next one waits for as long as
     /// the app doesn't answer. Cancelling the token stops the save until the app
     /// has the file, and does nothing after that: the save then ends as the app
-    /// ends it.
+    /// ends it. Await this on a UI thread, and never block it with
+    /// <see cref="Task{TResult}.Result"/> or <see cref="Task.Wait()"/>: when
+    /// <see cref="IViewerFileSaver.SaveFileAsync"/> needs that thread for a
+    /// dialog, neither ends.
     /// </remarks>
     /// <param name="document">The document.</param>
     /// <param name="mode">How the file is written, as for <see cref="SaveAsync"/>.</param>
@@ -299,8 +302,10 @@ public sealed partial class PdfViewer
     /// <exception cref="PdfException">
     /// <see cref="PdfErrorCode.Unsupported"/>, before any file is made, when
     /// nobody saves files; <see cref="PdfErrorCode.PermissionDenied"/> as
-    /// <see cref="SaveAsync"/>; otherwise what the app threw, with the code of a
-    /// <see cref="PdfException"/> it threw, else <see cref="PdfErrorCode.OperationFailed"/>.
+    /// <see cref="SaveAsync"/>; otherwise what the app threw. From an
+    /// <see cref="IViewerFileSaver"/> that has the code of a
+    /// <see cref="PdfException"/> it threw, else <see cref="PdfErrorCode.OperationFailed"/>;
+    /// from <see cref="IStandardCommandsPlatform.SaveFile"/> always the latter.
     /// </exception>
     public Task<SaveOutcome> SaveDocumentAsync(DocumentInfo document, SaveMode mode = SaveMode.Incremental, CancellationToken cancellationToken = default)
     {
