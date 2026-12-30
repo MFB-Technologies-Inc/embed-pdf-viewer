@@ -146,3 +146,40 @@ that its own caller holds. A temporary test ran both after this task, and neithe
 Upstream does the same, so nothing changed there. What this task does settle is the reverse:
 `a_download_inside_save_file_returns` reads the document inside the app's save function, with the actions plugin
 installed. The cost: an app has to know the difference until #218 is fixed.
+
+### CU-P1-D1: `PlatformCapability::alert` answers whether the host shows one
+
+Upstream's returns nothing, and a message nobody shows is lost. A native host has no way to show one until the app
+gives it a function, so there `alert` answers `false` and the actions plugin reports `no-adapter`. A kernel
+without any host answers `true` and stays quiet, as `surface-refusals` records. The cost: two hosts that both show
+nothing differ, and only a comment in `crates/epdf-kernel/src/platform.rs` says why.
+
+### CU-P1-D2: an address nobody can open is `no-executor`, not `blocked`
+
+Upstream takes a `false` from `platform.openUri` as a refused address, since every host of its opens the rest. A
+native host may open none. When `address_of` does give an address, `ActionUi::open_uri` answers `Nobody`, and the
+node says `no-executor` as it did before. The cost is a second `address_of` call for an address that didn't open.
+
+### CU-P1-D3: a native host says which addresses may open, now
+
+`NativePlatform::address_of` answered `None` (`CU-K4-D3`). The adapter gets only addresses that pass it now, so
+every link would have been refused for an app with only an `ActionUiHandler`. It calls `sanitize_external_uri` with the
+default schemes, which was CU-H's to do. The cost: CU-H finds a part of its work done.
+`an_app_with_only_the_ui_handler_opens_websites` in `crates/epdf-viewer-host/tests/viewer_host.rs` failed without it.
+
+### CU-P1-D4: `StartedBy` has its `view`, and the form's commit sink gets it, before CU-P2 and CU-P3
+
+The navigator, the cursor and the hide action pass `StartedBy` on, and several of this task's cases record it. A type
+without `view` would have changed under its callers one task later. The form plugin ignores the new arguments for
+now. The cost: until CU-P2 only a start-up script's requests carry a `view`.
+
+### CU-P1-D5: a stored policy without an `alert` row still reads
+
+An app may keep the policy it read as JSON. `alert` therefore has a serde default, the default row, where the
+other rows are required. The cost: a policy that forgot the row by mistake isn't refused.
+
+### CU-P1-D6: `sanitize_external_uri` checks a web address by hand
+
+Upstream lets `new URL` refuse what doesn't parse. We have no URL parser in `Cargo.lock`, so an `http` or `https`
+address needs a host and a port that can be one, and that is all. The cost: a malformed IPv4 address or an invalid
+IDNA label reaches the app, where upstream refuses it. Its scheme is still an allowed one.
