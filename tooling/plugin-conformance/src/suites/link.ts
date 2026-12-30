@@ -902,13 +902,81 @@ const functionCases: FunctionCase[] = targets.map((target, i) => ({
   fn: 'resolveLinkTarget',
   args: [target, [pr(1), pr(2)]],
 }));
+/**
+ * The host's way out of the viewer, for a case that follows a website: without
+ * one no address opens. Each `https:` address of the case may.
+ */
+export const withWebsites = (scenario: ScenarioCase): ScenarioCase => {
+  const follows = scenario.steps.some(
+    (step) => step.op === 'call' && /^(activate|activateAt|execute)$/.test(step.method ?? ''),
+  );
+  const found = JSON.stringify(scenario).matchAll(/"uri":"(https:[^"]*)"/g);
+  const addresses = Object.fromEntries([...found].map(([, uri]) => [uri, uri]));
+  return follows && !scenario.platform && Object.keys(addresses).length
+    ? { platform: { addresses }, ...scenario }
+    : scenario;
+};
+
+const WEBSITES = { 'https://x': 'https://x', 'https://y': 'https://y', 'https://z': 'https://z' };
+const opens = (name: string, returns?: boolean) =>
+  lk(
+    'registerUriOpener' as never,
+    [{ $fn: name, ...(returns === undefined ? {} : { returns }) }] as never,
+  );
+/** Who opens the website of a link, as upstream b220b1d59a has it. */
+const websiteCases: ScenarioCase[] = [
+  {
+    name: 'the-apps-open-uri-goes-first',
+    covers:
+      "packages/plugin/link/test/link.test.ts: 'opens a website with the viewer’s openUri at once, without a framework’s opener'.",
+    plugins: VIEWER,
+    platform: { addresses: WEBSITES },
+    settings: { openUri: { $fn: 'app.openUri' } },
+    engine: { documents: { a: doc([]) } },
+    ...UNSNAPSHOTTED,
+    steps: [
+      ...boot,
+      lk('activate', [uri('https://x')]),
+      lk('activate', [uri('javascript:alert(1)')]),
+      opens('opener', true),
+      lk('activate', [uri('https://z')]),
+      { op: 'call', target: 'kernel', method: 'updateSettings', args: [{ openUri: null }] },
+      lk('activate', [uri('https://y')]),
+    ],
+  },
+  {
+    name: 'a-frameworks-opener-judges-the-address',
+    covers:
+      "packages/plugin/link/test/link.test.ts: 'opens a website through the framework’s opener, and reports one it won’t open': the opener hears the address as the PDF has it and says itself whether it opens; the latest opener wins.",
+    plugins: VIEWER,
+    platform: { addresses: { ...WEBSITES, 'www.acme.com': 'https://www.acme.com' } },
+    engine: { documents: { a: doc([]) } },
+    ...UNSNAPSHOTTED,
+    steps: [
+      ...boot,
+      lk(
+        'registerUriOpener' as never,
+        [
+          { $fn: 'opener', seq: [{ returns: true }, { returns: true }, { returns: false }] },
+        ] as never,
+      ),
+      lk('activate', [uri('https://x')]),
+      lk('activate', [uri('www.acme.com')]),
+      lk('activate', [uri('javascript:alert(1)')]),
+      lk('activate', [uri('')]),
+      opens('declines', false),
+      lk('activate', [uri('https://y')]),
+    ],
+  },
+];
+
 export const suites: Suite[] = [
   {
     kind: 'scenario',
     file: 'plugins/link.json',
     describes:
       'Current engine and annotation link sources, activation, page-mirror ownership and lifetime.',
-    cases: [...cases, ...cacheCases],
+    cases: [...cases, ...cacheCases, ...websiteCases].map(withWebsites),
   },
   {
     kind: 'function',

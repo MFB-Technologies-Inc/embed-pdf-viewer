@@ -315,6 +315,8 @@ fn run_use(spec: &Value, c: &CommandCtx, h: &Harness) -> Value {
 fn scripted(spec: &Value, h: &Harness) -> Rc<dyn Fn(&CommandCtx) -> Answer> {
     let callback = h.callback(spec);
     let uses = spec.get("uses").and_then(Value::as_array).cloned();
+    // `onlyIn` answers whether the command is asked for that document.
+    let only_in = spec.get("onlyIn").and_then(Value::as_str).map(str::to_string);
     let h = h.clone();
     Rc::new(move |c: &CommandCtx| {
         // A context prints the same every time, so its argument list is
@@ -327,6 +329,9 @@ fn scripted(spec: &Value, h: &Harness) -> Rc<dyn Fn(&CommandCtx) -> Answer> {
         if let Some(uses) = &uses {
             let results = uses.iter().map(|u| run_use(u, c, &h)).collect();
             h.log(&format!("{}:uses", callback.name()), results);
+        }
+        if let Some(id) = &only_in {
+            return Answer::Returns(json!(json!(c.document_id()) == json!(id)));
         }
         answer
     })

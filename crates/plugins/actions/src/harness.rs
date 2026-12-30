@@ -16,7 +16,7 @@ use epdf_kernel::engine::decode;
 use epdf_kernel::rt::Promise;
 use epdf_kernel::{AnyPlugin, AnyToken, Controller, Error, Token, define, is_undefined, undefined};
 use plugin_conformance::{
-    Answer, Callback, FunctionTable, Harness, HarnessPlugin, Outcome, with_call_signal,
+    Answer, Callback, FunctionTable, Harness, HarnessPlugin, Outcome, not_ported, with_call_signal,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -570,6 +570,12 @@ fn call_actions(
                     }
                 })),
             )
+        }
+        "registerPageNavigator" => {
+            Outcome::Threw(not_ported("CU-P2", "actions.registerPageNavigator()"))
+        }
+        "registerSubmitAnnouncer" => {
+            Outcome::Threw(not_ported("CU-P1", "actions.registerSubmitAnnouncer()"))
         }
         "surfaceScriptResult" => match cap.surface_script_result(&decoded(args, 0)?) {
             Ok(()) => Outcome::undefined(),

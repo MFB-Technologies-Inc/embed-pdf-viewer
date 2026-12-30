@@ -271,7 +271,7 @@ const page = (
   tabOrder: null,
   ...over,
 });
-const portrait = (n: number) => Array.from({ length: n }, (_, i) => page(i + 1, i));
+export const portrait = (n: number) => Array.from({ length: n }, (_, i) => page(i + 1, i));
 const FIVE = portrait(5);
 const MIXED = [
   page(10, 0, 600, 800, { label: 'i' }),
@@ -2583,7 +2583,7 @@ const turnCases: ScenarioCase[] = [
   {
     name: 'a-sideways-push-turns-and-rtl-mirrors-it',
     covers:
-      "A page that fits the view sits at every edge, so a sideways push turns it: leftward for the next page left to right, rightward right to left, and the other way back to the previous page. At the last page a push turns nothing. turnGestures: false and continuous flow leave turning to nextPage and previousPage.",
+      'A page that fits the view sits at every edge, so a sideways push turns it: leftward for the next page left to right, rightward right to left, and the other way back to the previous page. At the last page a push turns nothing. turnGestures: false and continuous flow leave turning to nextPage and previousPage.',
     plugins: stage({ flow: 'paged', scrollBehavior: 'instant', zoom: { mode: 'fit-page' } }),
     engine: engine(portrait(3)),
     steps: [
@@ -2700,7 +2700,7 @@ const turnCases: ScenarioCase[] = [
   {
     name: 'a-new-push-turns-on-from-the-page-a-coasting-turn-reached',
     covers:
-      "In paged flow a wheel past the bottom with a page to turn to has somewhere to go, so the view takes it and turns the page; the coasting wheels after the turn move nothing, and a new push told from their speed (138c54fe7) begins a new turn stream that scrolls the page that arrived.",
+      'In paged flow a wheel past the bottom with a page to turn to has somewhere to go, so the view takes it and turns the page; the coasting wheels after the turn move nothing, and a new push told from their speed (138c54fe7) begins a new turn stream that scrolls the page that arrived.',
     plugins: stage(PAGED),
     engine: engine(),
     steps: [
@@ -2732,6 +2732,261 @@ const withClock = (scenario: ScenarioCase): ScenarioCase => {
   });
   return { ...scenario, plugins, ...(framed ? { clock: { frames: true } } : {}) };
 };
+
+// ── the page a PDF opens on ───────────────────────────────────────────────────
+
+const SIX = portrait(6);
+const CATALOG = (openAction: unknown): ResponseSpec => ({
+  path: 'actions.get',
+  value: { nameTreeScripts: [], openAction, openDestination: null, events: {} },
+});
+/** Six pages whose catalog has `openAction`. */
+const opensWith = (openAction: unknown): FakeEngineSpec => ({
+  documents: {
+    a: {
+      pages: SIX,
+      security: { allows: '*' },
+      responses: [CATALOG(openAction), FORMS_EMPTY, ANNOTS_EMPTY],
+    },
+  },
+});
+const ON_PAGE_3 = tree(
+  goto(
+    pageDestinationOf(
+      { kind: 'xyz', page: pr(3), left: 0, top: 800, zoom: 1 },
+      { left: 0, bottom: 0, right: 600, top: 800 },
+    ),
+  ),
+);
+const actionsWith = (config?: Record<string, unknown>) =>
+  config === undefined ? { factory: 'actions' } : { factory: 'actions', config };
+const WHERE = st('getCurrentPageIndex');
+const listenOpening: Step[] = [
+  act('onExecuted', fnSpec('executed')),
+  act('onOpenSequenceCompleted', fnSpec('completed')),
+];
+const WEBSITE = tree({
+  type: 'uri',
+  subtype: 'URI',
+  uri: 'https://a.test/',
+  isMap: false,
+  next: [],
+});
+const OPENING_PLATFORM = { addresses: { 'https://a.test/': 'https://a.test/' } };
+const OPENS = 'packages/plugin/stage/test/opening-page.integration.test.ts';
+const SPOT = { rect: { x: 50, y: 700, width: 200, height: 20 } };
+const OPENING = { origin: 'lifecycle', view: 'opening' };
+const opening = (
+  name: string,
+  covers: string,
+  openAction: unknown,
+  steps: Step[],
+  config?: Record<string, unknown>,
+  scrollBehavior = 'smooth',
+): ScenarioCase => ({
+  name,
+  covers,
+  plugins: [actionsWith(config), ...stage({ scrollBehavior, frames: true })],
+  platform: OPENING_PLATFORM,
+  engine: opensWith(openAction),
+  steps: [start, open, ...listenOpening, ...steps],
+  snapshot: SNAP,
+});
+const scriptGoes = (view?: string): Step =>
+  act('surfaceScriptResult', {
+    uiEffects: [{ type: 'goToPage', pageIndex: 3 }],
+    diagnostics: [],
+    origin: 'lifecycle',
+    phase: 'user',
+    realm: 'document',
+    ...(view === undefined ? {} : { view }),
+  });
+
+const openingCases: ScenarioCase[] = [
+  opening(
+    'the-page-a-pdf-opens-on',
+    `The page of the open action shows once the Stage does, at once, with nothing installed. ${OPENS}: 'shows once the Stage does, with nothing installed'.`,
+    ON_PAGE_3,
+    [WHERE, vp(800, 600), WHERE, st('getCamera'), st('isMoving'), advance(300), st('getCamera')],
+  ),
+  opening(
+    'a-spot-asked-for-as-it-opens',
+    `revealFor() moves the view for a document that opens until the app or the user chose a place; what a user started always moves it. ${OPENS}: 'shows a spot it asks for as it opens, until the app or the user chose a place'.`,
+    null,
+    [
+      st('revealFor', OPENING, pr(2), SPOT),
+      vp(800, 600),
+      WHERE,
+      st('mayMoveView', OPENING),
+      st('revealFor', OPENING, pr(3), SPOT),
+      WHERE,
+      st('goToPage', 4, { behavior: 'instant' }),
+      st('mayMoveView', OPENING),
+      st('mayMoveView', { ...OPENING, view: 'stays' }),
+      st('mayMoveView', { origin: 'user' }),
+      st('revealFor', OPENING, pr(2), SPOT),
+      st('revealFor', { ...OPENING, view: 'stays' }, pr(2), SPOT),
+      WHERE,
+      st('revealFor', { origin: 'user' }, pr(2), SPOT),
+      advance(300),
+      WHERE,
+    ],
+  ),
+  opening(
+    'a-later-click-never-reopens-the-first-page',
+    `The opening page counts once: a click on a website after the reader moved leaves the view. ${OPENS}: 'never moves a reader who is somewhere else, whatever they click first'.`,
+    ON_PAGE_3,
+    [
+      vp(800, 600),
+      st('goToPage', 4, { behavior: 'instant' }),
+      act('execute', WEBSITE, USER),
+      WHERE,
+    ],
+  ),
+  opening(
+    'a-page-the-app-went-to-as-it-opens',
+    `${OPENS}: 'gives way to a page the app went to as the document opens'.`,
+    ON_PAGE_3,
+    [st('goToPage', 5), vp(800, 600), WHERE],
+  ),
+  opening(
+    'the-last-page-the-app-went-to-as-it-opens',
+    `${OPENS}: 'gives way to a page the app went to by a page of its own'.`,
+    ON_PAGE_3,
+    [st('goToLastPage'), vp(800, 600), WHERE],
+  ),
+  opening('a-restored-view-wins', `${OPENS}: 'gives way to a view that was restored'.`, ON_PAGE_3, [
+    st(
+      'provideInitialView',
+      0,
+      fnSpec('restored', {
+        returns: view({ pageIndex: 4, anchor: { pageIndex: 4, fractionX: 0.5, fractionY: 0.5 } }),
+      }),
+    ),
+    vp(800, 600),
+    WHERE,
+  ]),
+  opening(
+    'zooming-chooses-no-page',
+    `${OPENS}: 'is the first page of the document when the app only zoomed'.`,
+    ON_PAGE_3,
+    [vp(800, 600), st('zoomTo', 2), WHERE],
+  ),
+  ...[false, true].map((chosen) =>
+    opening(
+      chosen ? 'a-script-names-a-page-after-a-choice' : 'a-script-names-the-first-page',
+      `A script's goToPage reaches the Stage under the same rule. ${OPENS}: 'can be a page a script names, with the same rule'.`,
+      null,
+      [
+        vp(800, 600),
+        ...(chosen ? [st('goToPage', 1, { behavior: 'instant' })] : []),
+        scriptGoes('opening'),
+        WHERE,
+        scriptGoes('stays'),
+        WHERE,
+        scriptGoes(),
+        advance(300),
+        WHERE,
+      ],
+    ),
+  ),
+  opening(
+    'opening-actions-off',
+    `${OPENS}: "doesn't count when the opening actions are off".`,
+    ON_PAGE_3,
+    [vp(800, 600), act('execute', WEBSITE, USER), WHERE],
+    { openSequence: 'off' },
+  ),
+  opening(
+    'document-actions-off',
+    `${OPENS}: "doesn't count when the document's own actions are off".`,
+    ON_PAGE_3,
+    [vp(800, 600), WHERE],
+    { triggers: { document: false } },
+  ),
+  ...(['resetView', 'goToFirstPage'] as const).map((verb) =>
+    opening(
+      `${verb === 'resetView' ? 'reset-view' : 'go-to-first-page'}-before-the-first-page-shows`,
+      `An adapter starts the opening actions at once and their page waits for the Stage; ${verb}() before that wins. ${OPENS}: 'gives way to a ${verb}() asked for before the first page shows'.`,
+      ON_PAGE_3,
+      [act('setUiAdapter', {}), st(verb), vp(800, 600), WHERE],
+    ),
+  ),
+  opening(
+    'a-later-action-goes-where-it-says',
+    `${OPENS}: 'is where an action goes later, even though someone chose a page'.`,
+    null,
+    [
+      vp(800, 600),
+      st('goToPage', 1, { behavior: 'instant' }),
+      act('execute', tree(named('LastPage')), USER),
+      advance(300),
+      WHERE,
+    ],
+  ),
+  ...(['NextPage', 'PrevPage', 'FirstPage', 'LastPage'] as const).map((name) =>
+    opening(
+      `the-document-opens-with-${name.toLowerCase()}`,
+      'A page verb a document opens with lands at once, and is inert after the app chose a page.',
+      tree(named(name)),
+      [vp(800, 600), WHERE, st('isMoving')],
+    ),
+  ),
+];
+
+const IN_VIEW = 'packages/plugin/stage/test/navigation/in-view.test.ts';
+const MIDDLE = { x: 100, y: 300, width: 200, height: 20 };
+const inViewCases: ScenarioCase[] = [
+  ...(
+    [
+      ['in-the-middle', 0, 0],
+      ['scrolled-past-above', 0, 500],
+      ['still-below', 0, -500],
+      ['cut-off-at-the-top', 0, 345],
+      ['aside', 900, 0],
+    ] as const
+  ).map(
+    ([name, x, y]): ScenarioCase => ({
+      name: `in-view-${name}`,
+      covers: `${IN_VIEW}: 'answers for a spot ${name.replaceAll('-', ' ')}, and a reveal moves the view only when it is no'.`,
+      plugins: stage({ zoom: { level: 2 }, scrollBehavior: 'instant' }),
+      engine: engine(),
+      steps: [
+        start,
+        open,
+        st('isInView', pr(3), MIDDLE),
+        vp(800, 600),
+        st('reveal', pr(3), { rect: MIDDLE, align: { x: 'center', y: 'center' } }),
+        st('panBy', -x, -y),
+        st('getCamera'),
+        st('isInView', pr(3), MIDDLE),
+        st('getCamera'),
+        st('reveal', pr(3), { rect: MIDDLE }),
+        st('isInView', pr(3), MIDDLE),
+        st('getCamera'),
+      ],
+      snapshot: SNAP,
+    }),
+  ),
+  {
+    name: 'in-view-one-page-at-a-time',
+    covers: `${IN_VIEW}: 'is no spot of another page where one page shows at a time' and 'is no spot of a page the document does not have'.`,
+    plugins: stage({ flow: 'paged' }),
+    engine: engine(),
+    steps: [
+      start,
+      open,
+      vp(800, 600),
+      st('isInView', pr(1), MIDDLE),
+      st('isInView', pr(2), MIDDLE),
+      st('goToPage', 1, { behavior: 'instant' }),
+      st('isInView', pr(1), MIDDLE),
+      st('isInView', pr(2), MIDDLE),
+      st('isInView', pr(99), MIDDLE),
+    ],
+    snapshot: SNAP,
+  },
+];
 
 export const suites: Suite[] = [
   {
@@ -2777,5 +3032,12 @@ export const suites: Suite[] = [
     describes:
       'packages/plugin/stage: page turns in paged flow off pans, the drag bracket and the fling, and the pages you are on.',
     cases: turnCases.map(withClock),
+  },
+  {
+    kind: 'scenario',
+    file: 'plugins/stage-opening.json',
+    describes:
+      'packages/plugin/stage as upstream b220b1d59a has it: the page a PDF opens on, who may still move the view, and isInView.',
+    cases: [...openingCases, ...inViewCases].map(withClock),
   },
 ];

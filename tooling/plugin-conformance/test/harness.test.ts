@@ -304,7 +304,7 @@ test('the turn meter pins lifecycle settlement and cleanup ordering', async () =
       '0:-1:ws.create',
       '0:-1:ws.connect',
       '1:2:ws.teardown',
-      '1:17:@@settled',
+      '1:18:@@settled',
     ],
     'close-joins-an-open-on-its-turn': ['3:7:@@settled', '3:13:closed', '3:16:@@settled'],
     'close-joins-a-pending-policy-on-its-turn': ['4:7:@@settled', '4:13:closed', '4:16:@@settled'],
@@ -323,7 +323,7 @@ test('the turn meter pins lifecycle settlement and cleanup ordering', async () =
       '3:3:alpha.teardown',
       '3:16:closed',
       '3:19:ws.teardown',
-      '3:34:@@settled',
+      '3:35:@@settled',
     ],
     'bring-up-awaits-the-render-policy-on-its-turn': [
       '1:12:alpha.create',

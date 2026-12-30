@@ -350,22 +350,41 @@ const USER = { origin: 'user', source: { kind: 'api' }, event: { type: 'activate
 const HOVER = { origin: 'hover', source: { kind: 'api' }, event: { type: 'annotation', event: 'cursorEnter' } };
 const LIFECYCLE = { origin: 'lifecycle', source: { kind: 'api' }, event: { type: 'document', event: 'open' } };
 
-const start: Step = { op: 'call', target: 'kernel', method: 'start' };
-const open = (id = 'a', options?: Record<string, unknown>): Step => ({
+export const start: Step = { op: 'call', target: 'kernel', method: 'start' };
+export const open = (id = 'a', options?: Record<string, unknown>): Step => ({
   op: 'call',
   target: 'documents',
   method: 'open',
   args: [{ kind: 'bytes', id, bytes: { $bytes: '' } }, ...(options ? [options] : [])],
 });
-const close = (id = 'a'): Step => ({ op: 'call', target: 'documents', method: 'close', args: [id] });
-const cap = (method: string, ...args: unknown[]): Step => ({ op: 'call', target: { token: 'actions', doc: 'a' }, method, args });
-const settle = (label: string, value?: unknown): Step => ({ op: 'settle', label, value });
-const fail = (label: string, message: string): Step => ({ op: 'settle', label, error: { message } });
+const close = (id = 'a'): Step => ({
+  op: 'call',
+  target: 'documents',
+  method: 'close',
+  args: [id],
+});
+export const cap = (method: string, ...args: unknown[]): Step => ({
+  op: 'call',
+  target: { token: 'actions', doc: 'a' },
+  method,
+  args,
+});
+export const settle = (label: string, value?: unknown): Step => ({ op: 'settle', label, value });
+export const fail = (label: string, message: string): Step => ({
+  op: 'settle',
+  label,
+  error: { message },
+});
 const callRef = (ref: number, ...args: unknown[]): Step => ({ op: 'call', target: { ref }, args });
-const fnSpec = (name: string, answer: AnswerSpec = {}) => ({ $fn: name, ...answer });
+export const fnSpec = (name: string, answer: AnswerSpec = {}) => ({ $fn: name, ...answer });
 const EXECUTED = { returns: { status: 'executed' } };
-const reg = (type: string, answer: AnswerSpec = EXECUTED, name = `exec.${type}`) => cap('registerExecutor', type, fnSpec(name, answer));
-const adapter = (extra: Record<string, unknown> = {}) => ({ openUri: fnSpec('ui.openUri'), print: fnSpec('ui.print'), ...extra });
+export const reg = (type: string, answer: AnswerSpec = EXECUTED, name = `exec.${type}`) =>
+  cap('registerExecutor', type, fnSpec(name, answer));
+const adapter = (extra: Record<string, unknown> = {}) => ({
+  openUri: fnSpec('ui.openUri'),
+  print: fnSpec('ui.print'),
+  ...extra,
+});
 const listen = (hook = 'onDiagnostic', name = hook) => cap(hook, fnSpec(name));
 const FORM_OK = (count = 1) => ({
   returns: { results: Array.from({ length: count }, (_, index) => ({ index, status: 'applied', fields: [], changedWidgets: [] })), changedWidgets: [], meta: null },
@@ -374,14 +393,17 @@ const ANNOT_OK = (numbers: number[]) => ({ returns: { results: numbers.map((anno
 const RESOLVED = { url: 'https://home.test/submit', method: 'post', format: 'fdf', flagsRaw: 0, entries: [{ name: 'plain', value: 'visible' }], origin: 'user', event: { type: 'activate' } };
 const resolverEcho = (entries: unknown[] = RESOLVED.entries, extra: Record<string, unknown> = {}) =>
   fnSpec('resolver', { resolves: { ...RESOLVED, entries, ...extra } });
-const plugins = (config?: HarnessConfig) => [{ factory: 'actions', ...(config === undefined ? {} : { config }) }];
-const OFF: HarnessConfig = { openSequence: 'off' };
-const snap = ['actions::a'];
-const boot = [start, open()];
+const plugins = (config?: HarnessConfig) => [
+  { factory: 'actions', ...(config === undefined ? {} : { config }) },
+];
+export const OFF: HarnessConfig = { openSequence: 'off' };
+export const snap = ['actions::a'];
+export const boot = [start, open()];
 
 // ── the dispatcher ────────────────────────────────────────────────────────────
 
-const listenCurrent = (hook = 'onDiagnosticReported', name = hook) => cap(hook, fnSpec(name));
+export const listenCurrent = (hook = 'onDiagnosticReported', name = hook) =>
+  cap(hook, fnSpec(name));
 
 const dispatcherCases: ScenarioCase[] = [
   {
@@ -617,7 +639,7 @@ const dispatcherCases: ScenarioCase[] = [
   },
   {
     name: 'uri-without-an-adapter',
-    covers: 'A user uri with no adapter installed is no-executor with a no-adapter diagnostic.',
+    covers: "A user uri with no adapter installed opens the host's way.",
     plugins: current.plugins(OFF),
     engine: current.engineWith(),
     steps: [...boot, listenCurrent(), cap('execute', current.tree(current.uri('https://a.test/')), current.USER)],
@@ -1057,7 +1079,7 @@ const activate = (pon: number, ref: unknown, source?: unknown) => ({ type: 'acti
 const annotationEvent = (event: string, pon: number, ref: unknown, source?: unknown) => ({ type: 'annotation', event, annotation: ref, page: pr(pon), ...(source === undefined ? {} : { source }) });
 const pageEvent = (event: string, pon: number) => ({ type: 'page', event, page: pr(pon) });
 const docEvent = (event: string) => ({ type: 'document', event });
-const dispatch = (trigger: unknown) => cap('dispatch', trigger);
+export const dispatch = (trigger: unknown) => cap('dispatch', trigger);
 const nmRef = (pon: number, nm: string) => ({ kind: 'nm', page: pr(pon), nm });
 const indexRef = (pon: number, index: number, revision: unknown = 'r1') => ({ kind: 'index', page: pr(pon), index, revision });
 
@@ -1067,13 +1089,13 @@ const baseRef = (page: number, baseIndex: number): AnnotationRef => ({
   page: current.pr(page),
   baseIndex,
 });
-const lifecycleAnnot = (
+export const lifecycleAnnot = (
   page: number,
   number: number,
   actions?: Annotation['actions'],
   over: { ref?: AnnotationRef } = {},
 ): Annotation => ({ ...current.annot(page, number, actions), ...over });
-const activateCurrent = (
+export const activateCurrent = (
   page: number,
   ref: AnnotationRef,
   source?: ActionSource,
@@ -1083,7 +1105,7 @@ const activateCurrent = (
   annotation: ref,
   ...(source ? { source } : {}),
 });
-const annotationCurrent = (
+export const annotationCurrent = (
   event: PdfAnnotationEventKind,
   page: number,
   ref: AnnotationRef,
@@ -1503,7 +1525,7 @@ const triggerCases: ScenarioCase[] = [
 
 // ── the open sequence, the barrier and the coordinator ─────────────────────────
 
-const reportCurrent = (
+export const reportCurrent = (
   currentPon: number | null,
   visiblePons: number[],
   cause: PageStateReport['cause'] = 'user',
@@ -1830,8 +1852,10 @@ const allTrees = {
   didPrint: current.tree(current.js('dp')),
   willClose: current.tree(current.js('wc')),
 };
-const docEngine = (over: Partial<DocumentActionsSnapshot> = {}, extra: ResponseSpec[] = []) =>
-  current.engineWith({ services: ['actions'], responses: [...extra, current.catalog(over)] });
+export const docEngine = (
+  over: Partial<DocumentActionsSnapshot> = {},
+  extra: ResponseSpec[] = [],
+) => current.engineWith({ services: ['actions'], responses: [...extra, current.catalog(over)] });
 const verb = (verbName: string, answer: AnswerSpec = { returns: 'done' }) =>
   cap('runDocumentVerb', verbName, fnSpec(`op.${verbName}`, answer));
 
@@ -2901,7 +2925,7 @@ const surfaceResult = (result: Partial<ScriptSurfaceResult>): ScriptSurfaceResul
   realm: 'document',
   ...result,
 });
-const surface = (result: Partial<ScriptSurfaceResult>) =>
+export const surface = (result: Partial<ScriptSurfaceResult>) =>
   cap('surfaceScriptResult', surfaceResult(result));
 const surfaceCommit = (
   result: ScriptCommitSurface,
@@ -3366,6 +3390,23 @@ const functionCases: FunctionCase[] = [
   },
 ];
 
+/** The host's way out of the viewer, for the cases that open a website: without
+ *  one no address opens, whatever adapter the document has. */
+const withPlatform = (cases: ScenarioCase[]): ScenarioCase[] =>
+  cases.map((scenario) =>
+    JSON.stringify(scenario).includes('"type":"uri"')
+      ? {
+          platform: {
+            addresses: {
+              'https://a.test/': 'https://a.test/',
+              'https://b.test/': 'https://b.test/',
+            },
+          },
+          ...scenario,
+        }
+      : scenario,
+  );
+
 export const suites: Suite[] = [
   {
     kind: 'function',
@@ -3377,22 +3418,40 @@ export const suites: Suite[] = [
   {
     kind: 'scenario',
     file: 'plugins/actions-dispatcher.json',
-    describes: 'packages/plugin/actions: execute, policy, the tree walk, deferred effects, hide, executors, registration and hooks.',
-    cases: dispatcherCases,
+    describes:
+      'packages/plugin/actions: execute, policy, the tree walk, deferred effects, hide, executors, registration and hooks.',
+    cases: withPlatform(dispatcherCases),
   },
-  { kind: 'scenario', file: 'plugins/actions-submit.json', describes: 'packages/plugin/actions: the submit intent, resolver and sink chain.', cases: submitCases },
-  { kind: 'scenario', file: 'plugins/actions-triggers.json', describes: 'packages/plugin/actions: trigger resolution, page fan-out and the lifecycle cache.', cases: triggerCases },
+  {
+    kind: 'scenario',
+    file: 'plugins/actions-submit.json',
+    describes: 'packages/plugin/actions: the submit intent, resolver and sink chain.',
+    cases: withPlatform(submitCases),
+  },
+  {
+    kind: 'scenario',
+    file: 'plugins/actions-triggers.json',
+    describes: 'packages/plugin/actions: trigger resolution, page fan-out and the lifecycle cache.',
+    cases: withPlatform(triggerCases),
+  },
   {
     kind: 'scenario',
     file: 'plugins/actions-lifecycle.json',
-    describes: 'packages/plugin/actions: the open sequence, the page-state coordinator, document events, verbs and print.',
-    cases: [...sequenceCases, ...docEventCases],
+    describes:
+      'packages/plugin/actions: the open sequence, the page-state coordinator, document events, verbs and print.',
+    cases: withPlatform([...sequenceCases, ...docEventCases]),
   },
   {
     kind: 'scenario',
     file: 'plugins/actions-script.json',
-    describes: 'packages/plugin/actions: the javascript executor over a scripted sandbox, and the script surface door.',
-    cases: [...scriptCases, ...surfaceCases],
+    describes:
+      'packages/plugin/actions: the javascript executor over a scripted sandbox, and the script surface door.',
+    cases: withPlatform([...scriptCases, ...surfaceCases]),
   },
-  { kind: 'scenario', file: 'plugins/actions-hover.json', describes: 'packages/plugin/actions createHoverPump, scripted and over the real dispatcher.', cases: hoverCases },
+  {
+    kind: 'scenario',
+    file: 'plugins/actions-hover.json',
+    describes: 'packages/plugin/actions createHoverPump, scripted and over the real dispatcher.',
+    cases: withPlatform(hoverCases),
+  },
 ];

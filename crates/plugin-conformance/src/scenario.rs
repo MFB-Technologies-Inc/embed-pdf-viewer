@@ -19,7 +19,8 @@ use serde_json::{Value, json};
 
 use crate::fake_engine::FakeEngine;
 use crate::harness::{
-    Answer, Callback, Harness, HarnessPlugin, Outcome, TextMemo, aborted_signal, with_call_signal,
+    Answer, Callback, Harness, HarnessPlugin, Outcome, TextMemo, aborted_signal, not_ported,
+    with_call_signal,
 };
 use crate::scrub;
 
@@ -263,6 +264,8 @@ impl HarnessPlugin for DocumentsAdapter {
                     docs.save_with_signal(str_arg(&args, 0), mode.cloned(), Some(signal))
                 }))
             }
+            "save" => Outcome::Threw(not_ported("CU-K4", "documents.save()")),
+            "onIdChanged" => Outcome::Threw(not_ported("CU-K1", "documents.onIdChanged()")),
             "downloadLayer" => Outcome::Promise(with_call_signal(arg(&args, 1), |signal| {
                 docs.save_layer_with_signal(str_arg(&args, 0), Some(signal))
             })),
@@ -399,6 +402,22 @@ fn kernel_call(kernel: &Kernel, method: &str, args: &[Value], h: &Harness) -> Ou
         "destroy" => Outcome::promise_unit(kernel.destroy()),
         "getStatus" => Outcome::Returned(json!(kernel.status().as_str())),
         "getState" => Outcome::Returned(kernel.state_json()),
+        "getSettings" => Outcome::Returned((*kernel.get_settings()).clone()),
+        "updateSettings" => {
+            kernel.update_settings(args.first().unwrap_or(&Value::Null));
+            Outcome::undefined()
+        }
+        "subscribe" => {
+            let callback = h.callback(args.first().unwrap_or(&Value::Null));
+            let off = kernel.subscribe(Rc::new(move || match callback.call(vec![]) {
+                Answer::Throws(error) => Err(error),
+                _ => Ok(()),
+            }));
+            Outcome::Returned(h.register_fn(Rc::new(move |_| {
+                off.call();
+                Outcome::undefined()
+            })))
+        }
         "scopeOf" => Outcome::Returned(json!(match kernel.scope_of(&token_arg(args.first(), h)) {
             PluginScope::Document => "document",
             PluginScope::Workspace => "workspace",
@@ -448,6 +467,9 @@ fn spy(h: &Harness) -> AnyPlugin {
                     });
                     fx.cleanup_fn(move || off.call());
                 }
+                // CU-K1: observe `idChanged` here, after `closed` (`scenario.ts`).
+                // Until then its cleanup alone, for the turn it takes at destroy.
+                fx.cleanup_fn(|| ());
             }
             Ok(())
         })
@@ -664,6 +686,12 @@ pub fn run_case(case: &Value, registry: &Registry) -> Run {
             tokens.insert(token.name().to_string(), token);
         }
     }
+    for (member, what) in [("platform", "the host's platform"), ("settings", "the app's functions")]
+    {
+        if case.get(member).is_some() {
+            panic!("{}", not_ported("CU-K3", what).message);
+        }
+    }
     let h = Harness::new(registry.adapters.clone(), tokens);
     let fake = FakeEngine::new(case.get("engine").cloned().unwrap_or_else(|| json!({})));
     *h.0.fake.borrow_mut() = Some(fake.clone());
@@ -725,7 +753,7 @@ pub fn run_case(case: &Value, registry: &Registry) -> Run {
         options,
         Rc::new(ScenarioClock { frames: case["clock"]["frames"].as_bool() == Some(true) }),
     ) {
-        Ok(kernel) => kernel,
+        Ok(kernel) => Rc::new(kernel),
         Err(error) => {
             h.0.entry.borrow_mut().outcome = Some(json!({ "threw": error.to_canonical() }));
             let mut extra = serde_json::Map::new();
@@ -735,6 +763,14 @@ pub fn run_case(case: &Value, registry: &Registry) -> Run {
             return Run { trace: vec![finish_entry(&h, extra)], unmatched: fake.unmatched() };
         }
     };
+
+    let (calling, calling_h) = (Rc::downgrade(&kernel), Rc::downgrade(&h.0));
+    *h.0.reenter.borrow_mut() = Some(Rc::new(move |call: &Value| {
+        let kernel = calling.upgrade().expect("the case's kernel");
+        let h = Harness(calling_h.upgrade().expect("the case's harness"));
+        let outcome = invoke(call, &kernel, &h);
+        h.outcome_json(outcome)
+    }));
 
     // Whatever the plugins logged while the kernel was being built stays in
     // the first step's entry, as the TypeScript's first entry holds it.
@@ -812,6 +848,12 @@ fn run_step(step: &Value, kernel: &Kernel, fake: &Rc<FakeEngine>, h: &Harness) {
             let id = step["promise"].as_u64().unwrap_or(0) as usize;
             let promise = h.promise(id).unwrap_or_else(|| panic!("[scenario] no promise {id}"));
             promise.abort(step.get("reason").cloned());
+        }
+        "cancel" => {
+            let name = step["signal"].as_str().unwrap_or_default();
+            let signal = h.0.signals.borrow().get(name).cloned();
+            let Some(signal) = signal else { panic!("[scenario] no signal \"{name}\"") };
+            signal.abort(Error::abort(None));
         }
         "drain" => {}
         other => panic!("[scenario] unknown op {other}"),

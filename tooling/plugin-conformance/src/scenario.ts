@@ -11,7 +11,9 @@ import {
   createCapabilityToken,
   createKernel,
   DocumentsToken,
+  PlatformToken,
   type HostFetch,
+  type HostPlatform,
   type AnyPlugin,
   type CapabilityToken,
   type Kernel,
@@ -21,8 +23,10 @@ import {
   canonical,
   canonicalError,
   isThenable,
+  fileOf,
   snapshotHooks,
   type CanonicalHooks,
+  type FileSpec,
 } from './canonical';
 import {
   createFakeEngine,
@@ -72,6 +76,8 @@ export type Step =
     } & Metered)
   | { readonly op: 'advance'; readonly ms: number }
   | ({ readonly op: 'abort'; readonly promise: number; readonly reason?: unknown } & Metered)
+  /** Aborts the controller of the `{"$signal": {"name": ...}}` of that name. */
+  | ({ readonly op: 'cancel'; readonly signal: string } & Metered)
   | ({ readonly op: 'drain' } & Metered);
 
 /** A case either snapshots state after every step, or says why it does not.
@@ -88,7 +94,7 @@ export type ScenarioCase = ScenarioCaseBase &
     | { readonly snapshot: 'none'; readonly reason: string }
   );
 
-interface ScenarioCaseBase {
+export interface ScenarioCaseBase {
   readonly name: string;
   readonly covers: string;
   readonly plugins?: readonly PluginSpec[];
@@ -108,6 +114,25 @@ interface ScenarioCaseBase {
    *  `arrayBuffer` a scripted callback of its own. Without one a URL source
    *  would reach the network through the global `fetch`. */
   readonly fetch?: FnSpec;
+  /** The host's way out of the viewer (`createKernel`'s `platform`). Without
+   *  one no address opens, and only the app's own functions save, pick and
+   *  show anything. */
+  readonly platform?: PlatformSpec;
+  /** The viewer's own settings (`createKernel`'s `settings`): `openUri`,
+   *  `saveFile`, `pickFile`, `alert` and `fetch` as scripted callbacks. */
+  readonly settings?: Readonly<Record<string, unknown>>;
+}
+
+/** A `HostPlatform` as a case spells it. `addresses` answers `addressOf`,
+ *  which is a read and not logged; an address it lacks must not open. The
+ *  others are scripted callbacks; `openUri` and `saveFile`, which every host
+ *  has, log as `platform.openUri` and `platform.saveFile` when left out. */
+export interface PlatformSpec {
+  readonly addresses?: Readonly<Record<string, string>>;
+  readonly openUri?: FnSpec;
+  readonly saveFile?: FnSpec;
+  readonly pickFile?: FnSpec;
+  readonly alert?: FnSpec;
 }
 
 export type Outcome =
@@ -146,7 +171,10 @@ export interface PluginEntry {
 }
 
 const factories = new Map<string, PluginEntry>();
-const tokens = new Map<string, CapabilityToken<unknown>>([[DocumentsToken.name, DocumentsToken]]);
+const tokens = new Map<string, CapabilityToken<unknown>>([
+  [DocumentsToken.name, DocumentsToken],
+  [PlatformToken.name, PlatformToken],
+]);
 
 /** Tokens made during one run, for names no registered plugin owns. Reset per
  *  case, so a probe's token in one case is never the same object as another's. */
@@ -227,6 +255,7 @@ async function runInstalled(
   let metering = false;
   const refs: { fn: (...args: unknown[]) => unknown; self?: unknown }[] = [];
   const promises: PromiseLike<unknown>[] = [];
+  const signals = new Map<string, AbortController>();
 
   const hooks: CanonicalHooks = {
     fn: (fn, self) => refs.push({ fn, self }) - 1,
@@ -250,8 +279,12 @@ async function runInstalled(
   };
 
   let fake: FakeEngine;
+  let kernel: Kernel;
+  /** What a scripted callback's `calls` run, as a `call` step does. */
+  const reenter = (step: CallSpec): Outcome =>
+    invoke({ op: 'call', ...step }, { kernel, refs, hooks, decode });
   const decode = (value: unknown): unknown =>
-    decodeValue(value, { hooks, refs, fake: () => fake, entry: () => entry });
+    decodeValue(value, { hooks, refs, fake: () => fake, entry: () => entry, reenter, signals });
   fake = createFakeEngine(scenario.engine ?? {}, decode, (error) =>
     entry.reports.push(canonicalError(error, snapshotHooks)),
   );
@@ -270,6 +303,7 @@ async function runInstalled(
         observe('openFailed', documents.onOpenFailed);
         observe('locked', documents.onLocked);
         observe('closed', documents.onClosed);
+        observe('idChanged', documents.onIdChanged);
         observe('activeChanged', documents.onActiveChanged);
         observe('pagesChanged', documents.onPagesChanged);
         observe('unsavedChangesChanged', documents.onUnsavedChangesChanged);
@@ -297,7 +331,6 @@ async function runInstalled(
       return wrapper;
     }),
   ];
-  let kernel: Kernel;
   try {
     kernel = createKernel({
       ...(scenario.clock?.frames
@@ -316,6 +349,8 @@ async function runInstalled(
           }
         : {}),
       ...(scenario.fetch ? { fetch: decode(scenario.fetch) as HostFetch } : {}),
+      ...(scenario.platform ? { platform: platformOf(scenario.platform, decode) } : {}),
+      ...(scenario.settings ? { settings: decode(scenario.settings) as object } : {}),
       engine: fake.engine,
       plugins,
       report: (error) => entry.reports.push(canonicalError(error, snapshotHooks)),
@@ -344,7 +379,18 @@ async function runInstalled(
         }
       })();
     };
-    await runStep(step, { kernel, fake, clock, refs, promises, hooks, decode, entry, startMeter });
+    await runStep(step, {
+      kernel,
+      fake,
+      clock,
+      refs,
+      promises,
+      signals,
+      hooks,
+      decode,
+      entry,
+      startMeter,
+    });
     if (scenario.awaitCalls && step.op === 'call' && entry.outcome && 'promise' in entry.outcome) {
       await settledInRealTime(promises[entry.outcome.promise]);
     }
@@ -358,6 +404,16 @@ async function runInstalled(
     trace.push(entry);
   }
   return { trace, unmatched: fake.unmatched };
+}
+
+function platformOf(spec: PlatformSpec, decode: (value: unknown) => unknown): HostPlatform {
+  const { addresses = {}, ...functions } = spec;
+  return {
+    addressOf: (uri) => addresses[uri] ?? null,
+    openUri: decode({ $fn: 'platform.openUri' }),
+    saveFile: decode({ $fn: 'platform.saveFile' }),
+    ...(decode(functions) as object),
+  } as HostPlatform;
 }
 
 /** Wait for a promise to settle without the fake clock: WebCrypto answers
@@ -484,6 +540,7 @@ interface StepContext {
   clock: ReturnType<typeof FakeTimers.install>;
   refs: { fn: (...args: unknown[]) => unknown; self?: unknown }[];
   promises: PromiseLike<unknown>[];
+  signals: Map<string, AbortController>;
   hooks: CanonicalHooks;
   decode: (value: unknown) => unknown;
   entry: TraceEntry;
@@ -519,12 +576,20 @@ function runSyncStep(step: Exclude<Step, { op: 'advance' }>, ctx: StepContext): 
       promise.abort(ctx.decode(step.reason));
       return;
     }
+    case 'cancel': {
+      const controller = ctx.signals.get(step.signal);
+      if (!controller) throw new Error(`[scenario] no signal "${step.signal}"`);
+      controller.abort();
+      return;
+    }
     case 'drain':
       return;
   }
 }
 
-function invoke(step: Extract<Step, { op: 'call' }>, ctx: StepContext): Outcome {
+type InvokeContext = Pick<StepContext, 'kernel' | 'refs' | 'hooks' | 'decode'>;
+
+function invoke(step: Extract<Step, { op: 'call' }>, ctx: InvokeContext): Outcome {
   try {
     const { self, fn } = resolveTarget(step.target, step.method, ctx);
     const args = (step.args ?? []).map(ctx.decode);
@@ -539,7 +604,7 @@ function invoke(step: Extract<Step, { op: 'call' }>, ctx: StepContext): Outcome 
 function resolveTarget(
   target: Target,
   method: string | undefined,
-  ctx: StepContext,
+  ctx: InvokeContext,
 ): { self: unknown; fn: (...args: unknown[]) => unknown } {
   let object: unknown;
   if (target === 'kernel') object = ctx.kernel;
@@ -573,7 +638,12 @@ interface DecodeContext {
   refs: { fn: (...args: unknown[]) => unknown; self?: unknown }[];
   fake: () => FakeEngine;
   entry: () => TraceEntry;
+  reenter: (step: CallSpec) => Outcome;
+  signals: Map<string, AbortController>;
 }
+
+/** A call a scripted callback makes: a `call` step without its `op`. */
+export type CallSpec = Omit<Extract<Step, { op: 'call' }>, 'op' | 'meter'>;
 
 /** A scripted callback. Each call is logged, then answered by the next
  *  `seq` element (the last one repeats), or by the spec itself. */
@@ -585,6 +655,12 @@ export interface FnSpec {
   readonly rejects?: ErrorSpec;
   /** Return a promise that a `settle` step with this label settles. */
   readonly defer?: string;
+  /** What the function calls before it answers, each logged as `@@called`
+   *  with its outcome: a listener that closes the document it hears of. */
+  readonly calls?: readonly CallSpec[];
+  /** A function among its arguments that it calls before it answers, by its
+   *  name (`mayMoveView` of the last argument), logged as `@@called` too. */
+  readonly asks?: string;
   readonly seq?: readonly Omit<FnSpec, '$fn' | 'seq'>[];
 }
 
@@ -605,6 +681,8 @@ function decodeValue(value: unknown, dc: DecodeContext): unknown {
     );
   }
   if ('$set' in object) return new Set((object.$set as unknown[]).map((v) => decodeValue(v, dc)));
+  if ('$signal' in object) return signalOf(object.$signal as SignalSpec, dc);
+  if ('$file' in object) return fileOf(object.$file as FileSpec);
   if ('$token' in object) return tokenNamed(object.$token as string);
   if ('$ref' in object) {
     const ref = dc.refs[object.$ref as number];
@@ -616,6 +694,20 @@ function decodeValue(value: unknown, dc: DecodeContext): unknown {
   const out: Record<string, unknown> = {};
   for (const [key, member] of Object.entries(object)) out[key] = decodeValue(member, dc);
   return out;
+}
+
+/** An `AbortSignal` among a call's arguments: one that has fired already, or
+ *  the one a later `cancel` step fires by its name. */
+type SignalSpec = { readonly aborted: true } | { readonly name: string };
+
+function signalOf(spec: SignalSpec, dc: DecodeContext): AbortSignal {
+  if ('aborted' in spec) return AbortSignal.abort();
+  let controller = dc.signals.get(spec.name);
+  if (!controller) {
+    controller = new AbortController();
+    dc.signals.set(spec.name, controller);
+  }
+  return controller.signal;
 }
 
 function scriptedFn(spec: FnSpec, dc: DecodeContext): (...args: unknown[]) => unknown {
@@ -630,6 +722,12 @@ function scriptedFn(spec: FnSpec, dc: DecodeContext): (...args: unknown[]) => un
     });
     const answer = spec.seq ? spec.seq[Math.min(calls, spec.seq.length - 1)] : spec;
     calls += 1;
+    for (const call of answer.calls ?? [])
+      dc.entry().callbacks.push({ fn: '@@called', args: [dc.reenter(call)] });
+    if (answer.asks !== undefined) {
+      const asked = (args.at(-1) as Record<string, () => unknown>)[answer.asks]!();
+      dc.entry().callbacks.push({ fn: '@@called', args: [{ returned: canonical(asked, dc.hooks) }] });
+    }
     if (answer.throws) throw makeError(answer.throws);
     if (answer.defer !== undefined) {
       return new Promise((resolve, reject) => dc.fake().defer(answer.defer!, resolve, reject));
@@ -644,7 +742,7 @@ function scriptedFn(spec: FnSpec, dc: DecodeContext): (...args: unknown[]) => un
  *  (`harness.rs` `Callback::call`, `fake_engine.rs`) hands a plugin as the
  *  tagged JSON itself. An answer carrying one would replay differently, so
  *  `assertPlainAnswers` refuses the case. `$undefined`, `$number` and
- *  `$bytes` are how the Rust kernel holds those values, and a nested `$fn`
+ *  `$bytes` (and `$file`, bytes with a name and a type) are how the Rust kernel holds those values, and a nested `$fn`
  *  is turned into a function by the adapter that reads it, so those stay. */
 const LIVE_TAGS = ['$error', '$map', '$set', '$token', '$ref'] as const;
 
@@ -691,7 +789,7 @@ function assertPlainAnswers(scenario: ScenarioCase): void {
     refuseLiveTags([document.security, document.pages, document.namedPages], `${where}: document ${key}`);
   }
   refuseInCallbackAnswers(scenario.plugins, where);
-  refuseInCallbackAnswers(scenario.fetch, where);
+  refuseInCallbackAnswers([scenario.fetch, scenario.platform, scenario.settings], where);
   for (const step of scenario.steps) {
     if (step.op === 'settle') refuseLiveTags(step.value, `${where}: settle ${step.label}`);
     if (step.op === 'emit') refuseLiveTags(step.event, `${where}: emit to ${step.doc}`);

@@ -95,6 +95,8 @@ let remembered = new Map<string, () => void>();
 
 interface CommandFnSpec extends FnSpec {
   readonly uses?: readonly Use[];
+  /** Answer whether the command is asked for this document. */
+  readonly onlyIn?: string;
 }
 
 function decodeCommandValue(value: unknown, env: PluginEnv): unknown {
@@ -152,6 +154,7 @@ function commandFn(spec: CommandFnSpec, env: PluginEnv): (ctx: CommandCtx) => un
       );
     const answer = spec.seq ? spec.seq[Math.min(calls, spec.seq.length - 1)] : spec;
     calls += 1;
+    if (spec.onlyIn !== undefined) return ctx.documentId === spec.onlyIn;
     if (answer.throws) throw makeError(answer.throws);
     if (answer.defer !== undefined) {
       const label = answer.defer;
@@ -1214,6 +1217,59 @@ const cases: ScenarioCase[] = [
         method: 'execute',
         args: ['probe', { documentId: 'b' }],
       },
+    ],
+  },
+  {
+    name: 'never-the-active-document-for-one-that-is-not-open',
+    covers:
+      "packages/plugin/commands/test/commands.plugin.test.ts: 'never runs on the active document for one that is not open'. A named document stays the one asked for, closed, never open or the empty string a closed scope reads; only no name at all is the active one.",
+    plugins: [
+      commands([
+        vdef('read', {
+          run: fn('read.run', { uses: [{ context: 'documentId' }, { get: 'documents', call: 'get' }] }),
+          enabled: yes('read.enabled'),
+        }),
+      ]),
+    ],
+    engine: { documents: { a: doc(), b: doc() } },
+    steps: [
+      start,
+      open('a'),
+      open('b'),
+      { op: 'call', target: 'kernel', method: 'capability', args: [{ $token: 'commands', doc: 'a' }] },
+      close('a'),
+      { op: 'call', target: { token: 'commands', doc: 'a' }, method: 'execute', args: ['read'] },
+      cmd('execute', 'read', { documentId: 'a' }),
+      cmd('execute', 'read', { documentId: '' }),
+      cmd('execute', 'read', { documentId: 'never' }),
+      cmd('resolveCommand', 'read', ''),
+      cmd('resolveCommand', 'read', 'never'),
+      cmd('canExecute', 'read', 'never'),
+      cmd('execute', 'read'),
+    ],
+  },
+  {
+    name: 'a-shortcut-is-the-active-documents',
+    covers:
+      "packages/plugin/commands/test/commands.plugin.test.ts: 'matches a shortcut to the command that can run for the active document'.",
+    plugins: [
+      commands([
+        vdef('on-a', { shortcut: 'x', enabled: fn('on-a.enabled', { onlyIn: 'a' }) }),
+        vdef('on-b', { shortcut: 'x', enabled: fn('on-b.enabled', { onlyIn: 'b' }) }),
+      ]),
+    ],
+    engine: { documents: { a: doc(), b: doc() } },
+    steps: [
+      start,
+      open('a'),
+      open('b'),
+      cmd('matchStroke', stroke('x'), pc),
+      setActive('a'),
+      cmd('matchStroke', stroke('x'), pc),
+      close('a'),
+      cmd('matchStroke', stroke('x'), pc),
+      close('b'),
+      cmd('matchStroke', stroke('x'), pc),
     ],
   },
   {

@@ -51,6 +51,12 @@ fn markup_matches_the_typescript() {
     replay("plugins/annotation-markup.json");
 }
 
+/// A click placed before the file is picked (upstream #1329).
+#[test]
+fn picking_a_file_matches_the_typescript() {
+    replay("plugins/annotation-pick.json");
+}
+
 #[test]
 fn reconciliation_matches_the_typescript() {
     replay("plugins/annotation-reconciliation.json");

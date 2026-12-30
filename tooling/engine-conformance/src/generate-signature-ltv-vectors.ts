@@ -1,5 +1,5 @@
 /**
- * Emits `vectors/signature/{validation-info,timestamp-field,long-term}.json`:
+ * Emits `vectors/signature/{validation-info,timestamp-field,signing-field,long-term}.json`:
  * the engine behaviour of upstream's long-term validation (#1088) and the
  * signing fixes of #1102, as the public API answers it.
  *
@@ -12,6 +12,7 @@
  * |---|---|
  * | `validation-info.json` | `runValidationInfoTests` (`runSignatureConformance.ts`, 67ed292a6) |
  * | `timestamp-field.json` | the timestamp cases of `runSignatureConformance.ts` and `runFieldGroupsConformance.ts` (b1293b16b, ba5f54d5f) |
+ * | `signing-field.json` | the cases of `runSignatureConformance.ts` that sign with no field, and `signing-field-names.test.ts` (#1289) |
  * | `long-term.json` | `signature-validation-info.test.ts`, and every signature of `fixtures/signature-long-term` analyzed under policy 5 (462380c7a, 92db1287a) |
  *
  * # What is recorded
@@ -22,7 +23,9 @@
  * two engines may word or number differently (a signing id, a digest, a
  * candidate's bytes) is never compared. The Rust runner sends the wire
  * request the call stands for and takes the same view of its answer. A
- * refusal records its code, and its `details.field` when it has one.
+ * refusal records its code, and its `details.field` when it has one;
+ * `signing-field.json` records its message and `details.lockedBy` too, but
+ * for `Forbidden`, whose message names the layer that refused.
  *
  * Each step also records the events the call published, of the two kinds
  * this range added or changed: `signatures.validationInfoAdded` (its
@@ -40,6 +43,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { createLocalEngine, type LocalEngine } from '../../../packages/engine/main/src/index';
+import { pdf } from '../../../packages/engine/main/test/helpers/miniPdf';
 import { FIELD_GROUPS_PDF } from '../../../packages/engine/core/src/conformance/runFieldGroupsConformance';
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -96,17 +100,21 @@ type Step =
   | { readonly call: 'prepare'; readonly input: Record<string, unknown>; readonly artwork?: true }
   | { readonly call: 'complete' }
   | { readonly call: 'cancel' }
-  | { readonly call: 'listSignatures' }
-  | { readonly call: 'listFields'; readonly widgetOf?: string }
+  /** `certification` views the document's certification besides. */
+  | { readonly call: 'listSignatures'; readonly certification?: true }
+  /** `oneObject` views, for each field named, whether it is one object with its only widget. */
+  | { readonly call: 'listFields'; readonly widgetOf?: string; readonly oneObject?: readonly string[] }
   | { readonly call: 'analyze'; readonly input: Record<string, unknown> }
   | { readonly call: 'createTextField'; readonly name: string }
+  | { readonly call: 'createField'; readonly draft: { readonly kind: 'text' | 'signature'; readonly name: string } }
   | { readonly call: 'apply'; readonly change: Record<string, unknown>; readonly opId: string }
   | { readonly call: 'reopen' };
 
 interface Case {
   readonly name: string;
   readonly covers: string;
-  readonly fixture: string;
+  /** A file of the repository, `'fieldGroups'`, or a file made here. */
+  readonly fixture: string | Uint8Array;
   readonly open?: Open;
   readonly steps: readonly Step[];
 }
@@ -114,6 +122,8 @@ interface Case {
 interface Group {
   readonly file: string;
   readonly kind: string;
+  /** Record what a refusal says and which signature's lock it names. */
+  readonly wording?: true;
   readonly cases: readonly Case[];
 }
 
@@ -309,13 +319,11 @@ const TIMESTAMP_FIELD: Group = {
       ],
     },
     {
-      name: 'only-a-document-timestamp-may-leave-the-field-out',
-      covers:
-        'A signature with no field is InvalidArg naming field; a timestamp with an appearance is SignatureRefused; nothing was signed.',
+      name: 'a-timestamp-carries-no-appearance',
+      covers: 'A timestamp with an appearance is SignatureRefused; nothing was signed.',
       fixture: UNSIGNED,
       open: EVERYTHING,
       steps: [
-        { call: 'prepare', input: {} },
         { call: 'prepare', input: { kind: 'timestamp' }, artwork: true },
         { call: 'listSignatures' },
       ],
@@ -358,6 +366,170 @@ const TIMESTAMP_FIELD: Group = {
         { call: 'complete' },
         { call: 'prepare', input: { field: { kind: 'fqn', name: 'seller_sig' } } },
       ],
+    },
+  ],
+};
+
+/** A document of one page whose form holds `entries`, each at the top (`signing-field-names.test.ts`). */
+const formOf = (entries: readonly string[]) =>
+  pdf({
+    1: '<< /Type /Catalog /Pages 2 0 R /AcroForm 4 0 R >>',
+    2: '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    3: '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>',
+    4: `<< /Fields [${entries.map((_, index) => `${index + 5} 0 R`).join(' ')}] >>`,
+    ...Object.fromEntries(entries.map((entry, index) => [index + 5, entry])),
+  });
+const numbered = (count: number, entry: (name: string) => string, prefix = 'Signature') =>
+  Array.from({ length: count }, (_, index) => entry(`${prefix}${index + 1}`));
+const textField = (name: string) => `<< /FT /Tx /T (${name}) >>`;
+const emptyGroup = (name: string) => `<< /T (${name}) /Kids [] >>`;
+
+const ACME = { signer: { name: 'Acme Ltd' } } as const;
+const signing = (input: Record<string, unknown>): Step[] => [{ call: 'prepare', input }, { call: 'complete' }];
+const trying = (input: Record<string, unknown>): Step => ({ call: 'prepare', input });
+
+const SIGNING_FIELD: Group = {
+  file: 'signing-field.json',
+  kind: 'signatures.prepare.noField',
+  wording: true,
+  cases: [
+    {
+      name: 'a-signature-needs-no-field-the-engine-makes-one',
+      covers:
+        'prepare() with no field answers Signature1 and ETSI.CAdES.detached; cancelled, it leaves no field. Completed, one revision holds the field and the signature, and the widget has no size and is print and locked. The next gets Signature2, a document timestamp Timestamp1, and the first stays permitted.',
+      fixture: UNSIGNED,
+      steps: [
+        { call: 'listFields' },
+        trying(ACME),
+        { call: 'cancel' },
+        { call: 'listFields' },
+        ...signing(ACME),
+        { call: 'listFields', widgetOf: 'Signature1' },
+        ...signing({}),
+        ...signing({ kind: 'timestamp' }),
+        { call: 'listFields' },
+        { call: 'analyze', input: { since: { signatureIndex: 1 } } },
+      ],
+    },
+    {
+      name: 'the-field-made-takes-a-name-nothing-in-the-form-has',
+      covers: 'Twenty names are held by text fields, by signature fields and by groups with no field of that name: the field made is Signature21.',
+      fixture: UNSIGNED,
+      steps: [
+        ...Array.from({ length: 20 }, (_, index): Step => {
+          const number = index + 1;
+          return {
+            call: 'createField',
+            draft:
+              number % 10 === 0
+                ? { kind: 'signature', name: `Signature${number}` }
+                : { kind: 'text', name: `Signature${number}${number % 2 === 0 ? '.date' : ''}` },
+          };
+        }),
+        trying({}),
+        { call: 'cancel' },
+      ],
+    },
+    {
+      name: 'a-certification-that-allows-signing-takes-a-seal',
+      covers: 'A certified document refuses a new signature field, and takes a signature that brings its own.',
+      fixture: CERTIFIED,
+      steps: [
+        { call: 'createField', draft: { kind: 'signature', name: 'seal' } },
+        ...signing({}),
+        { call: 'analyze', input: { since: { signatureIndex: 0 } } },
+      ],
+    },
+    ...([2, 3] as const).map(
+      (permission): Case => ({
+        name: `a-document-is-certified-with-no-field-p${permission}`,
+        covers: `Certified with permission ${permission} and no field, then sealed: Signature1 certifies, Signature2 is permitted.`,
+        fixture: UNSIGNED,
+        steps: [
+          ...signing({ certify: { permission } }),
+          { call: 'listSignatures', certification: true },
+          ...signing({}),
+          { call: 'analyze', input: { since: { signatureIndex: 1 } } },
+        ],
+      }),
+    ),
+    {
+      name: 'the-field-made-is-one-object-with-its-widget',
+      covers: 'A certification, a seal and a timestamp with no field: each field is one object with its widget, live and in the saved file.',
+      fixture: UNSIGNED,
+      steps: [
+        ...signing({ certify: { permission: 2 } }),
+        ...signing(ACME),
+        ...signing({ kind: 'timestamp' }),
+        { call: 'listFields', oneObject: ['Signature1', 'Signature2', 'Timestamp1'] },
+        { call: 'analyze', input: { since: { signatureIndex: 1 } } },
+        { call: 'reopen' },
+        { call: 'listFields', oneObject: ['Signature1', 'Signature2', 'Timestamp1'] },
+        { call: 'analyze', input: { since: { signatureIndex: 1 } } },
+      ],
+    },
+    ...(
+      [
+        ['all', { action: 'all', fields: [] }],
+        ['exclude', { action: 'exclude', fields: ['sig'] }],
+        ['include', { action: 'include', fields: ['other'] }],
+      ] as const
+    ).map(
+      ([name, lock]): Case => ({
+        name: `a-field-an-earlier-signature-locked-is-refused-${name}`,
+        covers:
+          'A signature that locks fields refuses a signing in one of them, and in a field made after it when the lock covers new fields: SignatureRefused with details.lockedBy.',
+        fixture: UNSIGNED,
+        steps: [
+          { call: 'createField', draft: { kind: 'signature', name: 'other' } },
+          ...signing({ field: sigRef, lock }),
+          trying({ field: { kind: 'fqn', name: 'other' } }),
+          trying({}),
+          ...(name === 'include' ? [{ call: 'cancel' } as const] : []),
+          trying({ kind: 'timestamp' }),
+        ],
+      }),
+    ),
+    {
+      name: 'a-signing-with-no-field-carries-no-appearance',
+      covers: 'A field of no size shows nowhere, so an appearance is SignatureRefused, for a signature and for a timestamp; nothing was signed.',
+      fixture: UNSIGNED,
+      steps: [
+        { call: 'prepare', input: { kind: 'signature' }, artwork: true },
+        { call: 'prepare', input: { kind: 'timestamp' }, artwork: true },
+        { call: 'listSignatures' },
+      ],
+    },
+    {
+      name: 'a-group-signer-may-not-add-a-field-to-sign',
+      covers: "The right to sign a group's fields is not the right to add a field to the document: Forbidden.",
+      fixture: UNSIGNED,
+      open: { scope: ['doc.open', 'doc.forms.read', 'fields:sign:group=buyer'], identity: {} },
+      steps: [trying({ kind: 'signature' }), trying({ kind: 'timestamp' })],
+    },
+    {
+      name: 'a-certification-that-allows-no-changes-refuses-both-kinds',
+      covers: 'After a P=1 certification, a signing with no field is ProtectedDocument.',
+      fixture: NO_CHANGES,
+      steps: [trying({ kind: 'signature' }), trying({ kind: 'timestamp' })],
+    },
+    ...(['signature', 'timestamp'] as const).map((kind): Case => ({
+      name: `an-empty-group-of-fields-holds-its-name-${kind}`,
+      covers: 'Seventy groups with no field in them hold their names: the field made is number 71.',
+      fixture: formOf(numbered(70, emptyGroup, kind === 'signature' ? 'Signature' : 'Timestamp')),
+      steps: [trying({ kind }), { call: 'cancel' }],
+    })),
+    {
+      name: 'the-thousandth-name-is-taken',
+      covers: '999 fields hold their names: the field made is Signature1000.',
+      fixture: formOf(numbered(999, textField)),
+      steps: [trying({}), { call: 'cancel' }],
+    },
+    {
+      name: 'the-engine-stops-looking-for-a-name-after-a-thousand',
+      covers: 'With 1000 names held the signing is SignatureRefused.',
+      fixture: formOf(numbered(1000, textField)),
+      steps: [trying({})],
     },
   ],
 };
@@ -420,7 +592,8 @@ async function countSigned(fixture: string): Promise<number> {
 
 // --- Running a case ---------------------------------------------------------
 
-async function bytesOf(fixture: string): Promise<Uint8Array> {
+async function bytesOf(fixture: string | Uint8Array): Promise<Uint8Array> {
+  if (typeof fixture !== 'string') return fixture.slice();
   if (fixture === 'fieldGroups') return FIELD_GROUPS_PDF.slice();
   return new Uint8Array(await readFile(join(repoRoot, fixture)));
 }
@@ -429,15 +602,20 @@ type Doc = Awaited<ReturnType<LocalEngine['open']>>;
 
 const KINDS = ['certificates', 'ocspResponses', 'crls'] as const;
 
-/** The view of a refusal: its code, and the field its details name. */
-function refusal(error: unknown): unknown {
+/** The view of a refusal: its code, the field its details name, and with `wording` what it says and the lock it names. */
+function refusal(error: unknown, wording: boolean): unknown {
   const code = (error as { code?: unknown })?.code;
   if (code === undefined) throw error;
   const field = (error as { details?: { field?: unknown } }).details?.field;
-  return { reject: String(code), ...(field === undefined ? {} : { field }) };
+  const { message, details } = error as { message: string; details?: { lockedBy?: unknown } };
+  return {
+    reject: String(code),
+    ...(field === undefined ? {} : { field }),
+    ...(wording && code !== 'Forbidden' ? { message, ...(details?.lockedBy === undefined ? {} : { lockedBy: details.lockedBy }) } : {}),
+  };
 }
 
-async function runCase(entry: Case): Promise<unknown> {
+async function runCase(entry: Case, wording: boolean): Promise<unknown> {
   const loaded = await bytesOf(entry.fixture);
   const open = entry.open ?? EVERYTHING;
   const engine = createLocalEngine({
@@ -550,6 +728,7 @@ async function runCase(entry: Case): Promise<unknown> {
               signatures: snapshot.signatures.map(
                 (s) => `${s.fieldName} ${s.kind} ${s.signed ? s.coverage : 'unsigned'}`,
               ),
+              ...(step.certification ? { certification: snapshot.protection.certification } : {}),
             };
             break;
           }
@@ -572,6 +751,13 @@ async function runCase(entry: Case): Promise<unknown> {
                 locked: widget.locked,
                 hidden: widget.hidden,
               };
+            }
+            if (step.oneObject) {
+              view.oneObject = step.oneObject.map((name) => {
+                const field = form.fields.find((f) => f.name === name)!;
+                const number = field.ref?.kind === 'objectNumber' ? field.ref.objectNumber : null;
+                return field.widgets.length === 1 && number !== null && field.widgets[0]!.objectNumber === number;
+              });
             }
             outcome = view;
             break;
@@ -597,6 +783,11 @@ async function runCase(entry: Case): Promise<unknown> {
             outcome = {};
             break;
           }
+          case 'createField': {
+            await doc.forms.create(step.draft, { opId: `field:${step.draft.name}` });
+            outcome = {};
+            break;
+          }
           case 'apply': {
             const result = await doc.apply(step.change as never, { opId: step.opId });
             outcome = { items: result.items.map((i) => i.type), undoable: result.meta.undoable };
@@ -612,7 +803,7 @@ async function runCase(entry: Case): Promise<unknown> {
         }
         outcome = { resolve: outcome };
       } catch (error) {
-        outcome = refusal(error);
+        outcome = refusal(error, wording);
       }
       await new Promise((r) => setTimeout(r, 0));
       steps.push({ ...recorded, outcome, events });
@@ -620,7 +811,7 @@ async function runCase(entry: Case): Promise<unknown> {
     return {
       name: entry.name,
       covers: entry.covers,
-      fixture: entry.fixture === 'fieldGroups' ? { hex: hex(loaded) } : entry.fixture,
+      fixture: typeof entry.fixture !== 'string' || entry.fixture === 'fieldGroups' ? { hex: hex(loaded) } : entry.fixture,
       open,
       steps,
     };
@@ -666,14 +857,14 @@ async function emit(relative: string, text: string, check: boolean): Promise<boo
 async function main(): Promise<void> {
   const check = process.argv.includes('--check');
   let differs = false;
-  for (const group of [VALIDATION_INFO, TIMESTAMP_FIELD, await longTerm()]) {
+  for (const group of [VALIDATION_INFO, TIMESTAMP_FIELD, SIGNING_FIELD, await longTerm()]) {
     const names = new Set<string>();
     for (const entry of group.cases) {
       if (names.has(entry.name)) throw new Error(`${group.file}: duplicate case ${entry.name}`);
       names.add(entry.name);
     }
     const cases: unknown[] = [];
-    for (const entry of group.cases) cases.push(await runCase(entry));
+    for (const entry of group.cases) cases.push(await runCase(entry, group.wording ?? false));
     differs = (await emit(group.file, serialize(group, cases), check)) || differs;
   }
   if (differs) {

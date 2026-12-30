@@ -57,6 +57,13 @@ impl Outcome {
     }
 }
 
+/// A part of the harness that waits for the Rust it drives: the vectors have
+/// it, and the task that ports `what` fills it in. A case that needs it fails
+/// with this and nothing else.
+pub fn not_ported(task: &str, what: &str) -> Error {
+    Error::new(format!("[harness] not ported ({task}): {what}"))
+}
+
 /// The caller's signal, when it had fired before the call: the proxy puts it in
 /// `options` as `{ $signal: { aborted: true, reason } }`. Any other call gets
 /// none, as the TypeScript's does without one: given a signal, a capability
@@ -301,7 +308,16 @@ pub(crate) struct Inner {
     /// Set by a host whose open options can carry a sync connection of its
     /// own: what [`Harness::sync_connection`] asks.
     pub sync_reader: RefCell<Option<SyncReader>>,
+    /// Makes a call a scripted callback asks for (`calls` in its spec) and
+    /// answers the outcome as a step prints it. Set while a case runs.
+    pub reenter: RefCell<Option<Reenter>>,
+    /// The signals a case's calls name (`{"$signal": {"name": ...}}`), which
+    /// its `cancel` steps fire.
+    pub signals: RefCell<HashMap<String, AbortSignal>>,
 }
+
+/// See [`Inner::reenter`].
+pub(crate) type Reenter = Rc<dyn Fn(&Value) -> Value>;
 
 /// A host's reading of an open's `sync` member as a connection
 /// ([`Harness::set_sync_reader`]).
@@ -343,6 +359,8 @@ impl Harness {
             release,
             held: RefCell::new(HashMap::new()),
             sync_reader: RefCell::new(None),
+            reenter: RefCell::new(None),
+            signals: RefCell::new(HashMap::new()),
         }))
     }
 
@@ -401,6 +419,19 @@ impl Harness {
     /// resolve instead of a trace placeholder.
     pub fn is_live(&self) -> bool {
         self.0.live.is_some()
+    }
+
+    /// The signal of `options` a later `cancel` step fires, or one that has
+    /// fired already ([`aborted_signal`]); `None` for a call without one.
+    pub fn call_signal(&self, options: Option<&Value>) -> Option<AbortSignal> {
+        let name = options
+            .and_then(|o| o.pointer("/signal/$signal/name"))
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        match name {
+            Some(name) => Some(self.0.signals.borrow_mut().entry(name).or_default().clone()),
+            None => aborted_signal(options),
+        }
     }
 
     /// Log a callback into the current trace entry. Skipped on a live
@@ -895,6 +926,12 @@ impl Callback {
     }
 
     pub fn call(&self, args: Vec<Value>) -> Answer {
+        self.call_asking(args, |member| panic!("[harness] {} has no {member} to ask", self.name()))
+    }
+
+    /// [`call`](Self::call) for a callback that is handed functions: `ask`
+    /// calls the one the spec names in `asks` and answers what it returned.
+    pub fn call_asking(&self, args: Vec<Value>, ask: impl FnOnce(&str) -> Value) -> Answer {
         if let Some(live) = self.harness.0.live.as_ref() {
             return live(&self.spec, args);
         }
@@ -909,6 +946,14 @@ impl Callback {
             Some(seq) if !seq.is_empty() => seq[index.min(seq.len() - 1)].clone(),
             _ => (*self.spec).clone(),
         };
+        for call in answer.get("calls").and_then(Value::as_array).into_iter().flatten() {
+            let reenter = self.harness.0.reenter.borrow().clone();
+            let outcome = reenter.expect("a scripted callback calls while its case runs")(call);
+            self.harness.log("@@called", vec![outcome]);
+        }
+        if let Some(member) = answer.get("asks").and_then(Value::as_str) {
+            self.harness.log("@@called", vec![json!({ "returned": ask(member) })]);
+        }
         if let Some(error) = answer.get("throws") {
             return Answer::Throws(Error::from_spec(error));
         }

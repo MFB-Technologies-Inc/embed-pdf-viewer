@@ -54,6 +54,10 @@ import type { Suite } from '../vectors';
 
 type ListName =
   | 'document'
+  /** The document's list made with no way to save of its own: the viewer saves. */
+  | 'document-viewer'
+  /** The snapshot's, likewise. */
+  | 'render-viewer'
   | 'history'
   | 'interaction'
   | 'selection'
@@ -77,6 +81,8 @@ function lists(env: PluginEnv) {
   };
   return {
     document: () => createDocumentCommands(platform),
+    'document-viewer': () => createDocumentCommands(),
+    'render-viewer': () => createRenderCommands({ copyImage: platform.copyImage }),
     history: () => createHistoryCommands(),
     interaction: () => createInteractionCommands(),
     selection: () => createSelectionCommands(platform),
@@ -101,7 +107,7 @@ registerPlugin('command-lists', {
 /**
  * The render plugin, with a picture that has `blob()`: the fake engine's
  * picture is JSON, and `snapshot:save` reads `(await snapshot.image).blob()`.
- * The blob is the picture itself; the Rust side's `image_bytes` answers at the
+ * The blob is the bytes `png`; the Rust side's `image_bytes` answers at the
  * same point. Each snapshot gets one such picture, made when first read.
  */
 const withBlob = new WeakMap<object, Promise<unknown>>();
@@ -121,7 +127,11 @@ registerPlugin('snapshot-render', {
             get image() {
               let image = withBlob.get(held);
               if (!image) {
-                image = held.image.then((picture) => ({ ...picture, blob: async () => picture }));
+                // A `File` is the one `Blob` whose bytes a vector can show.
+                image = held.image.then((picture) => ({
+                  ...picture,
+                  blob: async () => new File(['png'], 'picture', { type: 'image/png' }),
+                }));
                 withBlob.set(held, image);
               }
               return image;
@@ -152,6 +162,8 @@ const pages: PageLayout[] = [
 ];
 const doc = (over: Partial<FakeDocumentSpec> = {}): FakeDocumentSpec => ({ pages, ...over });
 
+const downloadable = doc({ security: { allows: ['doc.download'] } });
+
 const start: Step = { op: 'call', target: 'kernel', method: 'start' };
 const open: Step = {
   op: 'call',
@@ -159,6 +171,12 @@ const open: Step = {
   method: 'open',
   args: [{ kind: 'bytes', id: 'a', bytes: { $bytes: '' } }],
 };
+const openAs = (id: string, options?: Record<string, unknown>): Step => ({
+  op: 'call',
+  target: 'documents',
+  method: 'open',
+  args: [{ kind: 'bytes', id, bytes: { $bytes: '' } }, ...(options ? [options] : [])],
+});
 const cmd = (method: string, ...args: unknown[]): Step => ({
   op: 'call',
   target: { token: 'commands' },
@@ -353,6 +371,71 @@ const cases: ScenarioCase[] = [
     steps: [start, open, resolve('document:download'), cmd('execute', 'document:download')],
   },
   {
+    name: 'document-download-the-viewers-way',
+    covers:
+      "packages/core/main/test/commands.test.ts: 'saves the document in scope through the kernel'. Made with no saveFile, the list saves as documents.save() does: with the host's saveFile, or the app's.",
+    plugins: [commandLists(['document-viewer'])],
+    platform: { saveFile: { $fn: 'platform.saveFile' } },
+    engine: {
+      documents: {
+        a: doc({
+          security: { allows: ['doc.download'] },
+          responses: [{ path: 'download', value: { $bytes: 'JVBERi0=' } }],
+        }),
+      },
+    },
+    steps: [
+      start,
+      open,
+      cmd('execute', 'document:download'),
+      {
+        op: 'call',
+        target: 'kernel',
+        method: 'updateSettings',
+        args: [{ saveFile: { $fn: 'app.saveFile' } }],
+      },
+      cmd('execute', 'document:download'),
+    ],
+  },
+  {
+    name: 'only-an-open-document-downloads',
+    covers:
+      "packages/plugin/commands/test/commands.plugin.test.ts: 'can download only a document that is open'; the active one with no name.",
+    plugins: [commandLists(['document'])],
+    engine: {
+      documents: { a: downloadable, b: downloadable, c: downloadable },
+      responses: [
+        {
+          path: 'open',
+          args: [{ kind: 'bytes', id: 'c', bytes: { $bytes: '' } }, {}],
+          defer: 'open-c',
+        },
+      ],
+    },
+    steps: [
+      start,
+      open,
+      openAs('b'),
+      cmd('canExecute', 'document:download'),
+      cmd('canExecute', 'document:download', 'a'),
+      openAs('c', { activate: false }),
+      cmd('canExecute', 'document:download', 'c'),
+      { op: 'settle', label: 'open-c', value: { $document: 'c' } },
+      cmd('canExecute', 'document:download', 'c'),
+      { op: 'call', target: 'documents', method: 'close', args: ['a'] },
+      cmd('canExecute', 'document:download', 'a'),
+      cmd('canExecute', 'document:download', ''),
+      cmd('canExecute', 'document:download', 'never'),
+      {
+        op: 'call',
+        target: { token: 'commands', doc: 'a' },
+        method: 'canExecute',
+        args: ['document:download'],
+      },
+      cmd('canExecute', 'document:download'),
+    ],
+  },
+  {
     name: 'selection-commands',
     covers:
       'createSelectionCommands: selection:copy (Mod+C) is disabled with nothing selected, and disabled without the selection plugin.',
@@ -381,6 +464,27 @@ const cases: ScenarioCase[] = [
       resolve('snapshot:copy'),
       resolve('snapshot:save'),
       resolve('snapshot:clear'),
+    ],
+  },
+  {
+    name: 'snapshot-save-the-viewers-way',
+    covers:
+      "packages/plugin/render/test/commands.test.ts: 'copies, saves and clears the snapshot, while there is one'. Made with no saveFile, the list saves the picture through the viewer, as a File of kind snapshot.",
+    plugins: [
+      { factory: 'interaction' },
+      { factory: 'snapshot-render' },
+      commandLists(['render-viewer']),
+    ],
+    platform: { saveFile: { $fn: 'platform.saveFile' } },
+    engine: { documents: { a: snapshotDoc } },
+    steps: [
+      start,
+      open,
+      cmd('execute', 'tool:snapshot'),
+      pointer('down', 100, 120),
+      pointer('up', 400, 500),
+      cmd('execute', 'snapshot:save'),
+      { op: 'settle', label: 'r0', value: { width: 512, height: 512 } },
     ],
   },
   {

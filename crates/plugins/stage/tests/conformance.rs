@@ -43,3 +43,10 @@ fn change_hooks_match_the_typescript() {
 fn page_turns_match_the_typescript() {
     assert_suite("plugins/stage-turns.json", &registry(), &Vec::new());
 }
+
+/// Where a document that opens may move the view, and what is in view
+/// (upstream #1326 and #1328).
+#[test]
+fn openings_match_the_typescript() {
+    assert_suite("plugins/stage-opening.json", &registry(), &Vec::new());
+}

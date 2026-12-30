@@ -41,3 +41,24 @@ fn script_matches_the_typescript() {
 fn hover_matches_the_typescript() {
     assert_suite("plugins/actions-hover.json", &registry(), &Vec::new());
 }
+
+/// What an action asks the reader: a link, a dialog, a print, a submit
+/// (`src/suites/actions-asks.ts`, upstream #1307 and #1317).
+#[test]
+fn asks_match_the_typescript() {
+    assert_suite("plugins/actions-asks.json", &registry(), &Vec::new());
+}
+
+/// What a document that opens may do (`src/suites/actions-asks.ts`, upstream
+/// #1324).
+#[test]
+fn openings_match_the_typescript() {
+    assert_suite("plugins/actions-opening.json", &registry(), &Vec::new());
+}
+
+/// The document's own scripts around `documents.save()`
+/// (`src/suites/actions-asks.ts`, upstream #1309).
+#[test]
+fn saves_match_the_typescript() {
+    assert_suite("plugins/actions-save.json", &registry(), &Vec::new());
+}

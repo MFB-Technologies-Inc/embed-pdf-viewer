@@ -61,3 +61,15 @@ fn revocation_long_term_and_collecting_match_the_typescript() {
 fn trusted_timestamps_long_term_and_answers_match_the_typescript() {
     replay("core/signature-long-term.json");
 }
+
+/// What the holder of a key states, and the strict reader of DER (upstream
+/// #1285).
+#[test]
+fn claims_match_the_typescript() {
+    replay("core/signature-claims.json");
+}
+
+#[test]
+fn stating_claims_matches_the_typescript() {
+    replay("core/signature-stating.json");
+}

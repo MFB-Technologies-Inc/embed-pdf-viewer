@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
-import { suites } from '../src/suites/kernel';
+import { suites as kernelSuites } from '../src/suites/kernel';
+import { suites as documentSuites } from '../src/suites/kernel-documents';
 import { runScenario } from '../src/scenario';
 import { expectedRefusals } from './kernel-refusals';
 
 const names = new Set<string>();
 let steps = 0;
 let refusals = 0;
-for (const suite of suites) {
+for (const suite of [...kernelSuites, ...documentSuites]) {
   if (suite.kind !== 'scenario') continue;
   for (const scenario of suite.cases) {
     assert.ok(!names.has(scenario.name), `duplicate case ${scenario.name}`);
@@ -53,5 +54,5 @@ for (const suite of suites) {
 }
 for (const name of Object.keys(expectedRefusals))
   assert.ok(names.has(name), `orphaned refusal expectation ${name}`);
-assert.equal(names.size, 107);
+assert.equal(names.size, 193);
 console.log(JSON.stringify({ cases: names.size, steps, refusals, unmatched: 0, crashes: 0 }));

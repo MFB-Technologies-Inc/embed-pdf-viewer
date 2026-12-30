@@ -17,7 +17,7 @@ use epdf_kernel::types::PluginScope;
 use epdf_kernel::{AnyPlugin, AnyToken, DOCUMENTS, Error};
 use serde_json::{Value, json};
 
-use crate::harness::{Harness, HarnessPlugin, Outcome};
+use crate::harness::{Harness, HarnessPlugin, Outcome, not_ported};
 
 /// How a probe's init or teardown finishes.
 fn finish(step: Option<&Value>, h: &Harness) -> Result<Option<Promise<()>>, Error> {
@@ -48,6 +48,14 @@ fn str_arg(args: &[Value], i: usize) -> String {
 pub struct Probe;
 
 fn build(config: &Value, h: &Harness) -> Result<AnyPlugin, Error> {
+    for member in ["aroundDownload", "afterSave"] {
+        if config.get(member).is_some() {
+            return Err(not_ported("CU-K4", &format!("the probe's {member}")));
+        }
+    }
+    if config["connect"].get("openUri").is_some() {
+        return Err(not_ported("CU-K3", "the probe's openUri"));
+    }
     let config = config.clone();
     let name = config["id"].as_str().unwrap_or_default().to_string();
     let token = config

@@ -37,6 +37,11 @@ const USER = {
   source: { kind: 'api' },
   event: { type: 'activate' },
 } satisfies ActionContext;
+const HOVER = {
+  origin: 'hover',
+  source: { kind: 'api' },
+  event: { type: 'annotation', event: 'cursorEnter' },
+} satisfies ActionContext;
 const LIFECYCLE = {
   origin: 'lifecycle',
   source: { kind: 'api' },
@@ -177,14 +182,14 @@ const cases: ScenarioCase[] = [
   ),
   formScenario(
     'reset-form-action-door',
-    'The host reset uses the current mirrored form, defaults origin to user and does not force engine reads. Failed atomic reset rejects and preserves confirmed fields.',
+    'The host reset uses the current mirrored form for whoever asked and does not force engine reads. Failed atomic reset rejects and preserves confirmed fields.',
     FORM,
     [
-      call('resetFormAction', [[byName('other')], false]),
+      call('resetFormAction', [[byName('other')], false, USER]),
       call('getValue', [ref(3)]),
-      call('resetFormAction', [null, false, 'lifecycle']),
+      call('resetFormAction', [null, false, LIFECYCLE]),
       call('exportValues'),
-      call('resetFormAction', [[], true, 'hover']),
+      call('resetFormAction', [[], true, HOVER]),
       call('exportValues'),
     ],
     [reset(1, [3]), refused('gone', 'Io'), reset(3, [1, 2, 6])],
@@ -233,10 +238,12 @@ const cases: ScenarioCase[] = [
         },
         call('commitScriptFormEffects', [
           [{ kind: 'setValue', ref: ref(1), value: { value: 'x' } }],
+          USER,
         ]),
         call('getValue', [ref(1)]),
         call('commitScriptFormEffects', [
           [{ kind: 'setValue', ref: ref(1), value: { value: 'y' } }],
+          USER,
         ]),
         call('getValue', [ref(1)]),
         call(
@@ -246,6 +253,7 @@ const cases: ScenarioCase[] = [
               { kind: 'setDisplay', ref: ref(2), display: 'hidden' },
               { kind: 'reset', refs: [ref(1)] },
             ],
+            USER,
           ],
           'b',
         ),
@@ -264,7 +272,7 @@ const cases: ScenarioCase[] = [
     'The same native sink confirms through form events without annotation and never reloads annotation pages.',
     FORM,
     [
-      call('commitScriptFormEffects', [[{ kind: 'setValue', ref: ref(1), value: { value: 'x' } }]]),
+      call('commitScriptFormEffects', [[{ kind: 'setValue', ref: ref(1), value: { value: 'x' } }], USER]),
       call('getValue', [ref(1)]),
       call('getSnapshot'),
     ],

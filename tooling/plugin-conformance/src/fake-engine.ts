@@ -755,6 +755,8 @@ export function createFakeEngine(
     }
     if (document.local) {
       Object.defineProperty(handle, LOCAL_ENGINE_BRAND, { value: true });
+      // Opened without `sync`, as every local document of a case is.
+      handle.sync = { order: null };
       handle.downloadToFile = (...args: unknown[]) =>
         callForHandle(id, table, 'downloadToFile', undefined, args);
     }

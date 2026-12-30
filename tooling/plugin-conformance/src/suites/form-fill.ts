@@ -1,4 +1,5 @@
 /** Current form fill boundary: snapshots, pending writes, confirmations, authority and lifecycle. */
+import { USER } from './actions-current-fixtures';
 import type {
   FormBundle,
   FormRepairResult,
@@ -529,9 +530,9 @@ const cases: ScenarioCase[] = [
     'a-reset-action-without-a-batch-door',
     'The host reset action uses the same current forms.reset operation without an actions plugin or any removed batch API.',
     [
-      call('resetFormAction', [null, false]),
+      call('resetFormAction', [null, false, USER]),
       call('getValue', [ref(1)]),
-      call('resetFormAction', [[], false]),
+      call('resetFormAction', [[], false, USER]),
     ],
     FORM,
     [apply(resetAnswer(1, RESET_FIELDS, RESET_ROWS))],
@@ -669,7 +670,7 @@ const cases: ScenarioCase[] = [
     [
       call('reset'),
       call('reset', [[ref(1), fqn('agree')]]),
-      call('resetFormAction', [[{ kind: 'objectNumber', objectNumber: 1 }], true]),
+      call('resetFormAction', [[{ kind: 'objectNumber', objectNumber: 1 }], true, USER]),
       call('reset', [[]]),
       call('getValue', [ref(1)]),
     ],

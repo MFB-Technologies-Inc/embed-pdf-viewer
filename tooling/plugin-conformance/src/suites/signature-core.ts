@@ -90,7 +90,7 @@ import {
 } from '../../../../packages/core/signature/test/helpers/pki';
 import { holderNameOf } from '../../../../packages/core/signature/src/signers/self-signed';
 import { buildTestToken } from '../../../../packages/core/signature/test/helpers/tokens';
-import { detachedCmsSize } from '../../../../packages/core/signature/src/cms/build';
+import { claimsAttribute, detachedCmsSize } from '../../../../packages/core/signature/src/cms/build';
 import { certificateFromDer, parseCmsInternal } from '../../../../packages/core/signature/src/cms/parse';
 import { timestampTokenAttribute } from '../../../../packages/core/signature/src/cms/attach';
 import { addUnsignedAttribute } from '../../../../packages/core/signature/src/cms/splice';
@@ -126,8 +126,8 @@ const fixtures = JSON.parse(
 ) as Fixtures;
 
 const bytesOf = (b64: string) => new Uint8Array(Buffer.from(b64, 'base64'));
-const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64');
-const $b = (b64text: string) => ({ $bytes: b64text });
+export const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64');
+export const $b = (b64text: string) => ({ $bytes: b64text });
 const cmsArg = (name: string) => {
   const value = fixtures.cms[name];
   if (!value) throw new Error(`[signature-core] no CMS fixture "${name}"`);
@@ -157,7 +157,7 @@ function rawSignature(key: string, algorithm: RawSigner['algorithm'], hash: RawS
 
 /** What a raw signer must answer for one build: run the build once with a
  *  capturing signer, and sign the bytes it asked for. */
-async function signatureFor(input: {
+export async function signatureFor(input: {
   key: string;
   chain: string[];
   algorithm: RawSigner['algorithm'];
@@ -165,6 +165,7 @@ async function signatureFor(input: {
   profile: 'pkcs7' | 'cades-b';
   digest: Uint8Array;
   signingTime?: number;
+  claimedAttributes?: RawSigner['claimedAttributes'];
 }): Promise<string> {
   let answer: Uint8Array | null = null;
   await buildDetachedCms({
@@ -177,6 +178,7 @@ async function signatureFor(input: {
       certificateChain: input.chain.map((c) => bytesOf(fixtures.certs[c])),
       algorithm: input.algorithm,
       hash: input.hash,
+      ...(input.claimedAttributes ? { claimedAttributes: input.claimedAttributes } : {}),
       sign: async (data) => (answer = rawSignature(input.key, input.algorithm, input.hash, data)),
     },
   });
@@ -653,7 +655,7 @@ const JAN_2026 = Date.UTC(2026, 0, 15);
 const start: Step = { op: 'call', target: 'kernel', method: 'start' };
 const toJan2026: Step = { op: 'advance', ms: JAN_2026 };
 const openDoc: Step = { op: 'call', target: 'documents', method: 'open', args: [{ kind: 'bytes', id: 'd', bytes: $b('') }] };
-const call = (method: string, ...args: unknown[]): Step => ({ op: 'call', target: { token: 'signature-core' }, method, args });
+export const call = (method: string, ...args: unknown[]): Step => ({ op: 'call', target: { token: 'signature-core' }, method, args });
 
 /** Why these cases record no state; see `ScenarioCase` in `../scenario`. */
 const UNSNAPSHOTTED = {
@@ -663,7 +665,7 @@ const UNSNAPSHOTTED = {
 } as const;
 
 /** One scenario: the plugin, the clock at 2026-01-15, then `steps`. */
-function scenario(name: string, covers: string, steps: Step[], engine?: Record<string, FakeDocumentSpec>): ScenarioCase {
+export function scenario(name: string, covers: string, steps: Step[], engine?: Record<string, FakeDocumentSpec>): ScenarioCase {
   return {
     name,
     covers,
@@ -675,7 +677,7 @@ function scenario(name: string, covers: string, steps: Step[], engine?: Record<s
   };
 }
 
-const rawSignerArg = (chain: string[], algorithm: RawSigner['algorithm'], hash: RawSigner['hash'], answer: unknown) => ({
+export const rawSignerArg = (chain: string[], algorithm: RawSigner['algorithm'], hash: RawSigner['hash'], answer: unknown) => ({
   kind: 'raw',
   certificateChain: chain.map(certArg),
   algorithm,
@@ -683,7 +685,7 @@ const rawSignerArg = (chain: string[], algorithm: RawSigner['algorithm'], hash: 
   sign: { $fn: 'raw.sign', ...(answer as object) },
 });
 
-const prepared = (over: Record<string, unknown> = {}) => ({
+export const prepared = (over: Record<string, unknown> = {}) => ({
   signingId: 'signing-1',
   digest: $b(b64(digestBytes(32, 3))),
   algorithm: 'sha256',
@@ -715,8 +717,8 @@ const verifyCases: ScenarioCase[] = verifyNames.map((name) =>
 
 // ── build ────────────────────────────────────────────────────────────────────
 
-const leafChain = ['leaf', 'inter'];
-const buildInput = async (over: {
+export const leafChain = ['leaf', 'inter'];
+export const buildInput = async (over: {
   key?: string;
   chain?: string[];
   algorithm?: RawSigner['algorithm'];
@@ -726,6 +728,7 @@ const buildInput = async (over: {
   signingTime?: number;
   digest?: Uint8Array;
   answer?: unknown;
+  claimedAttributes?: RawSigner['claimedAttributes'];
 }) => {
   const hash = over.hash ?? 'sha256';
   const signerHash = over.signerHash ?? hash;
@@ -737,7 +740,7 @@ const buildInput = async (over: {
     over.answer ??
     ({
       resolves: $b(
-        await signatureFor({ key: over.key ?? 'leaf', chain, algorithm, hash, profile, digest, signingTime: over.signingTime }),
+        await signatureFor({ key: over.key ?? 'leaf', chain, algorithm, hash, profile, digest, signingTime: over.signingTime, claimedAttributes: over.claimedAttributes }),
       ),
     } as const);
   return {
@@ -745,7 +748,12 @@ const buildInput = async (over: {
     hash,
     profile,
     ...(over.signingTime === undefined ? {} : { signingTime: iso(over.signingTime) }),
-    signer: rawSignerArg(chain, algorithm, signerHash, answer),
+    signer: {
+      ...rawSignerArg(chain, algorithm, signerHash, answer),
+      ...(over.claimedAttributes
+        ? { claimedAttributes: over.claimedAttributes.map(({ oid, values }) => ({ oid, values: values.map((value) => $b(b64(value))) })) }
+        : {}),
+    },
   };
 };
 
@@ -1016,7 +1024,7 @@ const NO_VALIDATION_INFO: ResponseSpec = {
   path: 'signatures.getValidationInfo',
   value: { certificates: [], ocspResponses: [], crls: [] },
 };
-const signDoc = (responses: ResponseSpec[], services = ['signatures']): Record<string, FakeDocumentSpec> => ({
+export const signDoc = (responses: ResponseSpec[], services = ['signatures']): Record<string, FakeDocumentSpec> => ({
   d: { pages: [], services, responses: services.length
       ? [...responses, NO_VALIDATION_INFO]
       : [
@@ -1028,12 +1036,12 @@ const signDoc = (responses: ResponseSpec[], services = ['signatures']): Record<s
         ],
   },
 });
-const completed = { status: 'completed', signature: { index: 0, fieldName: 'Sig1' }, version: { sha256: 'new', sizeBytes: 10 } };
+export const completed = { status: 'completed', signature: { index: 0, fieldName: 'Sig1' }, version: { sha256: 'new', sizeBytes: 10 } };
 const field = { kind: 'fqn', name: 'Sig1' };
 const rsaAnswer = async (profile: 'pkcs7' | 'cades-b', signingTime?: number, digest = digestBytes(32, 3), hash: RawSigner['hash'] = 'sha256') => ({
   resolves: $b(await signatureFor({ key: 'leaf', chain: leafChain, algorithm: 'RSA-PKCS1-v1_5', hash, profile, digest, signingTime })),
 });
-const signCall = (input: Record<string, unknown>) => {
+export const signCall = (input: Record<string, unknown>) => {
   const { signer, ...rest } = input;
   return call('sign', 'd', { field, ...rest, key: signer });
 };
@@ -1130,29 +1138,31 @@ const signCases: ScenarioCase[] = [
  * came before it, and no key is asked to sign. The fixture chains are `chainOf()`'s
  * (`fixtures/signature/generate.ts`, "The room a signing reserves").
  */
-const roomDoc = () =>
+export const roomDoc = () =>
   signDoc([{ path: 'signatures.prepare', error: { name: 'EngineError', code: 'Conflict', message: 'stop after prepare' } }]);
 const roomChain = (name: string, length: number) => Array.from({ length }, (_, depth) => `room${name}${depth}`);
-const unasked = { resolves: $b('') };
+export const unasked = { resolves: $b('') };
 const roomKey = (name: string, length: number, algorithm: RawSigner['algorithm']) =>
   rawSignerArg(roomChain(name, length), algorithm, 'sha256', unasked);
-const declaring = (fn: string, maxCmsBytes?: number) => ({
+export const declaring = (fn: string, maxCmsBytes?: number) => ({
   kind: 'cms',
   ...(maxCmsBytes !== undefined ? { maxCmsBytes } : {}),
   sign: { $fn: fn, ...unasked },
 });
 /** The size `buildDetachedCms` gives `chain`'s key with its longest signature: the boundary. */
-const roomMeasured = (
+export const roomMeasured = (
   chain: string[],
   algorithm: RawSigner['algorithm'],
   signatureLength: number,
   profile: 'pkcs7' | 'cades-b' = 'cades-b',
+  claims?: RawSigner['claimedAttributes'],
 ) =>
   detachedCmsSize({
     hash: 'sha256',
     profile,
     signer: { certificateChain: chain.map((name) => bytesOf(fixtures.certs[name]!)), algorithm },
     signatureLength,
+    claims: claimsAttribute(claims, profile),
     signingTime: profile === 'pkcs7' ? new Date(JAN_2026).toISOString() : undefined,
   });
 const roomKeys: [string, RawSigner['algorithm'], number][] = [

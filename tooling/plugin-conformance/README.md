@@ -136,7 +136,7 @@ The Rust side looks `fn` up in the table its test passes to `assert_suite`. Use 
 everything that has no lifecycle: geometry, reducers called directly, tile planning, layout. It is
 cheaper to grow than scenarios and it is where most arithmetic should be pinned.
 
-A scenario case is `{name, covers, plugins, engine, steps, snapshot?, reason?, allowUnmatched?, awaitCalls?, trace}`.
+A scenario case is `{name, covers, plugins, engine, steps, platform?, settings?, snapshot?, reason?, allowUnmatched?, awaitCalls?, trace}`.
 
 `"snapshot": "none"` records no state, so the case is compared only through its outcomes,
 settlements, committed state changes, document events, engine calls and callbacks. Final state is not compared. Such a case
@@ -150,7 +150,7 @@ ignores the field.
 on the TypeScript side and returns from `HarnessPlugin::factories` on the Rust side. The runner
 always prepends a stateless spy plugin, `@@conformance/spy`, which subscribes to the documents
 capability during `connect`. It records opened, openFailed, locked, closed, activeChanged,
-pagesChanged and unsavedChangesChanged events. A stateless spy adds no state slice.
+pagesChanged, unsavedChangesChanged and idChanged events. A stateless spy adds no state slice.
 
 `steps` run in order. After each one the runner drains every queued microtask (one real
 `setImmediate` in Node, `rt::run_until_stalled` in Rust) and records a trace entry.
@@ -169,6 +169,7 @@ settled after 5 real seconds fails the generator.
 | `settle`  | `label`, `value?` or `error?` | settles the oldest pending engine call or callback deferred under `label`                                                                                                                 |
 | `advance` | `ms`                          | advances the fake clock, firing timers in order and draining after each                                                                                                                   |
 | `abort`   | `promise`, `reason?`          | calls `abort` on a returned `AbortablePromise`                                                                                                                                            |
+| `cancel`  | `signal`                      | aborts the signal a call was given as `{"$signal": {"name": ...}}`                                                                                                                        |
 | `drain`   |                               | nothing; records an entry                                                                                                                                                                 |
 
 Object methods can use a dotted path (`selection.list`). Resolve each member once
@@ -202,6 +203,18 @@ Construction callbacks, state changes and reports are retained in the first trac
 subscriptions use the real context and are owned by its cleanup scope; the runner never wraps a
 context with a replacement dispatcher.
 
+### The app around the kernel
+
+`platform` is what the app passes as `createKernel({ platform })`: `openUri`, `saveFile`,
+`pickFile` and `alert`, each a scripted callback, so the vector records what the kernel asked the
+app and in which order. `addresses` answers `addressOf`, a read that isn't logged; an address it
+lacks must not open. `settings` is `createKernel({ settings })`, with its functions as `$fn`. A case
+that says neither runs as an app without them does: no address opens.
+
+The probe plugin takes `aroundDownload: true`, which logs `<id>.before` and `<id>.read` around each
+read of the document's file, and `afterSave`, which logs `<id>.saved` once the app has the file and
+then finishes as it says.
+
 ### Arguments
 
 Arguments are canonical JSON, decoded before the call. `{"$token": name}` is a token.
@@ -210,6 +223,16 @@ callback: every call logs `{fn: name, args}` and answers with `throws`, `defer` 
 `settle` step settles), `rejects`, `resolves` or `returns`, checked in that order; `seq` gives one
 answer per call and repeats the last. An interaction handler, a listener, an open thunk: each is a
 `$fn`, or an object of them.
+
+A callback can also do something before it answers. `calls` lists calls it makes, each a `call`
+step without its `op`; `asks` names a function of its last argument, which it calls. What each of
+them gave is logged as a `@@called` callback. `{"$file": {name, type, bytes}}` is a file the app
+picked, and a file handed to the app prints the same way. `{"$signal": {"name": ...}}` is an abort
+signal that a `cancel` step fires, and `{"$signal": {"aborted": true}}` one that has fired already.
+
+A Rust member the port doesn't have yet answers `not_ported(task, what)`
+(`crates/plugin-conformance/src/harness.rs`), so its cases fail with
+`[harness] not ported (CU-K3): ...` instead of not compiling. The port replaces it.
 
 Answers are not arguments. A `$fn`'s `returns` and `resolves`, a fake-engine response `value`, a
 `settle` value, an `emit` event and a document's `security`, `pages` and `namedPages` reach the

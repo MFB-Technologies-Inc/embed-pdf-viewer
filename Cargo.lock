@@ -1085,6 +1085,7 @@ dependencies = [
  "epdf-plugin-annotation",
  "epdf-plugin-form",
  "epdf-plugin-interaction",
+ "epdf-plugin-stage",
  "epdf-plugin-stamp",
  "epdf-signature-core",
  "futures",

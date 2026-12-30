@@ -1,6 +1,7 @@
 //! Long-term validation and the signing fixes upstream added in
 //! `ed064e0c8..c4e744345`: `vectors/signature/{validation-info,
-//! timestamp-field,long-term}.json` replayed through `Host::call`.
+//! timestamp-field,signing-field,long-term}.json` replayed through
+//! `Host::call`.
 //!
 //! Regenerate the vectors, deliberately, with:
 //!   pnpm --filter @embedpdf/tooling-engine-conformance run signature-ltv
@@ -67,6 +68,8 @@ struct Run<'a> {
     loaded: Vec<u8>,
     /// The parked signing: its id and the version it was prepared on.
     parked: Option<(Value, Value)>,
+    /// Whether the vector records what a refusal says.
+    worded: bool,
 }
 
 /// What one request answered: its result or its error, the notice beside
@@ -78,7 +81,7 @@ struct Answer {
 }
 
 impl<'a> Run<'a> {
-    fn new(case: &'a Case) -> Self {
+    fn new(case: &'a Case, worded: bool) -> Self {
         let loaded = match &case.fixture {
             Value::String(path) => test_support::fixture(path),
             fixture => unhex(fixture["hex"].as_str().expect("a fixture path or its hex")),
@@ -91,6 +94,7 @@ impl<'a> Run<'a> {
             job: 1,
             loaded,
             parked: None,
+            worded,
         };
         let loaded = run.loaded.clone();
         run.open(loaded);
@@ -140,6 +144,21 @@ impl<'a> Run<'a> {
         let mut view = json!({ "reject": error["code"] });
         if let Some(field) = error.pointer("/details/field") {
             view["field"] = field.clone();
+        }
+        view
+    }
+
+    /// [`Self::refusal`] with what it says and the lock it names, for a
+    /// vector that records its refusals' wording. The wording of `Forbidden`
+    /// is not recorded: it names the layer that refused.
+    fn worded_refusal(error: &Value) -> Value {
+        let mut view = Self::refusal(error);
+        if view["reject"] == "Forbidden" {
+            return view;
+        }
+        view["message"] = error["message"].clone();
+        if let Some(locked_by) = error.pointer("/details/lockedBy") {
+            view["lockedBy"] = locked_by.clone();
         }
         view
     }
@@ -279,8 +298,12 @@ impl<'a> Run<'a> {
                             ))
                         })
                         .collect();
-                    json!({ "revisions": snapshot["revisions"].as_array().unwrap().len(),
-                        "enforced": snapshot["protection"]["enforced"], "signatures": signatures })
+                    let mut view = json!({ "revisions": snapshot["revisions"].as_array().unwrap().len(),
+                        "enforced": snapshot["protection"]["enforced"], "signatures": signatures });
+                    if step.get("certification").is_some() {
+                        view["certification"] = snapshot["protection"]["certification"].clone();
+                    }
+                    view
                 })
             }
             "listFields" => {
@@ -326,6 +349,23 @@ impl<'a> Run<'a> {
                             "print": widget["print"], "locked": widget["locked"],
                             "hidden": widget["hidden"] });
                     }
+                    if let Some(names) = step["oneObject"].as_array() {
+                        let one_object = |name: &Value| {
+                            let field = form["fields"]
+                                .as_array()
+                                .unwrap()
+                                .iter()
+                                .find(|f| f["name"] == *name)
+                                .expect("the field");
+                            let widgets = field["widgets"].as_array().unwrap();
+                            json!(
+                                widgets.len() == 1
+                                    && field["ref"]["objectNumber"].is_u64()
+                                    && widgets[0]["ref"]["objectNumber"] == field["ref"]["objectNumber"]
+                            )
+                        };
+                        view["oneObject"] = names.iter().map(one_object).collect();
+                    }
                     view
                 })
             }
@@ -369,6 +409,12 @@ impl<'a> Run<'a> {
                     "draft": { "kind": "text", "name": name } });
                 self.send(request, Vec::new()).outcome.map(|_| json!({}))
             }
+            "createField" => {
+                let name = step["draft"]["name"].as_str().unwrap();
+                let request = json!({ "kind": "forms.createField", "opId": format!("field:{name}"),
+                    "draft": step["draft"] });
+                self.send(request, Vec::new()).outcome.map(|_| json!({}))
+            }
             "apply" => {
                 let request = json!({ "kind": "document.apply", "opId": step["opId"],
                     "change": step["change"] });
@@ -402,6 +448,7 @@ impl<'a> Run<'a> {
         };
         let view = match viewed {
             Ok(view) => json!({ "resolve": view }),
+            Err(error) if self.worded => Self::worded_refusal(&error),
             Err(error) => Self::refusal(&error),
         };
         (view, events)
@@ -413,7 +460,7 @@ fn replay_file(file: &str, kind: &str, cases: usize) {
     assert_eq!(vectors.cases.len(), cases, "{file}: the case list moved");
     let mut failures = Vec::new();
     for case in &vectors.cases {
-        let mut run = Run::new(case);
+        let mut run = Run::new(case, file == "signing-field.json");
         for (s, step) in case.steps.iter().enumerate() {
             let (outcome, events) = run.step(step);
             let outcome = test_support::canonical_numbers(&outcome);
@@ -451,6 +498,11 @@ fn validation_data_is_read_and_stored_as_the_typescript_does() {
 #[test]
 fn a_document_timestamp_gets_a_field_of_its_own() {
     replay_file("timestamp-field.json", "signatures.prepare.timestamp", 7);
+}
+
+#[test]
+fn a_signature_with_no_field_gets_one_of_its_own() {
+    replay_file("signing-field.json", "signatures.prepare.noField", 16);
 }
 
 #[test]

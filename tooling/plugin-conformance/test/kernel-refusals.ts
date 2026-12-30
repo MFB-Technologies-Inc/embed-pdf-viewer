@@ -49,7 +49,7 @@ export const expectedRefusals: Readonly<Record<string, readonly string[]>> = {
     '11:PluginError:operation-failed:Failed to fetch',
     '17:PluginError:operation-cancelled:operation cancelled',
   ],
-  'handle-id-differs': ['3:PluginError:conflict:duplicate document id: taken'],
+  'handle-id-differs': ['3:PluginError:conflict:document already open: taken'],
   'capability-resolution': [
     '2:Error::Capability "alpha" requires an active document.',
     '4:Error::No capability "nobody".',
@@ -109,7 +109,6 @@ export const expectedRefusals: Readonly<Record<string, readonly string[]>> = {
   'an-abort-error-from-unlock-reads-as-cancelled': [
     '2:PluginError:operation-cancelled:operation cancelled',
   ],
-  'a-rekey-onto-a-closing-id-refuses': ['8:PluginError:conflict:duplicate document id: a'],
   'create-throws-at-construction': ['0:Error::cannot create'],
   'create-throws-in-bring-up': ['1:PluginError:operation-failed:cannot create'],
   'connect-throws-in-bring-up': ['1:PluginError:operation-failed:cannot connect'],
@@ -202,5 +201,67 @@ export const expectedRefusals: Readonly<Record<string, readonly string[]>> = {
     '4:Error::[kernel] plugin "beta" resolved capability "alpha" without declaring it; add the token to its `requires` or `optional` list.',
     '5:Error::[kernel] plugin "beta" resolved capability "alpha" without declaring it; add the token to its `requires` or `optional` list.',
     '8:Error::[kernel] plugin "ws" resolved capability "alpha" without declaring it; add the token to its `requires` or `optional` list.',
+  ],
+  // `src/suites/kernel-documents.ts`.
+  'reopen-after-a-ready-document': ['4:PluginError:instance-closed:a was closed'],
+  'reopen-after-a-loading-document': ['3:PluginError:operation-cancelled:operation cancelled'],
+  'reopen-after-a-failed-document': ['2:PluginError:operation-failed:network down'],
+  'reopen-after-an-awaited-close': ['1:PluginError:operation-failed:network down'],
+  'a-second-reopen-is-refused': ['4:PluginError:conflict:document already open: a'],
+  'closing-the-one-that-waits': ['4:PluginError:operation-cancelled:operation cancelled'],
+  'the-one-that-waits-leaves-its-id-to-the-next': [
+    '4:PluginError:operation-cancelled:operation cancelled',
+  ],
+  'destroy-waits-for-the-close-and-never-opens-it': [
+    '4:PluginError:operation-cancelled:operation cancelled',
+  ],
+  'closed-just-as-the-other-close-ends': ['5:PluginError:operation-cancelled:operation cancelled'],
+  'no-password-prompt-once-closed': ['6:PluginError:operation-cancelled:operation cancelled'],
+  'an-open-is-never-answered-with-the-next-one': ['2:PluginError:instance-closed:a was closed'],
+  'a-failed-url-shows-once-the-old-one-has-closed': [
+    "5:PluginError:permission-denied:couldn't download /a.pdf (HTTP 403)",
+  ],
+  'a-failed-url-is-cancelled-at-once': ['4:PluginError:operation-cancelled:operation cancelled'],
+  'a-retry-cancelled-before-it-began': [
+    '1:PluginError:operation-failed:network down',
+    '3:PluginError:operation-cancelled:the open was cancelled',
+    '4:PluginError:conflict:document already open: a',
+  ],
+  'a-ticket-onto-an-open-id-fails-cleanly': ['2:PluginError:conflict:document already open: a'],
+  'id-changed-stays-quiet-for-a-source-with-an-id': ['2:PluginError:operation-failed:network down'],
+  'an-id-changed-listener-closes-a-locked-document': [
+    '2:PluginError:operation-cancelled:operation cancelled',
+  ],
+  'documents-in-scope-never-use-the-active-one': [
+    '7:PluginError:not-ready:no open document to download',
+  ],
+  'an-empty-id-is-an-id': ['6:PluginError:not-ready:no open document to download'],
+  'save-file-cancelled-or-failed': ['2:PluginError:operation-failed:the disk is full'],
+  'nobody-saves-files': [
+    '0:PluginError:unsupported:nobody saves files: pass createKernel({ platform }), such as browserPlatform() from @embedpdf/web, or a saveFile',
+  ],
+  'pick-file-cancelled-or-failed': ['2:PluginError:operation-failed:the drive is offline'],
+  'a-host-without-a-file-dialog': [
+    '0:PluginError:unsupported:nobody picks files: pass createKernel({ platform }), such as browserPlatform() from @embedpdf/web, or a pickFile',
+  ],
+  'no-platform-picks-nothing': [
+    '0:PluginError:unsupported:nobody picks files: pass createKernel({ platform }), such as browserPlatform() from @embedpdf/web, or a pickFile',
+  ],
+  'nobody-saves-the-document': [
+    '2:PluginError:unsupported:nobody saves files: pass createKernel({ platform }), such as browserPlatform() from @embedpdf/web, or a saveFile',
+  ],
+  'a-save-that-may-not-run': [
+    '2:PluginError:permission-denied:documents.save requires doc.download',
+    '4:PluginError:not-ready:no open document to save',
+  ],
+  'a-save-file-reads-the-document-again': ['4:PluginError:operation-failed:offline'],
+  'a-save-that-fails': ['3:PluginError:operation-failed:the server said no'],
+  'a-saver-that-goes-while-the-file-is-made': [
+    '5:PluginError:unsupported:nobody saves files: pass createKernel({ platform }), such as browserPlatform() from @embedpdf/web, or a saveFile',
+  ],
+  'stopping-a-save-that-waits': ['5:PluginError:operation-cancelled:operation cancelled'],
+  'stopping-a-save-whose-file-is-made': ['3:PluginError:operation-cancelled:operation cancelled'],
+  'closing-stops-a-save-whose-file-is-made': [
+    '3:PluginError:operation-cancelled:operation cancelled',
   ],
 };

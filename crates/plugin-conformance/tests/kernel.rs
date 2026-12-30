@@ -24,6 +24,26 @@ fn the_kernel_settles_on_the_turns_the_typescript_does() {
     assert_suite("kernel/turns.json", &Registry::new(), &Vec::new());
 }
 
+#[test]
+fn a_closing_id_opens_again_as_the_typescript_does() {
+    assert_suite("kernel/reopen.json", &Registry::new(), &Vec::new());
+}
+
+#[test]
+fn the_documents_in_scope_match_the_typescript() {
+    assert_suite("kernel/scope.json", &Registry::new(), &Vec::new());
+}
+
+#[test]
+fn the_platform_matches_the_typescript() {
+    assert_suite("kernel/platform.json", &Registry::new(), &Vec::new());
+}
+
+#[test]
+fn saving_the_document_matches_the_typescript() {
+    assert_suite("kernel/save.json", &Registry::new(), &Vec::new());
+}
+
 fn info(value: &Value) -> Result<DocInfo, Error> {
     serde_json::from_value(value.clone()).map_err(|e| Error::new(e.to_string()))
 }

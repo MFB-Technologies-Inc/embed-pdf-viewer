@@ -54,7 +54,7 @@ import {
   type ScriptSandboxFactory,
 } from '../../../../packages/core/acrojs/src/types';
 import { makeError, type ErrorSpec } from '../fake-engine';
-import { registerPlugin, type PluginEnv, type ScenarioCase, type Step } from '../scenario';
+import { registerPlugin, type FnSpec, type PluginEnv, type ScenarioCase, type Step } from '../scenario';
 import type { FunctionCase, Suite } from '../vectors';
 
 /** Why these cases record no state; see `ScenarioCase` in `../scenario`. */
@@ -127,6 +127,8 @@ export interface AnswerSpec {
   readonly resolves?: unknown;
   readonly rejects?: ErrorSpec;
   readonly defer?: string;
+  readonly calls?: FnSpec['calls'];
+  readonly asks?: string;
   readonly seq?: readonly AnswerSpec[];
 }
 
@@ -404,6 +406,19 @@ const functionCases: FunctionCase[] = [
     args: [fieldsSnapshot],
   },
   { name: 'fields-empty', fn: 'scriptFieldsFromSnapshot', args: [snapshot([])] },
+  {
+    name: 'fields-with-their-pages',
+    covers: 'The document\'s pages, in order, give each widget its page number: -1 for a page the document does not have, or for none.',
+    fn: 'scriptFieldsFromSnapshot',
+    args: [
+      snapshot([
+        text(8, 'initials', '', {
+          widgets: [placed(80, 30), placed(81, null), placed(82, 10), placed(83, 99)],
+        }),
+      ]),
+      [10, 20, 30].map((objectNumber) => ({ ref: { kind: 'objectNumber', objectNumber } })),
+    ],
+  },
   // host.ts
   { name: 'seed-basic', fn: 'seedFrom', args: ['doc-1', 0] },
   { name: 'seed-next', fn: 'seedFrom', args: ['doc-1', 1] },

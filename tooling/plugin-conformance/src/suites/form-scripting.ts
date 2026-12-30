@@ -1081,6 +1081,11 @@ const budgetCases: ScenarioCase[] = [
 
 // The capability cases below use the actual form plugin, which owns native writes.
 const USER = { origin: 'user', source: { kind: 'api' }, event: { type: 'activate' } } as const;
+const LIFECYCLE = {
+  origin: 'lifecycle',
+  source: { kind: 'api' },
+  event: { type: 'document', event: 'open' },
+} as const;
 const sharedFields = [
   text(2, 'amount', '3', kvcf({ keystroke: K(), validate: tree(js('validate()')) })),
   text(3, 'total', '6', kvcf({ calculate: tree(js('calc()')), format: tree(js('fmt()')) })),
@@ -1240,10 +1245,10 @@ const capabilityCases: ScenarioCase[] = [
     ),
     [
       ...observe,
-      call('resetFormAction', [[byName('amount')], false, 'lifecycle']),
+      call('resetFormAction', [[byName('amount')], false, LIFECYCLE]),
       call('getValue', [ref(2)]),
       call('getValue', [ref(4)]),
-      call('resetFormAction', [null, false]),
+      call('resetFormAction', [null, false, USER]),
       call('getValue', [ref(4)]),
       act('execute', [
         tree(js('print()')),

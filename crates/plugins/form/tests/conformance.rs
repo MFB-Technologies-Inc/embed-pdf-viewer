@@ -62,12 +62,20 @@ fn purposes_assignment_and_image_fields_match_the_typescript() {
     scenarios("plugins/form-purposes.json");
 }
 
-/// The eight files hold 268 cases, every one replayed: a regenerated vector
+/// Calculations, the cursor and submits that count for what started them
+/// (`src/suites/form-asks.ts`, upstream #1323 and #1324), with the Stage.
+#[test]
+fn what_started_a_script_matches_the_typescript() {
+    assert_suite("plugins/form-asks.json", &registry().with(Stage), &Vec::new());
+}
+
+/// The nine files hold 301 cases, every one replayed: a regenerated vector
 /// that drops one is noticed.
 #[test]
 fn every_form_case_replays() {
     let counts: Vec<(&str, usize)> = [
         "plugins/form-actions.json",
+        "plugins/form-asks.json",
         "plugins/form-core-lifecycle.json",
         "plugins/form-core.json",
         "plugins/form-design.json",
@@ -83,6 +91,7 @@ fn every_form_case_replays() {
         counts,
         vec![
             ("plugins/form-actions.json", 13),
+            ("plugins/form-asks.json", 32),
             ("plugins/form-core-lifecycle.json", 3),
             ("plugins/form-core.json", 104),
             ("plugins/form-design.json", 35),
@@ -92,5 +101,5 @@ fn every_form_case_replays() {
             ("plugins/form-scripting.json", 46),
         ]
     );
-    assert_eq!(counts.iter().map(|(_, n)| n).sum::<usize>(), 269);
+    assert_eq!(counts.iter().map(|(_, n)| n).sum::<usize>(), 301);
 }

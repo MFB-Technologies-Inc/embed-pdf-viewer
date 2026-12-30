@@ -48,6 +48,7 @@ import {
 
 import { installCaseEntropy, restoreCaseEntropy } from '../case-entropy';
 import type { ErrorSpec, FakeDocumentSpec, ResponseSpec } from '../fake-engine';
+import { withWebsites } from './link';
 import { onCaseEnd, registerPlugin, type ScenarioCase, type Step } from '../scenario';
 import type { Suite } from '../vectors';
 import { ANNOTS_EMPTY, FORMS_EMPTY, catalog, tree } from './actions-current-fixtures';
@@ -580,6 +581,31 @@ const cases: ScenarioCase[] = [
       ol('getCurrentViewTarget'),
     ],
   ),
+  {
+    ...scenario(
+      'a-website-without-the-link-plugin',
+      "packages/plugin/outline/test/controller.test.ts: 'opens a website the app’s way without the link plugin'; an address that must not open is reported",
+      doc(),
+      [
+        ol('ensureLoaded'),
+        ol('activate', [ref(13)]),
+        { op: 'call', target: 'kernel', method: 'updateSettings', args: [{ openUri: null }] },
+        ol('activate', [ref(13)]),
+      ],
+    ),
+    platform: { addresses: { 'https://example.com': 'https://example.com' } },
+    settings: { openUri: { $fn: 'app.openUri' } },
+  },
+  {
+    ...scenario(
+      'a-website-that-must-not-open',
+      "packages/plugin/outline/test/controller.test.ts: 'opens a website the app’s way without the link plugin', its refused address",
+      doc(),
+      [ol('ensureLoaded'), ol('activate', [ref(13)])],
+    ),
+    platform: { addresses: {} },
+    settings: { openUri: { $fn: 'app.openUri' } },
+  },
   scenario(
     'activation-with-the-stage',
     'controller.ts:212-216 a page target moves the stage; controller.ts:148-169 the current item is the last one at or above the top of the view; getCurrentViewTarget is where the view is',
@@ -838,6 +864,6 @@ export const suites: Suite[] = [
     file: 'plugins/outline.json',
     describes:
       'packages/plugin/outline: the on-demand outline mirror, session state, activation with and without the optional plugins, and writes through doc.apply.',
-    cases,
+    cases: cases.map(withWebsites),
   },
 ];

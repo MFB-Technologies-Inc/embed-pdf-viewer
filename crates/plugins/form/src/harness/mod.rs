@@ -34,7 +34,9 @@ use epdf_plugin_actions::{
     ACTIONS, ActionOrigin, DetachedScriptRealm, PdfAnnotationEventKind, ScriptDocument,
     ScriptRealmTarget,
 };
-use plugin_conformance::{Answer, Harness, HarnessPlugin, Outcome, TextMemo, with_call_signal};
+use plugin_conformance::{
+    Answer, Harness, HarnessPlugin, Outcome, TextMemo, not_ported, with_call_signal,
+};
 use serde_json::{Value, json};
 
 use crate::FORM;
@@ -473,6 +475,18 @@ fn call_form(
             let refs = arg(args, 0).and_then(Value::as_array).cloned();
             Outcome::Promise(with_call_signal(arg(args, 1), |signal| cap.reset(refs, Some(signal))))
         }
+        "focusForScript" | "onSubmitted" => {
+            Outcome::Threw(not_ported("CU-P3", &format!("form.{method}()")))
+        }
+        // The action's whole context, or what started the script, instead of
+        // the origin alone (#1324).
+        "resetFormAction" if arg(args, 2).is_some_and(Value::is_object) => {
+            Outcome::Threw(not_ported("CU-P3", "form.resetFormAction() with its action's context"))
+        }
+        "commitScriptFormEffects" if arg(args, 1).is_some() => Outcome::Threw(not_ported(
+            "CU-P3",
+            "form.commitScriptFormEffects() with what started the script",
+        )),
         "resetFormAction" => {
             let targets = arg(args, 0).and_then(Value::as_array).cloned();
             let exclude = arg(args, 1).cloned().unwrap_or_else(epdf_kernel::undefined);

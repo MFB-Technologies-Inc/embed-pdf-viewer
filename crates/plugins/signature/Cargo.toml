@@ -46,6 +46,7 @@ uniffi = { version = "=0.32.0", optional = true }
 build-support = { path = "../../build-support" }
 
 [dev-dependencies]
+epdf-plugin-stage = { path = "../stage" }
 futures = { version = "0.3", default-features = false, features = ["std", "executor"] }
 plugin-conformance = { path = "../../plugin-conformance" }
 rsa = { version = "0.10", default-features = false, features = ["std", "encoding", "pkcs1v15"] }

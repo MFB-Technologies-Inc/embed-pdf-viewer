@@ -20,7 +20,7 @@ import type {
   PageTextSnapshot,
 } from '@embedpdf/engine-core/runtime';
 const box = { x: 0, y: 0, width: 600, height: 800 };
-const origin: EventOrigin = {
+export const origin: EventOrigin = {
   kind: 'local',
   sessionId: 'fake',
   subject: null,
@@ -44,7 +44,7 @@ const page = (pon: number, index: number): PageLayout => ({
     art: { ...box },
   },
 });
-const metadata: DocumentMetadata = {
+export const metadata: DocumentMetadata = {
   title: null,
   author: null,
   subject: null,
@@ -68,45 +68,45 @@ const unlockedSecurity: DocumentSecurityState = {
   access: { required: false, reasons: [] },
 };
 const mutationMeta = { affectedPages: [], cacheDelta: null, opId: 'write', undoable: true };
-const doc = (over: Partial<FakeDocumentSpec> = {}): FakeDocumentSpec => ({
+export const doc = (over: Partial<FakeDocumentSpec> = {}): FakeDocumentSpec => ({
   pages: [page(1, 0)],
   ...over,
 });
-const bytes = (id: string, extra: Record<string, unknown> = {}) => ({
+export const bytes = (id: string, extra: Record<string, unknown> = {}) => ({
   kind: 'bytes',
   id,
   bytes: { $bytes: '' },
   ...extra,
 });
-const probe = (config: ProbeConfig) => ({ factory: 'probe', config });
-const start: Step = { op: 'call', target: 'kernel', method: 'start' };
-const destroy: Step = { op: 'call', target: 'kernel', method: 'destroy' };
-const open = (input: unknown, options?: unknown): Step => ({
+export const probe = (config: ProbeConfig) => ({ factory: 'probe', config });
+export const start: Step = { op: 'call', target: 'kernel', method: 'start' };
+export const destroy: Step = { op: 'call', target: 'kernel', method: 'destroy' };
+export const open = (input: unknown, options?: unknown): Step => ({
   op: 'call',
   target: 'documents',
   method: 'open',
   args: options === undefined ? [input] : [input, options],
 });
-const docs = (method: string, ...args: unknown[]): Step => ({
+export const docs = (method: string, ...args: unknown[]): Step => ({
   op: 'call',
   target: 'documents',
   method,
   args,
 });
-const kernel = (method: string, ...args: unknown[]): Step => ({
+export const kernel = (method: string, ...args: unknown[]): Step => ({
   op: 'call',
   target: 'kernel',
   method,
   args,
 });
-const cap = (token: string, method: string, args: unknown[] = [], docId?: string): Step => ({
+export const cap = (token: string, method: string, args: unknown[] = [], docId?: string): Step => ({
   op: 'call',
   target: docId === undefined ? { token } : { token, doc: docId },
   method,
   args,
 });
-const settle = (label: string, value?: unknown): Step => ({ op: 'settle', label, value });
-const fail = (label: string, message: string, name = 'Error'): Step => ({
+export const settle = (label: string, value?: unknown): Step => ({ op: 'settle', label, value });
+export const fail = (label: string, message: string, name = 'Error'): Step => ({
   op: 'settle',
   label,
   error: { name, message },
@@ -1418,9 +1418,9 @@ const cases: ScenarioCase[] = [
     ],
   },
   {
-    name: 'a-rekey-onto-a-closing-id-refuses',
+    name: 'a-rekey-onto-a-closing-id-waits',
     covers:
-      'A ticket whose input names a document that is still closing refuses the re-key: the closing session holds the id even though its slot has left the store.',
+      'A ticket whose input names a document that is still closing takes the id at once, and the engine opens it when that close has finished.',
     plugins: [probe(docProbe('alpha', { connect: { cleanup: { defer: 'teardown' } } }))],
     engine: { documents: { a: doc() } },
     steps: [

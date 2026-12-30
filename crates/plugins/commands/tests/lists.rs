@@ -19,7 +19,7 @@ use epdf_plugin_render::harness::Render;
 use epdf_plugin_selection::SelectionCapability;
 use epdf_plugin_selection::commands::SelectionCommandsPlatform;
 use epdf_plugin_selection::harness::Selection;
-use plugin_conformance::{Harness, HarnessPlugin, Outcome, Registry, assert_suite};
+use plugin_conformance::{Harness, HarnessPlugin, Outcome, Registry, assert_suite, not_ported};
 use serde_json::{Value, json};
 
 /// The host's part of the lists: each call logged, as the generator's
@@ -95,6 +95,15 @@ fn list(name: &str, h: &Harness) -> Option<Vec<CommandItem>> {
     let platform = Rc::new(Logged(h.clone()));
     Some(match name {
         "document" => items(create_document_commands(platform)),
+        "document-viewer" => {
+            panic!(
+                "{}",
+                not_ported("CU-K4", "create_document_commands without a save_file").message
+            )
+        }
+        "render-viewer" => {
+            panic!("{}", not_ported("CU-P4", "create_render_commands without a save_file").message)
+        }
         "history" => items(epdf_plugin_history::commands::create_history_commands()),
         "interaction" => epdf_plugin_interaction::commands::create_interaction_commands(),
         "selection" => items(epdf_plugin_selection::commands::create_selection_commands(platform)),

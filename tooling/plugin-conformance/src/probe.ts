@@ -10,6 +10,7 @@
 import {
   CancelledError,
   DocumentsToken,
+  PlatformToken,
   PluginError,
   toPageRef,
   type AnyPlugin,
@@ -41,6 +42,8 @@ export interface ProbeConnect {
   readonly listenActive?: boolean;
   readonly readPage?: number;
   readonly tryGet?: string;
+  /** Open this address with the platform. */
+  readonly openUri?: string;
 }
 
 export interface ProbeConfig {
@@ -54,6 +57,12 @@ export interface ProbeConfig {
   readonly state?: unknown;
   readonly createThrows?: ErrorSpec;
   readonly connect?: ProbeConnect | true;
+  /** Wrap each read of the document's file (`ctx.aroundDownload`): logs
+   *  `<id>.before [saving]` and, once the bytes are there, `<id>.read`. */
+  readonly aroundDownload?: true;
+  /** Follow each save that worked (`ctx.afterSave`): logs `<id>.saved`, then
+   *  finishes as this says. */
+  readonly afterSave?: ProbeStep | true;
   readonly sameAs?: string;
 }
 
@@ -125,6 +134,20 @@ function createApi(config: ProbeConfig, env: PluginEnv, ctx: PluginContext<unkno
   const name = config.id;
   log(`${name}.create`, [ctx.documentId ?? null, ctx.instanceId]);
   if (config.createThrows) throw makeError(config.createThrows);
+  if (config.aroundDownload) {
+    ctx.aroundDownload(async (read, { saving }) => {
+      log(`${name}.before`, [saving]);
+      const bytes = await read();
+      log(`${name}.read`, []);
+      return bytes;
+    });
+  }
+  if (config.afterSave) {
+    ctx.afterSave(() => {
+      log(`${name}.saved`, []);
+      return finish(config.afterSave, defer);
+    });
+  }
   const deferred = (label: string) =>
     new Promise<unknown>((resolve, reject) => defer(label, resolve, reject));
   const controllers = new Map<string, AbortController>();
@@ -296,6 +319,9 @@ function createApi(config: ProbeConfig, env: PluginEnv, ctx: PluginContext<unkno
           }
           if (connect.tryGet !== undefined) {
             log(`${name}.tryGet`, [connect.tryGet, ctx.tryGet(token(connect.tryGet)) !== null]);
+          }
+          if (connect.openUri !== undefined) {
+            log(`${name}.openUri`, [ctx.get(PlatformToken).openUri(connect.openUri)]);
           }
           if (connect.listenActive) {
             ctx.listen(ctx.get(DocumentsToken).onActiveChanged, (event) =>

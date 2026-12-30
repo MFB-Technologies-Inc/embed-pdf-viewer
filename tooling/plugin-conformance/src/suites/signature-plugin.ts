@@ -71,6 +71,7 @@ import { AnnotationToken } from '../../../../packages/plugin/annotation/src/cont
 import { InteractionToken } from '../../../../packages/plugin/interaction/src/host-contract';
 import { StampToken } from '../../../../packages/plugin/stamp/src/contract';
 
+import { stageStep } from './stage-plugin';
 import {
   apply,
   fieldAnswer,
@@ -2951,6 +2952,83 @@ const functionCases: FunctionCase[] = [
   { name: 'same-ref-mixed', fn: 'sameRef', args: [fqn('a'), ref(1)] },
 ];
 
+// ── reveal: the stage goes to a signature field's box ─────────────────────────
+
+const REVEAL = 'packages/plugin/signature/test/reveal.integration.test.ts';
+/** Sig1's box is on page 2, Sig2's has no size, and Sig4's is on no page. */
+const REVEAL_ROWS = [
+  { ...WIDGETS[0]!, page: { kind: 'objectNumber' as const, objectNumber: 2 } },
+  { ...WIDGETS[1]!, rect: { x: 0, y: 0, width: 0, height: 0 } },
+];
+const REVEAL_BOX = currentFormWidget(101, { kind: 'objectNumber', objectNumber: 2 });
+const STAGE = { factory: 'stage', config: { viewUnitsPerPoint: 1 } };
+const revealDoc = docOf({
+  signatures: [{ ...SIG1, widget: REVEAL_BOX }, SIG2, { ...dto(2, 4, 'Sig4'), widget: null }],
+  responses: [
+    list(
+      formSnapshot(
+        [sigField(1, 'Sig1', { widgets: [REVEAL_BOX] }), sigField(2, 'Sig2'), sigField(4, 'Sig4')],
+        REVEAL_ROWS,
+      ),
+    ),
+  ],
+});
+const camera = stageStep('stage', 'a', 'getCamera', []);
+const reveal = (field: unknown): Step => sig('reveal', field);
+const goBack: Step[] = [
+  stageStep('stage', 'a', 'goToPage', [0, { behavior: 'instant' }]),
+  advance(400),
+];
+const revealing: ScenarioCase[] = [
+  {
+    name: 'reveal-takes-the-stage-to-the-box',
+    covers: `${REVEAL}: 'takes the stage to the field’s box, named by its name, its ref or its box'. It goes there smoothly, the box a third down the view.`,
+    plugins: [...FORM_SIG(), STAGE],
+    clock: { frames: true },
+    engine: { documents: { a: revealDoc } },
+    ...UNSNAPSHOTTED,
+    steps: [
+      ...boot,
+      stageStep('stage', 'a', 'setViewportSize', [{ width: 300, height: 200 }]),
+      camera,
+      ...[fqn('Sig1'), ref(1), REVEAL_BOX].flatMap((field) => [
+        reveal(field),
+        stageStep('stage', 'a', 'isMoving', []),
+        advance(400),
+        camera,
+        ...goBack,
+      ]),
+    ],
+  },
+  {
+    name: 'reveal-leaves-the-stage-alone',
+    covers: `${REVEAL}: 'leaves the stage alone for a field that shows nowhere, and for none'.`,
+    plugins: [...FORM_SIG(), STAGE],
+    clock: { frames: true },
+    engine: { documents: { a: revealDoc } },
+    ...UNSNAPSHOTTED,
+    steps: [
+      ...boot,
+      stageStep('stage', 'a', 'setViewportSize', [{ width: 300, height: 200 }]),
+      camera,
+      reveal(ref(2)),
+      reveal(ref(4)),
+      reveal(fqn('no such field')),
+      stageStep('stage', 'a', 'isMoving', []),
+      advance(400),
+      camera,
+    ],
+  },
+  {
+    name: 'reveal-without-a-stage',
+    covers: `${REVEAL}: 'does nothing without the stage plugin'.`,
+    plugins: FORM_SIG(),
+    engine: { documents: { a: revealDoc } },
+    ...UNSNAPSHOTTED,
+    steps: [...boot, reveal(fqn('Sig1'))],
+  },
+];
+
 export const suites: Suite[] = [
   {
     kind: 'scenario',
@@ -2978,5 +3056,11 @@ export const suites: Suite[] = [
       'packages/plugin/signature: session transitions, pending and failed checks, newlyInvalidated, the blank page, markRoleOf, setTarget and sameFieldRef.',
     functions,
     cases: functionCases,
+  },
+  {
+    kind: 'scenario',
+    file: 'plugins/signature-reveal.json',
+    describes: "packages/plugin/signature: reveal() takes the stage to a signature field's box.",
+    cases: revealing,
   },
 ];

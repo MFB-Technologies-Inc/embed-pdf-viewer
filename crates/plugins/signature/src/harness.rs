@@ -46,7 +46,8 @@ use epdf_signature_core::{
     TrustRequest, TrustedCertificate, ValidationTime, combine_trust, trusted_certificates,
 };
 use plugin_conformance::{
-    Answer, Callback, FunctionTable, Harness, HarnessPlugin, Outcome, TextMemo, with_call_signal,
+    Answer, Callback, FunctionTable, Harness, HarnessPlugin, Outcome, TextMemo, not_ported,
+    with_call_signal,
 };
 
 use crate::transport::{
@@ -809,6 +810,7 @@ fn call_signature(
                 cap.finish(SignatureFinishOptions { signal: Some(signal), ..options })
             }))
         }
+        "reveal" => Outcome::Threw(not_ported("CU-P4", "signature.reveal()")),
         "canFinish" => Outcome::Returned(json!(cap.can_finish())),
         "canSign" => Outcome::Returned(json!(cap.can_sign(&field()))),
         "canFill" => Outcome::Returned(json!(cap.can_fill(&field()))),

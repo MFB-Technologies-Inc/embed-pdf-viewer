@@ -27,7 +27,7 @@ use epdf_plugin_interaction::harness::{answer_truthy, truthy};
 use epdf_plugin_interaction::{INTERACTION, RegisterHandlerOptions};
 use epdf_stage_core::ZoomSpec;
 use plugin_conformance::js::{arg, from_value, to_value};
-use plugin_conformance::{Answer, FunctionTable, Harness, HarnessPlugin, Outcome};
+use plugin_conformance::{Answer, FunctionTable, Harness, HarnessPlugin, Outcome, not_ported};
 use serde_json::{Map, Value, json};
 
 use crate::controller::serde_str;
@@ -459,6 +459,9 @@ fn call_stage(
         "reveal" => {
             cap.reveal(page_arg(args, 0), opt(args, 1)?);
             unit()
+        }
+        "revealFor" | "mayMoveView" | "isInView" => {
+            Outcome::Threw(not_ported("CU-P2", &format!("stage.{method}()")))
         }
         "goToDestination" => {
             let destination: PageDestination = arg(args, 0)?;

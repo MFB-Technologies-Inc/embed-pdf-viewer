@@ -71,6 +71,41 @@ function isError(value: unknown): value is Error {
   return value instanceof Error || types.isNativeError(value);
 }
 
+// ── files ───────────────────────────────────────────────────────────────────
+
+/** A `File` in a vector: `{"$file": {name, type, bytes: {"$bytes": ...}}}`. */
+export interface FileSpec {
+  readonly name: string;
+  readonly type: string;
+  readonly bytes: { readonly $bytes: string };
+}
+
+export const fileOf = ({ name, type, bytes }: FileSpec): File =>
+  new File([new Uint8Array(Buffer.from(bytes.$bytes, 'base64'))], name, { type });
+
+/** A `File` gives its bytes only through a promise, and a trace is written as
+ *  the call happens. So the harness's `File` keeps the parts it was made of,
+ *  read back here. One made of anything but bytes and text has none to show. */
+const fileParts = new WeakMap<File, readonly BlobPart[]>();
+const HostFile = globalThis.File;
+globalThis.File = class extends HostFile {
+  constructor(parts: BlobPart[], name: string, options?: FilePropertyBag) {
+    super(parts, name, options);
+    fileParts.set(this, [...parts]);
+  }
+};
+
+function fileSpecOf(file: File): FileSpec {
+  const parts = (fileParts.get(file) ?? [undefined]).map((part) => {
+    if (typeof part === 'string') return Buffer.from(part);
+    if (part instanceof File) return Buffer.from(fileSpecOf(part).bytes.$bytes, 'base64');
+    if (part instanceof ArrayBuffer) return Buffer.from(part);
+    if (ArrayBuffer.isView(part)) return Buffer.from(part.buffer, part.byteOffset, part.byteLength);
+    throw new Error(`[canonical] the bytes of "${file.name}" can't be read at once`);
+  });
+  return { name: file.name, type: file.type, bytes: { $bytes: Buffer.concat(parts).toString('base64') } };
+}
+
 /** A thrown or rejected value. An `Error` is `{"$error": ...}`; anything
  *  else (`throw 'text'`, a rejection with a plain object) is that value's own
  *  canonical form, so a non-Error throw never reads as an `Error`. */
@@ -121,6 +156,7 @@ export function canonical(value: unknown, hooks: CanonicalHooks = noHooks, seen 
   if (typeof AbortSignal !== 'undefined' && object instanceof AbortSignal) {
     return { $signal: { aborted: object.aborted } };
   }
+  if (object instanceof File) return { $file: fileSpecOf(object) };
   if (object instanceof Date) return { $date: object.getTime() };
   if (seen.has(object)) throw new Error('[canonical] cyclic value');
   seen.add(object);

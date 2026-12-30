@@ -14,7 +14,9 @@ use epdf_kernel::rt::Promise;
 use epdf_kernel::store::{SliceJson, SliceReducer, SliceState};
 use epdf_kernel::types::PluginScope;
 use epdf_kernel::{AnyPlugin, Error};
-use plugin_conformance::{Answer, Callback, FunctionTable, Harness, HarnessPlugin, Outcome};
+use plugin_conformance::{
+    Answer, Callback, FunctionTable, Harness, HarnessPlugin, Outcome, not_ported,
+};
 use rsa::pkcs8::DecodePrivateKey as _;
 use rsa::{Pkcs1v15Sign, PrivateKey};
 use serde_json::{Map, Value, json};
@@ -82,6 +84,10 @@ fn digest_named(name: &str) -> Result<Digest, Error> {
 
 // ── function cases ───────────────────────────────────────────────────────────
 
+fn claims_not_ported(what: &str) -> Out {
+    Err(not_ported("CU-S1", what))
+}
+
 pub fn functions() -> FunctionTable {
     vec![
         ("parseDetachedCms", |a: &[Value]| -> Out {
@@ -93,6 +99,16 @@ pub fn functions() -> FunctionTable {
         ("certificateCommonName", |a: &[Value]| -> Out {
             Ok(certificate_common_name(&bytes(&a[0]))?.map_or(Value::Null, Value::String))
         }),
+        ("claimedEmailAddress", |_: &[Value]| -> Out {
+            claims_not_ported("claimedEmailAddress()")
+        }),
+        ("claimedText", |_: &[Value]| -> Out { claims_not_ported("claimedText()") }),
+        ("claimedBytes", |_: &[Value]| -> Out { claims_not_ported("claimedBytes()") }),
+        ("claimedTextOf", |_: &[Value]| -> Out { claims_not_ported("claimedTextOf()") }),
+        ("claimedBytesOf", |_: &[Value]| -> Out { claims_not_ported("claimedBytesOf()") }),
+        ("claimsAttributeDer", |_: &[Value]| -> Out { claims_not_ported("claimsAttributeDer()") }),
+        ("readClaims", |_: &[Value]| -> Out { claims_not_ported("readClaims()") }),
+        ("derProblem", |_: &[Value]| -> Out { claims_not_ported("derProblem()") }),
     ]
 }
 
@@ -274,6 +290,9 @@ fn scripted(h: &Harness, spec: &Value, args: Vec<Value>) -> Promise<Value> {
 }
 
 fn raw_signer(h: &Harness, value: &Value) -> Result<RawSigner, Error> {
+    if value.get("claimedAttributes").is_some() {
+        return Err(not_ported("CU-S1", "a key's claimedAttributes"));
+    }
     let spec = value.get("sign").cloned().unwrap_or(Value::Null);
     let callback = h.callback(&spec);
     Ok(RawSigner {
