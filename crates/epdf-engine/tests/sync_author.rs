@@ -13,7 +13,7 @@ use common::sync_network::*;
 use epdf_engine::error::{EngineError, EngineErrorCode};
 use epdf_engine::features::sync::client::{SyncApplyOptions, SyncChangeInput};
 use epdf_engine::sync::encode_sync_key;
-use epdf_engine::sync::types::{SyncChange, SyncRecord, SyncSnapshot};
+use epdf_engine::sync::types::{SyncChange, SyncDrop, SyncDropReason, SyncRecord, SyncSnapshot};
 use serde_json::{Value, json};
 
 struct Fixture {
@@ -417,6 +417,7 @@ fn bad_author_options_fail_the_call_without_falling_back_to_a_trusted_restore() 
     assert_eq!(doc.snapshot().unwrap().records[0].data().unwrap()["userId"], "impostor");
 }
 
+// ts: packages/engine/main/test/sync-author.test.ts:351
 #[test]
 fn a_later_edit_arriving_before_the_create_uses_the_captured_identity_and_scope_when_released() {
     let f = fixture();
@@ -443,13 +444,42 @@ fn a_later_edit_arriving_before_the_create_uses_the_captured_identity_and_scope_
     assert!(doc.snapshot().unwrap().records.is_empty());
     let result = doc.apply_input(&SyncChangeInput::Snapshot(change.clone()), &by(alice())).unwrap();
     assert_eq!(result.applied, vec![edited]);
-    assert_eq!(result.dropped.len(), 1);
-    assert_eq!(result.dropped[0].record, forged);
-    assert_eq!(result.dropped[0].reason.as_str(), "permission-denied");
+    let refused = SyncDrop {
+        record: forged,
+        reason: SyncDropReason::PermissionDenied,
+        author_id: Some("bob".into()),
+    };
+    assert_eq!(result.dropped, vec![refused]);
     assert_matches(
         &doc.shown_at(page, &key_of(&record)).unwrap(),
         &json!({ "contents": "moderated", "userId": "alice", "modifiedBy": "moderator" }),
     );
+}
+
+// ts: packages/engine/main/test/sync-author.test.ts:382
+#[test]
+fn a_moderators_delete_waits_beside_someone_elses_change_with_the_same_revision() {
+    let f = fixture();
+    let change = f.submission();
+    let record = change.records[0].clone();
+    let mut doc = f.open(Open::default());
+    let copied = edit(&record, 2, Some("forged"));
+    let removal = edit(&record, 2, None);
+    let mut send = |author: Value, row: &SyncRecord| {
+        doc.apply_input(&with_records(&change, vec![row.clone()]), &by(author)).unwrap()
+    };
+    assert_eq!(send(bob(), &copied).waiting, vec![copied.clone()]);
+    assert_eq!(send(admin(), &removal).waiting, vec![removal.clone()]);
+    // Sent again while it waits, it is still one change.
+    assert_eq!(send(admin(), &removal).superseded, vec![removal]);
+    let result = doc.apply_input(&SyncChangeInput::Snapshot(change.clone()), &by(alice())).unwrap();
+    let dropped: Vec<SyncRecord> = result.dropped.into_iter().map(|drop| drop.record).collect();
+    assert_eq!(dropped, vec![copied]);
+    assert_eq!(doc.ref_of(record.key().unwrap()).unwrap(), None);
+    let records = doc.snapshot().unwrap().records;
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].key(), record.key());
+    assert!(records[0].is_delete());
 }
 
 #[test]
@@ -671,6 +701,7 @@ fn a_live_change_keeps_the_writers_prefixed_key_and_cannot_be_changed_while_queu
     assert_eq!(doc.snapshot().unwrap(), snapshot);
 }
 
+// ts: packages/engine/main/test/sync-author.test.ts:616
 #[test]
 fn one_batch_can_reject_a_forged_edit_and_commit_an_authorized_create() {
     let f = fixture();
@@ -689,9 +720,12 @@ fn one_batch_can_reject_a_forged_edit_and_commit_an_authorized_create() {
         .apply_input(&with_records(&change, vec![denied.clone(), allowed.clone()]), &by(bob()))
         .unwrap();
     assert_eq!(result.applied, vec![allowed]);
-    assert_eq!(result.dropped.len(), 1);
-    assert_eq!(result.dropped[0].record, denied);
-    assert_eq!(result.dropped[0].reason.as_str(), "permission-denied");
+    let refused = SyncDrop {
+        record: denied,
+        reason: SyncDropReason::PermissionDenied,
+        author_id: Some("bob".into()),
+    };
+    assert_eq!(result.dropped, vec![refused]);
     let rows: Vec<Value> = sorted_snapshot(&doc.snapshot().unwrap())["records"]
         .as_array()
         .unwrap()

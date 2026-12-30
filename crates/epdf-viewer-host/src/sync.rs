@@ -121,6 +121,11 @@ pub struct SyncDrop {
     pub record: SyncRecord,
     /// Why it was left out.
     pub reason: SyncDropReason,
+    /// The user id of the author the record was applied as, in the `sync_apply` that brought it: a
+    /// later call can report the refusal, once the annotation arrives. Absent for a record applied
+    /// without an author.
+    #[uniffi(default = None)]
+    pub author_id: Option<String>,
 }
 
 /// What one `sync_apply` did with its records (`SyncApplyResult`).
@@ -825,6 +830,7 @@ fn result_out(value: &Value) -> Result<SyncApplyResult, ViewerError> {
             Ok(SyncDrop {
                 record: record_out(d.get("record").unwrap_or(&Value::Null)),
                 reason: drop_reason(d.get("reason").and_then(Value::as_str).unwrap_or_default())?,
+                author_id: d.get("authorId").and_then(Value::as_str).map(str::to_owned),
             })
         })
         .collect::<Result<Vec<_>, ViewerError>>()?;

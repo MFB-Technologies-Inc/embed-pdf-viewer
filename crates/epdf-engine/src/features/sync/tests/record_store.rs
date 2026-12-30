@@ -185,6 +185,7 @@ fn a_checked_record_without_room_to_wait_is_reported_only_as_a_drop_of_the_submi
     assert_eq!(plan.result.dropped.len(), 1);
     assert_eq!(plan.result.dropped[0].record, reply);
     assert_eq!(plan.result.dropped[0].reason, SyncDropReason::WaitingFull);
+    assert_eq!(plan.result.dropped[0].author_id.as_deref(), Some("editor"));
     assert!(plan.result.superseded.is_empty());
     assert!(plan.accepted.is_empty());
     store.commit(&plan);

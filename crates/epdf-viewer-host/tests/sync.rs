@@ -18,7 +18,7 @@ use epdf_viewer_host::sync::{
 };
 use epdf_viewer_host::{OpenDocumentOptions, OpenSync, ViewerConfig, ViewerHost};
 use futures::executor::block_on;
-use serde_json::json;
+use serde_json::{Value, json};
 
 fn host() -> Arc<ViewerHost> {
     let config = ViewerConfig {
@@ -156,8 +156,24 @@ fn an_author_without_rights_is_refused() {
     assert!(result.applied.is_empty(), "{result:?}");
     assert_eq!(result.dropped.len(), 1);
     assert_eq!(result.dropped[0].reason, SyncDropReason::PermissionDenied);
+    assert_eq!(result.dropped[0].author_id.as_deref(), Some("reader"));
     let listed = block_on(block_on(host.annotation(second)).unwrap().list(None)).unwrap();
     assert!(listed.is_empty());
+}
+
+#[test]
+fn a_drop_of_trusted_input_names_no_author() {
+    let host = host();
+    let (first, second) = (open(&host, true), open(&host, true));
+    let (mut change, _) = change_of_a_square(&host, &first);
+    let mut record: Value = serde_json::from_str(&change.records[0].json).unwrap();
+    record["rev"]["n"] = json!(0);
+    change.records[0].json = record.to_string();
+    let options = SyncApplyOptions::default();
+    let result = block_on(host.sync_apply(second, change, options, CancelToken::new())).unwrap();
+    assert_eq!(result.dropped.len(), 1, "{result:?}");
+    assert_eq!(result.dropped[0].reason, SyncDropReason::InvalidRevision);
+    assert_eq!(result.dropped[0].author_id, None);
 }
 
 /// The changes of writes before the close arrive, then the end, once.
