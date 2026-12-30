@@ -1,0 +1,50 @@
+# Decisions, upstream catch-up 2026-12-29
+
+One entry per decision or known-red item, in job order. Details are in each job's report under
+`reports/`. The five decisions taken before the work, D-1 to D-5, are in the
+[plan](../../superpowers/plans/2026-12-29-upstream-catchup.md#decisions).
+
+## Known red
+
+| Entry | What is red at the starting tip `5cc1a41818` | Owner |
+|---|---|---|
+| CU-C0-D1 | `rust-coverage:check`: `tooling/plugin-conformance/vectors/rust-coverage.json` is stale | CU-I, which regenerates it |
+| CU-C0-D2 | `@embedpdf/core-fonts`, `test/standard-fonts.test.ts` "are what the fork font data gives" | none: this checkout lacks a file it reads |
+| CU-C0-D3 | `tooling/dotnet-parity` gate | none here: its README asks for a fresh capture first |
+| CU-C0-D4 | engine-conformance `typecheck`: two `TS2352` in `src/generate-change-vectors.ts` | open since the 2026-11-30 catch-up |
+
+## Decisions
+
+### CU-C0-D1: `rust-coverage.json` stays stale until the integration
+
+The file was last measured in `f4df65dd5c`, and fixes under `crates/` have merged since, so its line
+ranges have moved. Regenerating it at the starting tip changes 429 lines and takes the replayed lines
+from 73,592 of 136,148 to 73,647 of 136,259. We didn't commit that. The plan regenerates coverage
+only on the integration branch, and every port moves the ranges again. The cost is that
+`rust-coverage:check` says nothing until CU-I.
+
+### CU-C0-D2: the font data test fails wherever `runtime-src` is checked out without its gclient files
+
+The test reads `third_party/freetype/src/src/psnames/pstables.h` in
+`packages/engine/runtime/runtime-src`. That file comes from gclient, so a plain submodule checkout
+doesn't have it. The test skips itself when `runtime-src` is absent, but CU-M needs the submodule.
+CU-C1 of the 2026-12-18 catch-up found the same thing.
+
+### CU-C0-D3: the .NET parity gate is recorded, not re-pinned
+
+`tooling/dotnet-parity/run.mjs` stops at once: the manifest names packed viewer tarballs under
+`/tmp/j6-restored-packed` that only existed in the container of its last capture. Its pins also
+belong to runtime `1461b0c5`. That is CU-C8-D4 of the
+[2026-12-18 decisions](../upstream-catchup-2026-12-18/decisions.md) again, and new hashes over old
+records would still be the wrong fix.
+
+### CU-C0-D5: the baseline's wasm payload is linked here, because none is published for the tip
+
+`runtime-payload-hash.sh` gives `57e998dc53468d12` at the starting tip and no release has it. The
+newest one is `runtime-payloads-16ed1595a1f74815`, built at `9aeb3728f0`, and `crates/epdf-engine`
+has changed since. We linked the payload with `scripts/link-wasm-payload.sh` from the published
+`wasm32-eh` slice of runtime `2efde111cd`. Its `libembedpdf.a` has the sha256 the release notes of
+`16ed1595a1f74815` give (`e893cbc1...`), so PDFium is the same and only the Rust core is newer.
+
+The cost: a linked payload has no `.payload-source` marker, so `fetch-payload.sh` never replaces it.
+Whoever changes the runtime or `crates/epdf-engine` has to run the script again.
