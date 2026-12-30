@@ -22,7 +22,7 @@ use epdf_kernel::changes::{HeldChange, PendingChange, SettledChange, StagedChang
 use epdf_kernel::error::{code, plugin_error, to_plugin_error};
 use epdf_kernel::rt::{self, Promise};
 use epdf_kernel::signal::AbortSignal;
-use epdf_plugin_actions::ActionOrigin;
+use epdf_plugin_actions::{ActionOrigin, StartedBy, StartedView};
 use serde_json::{Value, json};
 
 use crate::contract::{FormCommitResult, FormCommitStatus};
@@ -55,8 +55,9 @@ pub struct FillRequest {
     /// What the user did: shown at once.
     pub ops: Vec<Value>,
     pub scripts: Option<FillScripts>,
-    /// Who started it, for the alerts its scripts raise.
-    pub origin: ActionOrigin,
+    /// What its scripts ask for (a message, a submit) counts for whoever
+    /// started it.
+    pub started_by: StartedBy,
 }
 
 /// `FillOutcome`: how a fill ended, once the engine answered.
@@ -142,6 +143,7 @@ impl crate::controller::Core {
         if request.ops.is_empty() {
             return Ok(Begun { request, before, shown, hold: None });
         }
+        self.cursor_hides(&request.ops, &request.started_by);
         let hold = self.cx.changes()?.hold(self.label_of(&request, &before, &request.ops), None)?;
         hold.set(request.ops.clone(), undo_look_of(&before, &request.ops))?;
         Ok(Begun { request, before, shown, hold: Some(hold) })
@@ -186,6 +188,7 @@ impl crate::controller::Core {
             }
             return Ok(Sent { script, scripted: None, changes: Vec::new(), after: self.view() });
         }
+        self.cursor_hides(&ops, &begun.request.started_by);
         let Some(hold) = &begun.hold else {
             let label = self.label_of(&begun.request, &self.view(), &ops);
             let undo = undo_look_of(&self.base_of(begun), &ops);
@@ -237,9 +240,9 @@ impl crate::controller::Core {
         Ok(())
     }
 
-    /// `recalculateNow(scripts, origin)`: the calculations again, against
+    /// `recalculateNow(scripts, startedBy)`: the calculations again, against
     /// what the form shows now: one change, outside the history.
-    fn recalculate_now(&self, scripts: FormScripts, origin: ActionOrigin) -> Promise<()> {
+    fn recalculate_now(&self, scripts: FormScripts, started_by: StartedBy) -> Promise<()> {
         let me = self.rc();
         Promise::spawn(async move {
             let Some(shown) = me.view().whole_snapshot() else { return Ok(()) };
@@ -250,12 +253,13 @@ impl crate::controller::Core {
                     diagnostics: &script.diagnostics,
                     error: script.error.as_ref(),
                 },
-                origin,
+                &started_by,
             )?;
             if script.status != ScriptStatus::Accepted || script.effects.is_empty() {
                 return Ok(());
             }
             let ops = form_effect_ops(&script.effects);
+            me.cursor_hides(&ops, &started_by);
             me.cx.changes()?.stage(staged(
                 json!({ "key": RECALCULATE_LABEL }),
                 ops,
@@ -353,7 +357,7 @@ impl crate::controller::Core {
                 diagnostics: &script.diagnostics,
                 error: script.error.as_ref(),
             },
-            begun.request.origin,
+            &begun.request.started_by,
         )?;
         Ok(Sent {
             script: Some(script),
@@ -427,7 +431,7 @@ impl crate::controller::Core {
                             diagnostics: &script.diagnostics,
                             error: script.error.as_ref(),
                         },
-                        begun.request.origin,
+                        &begun.request.started_by,
                     )?;
                     let early = Self::sent_early(&begun);
                     if script.status != ScriptStatus::Accepted {
@@ -458,7 +462,8 @@ impl crate::controller::Core {
                     if early && !me.still_shown(&begun) {
                         // The form shows other values for the user's fields now
                         // (an undo, a later fill): the calculations run again.
-                        me.recalculate_now(scripts.clone(), begun.request.origin).await?;
+                        me.recalculate_now(scripts.clone(), begun.request.started_by.clone())
+                            .await?;
                         let change = begun.hold.as_ref().and_then(HeldChange::change);
                         return Ok(Sent {
                             script: Some(script),
@@ -559,7 +564,7 @@ impl crate::controller::Core {
     /// effects need, written while its own transaction still runs. A failure
     /// is reported as the scripts' error.
     pub(crate) fn fill_soon(&self, request: FillRequest) -> Result<(), Error> {
-        let origin = request.origin;
+        let started_by = request.started_by.clone();
         let begun = self.begin(request)?;
         let me = self.rc();
         let run = {
@@ -575,7 +580,7 @@ impl crate::controller::Core {
                 let error = script_error(message);
                 if let Err(thrown) = me.surface(
                     Surfaced { ui_effects: &[], diagnostics: &[], error: Some(&error) },
-                    origin,
+                    &started_by,
                 ) {
                     // Thrown inside the `.catch` handler: an unhandled rejection.
                     crate::console::error(
@@ -636,8 +641,14 @@ impl crate::controller::Core {
     }
 
     /// `recalculate()`: the calculations, on the queue, outside the history.
+    /// The user didn't start these: the message, the submit or the page their
+    /// fill caused came with the fill.
     fn recalculate_after_refusal(&self) -> Promise<()> {
         let me = self.rc();
+        let started_by = StartedBy {
+            view: Some(StartedView::Stays),
+            ..StartedBy::origin(ActionOrigin::Lifecycle)
+        };
         self.enqueue.run_with(
             move || {
                 Ok(Promise::spawn(async move {
@@ -646,7 +657,7 @@ impl crate::controller::Core {
                         let inner = me.clone();
                         pipeline
                             .transaction(move |scripts| {
-                                Ok(inner.recalculate_now(scripts, ActionOrigin::User))
+                                Ok(inner.recalculate_now(scripts, started_by))
                             })
                             .await?;
                     }

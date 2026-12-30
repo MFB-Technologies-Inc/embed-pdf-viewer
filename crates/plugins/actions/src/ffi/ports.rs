@@ -198,35 +198,40 @@ impl TryFrom<&plugin::ActionSubmitRequest> for ActionSubmitRequest {
     type Error = Error;
 
     fn try_from(request: &plugin::ActionSubmitRequest) -> Result<Self, Error> {
-        let entries = request
-            .entries
-            .iter()
-            .map(|entry| {
-                let value = match &entry.value {
-                    Value::String(value) => FormSubmissionValue::Text { value: value.clone() },
-                    Value::Null => FormSubmissionValue::NameOnly,
-                    Value::Array(items) => FormSubmissionValue::List {
-                        values: items
-                            .iter()
-                            .map(|item| item.as_str().map(str::to_string))
-                            .collect::<Option<Vec<_>>>()
-                            .ok_or_else(|| bad_entry(&entry.name, &entry.value))?,
-                    },
-                    other => return Err(bad_entry(&entry.name, other)),
-                };
-                Ok(FormSubmissionEntry { name: entry.name.clone(), value })
-            })
-            .collect::<Result<Vec<_>, Error>>()?;
         Ok(ActionSubmitRequest {
             url: request.url.clone(),
             method: request.method.clone(),
             format: request.format.clone(),
             char_set: request.char_set.clone(),
-            entries,
+            entries: submission_entries(&request.entries)?,
             origin: request.origin,
             event: request.event.clone(),
         })
     }
+}
+
+/// The submitted fields, typed.
+pub fn submission_entries(
+    entries: &[plugin::FormSubmissionEntry],
+) -> Result<Vec<FormSubmissionEntry>, Error> {
+    entries
+        .iter()
+        .map(|entry| {
+            let value = match &entry.value {
+                Value::String(value) => FormSubmissionValue::Text { value: value.clone() },
+                Value::Null => FormSubmissionValue::NameOnly,
+                Value::Array(items) => FormSubmissionValue::List {
+                    values: items
+                        .iter()
+                        .map(|item| item.as_str().map(str::to_string))
+                        .collect::<Option<Vec<_>>>()
+                        .ok_or_else(|| bad_entry(&entry.name, &entry.value))?,
+                },
+                other => return Err(bad_entry(&entry.name, other)),
+            };
+            Ok(FormSubmissionEntry { name: entry.name.clone(), value })
+        })
+        .collect()
 }
 
 fn bad_entry(name: &str, value: &Value) -> Error {

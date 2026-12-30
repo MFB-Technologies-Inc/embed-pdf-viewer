@@ -31,12 +31,10 @@ use epdf_kernel::{
     AnyPlugin, AnyToken, Ctx, Error, Token, Unsubscribe, define, is_undefined, undefined,
 };
 use epdf_plugin_actions::{
-    ACTIONS, ActionOrigin, DetachedScriptRealm, PdfAnnotationEventKind, ScriptDocument,
-    ScriptRealmTarget,
+    ACTIONS, DetachedScriptRealm, FormFocusRules, PdfAnnotationEventKind, ScriptDocument,
+    ScriptRealmTarget, StartedBy,
 };
-use plugin_conformance::{
-    Answer, Harness, HarnessPlugin, Outcome, TextMemo, not_ported, with_call_signal,
-};
+use plugin_conformance::{Answer, Harness, HarnessPlugin, Outcome, TextMemo, with_call_signal};
 use serde_json::{Value, json};
 
 use crate::FORM;
@@ -147,6 +145,7 @@ const MEMBERS: &[&str] = &[
     "resolveSubmitDataset",
     "commitScriptFormEffects",
     "focus",
+    "focusForScript",
     "focusNext",
     "getFocusedField",
     "onFocusChanged",
@@ -167,6 +166,7 @@ const MEMBERS: &[&str] = &[
     "onFieldUpdated",
     "onFieldDeleted",
     "onValidationRejected",
+    "onSubmitted",
     "onResynced",
     "onDesignGroupChanged",
     "onGroupsChanged",
@@ -174,6 +174,11 @@ const MEMBERS: &[&str] = &[
 
 fn arg(args: &[Value], i: usize) -> Option<&Value> {
     args.get(i).filter(|v| !is_undefined(v))
+}
+
+/// What started a script or an action: an argument the TypeScript requires.
+fn started_by(args: &[Value], i: usize) -> Result<StartedBy, Error> {
+    epdf_kernel::js::from_value(&value(args, i))
 }
 
 fn value(args: &[Value], i: usize) -> Value {
@@ -257,6 +262,17 @@ fn call_form(
 ) -> Result<Outcome, Error> {
     Ok(match method {
         "focus" => Outcome::Returned(json!(cap.focus(&value(args, 0), arg(args, 1)))),
+        "focusForScript" => {
+            let may = h.callback(&value(args, 2)["mayMoveView"]);
+            let rules = FormFocusRules {
+                may_move_view: Rc::new(move || match may.call(Vec::new()) {
+                    Answer::Returns(answer) => crate::value::truthy(Some(&answer)),
+                    _ => false,
+                }),
+            };
+            let by = started_by(args, 1)?;
+            Outcome::Returned(json!(cap.focus_for_script(&value(args, 0), &by, &rules)))
+        }
         "focusNext" => Outcome::Returned(json!(cap.focus_next(arg(args, 0)))),
         "getFocusedField" => Outcome::Returned(or_null(cap.get_focused_field().map(owned))),
         "moveInGroup" => Outcome::Returned(json!(cap.move_in_group(
@@ -475,26 +491,10 @@ fn call_form(
             let refs = arg(args, 0).and_then(Value::as_array).cloned();
             Outcome::Promise(with_call_signal(arg(args, 1), |signal| cap.reset(refs, Some(signal))))
         }
-        "focusForScript" | "onSubmitted" => {
-            Outcome::Threw(not_ported("CU-P3", &format!("form.{method}()")))
-        }
-        // The action's whole context, or what started the script, instead of
-        // the origin alone (#1324).
-        "resetFormAction" if arg(args, 2).is_some_and(Value::is_object) => {
-            Outcome::Threw(not_ported("CU-P3", "form.resetFormAction() with its action's context"))
-        }
-        "commitScriptFormEffects" if arg(args, 1).is_some() => Outcome::Threw(not_ported(
-            "CU-P3",
-            "form.commitScriptFormEffects() with what started the script",
-        )),
         "resetFormAction" => {
             let targets = arg(args, 0).and_then(Value::as_array).cloned();
             let exclude = arg(args, 1).cloned().unwrap_or_else(epdf_kernel::undefined);
-            let origin: Option<ActionOrigin> = match arg(args, 2) {
-                Some(origin) => Some(epdf_kernel::js::from_value(origin)?),
-                None => None,
-            };
-            json_promise(cap.reset_form_action(targets, exclude, origin))
+            json_promise(cap.reset_form_action(targets, exclude, started_by(args, 2)?))
         }
         "create" => Outcome::Promise(with_call_signal(arg(args, 1), |signal| {
             cap.create(value(args, 0), Some(signal))
@@ -590,7 +590,7 @@ fn call_form(
         }
         "commitScriptFormEffects" => {
             let effects = arg(args, 0).and_then(Value::as_array).cloned().unwrap_or_default();
-            json_promise(cap.commit_script_form_effects(effects))
+            json_promise(cap.commit_script_form_effects(effects, started_by(args, 1)?))
         }
         "canRead" => Outcome::Returned(json!(cap.can_read())),
         "canFill" => Outcome::Returned(json!(cap.can_fill(&value(args, 0)))),
@@ -616,6 +616,10 @@ fn call_form(
         "onValidationRejected" => {
             let cap = cap.clone();
             hook(h, arg(args, 0), move |f| cap.on_validation_rejected(f))
+        }
+        "onSubmitted" => {
+            let cap = cap.clone();
+            hook(h, arg(args, 0), move |f| cap.on_submitted(f))
         }
         "onResynced" => {
             let cap = cap.clone();

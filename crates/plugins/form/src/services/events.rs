@@ -12,6 +12,8 @@ pub struct Events {
     pub field_updated: EventHookSource<Value>,
     pub field_deleted: EventHookSource<Value>,
     pub validation_rejected: EventHookSource<Value>,
+    /// `{ entries, url, method, format }`: a form handed over to be sent.
+    pub submitted: EventHookSource<Value>,
     pub resynced: EventHookSource<Value>,
     pub focus_changed: EventHookSource<Value>,
     /// `{ groupId }`: the group fields placed with a tool go in changed.
@@ -29,6 +31,7 @@ impl Events {
             field_updated: cx.event_source(),
             field_deleted: cx.event_source(),
             validation_rejected: cx.event_source(),
+            submitted: cx.event_source(),
             resynced: cx.event_source(),
             focus_changed: cx.event_source(),
             design_group_changed: cx.event_source(),
@@ -66,6 +69,9 @@ hooks! {
     on_field_deleted => field_deleted;
     /// `onValidationRejected`: the form's own validation refused a value.
     on_validation_rejected => validation_rejected;
+    /// `onSubmitted`: the form was submitted, with the values and the address it names. Nothing was
+    /// sent. The address is the PDF author's: check it before you send anything there.
+    on_submitted => submitted;
     /// `onResynced`: the whole form was read.
     on_resynced => resynced;
     /// `onDesignGroupChanged`: the group fields placed with a tool go in changed.
