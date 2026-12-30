@@ -259,8 +259,9 @@ public sealed class StageReaderModel : ObservableModel, IDisposable
     /// Link activations the document reports while <see cref="RunAsync"/>
     /// runs: the outcome of a tap that lands on a link, and also of an
     /// activation the app makes itself through <see cref="LinkCapability"/>.
-    /// A <see cref="LinkActivation"/> naming a URI is the app's to open. Never
-    /// yields without a <see cref="LinkCapability"/>.
+    /// A <see cref="LinkActivation.Uri"/> is the app's to open. A
+    /// <see cref="LinkActivation.OpenedUri"/> is not: the app's
+    /// <see cref="IViewerUriOpener"/> has it already. Never yields without a <see cref="LinkCapability"/>.
     /// </summary>
     /// <remarks>
     /// Each call is a new stream, subscribed before this returns, and every

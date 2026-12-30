@@ -43,6 +43,8 @@ public sealed class SignatureClaimsTests
     {
         var email = SignatureClaimedAttribute.EmailAddress("ada@example.com");
         Assert.Equal(("1.2.840.113549.1.9.1", "ada@example.com"), (email.Oid, email.ReadText()));
+        // The identifier of the guide's sample.
+        Assert.Equal([1, 2], SignatureClaimedAttribute.Bytes("2.999.1", new byte[] { 1, 2 }).ReadBytes()!.Value.ToArray());
         Assert.Equal(SignatureClaimedAttribute.EmailAddressOid, email.Oid);
         Assert.Null(email.ReadBytes());
         Assert.Equal("Zoë 😀", SignatureClaimedAttribute.Text(Department, "Zoë 😀").ReadText());
@@ -162,7 +164,11 @@ public sealed class SignatureClaimsTests
         var (viewer, _, signatures) = await SignatureTests.Opened("report");
         await using var _v = viewer;
         Assert.Empty(await signatures.GetUnsignedFieldsAsync());
-        var done = await signatures.SignAsync(new SignatureSignInput());
+        // There is nowhere to draw a mark.
+        var mark = new SignatureMark.Source(Fixture.Data("report"));
+        Assert.Equal(PdfErrorCode.OperationFailed,
+            (await Assert.ThrowsAsync<PdfException>(() => signatures.SignAsync(new SignatureSignInput { Mark = mark }))).Code);
+        var done = await signatures.SignAsync(new SignatureSignInput { Certify = 2 });
         Assert.True(done.Signature.Signed);
         var verdict = Assert.Single(await signatures.ValidateAsync());
         Assert.Equal((done.Signature.Field, SignatureSummary.ValidUntrusted), (verdict.Signature.Field, verdict.Summary));

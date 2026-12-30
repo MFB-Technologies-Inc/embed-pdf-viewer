@@ -490,7 +490,7 @@
     },
     {
       "crate": "actions",
-      "path": "crates/plugins/actions/src/lifecycle/page_lifecycle.rs",
+      "path": "crates/plugins/actions/src/lifecycle/open_sequence.rs",
       "owner": "ActionsCapability",
       "symbol": "report_page_state",
       "exclusion": "Sibling scripting/lifecycle host port; actions owns this integration with form/annotation and native script factories.",
@@ -637,6 +637,38 @@
       "symbol": "register_form_focus",
       "exclusion": "Sibling scripting/lifecycle host port; actions owns this integration with form/annotation and native script factories.",
       "classification": "host-presentation"
+    },
+    {
+      "crate": "actions",
+      "path": "crates/plugins/actions/src/dispatch/dispatcher.rs",
+      "owner": "ActionsCapability",
+      "symbol": "dispatch_with",
+      "exclusion": "The form's door for a widget event: DispatchAsync plus who moved the cursor, which only the form knows.",
+      "classification": "host-integration"
+    },
+    {
+      "crate": "actions",
+      "path": "crates/plugins/actions/src/lifecycle/open_sequence.rs",
+      "owner": "ActionsCapability",
+      "symbol": "follow_ui_adapter",
+      "exclusion": "Reads a JavaScript adapter object again at each call. A C# handler is an object whose members are fixed; SetUiHandlerAsync covers it.",
+      "classification": "host-presentation"
+    },
+    {
+      "crate": "actions",
+      "path": "crates/plugins/actions/src/services/ports.rs",
+      "owner": "ActionsCapability",
+      "symbol": "register_page_navigator",
+      "exclusion": "Sibling plugin port: the form or the stage registers itself here with the actions plugin; an app reaches it through IActionUiHandler.GotoPage and the stage.",
+      "classification": "host-integration"
+    },
+    {
+      "crate": "actions",
+      "path": "crates/plugins/actions/src/services/ports.rs",
+      "owner": "ActionsCapability",
+      "symbol": "register_submit_announcer",
+      "exclusion": "Sibling plugin port: the form or the stage registers itself here with the actions plugin; an app reaches it through FormCapability.ObserveSubmits.",
+      "classification": "host-integration"
     },
     {
       "crate": "annotation",
@@ -2684,6 +2716,30 @@
       "classification": "host-presentation"
     },
     {
+      "crate": "annotation",
+      "path": "crates/plugins/annotation/src/read/render.rs",
+      "owner": "Core",
+      "symbol": "get_text_item",
+      "exclusion": "One text box's item for the web's DOM text layer (idle ones included). No export; the native render items cover what an app draws.",
+      "classification": "host-presentation"
+    },
+    {
+      "crate": "annotation",
+      "path": "crates/plugins/annotation/src/services/file_picker.rs",
+      "owner": "Core",
+      "symbol": "clear_file_picker_provider",
+      "exclusion": "SetFilePickerAsync(null) is this call (crates/plugins/annotation/src/ffi/handle.rs).",
+      "classification": "equivalent-representation"
+    },
+    {
+      "crate": "annotation",
+      "path": "crates/plugins/annotation/src/write/text_editing.rs",
+      "owner": "Core",
+      "symbol": "get_family_of_css",
+      "exclusion": "Turns a CSS font family from a web editor back into a PDF font. No export; a C# app names the font itself.",
+      "classification": "host-presentation"
+    },
+    {
       "crate": "attachment",
       "path": "crates/plugins/attachment/src/controller.rs",
       "owner": "AttachmentCapability",
@@ -3560,6 +3616,22 @@
           "System.Threading.CancellationToken"
         ]
       }
+    },
+    {
+      "crate": "commands",
+      "path": "crates/plugins/commands/src/controller.rs",
+      "owner": "CommandsCapability",
+      "symbol": "retained_documents",
+      "exclusion": "Memory probe for the leak tests; no public contract.",
+      "classification": "internal-resource"
+    },
+    {
+      "crate": "commands",
+      "path": "crates/plugins/commands/src/controller.rs",
+      "owner": "CommandsCapability",
+      "symbol": "retained_families",
+      "exclusion": "Memory probe for the leak tests; no public contract.",
+      "classification": "internal-resource"
     },
     {
       "crate": "form",
@@ -5043,6 +5115,22 @@
           "System.Threading.CancellationToken"
         ]
       }
+    },
+    {
+      "crate": "form",
+      "path": "crates/plugins/form/src/services/looks.rs",
+      "owner": "Core",
+      "symbol": "get_widget_font_css",
+      "exclusion": "A widget's font as a CSS family for a web control. No export; FormFillItem.LookJson has the font's name.",
+      "classification": "host-presentation"
+    },
+    {
+      "crate": "form",
+      "path": "crates/plugins/form/src/write/focus.rs",
+      "owner": "Core",
+      "symbol": "focus_for_script",
+      "exclusion": "The actions plugin's door for a script's setFocus, with its rules for moving the view. An app calls FocusAsync.",
+      "classification": "host-integration"
     },
     {
       "crate": "history",
@@ -11499,6 +11587,24 @@
       }
     },
     {
+      "crate": "signature",
+      "path": "crates/plugins/signature/src/write/place.rs",
+      "owner": "SignatureCapability",
+      "symbol": "reveal",
+      "export": {
+        "path": "crates/plugins/signature/src/ffi/mod.rs",
+        "symbol": "reveal"
+      },
+      "csharp": {
+        "type": "EmbedPDF.SignatureCapability",
+        "member": "RevealAsync",
+        "parameters": [
+          "EmbedPDF.FormFieldRef",
+          "System.Threading.CancellationToken"
+        ]
+      }
+    },
+    {
       "crate": "stage",
       "path": "crates/plugins/stage/src/camera/animation.rs",
       "owner": "StageCapability",
@@ -13006,6 +13112,38 @@
           "System.Threading.CancellationToken"
         ]
       }
+    },
+    {
+      "crate": "stage",
+      "path": "crates/plugins/stage/src/navigation/reveal.rs",
+      "owner": "StageCapability",
+      "symbol": "reveal_for",
+      "exclusion": "RevealAsync for a sibling plugin that acts for a document's script. An app calls RevealAsync.",
+      "classification": "host-integration"
+    },
+    {
+      "crate": "stage",
+      "path": "crates/plugins/stage/src/navigation/reveal.rs",
+      "owner": "StageCapability",
+      "symbol": "is_in_view",
+      "exclusion": "Asked by the form before a script moves the view; no public contract upstream.",
+      "classification": "host-integration"
+    },
+    {
+      "crate": "stage",
+      "path": "crates/plugins/stage/src/services/placement_latch.rs",
+      "owner": "StageCapability",
+      "symbol": "may_move_view",
+      "exclusion": "Asked by sibling plugins before a document's script moves the view; no public contract upstream.",
+      "classification": "host-integration"
+    },
+    {
+      "crate": "stage",
+      "path": "crates/plugins/stage/src/services/placement_latch.rs",
+      "owner": "StageCapability",
+      "symbol": "navigate_for",
+      "exclusion": "A navigation on behalf of a document's action, for sibling plugins. An app navigates with the capability's own calls.",
+      "classification": "host-integration"
     },
     {
       "crate": "stamp",
@@ -14781,11 +14919,11 @@
       "symbol": "save",
       "export": {
         "path": "crates/epdf-viewer-host/src/lib.rs",
-        "symbol": "save"
+        "symbol": "save_document"
       },
       "csharp": {
         "type": "EmbedPDF.PdfViewer",
-        "member": "SaveAsync",
+        "member": "SaveDocumentAsync",
         "parameters": [
           "EmbedPDF.DocumentInfo",
           "EmbedPDF.SaveMode",
@@ -14797,7 +14935,7 @@
       "crate": "epdf-kernel",
       "path": "crates/epdf-kernel/src/kernel.rs",
       "owner": "Documents",
-      "symbol": "save_with_signal",
+      "symbol": "download",
       "export": {
         "path": "crates/epdf-viewer-host/src/lib.rs",
         "symbol": "save"
@@ -14816,7 +14954,26 @@
       "crate": "epdf-kernel",
       "path": "crates/epdf-kernel/src/kernel.rs",
       "owner": "Documents",
-      "symbol": "save_layer",
+      "symbol": "download_with_signal",
+      "export": {
+        "path": "crates/epdf-viewer-host/src/lib.rs",
+        "symbol": "save"
+      },
+      "csharp": {
+        "type": "EmbedPDF.PdfViewer",
+        "member": "SaveAsync",
+        "parameters": [
+          "EmbedPDF.DocumentInfo",
+          "EmbedPDF.SaveMode",
+          "System.Threading.CancellationToken"
+        ]
+      }
+    },
+    {
+      "crate": "epdf-kernel",
+      "path": "crates/epdf-kernel/src/kernel.rs",
+      "owner": "Documents",
+      "symbol": "download_layer",
       "export": {
         "path": "crates/epdf-viewer-host/src/documents.rs",
         "symbol": "save_layer"
@@ -14834,7 +14991,7 @@
       "crate": "epdf-kernel",
       "path": "crates/epdf-kernel/src/kernel.rs",
       "owner": "Documents",
-      "symbol": "save_layer_with_signal",
+      "symbol": "download_layer_with_signal",
       "export": {
         "path": "crates/epdf-viewer-host/src/documents.rs",
         "symbol": "save_layer"
@@ -15048,6 +15205,31 @@
     {
       "crate": "epdf-kernel",
       "path": "crates/epdf-kernel/src/kernel.rs",
+      "owner": "Documents",
+      "symbol": "can_open_files",
+      "exclusion": "Whether the engine opens a user's own file. The native engine always does.",
+      "classification": "host-presentation"
+    },
+    {
+      "crate": "epdf-kernel",
+      "path": "crates/epdf-kernel/src/kernel.rs",
+      "owner": "Documents",
+      "symbol": "on_id_changed",
+      "export": {
+        "path": "crates/epdf-viewer-host/src/lib.rs",
+        "symbol": "subscribe_documents"
+      },
+      "csharp": {
+        "type": "EmbedPDF.PdfViewer",
+        "member": "ObserveDocumentEvents",
+        "parameters": [
+          "System.Threading.CancellationToken"
+        ]
+      }
+    },
+    {
+      "crate": "epdf-kernel",
+      "path": "crates/epdf-kernel/src/kernel.rs",
       "owner": "Kernel",
       "symbol": "new_with_viewer_sync",
       "exclusion": "Kernel construction, scope, dependency resolution, store or serialization resource; ViewerHost owns lifetime and exports typed app capabilities and observeStateRevisions.",
@@ -15076,6 +15258,47 @@
       "symbol": "viewer_sync",
       "exclusion": "The viewer sync setting the host registers at construction (CU-C6e-D1); .NET sets it once with PdfViewerOptions.Sync, and the connector table is the host's.",
       "classification": "internal-resource"
+    },
+    {
+      "crate": "epdf-kernel",
+      "path": "crates/epdf-kernel/src/kernel.rs",
+      "owner": "Kernel",
+      "symbol": "app_function_setting",
+      "exclusion": "The setting that holds one app function, for a Rust host's own reactions. SetPlatform is the C# form.",
+      "classification": "internal-resource"
+    },
+    {
+      "crate": "epdf-kernel",
+      "path": "crates/epdf-kernel/src/kernel.rs",
+      "owner": "Kernel",
+      "symbol": "set_app_function",
+      "exclusion": "One app function at a time, for the web's component props. SetPlatform sets them together.",
+      "classification": "equivalent-representation"
+    },
+    {
+      "crate": "epdf-kernel",
+      "path": "crates/epdf-kernel/src/kernel.rs",
+      "owner": "Kernel",
+      "symbol": "app_functions",
+      "exclusion": "Reads back what the app gave. The app holds its own platform object.",
+      "classification": "internal-resource"
+    },
+    {
+      "crate": "epdf-kernel",
+      "path": "crates/epdf-kernel/src/kernel.rs",
+      "owner": "Kernel",
+      "symbol": "set_app_functions",
+      "export": {
+        "path": "crates/epdf-viewer-host/src/lib.rs",
+        "symbol": "set_platform"
+      },
+      "csharp": {
+        "type": "EmbedPDF.PdfViewer",
+        "member": "SetPlatform",
+        "parameters": [
+          "EmbedPDF.IViewerPlatform"
+        ]
+      }
     }
   ]
 }

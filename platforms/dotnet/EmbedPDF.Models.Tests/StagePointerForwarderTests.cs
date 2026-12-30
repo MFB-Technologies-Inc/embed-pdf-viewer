@@ -308,6 +308,51 @@ public class StagePointerForwarderTests
         await reader.EndAsync();
     });
 
+    sealed class Opener : IViewerUriOpener
+    {
+        readonly System.Collections.Concurrent.ConcurrentQueue<string> opened = new();
+        public IReadOnlyList<string> Opened => [.. opened];
+        public Task OpenUriAsync(string address, string? documentId)
+        {
+            opened.Enqueue(address);
+            return Task.CompletedTask;
+        }
+    }
+
+    /// <summary>
+    /// With a platform that opens addresses, a tapped web link goes there once,
+    /// and the reader's activation isn't one for the app to open as well.
+    /// </summary>
+    [Fact]
+    public Task ATappedWebLinkIsOpenedOnceWithAPlatform() => SingleThreadContext.Run(async context =>
+    {
+        var reader = await Reader.OpenAsync(context, "features", annotation: false);
+        LinkItem? web = null;
+        foreach (var page in await reader.Viewer.GetPagesAsync(reader.Document))
+        {
+            await reader.Link!.EnsureLoadedAsync(page.Page);
+            web ??= (await reader.Link.GetLinksAsync(page.Page)).FirstOrDefault(link => link.TargetJson.Contains("\"uri\""));
+        }
+        var link = web!;
+        await reader.Stage.GoToPageAsync(link.Page);
+        var center = new PdfPoint(link.Bounds.X + link.Bounds.Width / 2, link.Bounds.Y + link.Bounds.Height / 2);
+        var spot = (await reader.Stage.PageToViewportAsync(link.Page, center))!.Value;
+        async Task<LinkActivation?> TapAsync()
+        {
+            var activations = reader.Model.ObserveLinkActivations();
+            reader.Model.Tapped(new PointerInput(spot.X, spot.Y));
+            return await Fixture.First(Fixture.Cast(activations), item => item as LinkActivation);
+        }
+
+        var alone = Assert.IsType<LinkActivation.Uri>(await TapAsync());
+        var opener = new Opener();
+        reader.Viewer.SetPlatform(opener);
+        Assert.Equal(new LinkActivation.OpenedUri(alone.Value), await TapAsync());
+        for (var i = 0; i < 500 && opener.Opened.Count == 0; i++) await Task.Delay(20);
+        Assert.Equal([alone.Value], opener.Opened);
+        await reader.EndAsync();
+    });
+
     /// <summary>A page the reader has scrolled to gets its links loaded too.</summary>
     [Fact]
     public Task APageScrolledIntoViewHasItsLinksLoaded() => SingleThreadContext.Run(async context =>

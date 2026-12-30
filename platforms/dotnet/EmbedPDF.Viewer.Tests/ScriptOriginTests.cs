@@ -17,7 +17,7 @@ public sealed class ScriptOriginTests
     /// Two pages. <c>quantity</c> is on the first; <c>total</c> is on both and
     /// doubles it, says so and prints; <c>nowhere</c> has no box.
     /// </summary>
-    static byte[] Order(string openAction = "", string startUp = "", string pageOpen = "", string total = "event.value = 2 * this.getField('quantity').value; app.alert('asked'); this.print();")
+    static byte[] Order(string openAction = "", string startUp = "", string pageOpen = "", string total = "event.value = 2 * this.getField('quantity').value; app.alert('asked'); this.print();", string quantityLeft = "")
     {
         static string Js(string source) => $"<< /S /JavaScript /JS ({source.Replace("\\", "\\\\").Replace("(", "\\(").Replace(")", "\\)")}) >>";
         string[] objects =
@@ -28,7 +28,7 @@ public sealed class ScriptOriginTests
             "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Annots [5 0 R 7 0 R]" + (pageOpen == "" ? "" : $" /AA << /O {Js(pageOpen)} >>") + " >>",
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Annots [8 0 R] >>",
-            "<< /Type /Annot /Subtype /Widget /FT /Tx /T (quantity) /V (1) /F 4 /P 3 0 R /Rect [20 200 120 220] >>",
+            "<< /Type /Annot /Subtype /Widget /FT /Tx /T (quantity) /V (1) /F 4 /P 3 0 R /Rect [20 200 120 220]" + (quantityLeft == "" ? "" : $" /AA << /Bl {Js(quantityLeft)} >>") + " >>",
             $"<< /FT /Tx /T (total) /V (2) /Kids [7 0 R 8 0 R] /AA << /C {Js(total)} >> >>",
             "<< /Type /Annot /Subtype /Widget /Parent 6 0 R /F 4 /P 3 0 R /Rect [20 150 120 170] >>",
             "<< /Type /Annot /Subtype /Widget /Parent 6 0 R /F 4 /P 4 0 R /Rect [20 150 120 170] >>",
@@ -133,6 +133,49 @@ public sealed class ScriptOriginTests
     }
 
     /// <summary>
+    /// What a control does when the cursor goes from its box to the next: it
+    /// starts the write, the blur and the next box's focus in that order,
+    /// without waiting in between. The blur's script sees the written value,
+    /// and counts for what moved the cursor, here a script of the document. Told
+    /// after the focus, the same blur counts as the user's.
+    /// </summary>
+    [Fact]
+    public async Task ABlurToldBeforeTheNextFocusCountsForWhatMovedTheCursor()
+    {
+        foreach (var (blurFirst, expected) in new[] { (true, ActionOrigin.Lifecycle), (false, ActionOrigin.User) })
+        {
+            var (viewer, document, actions, form, app) = await Shown(
+                Order(total: "event.value = 1;", quantityLeft: "app.alert('left at ' + this.getField('quantity').value);"), new ActionPolicyPatch());
+            await using var _v = viewer;
+            var page = (await viewer.GetPagesAsync(document))[0].Page;
+            var items = await form.GetFillItemsAsync(page);
+            var quantity = items.Single(i => i.Label == "quantity");
+            var total = items.Single(i => i.Label == "total");
+            var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            await form.AttachFocusTargetAsync(quantity.AnnotationRef!, new Target(() => { }));
+            await form.AttachFocusTargetAsync(total.AnnotationRef!, new Target(asked.SetResult));
+            await form.NotifyWidgetEventAsync(quantity.FieldRef, quantity.AnnotationRef!, FormWidgetEvent.Focus);
+
+            var byTheDocument = ActionsTests.User with { Origin = ActionOrigin.Lifecycle };
+            await actions.ExecuteAsync(ActionsTests.ScriptTree("this.getField('total').setFocus();"), byTheDocument);
+            await asked.Task.WaitAsync(TimeSpan.FromSeconds(20));
+
+            Task Written() => form.SetValueAsync(quantity.FieldRef, new FormValueInput.Value("7"));
+            Task Left() => form.NotifyWidgetEventAsync(quantity.FieldRef, quantity.AnnotationRef!, FormWidgetEvent.Blur);
+            Task Entered() => form.NotifyWidgetEventAsync(total.FieldRef, total.AnnotationRef!, FormWidgetEvent.Focus);
+            await Task.WhenAll(blurFirst ? [Written(), Left(), Entered()] : [Written(), Entered(), Left()]);
+            await Until(() => app.Messages.Count > 0);
+            Assert.Equal(["left at 7"], app.Messages);
+            Assert.Equal(expected, app.Sorted.Single(t => t.What == "alert").Origin);
+        }
+    }
+
+    sealed class Target(Action focused) : IFormFocusTarget
+    {
+        public bool Focus(bool select) { focused(); return true; }
+    }
+
+    /// <summary>
     /// An app's own handler gets every request of a script, whatever the policy
     /// says, with who asked for it. The policy decides for the viewer's own way.
     /// </summary>
@@ -167,6 +210,28 @@ public sealed class ScriptOriginTests
             await actions.ExecuteAsync(ActionsTests.ScriptTree("app.alert('last')"), ActionsTests.User);
             await Until(() => alerter.Shown.Any(a => a.Message == "last"));
             Assert.Equal([.. shown, "last"], alerter.Shown.Select(a => a.Message));
+        }
+    }
+
+    /// <summary>
+    /// The guide's rule for a PDF that prints itself: print for a request with
+    /// no context, and for every script but a hover one. The action needs the
+    /// policy's word, the script doesn't.
+    /// </summary>
+    [Fact]
+    public async Task APdfThatPrintsItselfAsksBeforeItsPageShows()
+    {
+        foreach (var (openAction, rule, prints) in new[]
+        {
+            ("/S /Named /N /Print", ActionPolicyDecision.Allow, 1),
+            ("/S /Named /N /Print", ActionPolicyDecision.Block, 0),
+            ("/S /JavaScript /JS (this.print\\(\\);)", ActionPolicyDecision.Block, 1),
+        })
+        {
+            var pdf = Encoding.Latin1.GetString(Order(openAction: "placeholder")).Replace("/S /JavaScript /JS (placeholder)", openAction);
+            var (viewer, _, _, _, app) = await Shown(Encoding.Latin1.GetBytes(pdf), new ActionPolicyPatch { Print = new() { Lifecycle = rule } });
+            await using var _v = viewer;
+            Assert.Equal(prints, app.Sorted.Count(t => t.What == "print" && t.Origin is not ActionOrigin.Hover));
         }
     }
 
