@@ -38,6 +38,11 @@ fn plain() -> App {
     App::default()
 }
 
+/// Without opening actions, so a script engine that is slow holds nothing up.
+fn plain_quiet() -> App {
+    with(ActionsConfig { open_sequence: Some(OpenSequence::Off), ..Default::default() })
+}
+
 fn on_page(page: u32) -> App {
     App { page: Some(page), ..Default::default() }
 }
@@ -928,4 +933,41 @@ fn calculations_that_run_again_for_a_form_that_changed_meanwhile_keep_the_origin
     shown.start_scripts();
     assert_eq!(shown.value("total"), "18");
     assert_eq!(sorted(&shown), [LIFECYCLE[0], LIFECYCLE[0], LIFECYCLE[1], LIFECYCLE[1]]);
+}
+
+/// A value that was sent on its own while the scripts were starting, and whose
+/// calculated rest the engine refuses: the value stays, the total is
+/// calculated again, and the app is told that the write failed.
+#[test]
+fn a_fill_whose_second_half_is_refused_keeps_the_first() {
+    let shown = show(Pdf::default(), App { slow_scripts: true, ..plain_quiet() });
+    let written = shown.form.set_value(field_ref("quantity"), json!({ "value": "3" }), None);
+    shown.write_elsewhere("note", "x");
+    assert_eq!((shown.stored("quantity"), shown.stored("total")), ("3".into(), "1".into()));
+    shown.refuse_next();
+    shown.start_scripts();
+    let refused = written.peek().expect("answered").unwrap_err();
+    assert!(refused.to_string().ends_with("refused"), "{refused}");
+    assert_eq!((shown.value("quantity"), shown.stored("quantity")), ("3".into(), "3".into()));
+    assert_eq!((shown.value("total"), shown.stored("total")), ("6".into(), "6".into()));
+}
+
+/// A document closed while its script engine loads: the value that waits for
+/// its scripts is not written. The scripts may still run, as upstream, and
+/// what they ask for goes nowhere.
+#[test]
+fn a_document_closed_while_its_scripts_start_writes_and_asks_for_nothing() {
+    let shown = show(Pdf::default(), App { slow_scripts: true, ..plain_quiet() });
+    let written = shown.form.set_value(field_ref("quantity"), json!({ "value": "3" }), None);
+    rt::run_until_stalled();
+    let closing = shown.kernel.kernel.documents().close("a");
+    rt::run_until_stalled();
+    rt::advance(60_000.0);
+    rt::run_until_stalled();
+    assert!(closing.peek().is_some(), "closed");
+    shown.start_scripts();
+    let refused = written.peek().expect("answered").unwrap_err();
+    assert_eq!(refused.code(), Some("instance-closed"), "{refused}");
+    assert_eq!((shown.writes(), shown.stored("quantity")), (0, "1".into()));
+    assert_eq!(shown.asked(), nothing());
 }
