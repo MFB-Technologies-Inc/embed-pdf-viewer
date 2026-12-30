@@ -8,9 +8,9 @@ use std::rc::Rc;
 
 use serde_json::{Value, json};
 
-use crate::Promise;
 use crate::geometry::PageRef;
 use crate::signal::AbortSignal;
+use crate::{Error, Promise};
 
 /// `PrintDpi`: the two resolutions a picture print is drawn at.
 pub type PrintDpi = u32;
@@ -57,8 +57,9 @@ pub struct PrintOptions {
     /// Print the annotations that print. Default: when the user may read
     /// them. Form fields print when the user may read the form.
     pub include_annotations: Option<bool>,
-    /// Called each time pages are ready, and once before the first.
-    pub on_progress: Option<Rc<dyn Fn(PrintProgress)>>,
+    /// Called each time pages are ready, and once before the first. An error ends the print with
+    /// it; one for a PDF copy that is ready turns the copy down, and the pages print as pictures.
+    pub on_progress: Option<Rc<dyn Fn(PrintProgress) -> Result<(), Error>>>,
     pub signal: Option<AbortSignal>,
 }
 

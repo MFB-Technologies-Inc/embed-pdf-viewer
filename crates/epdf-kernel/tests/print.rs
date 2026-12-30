@@ -451,7 +451,10 @@ fn a_print_stages_pictures_and_prints_inside_every_around_print_wrap() {
     let options = PrintOptions {
         pages: Some(vec![PageRef::new(7), PageRef::new(3)]),
         include_annotations: Some(false),
-        on_progress: Some(Rc::new(move |p| seen.borrow_mut().push(p))),
+        on_progress: Some(Rc::new(move |p| {
+            seen.borrow_mut().push(p);
+            Ok(())
+        })),
         signal: None,
     };
     let prepared = run(rig.kernel.documents().prepare_print(None, options)).unwrap();
@@ -649,13 +652,14 @@ fn pictures_no_printer_gets_go_back_to_the_host() {
             if progress.pages_rendered == 1 {
                 cancel.abort_value(Error::abort(Some(json!("stop"))), json!("stop"));
             }
+            Ok(())
         })),
         ..Default::default()
     };
     let error = run(rig.kernel.documents().prepare_print(None, stopped)).unwrap_err();
     assert_eq!(code(&error), "operation-cancelled", "{error:?}");
-    let stopped = released.take();
-    assert!(stopped.contains(&json!({ "$host": 3 })), "{stopped:?}");
+    // The second page's picture arrives when the print is over.
+    assert_eq!(released.take(), [json!({ "$host": 3 }), json!({ "$host": 7 })]);
 
     run(rig.kernel.documents().prepare_print(None, PrintOptions::default())).unwrap();
     assert!(take(&rig.log).iter().any(|line| line.starts_with("stage sheets")));

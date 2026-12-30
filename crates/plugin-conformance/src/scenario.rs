@@ -413,11 +413,16 @@ fn print_options(value: Option<&Value>, h: &Harness) -> PrintOptions {
     let on_progress = on_progress.map(|spec| {
         let callback = h.callback(spec);
         Rc::new(move |progress: PrintProgress| {
-            let _ = callback.call(vec![json!({
+            let answer = callback.call(vec![json!({
                 "pagesRendered": progress.pages_rendered,
                 "pageCount": progress.page_count,
             })]);
-        }) as Rc<dyn Fn(PrintProgress)>
+            match answer {
+                Answer::Throws(error) => Err(error),
+                // Nobody awaits it.
+                Answer::Returns(_) | Answer::Promise(_) => Ok(()),
+            }
+        }) as Rc<dyn Fn(PrintProgress) -> Result<(), Error>>
     });
     PrintOptions { pages, include_annotations, on_progress, ..Default::default() }
 }

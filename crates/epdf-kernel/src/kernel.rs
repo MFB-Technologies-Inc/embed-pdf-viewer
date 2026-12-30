@@ -1717,7 +1717,7 @@ impl Inner {
             let layers = this.print_layers_of(&session.id(), &options);
             let name = session.name.borrow().clone().unwrap_or_else(|| "document".into());
             let job = PrintJob { handle, pages, layers, name, options };
-            job.progress(0);
+            job.progress(0)?;
             let staged = match quality {
                 PrintQuality::Images { dpi } => stage_pictures(&job, &printer, dpi).await?,
                 PrintQuality::Pdf => match stage_pdf_copy(&job, &printer).await {
@@ -3348,10 +3348,9 @@ struct PrintJob {
 }
 
 impl PrintJob {
-    fn progress(&self, pages_rendered: usize) {
-        if let Some(on_progress) = &self.options.on_progress {
-            on_progress(PrintProgress { pages_rendered, page_count: self.pages.len() });
-        }
+    fn progress(&self, pages_rendered: usize) -> Result<(), Error> {
+        let Some(on_progress) = &self.options.on_progress else { return Ok(()) };
+        on_progress(PrintProgress { pages_rendered, page_count: self.pages.len() })
     }
 
     fn stage_options(&self) -> StageOptions {
@@ -3395,7 +3394,7 @@ async fn stage_pdf_copy(
     )
     .await?;
     let staged = printer.stage_pdf(pdf, job.stage_options()).await?;
-    job.progress(job.pages.len());
+    job.progress(job.pages.len())?;
     Ok(staged)
 }
 
@@ -3417,19 +3416,22 @@ async fn stage_pictures(
             "viewport": { "kind": "dpi", "dpi": dpi },
             "format": "png",
         }));
+        // One that arrives when the print is over goes back as well.
+        let drawn = MadeFiles::default();
         let image = crate::cancellable::cancellable(
             "documents",
             job.options.signal.clone(),
-            job.handle.call("page.render.image", pon, vec![options]),
+            drawn.making(job.handle.call("page.render.image", pon, vec![options])),
         )
-        .await?;
+        .await
+        .inspect_err(|_| drawn.give_back())?;
         let size = |axis: &str| page.get("size").and_then(|s| s.get(axis)).and_then(Value::as_f64);
         sheets.0.push(PrintSheet {
             image,
             width_pt: size("width").unwrap_or(0.0),
             height_pt: size("height").unwrap_or(0.0),
         });
-        job.progress(sheets.0.len());
+        job.progress(sheets.0.len())?;
     }
     printer.stage(std::mem::take(&mut sheets.0), job.stage_options()).await
 }
