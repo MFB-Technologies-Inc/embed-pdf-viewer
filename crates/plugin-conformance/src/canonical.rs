@@ -223,10 +223,31 @@ fn diff_at(path: &str, expected: &Value, actual: &Value, ordered: bool) -> Optio
     diff_members(path, expected, actual, ordered, ordered)
 }
 
-/// Whether `path` is one of an op's `resources`, the bytes an engine write
-/// carries (`….ops[0].resources.file`).
-fn is_resource(path: &str) -> bool {
-    path.rsplit_once('.').is_some_and(|(owner, _)| owner.ends_with(".resources"))
+/// Whether `path` is an op of an engine write (`….ops[0]`).
+fn is_op(path: &str) -> bool {
+    path_pattern(path).ends_with(".ops[]")
+}
+
+/// An expected op that embeds a file, as the Rust plugins write it. The
+/// TypeScript hands the engine a picked `File` whole, as `resources.file`.
+/// The Rust plugins hand it the file's bytes, and the file's name and type
+/// are in `data.file` only. So bytes stand for the `File` where the op's
+/// `data.file` says the same name and type as the `File` itself. `None` for
+/// any other op, which is compared as it is.
+fn op_with_file_bytes(path: &str, expected: &Value, actual: &Value) -> Option<Value> {
+    if !is_op(path) {
+        return None;
+    }
+    let file = expected.pointer("/resources/file/$file")?;
+    actual.pointer("/resources/file/$bytes")?;
+    let said = |name: &str| actual.pointer("/data/file")?.get(name)?.as_str();
+    // A `File` without a type has an empty one, and the op none.
+    let same = file["name"].as_str() == said("name")
+        && file["type"].as_str() == Some(said("mimeType").unwrap_or_default());
+    let bytes = same.then(|| file["bytes"].clone())?;
+    let mut op = expected.clone();
+    op["resources"]["file"] = bytes;
+    Some(op)
 }
 
 /// `ordered` compares this object's member order; `nested` is the flag every
@@ -238,6 +259,9 @@ fn diff_members(
     ordered: bool,
     nested: bool,
 ) -> Option<String> {
+    if let Some(op) = op_with_file_bytes(path, expected, actual) {
+        return diff_members(path, &op, actual, ordered, nested);
+    }
     match (expected, actual) {
         (Value::Number(a), Value::Number(b)) => {
             let (a, b) = (a.as_f64().unwrap_or(f64::NAN), b.as_f64().unwrap_or(f64::NAN));
@@ -259,15 +283,6 @@ fn diff_members(
                 ));
             }
             None
-        }
-        // A resource of an engine write: the TypeScript hands the engine a
-        // picked `File` whole, the Rust plugins hand it the file's bytes. The
-        // engine reads nothing else of it, and its name and type go in the
-        // op's own members, which are compared as they are.
-        (Value::Object(a), Value::Object(b))
-            if a.contains_key("$file") && b.contains_key("$bytes") && is_resource(path) =>
-        {
-            diff_at(&format!("{path}.$file.bytes"), &a["$file"]["bytes"], actual, nested)
         }
         (Value::Object(a), Value::Object(b)) => {
             for (key, x) in a {
@@ -359,7 +374,9 @@ mod tests {
     #[test]
     fn a_file_is_its_bytes_among_an_ops_resources() {
         let file = json!({ "$file": { "name": "a", "type": "b", "bytes": { "$bytes": "AQ" } } });
-        let of = |value: &serde_json::Value| json!({ "ops": [{ "resources": { "file": value } }] });
+        let bytes = json!({ "$bytes": "AQ" });
+        let named = json!({ "file": { "name": "a", "mimeType": "b" } });
+        let of = |value: &serde_json::Value| json!({ "ops": [{ "data": named, "resources": { "file": value } }] });
         let compare = |a, b| diff_members("$", &a, &b, false, true);
         assert_eq!(compare(of(&file), of(&json!({ "$bytes": "AQ" }))), None);
         assert_eq!(compare(of(&file), of(&file)), None);
@@ -367,6 +384,27 @@ mod tests {
         assert!(compare(of(&file), of(&json!({ "$host": 1 }))).is_some());
         let argument = json!({ "args": [file] });
         assert!(compare(argument, json!({ "args": [{ "$bytes": "AQ" }] })).is_some());
+
+        // Nowhere else, also under the same names.
+        let bundle =
+            |value: &serde_json::Value| json!({ "bundle": { "resources": { "file": value } } });
+        assert!(compare(bundle(&file), bundle(&bytes)).is_some());
+        let image = |value: &serde_json::Value| json!({ "ops": [{ "data": named, "resources": { "image": value } }] });
+        assert!(compare(image(&file), image(&bytes)).is_some());
+        // Its name and type have to be in the op.
+        for data in [
+            json!({ "file": { "name": "other", "mimeType": "b" } }),
+            json!({ "file": { "name": "a", "mimeType": "other" } }),
+            json!({ "file": { "name": "a" } }),
+            json!({}),
+        ] {
+            let of = |value| json!({ "ops": [{ "data": data, "resources": { "file": value } }] });
+            assert!(compare(of(&file), of(&bytes)).is_some(), "{data}");
+        }
+        // A file without a type says none.
+        let untyped = json!({ "$file": { "name": "a", "type": "", "bytes": bytes } });
+        let of = |value: &serde_json::Value| json!({ "ops": [{ "data": { "file": { "name": "a" } }, "resources": { "file": value } }] });
+        assert_eq!(compare(of(&untyped), of(&bytes)), None);
     }
 
     /// How every `MO-` ledger entry is applied: an allowed path skips the

@@ -20,9 +20,9 @@ when they switched back, or closed the document. Picking the same tool again kee
 ## Harness
 
 The TypeScript hands the engine a picked `File` whole, and Rust hands it the file's bytes. The vectors record the
-`File`, so the comparison in `crates/plugin-conformance/src/canonical.rs` takes a file and its bytes as equal, among an
-op's `resources` only. The file's name and type are in the op's own members, which are compared as before. The cost: a
-Rust plugin that sent bytes where the engine needed the name and type inside `resources` would pass.
+`File`, so the comparison in `crates/plugin-conformance/src/canonical.rs` takes the bytes for it in one place, the
+`resources.file` of an op, and only when the op's `data.file` says the file's name and type. The cost: a case can't show
+that the engine got a `File` and not its bytes, and another resource that carries a `File` will need the same rule.
 
 ## Tests the vectors don't cover
 
@@ -31,7 +31,8 @@ Rust plugin that sent bytes where the engine needed the name and type inside `re
 | a host's bytes after a placement, a tool switch, a close, no file, a refused stamp | `crates/plugins/annotation/tests/click_then_pick.rs` |
 | a page deleted while the user picks | the same file |
 | a native host with no picker | the same file, and `crates/epdf-viewer-host/tests/viewer_host.rs` |
-| `reveal` on all four page rotations, for a field with two boxes and one of no size | `crates/plugins/signature/tests/behavior.rs` |
+| `reveal` on all four page rotations, before the first layout, for a field with two boxes and one of no size | `crates/plugins/signature/tests/behavior.rs` |
+| `reveal` through the native handle | `crates/plugins/signature/tests/ffi.rs` |
 | a closed document's plugins, a removed command | `crates/plugins/commands/tests/closed_document.rs` |
 | a snapshot with and without an app's platform | `crates/epdf-viewer-host/tests/render_snapshot.rs` |
 
