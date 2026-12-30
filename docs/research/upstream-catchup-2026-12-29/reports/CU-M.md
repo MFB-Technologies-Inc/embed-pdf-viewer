@@ -75,7 +75,8 @@ no row is missing, and no log says "No projects matched".
 | `rust-coverage:check`: 156 passed, 1 failed | red (stale), 3,976 passed | the same `prelude.js` failure; it stops there, so the other tests don't run | CU-V, then CU-I |
 | `audit:kernel` | green | `tooling/plugin-conformance/test/kernel-refusals.ts:52` pins `duplicate document id: taken`; upstream says `document already open: taken` | CU-V, CU-K1 |
 | `plugin-typecheck` | green | 13 errors in `form-actions.ts`, `form-fill.ts`, `form-scripting.ts` and `signature-core.ts` under `tooling/plugin-conformance/src/suites/`: upstream's functions take `startedBy`, `actionContext` or `claims` as well | CU-V |
-| `core-wasm-test`: 893 passed, 2 failed | 895 passed | `packages/core-wasm/test/aborted-signal.test.ts:791` and `:799`: the inventory lacks upstream's new `documents.save` | CU-K4, CU-W |
+| `core-wasm-test`: 893 passed, 2 failed | 895 passed | `packages/core-wasm/test/aborted-signal.test.ts:791`: the inventory counts `actions.dispatch` twice, because upstream declares it again for sibling plugins at `packages/plugin/actions/src/host-contract.ts:262` | CU-W |
+| | | `packages/core-wasm/test/aborted-signal.test.ts:799`: the inventory lacks upstream's new `documents.save` | CU-K4, CU-W |
 | `packages-test`: 13,889 passed, 1 failed, 34 skipped | 13,170 passed, 1 failed, 23 skipped | `core-fonts` as before (CU-C0-D2), and `strict-csp.test.ts` in `@embedpdf/viewer`, below | environment |
 | `engine-typecheck` | red | the two `TS2352` of CU-C0-D4 | none |
 | `dotnet-parity` | red | CU-C0-D3 | none |
@@ -98,6 +99,8 @@ tests are skipped. With an arm64 Chromium in `/workspaces/ms-playwright` all 11 
 PLAYWRIGHT_BROWSERS_PATH=/workspaces/ms-playwright pnpm exec vitest run test/strict-csp.test.ts
 Tests  11 passed (11)
 ```
+
+The log is `/workspaces/logs/CU-M/viewer-strict-csp-direct.log`.
 
 Turbo doesn't pass that variable on, so `packages-test` stays red here. The shared cache belongs to
 other containers too, and we left it alone.

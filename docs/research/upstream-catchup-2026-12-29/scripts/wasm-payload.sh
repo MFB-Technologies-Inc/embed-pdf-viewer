@@ -19,12 +19,14 @@ fi
 CARGO_TARGET_DIR=$(realpath -m "$CARGO_TARGET_DIR"); export CARGO_TARGET_DIR
 OUT=$(realpath -m "${2:-$R/npm/wasm32/lib}")
 A=${ARCHIVE:-/workspaces/pdfium/archives-c1229/libembedpdf-runtime-wasm32-eh-50b3b31de.tar.gz}
+[[ -f "$A" ]] || { echo "wasm-payload.sh: no archive at $A" >&2; exit 1; }
 A=$(realpath "$A")
 unset EM_BINARYEN_ROOT EM_CONFIG PDF_RUNTIME_LIB_DIR
 source /opt/emsdk-eh/emsdk_env.sh > /dev/null 2>&1
 emcc --version | head -1
 PIN=$(mktemp); trap 'rm -f "$PIN"' EXIT
-printf '{"artifacts":{"wasm32-eh":{"url":"file://%s","sha256":"%s"}}}\n' "$A" "$(sha256sum "$A" | cut -d' ' -f1)" > "$PIN"
+SHA=$(sha256sum "$A" | cut -d' ' -f1)   # on its own line, so that set -e sees it fail
+printf '{"artifacts":{"wasm32-eh":{"url":"file://%s","sha256":"%s"}}}\n' "$A" "$SHA" > "$PIN"
 # The old folder also holds wasm-inline.js, which the engine-runtime package build makes from the payload.
 rm -f "$OUT"/embedpdf.* "$OUT"/wasm-inline.js "$OUT"/.payload-source
 cd "$R"
