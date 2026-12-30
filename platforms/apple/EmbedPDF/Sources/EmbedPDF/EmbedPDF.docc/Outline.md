@@ -86,6 +86,8 @@ plugin is installed. An item whose page was deleted answers `.reported`, and not
 With the actions plugin installed, an item that has an action answers `.dispatched`, web addresses and
 page targets included, and the plugin takes it from there (<doc:LinksAndActions>).
 
+With a ``ViewerURIOpener`` set, a web address goes there and the item answers `.openedUri`, so don't open it again.
+
 > Important: The address comes from the PDF, so check its scheme before you open it.
 
 ## Edit the outline

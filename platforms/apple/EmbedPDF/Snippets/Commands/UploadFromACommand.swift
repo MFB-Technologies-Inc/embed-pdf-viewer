@@ -1,37 +1,33 @@
-// Send what the download command saves to a server, and show a failure yourself.
+// Send what the download command saves to a server. The command fails when the upload does.
 
 import EmbedPDF
 import Foundation
 
-final class UploadingPlatform: StandardCommandsPlatform {
+struct Uploader: ViewerFileSaver {
   let address: URL
-  /// Called with what to tell the user.
-  let report: @MainActor @Sendable (String) -> Void
 
-  init(address: URL, report: @escaping @MainActor @Sendable (String) -> Void) {
-    self.address = address
-    self.report = report
-  }
-
-  func saveFile(bytes: Data, fileName: String, contentType: String) {
-    // A snapshot arrives here too, as `image/png`.
-    guard contentType == "application/pdf" else { return }
+  func saveFile(_ file: ViewerFile, context: SaveFileContext) async throws -> SaveOutcome {
+    // A snapshot arrives here too, and must not replace the PDF.
+    guard context.kind == .document else {
+      throw PDFError(.unsupported, detail: "Only the document goes to the server")
+    }
     var request = URLRequest(url: address)
     request.httpMethod = "PUT"
-    request.setValue(contentType, forHTTPHeaderField: "Content-Type")
-    Task { [request, report] in
-      do {
-        let (_, response) = try await URLSession.shared.upload(for: request, from: bytes)
-        guard let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status) else {
-          throw URLError(.badServerResponse)
-        }
-      } catch {
-        await report("\(fileName) wasn't saved: \(error.localizedDescription)")
-      }
+    request.setValue(file.contentType, forHTTPHeaderField: "Content-Type")
+    let (_, response) = try await URLSession.shared.upload(for: request, from: file.bytes)
+    guard let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status) else {
+      throw URLError(.badServerResponse)
     }
+    return .saved  // The document has no unsaved changes now.
   }
+}
 
-  // Your clipboard code goes in these two, as in the standard commands sample.
-  func copyText(text: String, completion: StandardCommandCompletion) { completion.fail(detail: "No clipboard") }
-  func copyImage(png: Data, completion: StandardCommandCompletion) { completion.fail(detail: "No clipboard") }
+/// Runs the command. Returns what to tell the user, or `nil` when there's nothing to say.
+func download(_ document: DocumentInfo, in viewer: PDFViewer) async -> String? {
+  do {
+    _ = try await viewer.commands().execute("document:download", document: document)
+    return nil
+  } catch {
+    return "The document wasn't saved: \(error.localizedDescription)"
+  }
 }

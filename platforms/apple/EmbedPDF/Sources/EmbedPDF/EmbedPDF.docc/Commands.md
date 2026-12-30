@@ -47,19 +47,30 @@ no document, or one that's still loading, locked or failed, it can still show. L
 menus by its id.
 
 > Important: Without ``PDFViewer/setCommandsPlatform(_:)``, a copy throws
-> ``PDFError/Code/invalidInput``, and `document:download` and `snapshot:save` throw
-> ``PDFError/Code/unsupported``.
+> ``PDFError/Code/invalidInput``. `document:download` and `snapshot:save` throw
+> ``PDFError/Code/unsupported`` when nobody saves files: neither that platform nor a ``ViewerFileSaver``.
 
-> Warning: `document:download` and `snapshot:save` both arrive at `saveFile(bytes:fileName:contentType:)`, and
-> no argument names the command or the document's ID. The `fileName` is the document's name, ending in `.pdf`, or
-> `document.pdf` without one. A snapshot's is that name with the page number, such as `Report p2.png`. Check `contentType` before you store the bytes as the
-> document: it's `application/pdf` for the document and `image/png` for a snapshot. Otherwise a snapshot can
-> overwrite the PDF. The command also counts as `.executed` once `saveFile` returns, so a write that fails
-> later is yours to report.
+### Store what a command saves
 
-To save to your server, upload in `saveFile`, and tell the user when that fails, because nothing else will:
+`document:download` and `snapshot:save` hand their file to your ``ViewerFileSaver``, which you set with
+``PDFViewer/setPlatform(_:)``. The command waits for it. When it returns `.saved`, the command is `.executed`, and the document has no unsaved changes. When it throws,
+the command throws and the changes stay unsaved. For a user who cancels, return `.cancelled`: the command is `.executed` then too, and
+the changes stay unsaved. To tell the two apart, call ``PDFViewer/saveDocument(_:mode:)`` instead of the command. It returns `.saved` or `.cancelled`.
+If you keep a flag for unsaved changes, clear it for this command too, as <doc:OpeningAndSaving> shows.
+
+> Warning: Check `context.kind` before you store the bytes as the document. It's `.document` for the document and `.snapshot`
+> for a snapshot, and a snapshot can overwrite the PDF otherwise. The `name` is the document's name, ending in `.pdf`, or
+> `document.pdf` without one. A snapshot's is that name with the page number, such as `Report p2.png`.
+
+This one uploads:
 
 @Snippet(path: "EmbedPDF/Snippets/Commands/UploadFromACommand")
+
+A ``StandardCommandsPlatform`` has a `saveFile(bytes:fileName:contentType:)` of its own, and it goes first for these commands. Pass
+`savesFiles: false` to ``PDFViewer/setCommandsPlatform(_:savesFiles:)``, as the first sample does, to leave files to the ``ViewerFileSaver``. An app
+that saves there already can stay as it is, but it runs on the viewer's thread and has two limits. Returning counts
+as saved, so a write that you start there and that fails later leaves the document marked as saved. And it can't say that the user cancelled.
+Throw to fail the command.
 
 ## Show a command
 

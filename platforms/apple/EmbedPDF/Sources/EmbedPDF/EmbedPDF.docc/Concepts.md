@@ -245,7 +245,7 @@ matching.
 | Code | What happened | What to do |
 |---|---|---|
 | ``PDFError/Code/permissionDenied`` | The scope, the PDF, a signature or a wrong password refused it | Check first with a `can` call. For a password, ask again |
-| ``PDFError/Code/unsupported`` | The plugin isn't in the config, or the engine can't do this | Add the plugin |
+| ``PDFError/Code/unsupported`` | The plugin isn't in the config, the engine can't do this, or nobody saves or picks a file | Add the plugin, or set a ``ViewerFileSaver`` or a ``ViewerFilePicker`` |
 | ``PDFError/Code/notFound`` | No such document, page, annotation or field | Read the list again: yours is old |
 | ``PDFError/Code/notReady`` | The document is loading, locked or failed | Wait for `.opened`, or unlock it |
 | ``PDFError/Code/invalidInput`` | An argument is wrong, a scope name is unknown, input is past a size limit, a URL didn't return a PDF, or a part of the file is too damaged to use | Fix the input. A retry fails the same way |

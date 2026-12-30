@@ -9,18 +9,15 @@ import Foundation
 /// Called on the viewer's kernel thread: hand the work to the main actor and return.
 final class ActionUI: ActionUiHandler {
   func openUri(uri: String, options: ActionUriOptions) {
-    // Checked against http, https, mailto and tel already, except that an address
-    // with no scheme comes through as it is. Only these two forms name a website.
-    var address = uri
-    if uri.hasPrefix("//") { address = "https:\(uri)" }
-    if uri.lowercased().hasPrefix("www.") { address = "https://\(uri)" }
-    guard let url = URL(string: address), url.scheme != nil else { return }
+    // Always a whole address, with http, https, mailto or tel. The PDF still wrote it, so ask.
+    guard let url = URL(string: uri) else { return }
     Task { @MainActor in ask("Open \(url)?") }
   }
   func print(context: ActionUiContext?) {}
   func alert(message: String, options: ActionAlertOptions) {
-    // Drop what nobody asked for, such as an alert as the document opens.
-    guard options.origin == .user else { return }
+    // Drop what nobody asked for, such as an alert as the document opens. In the `.boot` phase
+    // it's a start-up script talking, whatever the user did to start it.
+    guard options.origin == .user, options.phase == .user else { return }
     Task { @MainActor in ask(message) }
   }
   func gotoPage(page: Double, context: ActionUiContext) {}

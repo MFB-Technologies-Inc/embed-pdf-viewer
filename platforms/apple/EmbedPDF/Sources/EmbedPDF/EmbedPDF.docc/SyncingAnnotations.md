@@ -139,8 +139,8 @@ have arrived. Each author can have as much waiting as one message holds ("Permis
 reaches that doesn't hold up the others.
 
 Read every entry before you send anything again. One result can hold a `.waitingFull` beside a refusal of an earlier
-record, and a retry doesn't repeat that refusal. A ``SyncDrop`` has the `record` and the `reason`, but not who sent it.
-Don't assume it was the author of this call: match the record's key with the changes you received.
+record, and a retry doesn't repeat that refusal. A ``SyncDrop`` has the `record`, the `reason` and the `authorId`:
+the user id the record was applied as, which isn't always the author of this call. It's `nil` for a record you applied without an author.
 
 Records name annotations by ``SyncKey``. ``ClientDocumentSync/keyOf(_:)`` and
 ``ClientDocumentSync/refOf(_:)`` translate to and from this document's ``AnnotationRef``. `refOf` returns `nil` for an

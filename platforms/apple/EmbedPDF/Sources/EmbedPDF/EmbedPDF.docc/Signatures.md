@@ -88,7 +88,7 @@ two steps, takes them all:
 
 | Member | What it is | Left out |
 |---|---|---|
-| `field` | The signature field. It can't be signed yet, nor read-only: signing one throws `operation-failed`, though `canSign(_:)` answers `true`. | |
+| `field` | The signature field. It can't be signed yet, nor read-only: signing one throws `operation-failed`, though `canSign(_:)` answers `true`. | The engine makes one that shows nowhere, see "Seal a document" |
 | `mark` | The picture its box shows. | The box as it is |
 | `signer` | `name`, `reason`, `location` and `contactInfo`, written into the file. | The certificate's name. With `SignaturePrepareInput` no name, so pass one |
 | `certify` | `1`, `2` or `3`: certify the document. | Not certified, unless the field asks for it |
@@ -371,11 +371,25 @@ completion.finish(signature: try await signHash(Data(SHA256.hash(data: message))
 ### Facts the key holder states
 
 `name`, `reason` and `location` are written by whoever has the document open. A signature can also hold facts its key
-signs, called claimed attributes, such as an email address your server checked. ``SignatureSigner`` can't add
-them, and no verdict lists the ones in a file. To write them, build the CMS on your server, where upstream's
-`buildDetachedCms()`, in `@embedpdf/core-signature` 3.10.0 or later, takes them from the signer's `claimedAttributes`. Read them back there too. Everyone who has the PDF can
-read them and nobody can take them out. Each kind needs an OID of its own, and they take the default format,
-`ETSI.CAdES.detached`.
+signs, called claimed attributes, such as an email address your server checked. Pass them beside the key:
+
+@Snippet(path: "EmbedPDF/Snippets/Signatures/StateFacts")
+
+`SignatureClaimedAttribute.emailAddress(_:)` takes ASCII only, and `SignatureClaimedAttribute.bytes(_:oid:)` states bytes, such as
+the fingerprint of a record. Each kind needs an OID of its own, once per signature. A fact that can't be written throws `invalid-input` before the
+key is asked. ``PDFViewer/setSigner(_:claims:)`` sets facts for the viewer's signer, and setting a signer without any drops them. For facts that change,
+write a ``SignatureClaimsProvider``. It's asked once per signing, on the viewer's thread, so have the answer ready.
+
+A verdict lists them in `claimedAttributes`. When they can't be read, the list is empty and `claimedAttributesProblem` says why.
+Everyone who has the PDF can read them and nobody can take them out, so state a record's fingerprint and not the record.
+
+> Warning: These are the signer's own words, and nobody verified them. Anyone with a certificate can state any email
+> address, and no `summary` says whether it's true. Say so where you show one. Rely on one only when the
+> certificate belongs to someone you know checks it.
+
+They need the default format, `ETSI.CAdES.detached`. When a service returns the finished CMS, it has to state them itself, and
+``SignatureCapability/completeSignature(_:cms:)`` takes none. On a JavaScript server, `buildDetachedCms()` in upstream's
+`@embedpdf/core-signature` 3.10.0 or later takes them from the signer's `claimedAttributes`.
 
 ## Draw a signature without a certificate
 
@@ -437,14 +451,19 @@ To add a signature field to a document that has none, create one of family `.sig
 
 ## Seal a document
 
-A company's seal over a finished document needs no place on a page, but `sign` always takes a field. Create a
-signature field with a `bounds` of zero width and height, on any page, and sign that. It shows nowhere, and the
-verdict is the same. `certify` works there too. The cost is the permission to change the form, `doc.forms.modify`, on top of `doc.sign`.
-In a document that's already signed, the new field makes the earlier signatures `.invalid` until you've signed it.
+A company's seal over a finished document needs no place on a page. Leave out `field`, and the engine makes one in the same
+step as the signature:
 
-> Warning: Don't add the field when an earlier signature locks with `.all` or `.exclude`. You can't sign it then, and the
-> earlier signatures stay `.invalid`. A certified document refuses the field. If you know a seal will follow, create
-> its field before anyone signs, and name it in any `.exclude`.
+@Snippet(path: "EmbedPDF/Snippets/Signatures/SealADocument")
+
+The field has no size, so it shows nowhere, and the result has its name. A timestamp, facts, a `lock` and `certify` work as with a field of
+your own. It takes `doc.sign`: the right to sign one group's fields isn't enough. With a `mark` it throws `operation-failed`, since there's nothing to
+draw it in. A document certified at level `2` or `3` takes the seal, and one certified at level `1` refuses it. So does one with a signature that locks with `.all`, or with an
+`.exclude` that doesn't name the new field.
+``SignatureCapability/prepareSignature(_:)`` works without a field too, and its result names the one it made.
+
+If you know a seal will follow such a lock, create a signature field of zero width and height before anyone signs, and name
+it in the `.exclude`. That takes `doc.forms.modify`.
 
 A seal field that waits is an open signature field like any other. Leave it out of every group, and give the people who
 sign before it a `fields:sign` entry for their own group. For anyone who may sign every field, ``SignatureCapability/finish(_:with:)``
@@ -480,7 +499,8 @@ every further tap adds one. Call `disarm(in:)` after the first, or when they cha
 location and time the file states. `kind` tells a signature from a document timestamp, `docMdp` is the level of one that
 certifies, and `widget` has its `page` and `annotation`. There's no verdict in it: match the two by
 `verdict.signature.field`, or ask ``SignatureCapability/verdict(_:)``. ``SignatureCapability/signature(_:)`` returns
-the facts of one signature field, signed or not.
+the facts of one signature field, signed or not. ``SignatureCapability/reveal(_:)`` moves the stage to a field's box, a third
+of the way down the view. It does nothing for a field without a box, such as a seal's.
 
 > Warning: Those details are claims. Nobody checks them, and anyone can write any name there. Show the
 > verdict's name instead, as "Who signed, and when" describes.

@@ -29,6 +29,7 @@ if let item = try await link.allLinks().last {
     {
       print("Open", url)
     }
+  case .openedUri: print("The viewer gave the address to your ViewerURIOpener")
   case .revealed: print("The stage moved to it")
   case let .destination(json): print("A place in this document:", json)
   case let .named(name): print("A viewer action:", name)

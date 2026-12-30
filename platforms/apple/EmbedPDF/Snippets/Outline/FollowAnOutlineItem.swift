@@ -9,8 +9,8 @@ func follow(
   openURL: (URL) -> Void
 ) async throws {
   switch try await outline.activate(item) {
-  case .revealed, .dispatched, .none:
-    break  // The view moved, the actions plugin took it, or the item goes nowhere.
+  case .revealed, .dispatched, .openedUri, .none:
+    break  // The view moved, the plugin or your ViewerURIOpener took it, or it goes nowhere.
   case let .uri(uri):
     // The PDF wrote this address, so open only the kinds a reader expects.
     if let url = URL(string: uri), ["http", "https", "mailto"].contains(url.scheme?.lowercased()) {
