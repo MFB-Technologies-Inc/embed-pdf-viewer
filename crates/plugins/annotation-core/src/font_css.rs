@@ -118,3 +118,12 @@ pub fn standard_font_css_value(font: &str) -> serde_json::Value {
         "programs": [crate::types::SceneFontProgram::members(&program)],
     })
 }
+
+/// `standardFontOfProgramFamily(cssFamily)`'s family: the family of the
+/// standard font whose built-in program a CSS family names.
+pub fn family_of_program_css(css_family: &str) -> Option<String> {
+    let font = epdf_fonts::StandardFont::ALL
+        .into_iter()
+        .find(|font| epdf_fonts::standard_font_program(*font).family == css_family)?;
+    serde_json::to_value(font.face().family).ok()?.as_str().map(str::to_string)
+}

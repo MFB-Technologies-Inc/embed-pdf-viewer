@@ -71,6 +71,7 @@ struct DocumentsAdapter {
 /// `documents`, in the order the TypeScript object literal defines it.
 const DOCUMENTS_MEMBERS: &[&str] = &[
     "open",
+    "canOpenFiles",
     "retry",
     "rename",
     "openAll",
@@ -238,6 +239,7 @@ impl HarnessPlugin for DocumentsAdapter {
                     .map_or(Value::Null, |d| serde_json::to_value(d).unwrap()),
             ),
             "has" => Outcome::Returned(json!(docs.has(str_arg(&args, 0).unwrap_or_default()))),
+            "canOpenFiles" => Outcome::Returned(json!(docs.can_open_files())),
             "getCount" => Outcome::Returned(json!(docs.get_count())),
             "getOrder" => Outcome::Returned(json!(docs.get_order())),
             "setOrder" => {

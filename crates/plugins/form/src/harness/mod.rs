@@ -96,6 +96,7 @@ const MEMBERS: &[&str] = &[
     "renderAppearances",
     "getWidgetPainting",
     "getTextEditorLayout",
+    "getWidgetFontCss",
     "ensureLoaded",
     "getWidgetAt",
     "getPageBox",
@@ -441,6 +442,16 @@ fn call_form(
             cap.get_text_editor_layout(&value(args, 0), &crate::value::string_of(arg(args, 1)))
                 .map_or(Value::Null, |l| epdf_kernel::js::to_value(&l)),
         ),
+        "getWidgetFontCss" => Outcome::Returned(cap.get_widget_font_css(&value(args, 0)).map_or(
+            Value::Null,
+            |mut css| {
+                for program in css["programs"].as_array_mut().into_iter().flatten() {
+                    // The program's bytes don't cross: a function that answers nothing.
+                    program["load"] = h.register_fn(Rc::new(|_| Outcome::undefined()));
+                }
+                css
+            },
+        )),
         "ensureLoaded" => Outcome::promise_unit(cap.ensure_loaded(&value(args, 0))),
         "whenSynced" => Outcome::promise_unit(cap.when_synced()),
         "getWidgetAt" => {

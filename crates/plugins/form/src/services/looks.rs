@@ -288,4 +288,13 @@ impl crate::controller::Core {
         let facts: FieldFacts = decoded(field)?;
         text_editor_layout(&widget, &facts, text)
     }
+
+    /// `getWidgetFontCss(widget)`: a widget's font as CSS, the standard font
+    /// the engine falls back to; `None` for a widget that isn't here.
+    pub fn get_widget_font_css(&self, reference: &Value) -> Option<Value> {
+        let view = self.view();
+        let row = widget_row_of(&view, number_of(reference))?;
+        let font = row.get("fontFamily").and_then(Value::as_str).unwrap_or("helvetica");
+        Some(epdf_annotation_core::font_css::standard_font_css_value(font))
+    }
 }

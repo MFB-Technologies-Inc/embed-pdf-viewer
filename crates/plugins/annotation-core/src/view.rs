@@ -680,6 +680,22 @@ pub fn text_boxes(model: &Model, page: &PageRef, view: Option<&ViewEnv>) -> Vec<
     out
 }
 
+/// `textBoxOf(model, id, view)`: one free text's box whatever its state.
+pub fn text_box_of(model: &Model, id: &str, view: Option<&ViewEnv>) -> Option<TextBox> {
+    let record = model.record(id)?;
+    if !matches!(shape_of(&record.annotation), Shape::TextBox(_)) {
+        return None;
+    }
+    let geometry = eff_geom(model, id, view);
+    let Shape::TextBox(t) = &geometry else { return None };
+    Some(TextBox {
+        id: id.into(),
+        rect: t.box_,
+        editing: model.editing.as_deref() == Some(id),
+        rot: geom_rotation(&geometry),
+    })
+}
+
 /// `selectedItems(model, view)`.
 pub fn selected_items(model: &Model, view: Option<&ViewEnv>) -> Vec<RenderItem> {
     let mut items = Vec::new();

@@ -92,6 +92,8 @@ export interface EngineBridge {
   /** `isLocalEngine(engine)`: whether the engine carries the local brand
    *  (a symbol, which `has` cannot read). */
   isLocal(): boolean;
+  /** `engine.canOpenFiles`: false for a cloud engine. */
+  canOpenFiles(): boolean;
   /** `isLocalDocument(doc)`. Throws for a document the bridge does not hold. */
   isLocalDocument(docId: string): boolean;
   /** `doc.objectNumbers.held`. */
@@ -884,6 +886,10 @@ export function createEngineBridge(engine: Engine): EngineBridge {
         pon,
         argsJson,
       );
+    },
+
+    canOpenFiles() {
+      return engine.canOpenFiles;
     },
 
     isLocal() {

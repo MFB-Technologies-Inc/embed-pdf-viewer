@@ -72,6 +72,8 @@ extern "C" {
         doc: &str,
         listener: &Closure<dyn FnMut(String)>,
     ) -> Result<js_sys::Function, JsValue>;
+    #[wasm_bindgen(method, catch, js_name = canOpenFiles)]
+    fn can_open_files(this: &EngineBridge) -> Result<bool, JsValue>;
     #[wasm_bindgen(method, catch, js_name = isLocal)]
     fn is_local(this: &EngineBridge) -> Result<bool, JsValue>;
     #[wasm_bindgen(method, catch, js_name = isLocalDocument)]
@@ -286,6 +288,10 @@ impl Engine for JsEngine {
 
     fn is_local(&self) -> bool {
         self.bridge.is_local().unwrap_or(false)
+    }
+
+    fn can_open_files(&self) -> bool {
+        self.bridge.can_open_files().unwrap_or(true)
     }
 }
 

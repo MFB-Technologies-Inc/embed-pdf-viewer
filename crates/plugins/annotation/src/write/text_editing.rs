@@ -253,6 +253,13 @@ impl Core {
         self.update_state(|s| set_text_selection(s, next));
     }
 
+    /// `getFamilyOfCss(cssFamily)`: the family a text box's CSS family stands
+    /// for, a standard font's program by its face; any other is its own name.
+    pub fn get_family_of_css(&self, css_family: &str) -> String {
+        epdf_annotation_core::font_css::family_of_program_css(css_family)
+            .unwrap_or_else(|| css_family.to_string())
+    }
+
     /// `getCssFontFamily(face, id)`: the CSS family list a face is drawn
     /// with in a text box (`textFonts.faceCss`). Without a fonts plugin to
     /// ask, the standard font the engine draws the face in.

@@ -592,6 +592,7 @@ const MEMBERS: &[&str] = &[
     "getCursorAt",
     "listPageItems",
     "listTextItems",
+    "getTextItem",
     "listLinkItems",
     "getAppearanceEpoch",
     "renderAppearances",
@@ -607,6 +608,7 @@ const MEMBERS: &[&str] = &[
     "draftRichText",
     "setTextSelection",
     "getCssFontFamily",
+    "getFamilyOfCss",
     "links",
     "create",
     "update",
@@ -614,6 +616,7 @@ const MEMBERS: &[&str] = &[
     "reorder",
     "export",
     "import",
+    "duplicate",
     "downloadResource",
     "placeArmedStamp",
     "requestStampAt",
@@ -1039,6 +1042,13 @@ fn call_capability(a: &AnnotationCapability, method: &str, args: &[Value], h: &H
                 Outcome::Text(a.printed.page("listTextItems", &page, &items))
             }
         }
+        "getTextItem" => {
+            Outcome::Returned(match a.get_text_item(&value(args, 0), view_env(args, 1)) {
+                Some(item) => program_loads(h, json!([item]))[0].take(),
+                None => Value::Null,
+            })
+        }
+        "getFamilyOfCss" => Outcome::Returned(json!(a.get_family_of_css(&text(args, 0)))),
         "listLinkItems" => {
             let page = value(args, 0);
             let items = a.list_link_items(&page);

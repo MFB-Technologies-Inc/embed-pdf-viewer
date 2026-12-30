@@ -9,7 +9,7 @@ use epdf_annotation_core::props::initial_text_style;
 use epdf_annotation_core::record::{style_of, text_of};
 use epdf_annotation_core::shapes::text_box::text_plate_inset;
 use epdf_annotation_core::types::{Model, PageRef, ViewEnv};
-use epdf_annotation_core::view::text_boxes;
+use epdf_annotation_core::view::{TextBox, text_box_of, text_boxes};
 use serde_json::{Map, Value, json};
 
 use crate::js::num;
@@ -95,70 +95,81 @@ pub fn build_text_items(
     view: Option<&ViewEnv>,
     fonts: Option<TextItemFonts>,
 ) -> Vec<Value> {
-    text_boxes(model, page, view)
-        .into_iter()
-        .map(|tb| {
-            let record = model.by_id.get(&tb.id);
-            let style = record.and_then(|r| text_of(&r.annotation)).unwrap_or_else(initial_text_style);
-            let sw = record.map_or(0.0, |r| style_of(&r.annotation).stroke_width);
-            let doc = record.map(|r| rich_doc_of(&r.annotation, fonts.and_then(|f| f.lookup)));
-            let paragraphs = match &doc {
-                Some(doc) => Value::Array(strip_body_defaults(&doc.paragraphs, &doc.body)),
-                None => json!([{ "runs": [{ "text": "" }] }]),
-            };
-            let mut item = Map::new();
-            item.insert("id".into(), json!(tb.id));
-            item.insert(
-                "ref".into(),
-                record.and_then(|r| r.annotation.get("ref").cloned()).unwrap_or(Value::Null),
-            );
-            item.insert("box".into(), tb.rect.json());
-            let contents = record
-                .and_then(|r| r.annotation.get("contents"))
-                .filter(|c| !c.is_null() && !epdf_kernel::is_undefined(c))
-                .cloned()
-                .unwrap_or_else(|| json!(""));
-            item.insert("contents".into(), contents);
-            item.insert("richText".into(), json!({ "paragraphs": paragraphs }));
-            let face = match &doc {
-                Some(doc) => json!({
-                    "family": doc.body.get("family").cloned().unwrap_or(Value::Null),
-                    "weight": doc.body.get("weight").cloned().unwrap_or(Value::Null),
-                    "italic": doc.body.get("italic").cloned().unwrap_or(Value::Null),
-                }),
-                None => json!({ "family": "Helvetica", "weight": 400, "italic": false }),
-            };
-            item.insert("face".into(), face);
-            // The box's font's standard CSS (`standardFontCss`), or with the
-            // plugin's fonts what its text fonts answer.
-            let family = style.font_family.as_ref().and_then(Value::as_str).unwrap_or("undefined");
-            let (font_family, programs) = match (fonts, &doc) {
-                (Some(fonts), Some(doc)) => {
-                    let body = Face::read(&item["face"]);
-                    let (font_family, programs) = body_css(family, &body, fonts.lookup);
-                    (font_family, programs_of(&doc.paragraphs, &body, programs))
-                }
-                _ => standard_css(family),
-            };
-            item.insert("programs".into(), Value::Array(programs));
-            item.insert("editing".into(), json!(tb.editing));
-            if tb.rot != 0.0 && !tb.rot.is_nan() {
-                item.insert("rot".into(), num(tb.rot));
-            }
-            item.insert(
-                "css".into(),
-                json!({
-                    "fontFamily": font_family,
-                    "fontSize": style.font_size.clone().unwrap_or_else(epdf_kernel::undefined),
-                    "color": style.font_color.clone().unwrap_or_else(epdf_kernel::undefined),
-                    "fontWeight": if style.bold == Some(true) { 700 } else { 400 },
-                    "fontStyle": if style.italic == Some(true) { "italic" } else { "normal" },
-                    "textDecoration": if style.underline == Some(true) { "underline" } else { "none" },
-                    "align": style.text_align.clone().unwrap_or_else(epdf_kernel::undefined),
-                    "padding": num(text_plate_inset(sw)),
-                }),
-            );
-            Value::Object(item)
-        })
-        .collect()
+    text_boxes(model, page, view).into_iter().map(|tb| text_item_of(model, tb, fonts)).collect()
+}
+
+/// `buildTextItem(model, id, view, fonts)`: one free text's item, live or
+/// baked; `None` for a record that isn't one.
+pub fn build_text_item(
+    model: &Model,
+    id: &str,
+    view: Option<&ViewEnv>,
+    fonts: Option<TextItemFonts>,
+) -> Option<Value> {
+    text_box_of(model, id, view).map(|tb| text_item_of(model, tb, fonts))
+}
+
+/// A text box joined with its record's text, style, faces and plate inset.
+fn text_item_of(model: &Model, tb: TextBox, fonts: Option<TextItemFonts>) -> Value {
+    let record = model.by_id.get(&tb.id);
+    let style = record.and_then(|r| text_of(&r.annotation)).unwrap_or_else(initial_text_style);
+    let sw = record.map_or(0.0, |r| style_of(&r.annotation).stroke_width);
+    let doc = record.map(|r| rich_doc_of(&r.annotation, fonts.and_then(|f| f.lookup)));
+    let paragraphs = match &doc {
+        Some(doc) => Value::Array(strip_body_defaults(&doc.paragraphs, &doc.body)),
+        None => json!([{ "runs": [{ "text": "" }] }]),
+    };
+    let mut item = Map::new();
+    item.insert("id".into(), json!(tb.id));
+    item.insert(
+        "ref".into(),
+        record.and_then(|r| r.annotation.get("ref").cloned()).unwrap_or(Value::Null),
+    );
+    item.insert("box".into(), tb.rect.json());
+    let contents = record
+        .and_then(|r| r.annotation.get("contents"))
+        .filter(|c| !c.is_null() && !epdf_kernel::is_undefined(c))
+        .cloned()
+        .unwrap_or_else(|| json!(""));
+    item.insert("contents".into(), contents);
+    item.insert("richText".into(), json!({ "paragraphs": paragraphs }));
+    let face = match &doc {
+        Some(doc) => json!({
+            "family": doc.body.get("family").cloned().unwrap_or(Value::Null),
+            "weight": doc.body.get("weight").cloned().unwrap_or(Value::Null),
+            "italic": doc.body.get("italic").cloned().unwrap_or(Value::Null),
+        }),
+        None => json!({ "family": "Helvetica", "weight": 400, "italic": false }),
+    };
+    item.insert("face".into(), face);
+    // The box's font's standard CSS (`standardFontCss`), or with the
+    // plugin's fonts what its text fonts answer.
+    let family = style.font_family.as_ref().and_then(Value::as_str).unwrap_or("undefined");
+    let (font_family, programs) = match (fonts, &doc) {
+        (Some(fonts), Some(doc)) => {
+            let body = Face::read(&item["face"]);
+            let (font_family, programs) = body_css(family, &body, fonts.lookup);
+            (font_family, programs_of(&doc.paragraphs, &body, programs))
+        }
+        _ => standard_css(family),
+    };
+    item.insert("programs".into(), Value::Array(programs));
+    item.insert("editing".into(), json!(tb.editing));
+    if tb.rot != 0.0 && !tb.rot.is_nan() {
+        item.insert("rot".into(), num(tb.rot));
+    }
+    item.insert(
+        "css".into(),
+        json!({
+            "fontFamily": font_family,
+            "fontSize": style.font_size.clone().unwrap_or_else(epdf_kernel::undefined),
+            "color": style.font_color.clone().unwrap_or_else(epdf_kernel::undefined),
+            "fontWeight": if style.bold == Some(true) { 700 } else { 400 },
+            "fontStyle": if style.italic == Some(true) { "italic" } else { "normal" },
+            "textDecoration": if style.underline == Some(true) { "underline" } else { "none" },
+            "align": style.text_align.clone().unwrap_or_else(epdf_kernel::undefined),
+            "padding": num(text_plate_inset(sw)),
+        }),
+    );
+    Value::Object(item)
 }

@@ -3756,6 +3756,12 @@ impl Documents {
         })
     }
 
+    /// `canOpenFiles()`: whether `open` can open a file from the user's
+    /// computer, the engine's answer.
+    pub fn can_open_files(&self) -> bool {
+        self.inner().is_ok_and(|inner| inner.engine.can_open_files())
+    }
+
     pub fn get_count(&self) -> usize {
         self.inner().map(|inner| inner.store.core().order.len()).unwrap_or(0)
     }

@@ -59,6 +59,12 @@ pub trait Engine {
     fn is_local(&self) -> bool {
         false
     }
+    /// `engine.canOpenFiles`: whether `open` takes a file's bytes. True for a
+    /// local engine and for the scripted ones; a cloud engine opens only what
+    /// its server holds.
+    fn can_open_files(&self) -> bool {
+        true
+    }
     /// `engine.fonts.list()` (`FontService.ts`): a local engine's registered
     /// fonts, each a `FontHandle` (`key`, `familyName`, `weight`, `italic`,
     /// `embeddingPermission`, `editingAuthorized`, `instanced`), in

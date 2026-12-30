@@ -26,7 +26,7 @@ use crate::host_contract::StampPreviewProvider;
 use crate::js::{key_or_none, num, page_number, page_object_number};
 use crate::model::{ForeignPlacement, GhostPointer};
 use crate::read::chrome::core_page;
-use crate::text_item::{TextItemFonts, build_text_items};
+use crate::text_item::{TextItemFonts, build_text_item, build_text_items};
 
 type ItemsKey =
     (Rc<Model>, Option<Rc<GhostPointer>>, Option<Rc<ForeignPlacement>>, Option<(f64, f64)>);
@@ -183,6 +183,16 @@ impl Core {
             .borrow_mut()
             .insert(page_key(number), (model, view_key(view.as_ref()), items.clone()));
         items
+    }
+
+    /// `getTextItem(ref, view)`: one free text's item in every state, saved
+    /// and idle included; `None` for one that isn't a free text here.
+    pub fn get_text_item(&self, reference: &Value, view: Option<ViewEnv>) -> Option<Value> {
+        let model = self.page_model(page_object_number(reference.get("page")?));
+        let lookup = self.fonts();
+        let fonts = TextItemFonts { lookup: lookup.as_deref() };
+        let key = epdf_annotation_core::record::annotation_key(reference)?;
+        build_text_item(&model, &key, view.as_ref(), Some(fonts))
     }
 
     /// `listLinkItems(page)`: standalone links and attached-link segments.
