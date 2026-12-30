@@ -45,14 +45,13 @@ in `crates/epdf-kernel/src/shared_by_key.rs` removes the freed keys each time it
 to one round of dead keys stays until then, and making an object walks the map.
 `shared-by-key.test.ts:27`, which refuses an object as a key, is a TypeScript type test and has no Rust side.
 
-### CU-K2-D3: the commands plugin still keeps what it showed for a closed document
+### CU-K2-D3: the commands plugin still keeps what it showed for a closed document (closed by CU-P4)
 
-#1331 also makes the commands plugin let go of a closed document's results, and of a removed command. The three
-tests for that are on CU-P4's list in `reports/CU-V.md`, so the change is CU-P4's. This task only made an empty
-string an id there. The cost until CU-P4: one set of results stays per id somebody asked about, and more than
-that. The `contexts` cache in `crates/plugins/commands/src/controller.rs` also keeps the capabilities a command
-found, so a closed document's plugins stay in memory until somebody asks about that id again. That leak is older
-than this work.
+#1331 also makes the commands plugin let go of a closed document's results, and of a removed command. This task only
+made an empty string an id there. The leak was real in Rust: the `contexts` cache in
+`crates/plugins/commands/src/controller.rs` kept the capabilities a command found, so a closed document's plugins
+stayed in memory until somebody asked about that id again. CU-P4 fixed it and ported the three tests
+(`crates/plugins/commands/tests/closed_document.rs`). `CU-P4-D1` says how it differs from upstream.
 
 ### CU-K3-D1: a host's `open_uri` and `alert` answer `Option<Unwaited>`
 
@@ -137,7 +136,7 @@ before it makes the file, and the unsaved mark stays, as upstream. Until now `do
 
 The costs: an app that runs the command without a platform now gets an error, and the three wrappers' docs say
 so. The app's `save_file` returns nothing, so a file it got counts as saved even when the app failed to store it.
-That is CU-H's to change. `snapshot:save` without a platform still saves nothing and says it ran, until CU-P4.
+That is CU-H's to change. Since CU-P4 `snapshot:save` goes the same way, and is refused as `unsupported` too.
 
 ### CU-K4-D4: `run_document_verb` still hangs around a save
 
@@ -248,3 +247,42 @@ the focus of the next one. A blur told after it counts as the user's, also when 
 that order and upstream relies on it; native controls need not. We keep upstream's rule and state the order in the
 comment on `FormHandle::notify_widget_event`. The cost: each native wrapper has to put the two in order itself, and
 nothing in Rust notices when one doesn't. CU-H checks the wrappers.
+
+### CU-P4-D1: the commands plugin forgets a document when it closes
+
+Upstream holds what a command showed in `WeakRef`s and a `WeakMap`, and the garbage collector does the rest. Rust has
+no collector, so somebody must hold a result between two reads or each read makes a new object. The plugin holds the
+results for the open documents and for the active one, and only weakly for any other id. When a document closes or its
+id changes, it drops them. The cost: a listener on the kernel's close event that upstream doesn't need, and a second
+place that must know when a document goes. The definitions of a settings change that removed them go at the next read.
+
+### CU-P4-D2: a picked file's bytes are copied at the click's end, and the host's go back
+
+A picked file can hold its bytes as a value of the host's (`{"$host": n}`), and `PlatformFile` says that whoever takes
+it hands them back. The annotation plugin reads them when it places the file, then hands them back. It also does so
+when nobody places the file: the tool or the document is gone, or the bytes can't be read. The history keeps the write,
+and an undo and a redo need the bytes later, so holding on to the host's value would have meant following every history
+entry. The cost: one copy of the file in the kernel's memory, and in the browser one across the wasm border. Bytes that
+the host announces but no longer holds are an error in the log, and place nothing.
+
+### CU-P4-D3: a native host without a file dialog lets the click through
+
+Upstream always asks: in a browser the viewer has a file dialog, and a kernel without a platform refuses, which is
+logged. A native host with no picker used to decline the click, and its three guides say that the tap does nothing.
+`PlatformCapability::ask_for_file` answers `None` when the host asks for no file, and the click then goes to what is
+under it. `pick_file` still refuses, as upstream's does, and so does a kernel without a host. The cost: one more method
+on the capability, which only this plugin uses.
+
+### CU-P4-D4: `set_file_picker(None)` takes the picker away
+
+In TypeScript `setFilePickerProvider(null)` now turns the tools off, and the function it returned removes a provider.
+The native `set_file_picker` returns no such function, and its guides promise that `nil` or `null` removes the picker.
+So it does that, through `clear_file_picker_provider`. Once CU-H gives native apps a `pick_file`, removing a document's
+picker brings the app's back. The cost: a native app can't turn the two tools off this way. It can leave them out of its
+tools.
+
+### CU-P4-D5: a list's own `save_file` is a function it may not have
+
+Upstream made `saveFile` optional on the platform object of the standard commands. A Rust trait has no optional
+methods, so `RenderCommandsPlatform::save_file` returns the function, or `None`, which is the default. `None` saves
+through the viewer. The cost: a Rust host that wrote the old method gets a compile error and has to return a closure.

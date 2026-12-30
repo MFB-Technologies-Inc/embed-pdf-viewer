@@ -415,39 +415,18 @@ The first two need the real script sandbox.
 
 ## CU-P4: link, outline, annotation, render, reveal, commands (#1302, #1307, #1311, #1329, #1330)
 
-A picker that fails is now reported as `[annotation] picking a file failed`; that line is what `annotation-api` and `annotation-tools` miss. The picker asks `PLATFORM`.
-
-Two cases here need CU-P1 first: `activate-dispatches-through-actions` in `link` and
-`activation-through-link-and-actions` in `outline` run a URI action with no adapter, which the actions plugin
-opens only once it asks the platform.
+Done: `annotation-pick.json.zst` replays 13 of 13, `annotation-api.json.zst` 21 of 21, `annotation-tools.json.zst` 40 of
+40, `link.json.zst` 31 of 31, `outline.json.zst` 22 of 22 and `signature-reveal.json.zst` 3 of 3, all in
+`vectors/plugins`. `snapshot-save-the-viewers-way` in `vectors/plugins/commands/lists.json.zst` is green.
 
 ### Red cases
 
-`vectors/plugins/annotation-pick.json.zst`, 13 of 13: `the-stamp-tool-asks-the-viewer`, `the-image-tool-asks-the-viewer`, `the-attachment-tool-asks-the-viewer`, `the-app-is-asked-before-the-host`, `the-picture-lands-where-the-click-was`, `the-file-lands-where-the-click-was`, `a-late-file-after-another-tool`, `a-late-file-after-another-tool-and-this-one`, `a-late-file-after-this-tool-again`, `a-pick-that-fails`, `a-documents-own-provider-goes-first`, `a-null-provider-turns-the-tools-off`, `a-provider-removes-only-itself`.
-
-`vectors/plugins/annotation-api.json.zst`, 1 of 21: `awaited-writes-and-pending-text`.
-
-`vectors/plugins/annotation-tools.json.zst`, 2 of 40: `stamp-prompt-through-the-file-picker`, `file-picker-remover-clears-only-its-own`.
-
-`vectors/plugins/link.json.zst`, 2 of 31: `activate-dispatches-through-actions`, `the-apps-open-uri-goes-first`.
-
-`vectors/plugins/outline.json.zst`, 3 of 22: `a-website-without-the-link-plugin`, `a-website-that-must-not-open`, `activation-through-link-and-actions`.
-
-`vectors/plugins/signature-reveal.json.zst`, 3 of 3: `reveal-takes-the-stage-to-the-box`, `reveal-leaves-the-stage-alone`, `reveal-without-a-stage`.
-
-`vectors/plugins/commands/lists.json.zst`, 1 case: `snapshot-save-the-viewers-way`.
+None.
 
 ### Upstream tests no vector carries
 
-`packages/plugin/commands/test/commands.plugin.test.ts`:
-
-- `commands.plugin.test.ts:183` lets the document's plugins go, also while someone holds what a command showed
-- `commands.plugin.test.ts:209` lets a removed command go, with the plugin its functions captured
-- `commands.plugin.test.ts:270` keeps nothing once nobody holds it, and answers the same when asked again
-
-`packages/plugin/render/test/commands.test.ts`:
-
-- `commands.test.ts:84` saves with the list’s own saveFile when it was made with one
+- `commands.plugin.test.ts:183`, `:209` and `:270` are in `crates/plugins/commands/tests/closed_document.rs`
+- `packages/plugin/render/test/commands.test.ts:84` is in `crates/plugins/commands/tests/lists.rs`
 
 ## CU-W: the browser bridge
 
