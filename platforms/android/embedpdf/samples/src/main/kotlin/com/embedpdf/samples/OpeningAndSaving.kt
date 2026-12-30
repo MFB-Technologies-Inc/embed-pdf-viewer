@@ -68,6 +68,7 @@ import com.embedpdf.PdfException
 import com.embedpdf.PdfViewer
 import com.embedpdf.RenderConfig
 import com.embedpdf.SaveMode
+import com.embedpdf.SaveOutcome
 import com.embedpdf.SyncIdentity
 import com.embedpdf.ViewerConfigBuilder
 import com.embedpdf.annotations
@@ -340,6 +341,23 @@ class UnsavedChanges {
             _lastChange.compareAndSet(change, null)
         }
     }
+
+    /** The same through your ViewerFileSaver. After CANCELLED the changes are still unsaved. */
+    suspend fun saveDocument(viewer: PdfViewer, document: DocumentInfo): SaveOutcome = saving.withLock {
+        val change = _lastChange.value
+        val outcome = viewer.saveDocument(document)
+        if (outcome == SaveOutcome.SAVED) {
+            if (viewer.annotations(document).drafts.hasCreationAwaitingClick()) throw IOException("a shape isn't finished yet")
+            _lastChange.compareAndSet(change, null)
+        }
+        outcome
+    }
+
+    /** For a file the Download command saved. [change] is the last one from before the app stored it. */
+    fun downloaded(change: Any?) {
+        // During saveDocument the file is that one's, which looks after the flag itself.
+        if (!saving.isLocked) _lastChange.compareAndSet(change, null)
+    }
 }
 // endregion
 
@@ -523,7 +541,7 @@ enum class Leaving { NO, ASKING, SAVING, CLOSING }
 fun AskBeforeClosing(
     changes: UnsavedChanges,
     hasDrafts: () -> Boolean,
-    save: suspend () -> Unit,
+    save: suspend () -> SaveOutcome,
     close: suspend () -> Unit,
     screen: @Composable (onClose: () -> Unit) -> Unit,
 ) {
@@ -533,11 +551,13 @@ fun AskBeforeClosing(
     LaunchedEffect(changes, step) {
         when (step) {
             Leaving.SAVING -> {
+                var outcome = SaveOutcome.CANCELLED
                 val failure = try {
-                    save()
+                    outcome = save()
                     // Once more for a change made meanwhile. Not in a loop: a script in the PDF can change something at every save.
-                    if (changes.lastChange.value != null) save()
+                    if (outcome == SaveOutcome.SAVED && changes.lastChange.value != null) outcome = save()
                     when {
+                        outcome == SaveOutcome.CANCELLED -> null
                         hasDrafts() -> "the form doesn't take some of the text"
                         changes.lastChange.value != null -> "the document changed again while it was saved"
                         else -> null
@@ -549,7 +569,11 @@ fun AskBeforeClosing(
                 currentCoroutineContext().ensureActive()
                 if (step != Leaving.SAVING) return@LaunchedEffect // Cancel, and no frame since
                 problem = failure?.let { "Not everything is saved: $it" }.orEmpty()
-                step = if (failure == null) Leaving.CLOSING else Leaving.ASKING
+                step = when {
+                    failure != null -> Leaving.ASKING
+                    outcome == SaveOutcome.CANCELLED -> Leaving.NO // no file was chosen, so the document stays open
+                    else -> Leaving.CLOSING
+                }
             }
             Leaving.CLOSING -> close()
             else -> Unit

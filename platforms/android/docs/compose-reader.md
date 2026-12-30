@@ -482,7 +482,8 @@ Neither follows edits by itself. Pass a new `revision` when the page is invalida
 `RenderRevisions` counts invalidations for each page while its `run()` is running.
 
 `OutlinePanel` moves the stage to a bookmark's page itself. Pass `onActivation` to open a bookmark
-that holds a web address, which otherwise does nothing. Beside a `StageReader` whose viewer has the link
+that holds a web address, which otherwise does nothing unless you set a
+[`ViewerUriOpener`](links-and-actions.md#open-every-address-in-one-place). Beside a `StageReader` whose viewer has the link
 plugin, leave it out: the reader's `onLinkActivation` gets the address already.
 
 `AttachmentPanel` imports files with the system's document picker, saves one only after

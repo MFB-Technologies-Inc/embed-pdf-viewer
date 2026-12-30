@@ -1058,6 +1058,7 @@ public suspend fun PdfViewer.signatures(document: DocumentInfo): SignatureCapabi
  * the ones before.
  * @sample com.embedpdf.samples.useTheKeystore
  */
+@JvmOverloads
 public fun PdfViewer.setSigner(signer: SignatureSigner?, claims: SignatureClaimsProvider? = null) {
     if (isReleased) return
     host.setSignatureSigner(signer, claims?.let(::GuardedClaims))

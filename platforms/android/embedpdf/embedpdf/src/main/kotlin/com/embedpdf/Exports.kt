@@ -243,9 +243,10 @@ public typealias ViewerSettingsField = uniffi.epdf_viewer_host.ViewerSettingsFie
  * What a completion reports for [error]: a [PdfException] (or a generated
  * `ViewerException`) keeps its name, code and message, a cancellation is
  * `operation-cancelled`, and anything else is `operation-failed` under its
- * class name, with its message as the detail.
+ * class name, with its message as the detail. Half of a surrogate pair in a
+ * text becomes U+FFFD, since the viewer can't take it.
  */
 public fun HostFailure(error: Throwable): HostFailure {
     val mapped = PdfException.from(error)
-    return HostFailure(name = mapped.name, code = mapped.code.value, detail = mapped.detail)
+    return HostFailure(name = wellFormed(mapped.name), code = wellFormed(mapped.code.value), detail = wellFormed(mapped.detail))
 }

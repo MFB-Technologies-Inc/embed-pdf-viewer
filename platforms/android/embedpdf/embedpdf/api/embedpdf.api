@@ -1724,6 +1724,7 @@ public final class com/embedpdf/CommandsKt {
 	public static final fun commands (Lcom/embedpdf/PdfViewer;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static final fun fail (Luniffi/epdf_plugin_commands/CommandCompletion;Ljava/lang/Throwable;)V
 	public static final fun fail (Luniffi/epdf_viewer_host/StandardCommandCompletion;Ljava/lang/Throwable;)V
+	public static final fun setCommandsPlatform (Lcom/embedpdf/PdfViewer;Luniffi/epdf_viewer_host/StandardCommandsPlatform;)V
 	public static final fun setCommandsPlatform (Lcom/embedpdf/PdfViewer;Luniffi/epdf_viewer_host/StandardCommandsPlatform;Z)V
 	public static synthetic fun setCommandsPlatform$default (Lcom/embedpdf/PdfViewer;Luniffi/epdf_viewer_host/StandardCommandsPlatform;ZILjava/lang/Object;)V
 }
@@ -3577,6 +3578,7 @@ public final class com/embedpdf/SignatureClaimsKt {
 public final class com/embedpdf/SignatureKt {
 	public static final fun fail (Luniffi/epdf_plugin_signature/SignatureSignCompletion;Ljava/lang/Throwable;)V
 	public static final fun setSignatureTransport (Lcom/embedpdf/PdfViewer;Luniffi/epdf_plugin_signature/SignatureTransport;)V
+	public static final fun setSigner (Lcom/embedpdf/PdfViewer;Luniffi/epdf_plugin_signature/SignatureSigner;)V
 	public static final fun setSigner (Lcom/embedpdf/PdfViewer;Luniffi/epdf_plugin_signature/SignatureSigner;Luniffi/epdf_plugin_signature/SignatureClaimsProvider;)V
 	public static synthetic fun setSigner$default (Lcom/embedpdf/PdfViewer;Luniffi/epdf_plugin_signature/SignatureSigner;Luniffi/epdf_plugin_signature/SignatureClaimsProvider;ILjava/lang/Object;)V
 	public static final fun setTimestampTrust (Lcom/embedpdf/PdfViewer;Luniffi/epdf_plugin_signature/SignatureTrustPort;)V

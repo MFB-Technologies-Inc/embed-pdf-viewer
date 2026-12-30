@@ -106,6 +106,10 @@ println("signed as ${done.signature.fieldName}") // the field made for it
 The library makes a field that shows on no page, and the verdict is the same as for any other. It needs `doc.sign` and not
 `doc.forms.modify`. A `mark` without a field throws `invalid-input`. `prepareSignature` can leave out the field too, and `SignaturePrepared.field` then names the one made.
 
+Earlier signatures can rule this out, because the new field counts as one added later. After a [lock](#lock-fields) with `ALL`, and after an
+`EXCLUDE` that doesn't name the new field, it throws `operation-failed`. After a certification at level 1 it throws `permission-denied`. So in a document
+that will have several signatures, make a signature field for each before the first one is signed, and sign that field.
+
 ### State the signer's email address
 
 A signature can carry facts that the key's holder states about themselves (claimed attributes), such as an email address. Give them with the signer:

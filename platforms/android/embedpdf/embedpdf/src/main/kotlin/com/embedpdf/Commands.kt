@@ -655,6 +655,7 @@ public suspend fun PdfViewer.commands(): CommandsCapability = CommandsCapability
  *   it's there for the clipboard alone, its `saveFile` is never called, and
  *   files go to your [ViewerFileSaver].
  */
+@JvmOverloads
 public fun PdfViewer.setCommandsPlatform(platform: StandardCommandsPlatform?, savesFiles: Boolean = true) {
     if (isReleased) return
     host.setCommandsPlatform(platform?.let(::GuardedCommandsPlatform), savesFiles)

@@ -1,5 +1,6 @@
 package com.embedpdf
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -59,21 +60,24 @@ public interface ViewerUriOpener : ViewerPlatform {
 /** A [ViewerPlatform] that stores files. */
 public interface ViewerFileSaver : ViewerPlatform {
     /**
-     * Stores [file]. Returning means it's stored.
+     * Stores [file], and says whether it's stored.
      *
-     * Throw a `CancellationException` when the user cancels: nothing is reported, and the document
-     * keeps its unsaved changes. Anything else you throw fails the save with that error, a
-     * `withTimeout` that ran out included, and the changes stay unsaved too.
+     * Return [uniffi.epdf_viewer_host.SaveOutcome.CANCELLED] when the user cancels: nothing is
+     * reported, and the document keeps its unsaved changes. Everything you throw fails the save with
+     * that error, a `CancellationException` included, and the changes stay unsaved too.
      *
      * Write the file over the document only when `context.kind` is [SaveFileKindDocument]. A snapshot
      * and an attachment come here as well.
      *
      * Saves of one document take turns, and the next one waits until this returns or throws. Closing
      * the document or replacing the platform doesn't end that wait, and there's no time limit. So
-     * always return, and never wait here for another [PdfViewer.saveDocument] of the same document:
+     * always answer, and never wait here for another [PdfViewer.saveDocument] of the same document:
      * neither would end. [PdfViewer.save] works here.
+     *
+     * @return [uniffi.epdf_viewer_host.SaveOutcome.SAVED] once the file is stored, or
+     *   [uniffi.epdf_viewer_host.SaveOutcome.CANCELLED].
      */
-    public suspend fun saveFile(file: ViewerFile, context: SaveFileContext)
+    public suspend fun saveFile(file: ViewerFile, context: SaveFileContext): SaveOutcome
 }
 
 /** A [ViewerPlatform] that asks the user for files. */
@@ -167,7 +171,7 @@ public typealias PickFileKindOther = uniffi.epdf_viewer_host.PickFileKind.Other
  */
 public typealias PickFileTool = uniffi.epdf_viewer_host.PickFileTool
 /**
- * How [PdfViewer.saveDocument] ended: `SAVED` when your app stored the file, or `CANCELLED` when the
+ * How a [ViewerFileSaver] and [PdfViewer.saveDocument] end a save: `SAVED` when your app stored the file, or `CANCELLED` when the
  * user cancelled and the document still has its unsaved changes.
  */
 public typealias SaveOutcome = uniffi.epdf_viewer_host.SaveOutcome
@@ -203,10 +207,12 @@ internal class ViewerPlatformAdapter(private val platform: ViewerPlatform) : uni
             completion.use {
                 try {
                     if (platform !is ViewerFileSaver) return@launch
-                    platform.saveFile(file, context)
-                    completion.saved()
+                    when (platform.saveFile(file, context)) {
+                        SaveOutcome.SAVED -> completion.saved()
+                        SaveOutcome.CANCELLED -> completion.cancelled()
+                    }
                 } catch (e: Throwable) {
-                    completion.failWith(failure(e))
+                    failing({ saveFailure(e) }, completion::failWith)
                 }
             }
         }
@@ -218,25 +224,49 @@ internal class ViewerPlatformAdapter(private val platform: ViewerPlatform) : uni
                 try {
                     if (platform !is ViewerFilePicker) return@launch
                     val file = platform.pickFile(request)
-                    if (file == null) completion.cancelled() else completion.picked(file)
+                    if (file == null) completion.cancelled() else completion.picked(encodable(file))
                 } catch (e: Throwable) {
-                    completion.failWith(failure(e))
+                    failing({ pickFailure(e) }, completion::failWith)
                 }
             }
         }
     }
 
+    /** [file] with a name and a type that the bindings can encode. */
+    private fun encodable(file: ViewerFile): ViewerFile =
+        file.copy(name = wellFormed(file.name), contentType = wellFormed(file.contentType))
+
     /**
-     * [error] as a completion takes it. The code `operation-cancelled` counts as the user's cancel,
-     * so a `withTimeout` that ran out, a `CancellationException` too, gets another one: nobody
-     * cancelled, and a save that gave up must not look like one.
+     * Fails a call with [failure], or with a fixed text when the error can't even be read: an app's
+     * exception may throw from its own `message`. Unanswered, the call would hold up every later save
+     * of its document.
      */
-    private fun failure(error: Throwable): HostFailure =
-        if (error is TimeoutCancellationException) {
-            HostFailure(name = "TimeoutError", code = PdfException.Code.OPERATION_FAILED.value, detail = readable(error))
+    private inline fun failing(failure: () -> HostFailure, failWith: (HostFailure) -> Unit) {
+        try {
+            failWith(failure())
+        } catch (e: Throwable) {
+            failWith(HostFailure(name = "Error", code = PdfException.Code.OPERATION_FAILED.value, detail = "the app failed with an error that can't be read"))
+        }
+    }
+
+    /**
+     * [error] as the answer to a save. The viewer takes the code `operation-cancelled` for the user's
+     * cancel, and the app says that by returning, so an error never carries it: a save whose scope was
+     * cancelled, or whose `withTimeout` ran out, failed.
+     */
+    private fun saveFailure(error: Throwable): HostFailure =
+        if (error is CancellationException || PdfException.from(error).code == PdfException.Code.OPERATION_CANCELLED) {
+            failed(error)
         } else {
             HostFailure(error)
         }
+
+    /** [error] as the answer to a pick, where a `CancellationException` is the user's cancel, but not a `withTimeout` that ran out. */
+    private fun pickFailure(error: Throwable): HostFailure =
+        if (error is TimeoutCancellationException) failed(error) else HostFailure(error)
+
+    private fun failed(error: Throwable): HostFailure =
+        HostFailure(name = wellFormed(error.javaClass.simpleName), code = PdfException.Code.OPERATION_FAILED.value, detail = readable(error))
 
     /**
      * Holds the calling thread until [body] is done. The bindings give `openUri` and `alert` a thread

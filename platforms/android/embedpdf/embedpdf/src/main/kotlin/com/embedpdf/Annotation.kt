@@ -680,7 +680,7 @@ public class AnnotationCapability internal constructor(
      * viewer keeps the picker until it is replaced or the document closes.
      */
     public suspend fun setFilePicker(picker: AnnotationFilePicker?) {
-        viewer.call { handle.setFilePicker(picker) }
+        viewer.call { handle.setFilePicker(picker?.let(::EncodableFilePicker)) }
     }
 
     /**

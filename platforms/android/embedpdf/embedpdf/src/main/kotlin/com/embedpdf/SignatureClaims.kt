@@ -101,6 +101,6 @@ internal class GuardedClaims(private val provider: SignatureClaimsProvider) : Si
             throw e
         } catch (e: Throwable) {
             val error = PdfException.from(e)
-            throw ViewerExceptionKernel(error.name, error.code.value, error.detail)
+            throw ViewerExceptionKernel(wellFormed(error.name), wellFormed(error.code.value), wellFormed(error.detail))
         }
 }

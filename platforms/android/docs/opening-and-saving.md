@@ -440,8 +440,9 @@ return try {
 }
 ```
 
-After `SAVED` the viewer counts the document as saved, unless a change came in meanwhile. After `CANCELLED` or an error it keeps its unsaved
-changes. `save` gives you the bytes and can't know whether you stored them, so it never says so. `saveDocument` takes the same `mode`
+`SAVED` means that your app stored the file. After `CANCELLED` or an error the document still has its unsaved changes. The viewer keeps count
+of that for itself, and your app can't read it: to show whether there's something to save, keep
+[a flag of your own](#know-when-theres-something-to-save) and clear it only on `SAVED`. `saveDocument` takes the same `mode`
 as `save`, and needs `doc.download`. Without anything that saves files it throws `unsupported`.
 
 What stores the file is a `ViewerFileSaver`, one of four parts of a `ViewerPlatform`: what your app does for the viewer outside it. Take the
@@ -467,14 +468,15 @@ class AppPlatform(
         openLink(context, address)
     }
 
-    override suspend fun saveFile(file: ViewerFile, context: SaveFileContext) {
-        // A CancellationException says that the user cancelled. The document then stays unsaved.
-        val destination = chooseDestination(file.name) ?: throw CancellationException("no destination")
+    override suspend fun saveFile(file: ViewerFile, context: SaveFileContext): SaveOutcome {
+        // The user went back. The document then stays unsaved.
+        val destination = chooseDestination(file.name) ?: return SaveOutcome.CANCELLED
         withContext(Dispatchers.IO) {
             val stream = this@AppPlatform.context.contentResolver.openOutputStream(destination, "wt")
                 ?: throw IOException("can't write to the chosen file")
             stream.use { it.write(file.bytes) }
         }
+        return SaveOutcome.SAVED
     }
 
     override suspend fun pickFile(request: PickFileRequest): ViewerFile? {
@@ -495,11 +497,26 @@ class AppPlatform(
 viewer.setPlatform(platform)
 ```
 
+With a [`PdfReaderModel`](compose-reader.md) there's no viewer before the first open: the model starts it. Set the platform on `session.viewer` at
+`Phase.Ready`, before you show `PdfReader`:
+
+<!-- sample: Platform.kt#set-platform-reader -->
+```kotlin
+// The model starts a viewer of its own, and another one for an open after close().
+model.phase
+    .mapNotNull { (it as? PdfReaderModel.Phase.Ready)?.session?.viewer }
+    .distinctUntilChanged()
+    .collect { viewer -> viewer.setPlatform(platform) }
+```
+
+Start this in the `ViewModel`'s scope before the first open. A document with a password is unlocked in `PdfReader`, so there the reader is
+already on screen when the platform is set.
+
 Write a file over the document only when `context.kind` is `SaveFileKindDocument`. A picture of part of a page comes to the same function.
 
-Returning from `saveFile` means that the file is stored. A `CancellationException` means that the user cancelled, and anything else you
-throw fails the save with your error. A `withTimeout` that ran out counts as an error too, not as a cancel. Saves of one document
-take turns without a time limit, so always return, and never call `saveDocument` for the same document in there: neither would end. Cancelling
+Return `SAVED` once the file is stored, and `CANCELLED` when the user cancels. Everything you
+throw fails the save with your error, a `CancellationException` and a `withTimeout` that ran out included. Saves of one document
+take turns without a time limit, so always answer, and never call `saveDocument` for the same document in there: neither would end. Cancelling
 the coroutine that called `saveDocument` stops the save until your app has the file. After that only your `saveFile` ends it.
 
 The viewer lives longer than an activity, so the dialog can't belong to the platform. This class keeps the question in a `ViewModel`, and
@@ -732,7 +749,7 @@ isn't in the file either. It's in the next save after the finger or pen is lifte
 
 ## Know when there's something to save
 
-There's no unsaved-changes flag. `viewer.observeStateRevisions()` isn't one, because a scroll is a
+There's no unsaved-changes flag that your app can read. `viewer.observeStateRevisions()` isn't one, because a scroll is a
 revision too. Neither is `canUndo()` on the history capability, which stays true after a save.
 Keep a flag of your own from the events of the plugins you install. This one needs `annotation`,
 `form` and `history`:
@@ -785,6 +802,23 @@ class UnsavedChanges {
             _lastChange.compareAndSet(change, null)
         }
     }
+
+    /** The same through your ViewerFileSaver. After CANCELLED the changes are still unsaved. */
+    suspend fun saveDocument(viewer: PdfViewer, document: DocumentInfo): SaveOutcome = saving.withLock {
+        val change = _lastChange.value
+        val outcome = viewer.saveDocument(document)
+        if (outcome == SaveOutcome.SAVED) {
+            if (viewer.annotations(document).drafts.hasCreationAwaitingClick()) throw IOException("a shape isn't finished yet")
+            _lastChange.compareAndSet(change, null)
+        }
+        outcome
+    }
+
+    /** For a file the Download command saved. [change] is the last one from before the app stored it. */
+    fun downloaded(change: Any?) {
+        // During saveDocument the file is that one's, which looks after the flag itself.
+        if (!saving.isLocked) _lastChange.compareAndSet(change, null)
+    }
 }
 ```
 
@@ -808,6 +842,31 @@ back to the saved state and what a script in the PDF changes at every save.
 
 While a polygon, polyline, callout or distance line isn't finished, `save` writes everything else and then throws, so the
 flag stays.
+
+With a [`ViewerFileSaver`](#save-through-your-app), call `changes.saveDocument` where you would call `changes.save`. It clears the flag on `SAVED`
+only. The [Download command](plugins.md#use-the-standard-commands) goes straight to your saver, so clear the flag there too, and only for
+the document itself. Set this one around the saver you have:
+
+<!-- sample: Platform.kt#tracking-saver -->
+```kotlin
+/** Stores files with [store], and tells the document's [UnsavedChanges] about the ones of the document itself. */
+class TrackingSaver(
+    private val store: ViewerFileSaver,
+    private val changesOf: (documentId: String) -> UnsavedChanges?,
+) : ViewerFileSaver {
+    override suspend fun saveFile(file: ViewerFile, context: SaveFileContext): SaveOutcome {
+        // A snapshot leaves the document as unsaved as it was.
+        val changes = context.documentId.takeIf { context.kind == SaveFileKindDocument }?.let(changesOf)
+        val change = changes?.lastChange?.value
+        val outcome = store.saveFile(file, context)
+        if (outcome == SaveOutcome.SAVED) changes?.downloaded(change)
+        return outcome
+    }
+}
+```
+
+It reads the last change when your app gets the file. A change made in the moment before that, while the viewer wrote the PDF, counts
+as saved although it isn't, and so does a shape that isn't finished yet. `changes.saveDocument` handles both, so prefer it for your own Save button.
 
 This puts a dot before the title and turns the Save button on while there's something to save:
 
@@ -877,7 +936,7 @@ enum class Leaving { NO, ASKING, SAVING, CLOSING }
 fun AskBeforeClosing(
     changes: UnsavedChanges,
     hasDrafts: () -> Boolean,
-    save: suspend () -> Unit,
+    save: suspend () -> SaveOutcome,
     close: suspend () -> Unit,
     screen: @Composable (onClose: () -> Unit) -> Unit,
 ) {
@@ -887,11 +946,13 @@ fun AskBeforeClosing(
     LaunchedEffect(changes, step) {
         when (step) {
             Leaving.SAVING -> {
+                var outcome = SaveOutcome.CANCELLED
                 val failure = try {
-                    save()
+                    outcome = save()
                     // Once more for a change made meanwhile. Not in a loop: a script in the PDF can change something at every save.
-                    if (changes.lastChange.value != null) save()
+                    if (outcome == SaveOutcome.SAVED && changes.lastChange.value != null) outcome = save()
                     when {
+                        outcome == SaveOutcome.CANCELLED -> null
                         hasDrafts() -> "the form doesn't take some of the text"
                         changes.lastChange.value != null -> "the document changed again while it was saved"
                         else -> null
@@ -903,7 +964,11 @@ fun AskBeforeClosing(
                 currentCoroutineContext().ensureActive()
                 if (step != Leaving.SAVING) return@LaunchedEffect // Cancel, and no frame since
                 problem = failure?.let { "Not everything is saved: $it" }.orEmpty()
-                step = if (failure == null) Leaving.CLOSING else Leaving.ASKING
+                step = when {
+                    failure != null -> Leaving.ASKING
+                    outcome == SaveOutcome.CANCELLED -> Leaving.NO // no file was chosen, so the document stays open
+                    else -> Leaving.CLOSING
+                }
             }
             Leaving.CLOSING -> close()
             else -> Unit
@@ -934,10 +999,11 @@ fun AskBeforeClosing(
 }
 ```
 
-`save` has to call `changes.save`: nothing else clears the flag, and the dialog would come back after every save. `close` calls `viewer.close(document)` and leaves the screen.
+`save` has to call `changes.saveDocument`, or `changes.save` and then return `SaveOutcome.SAVED`: nothing else clears the flag, and the dialog would come back after every save.
+When it returns `CANCELLED`, because the user chose no file, the document stays open. `close` calls `viewer.close(document)` and leaves the screen.
 
 Text in an open form editor sends no event. With the form layer, let `hasDrafts`
-return `session.form?.drafts?.value.orEmpty().isNotEmpty()`, and call `session.form?.commitDrafts()` in `save` before `changes.save`. Without it and with no other editor of your own, return `false`. An editor that writes its text only at the end has to
+return `session.form?.drafts?.value.orEmpty().isNotEmpty()`, and call `session.form?.commitDrafts()` in `save` before either of them. Without it and with no other editor of your own, return `false`. An editor that writes its text only at the end has to
 count in `hasDrafts` too. After `draftContents`, call `changes.changed()`: more text in the same editor sends no event for
 up to 250 ms. Text the form refuses stays a draft, so the dialog asks again. An edit the document is taking in at the very moment of the tap counts as neither.
 

@@ -38,12 +38,13 @@ class ViewerPlatformTest {
         return Opened(viewer, document, viewer.pages(document)[0].page)
     }
 
-    private class Saver(private val answer: suspend (ViewerFile) -> Unit = {}) : ViewerFileSaver {
+    private class Saver(private val outcome: SaveOutcome = SaveOutcome.SAVED, private val answer: suspend (ViewerFile) -> Unit = {}) : ViewerFileSaver {
         val calls = CopyOnWriteArrayList<Pair<ViewerFile, SaveFileContext>>()
 
-        override suspend fun saveFile(file: ViewerFile, context: SaveFileContext) {
+        override suspend fun saveFile(file: ViewerFile, context: SaveFileContext): SaveOutcome {
             calls += file to context
             answer(file)
+            return outcome
         }
     }
 
@@ -89,10 +90,9 @@ class ViewerPlatformTest {
     @Test
     fun aCancelledSaveIsCancelledAndTheNextOneRuns() = viewerTest {
         val (viewer, document) = opened()
-        var cancels = true
-        viewer.setPlatform(Saver { if (cancels) throw CancellationException("the user closed the dialog") })
+        viewer.setPlatform(Saver(SaveOutcome.CANCELLED))
         assertEquals(SaveOutcome.CANCELLED, viewer.saveDocument(document))
-        cancels = false
+        viewer.setPlatform(Saver())
         assertEquals(SaveOutcome.SAVED, viewer.saveDocument(document))
         viewer.destroy()
     }
@@ -115,12 +115,76 @@ class ViewerPlatformTest {
         viewer.destroy()
     }
 
-    /** A `withTimeout` that ran out throws a `CancellationException` too, but nobody cancelled. */
+    /** Only the returned answer is the user's cancel. A thrown one says that the app's own work was cancelled. */
     @Test
-    fun aSaveThatTimedOutIsNotAUsersCancel() = viewerTest {
+    fun aThrownCancelFailsTheSave() = viewerTest {
         val (viewer, document) = opened()
+        for ((thrown, says) in listOf(
+            CancellationException("the upload's scope ended") to "the upload's scope ended",
+            PdfException(PdfException.Code.OPERATION_CANCELLED, "the prompt was closed", "AbortError") to "the prompt was closed",
+        )) {
+            viewer.setPlatform(Saver { throw thrown })
+            assertEquals(says, expectCode(PdfException.Code.OPERATION_FAILED) { viewer.saveDocument(document) }.detail)
+        }
         viewer.setPlatform(Saver { withTimeout(1) { awaitCancellation() } })
         expectCode(PdfException.Code.OPERATION_FAILED) { viewer.saveDocument(document) }
+        viewer.destroy()
+    }
+
+    /** [text] ends in half of a surrogate pair, which has no UTF-8 form. */
+    private val halfAPair = "can't store \uD83D"
+
+    /** An exception that can't even say what happened. */
+    private class Unreadable : RuntimeException() {
+        override val message: String get() = throw IllegalStateException("no message")
+    }
+
+    /** What an app throws may hold text the bindings can't encode. The save still ends, and the next one runs. */
+    @Test
+    fun aSaverErrorWithHalfASurrogatePairEndsItsSave() = viewerTest {
+        val (viewer, document) = opened()
+        val errors = ArrayDeque<Throwable>(
+            listOf(
+                java.io.IOException(halfAPair),
+                PdfException(PdfException.Code.PERMISSION_DENIED, halfAPair, "Read\uDC00Only"),
+                Unreadable(),
+            ),
+        )
+        viewer.setPlatform(Saver { errors.removeFirstOrNull()?.let { throw it } })
+        withTimeout(20_000) {
+            assertEquals("can't store \uFFFD", expectCode(PdfException.Code.OPERATION_FAILED) { viewer.saveDocument(document) }.detail)
+            val refused = expectCode(PdfException.Code.PERMISSION_DENIED) { viewer.saveDocument(document) }
+            assertEquals("can't store \uFFFD", refused.detail)
+            expectCode(PdfException.Code.OPERATION_FAILED) { viewer.saveDocument(document) }
+            assertEquals(SaveOutcome.SAVED, viewer.saveDocument(document))
+        }
+        viewer.destroy()
+    }
+
+    /** A save that waits for its turn ends when its caller is cancelled, and the app never sees its file. */
+    @Test
+    fun aCallerCancelledBeforeTheAppHasTheFileEndsTheSave() = viewerTest {
+        val (viewer, document) = opened()
+        val has = CompletableDeferred<Unit>()
+        val stored = CompletableDeferred<Unit>()
+        val saver = Saver {
+            has.complete(Unit)
+            stored.await()
+        }
+        viewer.setPlatform(saver)
+        val first = async { viewer.saveDocument(document) }
+        withTimeout(10_000) { has.await() }
+        val waiting = launch(start = CoroutineStart.UNDISPATCHED) { viewer.saveDocument(document) }
+        delay(100)
+        waiting.cancel()
+        withTimeout(10_000) { waiting.join() }
+        assertTrue(waiting.isCancelled)
+        assertFalse(first.isCompleted)
+        stored.complete(Unit)
+        assertEquals(SaveOutcome.SAVED, withTimeout(10_000) { first.await() })
+        assertEquals(1, saver.calls.size)
+        assertEquals(SaveOutcome.SAVED, viewer.saveDocument(document))
+        assertEquals(2, saver.calls.size)
         viewer.destroy()
     }
 
@@ -258,6 +322,66 @@ class ViewerPlatformTest {
         }
         withTimeout(5_000) { while (stamps(viewer, document) == 0) delay(20) }
         assertEquals(1, stamps(viewer, document))
+        viewer.destroy()
+    }
+
+    /** Neither an error's text nor a file's name can end the app, and the pick after it works. */
+    @Test
+    fun aPickWithHalfASurrogatePairEndsAndTheNextOneRuns() = viewerTest {
+        val (viewer, document, page) = opened()
+        val image = Fixture.bytes("tiny", "png")
+        val answers = ArrayDeque<() -> ViewerFile?>(
+            listOf(
+                { throw java.io.IOException(halfAPair) },
+                { ViewerFile("tiny\uD83D.png", "\uDC00", image) },
+                { ViewerFile("tiny.png", "image/png", image) },
+            ),
+        )
+        val answered = Channel<Unit>(Channel.UNLIMITED)
+        viewer.setPlatform(
+            object : ViewerFilePicker {
+                override suspend fun pickFile(request: PickFileRequest): ViewerFile? {
+                    answered.send(Unit)
+                    return answers.removeFirst()()
+                }
+            },
+        )
+        val drafts = viewer.annotations(document).drafts
+        viewer.interaction(document).activateTool(ToolId.STAMP)
+        assertTrue(drafts.requestStamp(Point(40.0, 60.0), page))
+        withTimeout(5_000) { answered.receive() }
+        for (placed in 1..2) {
+            assertTrue(drafts.requestStamp(Point(40.0, 60.0 + placed), page))
+            withTimeout(5_000) { while (stamps(viewer, document) < placed) delay(20) }
+        }
+        viewer.destroy()
+    }
+
+    /** The annotation tools' own picker crosses the same way. */
+    @Test
+    fun anAnnotationPickersNameWithHalfASurrogatePairIsPlaced() = viewerTest {
+        val (viewer, document, page) = opened()
+        val drafts = viewer.annotations(document).drafts
+        val failures = ArrayDeque<Exception>(listOf(java.io.IOException(halfAPair), Unreadable()))
+        val failed = Channel<Unit>(Channel.UNLIMITED)
+        viewer.annotations(document).setFilePicker(
+            object : AnnotationFilePicker {
+                override suspend fun pick(request: AnnotationFilePromptRequest): AnnotationPickedFile {
+                    failures.removeFirstOrNull()?.let {
+                        failed.send(Unit)
+                        throw it
+                    }
+                    return AnnotationPickedFile(Fixture.bytes("tiny", "png"), "tiny\uD83D.png", "image/png")
+                }
+            },
+        )
+        viewer.interaction(document).activateTool(ToolId.STAMP)
+        repeat(2) {
+            assertTrue(drafts.requestStamp(Point(40.0, 60.0), page))
+            withTimeout(5_000) { failed.receive() }
+        }
+        assertTrue(drafts.requestStamp(Point(40.0, 60.0), page))
+        withTimeout(5_000) { while (stamps(viewer, document) == 0) delay(20) }
         viewer.destroy()
     }
 

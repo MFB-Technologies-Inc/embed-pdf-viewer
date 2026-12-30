@@ -18,20 +18,23 @@ import com.embedpdf.PdfViewer
 import com.embedpdf.PickFileKindStamp
 import com.embedpdf.PickFileRequest
 import com.embedpdf.SaveFileContext
+import com.embedpdf.SaveFileKindDocument
 import com.embedpdf.SaveOutcome
 import com.embedpdf.ViewerAlertPresenter
 import com.embedpdf.ViewerFile
 import com.embedpdf.ViewerFilePicker
 import com.embedpdf.ViewerFileSaver
 import com.embedpdf.ViewerUriOpener
+import com.embedpdf.models.PdfReaderModel
 import java.io.IOException
 import java.util.UUID
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -50,14 +53,15 @@ class AppPlatform(
         openLink(context, address)
     }
 
-    override suspend fun saveFile(file: ViewerFile, context: SaveFileContext) {
-        // A CancellationException says that the user cancelled. The document then stays unsaved.
-        val destination = chooseDestination(file.name) ?: throw CancellationException("no destination")
+    override suspend fun saveFile(file: ViewerFile, context: SaveFileContext): SaveOutcome {
+        // The user went back. The document then stays unsaved.
+        val destination = chooseDestination(file.name) ?: return SaveOutcome.CANCELLED
         withContext(Dispatchers.IO) {
             val stream = this@AppPlatform.context.contentResolver.openOutputStream(destination, "wt")
                 ?: throw IOException("can't write to the chosen file")
             stream.use { it.write(file.bytes) }
         }
+        return SaveOutcome.SAVED
     }
 
     override suspend fun pickFile(request: PickFileRequest): ViewerFile? {
@@ -124,6 +128,34 @@ fun setAPlatform(viewer: PdfViewer, platform: AppPlatform) {
     viewer.setPlatform(platform)
     // endregion
 }
+
+/** Gives the platform to each viewer a [PdfReaderModel] starts. Run it in the ViewModel's scope. */
+suspend fun setAPlatformOnTheReader(model: PdfReaderModel, platform: AppPlatform) {
+    // region set-platform-reader
+    // The model starts a viewer of its own, and another one for an open after close().
+    model.phase
+        .mapNotNull { (it as? PdfReaderModel.Phase.Ready)?.session?.viewer }
+        .distinctUntilChanged()
+        .collect { viewer -> viewer.setPlatform(platform) }
+    // endregion
+}
+
+// region tracking-saver
+/** Stores files with [store], and tells the document's [UnsavedChanges] about the ones of the document itself. */
+class TrackingSaver(
+    private val store: ViewerFileSaver,
+    private val changesOf: (documentId: String) -> UnsavedChanges?,
+) : ViewerFileSaver {
+    override suspend fun saveFile(file: ViewerFile, context: SaveFileContext): SaveOutcome {
+        // A snapshot leaves the document as unsaved as it was.
+        val changes = context.documentId.takeIf { context.kind == SaveFileKindDocument }?.let(changesOf)
+        val change = changes?.lastChange?.value
+        val outcome = store.saveFile(file, context)
+        if (outcome == SaveOutcome.SAVED) changes?.downloaded(change)
+        return outcome
+    }
+}
+// endregion
 
 /** Saves the document through the app's [ViewerFileSaver]. */
 suspend fun saveThroughTheApp(viewer: PdfViewer, document: DocumentInfo): Boolean {

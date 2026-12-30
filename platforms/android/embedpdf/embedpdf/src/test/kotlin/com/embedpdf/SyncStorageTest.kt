@@ -212,6 +212,30 @@ class SyncStorageTest {
         viewer.destroy()
     }
 
+    /** A checkpoint the bindings can't encode fails the open at once, not at the storage's deadline. */
+    @Test
+    fun aCheckpointWithHalfASurrogatePairFailsTheOpen() = viewerTest {
+        val files = FileSyncStorage(folder.newFolder("half"))
+        started(config).let { viewer ->
+            viewer.square(viewer.openStored(files))
+            viewer.destroy()
+        }
+        val broken = object : SyncStorage {
+            override suspend fun acquire(scope: SyncCheckpointScope): SyncStorageSession? {
+                val session = files.acquire(scope) ?: return null
+                return object : SyncStorageSession by session {
+                    override suspend fun load(): SyncCheckpoint? = session.load()?.copy(format = "\uD83D")
+                }
+            }
+        }
+        val viewer = started(config)
+        val began = System.nanoTime()
+        expectCode(PdfException.Code.STORAGE_UNAVAILABLE) { viewer.openStored(broken) }
+        val took = (System.nanoTime() - began) / 1_000_000
+        assertTrue("took $took ms", took < 5_000)
+        viewer.destroy()
+    }
+
     @Test
     fun aStorageThatThrowsFailsTheOpenWithStorageUnavailable() = viewerTest {
         val viewer = started(config)
