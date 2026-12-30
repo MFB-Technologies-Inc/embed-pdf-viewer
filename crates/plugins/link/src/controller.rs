@@ -20,9 +20,10 @@ use epdf_kernel::error::{code, plugin_error};
 use epdf_kernel::event_hook::EventHookSource;
 use epdf_kernel::geometry::Point;
 use epdf_kernel::page_mirror::{Affected, PageMirror, PageMirrorChange, PageMirrorSpec};
+use epdf_kernel::platform::PlatformFunction;
 use epdf_kernel::plugin::ConnectFn;
 use epdf_kernel::rt::Promise;
-use epdf_kernel::{ControllerContext, Error, Unsubscribe, is_undefined};
+use epdf_kernel::{ControllerContext, Error, PLATFORM, Unsubscribe, is_undefined};
 use epdf_plugin_actions::{ACTIONS, ActionContext, ActionOrigin, ActionSource, ActionTriggerEvent};
 use epdf_plugin_annotation::promise::all;
 use epdf_plugin_annotation::{ANNOTATION, AnnotationCapability};
@@ -366,18 +367,29 @@ impl LinkCapability {
                 self.go_to_destination(&stage, &destination);
                 LinkActivation::Revealed
             }
-            LinkResolution::Uri { uri } => {
-                let open = self.0.uri_openers.borrow().first().cloned();
-                match open {
-                    Some(open) if !open(&uri) => {
-                        LinkActivation::Reported { target: target.clone() }
-                    }
-                    _ => LinkActivation::Uri { uri },
-                }
-            }
+            LinkResolution::Uri { uri } => match self.uri_opener() {
+                Some(open) if !open(&uri) => LinkActivation::Reported { target: target.clone() },
+                _ => LinkActivation::Uri { uri },
+            },
             LinkResolution::Named { name } => LinkActivation::Named { name },
             LinkResolution::Reported { .. } => LinkActivation::Reported { target: target.clone() },
         }
+    }
+
+    /// `uriOpener()`: the opener for a website: the app's own (the viewer's
+    /// `open_uri`), else the framework's, else none. The app's goes through
+    /// this document's platform, so it hears which document the link is in,
+    /// wherever the link was followed from, and only for an address that may
+    /// open.
+    fn uri_opener(&self) -> Option<UriOpener> {
+        if let Ok(platform) = self.cx().get(&PLATFORM)
+            && platform.is_replaced(PlatformFunction::OpenUri)
+        {
+            return Some(Rc::new(move |uri: &Value| {
+                uri.as_str().is_some_and(|uri| platform.open_uri(uri))
+            }));
+        }
+        self.0.uri_openers.borrow().first().cloned()
     }
 
     /// `stage.goToDestination(destination)`. A destination the stage's
@@ -487,9 +499,10 @@ impl LinkCapability {
         self.0.loaded.on(listener)
     }
 
-    /// Register the framework's website opener. Without one, a website link
-    /// activates as `uri` for the caller to open. The latest registration
-    /// wins until it is removed.
+    /// Register the framework's website opener, for a viewer whose app gave
+    /// no `open_uri` of its own. Without either, a website link activates as
+    /// `uri` for the caller to open. The latest registration wins until it is
+    /// removed.
     pub fn register_uri_opener(&self, opener: UriOpener) -> Unsubscribe {
         self.0.uri_openers.borrow_mut().insert(0, opener.clone());
         let core = Rc::downgrade(&self.0);
