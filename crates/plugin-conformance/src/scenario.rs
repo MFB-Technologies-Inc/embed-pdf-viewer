@@ -7,7 +7,7 @@ use std::rc::Rc;
 use epdf_kernel::bytes::Bytes;
 use epdf_kernel::fetch::{FetchResponse, FetchedBytes, HostFetch};
 use epdf_kernel::kernel::{InitialDocument, OpenSource};
-use epdf_kernel::print::PrintOptions;
+use epdf_kernel::print::{PreparedPrint, PrintOptions, PrintProgress};
 use epdf_kernel::rt::{self, Promise};
 use epdf_kernel::save::SaveOptions;
 use epdf_kernel::signal::AbortSignal;
@@ -89,6 +89,7 @@ const DOCUMENTS_MEMBERS: &[&str] = &[
     "move",
     "swap",
     "download",
+    "save",
     "downloadLayer",
     "preparePrint",
     "print",
@@ -312,8 +313,10 @@ impl HarnessPlugin for DocumentsAdapter {
             ),
             "preparePrint" | "print" => {
                 let id = str_arg(&args, 0);
-                let options =
-                    |signal| PrintOptions { signal: Some(signal), ..print_options(arg(&args, 1)) };
+                let options = |signal| PrintOptions {
+                    signal: Some(signal),
+                    ..print_options(arg(&args, 1), h)
+                };
                 if method == "print" {
                     let printed =
                         with_call_signal(arg(&args, 1), |signal| docs.print(id, options(signal)));
@@ -322,6 +325,12 @@ impl HarnessPlugin for DocumentsAdapter {
                     let prepared = with_call_signal(arg(&args, 1), |signal| {
                         docs.prepare_print(id, options(signal))
                     });
+                    if h.is_live() {
+                        let h = h.clone();
+                        return Some(Outcome::Promise(
+                            prepared.convert(move |prepared| Ok(live_print(prepared.clone(), &h))),
+                        ));
+                    }
                     Outcome::Promise(prepared.convert(|prepared| {
                         Ok(json!({
                             "quality": prepared.quality().to_json(),
@@ -393,14 +402,44 @@ impl HarnessPlugin for DocumentsAdapter {
 /// has, so the kernel refuses it `not-found` in its place in the list, as
 /// TypeScript does; dropping it would print the other pages instead. Only
 /// the message's number differs: `0` where TypeScript prints the value.
-fn print_options(value: Option<&Value>) -> PrintOptions {
+fn print_options(value: Option<&Value>, h: &Harness) -> PrintOptions {
     use epdf_kernel::geometry::PageRef;
     let pages = value.and_then(|o| o.get("pages")).and_then(Value::as_array).map(|refs| {
         refs.iter().map(|r| PageRef::from_json(r).unwrap_or(PageRef::new(0))).collect()
     });
     let include_annotations =
         value.and_then(|o| o.get("includeAnnotations")).and_then(Value::as_bool);
-    PrintOptions { pages, include_annotations, ..Default::default() }
+    let on_progress = value.and_then(|o| o.get("onProgress")).filter(|f| f.get("$fn").is_some());
+    let on_progress = on_progress.map(|spec| {
+        let callback = h.callback(spec);
+        Rc::new(move |progress: PrintProgress| {
+            let _ = callback.call(vec![json!({
+                "pagesRendered": progress.pages_rendered,
+                "pageCount": progress.page_count,
+            })]);
+        }) as Rc<dyn Fn(PrintProgress)>
+    });
+    PrintOptions { pages, include_annotations, on_progress, ..Default::default() }
+}
+
+/// A `PreparedPrint` for a live caller: `quality`, `print` and `destroy` each as a ref, which it
+/// makes the object from.
+fn live_print(prepared: PreparedPrint, h: &Harness) -> Value {
+    let (page_count, needs_tap) = (prepared.page_count(), prepared.needs_tap());
+    let (reads, prints) = (prepared.clone(), prepared.clone());
+    json!({
+        "pageCount": page_count,
+        "needsTap": needs_tap,
+        "quality": h.register_fn(Rc::new(move |_| Outcome::Returned(reads.quality().to_json()))),
+        "print": h.register_fn(Rc::new(move |args| {
+            let printed = with_call_signal(arg(&args, 0), |signal| prints.print(Some(signal)));
+            Outcome::Promise(printed.convert(|_| Ok(undefined())))
+        })),
+        "destroy": h.register_fn(Rc::new(move |_| {
+            prepared.dispose();
+            Outcome::undefined()
+        })),
+    })
 }
 
 /// One replayed case: the trace, and any engine call nothing answered.
@@ -948,14 +987,18 @@ mod tests {
 
     #[test]
     fn a_malformed_print_page_stays_in_its_place_as_no_page() {
-        let options = print_options(Some(&json!({
-            "pages": [
-                { "kind": "objectNumber", "objectNumber": 3 },
-                { "kind": "index", "index": 0 },
-                { "kind": "objectNumber", "objectNumber": 2.5 },
-                { "kind": "objectNumber", "objectNumber": 5 },
-            ],
-        })));
+        let h = crate::Harness::new(Vec::new(), std::collections::HashMap::new());
+        let options = print_options(
+            Some(&json!({
+                "pages": [
+                    { "kind": "objectNumber", "objectNumber": 3 },
+                    { "kind": "index", "index": 0 },
+                    { "kind": "objectNumber", "objectNumber": 2.5 },
+                    { "kind": "objectNumber", "objectNumber": 5 },
+                ],
+            })),
+            &h,
+        );
         assert_eq!(
             options.pages,
             Some(vec![PageRef::new(3), PageRef::new(0), PageRef::new(0), PageRef::new(5)])

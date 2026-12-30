@@ -28,7 +28,7 @@ fn text(value: &Value, name: &str) -> Option<String> {
 }
 
 /// A file as a trace prints it.
-fn file_to_json(file: &PlatformFile) -> Value {
+pub fn file_to_json(file: &PlatformFile) -> Value {
     json!({ "$file": { "name": file.name, "type": file.content_type, "bytes": file.bytes } })
 }
 
@@ -50,7 +50,7 @@ fn tool_from_json(value: &Value) -> Option<PickFileTool> {
     })
 }
 
-fn request_to_json(request: &PickFileRequest) -> Value {
+pub fn request_to_json(request: &PickFileRequest) -> Value {
     let tool = request.tool.as_ref().map(
         |tool| json!({ "id": tool.id, "page": tool.page.to_json(), "point": json!(tool.point) }),
     );
@@ -63,7 +63,7 @@ fn request_to_json(request: &PickFileRequest) -> Value {
 }
 
 /// A callback's answer where nobody waits for it.
-fn unwaited(answer: Answer) -> Unwaited {
+pub fn unwaited(answer: Answer) -> Unwaited {
     match answer {
         Answer::Returns(_) => Ok(None),
         Answer::Throws(error) => Err(error),
@@ -71,7 +71,7 @@ fn unwaited(answer: Answer) -> Unwaited {
     }
 }
 
-fn picked(answer: Answer) -> Promise<Option<PickedFile>> {
+pub fn picked(answer: Answer) -> Promise<Option<PickedFile>> {
     answered(answer).convert(|file| Ok(file_from_json(file)))
 }
 
@@ -130,15 +130,15 @@ impl HostPlatform for ScriptedPlatform {
 // ── the app's functions ───────────────────────────────────────────────────────
 
 /// A `saveFile` that a callback scripts.
-pub(crate) fn save_file(callback: Callback) -> SaveFile {
+pub fn save_file(callback: Callback) -> SaveFile {
     Rc::new(move |file, context| {
         let context = json!({ "documentId": context.document_id, "kind": context.kind.as_str() });
         answered(callback.call(vec![file_to_json(&file), context])).convert(|_| Ok(()))
     })
 }
 
-/// The function a setting's `$fn` scripts.
-fn app_function(name: &str, callback: Callback, h: &Harness) -> Option<AppFunction> {
+/// The function a setting's `$fn` scripts. None for a printer, which is no function.
+pub fn app_function(name: &str, callback: Callback, h: &Harness) -> Option<AppFunction> {
     Some(match name {
         "openUri" => {
             let open_uri: OpenUri = Rc::new(move |uri, context| {
