@@ -304,8 +304,9 @@ public sealed partial class PdfViewer
     /// nobody saves files; <see cref="PdfErrorCode.PermissionDenied"/> as
     /// <see cref="SaveAsync"/>; otherwise what the app threw. From an
     /// <see cref="IViewerFileSaver"/> that has the code of a
-    /// <see cref="PdfException"/> it threw, else <see cref="PdfErrorCode.OperationFailed"/>,
-    /// which a cancellation it threw gets too;
+    /// <see cref="PdfException"/> it threw, when that names one of the viewer's own
+    /// failures, else <see cref="PdfErrorCode.OperationFailed"/>, which a
+    /// cancellation it threw gets too;
     /// from <see cref="IStandardCommandsPlatform.SaveFile"/> always the latter.
     /// </exception>
     public Task<SaveOutcome> SaveDocumentAsync(DocumentInfo document, SaveMode mode = SaveMode.Incremental, CancellationToken cancellationToken = default)
@@ -317,9 +318,11 @@ public sealed partial class PdfViewer
 
     /// <summary>
     /// The complete document as PDF bytes, for the app to write wherever it
-    /// keeps files. The viewer doesn't hear whether you stored them, so the
-    /// document keeps its unsaved changes; <see cref="SaveDocumentAsync"/>
-    /// clears them. <see cref="SaveMode.Incremental"/> keeps every signature
+    /// keeps files. The viewer doesn't hear whether you stored them: the document
+    /// counts as saved as soon as the bytes hold every change. Only while your
+    /// app stores a file for <see cref="SaveDocumentAsync"/> does this leave that
+    /// as it is. That call counts the document as saved once your app stored it.
+    /// <see cref="SaveMode.Incremental"/> keeps every signature
     /// valid; <see cref="SaveMode.Rewrite"/> writes a smaller file without the
     /// revision history, and a signed document refuses it with
     /// <c>permission-denied</c>. Needs <c>doc.download</c> in the scope.

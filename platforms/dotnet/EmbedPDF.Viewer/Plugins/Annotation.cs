@@ -301,7 +301,9 @@ public sealed class AnnotationCapability : IDisposable
     /// <summary>
     /// Installs the picker a placing tool (a stamp, an attachment) asks for
     /// its file; <see langword="null"/> removes it. Without one, such a tool
-    /// declines the click. A file picked after the user switched tools is
+    /// asks the <see cref="IViewerFilePicker"/> of
+    /// <see cref="PdfViewer.SetPlatform"/>, and with neither it declines the
+    /// click. A file picked after the user switched tools is
     /// dropped. The kernel holds the picker until it is replaced, so a picker
     /// that captures this capability keeps the viewer alive until then.
     /// </summary>

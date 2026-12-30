@@ -246,7 +246,7 @@ public sealed record ActionPolicy(
 {
     /// <summary>
     /// A script's messages (<c>app.alert</c>), and why a form refuses a value,
-    /// when the viewer's <see cref="IViewerAlerter"/> shows them. An
+    /// when the viewer's <see cref="IViewerAlertPresenter"/> shows them. An
     /// <see cref="IActionUiHandler"/> gets every message, whatever this says,
     /// with who asked for it.
     /// </summary>

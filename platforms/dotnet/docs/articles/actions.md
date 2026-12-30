@@ -165,7 +165,7 @@ a page.
 
 A UI handler gets every alert, whatever the `Alert` row says, also from a script that ran as the document
 opened or the pointer moved. [The handler](#handle-web-links-alerts-and-printing) decides which to show.
-The row is for the <xref:EmbedPDF.IViewerAlerter> of
+The row is for the <xref:EmbedPDF.IViewerAlertPresenter> of
 [your viewer platform](opening-and-saving.md#save-through-your-own-dialog), which gets the alerts no handler
 takes. The `Print` row stops actions only: a script's own `print()` reaches your handler whatever it says.
 

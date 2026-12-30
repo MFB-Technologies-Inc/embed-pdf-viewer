@@ -389,7 +389,11 @@ public sealed partial class PdfViewer
     /// <see cref="PdfErrorCode.InvalidInput"/>. <c>document:download</c> and
     /// <c>snapshot:save</c> then go to the <see cref="IViewerFileSaver"/> of
     /// <see cref="SetPlatform"/>, and fail with
-    /// <see cref="PdfErrorCode.Unsupported"/> without one.
+    /// <see cref="PdfErrorCode.Unsupported"/> without one. With both set, those
+    /// two commands save through this one, and <see cref="SaveDocumentAsync"/>
+    /// through the <see cref="IViewerFileSaver"/>; to send them all there, use
+    /// <see cref="SetCommandsPlatform(IStandardCommandsPlatform?, bool)"/> with
+    /// <see langword="false"/>.
     /// Throws <see cref="PdfErrorCode.InstanceClosed"/> after disposal. The
     /// viewer holds the platform until it is replaced or the viewer is
     /// disposed, so one that captures the viewer or a capability keeps an

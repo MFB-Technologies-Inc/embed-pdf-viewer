@@ -259,8 +259,11 @@ safely](actions.md#open-web-links-safely), and `showMessage` a message box:
 outcome you return: <xref:EmbedPDF.SaveOutcome.Saved>, or <xref:EmbedPDF.SaveOutcome.Cancelled> when
 the user canceled. Every exception there fails the save. After a cancel or a failure the changes stay
 unsaved. The `document:download`
-[command](commands-and-panels.md#install-the-standard-commands) saves the same way. With no platform
-that saves files, the call throws `unsupported`.
+[command](commands-and-panels.md#install-the-standard-commands) saves the same way, unless you also set
+a commands platform that saves files. That command and `snapshot:save` then give their file to its
+`SaveFile`, and `SaveDocumentAsync` still goes to your viewer platform. Pass `savesFiles: false` to
+<xref:EmbedPDF.PdfViewer.SetCommandsPlatform*> to send all of them to the viewer platform. With no
+platform that saves files, the call throws `unsupported`.
 
 Nothing tells you whether changes are unsaved. If you show that, [count the
 edits](#know-when-theres-something-to-save) and save with `SaveDocumentAsync` of the `UnsavedChanges`

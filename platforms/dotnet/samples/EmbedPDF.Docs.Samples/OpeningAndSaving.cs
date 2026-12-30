@@ -276,7 +276,7 @@ public static class OpeningAndSaving
     /// <summary>What the viewer needs from your app: a place for files, the browser and a message box.</summary>
     public sealed class AppPlatform(
         Func<string, Task<string?>> askWhere, Func<Uri, Task<bool>> confirm, Func<string, Task> showMessage)
-        : IViewerFileSaver, IViewerUriOpener, IViewerAlerter
+        : IViewerFileSaver, IViewerUriOpener, IViewerAlertPresenter
     {
         public async Task<SaveOutcome> SaveFileAsync(ViewerFile file, SaveFileContext context)
         {

@@ -7,7 +7,7 @@ namespace EmbedPDF;
 /// <summary>
 /// What your app does for the viewer outside it. Implement the parts your app
 /// does, <see cref="IViewerUriOpener"/>, <see cref="IViewerFileSaver"/>,
-/// <see cref="IViewerFilePicker"/> and <see cref="IViewerAlerter"/>, on one
+/// <see cref="IViewerFilePicker"/> and <see cref="IViewerAlertPresenter"/>, on one
 /// class, and set it with <see cref="PdfViewer.SetPlatform"/>. The viewer looks
 /// at which ones the object implements; what your app doesn't do stays as it is
 /// without a platform.
@@ -51,7 +51,10 @@ public interface IViewerFileSaver : IViewerPlatform
     /// <see cref="SaveOutcome.Saved"/> once it is stored, and
     /// <see cref="SaveOutcome.Cancelled"/> when the user cancelled. Every
     /// exception fails the save, an <see cref="OperationCanceledException"/>
-    /// too. After a cancel or a failure, the document keeps its unsaved changes.
+    /// too. The code of a <see cref="PdfException"/> arrives when it names one
+    /// of the viewer's own failures, such as
+    /// <see cref="PdfErrorCode.PermissionDenied"/>, and anything else as
+    /// <see cref="PdfErrorCode.OperationFailed"/>. After a cancel or a failure, the document keeps its unsaved changes.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -78,16 +81,19 @@ public interface IViewerFilePicker : IViewerPlatform
 {
     /// <summary>
     /// The file the user picks, or <see langword="null"/> when they pick none.
-    /// <see cref="OperationCanceledException"/> is the same as
-    /// <see langword="null"/>; any other exception fails the pick. Either way
-    /// nothing is placed.
+    /// <see cref="OperationCanceledException"/>, and a <see cref="PdfException"/>
+    /// with <see cref="PdfErrorCode.OperationCancelled"/>, are the same as
+    /// <see langword="null"/>. Any other exception fails the pick, and so does a
+    /// cancellation around a <see cref="TimeoutException"/>, which is how
+    /// <see cref="HttpClient"/> reports its own timeout. Either way nothing is
+    /// placed.
     /// </summary>
     /// <param name="request">What the file is for.</param>
     Task<ViewerFile?> PickFileAsync(PickFileRequest request);
 }
 
 /// <summary>Shows a document's messages.</summary>
-public interface IViewerAlerter : IViewerPlatform
+public interface IViewerAlertPresenter : IViewerPlatform
 {
     /// <summary>
     /// Shows what a document's script says, or why its form refuses a value.
@@ -243,7 +249,7 @@ internal sealed class PlatformAdapter(IViewerPlatform app, ILogger logger, Calls
 {
     internal static GH.ViewerPlatformSupport SupportOf(IViewerPlatform app) => new(
         OpenUri: app is IViewerUriOpener, SaveFile: app is IViewerFileSaver,
-        PickFile: app is IViewerFilePicker, Alert: app is IViewerAlerter);
+        PickFile: app is IViewerFilePicker, Alert: app is IViewerAlertPresenter);
 
     public GH.ViewerPlatformSupport Support() => SupportOf(app);
 
@@ -251,7 +257,7 @@ internal sealed class PlatformAdapter(IViewerPlatform app, ILogger logger, Calls
     // these two wait for the app's task on the engine's own thread for it.
     public void OpenUri(string address, string? documentId) => Wait(nameof(IViewerUriOpener), () => ((IViewerUriOpener)app).OpenUriAsync(address, documentId));
 
-    public void Alert(string message, string? title, string? documentId) => Wait(nameof(IViewerAlerter), () => ((IViewerAlerter)app).AlertAsync(message, title, documentId));
+    public void Alert(string message, string? title, string? documentId) => Wait(nameof(IViewerAlertPresenter), () => ((IViewerAlertPresenter)app).AlertAsync(message, title, documentId));
 
     // The engine's report says only which of the two failed, so the app's own
     // exception goes to the log.
@@ -288,13 +294,16 @@ internal sealed class PlatformAdapter(IViewerPlatform app, ILogger logger, Calls
             logger.LogDebug(error, "A viewer platform's save failed.");
             failure = SaveFailure(error);
         }
+        // First: once it is answered, the save's own call can end, and a
+        // disposal that still counted the app as busy would then stop waiting
+        // for another call.
+        calls.AppAnswered();
         Answer(completion, () =>
         {
             if (failure is not null) completion.FailWith(failure);
             else if (outcome is SaveOutcome.Cancelled) completion.Cancelled();
             else completion.Saved();
         });
-        calls.AppAnswered();
     });
 
     public void PickFile(GH.PickFileRequest request, GH.PickFileCompletion completion) => _ = Task.Run(async () =>
@@ -325,14 +334,26 @@ internal sealed class PlatformAdapter(IViewerPlatform app, ILogger logger, Calls
     });
 
     /// <summary>
-    /// The kernel's failure for a save that threw. The user's cancel is
-    /// returned, so nothing thrown is one, and the code that the kernel reads
-    /// as a cancel may not reach it.
+    /// The codes a failed save can carry: <c>code::ALL</c> in
+    /// <c>crates/epdf-kernel/src/error.rs</c>, without the one for a cancel.
     /// </summary>
-    static GF.HostFailure SaveFailure(Exception error) =>
-        error is OperationCanceledException || error is PdfException { Code: var code } && code == PdfErrorCode.OperationCancelled
-            ? new GF.HostFailure(error.GetType().Name, error is PdfException pdf ? pdf.Detail : error.Message, PdfErrorCode.OperationFailed.Value)
-            : FetcherAdapter.Failure(error, cancelled: false);
+    static readonly HashSet<PdfErrorCode> SaveCodes =
+    [
+        PdfErrorCode.PermissionDenied, PdfErrorCode.Unsupported, PdfErrorCode.NotFound, PdfErrorCode.NotReady,
+        PdfErrorCode.InvalidInput, PdfErrorCode.Conflict, PdfErrorCode.InstanceClosed, PdfErrorCode.OperationFailed,
+    ];
+
+    /// <summary>
+    /// The kernel's failure for a save that threw. The user's cancel is
+    /// returned, so nothing thrown is one. Rust reads a cancel out of
+    /// <c>operation-cancelled</c>, out of the engine's <c>Aborted</c>, and out of
+    /// the name <c>AbortError</c> when it doesn't know the code. So only a code
+    /// from <see cref="SaveCodes"/> passes, and any other is
+    /// <c>operation-failed</c>.
+    /// </summary>
+    static GF.HostFailure SaveFailure(Exception error) => error is PdfException pdf
+        ? new(pdf.Name, pdf.Detail, (SaveCodes.Contains(pdf.Code) ? pdf.Code : PdfErrorCode.OperationFailed).Value)
+        : new(error.GetType().Name, error.Message, PdfErrorCode.OperationFailed.Value);
 
     /// <summary>
     /// The kernel's failure for a pick that threw, or <see langword="null"/>
@@ -370,7 +391,7 @@ public sealed partial class PdfViewer
     /// files, ask the user for one, and show a document's messages. The viewer
     /// looks at which of <see cref="IViewerUriOpener"/>,
     /// <see cref="IViewerFileSaver"/>, <see cref="IViewerFilePicker"/> and
-    /// <see cref="IViewerAlerter"/> the object implements.
+    /// <see cref="IViewerAlertPresenter"/> the object implements.
     /// <see langword="null"/> takes the platform away.
     /// </summary>
     /// <remarks>
@@ -386,6 +407,15 @@ public sealed partial class PdfViewer
     /// disposed, so one that captures the viewer keeps an abandoned viewer from
     /// being collected. A member that runs by then goes on.
     /// </para>
+    /// <para>
+    /// With an <see cref="IStandardCommandsPlatform"/> that saves files set too,
+    /// <see cref="SaveDocumentAsync"/> saves through your
+    /// <see cref="IViewerFileSaver"/>, and <c>document:download</c> and
+    /// <c>snapshot:save</c> through the commands platform. Pass
+    /// <see langword="false"/> for <c>savesFiles</c> to
+    /// <see cref="SetCommandsPlatform(IStandardCommandsPlatform?, bool)"/> to
+    /// have them all come here.
+    /// </para>
     /// </remarks>
     /// <exception cref="ArgumentException">The object implements none of the four, so it does nothing. The platform set before stays.</exception>
     /// <exception cref="PdfException"><see cref="PdfErrorCode.InstanceClosed"/> after disposal.</exception>
@@ -396,7 +426,7 @@ public sealed partial class PdfViewer
         if (platform is not null && PlatformAdapter.SupportOf(platform) == new GH.ViewerPlatformSupport())
         {
             throw new ArgumentException(
-                $"{platform.GetType()} implements none of {nameof(IViewerUriOpener)}, {nameof(IViewerFileSaver)}, {nameof(IViewerFilePicker)} and {nameof(IViewerAlerter)}.", nameof(platform));
+                $"{platform.GetType()} implements none of {nameof(IViewerUriOpener)}, {nameof(IViewerFileSaver)}, {nameof(IViewerFilePicker)} and {nameof(IViewerAlertPresenter)}.", nameof(platform));
         }
         try
         {

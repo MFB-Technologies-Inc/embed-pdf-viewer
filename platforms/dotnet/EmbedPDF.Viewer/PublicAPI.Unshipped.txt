@@ -4040,8 +4040,8 @@ EmbedPDF.IStandardCommandsPlatform
 EmbedPDF.IStandardCommandsPlatform.CopyImageAsync(byte[]! png) -> System.Threading.Tasks.Task!
 EmbedPDF.IStandardCommandsPlatform.CopyTextAsync(string! text) -> System.Threading.Tasks.Task!
 EmbedPDF.IStandardCommandsPlatform.SaveFile(byte[]! bytes, string! fileName, string! contentType) -> void
-EmbedPDF.IViewerAlerter
-EmbedPDF.IViewerAlerter.AlertAsync(string! message, string? title, string? documentId) -> System.Threading.Tasks.Task!
+EmbedPDF.IViewerAlertPresenter
+EmbedPDF.IViewerAlertPresenter.AlertAsync(string! message, string? title, string? documentId) -> System.Threading.Tasks.Task!
 EmbedPDF.IViewerFilePicker
 EmbedPDF.IViewerFilePicker.PickFileAsync(EmbedPDF.PickFileRequest! request) -> System.Threading.Tasks.Task<EmbedPDF.ViewerFile?>!
 EmbedPDF.IViewerFileSaver

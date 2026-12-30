@@ -194,7 +194,7 @@ public sealed class ScriptOriginTests
         })
         {
             await using var other = await PdfViewer.CreateAsync(Options(policy));
-            var alerter = new RecordingAlerter();
+            var alerter = new RecordingAlertPresenter();
             other.SetPlatform(alerter);
             var document = await other.OpenAsync(Order(openAction: asks));
             using var actions = await other.GetActionsAsync(document);
@@ -258,7 +258,7 @@ public sealed class ScriptOriginTests
         await actions.UpdatePolicyAsync(new ActionPolicyPatch { Alert = new() { User = ActionPolicyDecision.Block } });
         Assert.Equal(alert with { User = ActionPolicyDecision.Block }, (await actions.GetPolicyAsync()).Alert);
         // For the platform, which this handler leaves its messages to.
-        var alerter = new RecordingAlerter();
+        var alerter = new RecordingAlertPresenter();
         viewer.SetPlatform(alerter);
         await actions.SetUiHandlerAsync(null);
         await actions.ExecuteAsync(ActionsTests.ScriptTree("app.alert('blocked')"), ActionsTests.User);

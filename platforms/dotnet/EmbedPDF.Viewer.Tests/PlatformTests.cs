@@ -34,7 +34,7 @@ sealed class RecordingOpener(Exception? throws = null) : IViewerUriOpener
 }
 
 /// <summary>An app that shows messages.</summary>
-sealed class RecordingAlerter : IViewerAlerter
+sealed class RecordingAlertPresenter : IViewerAlertPresenter
 {
     readonly Lock gate = new();
     readonly List<(string Message, string? Title, string? DocumentId)> shown = [];
@@ -144,6 +144,10 @@ public sealed class PlatformTests
         // What a call into the viewer throws when it was cancelled, passed on by the app. Rust reads its code as a cancel.
         { "the viewer's cancellation", () => throw new PdfException("AbortError", PdfErrorCode.OperationCancelled, "aborted"), "operation-failed", "aborted" },
         { "the name alone", () => throw new PdfException("AbortError", PdfErrorCode.OperationFailed, "aborted"), "operation-failed", "aborted" },
+        // Rust reads an engine's own code for an abort as a cancel, and the name under a code it doesn't know.
+        { "an engine's abort", () => throw new PdfException("EngineError", "Aborted", "gone"), "operation-failed", "gone" },
+        { "the name with a code of the app's", () => throw new PdfException("AbortError", "quota-exceeded", "full"), "operation-failed", "full" },
+        { "a code of the app's", () => throw new PdfException("QuotaError", "quota-exceeded", "full"), "operation-failed", "full" },
         { "no task", () => null!, "operation-failed", "no task" },
         { "no outcome", () => Task.FromResult((SaveOutcome)7), "operation-failed", "7" },
     };
@@ -167,11 +171,20 @@ public sealed class PlatformTests
         Assert.True(await viewer.SaveDocumentAsync(document) == SaveOutcome.Saved, what);
     }
 
-    /// <summary>The command saves through the same platform, so a cancellation the app throws fails it as well.</summary>
-    [Fact]
-    public async Task ADownloadWhoseSaveThrowsACancellationFails()
+    public static TheoryData<Exception> Cancellations => new()
     {
-        var (viewer, document) = await Opened(new RecordingSaver((_, _) => throw new OperationCanceledException("stopped")), WithCommands);
+        new OperationCanceledException("stopped"),
+        new PdfException("AbortError", PdfErrorCode.OperationCancelled, "stopped"),
+        new PdfException("EngineError", "Aborted", "stopped"),
+        new PdfException("AbortError", "quota-exceeded", "stopped"),
+    };
+
+    /// <summary>The command saves through the same platform, so a cancellation the app throws fails it as well.</summary>
+    [Theory]
+    [MemberData(nameof(Cancellations))]
+    public async Task ADownloadWhoseSaveThrowsACancellationFails(Exception thrown)
+    {
+        var (viewer, document) = await Opened(new RecordingSaver((_, _) => throw thrown), WithCommands);
         await using var _v = viewer;
         using var commands = await viewer.GetCommandsAsync();
         var failed = await Assert.ThrowsAsync<PdfException>(() => commands.ExecuteAsync("document:download", document));
@@ -452,7 +465,7 @@ public sealed class PlatformTests
     [Fact]
     public async Task AScriptsMessageReachesThePlatform()
     {
-        var app = new RecordingAlerter();
+        var app = new RecordingAlertPresenter();
         var (viewer, document) = await Opened(app, Everything);
         await using var _v = viewer;
         using var actions = await viewer.GetActionsAsync(document);
