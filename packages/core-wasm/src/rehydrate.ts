@@ -149,6 +149,16 @@ const blobFacts = (blob: Blob): Obj => {
   };
 };
 
+/** `value` with `of(blob)` for every `Blob` in its arrays and plain objects. */
+export function mapBlobs(value: unknown, of: (blob: Blob) => unknown): unknown {
+  if (isBlob(value)) return of(value);
+  if (Array.isArray(value)) return value.map((item) => mapBlobs(item, of));
+  if (!isPlainObject(value)) return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, member]) => [key, mapBlobs(member, of)]),
+  );
+}
+
 const bytesOf = async (blob: Blob) => new Uint8Array(await blob.arrayBuffer());
 
 /**

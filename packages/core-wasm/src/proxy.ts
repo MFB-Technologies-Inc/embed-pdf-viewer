@@ -95,7 +95,14 @@ import {
   literalArgs,
   plainChangedKeys,
 } from './literal-keys';
-import { hasBlob, prepareArgs, preparedPrint, readBinarySources, rehydrate } from './rehydrate';
+import {
+  hasBlob,
+  mapBlobs,
+  prepareArgs,
+  preparedPrint,
+  readBinarySources,
+  rehydrate,
+} from './rehydrate';
 
 /** What this package uses of `WasmKernel` (`wasm/epdf_web.d.ts`). */
 export interface RustKernel {
@@ -1276,12 +1283,39 @@ export class Wire {
       const json = primitiveArgsJson(args);
       if (json !== undefined) return this.invoke(id, member, args, json);
     }
+    // A command by its id: what it takes is between its caller and its `run`, so the command
+    // gets the very files, not their bytes.
+    if (member === 'execute' && typeof args[0] === 'string' && hasBlob(args)) {
+      return this.executeWithFiles(id, member, args);
+    }
     const prepared = HELD_FIRST.has(member)
       ? [new Canonical({ $host: this.bridge.hold(args[0]) }), ...args.slice(1)]
       : prepareArgs(member, args);
     return hasBlob(prepared)
       ? this.callWithBlobs(id, member, prepared)
       : this.invoke(id, member, prepared);
+  }
+
+  /** A command's call with files among its arguments: each crosses as a `$host`, which the
+   *  command's context decodes to the same object, until the command is done. */
+  private executeWithFiles(id: number, member: string, args: unknown[]): unknown {
+    const held: number[] = [];
+    const release = () => {
+      for (const n of held.splice(0)) this.bridge.release(n);
+    };
+    const crossing = mapBlobs(args, (blob) => {
+      const n = this.bridge.hold(blob);
+      held.push(n);
+      return new Canonical({ $host: n });
+    }) as unknown[];
+    try {
+      const done = this.invoke(id, member, crossing) as Promise<unknown>;
+      done.then(release, release);
+      return done;
+    } catch (error) {
+      release();
+      throw error;
+    }
   }
 
   /** A call with a `Blob` among its arguments, made once `readBinarySources`
