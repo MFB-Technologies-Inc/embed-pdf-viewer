@@ -220,3 +220,25 @@ same order, so we keep both.
 The cost: a Rust app that embeds the plugins directly has to go to its page a turn later. Swift, Kotlin and C# apps
 aren't affected. Their calls are posted to the kernel thread, so a `go_to_page` from a listener runs after the
 document's navigation is over, and counts as chosen.
+
+### CU-P3-D1: native apps get submits from a subscription of their own
+
+Upstream's `onSubmitted` is one of the form's events. `FormHandle::subscribe` listens to all of its events at once, and
+the announcer reports a submit as taken when anyone listens. A `Submitted` case in `FormEvent` would therefore turn
+every app that listens to values into one that takes submits, and `no-submit-sink` would never be reported again. So
+`FormHandle::subscribe_submits` is separate. The cost: a second listener type to implement, and an app that looks for
+submits among the form's events doesn't find them there.
+
+### CU-P3-D2: `on_submitted` fires when the values are in
+
+The plan says it fires once the submission worked. Upstream announces it as soon as the values are resolved, before the
+app's submit handler or the document's home gets them, and we do the same. The cost: a listener hears about a submit
+that the handler then fails.
+
+### CU-P3-D3: a control that says it took the cursor and never did keeps its cause
+
+The cursor service remembers who put the cursor in a box until the control's focus arrives, as upstream does. A native
+control that answers `true` from `focus` and never sends its focus event leaves that cause behind, and the next blur of
+another box then counts for it. After a script asked, that makes a user's blur the script's: it can lose a message or a
+submit. The other way round needs the app itself to have asked. An app avoids it by answering `false` when nothing took
+the cursor.
