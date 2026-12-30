@@ -2,7 +2,7 @@
 
 `packages/plugin/annotation` in Rust, re-ported in Task 13.17 onto the current kernel (state cells,
 the records mirror, the change queue and registered settings). The pure model is
-`epdf-annotation-core`. All 992 cases in eleven vector files replay identically
+`epdf-annotation-core`. All cases in twelve vector files replay identically
 (`cargo test -p epdf-plugin-annotation --features harness`). No member-order allowances and no
 outcome exceptions are left for these files.
 
@@ -17,6 +17,7 @@ outcome exceptions are left for these files.
 | `vectors/plugins/annotation-comments.json` | scenario | 16 | comment threads and their verbs, links, the script commit door |
 | `vectors/plugins/annotation-crud.json` | scenario | 13 | create, update, delete, settings, selection, text editing |
 | `vectors/plugins/annotation-markup.json` | scenario | 9 | markup, caret and replace-text from the selection plugin, `createFromSelection` |
+| `vectors/plugins/annotation-pick.json` | scenario | 13 | the tools that ask for a file after the click: who is asked, where the file lands, a tool switched meanwhile, a failed pick |
 | `vectors/plugins/annotation-grouping.json` | scenario | 5 | `group`, `ungroup` and the grouped replace-text create |
 | `vectors/plugins/annotation-hover.json` | scenario | 3 | hover state, the enter/exit feed onto the actions pump |
 
@@ -108,6 +109,15 @@ One Rust-only difference, on a path no vector reaches, is registered in
   logged as `[annotation] icon placement failed:` and the click counts as handled
   (`write/icons.rs`). The TypeScript throws inside the picker's `.then`, an unhandled rejection
   with no console line. Rust has no unhandled rejection to raise there.
+
+The file picker differs in two places, both about a native host (`services/file_picker.rs`,
+`tests/click_then_pick.rs`):
+
+- A host that has no way to ask for a file lets the click through to whatever is under it. The
+  TypeScript's viewer always has a file dialog, or refuses and logs it, as this plugin does in a
+  kernel without a host.
+- A picked file's bytes can stay with the host (`{"$host": n}`). The plugin copies them when it
+  places the file, and gives the host's back then, or as soon as it drops the file.
 
 ### The ink eraser
 
@@ -244,7 +254,7 @@ survivors left are equivalent or unreachable:
 | `repository/seam.rs` | 127 | the `truthy_num(r)` rotation guard in `box_geom_from_dto` to `true` | Equivalent. It only lets a 0 or `NaN` rotation through, and the two `truthy_num(rot)` tests below treat those as no rotation either way. |
 | `repository/seam.rs` | 305 | `content_rect_of` to `Default::default()` | Unobservable. Nothing in the workspace calls it. |
 | `services/authority.rs` | 16 | `owner_of` to `Default::default()` | Unreachable by a vector. Both fake engines answer `allowsAnnotationMutation` by action alone and ignore the target. |
-| `services/file_picker.rs` | 69 | delete the `(None, None)` arm in `prompt_at` | Unreachable. The plugin is document-scoped, so the document is bound whenever a handler runs a click. |
+| `services/file_picker.rs` | 69 | delete the `(None, None)` arm in `prompt_at` | Unreachable. The plugin is document-scoped, so the document is bound whenever a handler runs a click. The arm is gone since the viewer's own picker came in. |
 | `tools/definitions.rs` | 84 | the `mode == "footprint"` guard in `GhostPolicy`'s decoder to `true` | Unreachable by a vector. It only changes what a non-`false` value without that mode decodes to, which is outside the TypeScript's `false \| { mode: 'footprint' }` type. |
 | `tools/definitions.rs` | 331, 339 | delete `subtype` from the `draw` and `markup` rows (2) | Equivalent. Those rows set the subtype to the tool's id, which is what resolution falls back to. |
 | `tools/definitions.rs` | 332 | delete `cursor` from the `draw` row | Equivalent. Its value is `crosshair`, the resolved default. |

@@ -782,6 +782,25 @@ fn a_cancelled_pick_places_nothing() {
     assert!(sent_ops(&thread).is_empty());
 }
 
+/// `None` takes the picker away, which gives the viewer's own way back; it doesn't turn the tools
+/// off, as a `null` provider does. This kernel has no host to pick with, so its way is a refusal in
+/// the log, with the click taken.
+#[test]
+fn no_picker_is_the_viewers_own_way() {
+    let (thread, annotations) = handle_over(vec![]);
+    block_on(annotations.refresh(token())).unwrap();
+    activate(&thread, "stamp");
+    let picker = Arc::new(OnePng(Mutex::new(Vec::new())));
+    block_on(annotations.set_file_picker(Some(picker.clone()))).unwrap();
+    block_on(annotations.set_file_picker(None)).unwrap();
+    let page = PageRef { page_object_number: 1 };
+    let point = epdf_ffi::Point { x: 100.0, y: 100.0 };
+    assert!(block_on(annotations.drafts().request_stamp_at(page, point, None)).unwrap());
+    block_on(thread.call(|_| ())).unwrap();
+    assert!(picker.0.lock().unwrap().is_empty());
+    assert!(sent_ops(&thread).is_empty());
+}
+
 #[test]
 fn a_pick_that_lands_after_a_tool_change_places_nothing() {
     struct Slow;

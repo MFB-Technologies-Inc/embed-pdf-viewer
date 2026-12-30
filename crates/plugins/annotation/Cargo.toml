@@ -62,5 +62,9 @@ name = "behavior"
 required-features = ["harness"]
 
 [[test]]
+name = "click_then_pick"
+required-features = ["harness"]
+
+[[test]]
 name = "ffi"
 required-features = ["uniffi"]

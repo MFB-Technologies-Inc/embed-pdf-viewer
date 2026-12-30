@@ -4344,3 +4344,51 @@ fn trust_set_while_a_check_asks_the_provider_keeps_the_check_on_one_value() {
         "the trust set last decides: {verdicts:?}"
     );
 }
+
+/// A stamp tool with no picker of the app's lets the click through, before one is set and after it
+/// is taken away: this host has no file dialog of its own.
+#[test]
+fn a_tool_that_needs_a_file_declines_the_click_without_a_picker() {
+    use epdf_ffi::Point;
+    use epdf_plugin_annotation::ffi::{
+        AnnotationFilePicker, AnnotationFilePromptRequest, AnnotationPickedFile,
+    };
+    struct Cancels;
+    impl AnnotationFilePicker for Cancels {
+        // What `#[async_trait]` makes of `async fn pick`.
+        fn pick<'a, 'b>(
+            &'a self,
+            _: AnnotationFilePromptRequest,
+        ) -> std::pin::Pin<Box<dyn Future<Output = Option<AnnotationPickedFile>> + Send + 'b>>
+        where
+            'a: 'b,
+            Self: 'b,
+        {
+            Box::pin(async { None })
+        }
+    }
+    let host = ViewerHost::new(
+        ViewerConfig { interaction: true, annotation: Some("{}".into()), ..Default::default() },
+        Arc::new(common::NullDelegate),
+    )
+    .unwrap();
+    block_on(host.start()).unwrap();
+    let doc = block_on(
+        host.open_document(test_support::fixture(test_support::COLORS), common::options()),
+    )
+    .unwrap();
+    let page = block_on(host.pages(doc.id.clone())).unwrap()[0].page;
+    let interaction = block_on(host.interaction(doc.id.clone())).unwrap();
+    block_on(interaction.activate_tool("stamp".into())).unwrap();
+    let annotations = block_on(host.annotation(doc.id.clone())).unwrap();
+    let click = || {
+        let at = Point { x: 20.0, y: 20.0 };
+        block_on(annotations.drafts().request_stamp_at(page, at, None)).unwrap()
+    };
+
+    assert!(!click());
+    block_on(annotations.set_file_picker(Some(Arc::new(Cancels)))).unwrap();
+    assert!(click());
+    block_on(annotations.set_file_picker(None)).unwrap();
+    assert!(!click());
+}

@@ -666,7 +666,8 @@ impl Core {
     /// `requestStampAt(page, point, displayRotation)`: click-to-place by the
     /// active tool's source spec. Fixed `bytes` place once read (read once
     /// per source, as the ghost shows them); a `'prompt'` source asks the
-    /// installed provider, then places on resolve.
+    /// user for a file, then places it, unless the user picked none or
+    /// switched to another tool meanwhile.
     pub fn request_stamp_at(&self, page: f64, point: Point, display_rotation: Option<f64>) -> bool {
         let Some(tool) = self.active_tool() else { return false };
         let Some(spec) = tool.source.clone() else { return false };

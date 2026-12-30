@@ -23,7 +23,7 @@ use serde_json::Value;
 use crate::AnnotationPluginOptions;
 use crate::comments::threads::ThreadsState;
 use crate::contract::ParsedSettings;
-use crate::host_contract::{Behavior, FilePickerProvider};
+use crate::host_contract::Behavior;
 use crate::model::AnnotationState;
 use crate::read::annotations::ReadsState;
 use crate::read::chrome::ChromeState;
@@ -32,6 +32,7 @@ use crate::read::render::RenderState;
 use crate::read::view::{View, ViewInputs};
 use crate::services::authority::AuthorityState;
 use crate::services::events::Events;
+use crate::services::file_picker::InstalledPicker;
 use crate::services::lending::Lending;
 use crate::services::store::StoreState;
 use crate::tools::ghost::GhostState;
@@ -60,7 +61,8 @@ pub struct Core {
     pub(crate) store: StoreState,
     pub(crate) tools: ToolsState,
     pub(crate) behaviors: RefCell<Vec<Rc<dyn Behavior>>>,
-    pub(crate) file_picker: RefCell<Option<FilePickerProvider>>,
+    /// The document's own file picker, while one is installed.
+    pub(crate) file_picker: RefCell<Option<InstalledPicker>>,
     pub(crate) authority: AuthorityState,
     pub(crate) reads: ReadsState,
     pub(crate) chrome: ChromeState,
