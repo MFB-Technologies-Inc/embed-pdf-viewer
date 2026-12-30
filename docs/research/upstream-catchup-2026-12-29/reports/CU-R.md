@@ -17,11 +17,12 @@ and git merged it: 53 rules, every rule heading of both parents present, upstrea
 `own-appearance-generator`. The fork's delta against upstream is the same 22 files plus the new sync
 record, `docs/embedpdf/syncs/2026-12-29-66a4f21c7.md`. `public/` is identical to upstream's.
 
-The range is 21 commits: #143, #164, #165. Two functions behave differently with an unchanged
-prototype, which later tasks may meet in tests:
+The range is 21 commits: #143, #164, #165. Three functions behave differently with an
+unchanged prototype, which later tasks may meet in tests:
 
 - `EPDFForm_CreateField` gives a field its family's flags; a parent's `/Ff` no longer shows through.
-  `EPDFForm_AttachWidget` refuses a widget that `/Fields` lists, even without an `/FT`.
+- `EPDFForm_AttachWidget` refuses a widget that `/Fields` lists, even without an `/FT`
+  (`IsUnattachedWidget`, `fpdfsdk/epdf_form.cpp:2673-2687`).
 - `EPDFSig_Prepare` gives a signed box without `/Resources` a new appearance stream, so it can use
   one more object number. A document timestamp leaves its widget alone. New form field appearances
   all carry `/Resources`, so bytes and object contents differ from the old runtime's.
@@ -123,10 +124,11 @@ export LD_LIBRARY_PATH=/workspaces/pdfium/lib/linux-arm64/lib
 cargo test -p <crate>
 ```
 
-Wasm payload, run from a checkout that has these scripts:
+Wasm payload, run from a checkout that has these scripts (`CARGO_TARGET_DIR` is required):
 
 ```bash
-bash docs/research/upstream-catchup-2026-12-29/scripts/wasm-payload.sh <checkout> [out-dir]
+CARGO_TARGET_DIR=/workspaces/target-<track> \
+  bash docs/research/upstream-catchup-2026-12-29/scripts/wasm-payload.sh <checkout> [out-dir]
 ```
 
 `compile.esm.sh` ignores `PDF_RUNTIME_LIB_DIR` and reads the checkout's `build/libpdfium`, so the
@@ -151,3 +153,38 @@ the old slices. On the Mac: the build folder above (4.5 GB, with a runtime workt
 `apple/runtime`) and the branch in `~/repos/embed-pdf-runtime`. The container worktree is
 `/workspaces/wt/runtime-docs`, branch `research/catchup-2026-12-29-runtime-docs`. CU-CLEAN can remove
 all of them.
+
+## Fixes after review
+
+1. The sync record now names three functions, `EPDFForm_AttachWidget` among them. Docs-only runtime
+   commit `6e4d9fffdb6079daa61789b36a8ff6d281db0498` on top of `50b3b31de`; `git diff --name-only
+   50b3b31de HEAD` lists only `docs/embedpdf/syncs/2026-12-29-66a4f21c7.md`. The pin and every slice
+   stay at `50b3b31de`. The Mac's branch has the commit too. This report's count is corrected above.
+2. `wasm-payload.sh` resolves the out-dir before it changes folder, and `CARGO_TARGET_DIR` and
+   `ARCHIVE` with it, which had the same fault.
+3. `wasm-payload.sh` has no default for `CARGO_TARGET_DIR`.
+4. The C probe is committed as `scripts/link-probe/probe.c`, with its commands in `link-probe.sh`. It
+   is a rewrite: the first one was deleted, and did not check the refused second call.
+
+`CARGO_TARGET_DIR` unset:
+
+```
+$ env -u CARGO_TARGET_DIR bash $N/wasm-payload.sh .
+wasm-payload.sh: set CARGO_TARGET_DIR to this worktree's target folder, for example /workspaces/target-<track>
+rc=1
+```
+
+A relative out-dir, run from `/tmp` with `CARGO_TARGET_DIR=/workspaces/target-runtime`:
+`wasm-payload.sh /workspaces/wt/runtime-docs cur-out` exits 0, "all 1073 bound functions match their
+bindings", and the payload is in `/tmp/cur-out`. The payload, the target folder and the regenerated
+`pdf-functions.generated.ts` were removed or restored after.
+
+The link probe, `link-probe.sh <lib-root> <target>`:
+
+```
+wasm32 (dev container, emcc 3.1.72, node)   links   first=1 second=0 widget=5 fields=1 widgets=1   rc=0
+darwin-static-arm64 (Mac)                   links   first=1 second=0 widget=5 fields=1 widgets=1   rc=0
+darwin-static-x64 (Mac, Rosetta)            links   first=1 second=0 widget=5 fields=1 widgets=1   rc=0
+ios-arm64 (Mac)                             links   not run                                        rc=0
+ios-sim-arm64 (Mac)                         links   not run                                        rc=0
+```
