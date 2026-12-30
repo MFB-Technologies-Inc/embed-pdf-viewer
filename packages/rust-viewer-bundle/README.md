@@ -39,6 +39,11 @@ pnpm --filter @mfb/embedpdf-rust-viewer build:all      # eval bootstrap + Rust w
 pnpm --filter @mfb/embedpdf-rust-viewer pack:tarball   # -> packages/rust-viewer-bundle/*.tgz
 ```
 
+`pnpm --filter @mfb/embedpdf-rust-viewer test:csp` runs the viewer's strict Content Security Policy
+check (`packages/viewer/main/test/strict-csp.test.ts`) on the built bundle, in Chromium. The policy
+is the one the viewer publishes, unchanged: `script-src` needs `'wasm-unsafe-eval'` for the kernel's
+wasm as it does for PDFium's.
+
 `build:all` needs the devcontainer's toolchain (wasm-bindgen-cli 0.2.127, binaryen 133) and
 `.devcontainer/setup.sh` to have run. Bump `version` before each tarball you hand out, so installs
 don't reuse a cached copy.
