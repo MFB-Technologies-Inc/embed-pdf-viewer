@@ -3401,13 +3401,15 @@ async fn stage_pdf_copy(
 
 /// `stagePictures`: a picture of each page, drawn by the print rules at
 /// `dpi`. The TypeScript awaits the image's `blob()` as one more turn; the
-/// engine here answers the PNG itself.
+/// engine here answers the PNG itself. A picture the host holds is the
+/// printer's from `stage()` on, which hands it back; one that no printer gets,
+/// as a later page failed or the print was cancelled, goes back here.
 async fn stage_pictures(
     job: &PrintJob,
     printer: &Rc<dyn HostPrinter>,
     dpi: crate::print::PrintDpi,
 ) -> Result<Rc<dyn StagedPrint>, Error> {
-    let mut sheets = Vec::with_capacity(job.pages.len());
+    let mut sheets = UnstagedSheets(Vec::with_capacity(job.pages.len()));
     for page in &job.pages {
         let pon = PageRef::from_json(&page_ref_of(page)).map(|r| r.page_object_number);
         let options = job.with_layers(serde_json::json!({
@@ -3422,14 +3424,23 @@ async fn stage_pictures(
         )
         .await?;
         let size = |axis: &str| page.get("size").and_then(|s| s.get(axis)).and_then(Value::as_f64);
-        sheets.push(PrintSheet {
+        sheets.0.push(PrintSheet {
             image,
             width_pt: size("width").unwrap_or(0.0),
             height_pt: size("height").unwrap_or(0.0),
         });
-        job.progress(sheets.len());
+        job.progress(sheets.0.len());
     }
-    printer.stage(sheets, job.stage_options()).await
+    printer.stage(std::mem::take(&mut sheets.0), job.stage_options()).await
+}
+
+/// Pictures drawn for a printer that does not have them yet.
+struct UnstagedSheets(Vec<PrintSheet>);
+
+impl Drop for UnstagedSheets {
+    fn drop(&mut self) {
+        self.0.iter().for_each(|sheet| crate::bytes::release_host(&sheet.image));
+    }
 }
 
 /// `restage(as, signal)`: stage the print again, as `quality`, in place of

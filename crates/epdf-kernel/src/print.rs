@@ -64,7 +64,9 @@ pub struct PrintOptions {
 
 /// `PrintSheet`: one printed sheet, a picture of a page and the page's size
 /// on paper. `image` is the page's PNG as the engine answers
-/// `page.render.image` (the TypeScript hands over its `blob()`).
+/// `page.render.image` (the TypeScript hands over its `blob()`). The sheet is the printer's from
+/// [`HostPrinter::stage`] on, so one that holds a value of the host's own (`{"$host": n}`) hands it
+/// back ([`release_host`](crate::bytes::release_host)) once it has read it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PrintSheet {
     pub image: Value,
