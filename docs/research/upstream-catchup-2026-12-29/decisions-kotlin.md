@@ -12,15 +12,17 @@ be two classes, and one with an interface whose method does nothing counts as do
 
 ### CU-KT-D2: the app's function returns the answer
 
-`saveFile` and `pickFile` suspend, and the app never sees a completion. The adapter answers it on every path and closes
+`saveFile` returns a `SaveOutcome`, and `pickFile` a file or `null`. Both suspend, and the app never sees a completion. The adapter answers it on every path and closes
 it with `use`, so an unanswered one doesn't wait for the garbage collector. The calls run in a scope that nothing
 cancels: a file being written when the viewer closes is still written to its end. The cost: a `saveFile` that never
 returns holds up every later save of that document, and the wrapper can't end it.
 
-### CU-KT-D3: a `withTimeout` that ran out isn't a cancel
+### CU-KT-D3: only a returned `CANCELLED` is the user's cancel of a save
 
-`TimeoutCancellationException` is a `CancellationException`, which would mean that the user cancelled. The adapter turns it into
-`operation-failed`. Otherwise a save that gave up would look like a choice, and the app would show no error.
+Everything `saveFile` throws fails the save. Rust reads the code `operation-cancelled` as a cancel, so a `CancellationException`, a
+`withTimeout` that ran out and a `PdfException` with that code cross as `operation-failed` with their own message. Otherwise
+a save whose scope ended would look like a choice, and the app would show no error. The cost: an app that already throws
+for a cancel in its picker has to return one here. `pickFile` keeps the exception as a cancel, except for the timeout.
 
 ### CU-KT-D4: `openUri` and `alert` hold their thread until the app is done
 
@@ -35,6 +37,10 @@ cross to Kotlin. The guide says so.
 `sign`, `finish`, `setSigner` and `setCommandsPlatform` got one more argument each. Source that calls them compiles unchanged.
 The cost: code compiled against the last release has to be compiled again, because the JVM signatures changed. The generated
 records and enums change in the same release, so keeping the old signatures would have saved nobody the rebuild.
+
+Kotlin's defaults don't reach Java. `setSigner` and `setCommandsPlatform` are plain functions and have `@JvmOverloads`, so Java can
+leave the new argument out. `sign` and `finish` suspend: Java has to pass a `Continuation` to call them at all, and an overload for that
+would add to the API for a call the library doesn't support. The release notes list those two.
 
 ### CU-KT-D6: half a surrogate pair in a claim is `invalid-input`
 
@@ -66,3 +72,11 @@ The other setters of the viewer do the same. An activity that takes its platform
 
 It does for a `ViewerFilePicker` what `AnnotationPickedFile(resolver, uri)` does for the annotation tools, with the same size limit.
 Swift has no such function, so `kotlin-api-coverage.json`, whose members are Swift's, doesn't list it.
+
+### CU-KT-D12: text from an app is made well formed before it crosses
+
+The generated encoder throws for half a surrogate pair. In an answer to the viewer that left the save unanswered, and every later save of
+the document waited for it. `HostFailure(error)` and the text of every reported exception now carry U+FFFD instead, and so do a
+picked file's name and type, from a `ViewerFilePicker` or an `AnnotationFilePicker`. An error whose `message` itself throws gets a fixed text. A claim
+is different (CU-KT-D6): it is signed, so it is refused and not changed. A sync checkpoint is refused too, with
+`storage-unavailable`, because a changed one would be wrong data.
