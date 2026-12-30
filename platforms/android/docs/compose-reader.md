@@ -70,7 +70,7 @@ PdfReader(
     model,
     Modifier.fillMaxSize(),
     tools = listOf(ToolId.POINTER, ToolId.HIGHLIGHT, ToolId.NOTE, ToolId.INK),
-    // The reader never opens a web link itself. The address comes from the PDF: check it first.
+    // Without a ViewerUriOpener, opening is the app's job. The address comes from the PDF: check it first.
     onLinkActivation = { activation ->
         if (activation is LinkActivationUri) openLink(context, activation.uri)
     },
@@ -403,10 +403,9 @@ stage setting along with the place, and isn't serializable. While the document s
 it and `applyViewState(view)` puts the settings and the place back. The [responsive rules](viewing.md#fit-the-layout-to-the-window) that match then
 apply again on top.
 
-> Important: With the `actions` plugin, a PDF's own opening action can move the view after yours. By default it
-> waits for a [UI handler](links-and-actions.md#know-when-actions-run-by-themselves) or the first action
-> the user sets off, so a tap on a button can take them away from the place you restored. If your app always
-> decides where a document opens, set `openSequence = OpenSequence.OFF`.
+> Note: With the `actions` plugin, a PDF's own [opening action](links-and-actions.md#know-when-actions-run-by-themselves)
+> runs when the first page shows. It doesn't move a view you restored: the place you or the user chose stays. An opening
+> action can still do other things, such as fill in a field. Set `openSequence = OpenSequence.OFF` if it shouldn't run at all.
 
 Key the position by document. A page index stops matching once pages are added, moved or removed
 before it. If the user can change stage settings, such as the page layout, store the ones you

@@ -2,7 +2,8 @@
 
 A PDF can point your user at a web address, another file or a program, and it can carry actions
 that run when a page opens or a button is pressed. The viewer moves inside the document by itself.
-Everything that would leave it comes to your app, which decides. This guide covers both, and ends
+Everything that would leave it comes to your app, which decides: through a
+[`ViewerUriOpener`](#open-every-address-in-one-place), or as an outcome you handle. This guide covers both, and ends
 with [every network request the packages can make](#know-every-network-request).
 
 ## Open links safely
@@ -66,6 +67,26 @@ fun AskBeforeOpening(address: String?, onOwnPage: (Uri) -> Unit, onDone: () -> U
 ```
 
 An address such as `/help` is relative to where the PDF came from, which nothing here knows, so let it open nothing.
+
+### Open every address in one place
+
+Give the viewer a `ViewerUriOpener`, and it hands over each address the user follows, in a link, a bookmark or an action,
+once. You need no reader callback and no actions handler for it. [`AppPlatform`](opening-and-saving.md#save-through-your-app)
+is one that also saves and picks files:
+
+<!-- sample: Platform.kt#set-platform -->
+```kotlin
+// Once, before the first open. The viewer keeps it until you set another one or null.
+viewer.setPlatform(platform)
+```
+
+The `address` is whole, `https://www.example.com` where the PDF says `www.example.com`, and its scheme is `http`, `https`,
+`mailto` or `tel`. The viewer passes no other on. It's still the PDF's choice, so ask first if your users open files from strangers.
+Calls come one at a time, and the next address waits until yours returns.
+
+With an opener set, a plain link and a bookmark report `LinkActivationOpenedUri` instead of `LinkActivationUri`. Don't open that
+one yourself, or it opens twice. An exception you throw is reported by `observeReportedErrors()` as `openUri failed`, without your
+message, so log it in the opener.
 
 ## Read the links on a page
 
@@ -150,6 +171,7 @@ Without a reader, handle each outcome:
 when (val outcome = viewer.link(document).activate(link)) {
     is LinkActivationRevealed -> {} // the stage has already scrolled there
     is LinkActivationUri -> openLink(context, outcome.uri)
+    is LinkActivationOpenedUri -> {} // your ViewerUriOpener has it: don't open it again
     is LinkActivationNamed -> println("the link asks for ${outcome.name}")
     is LinkActivationDestination -> println("show ${outcome.destinationJson} yourself")
     is LinkActivationReported -> println("not followed: ${outcome.targetJson}")
@@ -163,6 +185,7 @@ when (val outcome = viewer.link(document).activate(link)) {
 | `LinkActivationRevealed` | the pages scrolled to the target | nothing |
 | `LinkActivationDestination` | the target is in this document, but no `stage` plugin can show it | go to `destinationJson` in your own view |
 | `LinkActivationUri` | nothing | [check the address](#open-links-safely) and open it |
+| `LinkActivationOpenedUri` | your [`ViewerUriOpener`](#open-every-address-in-one-place) got the address | nothing |
 | `LinkActivationNamed` | nothing | carry out `name`, such as `NextPage` or `Print`, if you want to |
 | `LinkActivationReported` | nothing | tell the user, or ignore it |
 | `LinkActivationDispatched` | the link's action went to the actions plugin | nothing here: see [below](#decide-what-a-pdf-may-do) |
@@ -189,7 +212,7 @@ What the link points at decides the outcome. `targetJson` is a `PageLinkTarget`:
 |---|---|
 | a place in this document | `LinkActivationRevealed` or `LinkActivationDestination` |
 | a page this document doesn't have | `LinkActivationReported` |
-| a web address | `LinkActivationUri` |
+| a web address | `LinkActivationUri`, or `LinkActivationOpenedUri` with a [`ViewerUriOpener`](#open-every-address-in-one-place) |
 | a named action | `LinkActivationNamed` |
 | another PDF, a program to launch, a script, an unknown kind | `LinkActivationReported`, never followed |
 
@@ -285,10 +308,11 @@ closes.
 | next, previous, first or last page (`named`) | `ALLOW` | `ALLOW` | `ALLOW` |
 | show or hide fields (`hide`), reset a form (`resetForm`) | `ALLOW` | `ALLOW` | `ALLOW` |
 | run a script (`javascript`), once you've [turned scripts on](plugins.md#enable-pdf-javascript) | `ALLOW` | `ALLOW` | `ALLOW` |
-| open a web address (`uri`) | `ADAPTER` | `REPORT` | `REPORT` |
-| print (`print`), send a form (`submitForm`) | `ADAPTER` | `BLOCK` | `BLOCK` |
+| open a web address (`uri`) | `ALLOW` | `REPORT` | `REPORT` |
+| print (`print`), send a form (`submitForm`) | `ALLOW` | `BLOCK` | `BLOCK` |
+| show a script's message (`alert`) | `ALLOW` | `ALLOW` | `REPORT` |
 
-`ALLOW` runs it, and `ADAPTER` hands it to your app. `REPORT` stops it with an
+`ALLOW` runs it, and `ADAPTER` hands it to your app alone. Addresses, prints and forms leave the viewer, so `ALLOW` gives those to your app too. `REPORT` stops it with an
 [event](#watch-what-actions-do), and `BLOCK` stops it silently. Launching a program, opening another
 PDF, playing sound or video and importing form data never run, whatever the policy says.
 
@@ -319,20 +343,23 @@ viewer.actions(document).updatePolicy(
 )
 ```
 
-There's no `ASK`. Leave the row on `ADAPTER` and ask in your handler, which can do nothing.
+There's no `ASK`. Leave the row as it is and ask in your handler, which can do nothing.
 
-There's no row for a script's alerts either. Every one reaches your handler, also from a script that runs as the document opens or a
-pointer moves, so drop the ones nobody asked for by their `origin`, and by a `phase` of `BOOT`, as in the
+The `alert` row decides for a [`ViewerAlertPresenter`](opening-and-saving.md#save-through-your-app). With the default, it gets no message
+from the document's own opening. A UI handler with an `alert` gets every message, whatever the row says, also from a script that runs as the document opens or a
+pointer moves. So drop the ones nobody asked for by their `origin`, and by a `phase` of `BOOT`, as in the
 [sample below](#handle-web-links-alerts-and-print). A field's own script that runs because someone entered a value counts as `USER`.
-`setUiHandler(handler, ActionUiSupport(alert = false))` drops them all, and no event reports a dropped one.
+With `setUiHandler(handler, ActionUiSupport(alert = false))` the handler gets none, and the messages go to an earlier handler or to the
+presenter. To drop them all, also set the `alert` row to `BLOCK`.
 
 What decides about the other things a script asks for:
 
 | A script asks to | What decides |
 |---|---|
 | Send the form | The `submitForm` row |
-| Print | The `print` row, except for a form field's own script, below |
-| Go to a page | Nothing: it reaches `gotoPage` in your handler |
+| Print | Your handler, by the request's `origin` and `phase`. The `print` row doesn't stop it |
+| Go to a page | `gotoPage` in your handler, which gets every request. Without one the `goto` row decides, and the stage goes there |
+| Show a message | `alert` in your handler, which gets every one. Without one the `alert` row decides |
 | Hide or reset fields | The `javascript` row that let the script run, not `hide` or `resetForm` |
 
 To keep scripts for clicks but not run the document's own as it opens, block their `lifecycle` column:
@@ -348,8 +375,7 @@ Pass the same patch as `policy` in `ActionsConfig` to have it in place from the 
 run before the first later script, so the functions they define are there.
 
 The rows don't cover the scripts of form fields, which check, format and calculate values. With
-JavaScript on, those run even when `javascript` is `BLOCK`, and a `print()` in one of them reaches your
-handler even when `print` is `BLOCK`. A form it sends does follow the `submitForm` row. To stop them
+JavaScript on, those run even when `javascript` is `BLOCK`. A form one of them sends does follow the `submitForm` row. To stop them
 when a value is written, set `validation` to `FormValidation.NONE` in the
 [form settings](forms-and-signatures.md#change-how-fields-look-and-what-can-be-filled-in). Totals then aren't
 calculated and dates aren't checked, and `validateValues()` still runs the scripts. To stop field scripts
@@ -374,13 +400,15 @@ Both runs are blocked, the click without a word and the document's own with a di
 
 ### Handle web links, alerts and print
 
-The plugin opens no browser and shows no dialog. What the document asks for reaches your app like this:
+The plugin opens no browser and shows no dialog. To open addresses and show messages, a
+[`ViewerPlatform`](opening-and-saving.md#save-through-your-app) for the whole viewer is enough. A UI handler is for one document. It goes
+first, prints, and says who asked. What the document asks for reaches your app like this:
 
 | The document wants to | What the viewer does by itself | Do it your way | Turn it off |
 |---|---|---|---|
-| Open a website | Nothing | `openUri`, or `onLinkActivation` for a plain link | `BLOCK` in the `uri` row, and do nothing in `onLinkActivation` |
-| Show a script's alert | Nothing | `alert` | `ActionUiSupport(alert = false)`, or no JavaScript |
-| Print | Nothing | `print` | `BLOCK` in the `print` row, or a scope without `doc.print` |
+| Open a website | Gives it to your `ViewerUriOpener`, or does nothing | `openUri`, or `onLinkActivation` for a plain link | `BLOCK` in the `uri` row, and no opener |
+| Show a script's alert | Gives it to your `ViewerAlertPresenter`, or does nothing | `alert` | `BLOCK` in the `alert` row and a handler without `alert`, or no JavaScript |
+| Print | Nothing | `print` | A scope without `doc.print`, or a `print` that does nothing. `BLOCK` in the `print` row stops only the document's Print actions, not a script |
 | Send a form | Collects the values | An [`ActionSubmitHandler`](#take-a-form-submission) | No handler, or `BLOCK` in the `submitForm` row |
 | Act as it opens | Runs it | [`openSequence`](#know-when-actions-run-by-themselves) and the `lifecycle` column | `OpenSequence.OFF` |
 
@@ -403,12 +431,14 @@ class AppActionHandler(
 
     override fun alert(message: String, options: ActionAlertOptions) {
         // A script can also call this as the document opens, or as a pointer passes over a field.
-        // The document's own scripts can wait for the first click, and then only the phase tells.
+        // The document's own scripts can run at a click, and then only the phase tells.
         if (options.origin == ActionOrigin.USER && options.phase == ScriptPhase.USER) main.post { showMessage(message) }
     }
 
     override fun print(context: ActionUiContext?) {
-        main.post { printDocument() }
+        // No context: a Print action that the `print` row let through. Otherwise a script asks, whatever the row says.
+        val byUser = context == null || (context.origin == ActionOrigin.USER && context.phase == ScriptPhase.USER)
+        if (byUser) main.post { printDocument() }
     }
 
     // Zero-based, and whatever number the script gave: check it against the page count.
@@ -425,19 +455,22 @@ val registration = viewer.actions(document).setUiHandler(handler)
 ```
 
 An address that reaches `openUri` has already passed the plugin's own check: `http`, `https`,
-`mailto` and `tel` go through, an address with no scheme counts as `https`, and anything else is
-stopped. It's still the PDF's choice, and it arrives as the PDF wrote it, so `openLink` opens nothing
-for `example.com`. Put `https://` in front first if you want such links to work. A handler that throws
+`mailto` and `tel` go through, and anything else is stopped. `www.example.com` and `//example.com` arrive with `https:` in
+front. Any other address without a scheme, such as `example.com`, is refused. It's still the PDF's choice. A handler that throws
 fails the action. A bookmark's address and a button's come here like a link's. The options hold the `origin`, and `isMap` for a link that wants the point that was
-tapped. They don't name the document, so keep it in the handler you make for each one. A second `setUiHandler` replaces the first, whose
-`unregister()` then does nothing.
+tapped. They don't name the document, so keep it in the handler you make for each one.
+
+Handlers stack. A second `setUiHandler` goes first and leaves the one before in place, and what the second doesn't support goes on
+to it. To replace a handler, call `unregister()` on its registration. `setUiHandler(null)` takes all of them out and turns off what the
+viewer does by itself for this document until you unregister that. A `ViewerPlatform` still runs.
 
 An alert's text comes from the PDF, and so does the `title` in its options. Show them as plain text, and say in the dialog that the document sent them. The
 options also have an `icon` number, the `phase` and the `origin`. The script runs on, so a second alert can come while the first is open: queue them.
 Other text from the file is plain text too, such as titles and comments. Escape it before you put it in a `WebView`.
 
-`print` is called for a print action and for a script's `print()`, and only when the document
-[allows printing](permissions.md). There's no printing in the packages, so give the saved bytes to a
+`print` is called for a print action and for every script's `print()`, and only when the document
+[allows printing](permissions.md). For a print action the `context` is `null`, and the `print` row has already let it through, so print. For a
+script, look at the `context`: a person asked only when `origin` and `phase` are both `USER`. There's no printing in the packages, so give the saved bytes to a
 [print adapter of your own](opening-and-saving.md#share-or-print-a-copy), which may print without the annotations. When your own button prints, save first, then hand the bytes to Android's
 print service inside `runDocumentVerb(DocumentVerb.PRINT) { … }`. The document's before-print and
 after-print actions run around the block. What the before-print action changes isn't in the bytes you
@@ -484,7 +517,8 @@ Each `FormSubmissionEntry` has the field's full `name` and its `value` as it was
 `FormSubmissionValueValues` for a list with several choices, or `FormSubmissionValueNameOnly`.
 
 `method`, `format` and `charSet` say how the PDF wants the data sent. Without a handler the action
-is blocked and reports `NO_SUBMIT_SINK`.
+is blocked and reports `NO_SUBMIT_SINK`, unless something collects `observeSubmits()` of the document's `FormCapability`. That flow
+only tells you what was submitted. Its `url` is as unchecked as the one above.
 
 ## Run an action from code
 
@@ -579,22 +613,23 @@ always runs its action.
 
 | Trigger | Runs when | Turn it off with |
 |---|---|---|
-| opening | the document opens | `openSequence = OpenSequence.OFF` |
+| opening | the document opens | `openSequence = OpenSequence.OFF`, or `TriggerGates(document = false, …)` |
 | document | it closes, saves or prints | `TriggerGates(document = false, …)` |
 | page | a page opens, closes, appears or disappears | `TriggerGates(page = false, …)` |
 | annotation | a pointer enters, leaves or presses it, or focus moves | `TriggerGates(annotation = false, …)` |
 
-`openSequence` sets when a document's opening actions run. `AUTO`, the default, waits for the first
-UI handler, or for the first action the user sets off, such as a press on a button. Scrolling and zooming
-don't count. If they're still waiting when you save, print through `runDocumentVerb` or call
+`openSequence` sets when a document's opening actions run. `AUTO`, the default, runs them when the stage first shows
+a page, which is usually as soon as the document is on screen. A UI handler, or an action the user sets off, such as a press on a
+button, starts them too if it comes first. Scrolling and zooming don't count. If they're still waiting when you save, print through `runDocumentVerb` or call
 `prepareClose()`, they run before that, unless the document triggers are off. A plain `close` drops them. `HEADLESS` runs them at once, and `OFF` never does. Page
 actions wait for the opening ones.
 
-The document goes to its opening page first, and then runs its other opening actions, once. What a rule stopped then doesn't run after you loosen the rule: open the
+The document goes to its opening page first, unless you or the user already chose one, and then runs its other opening actions, once. What a rule stopped then doesn't run after you loosen the rule: open the
 document again. An `openSequence` changed with `updateSettings` reaches the documents whose opening actions haven't run yet, and one opened under
 `OFF` counts as run. An opening script that fills a field is an edit, so a document can have unsaved changes before the user did anything.
 
-A PDF that prints itself, such as a shipping label, needs this in the config, and your UI handler set right after the open:
+A PDF that prints itself, such as a shipping label, needs two things in place before the stage shows its first page: this rule in the
+config, and a handler that prints. The opening runs once, and a print that finds no handler is dropped.
 
 <!-- sample: LinksAndActions.kt#self-print -->
 ```kotlin
@@ -603,15 +638,43 @@ val config = ActionsConfig(
 )
 ```
 
-Every document of that viewer can then print by itself, so use it only for files of your own. If a script does the printing, turn JavaScript on too.
+The handler of the [sample above](#handle-web-links-alerts-and-print) drops a print that a script asks for as the document opens. This
+one prints it too:
 
-An opening action often goes to a page, and it does so whenever it runs, also after your app has [put the
-reader back where they were](compose-reader.md#return-to-where-the-reader-was). Setting a UI handler starts the
-opening actions but doesn't wait for them. So get `val actions = viewer.actions(document)` first, then start
-collecting `actions.observeEvents()` with `launch(start = CoroutineStart.UNDISPATCHED)`. Don't call `viewer.actions`
-inside that block: it suspends, and you could miss the event. Then set the handler, and restore the place after
-`ActionsEventOpenSequenceCompleted`. Or use `OFF`, which leaves the place alone and doesn't hold up the page
-actions.
+<!-- sample: LinksAndActions.kt#self-print-handler -->
+```kotlin
+/** Prints what the document asks for, also as it opens. Only for files of your own. */
+class SelfPrintHandler(private val printDocument: () -> Unit) : ActionUiHandler {
+    private val main = Handler(Looper.getMainLooper())
+
+    override fun print(context: ActionUiContext?) {
+        val byUser = context == null || (context.origin == ActionOrigin.USER && context.phase == ScriptPhase.USER)
+        val byDocument = context?.origin == ActionOrigin.LIFECYCLE // a script that runs as it opens, say
+        if (byUser || byDocument) main.post { printDocument() }
+    }
+
+    override fun openUri(uri: String, options: ActionUriOptions) {}
+    override fun alert(message: String, options: ActionAlertOptions) {}
+    override fun gotoPage(page: Double, context: ActionUiContext) {}
+}
+```
+
+<!-- sample: LinksAndActions.kt#install-self-print -->
+```kotlin
+// Before anything shows the document: the opening runs once, as soon as its first page is on screen.
+viewer.actions(document).setUiHandler(
+    handler,
+    ActionUiSupport(openUri = false, alert = false, gotoPage = false),
+)
+```
+
+`PdfReader` shows the pages as soon as it can, so hold it back: open the document in your model, wait for `Phase.Ready`, set the handler on
+its session's `viewer` and `document`, and only then put `PdfReader` on screen. Every document of that viewer can then print by itself, so use the rule and the handler only for files of your own. If a script does the
+printing, turn JavaScript on too.
+
+An opening action often goes to a page. A page that you or the user chose stays all the same, and so does a place you
+[put the reader back to](compose-reader.md#return-to-where-the-reader-was): the opening's own page change is then reported as `inert`.
+`ActionsEventOpenSequenceCompleted` says when the opening actions have run. Page actions wait for them, except under `OFF`.
 
 Page events come from the stage plugin. Without it, as in an app that draws its own page images, a page's
 actions don't run, and nothing says so. Report the events yourself with `dispatch`. This suspend function's
@@ -652,7 +715,7 @@ Check every web address before you open it, as [above](#open-links-safely).
 
 Leave scripts off unless your documents need them. They're off by default, and a script engine isn't
 in the main package. With them [on](plugins.md#enable-pdf-javascript), a script can change fields and
-annotations, and ask your handlers to go to a page, print, show an alert or send a form. It can't read
+annotations, go to a page, and ask your app to print, show an alert or send a form. It can't read
 files or make a request itself: `app.launchURL`, `doc.getURL` and `doc.mailDoc` are blocked and
 reported. A script has 50 ms by default, and all the scripts of one form write share it, but the
 memory and stack budgets aren't enforced on Android, only the sandbox's own limits. `OpenSequence.OFF`
@@ -664,7 +727,9 @@ a flaw in your app.
 
 A script can also read who the user is. It gets the id and the display name from the viewer's
 `identity`, the id twice when there's no name, or empty text without an identity. The organization and
-email are empty unless you set them here. Replace the name and id if a document shouldn't know them:
+email are empty unless you set them here. Replace the name and id if a document shouldn't know them. You can do that only once the
+document is open, and a script that runs as it opens may have read them by then. So for documents you don't trust, also set
+`openSequence = OpenSequence.OFF`, or give the viewer an `identity` that says nothing:
 
 <!-- sample: LinksAndActions.kt#script-identity -->
 ```kotlin

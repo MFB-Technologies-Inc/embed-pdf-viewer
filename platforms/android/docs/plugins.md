@@ -268,10 +268,11 @@ class AppCommandsPlatform(
 `saveFile` gets the document as a PDF from `document:download`, and a picture of part of a page from
 `snapshot:save`. Look at `contentType` before you store the bytes as the document: it's
 `application/pdf` for the first and `image/png` for the second. Nothing says which document they came
-from, so with several open, save from your own code with `viewer.save(document)` instead. The `fileName` is the document's name with `.pdf` added when it's missing, or
-`document.pdf` without a name. A snapshot's is the name without `.pdf` and the page number, such as `Report p2.png`. `saveFile` also
-can't report a failure. The command counts as done once it returns, so tell the user yourself when your
-write fails.
+from, so with several open, use a [`ViewerFileSaver`](opening-and-saving.md#save-through-your-app), which does say it. The `fileName` is the document's name with `.pdf` added when it's missing, or
+`document.pdf` without a name. A snapshot's is the name without `.pdf` and the page number, such as `Report p2.png`. When `saveFile` throws,
+the command fails with your error and the document keeps its unsaved changes. Returning counts as saved. The sample returns before
+anything is written, so it suits an app that tells the user itself when the write fails. For a save that takes time, or that the user may cancel, give the
+viewer a `ViewerFileSaver`, and call `setCommandsPlatform(platform, savesFiles = false)` so that this object only serves the clipboard.
 
 `copyImage` shares the picture through the `FileProvider` from [Share or print a copy](opening-and-saving.md#share-or-print-a-copy), since the clipboard holds an address and not the
 picture.
@@ -362,8 +363,8 @@ in an editor matches `annotation:delete`. When it's `true`, no command matches a
 [Run commands from a hardware keyboard](commands-and-tools.md#run-commands-from-a-hardware-keyboard)
 shows the whole handler.
 
-> Important: Without `setCommandsPlatform`, a copy throws `invalid-input`, and `document:download`
-> and `snapshot:save` throw `unsupported`.
+> Important: Without `setCommandsPlatform`, a copy throws `invalid-input`. `document:download`
+> and `snapshot:save` throw `unsupported` when there's no [`ViewerFileSaver`](opening-and-saving.md#save-through-your-app) either.
 
 ## Use JSON where the typed API stops
 

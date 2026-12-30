@@ -116,8 +116,8 @@ this, and never one in server order.
 
 Go through all of `dropped` before you retry. One result can hold a `WAITING_FULL`, which can work later, next
 to a `PERMISSION_DENIED`, which never will and which the retry may not report again. A `SyncDrop` has the
-`record` and the `reason`, not who sent it. It can be a record from an earlier call that waited until now, so
-don't take the author of this call for its sender: keep a note of who sent which change.
+`record`, the `reason`, and the `authorId` of the `SyncAuthor` it was applied as, `null` without one. It can be a record from an earlier call that waited until now, so
+take the author from there and not from this call.
 
 In rare cases `apply` throws `sync-too-complex`, when many records from someone past those limits depend on
 each other. It has applied nothing then. Go on with the next change and apply this one again later, or have

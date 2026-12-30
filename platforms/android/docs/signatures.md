@@ -68,7 +68,7 @@ the signatures, the form's fields and any page picture you hold again after a si
 
 | Option | What it does | Left out |
 |---|---|---|
-| `field` | The signature field to sign. | Required |
+| `field` | The signature field to sign. | The signature is [the document's own](#sign-without-a-field) |
 | `mark` | What the field shows: `SignatureMarkSource` bytes or a `SignatureMarkAsset` from the stamp plugin. A PDF must have exactly one page: take it out of a longer one with [`extract`](document-structure.md#split-a-pdf). | The field keeps its look |
 | `signer` | `name`, `reason`, `location` and `contactInfo`. | The name in the certificate |
 | `certify` | A certification level, `1u` to `3u`. | An ordinary signature |
@@ -87,18 +87,54 @@ You can't set the signing time: the engine writes the device's clock. The hash i
 `sign` either. It's the signer's, and `AndroidKeyStoreSigner` always uses SHA-256.
 `prepareSignature` takes a `digest` and a `subFilter`.
 
-A signature always needs a field: the library can't seal a document without one, so create a field first. To
-sign or certify with nothing to see, as with a company seal over a finished document, give the signature field
-a width and height of zero, on any page, and sign it without a `mark`. The verdict is the same. Creating
-the field takes `doc.forms.modify` beside `doc.sign`, and in a document that will have several signatures, create
-it with the other fields, before the first one.
-
-The library also can't put facts of the key holder's own in the signature, such as an email address your server
-checked (claimed attributes), and a verdict doesn't list the ones another app put there. `signer` isn't that:
-it's text from whoever has the document open.
-
 There's no callback between preparing the document and calling the key. If your app has to look at
 what is about to be signed, [sign in two steps](#sign-with-a-service-in-two-steps).
+
+### Sign without a field
+
+To sign or certify with nothing to see, as with a company seal over a finished document, leave out the `field` and the `mark`:
+
+<!-- sample: Signatures.kt#sign-without-field -->
+```kotlin
+// No field and no mark: the signature shows on no page. Needs `doc.sign`.
+val done = viewer.signatures(document).sign(
+    SignatureSignInput(signer = SignatureSignerInput(reason = "Archived")),
+)
+println("signed as ${done.signature.fieldName}") // the field made for it
+```
+
+The library makes a field that shows on no page, and the verdict is the same as for any other. It needs `doc.sign` and not
+`doc.forms.modify`. A `mark` without a field throws `invalid-input`. `prepareSignature` can leave out the field too, and `SignaturePrepared.field` then names the one made.
+
+### State the signer's email address
+
+A signature can carry facts that the key's holder states about themselves (claimed attributes), such as an email address. Give them with the signer:
+
+<!-- sample: Signatures.kt#sign-with-email -->
+```kotlin
+val done = viewer.signatures(document).sign(
+    SignatureSignInput(field = field, mark = SignatureMarkSource(mark)),
+    signer = AndroidKeyStoreSigner(alias),
+    // Asked once as the signing starts, on the viewer's thread: return at once.
+    claims = SignatureClaimsProvider { listOf(claimedEmailAddress(email)) },
+)
+```
+
+`setSigner(signer, claims)` does the same for every signature that signer makes. `sign` with `claims` and no `signer` throws `invalid-input`. `claimedText` and `claimedBytes` state any other fact, named by a dotted object identifier.
+Text with half of a surrogate pair throws `invalid-input`. If the provider throws, nothing is signed and the key isn't asked.
+
+A verdict lists what the signature states in `claimedAttributes`:
+
+<!-- sample: Signatures.kt#stated-email -->
+```kotlin
+val email = verdict.claimedAttributes.firstOrNull { it.oid == claimedEmailAddressOid() }?.text()
+// Anyone can state any address, so never show it as checked.
+val line = email?.let { "Email address stated by the signer, not verified: $it" }
+```
+
+These are the signer's own words. A valid signature proves that the holder of the key wrote them, not that they're true, and the library
+verifies none of them. Say so wherever you show one, and don't look a person up by it. `claimedAttributesProblem` says why the claims
+can't be read, and doesn't make the signature invalid.
 
 ### When a signing fails
 
@@ -428,12 +464,10 @@ answers has another digest every time, and nobody can use it to confirm a guess.
 <!-- sample: Signatures.kt#two-step -->
 ```kotlin
 val signatures = viewer.signatures(document)
-// Not cancellable, so a signing that was prepared always comes back with its id.
-val prepared = withContext(NonCancellable) {
-    signatures.prepareSignature(
-        SignaturePrepareInput(field = field, mark = SignatureMarkSource(mark), contentsSizeBytes = 32_768u),
-    )
-}
+// Cancelled here, the signing is given up. From here on it's yours to complete or cancel.
+val prepared = signatures.prepareSignature(
+    SignaturePrepareInput(field = field, mark = SignatureMarkSource(mark), contentsSizeBytes = 32_768u),
+)
 try {
     // Send `digest`, `algorithm` and `subFilter`. The answer is a detached CMS signature (DER).
     val cms = requestSignature(prepared)
@@ -460,8 +494,9 @@ try {
 
 `cancelPending()` gives up whichever signing is pending, also one that another part of your app
 prepared. Compare the id first, as the sample does. `prepareSignature` throws `conflict` when one is
-pending already, and that one isn't yours to give up. If you cancel `prepareSignature` itself, the
-signing may stay pending and you don't get its id, which is why the sample doesn't let that happen.
+pending already, and that one isn't yours to give up. If you cancel `prepareSignature` itself, the viewer gives the
+signing up. One short moment is left: a cancel that comes after the answer, but before your coroutine goes on, can leave it
+pending. `pending()` then still has it.
 
 With the Compose form layer, call `session.form?.commitDrafts()` before `prepareSignature`, or text
 still in an open editor isn't in what is signed. It doesn't throw for text the form refused or couldn't

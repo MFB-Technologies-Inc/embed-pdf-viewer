@@ -423,6 +423,137 @@ which `ACTION_OPEN_DOCUMENT` grants when the provider supports writing. Open the
 `contentResolver.openOutputStream(uri, "wt")`: the `t` truncates, so a shorter save doesn't leave
 the old file's tail behind.
 
+### Save through your app
+
+`saveDocument` saves with your app's own way of storing a file, and tells you how it ended:
+
+<!-- sample: Platform.kt#save-document -->
+```kotlin
+return try {
+    when (viewer.saveDocument(document)) {
+        SaveOutcome.SAVED -> true
+        SaveOutcome.CANCELLED -> false // the user went back, and nothing was written
+    }
+} catch (e: PdfException) {
+    println("not saved: ${e.detail}") // your saver's own error arrives here too
+    false
+}
+```
+
+After `SAVED` the viewer counts the document as saved, unless a change came in meanwhile. After `CANCELLED` or an error it keeps its unsaved
+changes. `save` gives you the bytes and can't know whether you stored them, so it never says so. `saveDocument` takes the same `mode`
+as `save`, and needs `doc.download`. Without anything that saves files it throws `unsupported`.
+
+What stores the file is a `ViewerFileSaver`, one of four parts of a `ViewerPlatform`: what your app does for the viewer outside it. Take the
+interfaces you need. The viewer finds out from them what your app does.
+
+| Interface | Used for |
+|---|---|
+| `ViewerFileSaver` | `saveDocument`, and the [`document:download` and `snapshot:save` commands](plugins.md#use-the-standard-commands) |
+| `ViewerFilePicker` | The picture for the [stamp tool](annotations.md) and other tools that need a file |
+| `ViewerUriOpener` | [Every address the user follows](links-and-actions.md#open-every-address-in-one-place) |
+| `ViewerAlertPresenter` | What a script in the document says. The words are the PDF's: show them as plain text |
+
+<!-- sample: Platform.kt#app-platform -->
+```kotlin
+/** Does for the viewer what only the app can. Leave out an interface, and the viewer knows the app doesn't do it. */
+class AppPlatform(
+    private val context: Context, // the application's: the viewer keeps this object
+    private val chooseDestination: suspend (fileName: String) -> Uri?,
+    private val choosePicture: suspend () -> Uri?,
+    private val showMessage: suspend (String) -> Unit, // returns once the message is closed
+) : ViewerUriOpener, ViewerFileSaver, ViewerFilePicker, ViewerAlertPresenter {
+    override suspend fun openUri(address: String, documentId: String?) {
+        openLink(context, address)
+    }
+
+    override suspend fun saveFile(file: ViewerFile, context: SaveFileContext) {
+        // A CancellationException says that the user cancelled. The document then stays unsaved.
+        val destination = chooseDestination(file.name) ?: throw CancellationException("no destination")
+        withContext(Dispatchers.IO) {
+            val stream = this@AppPlatform.context.contentResolver.openOutputStream(destination, "wt")
+                ?: throw IOException("can't write to the chosen file")
+            stream.use { it.write(file.bytes) }
+        }
+    }
+
+    override suspend fun pickFile(request: PickFileRequest): ViewerFile? {
+        if (request.kind != PickFileKindStamp) return null // the stamp tool's picture is all this app offers
+        val picture = choosePicture() ?: return null
+        return ViewerFile(context.contentResolver, picture)
+    }
+
+    override suspend fun alert(message: String, title: String?, documentId: String?) {
+        showMessage("This document says: $message")
+    }
+}
+```
+
+<!-- sample: Platform.kt#set-platform -->
+```kotlin
+// Once, before the first open. The viewer keeps it until you set another one or null.
+viewer.setPlatform(platform)
+```
+
+Write a file over the document only when `context.kind` is `SaveFileKindDocument`. A picture of part of a page comes to the same function.
+
+Returning from `saveFile` means that the file is stored. A `CancellationException` means that the user cancelled, and anything else you
+throw fails the save with your error. A `withTimeout` that ran out counts as an error too, not as a cancel. Saves of one document
+take turns without a time limit, so always return, and never call `saveDocument` for the same document in there: neither would end. Cancelling
+the coroutine that called `saveDocument` stops the save until your app has the file. After that only your `saveFile` ends it.
+
+The viewer lives longer than an activity, so the dialog can't belong to the platform. This class keeps the question in a `ViewModel`, and
+the composable shows Android's "Save as" screen for it. Pass `questions::ask` as `chooseDestination`:
+
+<!-- sample: Platform.kt#destination-questions -->
+```kotlin
+/** Asks where a file goes, one question at a time. Keep it beside the viewer, in a ViewModel. */
+class DestinationQuestions {
+    class Question(val fileName: String) {
+        val id: String = UUID.randomUUID().toString()
+        val answer = CompletableDeferred<Uri?>()
+    }
+
+    private val turns = Mutex()
+    private val _current = MutableStateFlow<Question?>(null)
+    val current: StateFlow<Question?> = _current.asStateFlow()
+
+    suspend fun ask(fileName: String): Uri? = turns.withLock {
+        val question = Question(fileName)
+        _current.value = question
+        try {
+            question.answer.await()
+        } finally {
+            _current.value = null
+        }
+    }
+}
+
+/** Shows the system's "Save as" screen for each question. Put it where it's always composed. */
+@Composable
+fun DestinationDialog(questions: DestinationQuestions) {
+    val question by questions.current.collectAsState()
+    // Saved, so that a rotation doesn't open the screen a second time.
+    var asked by rememberSaveable { mutableStateOf<String?>(null) }
+    val saveAs = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
+        questions.current.value?.answer?.complete(uri) // null when the user went back
+    }
+    LaunchedEffect(question) {
+        val next = question ?: return@LaunchedEffect
+        if (next.id == asked) return@LaunchedEffect
+        asked = next.id
+        try {
+            saveAs.launch(next.fileName)
+        } catch (e: ActivityNotFoundException) {
+            next.answer.completeExceptionally(e) // otherwise the save would wait for good
+        }
+    }
+}
+```
+
+While no `DestinationDialog` is composed, a save waits for it. If Android ends your process while the screen is open, the save is lost
+and leaves an empty file where the user chose to put it.
+
 ## Share or print a copy
 
 To hand the PDF to another app, write the bytes to a file and share it through a `FileProvider`,
@@ -672,7 +803,7 @@ no event this class listens for. Set the flag yourself after `repair`, `updateWi
 restyling a form box in design mode is silent too, by touch or through the annotation selection, and a
 touch makes no call you could set the flag after. So count the document as changed while design mode is
 on, and after it, until a save made with design mode off. Changes made by your own code count too, and so do those of a script the PDF runs as it opens: launch `observe` after your
-own setup if they shouldn't, or call `forget()`, which can miss the last of them. Without a [UI handler](links-and-actions.md#know-when-actions-run-by-themselves) such a script waits for the first PDF action the user sets off, such as a press on a button, or for the save, and counts all the same. Otherwise the flag errs on the side of asking. A tap that only selects an annotation counts for a user who may change it, and so do a drawing the user cancelled and a text editor that was only opened. A drawing that the save itself finishes still counts as a change after it, and so do an undo
+own setup if they shouldn't, or call `forget()`, which can miss the last of them. Such a script runs when the [stage first shows a page](links-and-actions.md#know-when-actions-run-by-themselves), and in an app without a stage at the first UI handler, at the first PDF action the user sets off, or at the save. Otherwise the flag errs on the side of asking. A tap that only selects an annotation counts for a user who may change it, and so do a drawing the user cancelled and a text editor that was only opened. A drawing that the save itself finishes still counts as a change after it, and so do an undo
 back to the saved state and what a script in the PDF changes at every save.
 
 While a polygon, polyline, callout or distance line isn't finished, `save` writes everything else and then throws, so the
