@@ -99,6 +99,7 @@ const DOCUMENTS_MEMBERS: &[&str] = &[
     "onOpenFailed",
     "onLocked",
     "onClosed",
+    "onIdChanged",
     "onActiveChanged",
     "onPagesChanged",
     "onUnsavedChangesChanged",
@@ -106,13 +107,13 @@ const DOCUMENTS_MEMBERS: &[&str] = &[
 
 /// Subscribe a scripted `$fn` listener to a lifecycle event; the outcome is
 /// the unsubscribe, as a ref.
-fn subscribe_listener(
-    hook: &epdf_kernel::event_hook::EventHookSource<Value>,
+fn subscribe_listener<T: serde::Serialize + 'static>(
+    hook: &epdf_kernel::event_hook::EventHookSource<T>,
     spec: &Value,
     h: &Harness,
 ) -> Outcome {
     let callback = h.callback(spec);
-    let off = hook.on(move |event| match callback.call(vec![event.clone()]) {
+    let off = hook.on(move |event| match callback.call(vec![json!(event)]) {
         Answer::Throws(error) => Err(error),
         _ => Ok(()),
     });
@@ -265,7 +266,6 @@ impl HarnessPlugin for DocumentsAdapter {
                 }))
             }
             "save" => Outcome::Threw(not_ported("CU-K4", "documents.save()")),
-            "onIdChanged" => Outcome::Threw(not_ported("CU-K1", "documents.onIdChanged()")),
             "downloadLayer" => Outcome::Promise(with_call_signal(arg(&args, 1), |signal| {
                 docs.save_layer_with_signal(str_arg(&args, 0), Some(signal))
             })),
@@ -328,6 +328,9 @@ impl HarnessPlugin for DocumentsAdapter {
             "allows" => Outcome::Returned(json!(
                 docs.allows(str_arg(&args, 0).unwrap_or_default(), str_arg(&args, 1))
             )),
+            "onIdChanged" => {
+                subscribe_listener(&docs.on_id_changed(), arg(&args, 0).unwrap_or(&Value::Null), h)
+            }
             "onOpened"
             | "onOpenFailed"
             | "onLocked"
@@ -467,9 +470,14 @@ fn spy(h: &Harness) -> AnyPlugin {
                     });
                     fx.cleanup_fn(move || off.call());
                 }
-                // CU-K1: observe `idChanged` here, after `closed` (`scenario.ts`).
-                // Until then its cleanup alone, for the turn it takes at destroy.
-                fx.cleanup_fn(|| ());
+                let h = h.clone();
+                let off = events.id_changed.on(move |value| {
+                    let value = scrub(&json!(value));
+                    let event = json!({"event": "idChanged", "value": value});
+                    h.0.entry.borrow_mut().document_events.push(event);
+                    Ok(())
+                });
+                fx.cleanup_fn(move || off.call());
             }
             Ok(())
         })

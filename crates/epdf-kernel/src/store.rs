@@ -565,12 +565,26 @@ impl Store {
     }
 
     pub fn set_core(&self, patch: impl FnOnce(&mut CoreState), action: &dyn Action) {
+        self.set_core_then(patch, action, || ());
+    }
+
+    /// [`set_core`](Self::set_core), with `written` run once the state has
+    /// changed and before any subscriber reads it.
+    pub(crate) fn set_core_then(
+        &self,
+        patch: impl FnOnce(&mut CoreState),
+        action: &dyn Action,
+        written: impl FnOnce(),
+    ) {
+        let hold = self.hold();
         let mut next = (*self.core()).clone();
         patch(&mut next);
         *self.core.borrow_mut() = Rc::new(next);
         self.core_revision.set(self.core_revision.get() + 1);
         self.bump();
         self.change();
+        written();
+        drop(hold);
         self.emit_action(action);
     }
 

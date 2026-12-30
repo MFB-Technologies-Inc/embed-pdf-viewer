@@ -78,12 +78,14 @@ impl KernelStatus {
 
 /// A session's phase:
 ///
-///   opening: resolving the source, opening the engine document or connecting sync
+///   opening: resolving the source, waiting for the id's previous document to close,
+///            opening the engine document or connecting sync
 ///   locked:  parked on a password; the scope already owns handle.close
 ///   bringup: creating document state and connecting plugins before publication
 ///   ready:   committed; the only phase adapters resolve capabilities in
 ///   error:   open failed after the slot was reserved; resources disposed
-///   closing: close() won; unpublished, joining the operation, disposing
+///   closing: close() won; unpublished, joining the operation, disposing; another
+///            document may take the id
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Phase {
     Opening,
@@ -259,6 +261,9 @@ struct Session {
     /// source itself is dropped: the engine may still read the host's bytes.
     held: RefCell<Option<Rc<HostHold>>>,
     phase: Cell<Phase>,
+    /// `waitsFor`: the document that had this id before, until its close has
+    /// finished (`claim_id`).
+    waits_for: RefCell<Option<Rc<Session>>>,
     handle: RefCell<Option<Rc<dyn DocumentHandle>>>,
     staged_meta: RefCell<Option<Rc<DocumentMeta>>>,
     scope: Scope,
@@ -366,9 +371,6 @@ impl Sessions {
     fn get(&self, id: &str) -> Option<Rc<Session>> {
         self.0.iter().find(|(k, _)| k == id).map(|(_, s)| s.clone())
     }
-    fn has(&self, id: &str) -> bool {
-        self.0.iter().any(|(k, _)| k == id)
-    }
     fn set(&mut self, id: String, session: Rc<Session>) {
         match self.0.iter_mut().find(|(k, _)| *k == id) {
             Some(entry) => entry.1 = session,
@@ -413,6 +415,28 @@ struct Inner {
     release_closed_sessions: bool,
     printer: Option<Rc<dyn HostPrinter>>,
     fetch: Option<Rc<dyn HostFetch>>,
+    /// `announcedActiveId`: the active document as `active_changed` last
+    /// gave it.
+    announced_active_id: RefCell<Option<String>>,
+    is_writing_core: Cell<bool>,
+}
+
+/// `isWritingCore` while a core write runs, put back when it ends.
+struct WritingCore<'a> {
+    flag: &'a Cell<bool>,
+    is_nested: bool,
+}
+
+impl<'a> WritingCore<'a> {
+    fn enter(flag: &'a Cell<bool>) -> Self {
+        WritingCore { flag, is_nested: flag.replace(true) }
+    }
+}
+
+impl Drop for WritingCore<'_> {
+    fn drop(&mut self) {
+        self.flag.set(self.is_nested);
+    }
 }
 
 /// The kernel's lifecycle events, disposed at destroy.
@@ -422,6 +446,7 @@ pub struct LifecycleEvents {
     pub open_failed: EventHookSource<Value>,
     pub locked: EventHookSource<Value>,
     pub closed: EventHookSource<Value>,
+    pub id_changed: EventHookSource<DocumentIdChanged>,
     pub active_changed: EventHookSource<Value>,
     pub pages_changed: EventHookSource<Value>,
     pub unsaved_changes_changed: EventHookSource<Value>,
@@ -435,6 +460,7 @@ impl LifecycleEvents {
             open_failed: hook(),
             locked: hook(),
             closed: hook(),
+            id_changed: EventHookSource::new(Some(report.clone())),
             active_changed: hook(),
             pages_changed: hook(),
             unsaved_changes_changed: hook(),
@@ -453,6 +479,7 @@ impl LifecycleEvents {
         ] {
             hook.dispose();
         }
+        self.id_changed.dispose();
     }
 }
 
@@ -511,15 +538,35 @@ impl Inner {
     /// Every core write goes through here so an active-tab change is observed
     /// exactly once.
     fn set_core(&self, patch: impl FnOnce(&mut CoreState), action: &dyn Action) {
-        let before = self.store.core().active_id.clone();
-        self.store.set_core(patch, action);
-        let after = self.store.core().active_id.clone();
-        if before != after {
-            self.events.active_changed.emit(&serde_json::json!({
-                "documentId": after,
-                "previousDocumentId": before,
-            }));
+        self.set_core_then(patch, action, || ());
+    }
+
+    /// `setCore(patch, written)`: also when `written` or a subscriber changes
+    /// the active tab again, the outermost write says it once, at the end.
+    /// `written` runs once the state has changed, before the store's
+    /// subscribers read it.
+    fn set_core_then(
+        &self,
+        patch: impl FnOnce(&mut CoreState),
+        action: &dyn Action,
+        written: impl FnOnce(),
+    ) {
+        let writing = WritingCore::enter(&self.is_writing_core);
+        self.store.set_core_then(patch, action, written);
+        let is_nested = writing.is_nested;
+        drop(writing);
+        if is_nested {
+            return;
         }
+        let active = self.store.core().active_id.clone();
+        if active == *self.announced_active_id.borrow() {
+            return;
+        }
+        let previous = self.announced_active_id.replace(active.clone());
+        self.events.active_changed.emit(&serde_json::json!({
+            "documentId": active,
+            "previousDocumentId": previous,
+        }));
     }
 
     fn guard_usable(&self, what: &str) -> Result<(), Error> {
@@ -588,6 +635,7 @@ impl Inner {
                 produced: RefCell::new(None),
                 held: RefCell::new(None),
                 phase: Cell::new(Phase::Opening),
+                waits_for: RefCell::new(None),
                 handle: RefCell::new(None),
                 staged_meta: RefCell::new(None),
                 scope: Scope::new(self.report.clone()),
@@ -697,6 +745,102 @@ impl Inner {
         Some(finishing)
     }
 
+    /// `finishingOf(session)`: the edits being finished under the session's
+    /// id, its own or those of the one it waits for.
+    fn finishing_of(&self, session: &Rc<Session>) -> Option<Promise<()>> {
+        self.finish_edits(session).or_else(|| {
+            let holder = session.waits_for.borrow().clone();
+            holder.and_then(|holder| self.finishing_of(&holder))
+        })
+    }
+
+    /// `claimId(session, id)`: give the session its id. An open document
+    /// keeps its own, so a second one is refused. One that is closing gives
+    /// it up: the session has its tab at once, and the engine opens its
+    /// document when that close has finished (`wait_for_close`).
+    fn claim_id(&self, session: &Rc<Session>, id: &str) -> Result<(), Error> {
+        let holder = self.sessions.borrow().get(id);
+        if holder.as_ref().is_some_and(|holder| holder.phase.get() != Phase::Closing) {
+            return Err(crate::error::plugin_error(
+                "conflict",
+                "documents",
+                format!("document already open: {id}"),
+                None,
+                None,
+            ));
+        }
+        self.sessions.borrow_mut().set(id.to_string(), session.clone());
+        let Some(holder) = holder else { return Ok(()) };
+        *session.waits_for.borrow_mut() = Some(holder.clone());
+        // Let go of the holder as soon as it has closed: its bytes are free
+        // to go.
+        let waiting = Rc::downgrade(session);
+        let closing = self.close_session(&holder).map(move |()| {
+            let closed = waiting.upgrade().and_then(|s| s.waits_for.borrow_mut().take());
+            drop(closed);
+            Ok(())
+        });
+        // The session's own close ends after that one, so the next to take
+        // the id waits for both.
+        session.scope.defer(Box::new(move || Ok(Some(closing))));
+        Ok(())
+    }
+
+    /// `if (session.waitsFor) await waitForClose(session, session.waitsFor)`:
+    /// wait for the close of the document that had the id. Closing the
+    /// session ends the wait at once.
+    async fn wait_for_close(&self, session: &Rc<Session>) -> Result<(), Error> {
+        let holder = session.waits_for.borrow().clone();
+        let Some(holder) = holder else { return Ok(()) };
+        let closing = self.close_session(&holder);
+        // Only the close is awaited: the holder's bytes go when it ends.
+        drop(holder);
+        rt::returned(Self::engine_call(session, closing, None)).await
+    }
+
+    /// `hasId(session)`: whether the session has its id. Another document
+    /// can take that of a closing one.
+    fn has_id(&self, session: &Session) -> bool {
+        self.sessions
+            .borrow()
+            .get(&session.id())
+            .is_some_and(|current| std::ptr::eq(Rc::as_ptr(&current), session))
+    }
+
+    /// `publishedOf(session)`: the session's document as the store shows it;
+    /// `None` until it's ready, and once it closed, also when its id is
+    /// another document's by then. An answer that arrives late goes through
+    /// this, never to whatever has the id.
+    fn published_of(&self, session: &Session) -> Option<Rc<DocumentMeta>> {
+        if !self.has_id(session) {
+            return None;
+        }
+        self.store.core().documents.get(&session.id()).cloned()
+    }
+
+    /// `openedResult(session)`: what `open()` and `retry()` resolve, the
+    /// document as its tab shows it, ready or locked.
+    fn opened_result(&self, session: &Session) -> Result<Value, Error> {
+        let id = session.id();
+        let core = self.store.core();
+        let document = core
+            .documents
+            .get(&id)
+            .map(|meta| DocInfo::from_meta(meta))
+            .or_else(|| core.pending.get(&id).map(DocInfo::from_pending))
+            .filter(|_| self.has_id(session))
+            .ok_or_else(|| {
+                crate::error::plugin_error(
+                    "instance-closed",
+                    "documents",
+                    format!("{id} was closed"),
+                    None,
+                    None,
+                )
+            })?;
+        Ok(serde_json::json!({ "document": document }))
+    }
+
     /// `engineCall`: await an engine or network call under the session's
     /// cancellation, retaining it so close() can abort it, and racing the
     /// cancellation so close()'s join never blocks on a call that cannot be
@@ -780,32 +924,26 @@ impl Inner {
         Ok(operation)
     }
 
+    /// Atomic ticket to real-id reconciliation: the sessions map, the store
+    /// slot, order position, and activation all move together, or not at all.
     fn rekey_session(&self, session: &Rc<Session>, next_id: &str) -> Result<(), Error> {
         let previous_id = session.id();
         if previous_id == next_id {
             return Ok(());
         }
         let core = self.store.core();
-        if self.sessions.borrow().has(next_id)
-            || core.documents.contains_key(next_id)
-            || core.pending.contains_key(next_id)
-        {
-            return Err(crate::error::plugin_error(
-                "conflict",
-                "documents",
-                format!("duplicate document id: {next_id}"),
-                None,
-                None,
-            ));
-        }
+        self.claim_id(session, next_id)?;
         self.sessions.borrow_mut().delete(&previous_id);
         *session.id.borrow_mut() = next_id.to_string();
-        self.sessions.borrow_mut().set(next_id.to_string(), session.clone());
         // A view is bound to the id it was built for (kernel.ts:537).
         session.views.borrow_mut().clear();
         if let Some(slot) = core.pending.get(&previous_id).cloned() {
             let next = next_id.to_string();
-            self.set_core(
+            let changed = DocumentIdChanged {
+                document_id: next.clone(),
+                previous_document_id: previous_id.clone(),
+            };
+            self.set_core_then(
                 |core| {
                     core.pending.shift_remove(&previous_id);
                     core.pending.insert(next.clone(), PendingMeta { id: next.clone(), ..slot });
@@ -819,7 +957,11 @@ impl Inner {
                     }
                 },
                 &core_action(CORE_ORDER_CHANGED),
+                // First of all, so whoever keeps the id has the new one when
+                // anything reads again.
+                || self.events.id_changed.emit(&changed),
             );
+            Self::checkpoint(session)?; // a listener may have closed it
         }
         Ok(())
     }
@@ -883,8 +1025,7 @@ impl Inner {
         }
         let _ = s.scope.dispose().await;
         let id = s.id();
-        let is_current = this.sessions.borrow().get(&id).is_some_and(|c| Rc::ptr_eq(&c, &s));
-        if is_current {
+        if this.has_id(&s) {
             this.sessions.borrow_mut().delete(&id);
         }
         s.views.borrow_mut().clear();
@@ -1064,7 +1205,7 @@ impl Inner {
         let Some(view) = self.refresh_view(session) else { return };
         let id = session.id();
         // Not published yet (commitReady publishes the view), or closed.
-        let Some(existing) = self.store.core().documents.get(&id).cloned() else { return };
+        let Some(existing) = self.published_of(session) else { return };
         let updated = page_meta_of(&existing, &view);
         if Rc::ptr_eq(&updated, &existing) {
             return;
@@ -1089,8 +1230,7 @@ impl Inner {
 
     fn set_unsaved_changes(&self, session: &Session, dirty: bool) {
         let id = session.id();
-        let published = self.store.core().documents.get(&id).cloned();
-        let Some(meta) = published else {
+        let Some(meta) = self.published_of(session) else {
             if let Some(meta) = session.staged_meta.borrow_mut().as_mut()
                 && meta.has_unsaved_changes != dirty
             {
@@ -1098,7 +1238,7 @@ impl Inner {
             }
             return;
         };
-        if meta.instance_id != session.instance_id || meta.has_unsaved_changes == dirty {
+        if meta.has_unsaved_changes == dirty {
             return;
         }
         self.set_core(
@@ -1165,12 +1305,9 @@ impl Inner {
         document_errors(Promise::spawn(async move {
             settled.await?;
             // Keep the captured instance, never resolve the active tab again.
-            let live = this
-                .sessions
-                .borrow()
-                .get(&session.id())
-                .is_some_and(|current| Rc::ptr_eq(&current, &session));
-            if !live || !matches!(session.phase.get(), Phase::Bringup | Phase::Ready) {
+            if !this.has_id(&session)
+                || !matches!(session.phase.get(), Phase::Bringup | Phase::Ready)
+            {
                 return Err(not_ready());
             }
             let read_at = Rc::new(Cell::new(None));
@@ -1178,9 +1315,7 @@ impl Inner {
             let read_signal = signal.clone();
             let stamp = read_at.clone();
             let read: crate::settle::DownloadRead = Rc::new(move || {
-                if read_session.cancel.aborted()
-                    || read_signal.as_ref().is_some_and(AbortSignal::aborted)
-                {
+                if read_signal.as_ref().is_some_and(AbortSignal::aborted) {
                     return Promise::rejected(crate::error::plugin_error(
                         "operation-cancelled",
                         "documents",
@@ -1199,23 +1334,13 @@ impl Inner {
                         .unwrap_or_else(crate::undefined);
                     handle.call("download", None, vec![options])
                 };
-                let abort = task.abort_handle();
-                let task = crate::cancellable::cancellable(
-                    "documents",
-                    Some(read_session.cancel.clone()),
-                    task,
-                );
-                // Caller cancellation must still reach the original read after
-                // the document-lifetime wrapper has been applied.
-                let task = match abort {
-                    Some(abort) => task.with_abort_member(move |reason| abort(reason)),
-                    None => task,
-                };
+                // Only the caller cancels a read that runs: closing the
+                // document lets it end, and its late answer changes nothing.
                 crate::cancellable::cancellable("documents", read_signal.clone(), task)
             });
             let wraps = session.download_wraps.borrow().clone();
             let bytes = crate::settle::run_wrapped(wraps, read).await?;
-            if read_at.get() == Some(session.change_count.get()) && !session.cancel.aborted() {
+            if read_at.get() == Some(session.change_count.get()) {
                 this.set_unsaved_changes(&session, false);
             }
             Ok(bytes)
@@ -2044,7 +2169,11 @@ impl Inner {
                 return Promise::rejected(crate::error::to_plugin_error("documents", &error));
             }
         };
-        let opened = document_errors(adopt(done));
+        let (this, opened_session) = (self.this.upgrade().expect("kernel"), session.clone());
+        // `openedResult(await done)`: read when the caller hears of it, so a
+        // document closed by then is refused.
+        let opened =
+            document_errors(adopt(done).convert(move |_| this.opened_result(&opened_session)));
         // Cancelling closes the document while it opens; once it's open, the
         // signal is spent.
         if let Some(signal) = signal {
@@ -2140,23 +2269,19 @@ impl Inner {
         let sync = sync_at_open(self.connection_of(options.sync.as_ref(), member));
         let engine_options = self.engine_options_of(options.sync.as_ref(), options.engine);
         let OpenOptions { activate, name, .. } = options;
-        let requested_id = reuse_id.unwrap_or_else(|| match &input {
+        let requested_id = reuse_id.clone().unwrap_or_else(|| match &input {
             OpenSource::Thunk(_) => self.next_ticket(),
             OpenSource::Input(value) => id_of_input(value).unwrap_or_else(|| self.next_ticket()),
         });
-        if self.sessions.borrow().has(&requested_id) {
-            return Err(crate::error::plugin_error(
-                "conflict",
-                "documents",
-                format!("document already open: {requested_id}"),
-                None,
-                None,
-            ));
-        }
         let session = self.create_session(requested_id.clone(), name);
+        // A retry takes the id of the failed session, which keeps it until
+        // nothing refuses the retry.
+        if let Some(reuse_id) = &reuse_id {
+            self.sessions.borrow_mut().delete(reuse_id);
+        }
+        self.claim_id(&session, &requested_id)?;
         *session.source.borrow_mut() = Some(recorded);
         *session.sync.borrow_mut() = sync;
-        self.sessions.borrow_mut().set(requested_id, session.clone());
         self.publish_pending_slot(&session, activate.unwrap_or(true));
 
         let this = self.this.upgrade().expect("kernel");
@@ -2164,24 +2289,7 @@ impl Inner {
         let run = async move {
             let result = Self::open_steps(this.clone(), s.clone(), input, engine_options).await;
             match result {
-                Ok(id) => {
-                    let core = this.store.core();
-                    let document = core
-                        .documents
-                        .get(&id)
-                        .map(|meta| DocInfo::from_meta(meta))
-                        .or_else(|| core.pending.get(&id).map(DocInfo::from_pending))
-                        .ok_or_else(|| {
-                            crate::error::plugin_error(
-                                "instance-closed",
-                                "documents",
-                                format!("{id} was closed"),
-                                None,
-                                None,
-                            )
-                        })?;
-                    Ok(serde_json::json!({"document":document}))
-                }
+                Ok(()) => Ok(Value::Null),
                 Err(error) => {
                     if is_cancelled(&error) {
                         return Err(error);
@@ -2189,6 +2297,9 @@ impl Inner {
                     if s.phase.get() == Phase::Closing || is_abort_like(&error) {
                         return Err(cancelled(&format!("closed while opening: {}", s.id())));
                     }
+                    // A download can fail before the last close has finished,
+                    // and a retry opens at once.
+                    this.wait_for_close(&s).await?;
                     let _ = s.scope.dispose().await;
                     // A close that won during the rollback owns the tab: the
                     // open turns into its cancellation (`kernel.ts:1711`).
@@ -2208,7 +2319,7 @@ impl Inner {
         session: Rc<Session>,
         input: OpenSource,
         engine_options: serde_json::Map<String, Value>,
-    ) -> Result<String, Error> {
+    ) -> Result<(), Error> {
         let mut source = match input {
             OpenSource::Thunk(thunk) => {
                 // A synchronous throw skips `engineCall`: it leaves
@@ -2248,6 +2359,8 @@ impl Inner {
         if let Some(source_id) = id_of_input(&source) {
             this.rekey_session(&session, &source_id)?;
         }
+        this.wait_for_close(&session).await?;
+        Self::checkpoint(&session)?;
 
         let on_late: Rc<dyn Fn(Rc<dyn DocumentHandle>) -> Result<Option<Promise<()>>, Error>> =
             Rc::new(|late: Rc<dyn DocumentHandle>| Ok(Some(close_handle(&late))));
@@ -2268,6 +2381,8 @@ impl Inner {
         if handle.id() != session.id() {
             this.rekey_session(&session, &handle.id())?;
         }
+        this.wait_for_close(&session).await?;
+        Self::checkpoint(&session)?;
 
         let prompt = handle.security().password_prompt();
         if prompt.get("state").and_then(Value::as_str) == Some("required") {
@@ -2275,7 +2390,7 @@ impl Inner {
                 prompt.get("incorrect").and_then(Value::as_bool).unwrap_or(false);
             session.phase.set(Phase::Locked);
             this.publish_locked(&session, password_provided);
-            return Ok(session.id());
+            return Ok(());
         }
 
         let snapshot = rt::returned(Self::engine_call(
@@ -2288,7 +2403,7 @@ impl Inner {
         rt::returned(Self::bring_up(this.clone(), session.clone(), snapshot)).await?;
         Self::checkpoint(&session)?;
         this.commit_ready(&session);
-        Ok(session.id())
+        Ok(())
     }
 
     fn unlock_document(&self, id: &str, password: String) -> Promise<()> {
@@ -2620,6 +2735,8 @@ impl Kernel {
             release_closed_sessions,
             printer: options.printer,
             fetch: options.fetch,
+            announced_active_id: RefCell::new(None),
+            is_writing_core: Cell::new(false),
         });
         let documents: Rc<dyn Any> =
             Rc::new(Documents { inner: Rc::downgrade(&inner), scope: None });
@@ -2879,7 +2996,7 @@ impl Kernel {
             // before the status changes.
             let sessions = this.sessions.borrow().values();
             let finishing: Vec<Promise<()>> =
-                sessions.iter().filter_map(|session| this.finish_edits(session)).collect();
+                sessions.iter().filter_map(|session| this.finishing_of(session)).collect();
             if !finishing.is_empty() {
                 all_settled(finishing).await;
             }
@@ -3133,6 +3250,11 @@ impl Documents {
         }
     }
 
+    /// `open(source, options?)`: open a document and make it the active one
+    /// (unless `activate` is false). Its tab exists at once; the promise
+    /// settles once it is ready, or locked with a password. `conflict` when a
+    /// document with its id is open. While one with its id is still closing,
+    /// it is `loading` until that close has finished.
     pub fn open(&self, input: OpenSource, options: OpenOptions) -> Promise<Value> {
         match self.inner() {
             Ok(inner) => inner.open_document(input, options, None, None, None),
@@ -3146,8 +3268,7 @@ impl Documents {
     }
 
     /// [`retry`](Self::retry) with the caller's signal. One that had fired
-    /// before the call leaves the failed tab without a session, as TS does:
-    /// no close removes it.
+    /// before the call leaves the failed document its tab and its id.
     pub fn retry_with_signal(&self, id: &str, signal: Option<AbortSignal>) -> Promise<Value> {
         let inner = match self.inner() {
             Ok(inner) => inner,
@@ -3159,7 +3280,7 @@ impl Documents {
             let recorded = session.as_ref().and_then(|s| {
                 (s.phase.get() == Phase::Error).then(|| s.source.borrow().clone()).flatten()
             });
-            let (Some(session), Some((source, options, hold))) = (session, recorded) else {
+            let Some((source, options, hold)) = recorded else {
                 return Err(crate::error::plugin_error(
                     "invalid-input",
                     "documents",
@@ -3168,10 +3289,9 @@ impl Documents {
                     None,
                 ));
             };
-            inner.sessions.borrow_mut().delete(&id);
-            // Failure already disposed this session's scope. Keep the tab and
-            // its position while replacing only the failed session.
-            let _old = session;
+            // In its own tab, which keeps its id and place. The failed session
+            // holds nothing (its scope was released when it failed), so the
+            // new one takes its id without closing it: the tab never closes.
             let mut options = options;
             options.activate = Some(false);
             let reopened = inner.open_document(source, options, hold, Some(id), signal);
@@ -3215,7 +3335,8 @@ impl Documents {
 
     /// Fire every open without awaiting; exactly one activation, decided
     /// now. The reserved ids, in order: a thunk's ticket, and for a refused
-    /// reservation the id it asked for.
+    /// reservation the id it asked for. [`on_id_changed`](Self::on_id_changed)
+    /// says when one changes.
     pub fn open_all(&self, docs: Vec<InitialDocument>) -> Result<Vec<String>, Error> {
         let inner = self.inner()?;
         inner.guard_usable("documents.openAll()")?;
@@ -3246,6 +3367,9 @@ impl Documents {
         }
     }
 
+    /// Close a document and free its memory; the next one becomes active.
+    /// Closing one still opening cancels it. Its id can be opened again at
+    /// once.
     pub fn close(&self, id: &str) -> Promise<()> {
         match self.inner() {
             Ok(inner) => inner.close_document(id),
@@ -3481,6 +3605,22 @@ impl Documents {
     /// `canPrint(id?)`: `doc.print`, and the host gave a printer.
     pub fn can_print(&self, id: Option<&str>) -> bool {
         self.inner().is_ok_and(|inner| inner.can_print_on(self.scoped(id)))
+    }
+
+    /// `onIdChanged`: a document got its own id while it opens, in place of
+    /// the temporary one its tab started with: its source is a function, or
+    /// names no id. A retry of a failed document can do this too. Every method
+    /// answers to the new id already, and the event comes before anything
+    /// reads the documents again. Inert once the kernel is gone.
+    pub fn on_id_changed(&self) -> EventHookSource<DocumentIdChanged> {
+        self.events().map_or_else(
+            || {
+                let gone = EventHookSource::new(None);
+                gone.dispose();
+                gone
+            },
+            |events| events.id_changed,
+        )
     }
 
     /// The lifecycle events: `onOpened`, `onOpenFailed`, `onLocked`,

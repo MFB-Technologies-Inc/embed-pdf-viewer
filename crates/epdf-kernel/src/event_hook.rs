@@ -93,6 +93,13 @@ impl<T: 'static> EventHookSource<T> {
         self.inner.borrow_mut().listeners = None;
     }
 
+    /// `hasListeners()`: whether anyone listens now. For an event that asks
+    /// for something (a form's submit), so its owner can say that nobody took
+    /// it.
+    pub fn has_listeners(&self) -> bool {
+        self.listener_count() > 0
+    }
+
     pub fn listener_count(&self) -> usize {
         self.inner.borrow().listeners.as_ref().map_or(0, Vec::len)
     }
@@ -143,6 +150,23 @@ mod tests {
         assert!(*ran.borrow());
     }
 
+    // ts: packages/core/main/test/event-hook.test.ts:70
+    #[test]
+    fn follows_the_listeners_and_is_no_once_the_hook_is_gone() {
+        let hook = EventHookSource::<()>::new(None);
+        assert!(!hook.has_listeners());
+        let stop_first = hook.on(|_| Ok(()));
+        let stop_second = hook.on(|_| Ok(()));
+        stop_first.call();
+        assert!(hook.has_listeners());
+        stop_second.call();
+        assert!(!hook.has_listeners());
+        hook.on(|_| Ok(()));
+        hook.dispose();
+        assert!(!hook.has_listeners());
+    }
+
+    // ts: packages/core/main/test/event-hook.test.ts:57
     #[test]
     fn dispose_makes_on_inert_and_unsubscribe_harmless() {
         let hook = EventHookSource::<()>::new(None);

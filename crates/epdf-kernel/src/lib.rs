@@ -64,6 +64,7 @@ pub use sync_connection::{
     SyncCleanup, SyncConnect, SyncConnection, SyncDocument, ViewerSync, client_sync, server_sync,
 };
 pub use token::{AnyToken, Token};
+pub use types::DocumentIdChanged;
 
 /// JavaScript's `undefined` where a JSON value has to carry it: an argument
 /// the TypeScript passes explicitly, or a member it reads back as absent.
