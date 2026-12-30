@@ -9,7 +9,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
 import { createLocalEngine } from '@embedpdf/engine';
-import type { Kernel } from '@embedpdf/core';
+import { DocumentsToken, type Kernel } from '@embedpdf/core';
 import { InteractionToken } from '@embedpdf/plugin-interaction';
 import { StageToken } from '@embedpdf/plugin-stage';
 import { RenderToken } from '@embedpdf/plugin-render/contract/host';
@@ -535,5 +535,58 @@ describe("the wire's answer reuse", () => {
     // and ref 11, which nothing decoded, is released on the spot.
     expect(thing.getThing()).toBe(first);
     expect(released).toEqual([11]);
+  });
+});
+
+/**
+ * A workspace capability asked for a document answers a view of it, for any id, open or not:
+ * upstream keeps each one for as long as anyone holds it (`sharedByKey`), so ids can come and go
+ * without end.
+ */
+describe('a workspace capability as documents see it', () => {
+  test('is freed once nobody holds it, whether or not a document ever had the id', async () => {
+    const k = await openFixture();
+    k.capability(DocumentsToken, 'fixture');
+    await collectUntil(() => false);
+    const { described, refs, proxies, wireRefs } = kernelCounts(k);
+
+    const ask = () => {
+      for (let i = 0; i < 50; i++) {
+        k.capability(DocumentsToken, `tab-${i}`);
+        k.tryCapability(DocumentsToken, `tab-${i}`);
+      }
+    };
+    ask();
+    expect(kernelCounts(k).described).toBeGreaterThanOrEqual(described);
+    await collectUntil(() => kernelCounts(k).refs <= refs);
+    const after = kernelCounts(k);
+    // The first view, of `fixture`, is nobody's either.
+    expect(after.described).toBeLessThanOrEqual(described);
+    expect(after.refs).toBeLessThanOrEqual(refs);
+    expect(after.proxies).toBeLessThanOrEqual(proxies);
+    expect(after.wireRefs).toBeLessThanOrEqual(wireRefs);
+  });
+
+  test('stays the same object while somebody holds it', async () => {
+    const k = await openFixture();
+    const view = k.capability(DocumentsToken, 'a');
+    await collectUntil(() => false);
+    k.documents.rename('fixture', 'renamed');
+    await collectUntil(() => false);
+    expect(k.capability(DocumentsToken, 'a')).toBe(view);
+    expect(k.tryCapability(DocumentsToken, 'a')).toBe(view);
+    expect(view.get()).toBeNull();
+  });
+
+  test('a member taken off it still works once the view itself is gone', async () => {
+    const k = await openFixture();
+    const { get } = k.capability(DocumentsToken, 'fixture');
+    await collectUntil(() => false);
+    k.documents.rename('fixture', 'renamed');
+    expect(get()).toMatchObject({ id: 'fixture', name: 'renamed' });
+    // Asked for again, it is a view like the first.
+    expect(k.capability(DocumentsToken, 'fixture').get()).toMatchObject({ id: 'fixture' });
+    await collectUntil(() => false);
+    expect(get()).toMatchObject({ id: 'fixture' });
   });
 });

@@ -38,6 +38,9 @@
 //! document closes, its capabilities leave the memo and their refs are
 //! unpinned, so they release like any other; the texts they described to
 //! wait in [`WasmKernel::take_evicted`] for the shim to drop its proxies.
+//! A workspace capability's view of a document belongs to no document's
+//! life: the shim holds its proxy weakly and hands the text back with
+//! [`WasmKernel::release_capability`] once nobody has it.
 //!
 //! Every export's body runs as a [`runtime::entry`], so the kernel's queue
 //! drains and its timers stay armed once the outermost one returns.
@@ -257,21 +260,25 @@ struct Memo {
 }
 
 impl Memo {
-    /// Drop every description of a capability of document `doc`, and unpin
-    /// its refs.
-    fn evict(&self, doc: &str) {
-        let gone: Vec<Described> = {
+    /// Take the descriptions `gone` names out, and unpin their refs.
+    fn take(&self, gone: impl Fn(&Described) -> bool) -> Vec<Described> {
+        let taken: Vec<Described> = {
             let mut described = self.described.borrow_mut();
-            let keys: Vec<*const ()> = described
-                .iter()
-                .filter(|(_, entry)| entry.doc.as_deref() == Some(doc))
-                .map(|(key, _)| *key)
-                .collect();
+            let keys: Vec<*const ()> =
+                described.iter().filter(|(_, entry)| gone(entry)).map(|(key, _)| *key).collect();
             keys.iter().filter_map(|key| described.remove(key)).collect()
         };
-        for entry in &gone {
+        for entry in &taken {
             entry.refs.iter().for_each(|id| self.harness.unpin_ref(*id));
         }
+        taken
+    }
+
+    /// Drop every description of a capability of document `doc`. The kernel
+    /// opens another document under the id only once this one's `closed`
+    /// event is over, so none of them is that one's.
+    fn evict(&self, doc: &str) {
+        let gone = self.take(|entry| entry.doc.as_deref() == Some(doc));
         self.evicted.borrow_mut().extend(gone.into_iter().map(|entry| entry.text));
     }
 }
@@ -503,6 +510,15 @@ impl WasmKernel {
             let texts = std::mem::take(&mut *self.memo.evicted.borrow_mut());
             Value::from(texts).to_string()
         })
+    }
+
+    /// Forget the capability described as `text`, whose refs are then no
+    /// longer pinned: nobody in JavaScript holds the object made from it any
+    /// more. For a workspace capability's view of a document, which no
+    /// document's close evicts: there is one for each id somebody asked for,
+    /// open or not. Asked for again, it is described anew.
+    pub fn release_capability(&self, text: &str) {
+        entry(|| drop(self.memo.take(|entry| entry.text == text)))
     }
 
     /// `kernel.capability(token, documentId?)`, described. Throws the

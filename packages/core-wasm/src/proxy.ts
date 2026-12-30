@@ -106,6 +106,8 @@ export interface RustKernel {
   /** The description texts of closed documents' capabilities, as a JSON
    *  array, each handed out once. */
   take_evicted(): string;
+  /** Forget the capability `text` describes: its refs are no longer pinned. */
+  release_capability(text: string): void;
   promise(id: number): Promise<unknown>;
   abort_promise(id: number, reasonJson?: string | null): void;
   state_json(): string;
@@ -430,6 +432,25 @@ export class Wire {
   private state: { revision: number; value: unknown } | undefined;
   private capabilities = new Map<string, object | null>();
   private capabilitiesRevision = -1;
+  /** Workspace capabilities as documents see them, by token and id, then by
+   *  description, for as long as somebody holds one (upstream's
+   *  `sharedByKey`): an id needs no document, so ids come and go without end. */
+  private readonly views = new Map<string, WeakRef<object>>();
+  private readonly viewsByText = new Map<string, WeakRef<object>>();
+  private readonly freedViews = new FinalizationRegistry<{ key: string; text: string }>(
+    ({ key, text }) => {
+      if (this.dead) return;
+      // Asked for again meanwhile, each has a new object.
+      if (!this.views.get(key)?.deref()) this.views.delete(key);
+      if (this.viewsByText.get(text)?.deref() || this.proxies.has(text)) return;
+      // Once: a capability asked for with several ids is in here for each.
+      if (!this.viewsByText.delete(text)) return;
+      this.attached.release_capability(text);
+      this.loosen([text]);
+    },
+  );
+  /** Whether each token asked for with a document names a workspace capability. */
+  private readonly workspaceTokens = new Map<string, boolean>();
   /** Where the kernel's lifecycle stands, as far as the capability cache
    *  cares (`cacheable`). `kernel.ts` sets `started` once `start()` resolves
    *  and `ending` when `destroy()` is called; the kernel cannot leave
@@ -471,6 +492,8 @@ export class Wire {
     this.loose.clear();
     this.looseTokens.clear();
     this.proxies.clear();
+    this.views.clear();
+    this.viewsByText.clear();
     this.results = new Map();
     this.answers = new Map();
     this.slices = new Map();
@@ -490,6 +513,12 @@ export class Wire {
     // A closed document's proxies must not outlive it in the capability
     // cache: they hold its refs, and through them its images.
     if (texts.length > 0) this.capabilities = new Map();
+    this.loosen(texts);
+  }
+
+  /** Let go of the capabilities described as `texts`, which the kernel no
+   *  longer pins. */
+  private loosen(texts: readonly string[]): void {
     const evicted = new Set<number>();
     for (const text of texts) {
       this.proxies.delete(text);
@@ -783,6 +812,9 @@ export class Wire {
    *  lookup here is the only place an evicted proxy could be handed out
    *  again, so draining on the lookup is enough. */
   capability(tokenName: string, doc?: string | null): object {
+    if (doc != null && this.isWorkspace(tokenName)) {
+      return this.view(tokenName, doc, () => this.rust.capability(tokenName, doc))!;
+    }
     const key = this.capabilityKey(tokenName, doc);
     const cached = key === undefined ? undefined : this.capabilities.get(key);
     if (cached) return cached;
@@ -797,6 +829,9 @@ export class Wire {
   }
 
   tryCapability(tokenName: string, doc?: string | null): object | null {
+    if (doc != null && this.isWorkspace(tokenName)) {
+      return this.view(tokenName, doc, () => this.rust.try_capability(tokenName, doc));
+    }
     const key = this.capabilityKey(tokenName, doc);
     if (key !== undefined && this.capabilities.has(key)) return this.capabilities.get(key) ?? null;
     this.evict();
@@ -804,6 +839,37 @@ export class Wire {
     const found = text === undefined || text === null ? null : this.proxy(text, tokenName);
     if (key !== undefined) this.capabilities.set(key, found);
     return found;
+  }
+
+  private isWorkspace(tokenName: string): boolean {
+    let workspace = this.workspaceTokens.get(tokenName);
+    if (workspace === undefined) {
+      workspace = rusty(() => this.rust.scope_of(tokenName)) === 'workspace';
+      this.workspaceTokens.set(tokenName, workspace);
+    }
+    return workspace;
+  }
+
+  /** A workspace capability as document `doc` sees it: `ask`'s description
+   *  as its proxy, the same one while anybody holds it. A plugin that
+   *  declares no view of its own answers its capability itself, which may
+   *  already have a proxy. */
+  private view(tokenName: string, doc: string, ask: () => string | undefined): object | null {
+    const key = `${tokenName}\u0000${doc}`;
+    if (this.cacheable()) {
+      const live = this.views.get(key)?.deref();
+      if (live) return live;
+    }
+    const text = rusty(ask);
+    if (text === undefined || text === null) return null;
+    let view = this.proxies.get(text) ?? this.viewsByText.get(text)?.deref();
+    if (!view) {
+      view = this.build(text, tokenName);
+      this.viewsByText.set(text, new WeakRef(view));
+    }
+    this.views.set(key, new WeakRef(view));
+    this.freedViews.register(view, { key, text });
+    return view;
   }
 
   /** Whether the kernel's answers may be cached: not once it is
@@ -939,64 +1005,70 @@ export class Wire {
    *  cached `proxies`. */
   counts(): { fns: number; refs: number; proxies: number } {
     const refs = this.pinned.size + this.loose.size;
-    return { fns: this.fns.size, refs, proxies: this.proxies.size };
+    const proxies = this.proxies.size + this.viewsByText.size;
+    return { fns: this.fns.size, refs, proxies };
   }
 
   private proxy(text: string, tokenName?: string): object {
     let proxy = this.proxies.get(text);
     if (!proxy) {
-      const description = JSON.parse(text) as Record<string, unknown>;
-      const getter = description.getSettings;
-      if (tokenName === 'i18n' && isRef(getter)) {
-        this.ref(getter.$ref, 'getI18nSettings', getter.pinned === true);
-      }
-      // The annotation plugin's `finish()` ends a drawing: this one gets a name
-      // of its own, so what is done for a signing is done for it alone.
-      const { finish } = description;
-      if (tokenName === 'signature' && isRef(finish)) {
-        this.ref(finish.$ref, 'finishSigning', finish.pinned === true);
-      }
-      const capability = this.decode(description) as Record<string, Fn>;
-      if (tokenName === 'i18n') {
-        const { updateSettings, onSettingsChanged, registerLocale, addTranslations } = capability;
-        capability.updateSettings = (changes) => updateSettings(this.i18nSettings(changes));
-        capability.registerLocale = (locale) => registerLocale(literalLocales(locale));
-        capability.addTranslations = (code, translations) =>
-          addTranslations(code, literalLocales(translations));
-        capability.onSettingsChanged = (listener, options) =>
-          this.subscribeSettings((options as { signal?: AbortSignal } | undefined)?.signal, () => {
-            const callback: Fn = (value) => {
-              const event = value as SettingsChangedEvent<unknown>;
-              return (listener as Fn)({
-                ...event,
-                settings: this.decodeI18nSettings(event.settings),
-              });
-            };
-            this.i18nSettingsListeners.add(callback);
-            return onSettingsChanged(callback) as Unsubscribe;
-          });
-      }
-      if (tokenName === 'form') {
-        const { importValues } = capability;
-        capability.importValues = (values, ...rest) => {
-          let entries: unknown[];
-          try {
-            entries = importEntries(values);
-          } catch (error) {
-            // Upstream reads the map last, once the call isn't cancelled and the
-            // fields are there: an empty import, which writes nothing, ends as
-            // the call does before that.
-            return (importValues([], ...rest) as Promise<unknown>).then(() => {
-              throw error;
-            });
-          }
-          return importValues(entries, ...rest);
-        };
-      }
-      proxy = capability;
+      proxy = this.viewsByText.get(text)?.deref() ?? this.build(text, tokenName);
       this.proxies.set(text, proxy);
     }
     return proxy;
+  }
+
+  /** The object a capability's description makes. */
+  private build(text: string, tokenName?: string): object {
+    const description = JSON.parse(text) as Record<string, unknown>;
+    const getter = description.getSettings;
+    if (tokenName === 'i18n' && isRef(getter)) {
+      this.ref(getter.$ref, 'getI18nSettings', getter.pinned === true);
+    }
+    // The annotation plugin's `finish()` ends a drawing: this one gets a name
+    // of its own, so what is done for a signing is done for it alone.
+    const { finish } = description;
+    if (tokenName === 'signature' && isRef(finish)) {
+      this.ref(finish.$ref, 'finishSigning', finish.pinned === true);
+    }
+    const capability = this.decode(description) as Record<string, Fn>;
+    if (tokenName === 'i18n') {
+      const { updateSettings, onSettingsChanged, registerLocale, addTranslations } = capability;
+      capability.updateSettings = (changes) => updateSettings(this.i18nSettings(changes));
+      capability.registerLocale = (locale) => registerLocale(literalLocales(locale));
+      capability.addTranslations = (code, translations) =>
+        addTranslations(code, literalLocales(translations));
+      capability.onSettingsChanged = (listener, options) =>
+        this.subscribeSettings((options as { signal?: AbortSignal } | undefined)?.signal, () => {
+          const callback: Fn = (value) => {
+            const event = value as SettingsChangedEvent<unknown>;
+            return (listener as Fn)({
+              ...event,
+              settings: this.decodeI18nSettings(event.settings),
+            });
+          };
+          this.i18nSettingsListeners.add(callback);
+          return onSettingsChanged(callback) as Unsubscribe;
+        });
+    }
+    if (tokenName === 'form') {
+      const { importValues } = capability;
+      capability.importValues = (values, ...rest) => {
+        let entries: unknown[];
+        try {
+          entries = importEntries(values);
+        } catch (error) {
+          // Upstream reads the map last, once the call isn't cancelled and the
+          // fields are there: an empty import, which writes nothing, ends as
+          // the call does before that.
+          return (importValues([], ...rest) as Promise<unknown>).then(() => {
+            throw error;
+          });
+        }
+        return importValues(entries, ...rest);
+      };
+    }
+    return capability;
   }
 
   private fnId(f: Fn): number {
