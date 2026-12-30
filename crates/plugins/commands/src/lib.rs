@@ -46,7 +46,9 @@ pub use contract::{
 pub use controller::{
     CommandsCapability, CommandsContext, WeakCommandsCapability, create_commands_controller,
 };
-pub use document::{DocumentCommandsPlatform, create_document_commands};
+pub use document::{
+    DocumentCommandsPlatform, create_document_commands, create_document_commands_with,
+};
 pub use registry::{
     CommandRegistry, ConfiguredCommands, RegisteredCommand, configured_commands, registered_command,
 };

@@ -1647,7 +1647,7 @@ fn applying_a_mark_in_a_document_certified_since_is_refused() {
     )
     .unwrap();
     block_on(host.start()).unwrap();
-    host.set_signature_signer(Some(Arc::new(common::TestSigner::load(false))));
+    host.set_signature_signer(Some(Arc::new(common::TestSigner::load(false))), None);
     let doc = open_signing(&host, "unsigned_sigfield.pdf");
     let page = block_on(host.pages(doc.clone())).unwrap()[0].page;
     let annotations = block_on(host.annotation(doc.clone())).unwrap();
@@ -1660,7 +1660,7 @@ fn applying_a_mark_in_a_document_certified_since_is_refused() {
     block_on(s.refresh(CancelToken::new())).unwrap();
     let field = block_on(s.unsigned_fields()).unwrap()[0].field.clone();
     let input = SignatureSignInput { certify: Some(1), ..sign_input(field) };
-    block_on(s.sign(input, None, CancelToken::new())).unwrap();
+    block_on(s.sign(input, None, CancelToken::new(), None)).unwrap();
 
     for (call, outcome) in [
         ("apply", block_on(redaction.apply(vec![mark.annotation_ref.clone()], CancelToken::new()))),
@@ -2506,8 +2506,11 @@ fn an_app_with_only_the_ui_handler_opens_websites() {
         block_on(host.open_document(test_support::fixture(DOCUMENT_ACTIONS), options())).unwrap();
     let actions = block_on(host.actions(doc.id)).unwrap();
     let app = Arc::new(Websites::default());
-    let support =
-        epdf_plugin_actions::ffi::ports::ActionUiSupport { alert: false, goto_page: false };
+    let support = epdf_plugin_actions::ffi::ports::ActionUiSupport {
+        alert: false,
+        goto_page: false,
+        open_uri: true,
+    };
     let _ui = block_on(actions.set_ui_adapter(Some(app.clone()), support)).unwrap();
     let open = |uri: &str| {
         let tree = serde_json::json!({
@@ -2674,7 +2677,7 @@ fn open_signing(host: &ViewerHost, name: &str) -> String {
 fn sign_input(field: epdf_ffi::FormFieldRef) -> SignatureSignInput {
     let artwork = test_support::fixture(&format!("{SIGNING}/signature_artwork.pdf"));
     SignatureSignInput {
-        field,
+        field: Some(field),
         mark: Some(epdf_plugin_signature::ffi::SignatureMark::Source { bytes: artwork }),
         signer: None,
         certify: None,
@@ -2687,12 +2690,12 @@ fn sign_input(field: epdf_ffi::FormFieldRef) -> SignatureSignInput {
 #[test]
 fn a_document_signs_and_validates_over_pdfium() {
     let host = signature_host();
-    host.set_signature_signer(Some(Arc::new(common::TestSigner::load(false))));
+    host.set_signature_signer(Some(Arc::new(common::TestSigner::load(false))), None);
     let doc = open_signing(&host, "unsigned_sigfield.pdf");
     let s = block_on(host.signature(doc)).unwrap();
     block_on(s.refresh(CancelToken::new())).unwrap();
     let field = block_on(s.unsigned_fields()).unwrap()[0].field.clone();
-    let done = block_on(s.sign(sign_input(field.clone()), None, CancelToken::new())).unwrap();
+    let done = block_on(s.sign(sign_input(field.clone()), None, CancelToken::new(), None)).unwrap();
     assert!(done.signature.signed);
     assert_eq!(block_on(s.pending()).unwrap(), None);
     let verdict =
@@ -2710,7 +2713,7 @@ fn a_document_signs_and_validates_over_pdfium() {
 fn finish_lists_a_markless_field_then_seals_it_over_pdfium() {
     use epdf_plugin_signature::ffi::{SignatureFinishOptions, SignatureFinishResult};
     let host = signature_host();
-    host.set_signature_signer(Some(Arc::new(common::TestSigner::load(false))));
+    host.set_signature_signer(Some(Arc::new(common::TestSigner::load(false))), None);
     let doc = open_signing(&host, "unsigned_sigfield.pdf");
     let s = block_on(host.signature(doc)).unwrap();
     block_on(s.refresh(CancelToken::new())).unwrap();
@@ -2724,7 +2727,7 @@ fn finish_lists_a_markless_field_then_seals_it_over_pdfium() {
         timestamp_authority: None,
         contents_size_bytes: None,
     };
-    match block_on(s.finish(options.clone(), None, CancelToken::new())).unwrap() {
+    match block_on(s.finish(options.clone(), None, CancelToken::new(), None)).unwrap() {
         SignatureFinishResult::Incomplete { missing, invalid } => {
             assert!(invalid.is_empty(), "{invalid:?}");
             assert_eq!(missing.len(), 1, "{missing:?}");
@@ -2741,7 +2744,7 @@ fn finish_lists_a_markless_field_then_seals_it_over_pdfium() {
         CancelToken::new(),
     ))
     .unwrap();
-    match block_on(s.finish(options, None, CancelToken::new())).unwrap() {
+    match block_on(s.finish(options, None, CancelToken::new(), None)).unwrap() {
         SignatureFinishResult::Signed { field: signed, result } => {
             assert_eq!(signed, field);
             assert!(result.signature.signed);
@@ -2760,7 +2763,7 @@ fn finish_lists_a_required_empty_field_then_signs_once_it_is_filled() {
     use epdf_plugin_form::ffi::{FormCreateFieldInput, FormFieldPatch};
     use epdf_plugin_signature::ffi::{SignatureFinishOptions, SignatureFinishResult};
     let host = signature_host();
-    host.set_signature_signer(Some(Arc::new(common::TestSigner::load(false))));
+    host.set_signature_signer(Some(Arc::new(common::TestSigner::load(false))), None);
     let doc = open_signing(&host, "unsigned_sigfield.pdf");
     let s = block_on(host.signature(doc.clone())).unwrap();
     let form = block_on(host.form(doc.clone())).unwrap();
@@ -2808,7 +2811,7 @@ fn finish_lists_a_required_empty_field_then_signs_once_it_is_filled() {
         timestamp_authority: None,
         contents_size_bytes: None,
     };
-    match block_on(s.finish(options.clone(), None, CancelToken::new())).unwrap() {
+    match block_on(s.finish(options.clone(), None, CancelToken::new(), None)).unwrap() {
         SignatureFinishResult::Incomplete { missing, .. } => {
             let names: Vec<_> = missing.iter().map(|f| f.name.as_str()).collect();
             assert_eq!(names, ["email"], "{missing:?}");
@@ -2822,7 +2825,7 @@ fn finish_lists_a_required_empty_field_then_signs_once_it_is_filled() {
         CancelToken::new(),
     ))
     .unwrap();
-    match block_on(s.finish(options, None, CancelToken::new())).unwrap() {
+    match block_on(s.finish(options, None, CancelToken::new(), None)).unwrap() {
         SignatureFinishResult::Signed { field: signed, result } => {
             assert_eq!(signed, field);
             assert!(result.signature.signed);
@@ -2834,13 +2837,13 @@ fn finish_lists_a_required_empty_field_then_signs_once_it_is_filled() {
 #[test]
 fn the_test_certificate_as_an_anchor_is_trusted() {
     let host = signature_host();
-    host.set_signature_signer(Some(Arc::new(common::TestSigner::load(false))));
+    host.set_signature_signer(Some(Arc::new(common::TestSigner::load(false))), None);
     host.set_signature_trust(Some(Arc::new(common::TestAnchors)));
     let doc = open_signing(&host, "unsigned_sigfield.pdf");
     let s = block_on(host.signature(doc)).unwrap();
     block_on(s.refresh(CancelToken::new())).unwrap();
     let field = block_on(s.unsigned_fields()).unwrap()[0].field.clone();
-    block_on(s.sign(sign_input(field.clone()), None, CancelToken::new())).unwrap();
+    block_on(s.sign(sign_input(field.clone()), None, CancelToken::new(), None)).unwrap();
     let verdict =
         block_on(s.validate_field(field, SignatureValidateRequest::default(), CancelToken::new()))
             .unwrap();
@@ -3075,12 +3078,12 @@ fn a_changed_document_validates_invalid() {
 #[test]
 fn a_throwing_signer_leaves_nothing_pending_over_pdfium() {
     let host = signature_host();
-    host.set_signature_signer(Some(Arc::new(common::TestSigner::load(true))));
+    host.set_signature_signer(Some(Arc::new(common::TestSigner::load(true))), None);
     let doc = open_signing(&host, "unsigned_sigfield.pdf");
     let s = block_on(host.signature(doc)).unwrap();
     block_on(s.refresh(CancelToken::new())).unwrap();
     let field = block_on(s.unsigned_fields()).unwrap()[0].field.clone();
-    let error = block_on(s.sign(sign_input(field), None, CancelToken::new())).unwrap_err();
+    let error = block_on(s.sign(sign_input(field), None, CancelToken::new(), None)).unwrap_err();
     assert!(format!("{error:?}").contains("operation-cancelled"), "{error:?}");
     assert_eq!(block_on(s.pending()).unwrap(), None);
     // The document is not left read-only: another signing can prepare.
@@ -3091,17 +3094,19 @@ fn a_throwing_signer_leaves_nothing_pending_over_pdfium() {
 fn a_pending_signature_does_not_block_the_kernel_thread() {
     let host = signature_host();
     let (held, signing) = mpsc::channel();
-    host.set_signature_signer(Some(Arc::new(common::HeldSigner {
-        signer: common::TestSigner::load(false),
-        held,
-    })));
+    host.set_signature_signer(
+        Some(Arc::new(common::HeldSigner { signer: common::TestSigner::load(false), held })),
+        None,
+    );
     let doc = open_signing(&host, "unsigned_sigfield.pdf");
     let s = block_on(host.signature(doc.clone())).unwrap();
     block_on(s.refresh(CancelToken::new())).unwrap();
     let field = block_on(s.unsigned_fields()).unwrap()[0].field.clone();
     let signed = {
         let s = s.clone();
-        std::thread::spawn(move || block_on(s.sign(sign_input(field), None, CancelToken::new())))
+        std::thread::spawn(move || {
+            block_on(s.sign(sign_input(field), None, CancelToken::new(), None))
+        })
     };
     let (message, completion) = signing.recv_timeout(Duration::from_secs(5)).unwrap();
     // The signer has not answered, and the kernel still serves other calls.
@@ -3122,10 +3127,10 @@ fn a_finish_cancelled_while_the_signer_is_held_seals_nothing() {
     use epdf_plugin_signature::ffi::SignatureFinishOptions;
     let host = signature_host();
     let (held, signing) = mpsc::channel();
-    host.set_signature_signer(Some(Arc::new(common::HeldSigner {
-        signer: common::TestSigner::load(false),
-        held,
-    })));
+    host.set_signature_signer(
+        Some(Arc::new(common::HeldSigner { signer: common::TestSigner::load(false), held })),
+        None,
+    );
     let doc = open_signing(&host, "unsigned_sigfield.pdf");
     let s = block_on(host.signature(doc)).unwrap();
     block_on(s.refresh(CancelToken::new())).unwrap();
@@ -3144,7 +3149,7 @@ fn a_finish_cancelled_while_the_signer_is_held_seals_nothing() {
             timestamp_authority: None,
             contents_size_bytes: None,
         };
-        std::thread::spawn(move || block_on(s.finish(options, None, cancel)))
+        std::thread::spawn(move || block_on(s.finish(options, None, cancel, None)))
     };
     let (message, completion) = signing.recv_timeout(Duration::from_secs(5)).unwrap();
     cancel.cancel();
@@ -3162,17 +3167,19 @@ fn a_finish_cancelled_while_the_signer_is_held_seals_nothing() {
 fn a_signer_completion_dropped_unanswered_fails_the_signing() {
     let host = signature_host();
     let (held, signing) = mpsc::channel();
-    host.set_signature_signer(Some(Arc::new(common::HeldSigner {
-        signer: common::TestSigner::load(false),
-        held,
-    })));
+    host.set_signature_signer(
+        Some(Arc::new(common::HeldSigner { signer: common::TestSigner::load(false), held })),
+        None,
+    );
     let doc = open_signing(&host, "unsigned_sigfield.pdf");
     let s = block_on(host.signature(doc)).unwrap();
     block_on(s.refresh(CancelToken::new())).unwrap();
     let field = block_on(s.unsigned_fields()).unwrap()[0].field.clone();
     let signed = {
         let s = s.clone();
-        std::thread::spawn(move || block_on(s.sign(sign_input(field), None, CancelToken::new())))
+        std::thread::spawn(move || {
+            block_on(s.sign(sign_input(field), None, CancelToken::new(), None))
+        })
     };
     drop(signing.recv_timeout(Duration::from_secs(5)).unwrap());
     let error = signed.join().unwrap().unwrap_err();
@@ -3194,9 +3201,9 @@ fn can_sign_and_can_fill_follow_the_fields_permissions() {
     assert!(block_on(s.can_sign(field.clone())).unwrap());
     assert!(block_on(s.can_fill(field.clone())).unwrap());
     assert_eq!(block_on(s.mode()).unwrap(), SignatureMode::Sign);
-    host.set_signature_signer(Some(Arc::new(common::TestSigner::load(false))));
+    host.set_signature_signer(Some(Arc::new(common::TestSigner::load(false))), None);
     assert!(block_on(s.can_sign(field.clone())).unwrap());
-    host.set_signature_signer(None);
+    host.set_signature_signer(None, None);
     assert!(block_on(s.can_sign(field)).unwrap());
 }
 
@@ -3207,7 +3214,7 @@ fn a_narrow_scope_cannot_sign_or_fill() {
         "doc.render".into(),
         "doc.forms.read".into(),
     ]));
-    host.set_signature_signer(Some(Arc::new(common::TestSigner::load(false))));
+    host.set_signature_signer(Some(Arc::new(common::TestSigner::load(false))), None);
     let doc = open_signing(&host, "unsigned_sigfield.pdf");
     let s = block_on(host.signature(doc)).unwrap();
     block_on(s.refresh(CancelToken::new())).unwrap();
@@ -3225,7 +3232,7 @@ fn a_narrow_scope_cannot_sign_or_fill() {
         "doc.forms.fill".into(),
         "doc.sign".into(),
     ]));
-    host.set_signature_signer(Some(Arc::new(common::TestSigner::load(false))));
+    host.set_signature_signer(Some(Arc::new(common::TestSigner::load(false))), None);
     let doc = open_signing(&host, "unsigned_sigfield.pdf");
     let s = block_on(host.signature(doc)).unwrap();
     block_on(s.refresh(CancelToken::new())).unwrap();
@@ -3311,7 +3318,7 @@ fn a_certification_signed_here_protects_the_document() {
     )
     .unwrap();
     block_on(host.start()).unwrap();
-    host.set_signature_signer(Some(Arc::new(common::TestSigner::load(false))));
+    host.set_signature_signer(Some(Arc::new(common::TestSigner::load(false))), None);
     let doc = open_signing(&host, "unsigned_sigfield.pdf");
     let edit = block_on(host.page_edit(doc.clone())).unwrap();
     assert!(block_on(edit.can_edit()).unwrap());
@@ -3319,7 +3326,7 @@ fn a_certification_signed_here_protects_the_document() {
     block_on(s.refresh(CancelToken::new())).unwrap();
     let field = block_on(s.unsigned_fields()).unwrap()[0].field.clone();
     let input = SignatureSignInput { certify: Some(1), ..sign_input(field) };
-    block_on(s.sign(input, None, CancelToken::new())).unwrap();
+    block_on(s.sign(input, None, CancelToken::new(), None)).unwrap();
     assert!(!block_on(edit.can_edit()).unwrap());
 }
 
@@ -3513,7 +3520,7 @@ fn timestamped_host() -> Arc<ViewerHost> {
     )
     .unwrap();
     block_on(host.start()).unwrap();
-    host.set_signature_signer(Some(Arc::new(common::TestSigner::load(false))));
+    host.set_signature_signer(Some(Arc::new(common::TestSigner::load(false))), None);
     host
 }
 
@@ -3527,7 +3534,7 @@ fn the_timestamp_authority_setting_posts_through_the_hosts_transport() {
     let s = block_on(host.signature(doc)).unwrap();
     block_on(s.refresh(CancelToken::new())).unwrap();
     let field = block_on(s.unsigned_fields()).unwrap()[0].field.clone();
-    let error = block_on(s.sign(sign_input(field), None, CancelToken::new())).unwrap_err();
+    let error = block_on(s.sign(sign_input(field), None, CancelToken::new(), None)).unwrap_err();
     assert!(
         kernel_detail(&error).contains(
             "the timestamp authority at https://tsa.example/stamp did not answer: HTTP 500"
@@ -3550,7 +3557,7 @@ fn without_a_transport_the_authority_gets_no_reply() {
     let s = block_on(host.signature(doc)).unwrap();
     block_on(s.refresh(CancelToken::new())).unwrap();
     let field = block_on(s.unsigned_fields()).unwrap()[0].field.clone();
-    let error = block_on(s.sign(sign_input(field), None, CancelToken::new())).unwrap_err();
+    let error = block_on(s.sign(sign_input(field), None, CancelToken::new(), None)).unwrap_err();
     assert!(
         kernel_detail(&error).contains("no transport: set one on the viewer first"),
         "{error:?}"
@@ -3580,7 +3587,7 @@ fn a_seal_with_a_revocation_route_reports_its_validation_data() {
     )
     .unwrap();
     block_on(host.start()).unwrap();
-    host.set_signature_signer(Some(Arc::new(common::TestSigner::load(false))));
+    host.set_signature_signer(Some(Arc::new(common::TestSigner::load(false))), None);
     host.set_signature_trust(Some(Arc::new(common::TestAnchors)));
     let transport = Arc::new(RecordedTransport::default());
     host.set_signature_transport(Some(transport.clone()));
@@ -3589,7 +3596,7 @@ fn a_seal_with_a_revocation_route_reports_its_validation_data() {
     block_on(s.refresh(CancelToken::new())).unwrap();
     assert!(block_on(s.can_add_validation_info()).unwrap());
     let field = block_on(s.unsigned_fields()).unwrap()[0].field.clone();
-    let done = block_on(s.sign(sign_input(field), None, CancelToken::new())).unwrap();
+    let done = block_on(s.sign(sign_input(field), None, CancelToken::new(), None)).unwrap();
     // Sealed either way; the follow-up's failure is in the result.
     assert!(done.signature.signed);
     let failure = done.validation_info_error.expect("the follow-up failed");
@@ -3658,23 +3665,31 @@ struct CommandsPlatform {
 }
 
 impl epdf_viewer_host::StandardCommandsPlatform for CommandsPlatform {
-    fn save_file(&self, bytes: Vec<u8>, file_name: String, content_type: String) {
+    fn save_file(
+        &self,
+        bytes: Vec<u8>,
+        file_name: String,
+        content_type: String,
+    ) -> Result<(), epdf_ffi::HostError> {
         self.saved.lock().unwrap().push((bytes, file_name, content_type));
+        Ok(())
     }
     fn copy_text(
         &self,
         text: String,
         completion: Arc<epdf_viewer_host::StandardCommandCompletion>,
-    ) {
+    ) -> Result<(), epdf_ffi::HostError> {
         self.copied.lock().unwrap().push(text);
         completion.finish();
+        Ok(())
     }
     fn copy_image(
         &self,
         _png: Vec<u8>,
         completion: Arc<epdf_viewer_host::StandardCommandCompletion>,
-    ) {
+    ) -> Result<(), epdf_ffi::HostError> {
         completion.finish();
+        Ok(())
     }
 }
 
@@ -3715,7 +3730,7 @@ fn the_standard_commands_join_the_owners_lists_in_upstreams_order() {
 fn document_download_hands_the_platform_the_file() {
     let host = standard_commands_host(vec![epdf_viewer_host::StandardCommandList::Document]);
     let platform = Arc::new(CommandsPlatform::default());
-    host.set_commands_platform(Some(platform.clone()));
+    host.set_commands_platform(Some(platform.clone()), true);
     let doc = open_signing(&host, "unsigned_sigfield.pdf");
     let commands = block_on(host.commands()).unwrap();
     let result = block_on(commands.execute("document:download".into(), Some(doc), None)).unwrap();
@@ -3740,7 +3755,7 @@ fn document_download_gives_the_platform_set_last_what_save_answers() {
     let host = ViewerHost::new(config, Arc::new(Delegate)).unwrap();
     block_on(host.start()).unwrap();
     let platform = Arc::new(CommandsPlatform::default());
-    host.set_commands_platform(Some(platform.clone()));
+    host.set_commands_platform(Some(platform.clone()), true);
     let doc = open_signing(&host, "unsigned_sigfield.pdf");
     block_on(host.rename_document(doc.clone(), "Contract".into())).unwrap();
     let commands = block_on(host.commands()).unwrap();
@@ -3768,14 +3783,14 @@ fn document_download_gives_the_platform_set_last_what_save_answers() {
 
     // Another platform gets the next one.
     let next = Arc::new(CommandsPlatform::default());
-    host.set_commands_platform(Some(next.clone()));
+    host.set_commands_platform(Some(next.clone()), true);
     change("First");
     assert_eq!(download(), CommandExecuteResult::Executed);
     assert!(!unsaved());
 
     // With none nobody saves files, so the command fails and the change stays unsaved. It still
     // shows as enabled, as upstream: only the document and the permissions decide that.
-    host.set_commands_platform(None);
+    host.set_commands_platform(None, true);
     change("Second");
     let can = block_on(commands.can_execute("document:download".into(), Some(doc.clone())));
     assert!(can.unwrap());
@@ -3791,7 +3806,7 @@ fn document_download_gives_the_platform_set_last_what_save_answers() {
 fn document_download_is_off_once_its_document_has_closed() {
     let host = standard_commands_host(vec![epdf_viewer_host::StandardCommandList::Document]);
     let platform = Arc::new(CommandsPlatform::default());
-    host.set_commands_platform(Some(platform.clone()));
+    host.set_commands_platform(Some(platform.clone()), true);
     let doc = open_signing(&host, "unsigned_sigfield.pdf");
     let commands = block_on(host.commands()).unwrap();
     let can = || block_on(commands.can_execute("document:download".into(), Some(doc.clone())));
@@ -3883,18 +3898,18 @@ fn a_room_asked_for_reaches_the_file_over_pdfium() {
         SignatureFinishOptions, SignatureFinishResult, SignaturePrepareInput,
     };
     let host = signature_host();
-    host.set_signature_signer(Some(Arc::new(common::TestSigner::load(false))));
+    host.set_signature_signer(Some(Arc::new(common::TestSigner::load(false))), None);
 
     let (s, field) = unsigned_field(&host);
     let input = SignatureSignInput { contents_size_bytes: Some(32768), ..sign_input(field) };
-    let done = block_on(s.sign(input, None, CancelToken::new())).unwrap();
+    let done = block_on(s.sign(input, None, CancelToken::new(), None)).unwrap();
     assert!(done.signature.signed);
     assert_eq!(room_of(&done.signature), 32768);
 
     let (s, field) = unsigned_field(&host);
     let prepared = block_on(s.prepare_signature(
         SignaturePrepareInput {
-            field: field.clone(),
+            field: Some(field.clone()),
             mark: sign_input(field).mark,
             signer: None,
             certify: None,
@@ -3921,7 +3936,7 @@ fn a_room_asked_for_reaches_the_file_over_pdfium() {
         timestamp_authority: None,
         contents_size_bytes: Some(32768),
     };
-    match block_on(s.finish(options, None, CancelToken::new())).unwrap() {
+    match block_on(s.finish(options, None, CancelToken::new(), None)).unwrap() {
         SignatureFinishResult::Signed { result, .. } => {
             assert_eq!(room_of(&result.signature), 32768)
         }
@@ -3940,7 +3955,7 @@ fn a_room_out_of_range_is_refused_before_the_key_signs_over_pdfium() {
     const RANGE: &str = "contentsSize must be an integer in [256, 4194304]";
     let host = signature_host();
     let (signer, calls) = CountingSigner::new();
-    host.set_signature_signer(Some(signer));
+    host.set_signature_signer(Some(signer), None);
     for (room, text) in
         [(128, "and 128 were asked for: pass `contentsSizeBytes: 4096`"), (5 * 1024 * 1024, RANGE)]
     {
@@ -3948,12 +3963,12 @@ fn a_room_out_of_range_is_refused_before_the_key_signs_over_pdfium() {
         let input =
             SignatureSignInput { contents_size_bytes: Some(room), ..sign_input(field.clone()) };
         let refused = [
-            ("sign", block_on(s.sign(input, None, CancelToken::new())).map(|_| ())),
+            ("sign", block_on(s.sign(input, None, CancelToken::new(), None)).map(|_| ())),
             (
                 "prepare",
                 block_on(s.prepare_signature(
                     SignaturePrepareInput {
-                        field: field.clone(),
+                        field: Some(field.clone()),
                         mark: sign_input(field.clone()).mark,
                         signer: None,
                         certify: None,
@@ -3978,7 +3993,7 @@ fn a_room_out_of_range_is_refused_before_the_key_signs_over_pdfium() {
                     timestamp_authority: None,
                     contents_size_bytes: Some(room),
                 };
-                block_on(s.finish(options, None, CancelToken::new())).map(|_| ())
+                block_on(s.finish(options, None, CancelToken::new(), None)).map(|_| ())
             }),
         ];
         for (call, outcome) in refused {
@@ -4001,7 +4016,7 @@ fn an_authoritys_max_cms_bytes_out_of_range_is_refused_before_the_key_signs() {
     use epdf_plugin_signature::ffi::{SignatureCallAuthority, SignatureTimestampAuthority};
     let host = signature_host();
     let (signer, calls) = CountingSigner::new();
-    host.set_signature_signer(Some(signer));
+    host.set_signature_signer(Some(signer), None);
     let transport = Arc::new(RecordedTransport::default());
     host.set_signature_transport(Some(transport.clone()));
     let (s, field) = unsigned_field(&host);
@@ -4018,7 +4033,7 @@ fn an_authoritys_max_cms_bytes_out_of_range_is_refused_before_the_key_signs() {
         timestamp_authority: Some(SignatureCallAuthority::Http { authority }),
         ..sign_input(field)
     };
-    let error = block_on(s.sign(input, None, CancelToken::new())).unwrap_err();
+    let error = block_on(s.sign(input, None, CancelToken::new(), None)).unwrap_err();
     assert!(
         kernel_detail(&error)
             .contains("maxCmsBytes must be a whole number of bytes from 1 to 4194304"),
@@ -4071,12 +4086,12 @@ fn judged_without_trust(
     Arc<HeardSignatureEvents>,
     Arc<epdf_ffi::Subscription>,
 ) {
-    host.set_signature_signer(Some(Arc::new(common::TestSigner::load(false))));
+    host.set_signature_signer(Some(Arc::new(common::TestSigner::load(false))), None);
     let doc = open_signing(host, "unsigned_sigfield.pdf");
     let s = block_on(host.signature(doc)).unwrap();
     block_on(s.refresh(CancelToken::new())).unwrap();
     let field = block_on(s.unsigned_fields()).unwrap()[0].field.clone();
-    block_on(s.sign(sign_input(field), None, CancelToken::new())).unwrap();
+    block_on(s.sign(sign_input(field), None, CancelToken::new(), None)).unwrap();
     let verdicts =
         block_on(s.validate(SignatureValidateRequest::default(), CancelToken::new())).unwrap();
     assert!(verdicts.iter().all(|v| v.trust != SignatureTrustStatus::Trusted), "{verdicts:?}");
@@ -4819,7 +4834,7 @@ fn a_cancelled_two_phase_signing_leaves_the_document_editable() {
     let (s, field) = unsigned_field(&host);
     for turn in 0..12u64 {
         let input = SignaturePrepareInput {
-            field: field.clone(),
+            field: Some(field.clone()),
             mark: None,
             signer: None,
             certify: None,

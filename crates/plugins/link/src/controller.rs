@@ -369,7 +369,7 @@ impl LinkCapability {
             }
             LinkResolution::Uri { uri } => match self.uri_opener() {
                 Some(open) if !open(&uri) => LinkActivation::Reported { target: target.clone() },
-                _ => LinkActivation::Uri { uri },
+                opener => LinkActivation::Uri { uri, opened: opener.is_some() },
             },
             LinkResolution::Named { name } => LinkActivation::Named { name },
             LinkResolution::Reported { .. } => LinkActivation::Reported { target: target.clone() },

@@ -639,8 +639,8 @@ pub enum SignatureSummary {
     Indeterminate,
 }
 
-/// One signature, judged. The parsed CMS is not exported: `signature` and
-/// `trust_reason` carry what a UI shows.
+/// One signature, judged. Of the parsed CMS only what its signer claims is
+/// exported: `signature` and `trust_reason` carry the rest a UI shows.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct SignatureVerdict {
     /// The signature field and what it says.
@@ -709,6 +709,34 @@ pub struct SignatureVerdict {
     /// lists. Never read by `trust` or `summary`. Absent when no source of `trust` can answer it,
     /// and for a document timestamp, whose token's is in `timestamp`.
     pub qualification: Option<SignatureQualification>,
+    /// What the holder of the key stated inside the signature. Not verified: `Valid` proves that
+    /// the key signed these facts, and says nothing about whether they are true. Show them as the
+    /// signer's own words. Empty when there are none, or `claimed_attributes_problem` says why
+    /// they can't be read.
+    pub claimed_attributes: Vec<SignatureClaimedAttribute>,
+    /// Why `claimed_attributes` can't be read. It doesn't make the signature invalid. Absent
+    /// otherwise.
+    pub claimed_attributes_problem: Option<SignatureClaimedAttributesProblem>,
+}
+
+/// One fact the holder of a key states inside a signature. Stated, not verified.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SignatureClaimedAttribute {
+    /// The kind of fact, as a dotted object identifier.
+    pub oid: String,
+    /// Its value or values, each one DER element. `claimed_text_of` and `claimed_bytes_of` read
+    /// the common ones.
+    pub values: Vec<Vec<u8>>,
+}
+
+/// Why the facts stated in a signature can't be read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, uniffi::Enum)]
+#[serde(rename_all = "kebab-case")]
+pub enum SignatureClaimedAttributesProblem {
+    /// One kind, or the whole list, is there twice, so nobody can tell which one counts.
+    Repeated,
+    /// They aren't written the way the standard says.
+    Unreadable,
 }
 
 // ── trust sources and qualification ──────────────────────────────────────────
@@ -1379,6 +1407,29 @@ struct SignatureVerdictJson {
     long_term: SignatureLongTermVerdict,
     #[serde(default)]
     qualification: Option<SignatureQualification>,
+    /// The parsed CMS, `null` when it can't be read.
+    #[serde(default)]
+    cms: Value,
+}
+
+/// `cms.claimedAttributes`: none for a CMS that can't be read.
+fn claimed_from_json(cms: &Value) -> Result<Vec<SignatureClaimedAttribute>, Error> {
+    let claims = cms.get("claimedAttributes").and_then(Value::as_array);
+    claims
+        .into_iter()
+        .flatten()
+        .map(|claim| {
+            let unread = || invalid_state("a claimed attribute", claim);
+            let values = claim.get("values").and_then(Value::as_array).ok_or_else(unread)?;
+            Ok(SignatureClaimedAttribute {
+                oid: claim.get("oid").and_then(Value::as_str).ok_or_else(unread)?.into(),
+                values: values
+                    .iter()
+                    .map(|value| Bytes::from_json(value).map(|b| b.0).ok_or_else(unread))
+                    .collect::<Result<_, _>>()?,
+            })
+        })
+        .collect()
 }
 
 impl SignatureVerdict {
@@ -1407,6 +1458,11 @@ impl SignatureVerdict {
             timestamp: SignatureTimestampVerdict::from_json(&j.timestamp)?,
             long_term: j.long_term,
             qualification: j.qualification,
+            claimed_attributes: claimed_from_json(&j.cms)?,
+            claimed_attributes_problem: match j.cms.get("claimedAttributesProblem") {
+                None | Some(Value::Null) => None,
+                Some(problem) => Some(decode("a claims problem", problem)?),
+            },
         })
     }
 
@@ -1935,8 +1991,11 @@ impl SignatureSignerInput {
 /// `sign`'s input.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct SignatureSignInput {
-    /// The signature field to sign.
-    pub field: FormFieldRef,
+    /// The signature field to sign. `None` makes a field that shows nowhere, for a signature of
+    /// the document itself: it needs `doc.sign`, and takes no `mark`. The result's
+    /// `signature.field` names it.
+    #[uniffi(default = None)]
+    pub field: Option<FormFieldRef>,
     /// The artwork drawn into the field; `None` signs with no appearance.
     #[uniffi(default = None)]
     pub mark: Option<SignatureMark>,
@@ -1991,7 +2050,7 @@ impl SignatureSignInput {
         timestamp_authority: Option<Option<epdf_signature_core::CmsSigner>>,
     ) -> crate::SignFieldInput {
         crate::SignFieldInput {
-            field: field_json(&self.field),
+            field: self.field.as_ref().map_or_else(epdf_kernel::undefined, field_json),
             mark: self.mark.map(Into::into),
             signing_key: key,
             signer: self.signer.map(|s| s.to_json()),
@@ -2008,8 +2067,10 @@ impl SignatureSignInput {
 /// the external signer will use.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct SignaturePrepareInput {
-    /// The signature field to sign.
-    pub field: FormFieldRef,
+    /// The signature field to sign. `None` makes a field that shows nowhere, as
+    /// `SignatureSignInput.field` does. `SignaturePrepared.field` names it.
+    #[uniffi(default = None)]
+    pub field: Option<FormFieldRef>,
     /// The artwork drawn into the field. When absent, it signs with no appearance.
     #[uniffi(default = None)]
     pub mark: Option<SignatureMark>,
@@ -2046,7 +2107,7 @@ impl SignaturePrepareInput {
         timestamp_authority: Option<Option<epdf_signature_core::CmsSigner>>,
     ) -> crate::PrepareSignatureInput {
         crate::PrepareSignatureInput {
-            field: field_json(&self.field),
+            field: self.field.as_ref().map_or_else(epdf_kernel::undefined, field_json),
             mark: self.mark.map(Into::into),
             appearance: None,
             signer: self.signer.map(|s| s.to_json()),
@@ -2198,6 +2259,8 @@ pub struct SignaturePrepared {
     pub expected_version: SignatureVersionRef,
     /// When the prepared signing is discarded, ISO 8601. Absent when it doesn't expire.
     pub expires_at: Option<String>,
+    /// The field made for a signing prepared with no `field`. Absent when you named one.
+    pub field: Option<FormFieldRef>,
 }
 
 impl SignaturePrepared {
@@ -2214,6 +2277,8 @@ impl SignaturePrepared {
             expected_version: SignatureVersionRef,
             #[serde(default)]
             expires_at: Option<String>,
+            #[serde(default)]
+            field: Option<Value>,
         }
         let j: Json = decode("a prepared signing", value)?;
         Ok(SignaturePrepared {
@@ -2227,6 +2292,7 @@ impl SignaturePrepared {
             sub_filter: j.sub_filter,
             expected_version: j.expected_version,
             expires_at: j.expires_at,
+            field: j.field.as_ref().map(field_from_json).transpose()?,
         })
     }
 }

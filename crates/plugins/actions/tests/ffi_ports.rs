@@ -227,7 +227,7 @@ fn only_allowed_schemes_reach_the_swift_handler() {
     );
 }
 
-const FULL: ActionUiSupport = ActionUiSupport { alert: true, goto_page: true };
+const FULL: ActionUiSupport = ActionUiSupport { alert: true, goto_page: true, open_uri: true };
 
 /// The newest handler runs, and unregistering it gives the one before back.
 #[test]

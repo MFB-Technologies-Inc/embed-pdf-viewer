@@ -44,6 +44,7 @@ fn save_logged(h: &Harness) -> SaveSnapshot {
     let h = h.clone();
     Rc::new(move |_, name, content_type| {
         h.log("saveFile", vec![json!(name), json!(content_type)]);
+        Ok(())
     })
 }
 

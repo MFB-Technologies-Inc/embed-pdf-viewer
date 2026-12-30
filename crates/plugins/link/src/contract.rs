@@ -42,11 +42,24 @@ pub struct OperationOptions {
 #[derive(Clone)]
 pub enum LinkActivation {
     Revealed,
-    Destination { destination: PageDestination },
-    Uri { uri: Value },
-    Named { name: Value },
-    Reported { target: PdfLinkTarget },
-    Dispatched { dispatch: Promise<ActionDispatchResult> },
+    Destination {
+        destination: PageDestination,
+    },
+    /// `opened` tells whether the app's `open_uri` or the framework's opener got the address, which
+    /// `status` doesn't say. Rust only: it isn't in the JSON.
+    Uri {
+        uri: Value,
+        opened: bool,
+    },
+    Named {
+        name: Value,
+    },
+    Reported {
+        target: PdfLinkTarget,
+    },
+    Dispatched {
+        dispatch: Promise<ActionDispatchResult>,
+    },
     None,
 }
 
@@ -76,7 +89,7 @@ impl LinkActivation {
             LinkActivation::Destination { destination } => {
                 json!({ "status": status, "destination": destination })
             }
-            LinkActivation::Uri { uri } => json!({ "status": status, "uri": uri }),
+            LinkActivation::Uri { uri, .. } => json!({ "status": status, "uri": uri }),
             LinkActivation::Named { name } => json!({ "status": status, "name": name }),
             LinkActivation::Reported { target } => json!({ "status": status, "target": target }),
             LinkActivation::Dispatched { dispatch } => {

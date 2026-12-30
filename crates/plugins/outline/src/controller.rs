@@ -297,10 +297,11 @@ impl Core {
             LinkResolution::Uri { uri } => {
                 let platform = self.cx.get(&PLATFORM)?;
                 let opens = || uri.as_str().is_some_and(|uri| platform.open_uri(uri));
-                if platform.is_replaced(PlatformFunction::OpenUri) && !opens() {
+                let opener = platform.is_replaced(PlatformFunction::OpenUri);
+                if opener && !opens() {
                     LinkActivation::Reported { target: target.clone() }
                 } else {
-                    LinkActivation::Uri { uri }
+                    LinkActivation::Uri { uri, opened: opener }
                 }
             }
             LinkResolution::Named { name } => LinkActivation::Named { name },

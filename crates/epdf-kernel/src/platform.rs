@@ -227,6 +227,11 @@ pub trait HostPlatform {
     /// Show the user a message of the document's, or none when this host shows none. Its error is
     /// reported as [`open_uri`](Self::open_uri)'s is.
     fn alert(&self, message: &str, title: Option<&str>) -> Option<Unwaited>;
+    /// What to tell a developer where nobody does `function`, in place of the kernel's own text,
+    /// which names what a JavaScript app passes. Rust only.
+    fn nobody_does(&self, _function: PlatformFunction) -> Option<String> {
+        None
+    }
 }
 
 // ── the capability ────────────────────────────────────────────────────────────
@@ -294,16 +299,8 @@ fn or_cancelled<T>(error: &Error, answer: T) -> Result<T, Error> {
     if failure.plugin_code() == Some(code::OPERATION_CANCELLED) { Ok(answer) } else { Err(failure) }
 }
 
-/// The refusal of a pick that nobody can ask the user for.
-fn nobody_picks() -> Promise<Option<PickedFile>> {
-    Promise::rejected(plugin_error(
-        code::UNSUPPORTED,
-        CAPABILITY,
-        "nobody picks files: pass createKernel({ platform }), such as browserPlatform() from @embedpdf/web, or a pickFile",
-        None,
-        None,
-    ))
-}
+const NOBODY_SAVES: &str = "nobody saves files: pass createKernel({ platform }), such as browserPlatform() from @embedpdf/web, or a saveFile";
+const NOBODY_PICKS: &str = "nobody picks files: pass createKernel({ platform }), such as browserPlatform() from @embedpdf/web, or a pickFile";
 
 /// The name the platform's errors carry.
 const CAPABILITY: &str = "platform";
@@ -367,15 +364,23 @@ impl PlatformCapability {
     /// with neither.
     pub(crate) fn saver(&self) -> Result<SaveFile, Error> {
         let Shared { host, functions, .. } = &*self.shared;
-        functions.save_file().or_else(|| host.as_ref()?.save_file()).ok_or_else(|| {
-            plugin_error(
-                code::UNSUPPORTED,
-                CAPABILITY,
-                "nobody saves files: pass createKernel({ platform }), such as browserPlatform() from @embedpdf/web, or a saveFile",
-                None,
-                None,
-            )
-        })
+        functions
+            .save_file()
+            .or_else(|| host.as_ref()?.save_file())
+            .ok_or_else(|| self.nobody_does(PlatformFunction::SaveFile, NOBODY_SAVES))
+    }
+
+    /// The refusal of what neither the app nor the host does, in the host's words or `ours`.
+    fn nobody_does(&self, function: PlatformFunction, ours: &str) -> Error {
+        let host = self.shared.host.as_ref();
+        let text = host.and_then(|host| host.nobody_does(function));
+        plugin_error(
+            code::UNSUPPORTED,
+            CAPABILITY,
+            text.unwrap_or_else(|| ours.to_owned()),
+            None,
+            None,
+        )
     }
 
     /// Save `file` with the app's `save_file` when it gave one, and the host's way otherwise.
@@ -399,7 +404,9 @@ impl PlatformCapability {
     /// none when the user picked none; rejects when picking failed, and `unsupported` when nobody
     /// picks files.
     pub fn pick_file(&self, options: PickFileOptions) -> Promise<Option<PickedFile>> {
-        self.ask_for_file(options).unwrap_or_else(nobody_picks)
+        self.ask_for_file(options).unwrap_or_else(|| {
+            Promise::rejected(self.nobody_does(PlatformFunction::PickFile, NOBODY_PICKS))
+        })
     }
 
     /// [`pick_file`](Self::pick_file) for a caller that has something else to do when nobody picks
@@ -415,7 +422,10 @@ impl PlatformCapability {
         let picking = match (self.shared.functions.pick_file(), &self.shared.host) {
             (Some(pick_file), _) => pick_file(request),
             (None, Some(host)) => host.pick_file(request)?,
-            (None, None) => return Some(nobody_picks()),
+            (None, None) => {
+                let error = self.nobody_does(PlatformFunction::PickFile, NOBODY_PICKS);
+                return Some(Promise::rejected(error));
+            }
         };
         Some(Promise::spawn(async move {
             match picking.await {

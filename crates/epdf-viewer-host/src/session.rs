@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
 
 use epdf_ffi::{KernelPost, ViewerError};
-use epdf_kernel::{Error, Kernel, KernelOptions, Unsubscribe};
+use epdf_kernel::{AppFunctions, Error, Kernel, KernelOptions, Unsubscribe};
 
 use crate::api::{ViewerConfig, ViewerDelegate};
 use crate::engine_worker::EngineWorker;
@@ -31,6 +31,8 @@ pub struct Session {
     pub(crate) connecting: crate::sync_connector::Connecting,
     /// The signature registration's trust, when the plugin is installed.
     signature_trust: Option<epdf_plugin_signature::ffi::HostTrust>,
+    /// What the app's `ViewerPlatform` does, as the kernel's settings have it.
+    app_functions: AppFunctions,
 }
 
 impl Session {
@@ -272,7 +274,21 @@ impl Session {
             on_closed,
             connecting,
             signature_trust,
+            app_functions: AppFunctions::default(),
         })
+    }
+
+    /// The app's functions from here on, in place of the ones before.
+    pub(crate) fn set_app_functions(&mut self, functions: AppFunctions) {
+        self.kernel.set_app_functions(&functions);
+        self.app_functions = functions;
+    }
+
+    /// Reset the viewer's settings, all but the app's functions: the kernel keeps those among its
+    /// settings, and here they are the app's platform.
+    pub(crate) fn reset_settings(&self) {
+        self.kernel.reset_settings();
+        self.kernel.set_app_functions(&self.app_functions);
     }
 
     /// The host's trust slot changed: the signature plugin checks again.

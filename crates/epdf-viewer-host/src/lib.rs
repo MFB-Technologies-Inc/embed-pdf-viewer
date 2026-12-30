@@ -13,6 +13,7 @@ mod experimental;
 pub mod fetch;
 pub mod host_table;
 pub mod native_engine;
+pub mod platform;
 pub mod png_encoder;
 pub mod session;
 pub mod sync;
@@ -35,7 +36,10 @@ use std::sync::{Arc, Mutex};
 
 use epdf_ffi::{CancelToken, KernelPost, KernelThread, PromiseSlot, Subscription, ViewerError};
 use epdf_kernel::error::{code, plugin_error, to_plugin_error};
-use epdf_kernel::{Error, Kernel, KernelStatus, OpenOptions, Promise, Unsubscribe};
+use epdf_kernel::save::SaveOptions;
+use epdf_kernel::{
+    DocumentIdChanged, Error, Kernel, KernelStatus, OpenOptions, Promise, Unsubscribe,
+};
 use epdf_plugin_actions::ffi::ActionsHandle;
 use epdf_plugin_annotation::ffi::AnnotationHandle;
 use epdf_plugin_commands::ffi::CommandsHandle;
@@ -52,8 +56,8 @@ use epdf_plugin_search::ffi::SearchHandle;
 use epdf_plugin_selection::ffi::SelectionHandle;
 use epdf_plugin_shell::ffi::ShellHandle;
 use epdf_plugin_signature::ffi::{
-    SignatureHandle, SignatureSigner, SignatureTransport, SignatureTrust, SignatureTrustPort,
-    TrustSlotValue,
+    SignatureClaimsProvider, SignatureHandle, SignatureSigner, SignatureTransport, SignatureTrust,
+    SignatureTrustPort, SignerWithClaims, TrustSlotValue,
 };
 use epdf_plugin_stage::ffi::StageHandle;
 use epdf_plugin_stamp::ffi::StampHandle;
@@ -69,6 +73,10 @@ use api::{Lifecycle, decode_pages};
 pub use commands::{StandardCommandCompletion, StandardCommandList, StandardCommandsPlatform};
 pub use fetch::{DocumentFetchCancellation, DocumentFetchCompletion, DocumentFetcher};
 use host_table::HostTable;
+pub use platform::{
+    PickFileCompletion, PickFileKind, PickFileRequest, PickFileTool, SaveFileCompletion,
+    SaveFileContext, SaveFileKind, SaveOutcome, ViewerFile, ViewerPlatform, ViewerPlatformSupport,
+};
 use session::{Session, SignatureSlots};
 pub use sync_connector::{
     SyncConnectAbortListener, SyncConnectCompletion, SyncConnectSignal, SyncConnector,
@@ -402,6 +410,37 @@ impl ViewerHost {
         .await
     }
 
+    /// Saves the document, and waits until the app stored it: the app's `ViewerPlatform` gets the
+    /// file, or without one its `StandardCommandsPlatform`, where returning without an error
+    /// counts as saved. `Saved` clears the document's unsaved changes, except for those made
+    /// since. `Cancelled` and a failure leave them.
+    ///
+    /// Fails with `unsupported`, before any file is made, when nobody saves files, and with
+    /// `permission-denied` as `save` does. One save of a document runs at a time; the next one
+    /// waits, for as long as the app doesn't answer: see `ViewerPlatform.save_file`. `cancel` stops
+    /// the save until the app has the file, and does nothing after that.
+    /// For the bytes alone, use `save`.
+    pub async fn save_document(
+        &self,
+        document_id: String,
+        mode: SaveMode,
+        cancel: Arc<CancelToken>,
+    ) -> Result<SaveOutcome, ViewerError> {
+        self.call_promise_cancellable(cancel, move |s| {
+            let signal = epdf_kernel::signal::AbortSignal::new();
+            let options = SaveOptions {
+                mode: Some(mode.as_str().into()),
+                signal: Some(signal.clone()),
+                save_file: None,
+            };
+            let saving = s.kernel.documents().save(Some(&document_id), options);
+            Ok(saving
+                .map(|outcome| Ok(SaveOutcome::from(outcome)))
+                .with_abort(move |reason| signal.abort(Error::abort(reason))))
+        })
+        .await
+    }
+
     /// The listener is registered on the kernel thread after this returns;
     /// a cancel before then still takes effect.
     pub fn subscribe_documents(
@@ -419,6 +458,11 @@ impl ViewerHost {
                 (Lifecycle::ActiveChanged, &events.active_changed),
                 (Lifecycle::PagesChanged, &events.pages_changed),
             ];
+            let changed = listener.clone();
+            let id_changed = events.id_changed.on(move |event: &DocumentIdChanged| {
+                changed.on_event(event.clone().into());
+                Ok(())
+            });
             // A payload that does not decode is returned as an error, which
             // the hook reports through `KernelOptions.report`.
             let offs: Vec<Unsubscribe> = hooks
@@ -430,6 +474,7 @@ impl ViewerHost {
                         Ok(())
                     })
                 })
+                .chain([id_changed])
                 .collect();
             slot.fill(Unsubscribe::new(move || offs.iter().for_each(Unsubscribe::call)));
         });
@@ -726,8 +771,17 @@ impl ViewerHost {
 
     /// The signer every document's `sign` uses when the call names none.
     /// Takes effect at the next signing. `None` clears it.
-    pub fn set_signature_signer(&self, signer: Option<Arc<dyn SignatureSigner>>) {
-        *self.signature_slots.signer.lock().unwrap() = signer;
+    ///
+    /// `claims` are facts to state inside each signature the signer makes, such as an email
+    /// address. They belong to this signer: setting another one without claims clears them.
+    #[uniffi::method(default(claims = None))]
+    pub fn set_signature_signer(
+        &self,
+        signer: Option<Arc<dyn SignatureSigner>>,
+        claims: Option<Arc<dyn SignatureClaimsProvider>>,
+    ) {
+        *self.signature_slots.signer.lock().unwrap() =
+            signer.map(|signer| SignerWithClaims { signer, claims });
     }
 
     /// The anchors validation trusts, each for every use, from the app. `None` makes every
@@ -770,10 +824,42 @@ impl ViewerHost {
 
     /// The clipboard and file parts of the standard commands
     /// (`ViewerConfig.standard_commands`). Read when a command runs; with
-    /// `None`, a copy fails with `invalid-input`, and `document:download` and
-    /// `snapshot:save` with `unsupported`.
-    pub fn set_commands_platform(&self, platform: Option<Arc<dyn StandardCommandsPlatform>>) {
-        *self.commands_platform.lock().unwrap() = platform;
+    /// `None`, a copy fails with `invalid-input`.
+    ///
+    /// `document:download` and `snapshot:save` give their file to its `save_file`, also when
+    /// there is a `ViewerPlatform`. With `saves_files` false it is asked for the clipboard alone,
+    /// and files go to the `ViewerPlatform`. With nobody to save, both fail with `unsupported`.
+    #[uniffi::method(default(saves_files = true))]
+    pub fn set_commands_platform(
+        &self,
+        platform: Option<Arc<dyn StandardCommandsPlatform>>,
+        saves_files: bool,
+    ) {
+        *self.commands_platform.lock().unwrap() =
+            platform.map(|platform| commands::SetCommandsPlatform { platform, saves_files });
+    }
+
+    /// What the app does for the viewer outside it: open addresses, save files, ask the user for
+    /// one, and show a document's messages. `None` takes it away, and the viewer is as it was
+    /// without one. Fails, and changes nothing, when `platform.support()` throws.
+    ///
+    /// Takes effect behind every call already sent. A file the app already has stays with the
+    /// platform that got it, and its answer still counts. Addresses and messages that wait behind
+    /// one the app is still busy with are dropped, and reported to `ViewerDelegate.report`.
+    ///
+    /// The viewer keeps `platform` until another one is set or the viewer shuts down.
+    pub fn set_platform(
+        &self,
+        platform: Option<Arc<dyn ViewerPlatform>>,
+    ) -> Result<(), ViewerError> {
+        let platform = platform.map(platform::supported).transpose()?;
+        let post = self.post.clone();
+        self.fire(move |s| {
+            s.set_app_functions(platform.map_or_else(Default::default, |(platform, support)| {
+                platform::app_functions(&platform, support, &post)
+            }))
+        });
+        Ok(())
     }
 
     /// The viewer's current state revision: the latest value `ViewerDelegate.state_changed`

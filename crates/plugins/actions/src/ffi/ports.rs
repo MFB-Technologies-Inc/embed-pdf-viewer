@@ -89,6 +89,11 @@ pub struct ActionUiSupport {
     /// `true` when the handler implements `gotoPage`.
     #[uniffi(default = true)]
     pub goto_page: bool,
+    /// `true` when the handler implements `openUri`. Say `false` in a handler
+    /// that is there for something else, such as `print`: it would take every
+    /// address otherwise, and the viewer's platform would get none.
+    #[uniffi(default = true)]
+    pub open_uri: bool,
 }
 
 /// The app's own UI for one document's actions, over the viewer's way. A
@@ -119,15 +124,16 @@ fn ui_adapter(
     handler: Arc<dyn ActionUiHandler>,
     support: ActionUiSupport,
 ) -> plugin::ActionUiAdapter {
+    type OpenUri = Rc<dyn Fn(&str, &plugin::UriOptions) -> Result<(), Error>>;
     type Alert = Rc<dyn Fn(&str, &plugin::AlertOptions) -> Result<(), Error>>;
     type GotoPage = Rc<dyn Fn(f64, &ActionUiContext) -> Result<(), Error>>;
-    let open_uri = {
+    let open_uri = support.open_uri.then(|| {
         let h = handler.clone();
         Rc::new(move |uri: &str, options: &plugin::UriOptions| {
             let options = ActionUriOptions { is_map: options.is_map, origin: options.origin };
             h.open_uri(uri.to_string(), options).map_err(Error::from)
-        })
-    };
+        }) as OpenUri
+    });
     let print = {
         let h = handler.clone();
         Rc::new(move |context: Option<&ActionUiContext>| {
@@ -152,7 +158,7 @@ fn ui_adapter(
             h.goto_page(page, context.clone()).map_err(Error::from)
         }) as GotoPage
     });
-    plugin::ActionUiAdapter { open_uri: Some(open_uri), print: Some(print), alert, goto_page }
+    plugin::ActionUiAdapter { open_uri, print: Some(print), alert, goto_page }
 }
 
 /// A submitted value: a string, a list (multi-select), or name only.

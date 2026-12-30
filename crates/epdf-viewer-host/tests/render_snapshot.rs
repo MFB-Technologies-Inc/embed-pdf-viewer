@@ -1,4 +1,4 @@
-use epdf_ffi::{CancelToken, PageRef, Rect, ViewerError};
+use epdf_ffi::{CancelToken, HostError, PageRef, Rect, ViewerError};
 use epdf_plugin_commands::ffi::CommandExecuteResult;
 use epdf_plugin_interaction::ffi::InteractionHandle;
 use epdf_plugin_render::ffi::{RenderConfig, RenderPageOptions, RenderRotation, RenderedImage};
@@ -109,14 +109,30 @@ fn take_snapshot(interaction: &InteractionHandle, page: PageRef) {
 struct Saves(Mutex<Vec<(Vec<u8>, String, String)>>);
 
 impl StandardCommandsPlatform for Saves {
-    fn save_file(&self, bytes: Vec<u8>, file_name: String, content_type: String) {
+    fn save_file(
+        &self,
+        bytes: Vec<u8>,
+        file_name: String,
+        content_type: String,
+    ) -> Result<(), HostError> {
         self.0.lock().unwrap().push((bytes, file_name, content_type));
+        Ok(())
     }
-    fn copy_text(&self, _: String, completion: Arc<StandardCommandCompletion>) {
+    fn copy_text(
+        &self,
+        _: String,
+        completion: Arc<StandardCommandCompletion>,
+    ) -> Result<(), HostError> {
         completion.finish();
+        Ok(())
     }
-    fn copy_image(&self, _: Vec<u8>, completion: Arc<StandardCommandCompletion>) {
+    fn copy_image(
+        &self,
+        _: Vec<u8>,
+        completion: Arc<StandardCommandCompletion>,
+    ) -> Result<(), HostError> {
         completion.finish();
+        Ok(())
     }
 }
 
@@ -151,7 +167,7 @@ fn a_snapshot_is_saved_by_the_apps_platform_and_refused_without_one() {
     assert_eq!(code.as_deref(), Some("unsupported"), "{refused:?}");
 
     let app = Arc::new(Saves::default());
-    host.set_commands_platform(Some(app.clone()));
+    host.set_commands_platform(Some(app.clone()), true);
     assert_eq!(save().unwrap(), CommandExecuteResult::Executed);
     {
         let saved = app.0.lock().unwrap();
@@ -160,7 +176,7 @@ fn a_snapshot_is_saved_by_the_apps_platform_and_refused_without_one() {
         assert_eq!((name.as_str(), content_type.as_str()), ("Report p1.png", "image/png"));
     }
 
-    host.set_commands_platform(None);
+    host.set_commands_platform(None, true);
     assert!(save().is_err());
     assert_eq!(app.0.lock().unwrap().len(), 1);
 }

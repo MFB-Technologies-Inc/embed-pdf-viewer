@@ -155,8 +155,8 @@ impl From<crate::LinkResolution> for LinkResolution {
 }
 
 /// What an activation did, or hands to the app to do. `Uri`, `Named` and
-/// `Destination` are the app's: the plugin never opens a URL. `Dispatched`
-/// means the link's action tree went to the actions plugin.
+/// `Destination` are the app's to carry out. `OpenedUri` is done already.
+/// `Dispatched` means the link's action tree went to the actions plugin.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum LinkActivation {
     /// The stage scrolled to the link's destination.
@@ -164,7 +164,8 @@ pub enum LinkActivation {
     /// A place in this document, as a `PageDestination` in JSON, for your app to go to: no stage
     /// was there to reveal it.
     Destination { destination_json: String },
-    /// A web address for your app to open, if it wants to. The plugin never opens one.
+    /// A web address for your app to open, if it wants to: nobody opened it. Check its scheme
+    /// first, because it is as the file writes it.
     Uri { uri: String },
     /// A named action such as `NextPage` or `Print`, for your app to carry out.
     Named { name: String },
@@ -175,6 +176,11 @@ pub enum LinkActivation {
     Dispatched,
     /// Nothing happened. Never produced today.
     None,
+    /// A web address the viewer handed to the platform or the opener the app gave it. Don't open
+    /// it again. Handed over is all it says: what went wrong after that goes to the viewer's
+    /// error report. `address` is the text as the file writes it, such as `www.acme.com`. The
+    /// platform gets the complete address.
+    OpenedUri { address: String },
 }
 
 impl From<&crate::LinkActivation> for LinkActivation {
@@ -184,7 +190,12 @@ impl From<&crate::LinkActivation> for LinkActivation {
             crate::LinkActivation::Destination { destination } => {
                 LinkActivation::Destination { destination_json: destination.to_string() }
             }
-            crate::LinkActivation::Uri { uri } => LinkActivation::Uri { uri: text(uri) },
+            crate::LinkActivation::Uri { uri, opened: false } => {
+                LinkActivation::Uri { uri: text(uri) }
+            }
+            crate::LinkActivation::Uri { uri, opened: true } => {
+                LinkActivation::OpenedUri { address: text(uri) }
+            }
             crate::LinkActivation::Named { name } => LinkActivation::Named { name: text(name) },
             crate::LinkActivation::Reported { target } => {
                 LinkActivation::Reported { target_json: target.to_string() }

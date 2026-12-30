@@ -558,6 +558,44 @@ fn refuses_files(kernel: &Kernel) {
     );
 }
 
+/// Rust only: a host whose app sets things under other names says which, in place of the kernel's
+/// advice for a JavaScript app.
+#[test]
+fn a_host_says_in_its_own_words_that_nobody_does_something() {
+    struct InItsWords;
+    impl HostPlatform for InItsWords {
+        fn address_of(&self, _: &str) -> Option<String> {
+            None
+        }
+        fn open_uri(&self, _: &str) -> Option<Unwaited> {
+            None
+        }
+        fn save_file(&self) -> Option<SaveFile> {
+            None
+        }
+        fn pick_file(&self, _: PickFileRequest) -> Option<Promise<Option<PickedFile>>> {
+            None
+        }
+        fn alert(&self, _: &str, _: Option<&str>) -> Option<Unwaited> {
+            None
+        }
+        fn nobody_does(&self, function: PlatformFunction) -> Option<String> {
+            Some(format!("set {function:?} on the viewer"))
+        }
+    }
+    rt::reset();
+    let options = KernelOptions { platform: Some(Rc::new(InItsWords)), ..KernelOptions::default() };
+    let kernel = Kernel::new(Rc::new(TestEngine), vec![], options).unwrap();
+    let platform = kernel.capability(&PLATFORM, None).unwrap();
+    let saving = run(platform.save_file(file("a.pdf"), SaveFileKind::PAGES)).unwrap_err();
+    let picking = run(platform.pick_file(PickFileOptions::of(PickFileKind::STAMP))).unwrap_err();
+    for (error, text) in
+        [(saving, "set SaveFile on the viewer"), (picking, "set PickFile on the viewer")]
+    {
+        assert_eq!((error.plugin_code(), error.message.as_str()), (Some("unsupported"), text));
+    }
+}
+
 #[test]
 fn without_a_host_no_address_opens_and_the_apps_functions_do_the_rest() {
     let log = Log::default();

@@ -27,7 +27,10 @@ use epdf_signature_core::qualification::QualificationRequest;
 use epdf_signature_core::{SignerPort, TrustPort};
 use serde_json::Value;
 
-use super::records::{SignatureTrustGapReason, SignatureTrustSource, SignatureTrustSourceGap};
+use super::records::{
+    SignatureClaimedAttribute, SignatureTrustGapReason, SignatureTrustSource,
+    SignatureTrustSourceGap,
+};
 
 /// The kind of key a signer holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
@@ -90,6 +93,17 @@ pub trait SignatureSigner: Send + Sync {
     fn sign(&self, message: Vec<u8>, completion: Arc<SignatureSignCompletion>);
 }
 
+/// What the holder of a key states inside a signature, passed beside its [`SignatureSigner`]: an
+/// email address, a department, the fingerprint of a record. The signature proves that the key
+/// signed them. Nothing checks that they are true.
+#[uniffi::export(with_foreign)]
+pub trait SignatureClaimsProvider: Send + Sync {
+    /// The facts to state, each kind once. Read once per signing, on the viewer's thread, as the
+    /// signing starts: return at once, and don't wait there for a call to the viewer, which never
+    /// ends. What you answer later is not in that signature.
+    fn claimed_attributes(&self) -> Result<Vec<SignatureClaimedAttribute>, ViewerError>;
+}
+
 /// The answer to one `SignatureSigner::sign`. The first call wins; dropping
 /// it unanswered fails the signing with `operation-failed`, and the signing
 /// leaves nothing pending either way.
@@ -130,8 +144,15 @@ pub trait SignatureTrust: Send + Sync {
     fn anchors(&self) -> Result<Vec<Vec<u8>>, ViewerError>;
 }
 
+/// A signer, and the facts to state beside what it signs.
+#[derive(Clone)]
+pub struct SignerWithClaims {
+    pub signer: Arc<dyn SignatureSigner>,
+    pub claims: Option<Arc<dyn SignatureClaimsProvider>>,
+}
+
 /// The signer a host has set, shared with every document's handle.
-pub type SignatureSignerSlot = Arc<Mutex<Option<Arc<dyn SignatureSigner>>>>;
+pub type SignatureSignerSlot = Arc<Mutex<Option<SignerWithClaims>>>;
 
 /// The trust a host has set: a [`SignatureTrust`], or a
 /// [`SignatureTrustPort`].
@@ -582,13 +603,13 @@ pub fn kernel_error(error: ViewerError) -> Error {
     }
 }
 
-/// The plugin's `SignerPort` over a Swift signer. The chain is read once
-/// per signing, when the plugin resolves the port. On the kernel thread;
-/// `post` carries the signer's answer back there.
-pub fn signer_port(
-    signer: Arc<dyn SignatureSigner>,
-    post: KernelPost,
-) -> Result<SignerPort, Error> {
+/// The plugin's `SignerPort` over a Swift signer. The chain and the claims
+/// are read once per signing, when the plugin resolves the port. On the
+/// kernel thread; `post` carries the signer's answer back there.
+pub fn signer_port(signer: SignerWithClaims, post: KernelPost) -> Result<SignerPort, Error> {
+    let SignerWithClaims { signer, claims } = signer;
+    let claimed = claims.map_or_else(|| Ok(Vec::new()), |claims| claims.claimed_attributes());
+    let claimed_attributes = claimed.map_err(kernel_error)?.into_iter().map(Into::into).collect();
     let certificate_chain = signer.certificate_chain().map_err(kernel_error)?;
     let algorithm = match signer.algorithm() {
         SignatureKeyAlgorithm::RsaPkcs1 => RawAlgorithm::RsaPkcs1,
@@ -600,7 +621,7 @@ pub fn signer_port(
         certificate_chain,
         algorithm,
         hash,
-        claimed_attributes: Vec::new(),
+        claimed_attributes,
         sign: Rc::new(move |message| {
             let (promise, resolver) = Promise::pending();
             let completion = Arc::new(SignatureSignCompletion {

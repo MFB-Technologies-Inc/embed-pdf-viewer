@@ -8,23 +8,25 @@
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
-use epdf_ffi::{ForeignSettle, HostFailure, KernelPost};
+use epdf_ffi::{ForeignSettle, HostError, HostFailure, KernelPost};
 use epdf_kernel::bytes::Bytes;
 use epdf_kernel::error::{code, plugin_error};
 use epdf_kernel::platform::{
-    HostPlatform, PickFileRequest, PickedFile, SaveFile, SavedFile, Unwaited,
+    HostPlatform, PickFileRequest, PickedFile, PlatformFunction, SaveFile, SaveOutcome, SavedFile,
+    Unwaited,
 };
 use epdf_kernel::rt::Promise;
-use epdf_kernel::{Error, undefined};
+use epdf_kernel::{Error, PLATFORM, undefined};
 use epdf_plugin_actions::{DEFAULT_ALLOWED_URI_SCHEMES, sanitize_external_uri};
-use epdf_plugin_commands::{CommandItem, create_document_commands};
+use epdf_plugin_commands::{CommandCtx, CommandItem, create_document_commands_with};
 use epdf_plugin_render::PageImage;
-use epdf_plugin_render::commands::{RenderCommandsPlatform, create_render_commands};
+use epdf_plugin_render::commands::{RenderCommandsPlatform, SaveSnapshot, create_render_commands};
 use epdf_plugin_selection::SelectionCapability;
 use epdf_plugin_selection::commands::{SelectionCommandsPlatform, create_selection_commands};
 use serde_json::Value;
 
 use crate::host_table::HostTable;
+use crate::platform::user_cancelled;
 
 /// One owner's list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
@@ -60,17 +62,34 @@ impl StandardCommandList {
 }
 
 /// What the standard commands need from the app: the clipboard and a file
-/// for the user. Called on the kernel thread. `copy_text` and `copy_image`
-/// return at once and answer through `completion`, from any thread.
+/// for the user. Called on the kernel thread: return at once, and don't wait
+/// there for a call to the viewer, which never ends. `copy_text` and
+/// `copy_image` answer through `completion`, from any thread. An error a
+/// member throws is what its command fails with.
 #[uniffi::export(with_foreign)]
 pub trait StandardCommandsPlatform: Send + Sync {
     /// `document:download` and `snapshot:save`: give the user `bytes` as a
-    /// file.
-    fn save_file(&self, bytes: Vec<u8>, file_name: String, content_type: String);
+    /// file. Returning counts as saved. An error you throw fails the save,
+    /// and the document keeps its unsaved changes. A save that takes long, or
+    /// that the user may cancel, needs a `ViewerPlatform`.
+    fn save_file(
+        &self,
+        bytes: Vec<u8>,
+        file_name: String,
+        content_type: String,
+    ) -> Result<(), HostError>;
     /// `selection:copy`: put the selected text on the clipboard.
-    fn copy_text(&self, text: String, completion: Arc<StandardCommandCompletion>);
+    fn copy_text(
+        &self,
+        text: String,
+        completion: Arc<StandardCommandCompletion>,
+    ) -> Result<(), HostError>;
     /// `snapshot:copy`: put the snapshot, a PNG, on the clipboard.
-    fn copy_image(&self, png: Vec<u8>, completion: Arc<StandardCommandCompletion>);
+    fn copy_image(
+        &self,
+        png: Vec<u8>,
+        completion: Arc<StandardCommandCompletion>,
+    ) -> Result<(), HostError>;
 }
 
 /// The answer to one copy. The first call wins; dropping it unanswered
@@ -98,8 +117,15 @@ impl StandardCommandCompletion {
     }
 }
 
-/// The platform a host has set.
-pub type StandardCommandsSlot = Arc<Mutex<Option<Arc<dyn StandardCommandsPlatform>>>>;
+/// The commands platform a host has set.
+#[derive(Clone)]
+pub struct SetCommandsPlatform {
+    pub platform: Arc<dyn StandardCommandsPlatform>,
+    /// Whether its `save_file` gets files. One that is there for the clipboard alone gets none.
+    pub saves_files: bool,
+}
+
+pub type StandardCommandsSlot = Arc<Mutex<Option<SetCommandsPlatform>>>;
 
 /// The owners' platform traits, and the kernel's, over the host's slot.
 #[derive(Clone)]
@@ -114,7 +140,7 @@ impl NativePlatform {
     }
 
     fn platform(&self) -> Result<Arc<dyn StandardCommandsPlatform>, Error> {
-        self.slot.lock().unwrap().clone().ok_or_else(|| {
+        self.slot.lock().unwrap().clone().map(|set| set.platform).ok_or_else(|| {
             plugin_error(
                 code::INVALID_INPUT,
                 "commands",
@@ -125,10 +151,41 @@ impl NativePlatform {
         })
     }
 
+    /// The commands platform now, when it is one that saves files.
+    fn saver(&self) -> Option<Arc<dyn StandardCommandsPlatform>> {
+        let set = self.slot.lock().unwrap().clone()?;
+        set.saves_files.then_some(set.platform)
+    }
+
+    /// The commands platform's way to save, for `document:download`. The platform is asked for
+    /// again once the file is made, as the viewer's own way is. When it is gone by then, the file
+    /// is the viewer's to save.
+    fn commands_save_file(&self, context: &CommandCtx) -> Result<Option<SaveFile>, Error> {
+        if self.saver().is_none() {
+            return Ok(None);
+        }
+        let (this, viewer) = (self.clone(), context.get(&PLATFORM)?);
+        Ok(Some(Rc::new(move |file: SavedFile, context| match HostPlatform::save_file(&this) {
+            Some(save_file) => save_file(file, context),
+            None => {
+                let saving = viewer.save_file(file, context.kind.clone());
+                Promise::spawn(async move {
+                    match saving.await? {
+                        SaveOutcome::Saved => Ok(()),
+                        SaveOutcome::Cancelled => Err(user_cancelled()),
+                    }
+                })
+            }
+        })))
+    }
+
     /// A copy through the platform, answered by its completion.
     fn copy(
         &self,
-        send: impl FnOnce(&dyn StandardCommandsPlatform, Arc<StandardCommandCompletion>),
+        send: impl FnOnce(
+            &dyn StandardCommandsPlatform,
+            Arc<StandardCommandCompletion>,
+        ) -> Result<(), HostError>,
     ) -> Promise<Value> {
         let platform = match self.platform() {
             Ok(platform) => platform,
@@ -142,23 +199,39 @@ impl NativePlatform {
                 "a StandardCommandsPlatform completion",
             ),
         });
-        send(&*platform, completion);
+        if let Err(error) = send(&*platform, completion.clone()) {
+            completion.settle.settle(|| Err(error.into()));
+        }
         promise
     }
 }
 
 /// The bytes as the kernel hands them: the download's `$hostBytes`, taken
 /// out of the table, or `$bytes`. None when the table doesn't hold them.
-fn file_bytes(bytes: &Value) -> Option<Vec<u8>> {
+pub(crate) fn file_bytes(bytes: &Value) -> Option<Vec<u8>> {
     match bytes.get("$hostBytes").and_then(Value::as_u64) {
         Some(id) => HostTable::take(id),
         None => Bytes::from_json(bytes).map(|b| b.0),
     }
 }
 
-/// What the viewer does outside itself, as far as a native app can be asked: it saves files, and
-/// says which addresses may open. It opens and shows nothing and picks no file, so those need a
-/// handler of the app's.
+/// The refusal of a save whose bytes the host no longer has.
+pub(crate) fn lost_bytes() -> Error {
+    plugin_error(
+        code::OPERATION_FAILED,
+        "platform",
+        "the host no longer holds the file's bytes",
+        None,
+        None,
+    )
+}
+
+const NOBODY_SAVES: &str = "nobody saves files: set a viewer platform with saveFile, or a commands platform, on the viewer";
+const NOBODY_PICKS: &str = "nobody picks files: set a viewer platform with pickFile on the viewer";
+
+/// What this host does itself, without a [`ViewerPlatform`](crate::ViewerPlatform) of the app's:
+/// it saves files through the commands platform, and says which addresses may open. It opens and
+/// shows nothing and picks no file.
 impl HostPlatform for NativePlatform {
     fn address_of(&self, uri: &str) -> Option<String> {
         sanitize_external_uri(uri, &DEFAULT_ALLOWED_URI_SCHEMES)
@@ -166,22 +239,18 @@ impl HostPlatform for NativePlatform {
     fn open_uri(&self, _: &str) -> Option<Unwaited> {
         None
     }
-    /// The app's platform now, or none while the app set none, and the save is refused. The app's
-    /// `save_file` returns at once and tells nothing back, so a file it got counts as saved.
+    /// The commands platform now, or none while the app set none, and the save is refused. Its
+    /// `save_file` returns at once, and a file it returned from counts as saved.
     fn save_file(&self) -> Option<SaveFile> {
-        let platform = self.platform().ok()?;
+        let platform = self.saver()?;
         Some(Rc::new(move |SavedFile { name, content_type, bytes }, _| {
             let Some(bytes) = file_bytes(&bytes) else {
-                return Promise::rejected(plugin_error(
-                    code::OPERATION_FAILED,
-                    "platform",
-                    "the host no longer holds the file's bytes",
-                    None,
-                    None,
-                ));
+                return Promise::rejected(lost_bytes());
             };
-            platform.save_file(bytes, name, content_type);
-            Promise::resolved(())
+            match platform.save_file(bytes, name, content_type) {
+                Ok(()) => Promise::resolved(()),
+                Err(error) => Promise::rejected(error.into()),
+            }
         }))
     }
     fn pick_file(&self, _: PickFileRequest) -> Option<Promise<Option<PickedFile>>> {
@@ -189,6 +258,13 @@ impl HostPlatform for NativePlatform {
     }
     fn alert(&self, _: &str, _: Option<&str>) -> Option<Unwaited> {
         None
+    }
+    fn nobody_does(&self, function: PlatformFunction) -> Option<String> {
+        match function {
+            PlatformFunction::SaveFile => Some(NOBODY_SAVES.into()),
+            PlatformFunction::PickFile => Some(NOBODY_PICKS.into()),
+            PlatformFunction::OpenUri | PlatformFunction::Alert => None,
+        }
     }
 }
 
@@ -217,6 +293,14 @@ impl RenderCommandsPlatform for NativePlatform {
             Ok(png) => Promise::resolved(Bytes(png).to_json()),
             Err(error) => Promise::rejected(error),
         }
+    }
+
+    fn save_file(&self) -> Option<SaveSnapshot> {
+        let platform = self.saver()?;
+        Some(Rc::new(move |bytes, name, content_type| {
+            let bytes = file_bytes(&bytes).ok_or_else(lost_bytes)?;
+            platform.save_file(bytes, name, content_type).map_err(Error::from)
+        }))
     }
 }
 
@@ -297,7 +381,9 @@ pub fn standard_commands(
                 out.extend(create_render_commands(platform.clone()).into_iter().map(Into::into))
             }
             StandardCommandList::Document => {
-                out.extend(create_document_commands(None).into_iter().map(Into::into))
+                let platform = platform.clone();
+                let own = move |context: &CommandCtx| platform.commands_save_file(context);
+                out.extend(create_document_commands_with(own).into_iter().map(Into::into))
             }
         }
     }
@@ -316,11 +402,20 @@ mod tests {
     #[derive(Default)]
     struct App(Mutex<Vec<Vec<u8>>>);
     impl StandardCommandsPlatform for App {
-        fn save_file(&self, bytes: Vec<u8>, _: String, _: String) {
+        fn save_file(&self, bytes: Vec<u8>, _: String, _: String) -> Result<(), HostError> {
             self.0.lock().unwrap().push(bytes);
+            Ok(())
         }
-        fn copy_text(&self, _: String, _: Arc<StandardCommandCompletion>) {}
-        fn copy_image(&self, _: Vec<u8>, _: Arc<StandardCommandCompletion>) {}
+        fn copy_text(&self, _: String, _: Arc<StandardCommandCompletion>) -> Result<(), HostError> {
+            Ok(())
+        }
+        fn copy_image(
+            &self,
+            _: Vec<u8>,
+            _: Arc<StandardCommandCompletion>,
+        ) -> Result<(), HostError> {
+            Ok(())
+        }
     }
 
     /// A file whose bytes the host no longer holds is a save that failed, not one that worked.
@@ -329,7 +424,8 @@ mod tests {
         rt::reset();
         let thread = KernelThread::spawn(|_| Ok(())).unwrap();
         let app = Arc::new(App::default());
-        let slot: StandardCommandsSlot = Arc::new(Mutex::new(Some(app.clone())));
+        let set = SetCommandsPlatform { platform: app.clone(), saves_files: true };
+        let slot: StandardCommandsSlot = Arc::new(Mutex::new(Some(set)));
         let save_file = HostPlatform::save_file(&NativePlatform::new(slot, thread.post()))
             .expect("a platform is set");
         let context =
