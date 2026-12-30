@@ -15,7 +15,7 @@
  */
 import type { HostFetch, HostPlatform, HostPrinter, StagedPrint } from '@embedpdf/core';
 import { Canonical, type EngineBridge } from './engine-bridge';
-import type { Wire } from './proxy';
+import { toError, type Wire } from './proxy';
 
 type Fn = (...args: unknown[]) => unknown;
 
@@ -31,8 +31,8 @@ interface RefSheet {
 }
 interface RefStage {
   name: string;
-  aborted?: boolean;
-  onAbort?(listener: () => void): void;
+  aborted?: { reason: unknown };
+  onAbort?(listener: (reason: unknown) => void): void;
 }
 
 /** The printer each printer that follows a prop hands its prints to now (`printerNow` of
@@ -51,17 +51,51 @@ const isThenable = (value: unknown): value is PromiseLike<unknown> =>
 export const ended = (out: unknown): unknown =>
   isThenable(out) ? Promise.resolve(out).then(() => undefined) : undefined;
 
-/** `stage()`'s options, with the kernel's signal as an `AbortSignal`. */
-function stageOptions({ name, aborted, onAbort }: RefStage): {
-  name: string;
-  signal?: AbortSignal;
-} {
-  if (!onAbort) return { name };
+/** An abort's reason as the app gave it: an error crosses as its `$error` form. */
+const liveReason = (reason: unknown): unknown =>
+  reason !== null && typeof reason === 'object' && '$error' in reason
+    ? toError(reason, (member) => member)
+    : reason;
+
+/**
+ * Call the printer with what `ready` gives and `stage()`'s options, the kernel's signal among them
+ * as an `AbortSignal` with the app's reason. An abort that comes while the pages are made ready
+ * waits until the printer has them: upstream has no such moment, so a printer may count on hearing
+ * every abort after the call.
+ */
+async function callPrinter<T>(
+  { name, aborted, onAbort }: RefStage,
+  ready: () => T | Promise<T>,
+  call: (what: T, options: { name: string; signal?: AbortSignal }) => Promise<StagedPrint>,
+) {
+  if (!onAbort) return stagedPrint(await call(await ready(), { name }));
   const controller = new AbortController();
-  if (aborted) controller.abort();
-  else onAbort(() => controller.abort());
-  return { name, signal: controller.signal };
+  let waiting: { reason: unknown } | undefined;
+  let called = false;
+  if (aborted) controller.abort(liveReason(aborted.reason));
+  else {
+    onAbort((given) => {
+      const reason = liveReason(given);
+      if (called) controller.abort(reason);
+      else waiting = { reason };
+    });
+  }
+  const what = await ready();
+  called = true;
+  const staging = call(what, { name, signal: controller.signal });
+  if (waiting) controller.abort(waiting.reason);
+  return stagedPrint(await staging);
 }
+
+/** The sheets as a printer gets them, each picture a `Blob`. */
+const sheetsOf = (sheets: RefSheet[]) =>
+  Promise.all(
+    sheets.map(async ({ image, widthPt, heightPt }) => ({
+      image: await image.blob(),
+      widthPt,
+      heightPt,
+    })),
+  );
 
 const stagedPrint = (staged: StagedPrint) => ({
   print: () => ended(staged.print()),
@@ -170,28 +204,21 @@ export class AppFunctionPins {
           return now ? this.pin('printer', now) : null;
         }
         case 'stage':
-          return this.stage(printer, what as RefSheet[], options as RefStage);
+          return callPrinter(
+            options as RefStage,
+            () => sheetsOf(what as RefSheet[]),
+            (sheets, given) => printer.stage(sheets, given),
+          );
         case 'stagePdf':
-          return Promise.resolve(
-            printer.stagePdf!(what as Uint8Array, stageOptions(options as RefStage)),
-          ).then(stagedPrint);
+          return callPrinter(
+            options as RefStage,
+            () => what as Uint8Array,
+            (pdf, given) => printer.stagePdf!(pdf, given),
+          );
         default:
           throw new Error(`[core-wasm] the printer has no ${String(member)}`);
       }
     };
-  }
-
-  private async stage(printer: HostPrinter, sheets: RefSheet[], options: RefStage) {
-    const { name, signal } = stageOptions(options);
-    const pages = await Promise.all(
-      sheets.map(async ({ image, widthPt, heightPt }) => ({
-        image: await image.blob(),
-        widthPt,
-        heightPt,
-      })),
-    );
-    signal?.throwIfAborted();
-    return stagedPrint(await printer.stage(pages, { name, ...(signal ? { signal } : {}) }));
   }
 
   /**

@@ -82,14 +82,36 @@ export function rehydrate(member: string, value: unknown): unknown {
 }
 
 /** `preparePrint()`'s answer (`live_print` in `crates/plugin-conformance/src/scenario.rs`) as
- *  upstream's `PreparedPrint`: its `quality` is read each time, as printing can change it. */
-export function preparedPrint(value: unknown): unknown {
-  const { quality, ...print } = value as Obj & { quality(): unknown };
+ *  upstream's `PreparedPrint`: its `quality` is read each time, as printing can change it. Once
+ *  the kernel is `gone`, the print is over as one that was destroyed, and keeps what it last was. */
+export function preparedPrint(value: unknown, gone: () => boolean): unknown {
+  const live = value as Obj & {
+    quality(): unknown;
+    print(options?: unknown): Promise<void>;
+    destroy(): void;
+  };
+  let quality = live.quality();
+  const read = () => {
+    if (!gone()) quality = live.quality();
+    return quality;
+  };
   return {
+    ...live,
     get quality() {
-      return quality();
+      return read();
     },
-    ...print,
+    print: (options?: unknown) => {
+      if (gone()) {
+        const error = new PluginError('invalid-input', 'documents', 'this print was disposed');
+        return Promise.reject(error);
+      }
+      const printing = live.print(options);
+      printing.then(read, read);
+      return printing;
+    },
+    destroy: () => {
+      if (!gone()) live.destroy();
+    },
   };
 }
 

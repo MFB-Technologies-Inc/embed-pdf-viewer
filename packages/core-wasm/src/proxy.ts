@@ -1414,7 +1414,7 @@ export class Wire {
         member === 'loadLocale'
           ? (value) => value
           : member === 'preparePrint'
-            ? (value) => preparedPrint(this.decode(value))
+            ? (value) => preparedPrint(this.decode(value), () => this.dead)
             : undefined,
       );
       for (const signal of signals) {

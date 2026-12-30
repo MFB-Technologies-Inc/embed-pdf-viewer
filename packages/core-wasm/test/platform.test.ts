@@ -537,8 +537,7 @@ describe.each(['ts', 'rust'] satisfies Which[])('the platform of the %s kernel',
       k.updateSettings({ pickFile: null });
       await settle();
       const { hosts } = held(which, k) as { hosts?: number };
-      if (which === 'rust')
-        expect(hosts).toBeLessThanOrEqual((before as { hosts: number }).hosts + 1);
+      if (which === 'rust') expect(hosts).toBe((before as { hosts: number }).hosts);
     });
 
     test('nobody uses is let go of: the user went to another tool, or the document closed', async () => {
@@ -547,9 +546,10 @@ describe.each(['ts', 'rust'] satisfies Which[])('the platform of the %s kernel',
       await open(k);
       await open(k, 'b');
       const page = k.documents.listPages('a')[0]!.ref;
-      for (const leave of [
-        () => k.capability(InteractionToken, 'a').activateTool('pointer'),
-        () => k.documents.close('a'),
+      // A document that closes lets go of its own bytes too.
+      for (const { leave, own } of [
+        { leave: () => k.capability(InteractionToken, 'a').activateTool('pointer'), own: 0 },
+        { leave: () => k.documents.close('a'), own: 1 },
       ]) {
         let answer!: (file: File) => void;
         k.updateSettings({ pickFile: () => new Promise((done) => (answer = done)) });
@@ -561,7 +561,7 @@ describe.each(['ts', 'rust'] satisfies Which[])('the platform of the %s kernel',
         await settle();
         await settle();
         const after = held(which, k) as { hosts?: number };
-        if (which === 'rust') expect(after.hosts).toBeLessThanOrEqual(before.hosts!);
+        if (which === 'rust') expect(after.hosts).toBe(before.hosts! - own);
         const open = k.tryCapability(AnnotationToken, 'a');
         if (open) expect(open.list()).toEqual([]);
       }
@@ -755,6 +755,128 @@ describe.each(['ts', 'rust'] satisfies Which[])('the platform of the %s kernel',
       expect(heard!.aborted).toBe(true);
       await settle();
       expect((held(which, k) as { hosts?: number }).hosts).toBe(before.hosts);
+    });
+
+    test('ends with the error its onProgress throws, before, between and after the pages', async () => {
+      const { printer, log } = recordingPrinter();
+      const k = await boot(which, { printer });
+      await open(k);
+      await settle();
+      const before = held(which, k) as { hosts?: number };
+      const prepare = (failsAt: number, times = Infinity) =>
+        ended(() =>
+          k.documents.preparePrint('a', {
+            onProgress: ({ pagesRendered }) => {
+              if (pagesRendered === failsAt && times-- > 0) throw new Error('bad progress');
+            },
+          }),
+        );
+      const failed = { ok: false, code: 'operation-failed', message: 'bad progress' };
+      expect(await prepare(0)).toMatchObject(failed);
+      expect(await prepare(1)).toMatchObject(failed);
+      expect(log.staged).toEqual([]);
+      await settle();
+      expect((held(which, k) as { hosts?: number }).hosts).toBe(before.hosts);
+
+      // Thrown once the printer has the PDF copy, it is a copy turned down: pictures are next.
+      const stagePdf = vi.fn(async () => STAGED);
+      k.updateSettings({ printer: { ...printer, stagePdf } });
+      expect(await prepare(1)).toMatchObject(failed);
+      expect(log.staged).toEqual([]);
+      const pictures = await prepare(1, 1);
+      expect(pictures).toMatchObject({ ok: true, value: { quality: { kind: 'images' } } });
+      expect(stagePdf).toHaveBeenCalledTimes(2);
+      expect(log.staged).toHaveLength(1);
+    });
+
+    test.each(['stage', 'stagePdf'] as const)(
+      'tells the printer’s %s why it was cancelled',
+      async (member) => {
+        const heard: { aborted: boolean; signal: AbortSignal }[] = [];
+        const waits = (_what: unknown, { signal }: { signal?: AbortSignal }) => {
+          heard.push({ aborted: signal!.aborted, signal: signal! });
+          return new Promise<never>((_, reject) => {
+            if (signal!.aborted) reject(signal!.reason);
+            signal!.addEventListener('abort', () => reject(signal!.reason));
+          });
+        };
+        const k = await boot(which, { printer: { stage: waits, [member]: waits } });
+        await open(k);
+        const cancelled = async (reason?: unknown) => {
+          const controller = new AbortController();
+          const count = heard.length;
+          const printing = ended(() => k.documents.print('a', { signal: controller.signal }));
+          await vi.waitFor(() => expect(heard).toHaveLength(count + 1));
+          expect(heard.at(-1)!.aborted).toBe(false);
+          controller.abort(reason);
+          return { printed: await printing, heard: heard.at(-1)!.signal.reason };
+        };
+        const mine = await cancelled(new TypeError('mine'));
+        expect(mine.printed).toMatchObject({ code: 'operation-failed', message: 'mine' });
+        expect(mine.heard).toBeInstanceOf(Error);
+        expect(mine.heard).toMatchObject({ name: 'TypeError', message: 'mine' });
+        expect((await cancelled('bored')).heard).toBe('bored');
+        expect((await cancelled({ why: ['bored'] })).heard).toEqual({ why: ['bored'] });
+        const plain = await cancelled();
+        expect(plain.printed).toMatchObject({ code: 'operation-cancelled' });
+        expect(plain.heard).toMatchObject({ name: 'AbortError' });
+      },
+    );
+
+    test('cancelled before the printer has it still gives the printer the pages, and why', async () => {
+      const reasons: unknown[] = [];
+      let refuses = true;
+      const k = await boot(which, {
+        printer: {
+          stage: async (_sheets, { signal }) => {
+            reasons.push(signal!.aborted, (signal!.reason as Error).message);
+            if (refuses) signal!.throwIfAborted();
+            return STAGED;
+          },
+        },
+      });
+      await open(k);
+      const prepare = () => {
+        const controller = new AbortController();
+        const { signal } = controller;
+        const onProgress = ({ pagesRendered }: { pagesRendered: number }) => {
+          if (pagesRendered === 1) controller.abort(new Error('mine'));
+        };
+        return ended(() => k.documents.preparePrint('a', { signal, onProgress }));
+      };
+      expect(await prepare()).toMatchObject({ code: 'operation-failed', message: 'mine' });
+      refuses = false;
+      expect(await prepare()).toMatchObject({ ok: true });
+      expect(reasons).toEqual([true, 'mine', true, 'mine']);
+    });
+
+    test('that was got ready is over with its kernel, and still says how it would have printed', async () => {
+      const { printer, log } = recordingPrinter();
+      const k = await boot(which, {
+        printer: {
+          ...printer,
+          stagePdf: async () => ({
+            print: () => Promise.reject(new Error('no PDF viewer')),
+            destroy: () => {},
+          }),
+        },
+      });
+      await open(k);
+      const prepared = await k.documents.preparePrint();
+      const unread = await k.documents.preparePrint();
+      expect(prepared.quality).toEqual({ kind: 'pdf' });
+      await prepared.print();
+      await k.destroy();
+      expect(log.destroyed).toBe(1);
+      expect(prepared.quality).toEqual({ kind: 'images', dpi: 300 });
+      expect(unread.quality).toEqual({ kind: 'pdf' });
+      expect(() => prepared.destroy()).not.toThrow();
+      expect(log.destroyed).toBe(1);
+      expect(await ended(() => prepared.print())).toEqual({
+        ok: false,
+        code: 'invalid-input',
+        message: 'this print was disposed',
+      });
     });
 
     test('keeps the printer it started with, behind a prop that got another one', async () => {
