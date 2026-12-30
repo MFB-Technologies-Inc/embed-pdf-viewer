@@ -28,6 +28,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
+use epdf_kernel::error::{ErrorClass, code};
 use epdf_kernel::rt::{self, Promise};
 use epdf_kernel::{Error, is_undefined, undefined};
 use serde_json::Value;
@@ -357,6 +358,14 @@ pub fn error_to_js(error: &Error) -> JsValue {
     live.into()
 }
 
+/// Whether an error that crossed was a `PluginError` in JavaScript: an app's
+/// source or callback may throw one, and `toPluginError` keeps its code.
+fn is_plugin_error(error: &Error) -> bool {
+    error.name == "PluginError"
+        && error.member("capability").is_some_and(Value::is_string)
+        && error.code().is_some_and(|own| code::ALL.contains(&own))
+}
+
 /// What a JavaScript promise rejected with: a canonical `{"$error": ...}`,
 /// an `Error` or any object with a string `message` (its `name`, `message`
 /// and any `code`), or anything else as an `Error` whose message is
@@ -364,7 +373,8 @@ pub fn error_to_js(error: &Error) -> JsValue {
 pub(crate) fn js_to_error(value: &JsValue) -> Error {
     let spec = js_to_value(value).ok();
     if let Some(spec) = spec.as_ref().filter(|spec| spec.get("$error").is_some()) {
-        return Error::from_spec(spec);
+        let error = Error::from_spec(spec);
+        return if is_plugin_error(&error) { error.of_class(ErrorClass::Plugin) } else { error };
     }
     let member = |key: &str| {
         js_sys::Reflect::get(value, &JsValue::from_str(key)).ok().filter(|v| !v.is_undefined())
