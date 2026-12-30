@@ -3601,10 +3601,10 @@ impl Documents {
     }
 
     /// Download after deferred plugin work and held changes have settled.
-    pub fn save(&self, id: Option<&str>, mode: Option<Value>) -> Promise<Value> {
-        self.save_with_signal(id, mode, None)
+    pub fn download(&self, id: Option<&str>, mode: Option<Value>) -> Promise<Value> {
+        self.download_with_signal(id, mode, None)
     }
-    pub fn save_with_signal(
+    pub fn download_with_signal(
         &self,
         id: Option<&str>,
         mode: Option<Value>,
@@ -3615,10 +3615,10 @@ impl Documents {
             Err(e) => Promise::rejected(to_plugin_error("documents", &e)),
         }
     }
-    pub fn save_layer(&self, id: Option<&str>) -> Promise<Value> {
-        self.save_layer_with_signal(id, None)
+    pub fn download_layer(&self, id: Option<&str>) -> Promise<Value> {
+        self.download_layer_with_signal(id, None)
     }
-    pub fn save_layer_with_signal(
+    pub fn download_layer_with_signal(
         &self,
         id: Option<&str>,
         signal: Option<AbortSignal>,

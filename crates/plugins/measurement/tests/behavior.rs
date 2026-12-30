@@ -261,7 +261,7 @@ fn a_download_waits_for_a_scale_change_on_its_way() {
     let change = rig.measurement.set_scale(PageRef::new(1), feet(), options);
     rt::run_until_stalled();
     assert_eq!(rig.calls_to("apply"), 1);
-    let saved = rig.kernel.documents().save(Some("a"), None);
+    let saved = rig.kernel.documents().download(Some("a"), None);
     rt::run_until_stalled();
     assert_eq!(rig.calls_to("download"), 0, "the download waits for the scale change");
     assert!(saved.peek().is_none());

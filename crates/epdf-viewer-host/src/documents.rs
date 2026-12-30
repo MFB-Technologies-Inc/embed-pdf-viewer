@@ -260,7 +260,7 @@ impl ViewerHost {
             let saved = s
                 .kernel
                 .documents()
-                .save_layer_with_signal(Some(&document_id), Some(signal.clone()));
+                .download_layer_with_signal(Some(&document_id), Some(signal.clone()));
             Ok(Promise::spawn(async move {
                 match saved.await {
                     Ok(value) => value

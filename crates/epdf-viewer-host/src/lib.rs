@@ -366,7 +366,7 @@ impl ViewerHost {
         .await
     }
 
-    /// The complete document as PDF bytes: `documents.save(id, {mode})`.
+    /// The complete document as PDF bytes: `documents.download(id, {mode})`.
     /// Needs `doc.download` in `ViewerConfig.scope`. A signed document
     /// refuses `Rewrite` (`permission-denied`), since a rewrite voids every
     /// signature. Errors carry the kernel's `toPluginError` codes;
@@ -379,7 +379,7 @@ impl ViewerHost {
     ) -> Result<Vec<u8>, ViewerError> {
         self.call_promise_cancellable(cancel, move |s| {
             let signal = epdf_kernel::signal::AbortSignal::new();
-            let saved = s.kernel.documents().save_with_signal(
+            let saved = s.kernel.documents().download_with_signal(
                 Some(&document_id),
                 Some(mode.as_str().into()),
                 Some(signal.clone()),

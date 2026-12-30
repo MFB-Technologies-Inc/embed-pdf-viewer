@@ -264,12 +264,12 @@ impl HarnessPlugin for DocumentsAdapter {
             "download" => {
                 let mode = arg(&args, 1).and_then(|o| o.get("mode")).filter(|m| !is_undefined(m));
                 Outcome::Promise(with_call_signal(arg(&args, 1), |signal| {
-                    docs.save_with_signal(str_arg(&args, 0), mode.cloned(), Some(signal))
+                    docs.download_with_signal(str_arg(&args, 0), mode.cloned(), Some(signal))
                 }))
             }
             "save" => Outcome::Threw(not_ported("CU-K4", "documents.save()")),
             "downloadLayer" => Outcome::Promise(with_call_signal(arg(&args, 1), |signal| {
-                docs.save_layer_with_signal(str_arg(&args, 0), Some(signal))
+                docs.download_layer_with_signal(str_arg(&args, 0), Some(signal))
             })),
             "listPages" => {
                 Outcome::Text(self.list_pages.get_or_print(&docs.list_pages(str_arg(&args, 0))))

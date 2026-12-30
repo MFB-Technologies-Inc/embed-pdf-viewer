@@ -201,7 +201,7 @@ pub type Alert = Rc<dyn Fn(&str, &AlertContext) -> Unwaited>;
 // ── the host's side ───────────────────────────────────────────────────────────
 
 /// `HostPlatform`: the host's way out of the viewer. A native host may have no way at all to do
-/// one of these, and then answers `false` or none where a TypeScript host leaves the member out.
+/// one of these, and then answers `None` where a TypeScript host leaves the member out.
 pub trait HostPlatform {
     /// The absolute address to open for `uri` as a document writes it (`www.acme.com` is
     /// `https://www.acme.com`), or none for one that must not open, such as a `javascript:` or a

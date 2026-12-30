@@ -527,7 +527,7 @@ fn a_download_waits_for_the_running_apply() {
     ]);
     let applying = rig.redaction.apply_all(none());
     rt::run_until_stalled();
-    let saving = rig.kernel.documents().save(Some("a"), None);
+    let saving = rig.kernel.documents().download(Some("a"), None);
     rt::run_until_stalled();
     assert!(saving.peek().is_none());
     assert!(rig.calls_to("download").is_empty());

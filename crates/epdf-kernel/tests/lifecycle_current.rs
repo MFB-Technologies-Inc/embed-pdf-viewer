@@ -499,9 +499,9 @@ fn save_and_layer_send_holds_wait_for_apply_and_keep_the_original_session() {
         let held = ctx.changes().unwrap().hold(json!({"key":"typing"}), None).unwrap();
         held.set(vec![json!({"type":"metadata.set","values":{"Title":"held"}})], vec![]).unwrap();
         let saved = if layer {
-            kernel.documents().save_layer(None)
+            kernel.documents().download_layer(None)
         } else {
-            kernel.documents().save(None, None)
+            kernel.documents().download(None, None)
         };
         rt::run_until_stalled();
         assert_eq!(
@@ -540,7 +540,7 @@ fn close_during_settle_prevents_download_even_after_apply_answers() {
             vec![json!({"type":"metadata.set"})],
         ))
         .unwrap();
-    let saved = kernel.documents().save(None, None);
+    let saved = kernel.documents().download(None, None);
     run(kernel.documents().close("doc")).unwrap();
     assert_eq!(run(saved).unwrap_err().code(), Some("operation-cancelled"));
     answer.resolve(json!({}));
@@ -583,19 +583,19 @@ fn construction_mutations_are_dirty_and_only_unchanged_successful_download_clear
             opened["document"]["hasUnsavedChanges"], local,
             "connect-time fact is staged before publish"
         );
-        run(kernel.documents().save(None, None)).unwrap();
+        run(kernel.documents().download(None, None)).unwrap();
         assert!(!kernel.documents().get("doc").unwrap().has_unsaved_changes);
         document.events.emit(&json!({"type":"metadata.changed","origin":{"kind":"remote"}}));
         let (read, land) = Promise::pending();
         *document.download_answer.borrow_mut() = Some(read);
-        let saving = kernel.documents().save(None, None);
+        let saving = kernel.documents().download(None, None);
         rt::run_until_stalled();
         document.events.emit(&json!({"type":"metadata.changed","origin":{"kind":"local"}}));
         land.resolve(json!({"bytes":"read"}));
         run(saving).unwrap();
         assert_eq!(kernel.documents().get("doc").unwrap().has_unsaved_changes, local);
         *document.download_answer.borrow_mut() = None;
-        run(kernel.documents().save(None, None)).unwrap();
+        run(kernel.documents().download(None, None)).unwrap();
         assert!(!kernel.documents().get("doc").unwrap().has_unsaved_changes);
         run(kernel.destroy()).unwrap();
     }
@@ -696,7 +696,7 @@ fn download_flushes_report_failures_and_wraps_preserve_post_read_mutations() {
         }))
         .unwrap();
     }
-    let saved = run(kernel.documents().save(None, None)).unwrap();
+    let saved = run(kernel.documents().download(None, None)).unwrap();
     assert_eq!(saved["fileOf"], "doc");
     assert_eq!(*log.borrow(), ["flush1", "flush2", "before1", "before2", "after2", "after1"]);
     assert_eq!(*errors.borrow(), ["flush failed"]);
@@ -724,15 +724,15 @@ fn download_permissions_and_layer_absence_refuse_before_flushes() {
         Ok(None)
     }))
     .unwrap();
-    let unsupported = run(kernel.documents().save_layer(None)).unwrap_err();
+    let unsupported = run(kernel.documents().download_layer(None)).unwrap_err();
     assert_eq!(unsupported.code(), Some("unsupported"));
     assert_eq!(calls.get(), 0);
     document.security.0.set(true);
     for layer in [false, true] {
         let denied = run(if layer {
-            kernel.documents().save_layer(None)
+            kernel.documents().download_layer(None)
         } else {
-            kernel.documents().save(None, None)
+            kernel.documents().download(None, None)
         })
         .unwrap_err();
         assert_eq!(denied.code(), Some("permission-denied"));
@@ -741,7 +741,7 @@ fn download_permissions_and_layer_absence_refuse_before_flushes() {
     assert_eq!(calls.get(), 0);
     assert!(!document.calls.borrow().iter().any(|c| c.starts_with("download")));
     run(kernel.destroy()).unwrap();
-    assert_eq!(run(kernel.documents().save(None, None)).unwrap_err().code(), Some("not-ready"));
+    assert_eq!(run(kernel.documents().download(None, None)).unwrap_err().code(), Some("not-ready"));
 }
 
 #[test]
@@ -764,7 +764,7 @@ fn caller_cancel_during_flush_stops_waiting_without_closing_the_document() {
     }))
     .unwrap();
     let caller = AbortSignal::new();
-    let saved = kernel.documents().save_with_signal(None, None, Some(caller.clone()));
+    let saved = kernel.documents().download_with_signal(None, None, Some(caller.clone()));
     rt::run_until_stalled();
     caller.abort(Error::new("caller stopped"));
     assert_eq!(run(saved).unwrap_err().code(), Some("operation-cancelled"));
@@ -797,7 +797,7 @@ fn caller_cancel_during_read_preserves_dirty_state_and_ignores_late_bytes() {
     });
     *document.download_answer.borrow_mut() = Some(read);
     let caller = AbortSignal::new();
-    let saved = kernel.documents().save_with_signal(None, None, Some(caller.clone()));
+    let saved = kernel.documents().download_with_signal(None, None, Some(caller.clone()));
     rt::run_until_stalled();
     assert!(document.calls.borrow().iter().any(|c| c == "download"));
     caller.abort(Error::new("stop read"));

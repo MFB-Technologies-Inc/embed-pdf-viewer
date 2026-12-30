@@ -46,7 +46,7 @@ pub fn create_document_commands(platform: Rc<dyn DocumentCommandsPlatform>) -> V
                     let documents = context.get(&DOCUMENTS)?;
                     let id = context.document_id().map(str::to_string);
                     let bytes = documents
-                        .save_with_signal(id.as_deref(), None, context.signal().cloned())
+                        .download_with_signal(id.as_deref(), None, context.signal().cloned())
                         .await?;
                     let name = documents.get_document(id.as_deref()).and_then(|doc| doc.name);
                     platform.save_file(
