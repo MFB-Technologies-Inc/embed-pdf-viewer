@@ -127,7 +127,7 @@ public sealed partial class PdfViewer : IAsyncDisposable, IDisposable
     /// </summary>
     public IAsyncEnumerable<DocumentEvent> ObserveDocumentEvents(CancellationToken cancellationToken = default)
     {
-        var listener = new DocumentListener();
+        var listener = new DocumentListener(logger);
         var subscription = documentEvents.Subscribe(cancellationToken, listener.End);
         listener.Writer = subscription.Writer;
         bool live;
@@ -439,7 +439,7 @@ public sealed partial class PdfViewer : IAsyncDisposable, IDisposable
     }
 
     /// <summary>One document-event subscription's kernel listener.</summary>
-    sealed class DocumentListener : GH.DocumentEventListener
+    internal sealed class DocumentListener(ILogger logger) : GH.DocumentEventListener
     {
         readonly Lock gate = new();
         GF.Subscription? subscription;
@@ -447,7 +447,22 @@ public sealed partial class PdfViewer : IAsyncDisposable, IDisposable
 
         public System.Threading.Channels.ChannelWriter<DocumentEvent>? Writer { get; set; }
 
-        public void OnEvent(GH.DocumentEvent @event) => Writer?.TryWrite(Ffi.ToPublic(@event));
+        // The kernel calls this on its own thread and takes no error back: a
+        // throw here ends the viewer, so an event that doesn't map is dropped.
+        public void OnEvent(GH.DocumentEvent @event)
+        {
+            DocumentEvent mapped;
+            try
+            {
+                mapped = Ffi.ToPublic(@event);
+            }
+            catch (Exception error)
+            {
+                logger.LogWarning(error, "Dropped a document event that did not map.");
+                return;
+            }
+            Writer?.TryWrite(mapped);
+        }
 
         public void Attach(GF.Subscription attached)
         {

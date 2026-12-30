@@ -129,6 +129,7 @@ internal static partial class Ffi
         GL.LinkActivation.Reported r => new LinkActivation.Reported(r.TargetJson),
         GL.LinkActivation.Dispatched => new LinkActivation.Dispatched(),
         GL.LinkActivation.None => new LinkActivation.None(),
+        GL.LinkActivation.OpenedUri o => new LinkActivation.OpenedUri(o.Address),
         _ => throw Unknown(activation),
     };
 

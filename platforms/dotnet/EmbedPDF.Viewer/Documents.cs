@@ -88,4 +88,15 @@ public abstract record DocumentEvent
     /// <summary>A document's page list changed.</summary>
     /// <param name="DocumentId">The changed document.</param>
     public sealed record PagesChanged(string DocumentId) : DocumentEvent;
+
+    /// <summary>
+    /// A document got its own id while it opens, in place of the temporary
+    /// one its tab started with. Opening bytes does this each time, before the
+    /// <see cref="Opened"/> with the new id; a retry of a failed tab can do it
+    /// too. Every method answers to the new id already. An app that keeps
+    /// something by a document's id moves it to the new one here.
+    /// </summary>
+    /// <param name="DocumentId">The document's id from now on.</param>
+    /// <param name="PreviousDocumentId">The temporary id, which names nothing any more.</param>
+    public sealed record IdChanged(string DocumentId, string PreviousDocumentId) : DocumentEvent;
 }

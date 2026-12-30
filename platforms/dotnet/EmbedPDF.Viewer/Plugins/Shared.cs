@@ -168,8 +168,8 @@ public abstract record LinkActivation
     /// <param name="DestinationJson">The destination as JSON.</param>
     public sealed record Destination(string DestinationJson) : LinkActivation;
 
-    /// <summary>A URI for the host to open.</summary>
-    /// <param name="Value">The URI text.</param>
+    /// <summary>A web address for the app to open, if it wants to: nobody opened it. Check its scheme first, because it is as the file writes it.</summary>
+    /// <param name="Value">The address as the file writes it.</param>
     public sealed record Uri(string Value) : LinkActivation;
 
     /// <summary>A named action for the host.</summary>
@@ -185,6 +185,14 @@ public abstract record LinkActivation
 
     /// <summary>Nothing to do.</summary>
     public sealed record None : LinkActivation;
+
+    /// <summary>
+    /// A web address the viewer handed to the app's viewer platform. Don't
+    /// open it again. Handed over is all it says: what went wrong after that
+    /// is on <see cref="PdfViewer.ObserveReportedErrors"/>.
+    /// </summary>
+    /// <param name="Address">The address as the file writes it, such as <c>www.acme.com</c>. The platform gets the complete one.</param>
+    public sealed record OpenedUri(string Address) : LinkActivation;
 }
 
 /// <summary>

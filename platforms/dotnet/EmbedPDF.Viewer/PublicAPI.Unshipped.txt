@@ -2283,6 +2283,14 @@ EmbedPDF.DocumentEvent.Closed.DocumentId.get -> string!
 EmbedPDF.DocumentEvent.Closed.DocumentId.init -> void
 EmbedPDF.DocumentEvent.Closed.Equals(EmbedPDF.DocumentEvent.Closed? other) -> bool
 EmbedPDF.DocumentEvent.DocumentEvent(EmbedPDF.DocumentEvent! original) -> void
+EmbedPDF.DocumentEvent.IdChanged
+EmbedPDF.DocumentEvent.IdChanged.Deconstruct(out string! DocumentId, out string! PreviousDocumentId) -> void
+EmbedPDF.DocumentEvent.IdChanged.DocumentId.get -> string!
+EmbedPDF.DocumentEvent.IdChanged.DocumentId.init -> void
+EmbedPDF.DocumentEvent.IdChanged.Equals(EmbedPDF.DocumentEvent.IdChanged? other) -> bool
+EmbedPDF.DocumentEvent.IdChanged.IdChanged(string! DocumentId, string! PreviousDocumentId) -> void
+EmbedPDF.DocumentEvent.IdChanged.PreviousDocumentId.get -> string!
+EmbedPDF.DocumentEvent.IdChanged.PreviousDocumentId.init -> void
 EmbedPDF.DocumentEvent.Locked
 EmbedPDF.DocumentEvent.Locked.Deconstruct(out string! DocumentId, out bool PasswordProvided) -> void
 EmbedPDF.DocumentEvent.Locked.DocumentId.get -> string!
@@ -4274,6 +4282,12 @@ EmbedPDF.LinkActivation.Named.Named(string! Name) -> void
 EmbedPDF.LinkActivation.None
 EmbedPDF.LinkActivation.None.Equals(EmbedPDF.LinkActivation.None? other) -> bool
 EmbedPDF.LinkActivation.None.None() -> void
+EmbedPDF.LinkActivation.OpenedUri
+EmbedPDF.LinkActivation.OpenedUri.Address.get -> string!
+EmbedPDF.LinkActivation.OpenedUri.Address.init -> void
+EmbedPDF.LinkActivation.OpenedUri.Deconstruct(out string! Address) -> void
+EmbedPDF.LinkActivation.OpenedUri.Equals(EmbedPDF.LinkActivation.OpenedUri? other) -> bool
+EmbedPDF.LinkActivation.OpenedUri.OpenedUri(string! Address) -> void
 EmbedPDF.LinkActivation.Reported
 EmbedPDF.LinkActivation.Reported.Deconstruct(out string! TargetJson) -> void
 EmbedPDF.LinkActivation.Reported.Equals(EmbedPDF.LinkActivation.Reported? other) -> bool
@@ -10180,6 +10194,10 @@ override EmbedPDF.DocumentEvent.Closed.GetHashCode() -> int
 override EmbedPDF.DocumentEvent.Closed.ToString() -> string!
 override EmbedPDF.DocumentEvent.Equals(object? obj) -> bool
 override EmbedPDF.DocumentEvent.GetHashCode() -> int
+override EmbedPDF.DocumentEvent.IdChanged.<Clone>$() -> EmbedPDF.DocumentEvent.IdChanged!
+override EmbedPDF.DocumentEvent.IdChanged.Equals(object? obj) -> bool
+override EmbedPDF.DocumentEvent.IdChanged.GetHashCode() -> int
+override EmbedPDF.DocumentEvent.IdChanged.ToString() -> string!
 override EmbedPDF.DocumentEvent.Locked.<Clone>$() -> EmbedPDF.DocumentEvent.Locked!
 override EmbedPDF.DocumentEvent.Locked.Equals(object? obj) -> bool
 override EmbedPDF.DocumentEvent.Locked.GetHashCode() -> int
@@ -10756,6 +10774,10 @@ override EmbedPDF.LinkActivation.None.<Clone>$() -> EmbedPDF.LinkActivation.None
 override EmbedPDF.LinkActivation.None.Equals(object? obj) -> bool
 override EmbedPDF.LinkActivation.None.GetHashCode() -> int
 override EmbedPDF.LinkActivation.None.ToString() -> string!
+override EmbedPDF.LinkActivation.OpenedUri.<Clone>$() -> EmbedPDF.LinkActivation.OpenedUri!
+override EmbedPDF.LinkActivation.OpenedUri.Equals(object? obj) -> bool
+override EmbedPDF.LinkActivation.OpenedUri.GetHashCode() -> int
+override EmbedPDF.LinkActivation.OpenedUri.ToString() -> string!
 override EmbedPDF.LinkActivation.Reported.<Clone>$() -> EmbedPDF.LinkActivation.Reported!
 override EmbedPDF.LinkActivation.Reported.Equals(object? obj) -> bool
 override EmbedPDF.LinkActivation.Reported.GetHashCode() -> int
@@ -12399,6 +12421,7 @@ override sealed EmbedPDF.CommandsEvent.Executed.Equals(EmbedPDF.CommandsEvent? o
 override sealed EmbedPDF.CommandsEvent.ExecutionFailed.Equals(EmbedPDF.CommandsEvent? other) -> bool
 override sealed EmbedPDF.DocumentEvent.ActiveChanged.Equals(EmbedPDF.DocumentEvent? other) -> bool
 override sealed EmbedPDF.DocumentEvent.Closed.Equals(EmbedPDF.DocumentEvent? other) -> bool
+override sealed EmbedPDF.DocumentEvent.IdChanged.Equals(EmbedPDF.DocumentEvent? other) -> bool
 override sealed EmbedPDF.DocumentEvent.Locked.Equals(EmbedPDF.DocumentEvent? other) -> bool
 override sealed EmbedPDF.DocumentEvent.OpenFailed.Equals(EmbedPDF.DocumentEvent? other) -> bool
 override sealed EmbedPDF.DocumentEvent.Opened.Equals(EmbedPDF.DocumentEvent? other) -> bool
@@ -12478,6 +12501,7 @@ override sealed EmbedPDF.LinkActivation.Destination.Equals(EmbedPDF.LinkActivati
 override sealed EmbedPDF.LinkActivation.Dispatched.Equals(EmbedPDF.LinkActivation? other) -> bool
 override sealed EmbedPDF.LinkActivation.Named.Equals(EmbedPDF.LinkActivation? other) -> bool
 override sealed EmbedPDF.LinkActivation.None.Equals(EmbedPDF.LinkActivation? other) -> bool
+override sealed EmbedPDF.LinkActivation.OpenedUri.Equals(EmbedPDF.LinkActivation? other) -> bool
 override sealed EmbedPDF.LinkActivation.Reported.Equals(EmbedPDF.LinkActivation? other) -> bool
 override sealed EmbedPDF.LinkActivation.Revealed.Equals(EmbedPDF.LinkActivation? other) -> bool
 override sealed EmbedPDF.LinkActivation.Uri.Equals(EmbedPDF.LinkActivation? other) -> bool
@@ -13106,6 +13130,8 @@ static EmbedPDF.DocumentEvent.ActiveChanged.operator !=(EmbedPDF.DocumentEvent.A
 static EmbedPDF.DocumentEvent.ActiveChanged.operator ==(EmbedPDF.DocumentEvent.ActiveChanged? left, EmbedPDF.DocumentEvent.ActiveChanged? right) -> bool
 static EmbedPDF.DocumentEvent.Closed.operator !=(EmbedPDF.DocumentEvent.Closed? left, EmbedPDF.DocumentEvent.Closed? right) -> bool
 static EmbedPDF.DocumentEvent.Closed.operator ==(EmbedPDF.DocumentEvent.Closed? left, EmbedPDF.DocumentEvent.Closed? right) -> bool
+static EmbedPDF.DocumentEvent.IdChanged.operator !=(EmbedPDF.DocumentEvent.IdChanged? left, EmbedPDF.DocumentEvent.IdChanged? right) -> bool
+static EmbedPDF.DocumentEvent.IdChanged.operator ==(EmbedPDF.DocumentEvent.IdChanged? left, EmbedPDF.DocumentEvent.IdChanged? right) -> bool
 static EmbedPDF.DocumentEvent.Locked.operator !=(EmbedPDF.DocumentEvent.Locked? left, EmbedPDF.DocumentEvent.Locked? right) -> bool
 static EmbedPDF.DocumentEvent.Locked.operator ==(EmbedPDF.DocumentEvent.Locked? left, EmbedPDF.DocumentEvent.Locked? right) -> bool
 static EmbedPDF.DocumentEvent.OpenFailed.operator !=(EmbedPDF.DocumentEvent.OpenFailed? left, EmbedPDF.DocumentEvent.OpenFailed? right) -> bool
@@ -13480,6 +13506,8 @@ static EmbedPDF.LinkActivation.Named.operator !=(EmbedPDF.LinkActivation.Named? 
 static EmbedPDF.LinkActivation.Named.operator ==(EmbedPDF.LinkActivation.Named? left, EmbedPDF.LinkActivation.Named? right) -> bool
 static EmbedPDF.LinkActivation.None.operator !=(EmbedPDF.LinkActivation.None? left, EmbedPDF.LinkActivation.None? right) -> bool
 static EmbedPDF.LinkActivation.None.operator ==(EmbedPDF.LinkActivation.None? left, EmbedPDF.LinkActivation.None? right) -> bool
+static EmbedPDF.LinkActivation.OpenedUri.operator !=(EmbedPDF.LinkActivation.OpenedUri? left, EmbedPDF.LinkActivation.OpenedUri? right) -> bool
+static EmbedPDF.LinkActivation.OpenedUri.operator ==(EmbedPDF.LinkActivation.OpenedUri? left, EmbedPDF.LinkActivation.OpenedUri? right) -> bool
 static EmbedPDF.LinkActivation.Reported.operator !=(EmbedPDF.LinkActivation.Reported? left, EmbedPDF.LinkActivation.Reported? right) -> bool
 static EmbedPDF.LinkActivation.Reported.operator ==(EmbedPDF.LinkActivation.Reported? left, EmbedPDF.LinkActivation.Reported? right) -> bool
 static EmbedPDF.LinkActivation.Revealed.operator !=(EmbedPDF.LinkActivation.Revealed? left, EmbedPDF.LinkActivation.Revealed? right) -> bool

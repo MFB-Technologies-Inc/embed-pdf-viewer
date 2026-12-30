@@ -210,12 +210,14 @@ internal sealed class TransportAdapter(ISignatureTransport transport, ILogger lo
 {
     public void Post(GSg.SignatureTransportRequest request, GSg.SignatureTransportCompletion completion)
     {
-        var publicRequest = Ffi.ToPublic(request);
         _ = Task.Run(async () =>
         {
             SignatureTransportOutcome outcome;
             try
             {
+                // Here and not before the task: Post takes no error back, so a
+                // throw on the kernel thread would end the viewer.
+                var publicRequest = Ffi.ToPublic(request);
                 var posting = transport.PostAsync(publicRequest) ?? throw new InvalidOperationException("The transport returned no task.");
                 outcome = await posting.ConfigureAwait(false) ?? new SignatureTransportOutcome.Failed("The transport answered nothing.");
             }

@@ -59,6 +59,7 @@ internal static partial class Ffi
         G.DocumentEvent.Closed closed => new DocumentEvent.Closed(closed.DocumentId),
         G.DocumentEvent.ActiveChanged active => new DocumentEvent.ActiveChanged(active.DocumentId),
         G.DocumentEvent.PagesChanged pages => new DocumentEvent.PagesChanged(pages.DocumentId),
+        G.DocumentEvent.IdChanged changed => new DocumentEvent.IdChanged(changed.DocumentId, changed.PreviousDocumentId),
         _ => throw new PdfException("RangeError", PdfErrorCode.InvalidState, $"unknown document event {@event.GetType().Name}"),
     };
 }

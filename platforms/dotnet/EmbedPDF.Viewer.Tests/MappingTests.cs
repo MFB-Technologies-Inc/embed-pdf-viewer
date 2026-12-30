@@ -39,6 +39,22 @@ public sealed class MappingTests
         Assert.Equal(new DocumentEvent.Closed("d1"), Ffi.ToPublic(new G.DocumentEvent.Closed("d1")));
         Assert.Equal(new DocumentEvent.ActiveChanged(null), Ffi.ToPublic(new G.DocumentEvent.ActiveChanged(null)));
         Assert.Equal(new DocumentEvent.PagesChanged("d1"), Ffi.ToPublic(new G.DocumentEvent.PagesChanged("d1")));
+        Assert.Equal(new DocumentEvent.IdChanged("d2", "d1"), Ffi.ToPublic(new G.DocumentEvent.IdChanged("d2", "d1")));
+    }
+
+    /// <summary>The kernel calls the listener on its own thread, where a throw ends the viewer.</summary>
+    [Fact]
+    public void ADocumentEventNobodyMappedIsLoggedAndTheNextOneArrives()
+    {
+        var logger = new RecordingLogger();
+        var events = System.Threading.Channels.Channel.CreateUnbounded<DocumentEvent>();
+        var listener = new PdfViewer.DocumentListener(logger) { Writer = events.Writer };
+        listener.OnEvent(new G.DocumentEvent());
+        listener.OnEvent(new G.DocumentEvent.Closed("d1"));
+        Assert.True(events.Reader.TryRead(out var next));
+        Assert.Equal(new DocumentEvent.Closed("d1"), next);
+        Assert.False(events.Reader.TryRead(out _));
+        Assert.Single(logger.Entries);
     }
 
     [Fact]
