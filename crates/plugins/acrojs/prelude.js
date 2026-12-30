@@ -87,6 +87,15 @@
                     record.display = codeToDisplay(value);
                 },
             },
+            page: {
+                enumerable: true,
+                get: () => {
+                    const pages = input.pages;
+                    if (!pages)
+                        return undefined;
+                    return pages.length > 1 ? [...pages] : (pages[0] ?? -1);
+                },
+            },
             source: { enumerable: false, get: () => doc },
         });
         wrapper.setFocus = () => {
@@ -234,10 +243,12 @@
         };
         return wrapper;
     };
-    const getAnnots = (spec) => {
+    /** Acrobat takes arguments in order, or one object that names them. */
+    const namesArguments = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+    const getAnnots = (pageOrArgs) => {
         if (!state)
             return null;
-        const nPage = spec?.nPage;
+        const nPage = namesArguments(pageOrArgs) ? pageOrArgs.nPage : pageOrArgs;
         if (nPage === undefined || nPage === null) {
             if (!state.annotsCoverDocument) {
                 diagnostic('unsupported-api', 'getAnnots: whole-document search is limited to the prefetched pages (compatibility deviation)');
@@ -246,18 +257,27 @@
         }
         const page = Math.trunc(Number(nPage));
         if (!state.annotPages.has(page)) {
-            diagnostic('unsupported-api', `getAnnots: page ${page} is outside the prefetched annots plane (compatibility deviation)`);
+            diagnostic('unsupported-api', `getAnnots: page ${String(nPage)} is outside the prefetched annots plane (compatibility deviation)`);
             return null;
         }
         const records = state.annotsByPage.get(page) ?? [];
         return records.length ? records.map((record) => record.wrapper) : null;
     };
-    const getAnnot = (nPage, name) => {
-        const records = getAnnots({ nPage });
+    const getAnnot = (pageOrArgs, name) => {
+        const { nPage, cName } = namesArguments(pageOrArgs)
+            ? pageOrArgs
+            : { nPage: pageOrArgs, cName: name };
+        // Only `getAnnots` searches the whole document when it gets no page. A name counts on its page,
+        // so an annotation of another page is never the answer.
+        if (nPage === undefined || nPage === null) {
+            diagnostic('unsupported-api', 'getAnnot: it needs the number of a page');
+            return null;
+        }
+        const records = getAnnots(nPage);
         if (!records)
             return null;
         for (const wrapper of records) {
-            if (String(wrapper.name) === String(name))
+            if (String(wrapper.name) === String(cName))
                 return wrapper;
         }
         return null;
