@@ -207,18 +207,19 @@ pub trait HostPlatform {
     /// `https://www.acme.com`), or none for one that must not open, such as a `javascript:` or a
     /// `file:` address. An app's own `open_uri` gets this address too.
     fn address_of(&self, uri: &str) -> Option<String>;
-    /// Open an address that [`address_of`](Self::address_of) gave. `false` when this host opens
-    /// none. The kernel's `report` gets an error.
-    fn open_uri(&self, address: &str) -> Result<bool, Error>;
+    /// Open an address that [`address_of`](Self::address_of) gave, or none when this host opens
+    /// none. A host that finds out later whether it worked answers `Some(Ok(Some(promise)))`. The
+    /// kernel's `report` gets the error, now or later.
+    fn open_uri(&self, address: &str) -> Option<Unwaited>;
     /// How this host gives the user a file, or none when it saves none. It is a function and not a
     /// call, so a save is refused before its file is made.
     fn save_file(&self) -> Option<SaveFile>;
     /// Ask the user for a file, and answer it, or none when they pick none. No promise when this
     /// host asks for none.
     fn pick_file(&self, request: PickFileRequest) -> Option<Promise<Option<PickedFile>>>;
-    /// Show the user a message of the document's. `false` when this host shows none. The kernel's
-    /// `report` gets an error.
-    fn alert(&self, message: &str, title: Option<&str>) -> Result<bool, Error>;
+    /// Show the user a message of the document's, or none when this host shows none. Its error is
+    /// reported as [`open_uri`](Self::open_uri)'s is.
+    fn alert(&self, message: &str, title: Option<&str>) -> Option<Unwaited>;
 }
 
 // ── the capability ────────────────────────────────────────────────────────────
@@ -336,8 +337,12 @@ impl PlatformCapability {
             self.report_unwaited("openUri", open_uri(&address, &context));
             return true;
         }
-        let opened = self.shared.host.as_ref().map_or(Ok(false), |host| host.open_uri(&address));
-        self.or_report("openUri", opened)
+        let Some(opened) = self.shared.host.as_ref().and_then(|host| host.open_uri(&address))
+        else {
+            return false;
+        };
+        self.report_unwaited("openUri", opened);
+        true
     }
 
     /// `saverOf`: who saves a file now, the app's function, else the host. Refuses `unsupported`
@@ -411,8 +416,8 @@ impl PlatformCapability {
             let context = AlertContext { document_id: self.document(), title };
             return self.report_unwaited("alert", alert(message, &context));
         }
-        if let Some(host) = &self.shared.host {
-            self.or_report("alert", host.alert(message, title));
+        if let Some(shown) = self.shared.host.as_ref().and_then(|host| host.alert(message, title)) {
+            self.report_unwaited("alert", shown);
         }
     }
 
@@ -441,14 +446,6 @@ impl PlatformCapability {
             }
             Err(error) => self.failed(name, &error),
         }
-    }
-
-    /// Whether the host did it. One that failed did take it, as an app's function does.
-    fn or_report(&self, name: &str, done: Result<bool, Error>) -> bool {
-        done.unwrap_or_else(|error| {
-            self.failed(name, &error);
-            true
-        })
     }
 
     fn failed(&self, name: &str, cause: &Error) {

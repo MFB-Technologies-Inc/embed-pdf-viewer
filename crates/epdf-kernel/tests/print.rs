@@ -4,8 +4,8 @@
 //! kernel.ts:249-265, registered at 374-376).
 
 use epdf_kernel::{
-    AppFunction, AppFunctions, AppFunctionsFollower, DOCUMENTS, Error, Kernel, KernelOptions,
-    OpenOptions, OpenSource, Promise,
+    AppFunction, AppFunctionName, AppFunctions, AppFunctionsFollower, DOCUMENTS, Error, Kernel,
+    KernelOptions, OpenOptions, OpenSource, Promise,
     action::CoreAction,
     define,
     engine::{DocumentHandle, DocumentSecurity, Engine, EngineCall},
@@ -695,11 +695,7 @@ fn a_documents_view_is_kept_per_id_also_after_a_rekey() {
 // ── the app's printer ─────────────────────────────────────────────────────────
 
 fn set_printer(kernel: &Kernel, printer: Option<Rc<dyn HostPrinter>>) {
-    let setting = match printer {
-        Some(printer) => kernel.app_function_setting(&AppFunction::Printer(printer)),
-        None => Value::Null,
-    };
-    kernel.update_settings(&json!({ "printer": setting }));
+    kernel.set_app_function(AppFunctionName::Printer, printer.map(AppFunction::Printer));
 }
 
 fn shared_printer(log: &Log) -> Rc<dyn HostPrinter> {

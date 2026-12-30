@@ -122,13 +122,15 @@ let options = KernelOptions {
 ```
 
 The host's `address_of` checks every address first, so an app's `open_uri` never gets one that must
-not open. Without a host no address opens at all. A host that can't do something answers `false` or
-none, and then a save or a pick is refused as `unsupported`.
+not open. Without a host no address opens at all. A host that can't do something answers `None`,
+and then a save or a pick is refused as `unsupported`. One whose open or message can still fail
+later answers `Some(Ok(Some(promise)))`, and the kernel reports a rejection.
 
 `AppFunctions` are settings of the viewer, read at each call. `Kernel::set_app_functions` changes
-them, and `Kernel::app_function_setting` gives one as a value for an `update_settings` change, where
-it is `{"$appFunction": n}` in a handle table. The kernel keeps them as long as a setting names
-them, so a function that needs the kernel holds it weakly. `AppFunctionsFollower` is for functions
+them all, and `Kernel::set_app_function` one. The settings hold each as `{"$appFunction": n}` in a
+handle table. `Kernel::app_function_setting` gives that value for an `update_settings` change that
+sets other things too, and it has to go in the very next write. The kernel keeps a function as long
+as a setting names it, so a function that needs the kernel holds it weakly. `AppFunctionsFollower` is for functions
 that change at every render: it answers with one function per prop that calls the latest one given.
 
 ## Deliberate differences

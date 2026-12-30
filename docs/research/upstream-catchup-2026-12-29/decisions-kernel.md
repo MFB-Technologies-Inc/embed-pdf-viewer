@@ -54,12 +54,15 @@ that. The `contexts` cache in `crates/plugins/commands/src/controller.rs` also k
 found, so a closed document's plugins stay in memory until somebody asks about that id again. That leak is older
 than this work.
 
-### CU-K3-D1: a host's `open_uri` and `alert` answer `Result<bool, Error>`
+### CU-K3-D1: a host's `open_uri` and `alert` answer `Option<Unwaited>`
 
 The brief's signatures return a plain `bool`. Upstream reports `openUri failed` or `alert failed`, with the
-cause, when the host's own function throws, and a `bool` has no room for the cause. `false` still means that
-this host opens no address or shows no message. `PlatformCapability::open_uri` then answers `false` too, so a
-caller can say that nothing opened. The cost: a host that never fails writes `Ok(true)`.
+cause, when the host's own function fails, now or later (`callAndReport` in `packages/core/main/src/platform.ts`).
+A `bool` has no room for that. So `None` says that this host opens no address or shows no message, and `Some`
+holds what an app's function gives too: done, an error, or a promise whose rejection the kernel reports.
+`PlatformCapability::open_uri` answers `false` for `None`, so a caller can say that nothing opened. The costs: a
+host that is done at once writes `Some(Ok(None))`, and `open_uri` answers `true` before a slow host knows whether
+it worked, as upstream does.
 
 ### CU-K3-D2: a host's `save_file` gives the function that saves
 
@@ -72,11 +75,17 @@ an app gives. CU-K4 gets it from `PlatformCapability::saver`. The cost: a host c
 ### CU-K3-D3: the app's functions are typed, and the settings hold a handle
 
 The viewer's settings are one JSON value in Rust, and a function isn't JSON. `AppFunctions` goes in through
-`KernelOptions::app_functions`, `Kernel::set_app_functions` or, for one setting, `Kernel::app_function_setting`.
+`KernelOptions::app_functions`, `Kernel::set_app_functions` or, for one,
+`Kernel::set_app_function`.
 The settings then hold `{"$appFunction": n}`, as they hold a sync connection. `get_settings()` has the six
 keys, null unless given, and `Kernel::app_functions` reads them back typed. The same `Rc` gives the same
 handle, so giving it again changes nothing. The cost: a host that prints its settings prints a handle, and a
 handle written by hand that names no function counts as none.
+
+`Kernel::app_function_setting` gives the handle itself, and stays public for a change that sets functions and
+other settings in one write, as a JavaScript `updateSettings` can. The conformance harness needs that now
+(`settings_change` in `crates/plugin-conformance/src/platform.rs`) and the browser bridge will. The cost: a
+handle that isn't in the very next write is let go, and the setting that names it later counts as none.
 
 ### CU-K3-D4: the app's printer is part of this task
 

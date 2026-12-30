@@ -46,16 +46,51 @@ pub enum AppFunction {
     Fetch(Rc<dyn HostFetch>),
 }
 
+/// Which of the app's functions a setting holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AppFunctionName {
+    OpenUri,
+    SaveFile,
+    PickFile,
+    Alert,
+    Printer,
+    Fetch,
+}
+
+impl AppFunctionName {
+    /// Every one, in the order the settings have them.
+    pub(crate) const ALL: [AppFunctionName; 6] = [
+        AppFunctionName::OpenUri,
+        AppFunctionName::SaveFile,
+        AppFunctionName::PickFile,
+        AppFunctionName::Alert,
+        AppFunctionName::Printer,
+        AppFunctionName::Fetch,
+    ];
+
+    /// The setting's key.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AppFunctionName::OpenUri => "openUri",
+            AppFunctionName::SaveFile => "saveFile",
+            AppFunctionName::PickFile => "pickFile",
+            AppFunctionName::Alert => "alert",
+            AppFunctionName::Printer => "printer",
+            AppFunctionName::Fetch => "fetch",
+        }
+    }
+}
+
 impl AppFunction {
     /// The setting it goes in.
-    pub fn name(&self) -> &'static str {
+    pub fn name(&self) -> AppFunctionName {
         match self {
-            AppFunction::OpenUri(_) => "openUri",
-            AppFunction::SaveFile(_) => "saveFile",
-            AppFunction::PickFile(_) => "pickFile",
-            AppFunction::Alert(_) => "alert",
-            AppFunction::Printer(_) => "printer",
-            AppFunction::Fetch(_) => "fetch",
+            AppFunction::OpenUri(_) => AppFunctionName::OpenUri,
+            AppFunction::SaveFile(_) => AppFunctionName::SaveFile,
+            AppFunction::PickFile(_) => AppFunctionName::PickFile,
+            AppFunction::Alert(_) => AppFunctionName::Alert,
+            AppFunction::Printer(_) => AppFunctionName::Printer,
+            AppFunction::Fetch(_) => AppFunctionName::Fetch,
         }
     }
 
@@ -76,10 +111,6 @@ impl AppFunction {
 fn is_same<T: ?Sized>(left: &Rc<T>, right: &Rc<T>) -> bool {
     std::ptr::addr_eq(Rc::as_ptr(left), Rc::as_ptr(right))
 }
-
-/// The settings that hold one of the app's functions, in the order the settings have them.
-pub(crate) const FUNCTION_SETTINGS: [&str; 6] =
-    ["openUri", "saveFile", "pickFile", "alert", "printer", "fetch"];
 
 /// The app's functions as the viewer's settings keep them. Cloning shares it.
 #[derive(Clone)]
@@ -118,7 +149,7 @@ impl FunctionHandles {
             fetch.map(AppFunction::Fetch),
         ];
         let settings = given.map(|function| function.map_or(Value::Null, |f| self.to_json(&f)));
-        FUNCTION_SETTINGS.iter().map(|name| name.to_string()).zip(settings).collect()
+        AppFunctionName::ALL.iter().map(|name| name.as_str().to_owned()).zip(settings).collect()
     }
 
     /// Run a settings write, then drop the functions no setting names.

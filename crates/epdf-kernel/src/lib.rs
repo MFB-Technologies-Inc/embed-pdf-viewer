@@ -56,7 +56,7 @@ pub mod types;
 mod unlock_count;
 
 pub use action::Action;
-pub use app_functions::{AppFunction, AppFunctions, AppFunctionsFollower};
+pub use app_functions::{AppFunction, AppFunctionName, AppFunctions, AppFunctionsFollower};
 pub use error::Error;
 pub use kernel::{
     DOCUMENTS, Documents, Kernel, KernelOptions, KernelStatus, OpenOptions, OpenSource,

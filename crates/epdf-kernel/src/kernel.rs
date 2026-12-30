@@ -22,7 +22,7 @@ use serde_json::Value;
 
 use crate::action::{Action, CoreAction};
 use crate::app_functions::{
-    AppFunction, AppFunctions, FUNCTION_SETTINGS, FunctionHandles, ViewerFunctions, printer_now,
+    AppFunction, AppFunctionName, AppFunctions, FunctionHandles, ViewerFunctions, printer_now,
 };
 use crate::engine::{DocumentHandle, Engine, EngineCall};
 use crate::error::{Error, to_plugin_error};
@@ -2690,13 +2690,31 @@ impl Kernel {
         let settings = self.0.viewer_settings.get();
         settings.get("sync").and_then(|sync| self.0.sync_connections.of_json(sync))
     }
-    /// One of the app's functions as the settings JSON holds it, to give in an
-    /// [`update_settings`](Self::update_settings) change under its
-    /// [`name`](AppFunction::name). The same function is always the same value; null is the
-    /// viewer's own way. Give the value in the next change: a change that names it nowhere lets
-    /// the function go.
+    /// One of the app's functions as the settings JSON holds it, for an
+    /// [`update_settings`](Self::update_settings) change that gives functions and other settings
+    /// at once, under the function's [`name`](AppFunction::name). Null is the viewer's own way.
+    /// Write the value in the very next change: any other write lets the function go. To give one
+    /// function, use [`set_app_function`](Self::set_app_function).
     pub fn app_function_setting(&self, function: &AppFunction) -> Value {
         self.0.function_handles.to_json(function)
+    }
+    /// Give the viewer one of the app's functions, or none for the viewer's own way. The others
+    /// stay. A function that goes in another setting than `name` changes nothing and is reported.
+    pub fn set_app_function(&self, name: AppFunctionName, function: Option<AppFunction>) {
+        if let Some(other) = function.as_ref().map(AppFunction::name).filter(|given| *given != name)
+        {
+            let message = format!("{} is no function for {}", other.as_str(), name.as_str());
+            (self.0.report)(&crate::error::plugin_error(
+                crate::error::code::INVALID_INPUT,
+                "platform",
+                message,
+                None,
+                None,
+            ));
+            return;
+        }
+        let setting = function.map_or(Value::Null, |given| self.app_function_setting(&given));
+        self.update_settings(&serde_json::json!({ name.as_str(): setting }));
     }
     /// Give the viewer the app's functions, all of them at once: one left out goes back to the
     /// viewer's own way. The ones it has already change nothing.
@@ -2777,7 +2795,7 @@ impl Kernel {
                 registered,
                 whole: ["identity", "sync"]
                     .into_iter()
-                    .chain(FUNCTION_SETTINGS)
+                    .chain(AppFunctionName::ALL.map(AppFunctionName::as_str))
                     .map(str::to_owned)
                     .collect(),
             },

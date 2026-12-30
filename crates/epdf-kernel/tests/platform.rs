@@ -3,15 +3,16 @@
 //! has checked. The rest of that file replays as vectors (`kernel/platform`).
 
 use epdf_kernel::{
-    AnyPlugin, AppFunction, AppFunctions, AppFunctionsFollower, Error, HostPlatform, Kernel,
-    KernelOptions, OpenOptions, OpenSource, PLATFORM, Promise,
+    AnyPlugin, AppFunction, AppFunctionName, AppFunctions, AppFunctionsFollower, Error,
+    HostPlatform, Kernel, KernelOptions, OpenOptions, OpenSource, PLATFORM, Promise,
     bytes::Bytes,
     define,
     engine::{DocumentHandle, DocumentSecurity, Engine, EngineCall},
     plan::plan_plugins,
     platform::{
         Alert, OpenUri, PickFile, PickFileKind, PickFileOptions, PickFileRequest, PickedFile,
-        PlatformFile, PlatformFunction, SaveFile, SaveFileKind, SaveOutcome, SavedFile,
+        PlatformCapability, PlatformFile, PlatformFunction, SaveFile, SaveFileKind, SaveOutcome,
+        SavedFile, Unwaited,
     },
     plugin::ConnectFn,
     print::{HostPrinter, PrintSheet, StageOptions, StagedPrint},
@@ -110,6 +111,25 @@ struct Host {
     does_nothing: bool,
     /// What opening an address and showing a message fail with.
     failure: Option<Error>,
+    /// What both answer in place of being done at once.
+    running: Option<Promise<()>>,
+}
+
+impl Host {
+    fn new(log: &Log) -> Self {
+        Host { log: log.clone(), does_nothing: false, failure: None, running: None }
+    }
+
+    fn does(&self, what: String) -> Option<Unwaited> {
+        if let Some(failure) = &self.failure {
+            return Some(Err(failure.clone()));
+        }
+        if self.does_nothing {
+            return None;
+        }
+        self.log.borrow_mut().push(what);
+        Some(Ok(self.running.clone()))
+    }
 }
 
 impl HostPlatform for Host {
@@ -119,14 +139,8 @@ impl HostPlatform for Host {
         }
         uri.starts_with("https:").then(|| uri.to_owned())
     }
-    fn open_uri(&self, address: &str) -> Result<bool, Error> {
-        if let Some(failure) = &self.failure {
-            return Err(failure.clone());
-        }
-        if !self.does_nothing {
-            self.log.borrow_mut().push(format!("host opens {address}"));
-        }
-        Ok(!self.does_nothing)
+    fn open_uri(&self, address: &str) -> Option<Unwaited> {
+        self.does(format!("host opens {address}"))
     }
     fn save_file(&self) -> Option<SaveFile> {
         let log = self.log.clone();
@@ -141,14 +155,8 @@ impl HostPlatform for Host {
         self.log.borrow_mut().push(format!("host asked for a {}", request.kind.as_str()));
         (!self.does_nothing).then(|| Promise::resolved(Some(file("contract.pdf"))))
     }
-    fn alert(&self, message: &str, title: Option<&str>) -> Result<bool, Error> {
-        if let Some(failure) = &self.failure {
-            return Err(failure.clone());
-        }
-        if !self.does_nothing {
-            self.log.borrow_mut().push(format!("host shows {message} ({title:?})"));
-        }
-        Ok(!self.does_nothing)
+    fn alert(&self, message: &str, title: Option<&str>) -> Option<Unwaited> {
+        self.does(format!("host shows {message} ({title:?})"))
     }
 }
 
@@ -182,8 +190,7 @@ fn rig_with(host: impl FnOnce(&Log) -> Option<Host>, functions: AppFunctions) ->
 }
 
 fn boot(functions: AppFunctions) -> Rig {
-    let host = |log: &Log| Host { log: log.clone(), does_nothing: false, failure: None };
-    rig_with(|log| Some(host(log)), functions)
+    rig_with(|log| Some(Host::new(log)), functions)
 }
 
 fn run<T: Clone + 'static>(promise: Promise<T>) -> Result<T, Error> {
@@ -399,8 +406,8 @@ fn lets_go_of_a_function_once_no_setting_names_it() {
     let registered = logs_uri(&log, "registered");
     let rig = boot(AppFunctions { open_uri: Some(registered.clone()), ..AppFunctions::default() });
     let next = logs_uri(&log, "next");
-    let setting = rig.kernel.app_function_setting(&AppFunction::OpenUri(next.clone()));
-    rig.kernel.update_settings(&json!({ "openUri": setting }));
+    let function = AppFunction::OpenUri(next.clone());
+    rig.kernel.set_app_function(AppFunctionName::OpenUri, Some(function));
     let platform = rig.kernel.capability(&PLATFORM, None).unwrap();
     platform.open_uri("https://a.test");
     assert_eq!(take(&log), ["next https://a.test from none"]);
@@ -446,7 +453,7 @@ fn resolves_the_platform_for_its_own_document() {
     for declare in ["nothing", "requires", "optional"] {
         rt::reset();
         let log = Log::default();
-        let host = Host { log: log.clone(), does_nothing: false, failure: None };
+        let host = Host::new(&log);
         let options = KernelOptions {
             report: Some(Rc::new(|error| panic!("{error}"))),
             platform: Some(Rc::new(host)),
@@ -523,7 +530,7 @@ fn asks_each_document_for_one_view_and_names_no_document_for_what_is_the_viewers
 #[test]
 fn a_host_that_can_do_none_of_it_opens_nothing_and_refuses_a_file() {
     let rig = rig_with(
-        |log| Some(Host { log: log.clone(), does_nothing: true, failure: None }),
+        |log| Some(Host { does_nothing: true, ..Host::new(log) }),
         AppFunctions::default(),
     );
     let platform = rig.kernel.capability(&PLATFORM, None).unwrap();
@@ -583,7 +590,7 @@ fn reports_what_the_host_or_the_app_fails_with() {
     let blocked = Error::new("blocked");
     let failure = blocked.clone();
     let rig = rig_with(
-        |log| Some(Host { log: log.clone(), does_nothing: false, failure: Some(failure) }),
+        |log| Some(Host { failure: Some(failure), ..Host::new(log) }),
         AppFunctions::default(),
     );
     let platform = rig.kernel.capability(&PLATFORM, None).unwrap();
@@ -617,6 +624,107 @@ fn reports_what_the_host_or_the_app_fails_with() {
         ..Default::default()
     });
     expect_reports("a promise that rejects");
+}
+
+/// A host that learns later that it failed is reported then, and has done it until then.
+#[test]
+fn reports_an_address_the_host_fails_to_open_later() {
+    fails_later("openUri failed", |platform| {
+        assert!(platform.open_uri("https://a.test"));
+    });
+}
+
+#[test]
+fn reports_a_message_the_host_fails_to_show_later() {
+    fails_later("alert failed", |platform| platform.alert("Hello", None));
+}
+
+fn fails_later(message: &str, call: impl FnOnce(&PlatformCapability)) {
+    let (running, resolver) = Promise::pending();
+    let host = |log: &Log| Some(Host { running: Some(running), ..Host::new(log) });
+    let rig = rig_with(host, AppFunctions::default());
+    call(&rig.kernel.capability(&PLATFORM, None).unwrap());
+    rt::run_until_stalled();
+    assert_eq!(take(&rig.log).len(), 1);
+    assert!(rig.reports.borrow().is_empty());
+
+    let blocked = Error::new("blocked");
+    resolver.reject(blocked.clone());
+    rt::run_until_stalled();
+    let reports = rig.reports.borrow();
+    assert_eq!(reports.len(), 1, "{reports:?}");
+    assert_eq!(reports[0].message, message);
+    assert_eq!(reports[0].plugin_code(), Some("operation-failed"));
+    assert_eq!(reports[0].member("cause"), Some(&blocked.to_canonical()));
+}
+
+// ── one function at a time ────────────────────────────────────────────────────
+
+#[test]
+fn gives_and_takes_one_function_and_keeps_the_others() {
+    let Rig { kernel, log, reports } = boot(AppFunctions::default());
+    let alert: Alert = Rc::new(|_, _| Ok(None));
+    kernel.set_app_function(AppFunctionName::Alert, Some(AppFunction::Alert(alert)));
+    let function = AppFunction::OpenUri(logs_uri(&log, "app"));
+    kernel.set_app_function(AppFunctionName::OpenUri, Some(function));
+    // Another write lets go of nothing that is set.
+    kernel.update_settings(&json!({ "accent": "#ff0000" }));
+    let platform = kernel.capability(&PLATFORM, None).unwrap();
+    platform.open_uri("https://a.test");
+    assert_eq!(take(&log), ["app https://a.test from none"]);
+
+    kernel.set_app_function(AppFunctionName::OpenUri, None);
+    platform.open_uri("https://a.test");
+    assert_eq!(take(&log), ["host opens https://a.test"]);
+    assert!(platform.is_replaced(PlatformFunction::Alert));
+    assert!(reports.borrow().is_empty());
+}
+
+#[test]
+fn reports_a_function_that_goes_in_another_setting() {
+    let Rig { kernel, log, reports } = boot(AppFunctions::default());
+    let function = AppFunction::OpenUri(logs_uri(&log, "app"));
+    kernel.set_app_function(AppFunctionName::Alert, Some(function));
+    assert!(is_none(&kernel.app_functions()));
+    let reports = reports.borrow();
+    assert_eq!(reports.len(), 1);
+    assert_eq!(reports[0].plugin_code(), Some("invalid-input"));
+    assert_eq!(reports[0].message, "openUri is no function for alert");
+}
+
+/// A function that takes itself out of the settings while it runs: `next` is what it leaves.
+/// What it captured lives until it returns.
+fn changes_itself(next: fn(&Log) -> Option<AppFunction>) -> Vec<String> {
+    let Rig { kernel, log, reports } = boot(AppFunctions::default());
+    let kernel = Rc::new(kernel);
+    let (inside, seen) = (Rc::downgrade(&kernel), log.clone());
+    let captured = Rc::new("captured".to_owned());
+    let alive = Rc::downgrade(&captured);
+    let open_uri: OpenUri = Rc::new(move |uri, _| {
+        let kernel = inside.upgrade().expect("the kernel");
+        kernel.set_app_function(AppFunctionName::OpenUri, next(&seen));
+        seen.borrow_mut().push(format!("first {uri} {captured}"));
+        Ok(None)
+    });
+    kernel.set_app_function(AppFunctionName::OpenUri, Some(AppFunction::OpenUri(open_uri)));
+    let platform = kernel.capability(&PLATFORM, None).unwrap();
+    assert!(platform.open_uri("https://a.test"));
+    assert!(alive.upgrade().is_none(), "nothing keeps it once it returned");
+    assert!(platform.open_uri("https://b.test"));
+    assert!(reports.borrow().is_empty());
+    take(&log)
+}
+
+#[test]
+fn a_function_can_replace_itself_while_it_runs() {
+    let log = changes_itself(|log| Some(AppFunction::OpenUri(logs_uri(log, "next"))));
+    assert_eq!(log, ["first https://a.test captured", "next https://b.test from none"]);
+}
+
+#[test]
+fn a_function_can_remove_itself_while_it_runs() {
+    let log = changes_itself(|_| None);
+    assert_eq!(log, ["first https://a.test captured", "host opens https://b.test"]);
 }
 
 #[test]

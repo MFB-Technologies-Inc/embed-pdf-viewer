@@ -107,8 +107,8 @@ impl HostPlatform for ScriptedPlatform {
         text(&self.addresses, uri)
     }
 
-    fn open_uri(&self, address: &str) -> Result<bool, Error> {
-        unwaited(self.open_uri.call(vec![json!(address)])).map(|_| true)
+    fn open_uri(&self, address: &str) -> Option<Unwaited> {
+        Some(unwaited(self.open_uri.call(vec![json!(address)])))
     }
 
     fn save_file(&self) -> Option<SaveFile> {
@@ -122,9 +122,8 @@ impl HostPlatform for ScriptedPlatform {
         Some(picked(self.pick_file.as_ref()?.call(vec![request_to_json(&request)])))
     }
 
-    fn alert(&self, message: &str, _title: Option<&str>) -> Result<bool, Error> {
-        let Some(callback) = &self.alert else { return Ok(false) };
-        unwaited(callback.call(vec![json!(message)])).map(|_| true)
+    fn alert(&self, message: &str, _title: Option<&str>) -> Option<Unwaited> {
+        Some(unwaited(self.alert.as_ref()?.call(vec![json!(message)])))
     }
 }
 
@@ -207,7 +206,7 @@ pub(crate) fn settings_change(changes: &Value, kernel: &Kernel, h: &Harness) -> 
     }
     let (functions, mut change) = split_functions(changes, h);
     for function in functions {
-        change.insert(function.name().to_owned(), kernel.app_function_setting(&function));
+        change.insert(function.name().as_str().to_owned(), kernel.app_function_setting(&function));
     }
     Value::Object(change)
 }
