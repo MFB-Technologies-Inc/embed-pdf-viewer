@@ -46,8 +46,7 @@ use epdf_signature_core::{
     TrustRequest, TrustedCertificate, ValidationTime, combine_trust, trusted_certificates,
 };
 use plugin_conformance::{
-    Answer, Callback, FunctionTable, Harness, HarnessPlugin, Outcome, TextMemo, not_ported,
-    with_call_signal,
+    Answer, Callback, FunctionTable, Harness, HarnessPlugin, Outcome, TextMemo, with_call_signal,
 };
 
 use crate::transport::{
@@ -109,6 +108,7 @@ pub const MEMBERS: &[&str] = &[
     "readRevision",
     "setTarget",
     "requestInspection",
+    "reveal",
     "sign",
     "prepareSignature",
     "completeSignature",
@@ -770,6 +770,10 @@ fn call_signature(
             cap.request_inspection(field());
             Outcome::undefined()
         }
+        "reveal" => {
+            cap.reveal(&field());
+            Outcome::undefined()
+        }
         "sign" => {
             let input = sign_input(&field(), h)?;
             Outcome::Promise(signalled(arg(1), |o| cap.sign(input, o)))
@@ -810,7 +814,6 @@ fn call_signature(
                 cap.finish(SignatureFinishOptions { signal: Some(signal), ..options })
             }))
         }
-        "reveal" => Outcome::Threw(not_ported("CU-P4", "signature.reveal()")),
         "canFinish" => Outcome::Returned(json!(cap.can_finish())),
         "canSign" => Outcome::Returned(json!(cap.can_sign(&field()))),
         "canFill" => Outcome::Returned(json!(cap.can_fill(&field()))),

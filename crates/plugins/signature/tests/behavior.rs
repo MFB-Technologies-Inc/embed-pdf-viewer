@@ -14,6 +14,7 @@
 use std::rc::Rc;
 
 use epdf_kernel::error::code;
+use epdf_kernel::geometry::PageRef;
 use epdf_kernel::rt::Promise;
 use epdf_kernel::signal::AbortSignal;
 use epdf_kernel::{AnyPlugin, Error, Kernel, KernelOptions, OpenOptions, OpenSource, rt};
@@ -22,6 +23,9 @@ use epdf_plugin_form::harness::Form;
 use epdf_plugin_interaction::harness::Interaction;
 use epdf_plugin_signature::harness::{Signature, replace_validator};
 use epdf_plugin_signature::*;
+use epdf_plugin_stage::{
+    RevealOptions, STAGE, ScrollBehaviorKind, StageCapability, StagePluginOptions, stage_plugin,
+};
 use epdf_plugin_stamp::harness::Stamp;
 use epdf_signature_core::{CmsSignRequest, CmsSigner, SignerPort};
 use plugin_conformance::fake_engine::{AsEngine, FakeEngine};
@@ -906,4 +910,118 @@ fn does_not_warn_about_a_signature_that_is_invalid_in_the_loaded_file() {
     assert_eq!(judged[0]["modifications"]["verdict"], "forbidden");
     assert_eq!(warnings.get(), 0);
     replace_validator(None);
+}
+
+// ── reveal ────────────────────────────────────────────────────────────────────
+
+/// The vector's document: `Sig1`'s box is on page 2, `Sig2`'s has no size, and `Sig4` has none.
+/// Here `Sig1` also shows on page 1, and page 2 is turned by `rotation`.
+fn reveal_engine(rotation: u32) -> Value {
+    let mut engine = load("plugins/signature-reveal.json")["cases"][0]["engine"].clone();
+    let document = &mut engine["documents"]["a"];
+    document["pages"][1]["rotation"] = json!(rotation);
+    let page = json!({ "kind": "objectNumber", "objectNumber": 1 });
+    let second = json!({ "kind": "objectNumber", "page": page, "objectNumber": 105 });
+    for response in document["responses"].as_array_mut().expect("responses") {
+        if response["path"] != "forms.list" {
+            continue;
+        }
+        let forms = &mut response["value"];
+        let mut row = forms["widgets"][0].clone();
+        (row["ref"], row["page"]) = (second.clone(), page.clone());
+        row["rect"] = json!({ "x": 10, "y": 20, "width": 160, "height": 24 });
+        forms["widgets"].as_array_mut().expect("widgets").push(row);
+        let widget = json!({ "ref": second, "objectNumber": 105, "page": page });
+        forms["fields"][0]["widgets"].as_array_mut().expect("widgets").push(widget);
+    }
+    engine
+}
+
+struct Revealing {
+    _kernel: Kernel,
+    signature: SignatureCapability,
+    stage: StageCapability,
+}
+
+fn revealing(rotation: u32) -> Revealing {
+    rt::reset();
+    let mut options = StagePluginOptions::default();
+    options.config.settings.view_units_per_point = Some(1.0);
+    options.config.settings.scroll_behavior = Some(ScrollBehaviorKind::Instant);
+    let mut plugins = plugins(SignatureConfig::default());
+    plugins.push(stage_plugin(options));
+    let engine = Rc::new(AsEngine(FakeEngine::new(reveal_engine(rotation))));
+    let clock = Rc::new(scenario::ScenarioClock { frames: true });
+    let kernel =
+        Kernel::new_with_clock(engine, plugins, KernelOptions::default(), clock).expect("kernel");
+    settle(&kernel.start()).expect("start");
+    let input = json!({ "kind": "bytes", "id": "a", "bytes": { "$bytes": "" } });
+    settle(&kernel.documents().open(OpenSource::Input(input), OpenOptions::default()))
+        .expect("open");
+    let signature = kernel.capability(&SIGNATURE, Some("a")).expect("signature");
+    let stage = kernel.capability(&STAGE, Some("a")).expect("stage");
+    let size = json!({ "width": 300, "height": 200 });
+    stage.set_viewport_size(serde_json::from_value(size).expect("a size")).expect("a viewport");
+    rt::run_until_stalled();
+    Revealing { _kernel: kernel, signature, stage }
+}
+
+/// A box on a page as a widget's ref names it.
+fn widget(page: u32, n: u32) -> Value {
+    let page = json!({ "kind": "objectNumber", "objectNumber": page });
+    json!({ "ref": { "kind": "objectNumber", "page": page, "objectNumber": n },
+            "objectNumber": n, "page": page })
+}
+
+// ts: packages/plugin/signature/test/reveal.integration.test.ts:78
+#[test]
+fn takes_the_stage_to_the_fields_box_named_by_its_name_its_ref_or_its_box() {
+    for rotation in [0, 90, 180, 270] {
+        let rig = revealing(rotation);
+        let (signature, stage) = (&rig.signature, &rig.stage);
+        // The field shows twice: however it is named, the box that goes is its signature's.
+        let named =
+            [json!({ "kind": "fqn", "name": "Sig1" }), field(1), widget(2, 101), widget(1, 105)];
+        for field in named {
+            stage.go_to_page(0, None);
+            rt::advance(1000.0);
+            let away = stage.get_camera();
+            signature.reveal(&field);
+            // Smooth, whatever the stage's own scroll behavior is.
+            assert!(stage.is_moving(), "{rotation} {field}");
+            rt::advance(1000.0);
+            assert!(!stage.is_moving() && stage.get_camera() != away, "{rotation} {field}");
+            let (page, arrived) = (PageRef::new(2), stage.get_camera());
+            let options: RevealOptions = serde_json::from_value(json!({
+                "rect": { "x": 100, "y": 168, "width": 160, "height": 24 },
+                "align": { "x": "center", "y": 0.35 },
+            }))
+            .expect("options");
+            assert!(stage.is_in_view(page, options.rect.expect("a rect")), "{rotation} {field}");
+            stage.reveal(page, Some(options));
+            rt::advance(1000.0);
+            assert_eq!(stage.get_camera(), arrived, "{rotation} {field}");
+        }
+    }
+}
+
+// ts: packages/plugin/signature/test/reveal.integration.test.ts:97
+#[test]
+fn leaves_the_stage_alone_for_a_field_that_shows_nowhere_and_for_none() {
+    let rig = revealing(0);
+    let camera = rig.stage.get_camera();
+    for shows_nowhere in [field(2), field(4), json!({ "kind": "fqn", "name": "no such field" })] {
+        rig.signature.reveal(&shows_nowhere);
+        assert!(!rig.stage.is_moving(), "{shows_nowhere}");
+    }
+    assert!(rig.signature.get_signature(&field(2)).is_some());
+    assert_eq!(rig.stage.get_camera(), camera);
+}
+
+// ts: packages/plugin/signature/test/reveal.integration.test.ts:108
+#[test]
+fn does_nothing_without_the_stage_plugin() {
+    let rig = Rig::open(SignatureConfig::default(), reveal_engine(0));
+    assert!(rig.signature.get_signature(&field(1)).is_some());
+    rig.signature.reveal(&field(1));
 }

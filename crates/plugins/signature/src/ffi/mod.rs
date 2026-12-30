@@ -530,6 +530,18 @@ impl SignatureHandle {
             .await
     }
 
+    /// Take the stage to the field's box, a third down the view, smoothly.
+    /// Does nothing without the stage plugin, for a field with no box or one
+    /// of no size, and for a field the document doesn't have.
+    pub async fn reveal(&self, field: FormFieldRef) -> Result<(), ViewerError> {
+        self.cap
+            .call(move |c| {
+                open(c)?.reveal(&field_json(&field));
+                Ok(())
+            })
+            .await
+    }
+
     /// Seal `input.field` with `signer`, or the `key` setting (the signer
     /// the viewer has). Fails with the signer's own error as the cause of an
     /// `operation-failed` if it throws, and leaves nothing pending. A cancel

@@ -18,6 +18,7 @@ harness = [
   "epdf-plugin-interaction/harness",
   "epdf-plugin-annotation/harness",
   "epdf-plugin-form/harness",
+  "epdf-plugin-stage/harness",
   "epdf-plugin-stamp/harness",
 ]
 # The validator seam the plugin's own tests replace `validateSignatures`
@@ -34,6 +35,7 @@ epdf-signature-core = { path = "../signature-core", default-features = false }
 epdf-plugin-interaction = { path = "../interaction", default-features = false }
 epdf-plugin-annotation = { path = "../annotation", default-features = false }
 epdf-plugin-form = { path = "../form", default-features = false }
+epdf-plugin-stage = { path = "../stage", default-features = false }
 epdf-plugin-stamp = { path = "../stamp", default-features = false }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
