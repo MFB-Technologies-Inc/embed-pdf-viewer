@@ -462,9 +462,9 @@ impl Inner {
         // see `GiveBack`.
         let prepares = kind == "signatures.prepare";
         if prepares {
-            gate::open_line(doc);
+            gate::open_brief_line(doc);
         }
-        let lined = gate::lined(doc);
+        let lined = prepares || gate::lined(doc);
         let sent = Sent { doc: doc.to_owned(), decode: call.decode, kind: kind.clone(), lined };
         if let Some(ask) = ask.filter(|_| sent.tells()) {
             ASKS.with(|asks| asks.borrow_mut().insert(id, ask));
@@ -490,11 +490,13 @@ impl Inner {
         if lined {
             // `waitsForReads`: a mutation, the restore and the unlock check
             // wait for the reads before them and hold back what follows; a
-            // close waits for everything before it.
+            // close waits for everything before it. In a brief line only a
+            // prepare holds anything back.
             let waits_for_reads = kind == "sync.restore"
                 || kind == "document.checkPasswordPermissions"
                 || matches!(effect, Some(RequestEffect::Write | RequestEffect::ContentWrite));
-            let barrier = waits_for_reads || prepares || kind == "close";
+            let barrier =
+                prepares || (!gate::is_brief(doc) && (waits_for_reads || kind == "close"));
             let (held, ahead) = (matches!(route, Route::Held), matches!(route, Route::Ahead));
             let copy = match route {
                 Route::Copy(check) => Some((check, incremental)),

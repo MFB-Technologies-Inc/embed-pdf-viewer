@@ -4402,6 +4402,29 @@ mod abandoned {
         }
     }
 
+    #[test]
+    fn a_prepare_aborted_while_it_waits_behind_a_write_never_runs() {
+        let (k, engine) = kernel();
+        let doc = signing_doc(&k, &engine, true);
+        let seen = heard(&doc);
+        let replies = Replies::holding("metadata.update");
+        let first = write(&doc, "first");
+        let left = prepare(&doc);
+        let after = write(&doc, "after");
+        replies.wait(&k);
+        left.abort(Some(json!("left")));
+        assert!(k.refusal(&left).is_abort());
+        replies.deliver();
+        k.wait(&first);
+        k.wait(&after);
+        k.idle();
+        assert_eq!(replies.answered(), ["metadata.update", "metadata.update"]);
+        assert_eq!(*seen.borrow(), ["metadata.updated", "metadata.updated"]);
+        let again = k.wait(&prepare(&doc));
+        k.wait(&cancel(&doc, &again["signingId"]));
+        k.wait(&doc.call("close", None, vec![]));
+    }
+
     /// A stopped document refuses every call but a close and a recovery
     /// copy, and still takes a signing back.
     #[test]

@@ -11,9 +11,10 @@
 //! - a read goes when no mutation of its document is out.
 //!
 //! A document without storage has no line: its calls go to the worker as
-//! they are asked for. Preparing a signing gives it one until the prepare and
-//! what waited behind it are done, and holds the line as a mutation does
-//! (`native_engine`'s `GiveBack`).
+//! they are asked for. Preparing a signing opens a [`brief`](open_brief_line)
+//! one, which only a prepare and the cancel that gives its signing back hold
+//! (`native_engine`'s `GiveBack`). Calls join it while one of those is out
+//! or waits, and it ends when the calls that joined are done.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
@@ -37,21 +38,42 @@ struct Line {
     /// line.
     out: Vec<(u64, bool)>,
     parked: VecDeque<Parked>,
+    /// Opened for a prepare on a document without storage.
+    brief: bool,
 }
 
 thread_local! {
     static LINES: RefCell<HashMap<String, Line>> = RefCell::new(HashMap::new());
 }
 
-/// Whether `doc`'s calls wait in a line.
+/// Whether a call of `doc` asked for now goes in its line. A brief line
+/// nothing holds takes no more: the worker answers in the order it is sent.
 pub(crate) fn lined(doc: &str) -> bool {
-    LINES.with(|lines| lines.borrow().contains_key(doc))
+    LINES.with(|lines| {
+        lines.borrow().get(doc).is_some_and(|line| {
+            !line.brief || !line.parked.is_empty() || line.out.iter().any(|(_, barrier)| *barrier)
+        })
+    })
+}
+
+/// Whether `doc`'s line is a brief one.
+pub(crate) fn is_brief(doc: &str) -> bool {
+    LINES.with(|lines| lines.borrow().get(doc).is_some_and(|line| line.brief))
 }
 
 /// `doc`'s calls wait in a line from now on.
 pub(crate) fn open_line(doc: &str) {
     LINES.with(|lines| {
-        lines.borrow_mut().entry(doc.to_owned()).or_default();
+        lines.borrow_mut().entry(doc.to_owned()).or_default().brief = false;
+    });
+}
+
+/// `doc` has a line for the prepare about to be sent: its own, or a brief
+/// one.
+pub(crate) fn open_brief_line(doc: &str) {
+    LINES.with(|lines| {
+        let brief = || Line { brief: true, ..Line::default() };
+        lines.borrow_mut().entry(doc.to_owned()).or_insert_with(brief);
     });
 }
 
@@ -202,6 +224,29 @@ mod tests {
         finish(doc, 4);
         close_line(doc);
         assert!(!lined(doc));
+    }
+
+    #[test]
+    fn a_brief_line_takes_calls_only_while_something_holds_it() {
+        let doc = "gate-brief";
+        open_brief_line(doc);
+        let log = Rc::new(RefCell::new(Vec::new()));
+        let never = CancelToken::never;
+        enqueue(doc, 1, true, never(), sender(&log, 1));
+        assert!(lined(doc));
+        enqueue(doc, 2, false, never(), sender(&log, 2));
+        // The cancel that gives the signing back goes ahead of what waits.
+        sent_ahead(doc, 3);
+        finish(doc, 1);
+        assert_eq!(*log.borrow(), [1]);
+        assert!(lined(doc));
+        finish(doc, 3);
+        assert_eq!(*log.borrow(), [1, 2]);
+        // Call 2 is still out, and a call asked for now goes past the line.
+        assert!(is_brief(doc) && !lined(doc));
+        finish(doc, 2);
+        close_line(doc);
+        assert!(!is_brief(doc));
     }
 
     #[test]
