@@ -4,11 +4,15 @@
 //! stages on one document, a document that asks before anything shows, and a
 //! user who scrolls.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use epdf_geometry::{Rect, Size};
 use epdf_kernel::geometry::PageRef;
-use epdf_kernel::{KernelOptions, Token};
+use epdf_kernel::{KernelOptions, Token, rt};
 use epdf_plugin_actions::{
-    ACTIONS, ActionOrigin, ActionsCapability, ActionsConfig, StartedBy, StartedView, actions_plugin,
+    ACTIONS, ActionNodeStatus, ActionOrigin, ActionsCapability, ActionsConfig, StartedBy,
+    StartedView, actions_plugin,
 };
 use epdf_plugin_stage::*;
 use plugin_conformance::test_kernel::{Reply, TestKernel, TestSpec};
@@ -21,6 +25,12 @@ const SPOT: Rect = Rect { x: 50.0, y: 700.0, width: 200.0, height: 20.0 };
 /// The ref of the page at `index`.
 fn at(index: u32) -> PageRef {
     PageRef::new(index + 3)
+}
+
+/// `/OpenAction [page 3 /XYZ ...]`.
+fn opens_on_page_3() -> Value {
+    json!({ "nameTreeScripts": [], "openAction": null, "openDestination": {
+        "kind": "xyz", "page": at(2).to_json(), "left": 0, "top": 0, "zoom": 1 } })
 }
 
 fn opens_anywhere() -> Value {
@@ -238,4 +248,49 @@ fn is_no_spot_of_a_page_the_document_does_not_have() {
     b.show();
     assert!(b.stage.is_in_view(at(0), top));
     assert!(!b.stage.is_in_view(PageRef::new(99), top));
+}
+
+/// How the document's opening ended, once per time it opened.
+fn openings(actions: &ActionsCapability) -> Rc<RefCell<Vec<ActionNodeStatus>>> {
+    let seen: Rc<RefCell<Vec<ActionNodeStatus>>> = Rc::default();
+    let log = seen.clone();
+    let _ = actions.on_open_sequence_completed(move |event| {
+        log.borrow_mut().push(event.result.steps[0].result.nodes[0].status);
+        Ok(())
+    });
+    seen
+}
+
+// ts: packages/plugin/stage/test/opening-page.integration.test.ts:173
+#[test]
+fn gives_way_to_a_page_the_app_went_to_right_after_the_first_one_showed() {
+    let b = boot(opens_on_page_3());
+    let opened = openings(&b.actions);
+    b.show();
+    b.stage.go_to_page(5usize, instant());
+    rt::run_until_stalled();
+    assert_eq!(*opened.borrow(), [ActionNodeStatus::Inert]);
+    assert_eq!(b.stage.get_current_page_index(), 5);
+}
+
+/// The document's opening moves the main view only, and once: a sidebar that
+/// shows first is no page that shows, and one that shows later opens nothing.
+#[test]
+fn opens_the_main_view_once_beside_a_sidebar() {
+    let b = boot(opens_on_page_3());
+    let opened = openings(&b.actions);
+    let sidebar = b.kernel.capability(&sidebar()).expect("the sidebar");
+    sidebar.set_viewport_size(Size { width: 200.0, height: 600.0 }).expect("viewport");
+    rt::run_until_stalled();
+    assert!(opened.borrow().is_empty());
+    b.show();
+    rt::run_until_stalled();
+    assert_eq!(b.stage.get_current_page_index(), 2);
+    assert_eq!(sidebar.get_current_page_index(), 0);
+    b.stage.go_to_page(4usize, instant());
+    sidebar.set_viewport_size(Size { width: 220.0, height: 500.0 }).expect("viewport");
+    b.stage.set_viewport_size(Size { width: 700.0, height: 500.0 }).expect("viewport");
+    rt::run_until_stalled();
+    assert_eq!(*opened.borrow(), [ActionNodeStatus::Executed]);
+    assert_eq!(b.stage.get_current_page_index(), 4);
 }
