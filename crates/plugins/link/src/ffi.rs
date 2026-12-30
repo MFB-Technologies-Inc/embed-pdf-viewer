@@ -176,8 +176,10 @@ pub enum LinkActivation {
     Dispatched,
     /// Nothing happened. Never produced today.
     None,
-    /// A web address the viewer opened, through the platform or the opener the app gave it. Don't
-    /// open it again.
+    /// A web address the viewer handed to the platform or the opener the app gave it. Don't open
+    /// it again. Handed over is all it says: what went wrong after that goes to the viewer's
+    /// error report. `address` is the text as the file writes it, such as `www.acme.com`. The
+    /// platform gets the complete address.
     OpenedUri { address: String },
 }
 

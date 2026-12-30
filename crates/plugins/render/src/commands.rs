@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use epdf_kernel::platform::{SaveFileKind, SavedFile};
 use epdf_kernel::rt::Promise;
-use epdf_kernel::{DOCUMENTS, PLATFORM, undefined};
+use epdf_kernel::{DOCUMENTS, Error, PLATFORM, undefined};
 use epdf_plugin_commands::{CommandCtx, CommandDef, Shortcut};
 use epdf_plugin_interaction::commands::tool_command;
 use serde_json::Value;
@@ -16,8 +16,9 @@ use serde_json::Value;
 use crate::{PageImage, RENDER, SNAPSHOT_TOOL, Snapshot};
 
 /// Gives the user bytes as a file: the bytes, the file's name and its
-/// content type.
-pub type SaveSnapshot = Rc<dyn Fn(Value, String, String)>;
+/// content type. An error fails `snapshot:save`, as what `saveFile` throws
+/// does upstream.
+pub type SaveSnapshot = Rc<dyn Fn(Value, String, String) -> Result<(), Error>>;
 
 /// `RenderCommandsPlatform`: what the snapshot's commands need from the
 /// host.
@@ -101,7 +102,7 @@ pub fn create_render_commands(platform: Rc<dyn RenderCommandsPlatform>) -> Vec<C
                     let name = snapshot_file_name_of(name.as_deref(), number);
                     let content_type = "image/png".to_owned();
                     if let Some(save_file) = platform.save_file() {
-                        save_file(bytes, name, content_type);
+                        save_file(bytes, name, content_type)?;
                         return Ok(undefined());
                     }
                     let file = SavedFile { name, content_type, bytes };

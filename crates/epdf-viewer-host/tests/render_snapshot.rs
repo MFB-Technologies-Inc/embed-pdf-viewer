@@ -1,4 +1,4 @@
-use epdf_ffi::{CancelToken, PageRef, Rect, ViewerError};
+use epdf_ffi::{CancelToken, HostError, PageRef, Rect, ViewerError};
 use epdf_plugin_commands::ffi::CommandExecuteResult;
 use epdf_plugin_interaction::ffi::InteractionHandle;
 use epdf_plugin_render::ffi::{RenderConfig, RenderPageOptions, RenderRotation, RenderedImage};
@@ -109,14 +109,30 @@ fn take_snapshot(interaction: &InteractionHandle, page: PageRef) {
 struct Saves(Mutex<Vec<(Vec<u8>, String, String)>>);
 
 impl StandardCommandsPlatform for Saves {
-    fn save_file(&self, bytes: Vec<u8>, file_name: String, content_type: String) {
+    fn save_file(
+        &self,
+        bytes: Vec<u8>,
+        file_name: String,
+        content_type: String,
+    ) -> Result<(), HostError> {
         self.0.lock().unwrap().push((bytes, file_name, content_type));
+        Ok(())
     }
-    fn copy_text(&self, _: String, completion: Arc<StandardCommandCompletion>) {
+    fn copy_text(
+        &self,
+        _: String,
+        completion: Arc<StandardCommandCompletion>,
+    ) -> Result<(), HostError> {
         completion.finish();
+        Ok(())
     }
-    fn copy_image(&self, _: Vec<u8>, completion: Arc<StandardCommandCompletion>) {
+    fn copy_image(
+        &self,
+        _: Vec<u8>,
+        completion: Arc<StandardCommandCompletion>,
+    ) -> Result<(), HostError> {
         completion.finish();
+        Ok(())
     }
 }
 

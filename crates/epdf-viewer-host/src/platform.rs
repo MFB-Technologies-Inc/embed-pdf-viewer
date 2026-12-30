@@ -8,6 +8,7 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread;
 
@@ -46,6 +47,10 @@ pub struct ViewerPlatformSupport {
 /// anything on screen. An error a member throws is the viewer's to report; it never ends the
 /// viewer.
 ///
+/// The viewer keeps your object until you set another one or `None`, or shut the viewer down. An
+/// object that holds the viewer keeps both alive until then. A member that runs by then goes on,
+/// so it can still work after the viewer closed.
+///
 /// A handler set for one part goes first: `StandardCommandsPlatform.save_file` for the commands
 /// that save, `ActionUiHandler` for a document's actions, and `AnnotationFilePicker` for its
 /// document's tools.
@@ -56,15 +61,23 @@ pub trait ViewerPlatform: Send + Sync {
     fn support(&self) -> Result<ViewerPlatformSupport, HostError>;
 
     /// Opens `address`, a link or an action of a document the user followed. It is absolute, and
-    /// its scheme is `http`, `https`, `mailto` or `tel`. Calls come one at a time, in order.
+    /// its scheme is `http`, `https`, `mailto` or `tel`. Calls come one at a time, in order. An
+    /// address that still waits its turn when the platform or the viewer goes away never comes.
     fn open_uri(&self, address: String, document_id: Option<String>) -> Result<(), HostError>;
 
     /// Saves `file`, and answers through `completion` once it is stored, now or later, from any
     /// thread. `file` is yours, and the viewer keeps no copy. An error you throw fails the save.
     ///
     /// Store it as the document only when `context.kind` is `Document`. The document counts as
-    /// saved only after `completion.saved()`. Until you answer, the next save of the same
-    /// document waits, so never wait here for another save of it. Reading the document is fine.
+    /// saved only after `completion.saved()`. Reading the document while you save is fine.
+    ///
+    /// Answer on every path. Saves of one document take turns, and until you answer, the next one
+    /// waits, `document:download` too. Cancelling the save the app has doesn't end the wait, nor
+    /// does closing the document, or setting another platform or `None`. Only an answer does, or
+    /// letting go of `completion`, or shutting the viewer down. A save that waits can be cancelled
+    /// itself, and closing the document cancels it. So never wait here for another save of the same
+    /// document. `ViewerHost::save` still gives the bytes meanwhile, but the document stays
+    /// unsaved.
     fn save_file(
         &self,
         file: ViewerFile,
@@ -83,7 +96,8 @@ pub trait ViewerPlatform: Send + Sync {
     /// Shows a message of a document's: what its script says, or why its form refuses a value.
     /// `title` is the document's own, when it gives one. The document doesn't wait. Calls come
     /// one at a time, in order, so a member that returns only once the user closed the message
-    /// shows them one after another.
+    /// shows them one after another. One that still waits its turn when the platform or the viewer
+    /// goes away never comes.
     fn alert(
         &self,
         message: String,
@@ -308,36 +322,61 @@ impl PickFileCompletion {
 /// The name the platform's errors carry.
 const CAPABILITY: &str = "platform";
 
-fn user_cancelled() -> Error {
+pub(crate) fn user_cancelled() -> Error {
     plugin_error(code::OPERATION_CANCELLED, CAPABILITY, "the user cancelled", None, None)
+}
+
+fn platform_gone() -> Error {
+    plugin_error(
+        code::OPERATION_CANCELLED,
+        CAPABILITY,
+        "the app took its viewer platform away before this call's turn",
+        None,
+        None,
+    )
 }
 
 /// A foreign call, on its way to a thread it may block.
 type Job = Box<dyn FnOnce() + Send>;
 
+/// A call that waits its turn. It gets whether the lane is still there by then.
+type Turn = Box<dyn FnOnce(bool) + Send>;
+
 /// Runs one member's calls off the kernel thread, one after another. Its thread starts with the
-/// first call, and ends once the lane is gone and its last call returned.
+/// first call. Once the lane is gone, the thread ends with the call that runs, and tells those
+/// that still wait.
 struct Lane {
     name: &'static str,
-    jobs: RefCell<Option<mpsc::Sender<Job>>>,
+    turns: RefCell<Option<mpsc::Sender<Turn>>>,
+    here: Arc<AtomicBool>,
+}
+
+impl Drop for Lane {
+    fn drop(&mut self) {
+        self.here.store(false, Ordering::SeqCst);
+    }
 }
 
 impl Lane {
     fn new(name: &'static str) -> Self {
-        Lane { name, jobs: RefCell::default() }
+        Lane { name, turns: RefCell::default(), here: Arc::new(AtomicBool::new(true)) }
     }
 
-    fn run(&self, job: Job) -> Result<(), Error> {
-        let mut jobs = self.jobs.borrow_mut();
-        let sender = match &*jobs {
+    fn run(&self, turn: Turn) -> Result<(), Error> {
+        let mut turns = self.turns.borrow_mut();
+        let sender = match &*turns {
             Some(sender) => sender.clone(),
             None => {
-                let (sender, waiting) = mpsc::channel::<Job>();
-                spawn(self.name, Box::new(move || waiting.into_iter().for_each(|job| job())))?;
-                jobs.insert(sender).clone()
+                let (sender, waiting) = mpsc::channel::<Turn>();
+                let here = self.here.clone();
+                let take_turns = move || {
+                    waiting.into_iter().for_each(|turn| turn(here.load(Ordering::SeqCst)));
+                };
+                spawn(self.name, Box::new(take_turns))?;
+                turns.insert(sender).clone()
             }
         };
-        sender.send(job).map_err(|_| Error::new(format!("{}'s thread ended", self.name)))
+        sender.send(turn).map_err(|_| Error::new(format!("{}'s thread ended", self.name)))
     }
 }
 
@@ -349,7 +388,8 @@ fn spawn(name: &'static str, job: Job) -> Result<(), Error> {
         .map_err(|error| Error::new(format!("no thread for {name}: {error}")))
 }
 
-/// What a member nobody waits for comes to: settled once it returned, with what it threw.
+/// What a member nobody waits for comes to: settled once it returned, with what it threw. A call
+/// whose platform went away before its turn isn't made, and fails.
 fn unwaited(
     lane: &Lane,
     post: &KernelPost,
@@ -357,9 +397,9 @@ fn unwaited(
 ) -> kernel::Unwaited {
     let (promise, resolver) = Promise::pending();
     let settle = ForeignSettle::new(resolver, post.clone(), "a ViewerPlatform call");
-    lane.run(Box::new(move || {
-        let returned = call();
-        settle.settle(|| returned.map_err(Error::from));
+    lane.run(Box::new(move |here| {
+        let returned = if here { call().map_err(Error::from) } else { Err(platform_gone()) };
+        settle.settle(|| returned);
     }))?;
     Ok(Some(promise))
 }
@@ -367,7 +407,8 @@ fn unwaited(
 /// The members `platform` supports, as the app's functions of a kernel. On the kernel thread.
 ///
 /// Each function holds the platform it was made for. A call that runs as the app sets another
-/// ends with the one it began with.
+/// ends with the one it began with. An address or a message that still waits its turn by then is
+/// dropped, and reported.
 pub(crate) fn app_functions(
     platform: &Arc<dyn ViewerPlatform>,
     support: ViewerPlatformSupport,

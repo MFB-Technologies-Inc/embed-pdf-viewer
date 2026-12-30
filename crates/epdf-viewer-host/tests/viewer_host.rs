@@ -2506,8 +2506,11 @@ fn an_app_with_only_the_ui_handler_opens_websites() {
         block_on(host.open_document(test_support::fixture(DOCUMENT_ACTIONS), options())).unwrap();
     let actions = block_on(host.actions(doc.id)).unwrap();
     let app = Arc::new(Websites::default());
-    let support =
-        epdf_plugin_actions::ffi::ports::ActionUiSupport { alert: false, goto_page: false };
+    let support = epdf_plugin_actions::ffi::ports::ActionUiSupport {
+        alert: false,
+        goto_page: false,
+        open_uri: true,
+    };
     let _ui = block_on(actions.set_ui_adapter(Some(app.clone()), support)).unwrap();
     let open = |uri: &str| {
         let tree = serde_json::json!({
@@ -3662,23 +3665,31 @@ struct CommandsPlatform {
 }
 
 impl epdf_viewer_host::StandardCommandsPlatform for CommandsPlatform {
-    fn save_file(&self, bytes: Vec<u8>, file_name: String, content_type: String) {
+    fn save_file(
+        &self,
+        bytes: Vec<u8>,
+        file_name: String,
+        content_type: String,
+    ) -> Result<(), epdf_ffi::HostError> {
         self.saved.lock().unwrap().push((bytes, file_name, content_type));
+        Ok(())
     }
     fn copy_text(
         &self,
         text: String,
         completion: Arc<epdf_viewer_host::StandardCommandCompletion>,
-    ) {
+    ) -> Result<(), epdf_ffi::HostError> {
         self.copied.lock().unwrap().push(text);
         completion.finish();
+        Ok(())
     }
     fn copy_image(
         &self,
         _png: Vec<u8>,
         completion: Arc<epdf_viewer_host::StandardCommandCompletion>,
-    ) {
+    ) -> Result<(), epdf_ffi::HostError> {
         completion.finish();
+        Ok(())
     }
 }
 

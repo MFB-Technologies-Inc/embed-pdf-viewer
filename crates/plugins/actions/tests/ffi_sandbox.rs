@@ -337,10 +337,10 @@ fn a_javascript_node_runs_in_the_foreign_engine_and_alerts() {
             .unwrap();
     assert!(block_on(actions.is_scripting_enabled()).unwrap());
     let alerts = Arc::new(Alerts::default());
-    let _ui = block_on(
-        actions
-            .set_ui_adapter(Some(alerts.clone()), ActionUiSupport { alert: true, goto_page: true }),
-    )
+    let _ui = block_on(actions.set_ui_adapter(
+        Some(alerts.clone()),
+        ActionUiSupport { alert: true, goto_page: true, open_uri: true },
+    ))
     .unwrap();
     let script = PdfActionTree::from_json(
         json!({
@@ -385,10 +385,10 @@ fn scalar_settings_updates_and_reset_preserve_the_registered_script_factory() {
             .unwrap();
     assert!(block_on(actions.is_scripting_enabled()).unwrap());
     let alerts = Arc::new(Alerts::default());
-    let _ui = block_on(
-        actions
-            .set_ui_adapter(Some(alerts.clone()), ActionUiSupport { alert: true, goto_page: true }),
-    )
+    let _ui = block_on(actions.set_ui_adapter(
+        Some(alerts.clone()),
+        ActionUiSupport { alert: true, goto_page: true, open_uri: true },
+    ))
     .unwrap();
     let script = PdfActionTree::from_json(
         json!({

@@ -7,11 +7,16 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use epdf_ffi::{CancelToken, HostError, HostFailure, PageLinkTarget, PageRef, Point, ViewerError};
+use epdf_plugin_actions::ffi::ports::{
+    ActionAlertOptions, ActionUiHandler, ActionUiSupport, ActionUriOptions,
+};
 use epdf_plugin_actions::ffi::sandbox::{
     ActionsJavaScriptConfig, ScriptEngine, ScriptEngineFactory, ScriptEvaluation,
 };
 use epdf_plugin_actions::ffi::{ActionContext, ActionSource, ActionsConfig, PdfActionTree};
-use epdf_plugin_actions::{ActionNodeStatus, ActionOrigin, ActionTriggerEvent, OpenSequence};
+use epdf_plugin_actions::{
+    ActionNodeStatus, ActionOrigin, ActionTriggerEvent, ActionUiContext, OpenSequence,
+};
 use epdf_plugin_annotation::ffi::AnnotationHandle;
 use epdf_plugin_commands::ffi::CommandExecuteResult;
 use epdf_plugin_link::ffi::{LinkActivation, LinkEvent, LinkEventListener, LinkInput};
@@ -23,6 +28,7 @@ use epdf_viewer_host::{
     StandardCommandCompletion, StandardCommandList, StandardCommandsPlatform, ViewerConfig,
     ViewerDelegate, ViewerFile, ViewerHost, ViewerPlatform, ViewerPlatformSupport,
 };
+use futures::FutureExt;
 use futures::executor::block_on;
 
 mod common;
@@ -133,23 +139,50 @@ impl ViewerPlatform for App {
     }
 }
 
-/// An app's old handler for the commands: it saves and copies, and answers nothing.
+/// An app's old handler for the commands.
 #[derive(Default)]
 struct OldHandler {
     saved: Mutex<Vec<(Vec<u8>, String, String)>>,
     copied: Mutex<u32>,
+    /// What every member throws.
+    throws: Mutex<Option<&'static str>>,
+}
+
+impl OldHandler {
+    fn returned(&self) -> Result<(), HostError> {
+        self.throws.lock().unwrap().map_or(Ok(()), |detail| Err(thrown(detail)))
+    }
 }
 
 impl StandardCommandsPlatform for OldHandler {
-    fn save_file(&self, bytes: Vec<u8>, file_name: String, content_type: String) {
+    fn save_file(
+        &self,
+        bytes: Vec<u8>,
+        file_name: String,
+        content_type: String,
+    ) -> Result<(), HostError> {
+        self.returned()?;
         self.saved.lock().unwrap().push((bytes, file_name, content_type));
+        Ok(())
     }
-    fn copy_text(&self, _: String, completion: Arc<StandardCommandCompletion>) {
+    fn copy_text(
+        &self,
+        _: String,
+        completion: Arc<StandardCommandCompletion>,
+    ) -> Result<(), HostError> {
+        self.returned()?;
         completion.finish();
+        Ok(())
     }
-    fn copy_image(&self, _: Vec<u8>, completion: Arc<StandardCommandCompletion>) {
+    fn copy_image(
+        &self,
+        _: Vec<u8>,
+        completion: Arc<StandardCommandCompletion>,
+    ) -> Result<(), HostError> {
+        self.returned()?;
         *self.copied.lock().unwrap() += 1;
         completion.finish();
+        Ok(())
     }
 }
 
@@ -530,6 +563,59 @@ fn a_save_is_cancelled_until_the_app_has_the_file() {
     assert!(!rig.unsaved());
 }
 
+/// What the wait for an answer outlasts: cancelling the save, another platform, none, and the
+/// document closed. A save that waits can be cancelled, and closing cancels it. The bytes can
+/// still be had. Letting go of the completion ends the wait. A
+/// document opened again has an id of its own, and nothing to wait for.
+#[test]
+fn only_an_answer_lets_the_next_save_of_a_document_run() {
+    let rig = rig(config());
+    let (asked, asks) = channel();
+    let keeps = App::saves(move |_, _, completion| {
+        asked.lock().unwrap().send(completion).unwrap();
+        Ok(())
+    });
+    rig.set(&keeps);
+    rig.change("One");
+    let save = |doc: &str, cancel: &Arc<CancelToken>| {
+        let (answer, answered) = mpsc::channel();
+        let (host, doc, cancel) = (rig.host.clone(), doc.to_owned(), cancel.clone());
+        thread::spawn(move || {
+            let _ = answer.send(block_on(host.save_document(doc, SaveMode::Incremental, cancel)));
+        });
+        answered
+    };
+    let cancels = [CancelToken::new(), CancelToken::new()];
+    let first = save(&rig.doc, &cancels[0]);
+    let kept = recv(&asks);
+    let second = save(&rig.doc, &cancels[1]);
+    for cancel in &cancels {
+        cancel.cancel();
+    }
+    assert_eq!(code_of(&recv(&second).unwrap_err()), "operation-cancelled");
+    // Polled here, so that it is on its way before the document closes.
+    let mode = SaveMode::Incremental;
+    let mut waits = Box::pin(rig.host.save_document(rig.doc.clone(), mode, CancelToken::new()));
+    assert!((&mut waits).now_or_never().is_none());
+    rig.set(&keeps);
+    rig.host.set_platform(None).unwrap();
+    rig.set(&keeps);
+    let bytes = rig.host.save(rig.doc.clone(), SaveMode::Incremental, CancelToken::new());
+    assert!(block_on(bytes).unwrap().starts_with(b"%PDF"));
+    assert!(rig.unsaved());
+    block_on(rig.host.close_document(rig.doc.clone())).unwrap();
+    assert_eq!(code_of(&block_on(waits).unwrap_err()), "operation-cancelled");
+    let bytes = test_support::fixture(test_support::FEATURES);
+    let again = block_on(rig.host.open_document(bytes, common::options())).unwrap().id;
+    assert_ne!(again, rig.doc);
+    let third = save(&again, &CancelToken::new());
+    recv(&asks).saved();
+    assert_eq!(recv(&third).unwrap(), SaveOutcome::Saved);
+    assert!(first.try_recv().is_err());
+    drop(kept);
+    assert_eq!(code_of(&recv(&first).unwrap_err()), "operation-failed");
+}
+
 /// Closing the document while the app has its file takes the file from nobody.
 #[test]
 fn a_document_closed_during_a_save_is_still_saved() {
@@ -612,8 +698,8 @@ fn a_save_that_nobody_does_says_what_to_set_and_leaves_the_document_unsaved() {
     }
 }
 
-/// An app that set only the handler for the commands: it gets every save, and can't say that one
-/// failed, so each counts as saved.
+/// An app that set only the handler for the commands: it gets every save, and one it returns from
+/// counts as saved.
 #[test]
 fn an_app_with_only_the_commands_platform_saves_as_it_did() {
     let rig = rig(config());
@@ -680,6 +766,89 @@ fn the_commands_platform_goes_first_for_commands_unless_it_saves_no_files() {
         assert_eq!(code_of(&error), "unsupported");
     }
     assert_eq!(saved_by_old(), 2);
+}
+
+/// What the old handler throws is what the command and the save fail with. The document stays
+/// unsaved, nothing keeps the bytes, and the viewer goes on.
+#[test]
+fn a_commands_platform_that_throws_fails_the_command_and_saves_nothing() {
+    let rig = rig(ViewerConfig {
+        render: Some(Default::default()),
+        selection: true,
+        standard_commands: Some(vec![
+            StandardCommandList::Document,
+            StandardCommandList::Render,
+            StandardCommandList::Selection,
+        ]),
+        ..config()
+    });
+    let old = Arc::new(OldHandler::default());
+    rig.host.set_commands_platform(Some(old.clone()), true);
+    let selection = block_on(rig.host.selection(rig.doc.clone())).unwrap();
+    block_on(selection.select_all()).unwrap();
+    snapshot(&rig);
+    rig.change("One");
+    let held = rig.held();
+    *old.throws.lock().unwrap() = Some("the disk is full");
+    let refused = [
+        ("save_document", rig.save().map(|_| ())),
+        ("document:download", rig.command("document:download").map(|_| ())),
+        ("snapshot:save", rig.command("snapshot:save").map(|_| ())),
+        ("snapshot:copy", rig.command("snapshot:copy").map(|_| ())),
+        ("selection:copy", rig.command("selection:copy").map(|_| ())),
+    ];
+    for (what, refused) in refused {
+        let error = refused.expect_err(what);
+        assert_eq!(code_of(&error), "operation-failed", "{what}");
+        assert!(format!("{error:?}").contains("the disk is full"), "{what}: {error:?}");
+    }
+    assert!(rig.unsaved());
+    assert_eq!(rig.held(), held, "more than the snapshot is held");
+    *old.throws.lock().unwrap() = None;
+    assert_eq!(rig.save().unwrap(), SaveOutcome::Saved);
+    assert!(!rig.unsaved());
+}
+
+/// The commands platform is gone once the file is made. The platform is there to save it.
+#[test]
+fn a_download_whose_commands_platform_went_away_goes_to_the_platform() {
+    let rig = rig(config());
+    let (asked, asks) = channel();
+    rig.set(&App::saves(move |_, context, completion| {
+        asked.lock().unwrap().send((context, completion)).unwrap();
+        Ok(())
+    }));
+    let old = Arc::new(OldHandler::default());
+    for cancels in [false, true] {
+        rig.change(if cancels { "Two" } else { "One" });
+        rig.host.set_commands_platform(Some(old.clone()), true);
+        let first = rig.saving();
+        let (_, answer) = recv(&asks);
+        // The download waits for the save before it, and has chosen the commands platform.
+        let commands = block_on(rig.host.commands()).unwrap();
+        let mut download =
+            Box::pin(commands.execute("document:download".into(), Some(rig.doc.clone()), None));
+        assert!((&mut download).now_or_never().is_none());
+        assert!(rig.unsaved());
+        rig.host.set_commands_platform(None, true);
+        answer.cancelled();
+        assert_eq!(recv(&first).unwrap(), SaveOutcome::Cancelled);
+        let downloaded = thread::scope(|scope| {
+            let downloading = scope.spawn(move || block_on(download).map(|_| ()));
+            let (context, answer) = recv(&asks);
+            assert_eq!(context.kind, SaveFileKind::Document);
+            assert_eq!(context.document_id.as_deref(), Some(rig.doc.as_str()));
+            if cancels {
+                answer.cancelled()
+            } else {
+                answer.saved()
+            }
+            downloading.join().unwrap()
+        });
+        downloaded.unwrap();
+        assert_eq!((rig.unsaved(), rig.held()), (cancels, 0));
+    }
+    assert!(old.saved.lock().unwrap().is_empty());
 }
 
 /// Take a snapshot of a part of the page.
@@ -822,6 +991,120 @@ fn an_action_opens_an_absolute_address_exactly_once() {
     until("the last address", || app.opened.lock().unwrap().len() >= expected.len());
     rig.host.shutdown();
     assert_eq!(*app.opened.lock().unwrap(), expected);
+}
+
+/// A document's own handler for its actions. It notes what it was asked.
+#[derive(Default)]
+struct Ui {
+    opened: Mutex<Vec<String>>,
+    printed: Mutex<u32>,
+}
+
+impl ActionUiHandler for Ui {
+    fn open_uri(&self, uri: String, _: ActionUriOptions) -> Result<(), HostError> {
+        self.opened.lock().unwrap().push(uri);
+        Ok(())
+    }
+    fn print(&self, _: Option<ActionUiContext>) -> Result<(), HostError> {
+        *self.printed.lock().unwrap() += 1;
+        Ok(())
+    }
+    fn alert(&self, _: String, _: ActionAlertOptions) -> Result<(), HostError> {
+        Ok(())
+    }
+    fn goto_page(&self, _: f64, _: ActionUiContext) -> Result<(), HostError> {
+        Ok(())
+    }
+}
+
+/// With a handler for the document's actions beside the platform, one of them gets each address:
+/// the handler when it opens addresses, and the platform when it doesn't.
+#[test]
+fn an_action_handler_and_a_platform_open_each_address_once() {
+    for handler_opens in [true, false] {
+        let rig = rig(ViewerConfig { actions: Some(actions_config(None)), ..config() });
+        let (app, ui) = (App::opens(), Arc::new(Ui::default()));
+        rig.set(&app);
+        let actions = block_on(rig.host.actions(rig.doc.clone())).unwrap();
+        let support = ActionUiSupport { alert: true, goto_page: true, open_uri: handler_opens };
+        let _ui = block_on(actions.set_ui_adapter(Some(ui.clone()), support)).unwrap();
+        assert_eq!(rig.follow_link(), LinkActivation::Dispatched);
+        assert_eq!(run_action(&rig, uri_action("www.a.test")), ActionNodeStatus::Executed);
+        let print = serde_json::json!({
+            "type": "named", "subtype": "Named", "name": "Print", "next": [],
+        });
+        assert_eq!(run_action(&rig, print), ActionNodeStatus::Executed);
+        rig.host.shutdown();
+        let by_app: Vec<_> =
+            app.opened.lock().unwrap().iter().map(|(address, _)| address.clone()).collect();
+        let by_ui = ui.opened.lock().unwrap().clone();
+        let both = [TARGET.to_owned(), "https://www.a.test".to_owned()];
+        let (gets, idle) = if handler_opens { (by_ui, by_app) } else { (by_app, by_ui) };
+        assert_eq!((gets.as_slice(), idle.len()), (both.as_slice(), 0), "handler: {handler_opens}");
+        assert_eq!(*ui.printed.lock().unwrap(), 1);
+    }
+}
+
+/// An app whose `open_uri` returns only once it's told to.
+struct Slow {
+    opened: Mutex<Vec<String>>,
+    goes_on: Mutex<mpsc::Receiver<()>>,
+}
+
+impl ViewerPlatform for Slow {
+    fn support(&self) -> Result<ViewerPlatformSupport, HostError> {
+        Ok(ViewerPlatformSupport { open_uri: true, ..Default::default() })
+    }
+    fn open_uri(&self, address: String, _: Option<String>) -> Result<(), HostError> {
+        self.opened.lock().unwrap().push(address);
+        let _ = self.goes_on.lock().unwrap().recv();
+        Ok(())
+    }
+    fn save_file(
+        &self,
+        _: ViewerFile,
+        _: SaveFileContext,
+        _: Arc<SaveFileCompletion>,
+    ) -> Result<(), HostError> {
+        unreachable!()
+    }
+    fn pick_file(&self, _: PickFileRequest, _: Arc<PickFileCompletion>) -> Result<(), HostError> {
+        unreachable!()
+    }
+    fn alert(&self, _: String, _: Option<String>, _: Option<String>) -> Result<(), HostError> {
+        unreachable!()
+    }
+}
+
+/// What still waits its turn when the platform or the viewer goes away never reaches the app. The
+/// viewer says so for each, when it is still there to.
+#[test]
+fn a_platform_gets_nothing_that_waited_once_it_is_gone() {
+    for shuts_down in [false, true] {
+        let rig = rig(ViewerConfig { actions: Some(actions_config(None)), ..config() });
+        let (go_on, goes_on) = mpsc::channel();
+        let app = Arc::new(Slow { opened: Mutex::default(), goes_on: Mutex::new(goes_on) });
+        rig.host.set_platform(Some(app.clone())).unwrap();
+        for uri in ["https://a.test/1", "https://a.test/2", "https://a.test/3"] {
+            assert_eq!(run_action(&rig, uri_action(uri)), ActionNodeStatus::Executed);
+        }
+        until("the first address", || app.opened.lock().unwrap().len() == 1);
+        if shuts_down {
+            rig.host.shutdown();
+        } else {
+            rig.host.set_platform(None).unwrap();
+            block_on(rig.host.pages(rig.doc.clone())).unwrap();
+        }
+        drop(go_on);
+        until("the last use of the app", || Arc::strong_count(&app) == 1);
+        assert_eq!(*app.opened.lock().unwrap(), ["https://a.test/1"], "shut down: {shuts_down}");
+        if !shuts_down {
+            until("the reports", || rig.reports.0.lock().unwrap().len() >= 2);
+            rig.host.shutdown();
+            let reports = rig.reports.0.lock().unwrap();
+            assert_eq!(reports.len(), 2, "{reports:?}");
+        }
+    }
 }
 
 /// Without a platform, and with one that opens nothing, an app opens a link itself, and a save
@@ -1016,12 +1299,13 @@ fn a_pick_nobody_can_use_places_nothing_and_keeps_nothing() {
     for (what, ends) in cases {
         let (asked, asks) = channel();
         rig.set(&App::picks(move |_, completion| {
-            let ended = ends(completion);
-            asked.lock().unwrap().send(()).unwrap();
-            ended
+            asked.lock().unwrap().send(Arc::downgrade(&completion)).unwrap();
+            ends(completion)
         }));
         assert!(rig.stamp(), "{what}");
-        recv(&asks);
+        // The viewer lets go of the completion after it took what the callback returned.
+        let completion = recv(&asks);
+        until("the end of the pick", || completion.strong_count() == 0);
         assert_eq!((rig.stamps(), rig.held()), (0, 0), "{what}");
     }
     // The user went on to another tool, or closed the document, before the file came.

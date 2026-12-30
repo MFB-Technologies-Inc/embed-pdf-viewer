@@ -99,7 +99,8 @@ pub trait SignatureSigner: Send + Sync {
 #[uniffi::export(with_foreign)]
 pub trait SignatureClaimsProvider: Send + Sync {
     /// The facts to state, each kind once. Read once per signing, on the viewer's thread, as the
-    /// signing starts: return at once. What you answer later is not in that signature.
+    /// signing starts: return at once, and don't wait there for a call to the viewer, which never
+    /// ends. What you answer later is not in that signature.
     fn claimed_attributes(&self) -> Result<Vec<SignatureClaimedAttribute>, ViewerError>;
 }
 

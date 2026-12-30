@@ -411,13 +411,14 @@ impl ViewerHost {
     }
 
     /// Saves the document, and waits until the app stored it: the app's `ViewerPlatform` gets the
-    /// file, or without one its `StandardCommandsPlatform`, which can't say whether it worked and
+    /// file, or without one its `StandardCommandsPlatform`, where returning without an error
     /// counts as saved. `Saved` clears the document's unsaved changes, except for those made
     /// since. `Cancelled` and a failure leave them.
     ///
     /// Fails with `unsupported`, before any file is made, when nobody saves files, and with
     /// `permission-denied` as `save` does. One save of a document runs at a time; the next one
-    /// waits. `cancel` stops the save until the app has the file, and does nothing after that.
+    /// waits, for as long as the app doesn't answer: see `ViewerPlatform.save_file`. `cancel` stops
+    /// the save until the app has the file, and does nothing after that.
     /// For the bytes alone, use `save`.
     pub async fn save_document(
         &self,
@@ -842,8 +843,11 @@ impl ViewerHost {
     /// one, and show a document's messages. `None` takes it away, and the viewer is as it was
     /// without one. Fails, and changes nothing, when `platform.support()` throws.
     ///
-    /// Takes effect behind every call already sent. A file or a message the app already has stays
-    /// with the platform that got it, and its answer still counts.
+    /// Takes effect behind every call already sent. A file the app already has stays with the
+    /// platform that got it, and its answer still counts. Addresses and messages that wait behind
+    /// one the app is still busy with are dropped, and reported to `ViewerDelegate.report`.
+    ///
+    /// The viewer keeps `platform` until another one is set or the viewer shuts down.
     pub fn set_platform(
         &self,
         platform: Option<Arc<dyn ViewerPlatform>>,

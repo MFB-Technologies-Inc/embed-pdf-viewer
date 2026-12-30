@@ -12,10 +12,13 @@ use epdf_kernel::platform::SaveFile;
 use epdf_kernel::print::PrintOptions;
 use epdf_kernel::rt::Promise;
 use epdf_kernel::save::SaveOptions;
-use epdf_kernel::{DOCUMENTS, undefined};
+use epdf_kernel::{DOCUMENTS, Error, undefined};
 use serde_json::Value;
 
-use crate::contract::{CommandDef, Shortcut};
+use crate::{
+    CommandCtx,
+    contract::{CommandDef, Shortcut},
+};
 
 /// `DocumentCommandsPlatform`: what the document's commands do in a way of
 /// their own.
@@ -37,13 +40,13 @@ pub fn create_document_commands(
             Promise::resolved(())
         })
     });
-    create_document_commands_with(move || save_file.clone())
+    create_document_commands_with(move |_| Ok(save_file.clone()))
 }
 
 /// [`create_document_commands`] for a host whose app can set and take away the list's own way to
 /// save while the viewer lives. `save_file` is asked at each run; none is the viewer's way.
 pub fn create_document_commands_with(
-    save_file: impl Fn() -> Option<SaveFile> + 'static,
+    save_file: impl Fn(&CommandCtx) -> Result<Option<SaveFile>, Error> + 'static,
 ) -> Vec<CommandDef> {
     vec![
         CommandDef {
@@ -59,7 +62,7 @@ pub fn create_document_commands_with(
             not_allowed_key: Some("commands.notAllowed.doc-download".into()),
             // An `async` run: what it throws rejects the promise it returns.
             run: Some(Rc::new(move |context| {
-                let (context, save_file) = (context.clone(), save_file());
+                let (context, save_file) = (context.clone(), save_file(context)?);
                 Ok(Some(Promise::spawn(async move {
                     let documents = context.get(&DOCUMENTS)?;
                     let signal = context.signal().cloned();
