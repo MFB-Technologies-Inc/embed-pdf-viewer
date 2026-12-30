@@ -27,7 +27,9 @@ message, of that viewer. A save and a pick don't wait like that.
 
 `setCommandsPlatform(_:savesFiles:)`, `sign(_:with:claims:)`, `finish(_:with:claims:)` and `setSigner(_:claims:)` stand beside the
 methods they extend, on `FormLayerModel` too. A default argument would have changed the names of the existing methods, and with
-them method references and DocC links in apps. The cost is six more public methods. Two of the overloads take a signer that isn't optional: claims belong
+them method references and DocC links in apps. The new ones are `@_disfavoredOverload`, so that a reference without labels, such as
+`let set = viewer.setSigner`, still means the old method. The attribute is underscored, so Swift doesn't promise to keep it,
+and without it such a reference is ambiguous. The cost is also six more public methods. Two of the overloads take a signer that isn't optional: claims belong
 to a key, and Rust refuses them without one.
 
 ### CU-SW-D5: half a surrogate pair is refused in Swift
@@ -62,8 +64,8 @@ for it. `AttachAFormControl.swift` takes both ends of a move in one call. The bu
 ### CU-SW-D10: the saver returns the outcome
 
 `saveFile(_:context:)` returns a `SaveOutcome`, as in the Kotlin and .NET packages. `.cancelled` is the user's cancel, and everything thrown fails the save. Rust takes
-the code `operation-cancelled` for a cancel, so the adapter reports a thrown `CancellationError`, or a `PDFError` with that code, as `operation-failed`
-with its message. Otherwise an app's own time limit would look like the user's choice, and nobody would hear that the save failed. The cost: a saver ends in
+the code `operation-cancelled` for a cancel, the engine's `Aborted` too, and the name `AbortError` under a code it doesn't know. So the adapter passes
+on only the kernel's other eight codes, from a `PDFError` that has one, and reports everything else as `operation-failed` with its message. Otherwise an app's own time limit would look like the user's choice, and nobody would hear that the save failed. The cost: a saver ends in
 `return .saved`. `pickFile(_:)` still takes a `CancellationError` for no file.
 
 ### CU-SW-D11: the unsaved-changes sample saves again inside the saver

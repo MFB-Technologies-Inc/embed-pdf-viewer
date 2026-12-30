@@ -16,6 +16,16 @@ struct FormLayerModelTests {
     let page0: PageRef
   }
 
+  /// A reference without labels is the method without claims.
+  @Test func aReferenceWithoutLabelsIsTheOlderMethod() async throws {
+    let opened = try await opened()
+    let sign = opened.model.sign
+    let finish = opened.model.finish
+    let _: (SignatureSignInput, (any SignatureSigner)?) async throws -> SignatureCompletion = sign
+    let _: (SignatureFinishOptions?, (any SignatureSigner)?) async throws -> SignatureFinishResult = finish
+    try await opened.viewer.destroy()
+  }
+
   /// `form_fields.pdf` with the form plugin, read, and a model over it.
   func opened(
     stage: StageConfig? = nil, annotation: String? = nil, validation: FormValidation = .none

@@ -708,6 +708,7 @@ public struct SignatureCapability: Sendable {
   ///     nobody verifies that they're true.
   /// - Throws: ``PDFError/Code/invalidInput`` for a kind stated twice or a value
   ///   that isn't one, before the key is asked.
+  @_disfavoredOverload  // `signatures.sign` without labels stays the method above.
   public func sign(
     _ input: SignatureSignInput, with signer: any SignatureSigner, claims: any SignatureClaimsProvider
   ) async throws(PDFError) -> SignatureCompletion {
@@ -754,6 +755,7 @@ public struct SignatureCapability: Sendable {
 
   /// ``finish(_:with:)``, with facts the key's holder states in the signature,
   /// as for ``sign(_:with:claims:)``.
+  @_disfavoredOverload  // `signatures.finish` without labels stays the method above.
   public func finish(
     _ options: SignatureFinishOptions = SignatureFinishOptions(), with signer: any SignatureSigner,
     claims: any SignatureClaimsProvider
@@ -885,6 +887,7 @@ extension PDFViewer {
   ///   - signer: The key.
   ///   - claims: The facts, asked for once as each signing starts. Nobody
   ///     verifies them: see ``SignatureClaimedAttribute``.
+  @_disfavoredOverload  // `viewer.setSigner` without labels stays the method above.
   public func setSigner(_ signer: any SignatureSigner, claims: any SignatureClaimsProvider) {
     host.setSignatureSigner(signer: signer, claims: claims)
   }

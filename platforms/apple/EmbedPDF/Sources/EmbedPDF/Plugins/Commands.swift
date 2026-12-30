@@ -538,6 +538,10 @@ extension PDFViewer {
   /// `nil`, a copy fails with `invalid-input`. `document:download` and
   /// `snapshot:save` then go to the ``ViewerFileSaver`` set with
   /// ``setPlatform(_:)``, and fail with `unsupported` when there's none either.
+  ///
+  /// With both set, those two commands save through this one, and
+  /// ``saveDocument(_:mode:)`` through the ``ViewerFileSaver``. To send them all
+  /// there, use ``setCommandsPlatform(_:savesFiles:)`` with `savesFiles: false`.
   public func setCommandsPlatform(_ platform: (any StandardCommandsPlatform)?) {
     setCommandsPlatform(platform, savesFiles: true)
   }
@@ -548,8 +552,10 @@ extension PDFViewer {
   /// - Parameters:
   ///   - platform: The commands platform, or `nil` to take it away.
   ///   - savesFiles: Whether its `saveFile(bytes:fileName:contentType:)` gets
-  ///     the files. With `false` it's never called, and the
+  ///     the files of `document:download` and `snapshot:save`, ahead of a
+  ///     ``ViewerFileSaver``. With `false` it's never called, and the
   ///     ``ViewerFileSaver`` set with ``setPlatform(_:)`` gets them.
+  @_disfavoredOverload  // `viewer.setCommandsPlatform` without labels stays the method above.
   public func setCommandsPlatform(_ platform: (any StandardCommandsPlatform)?, savesFiles: Bool) {
     host.setCommandsPlatform(platform: platform, savesFiles: savesFiles)
   }

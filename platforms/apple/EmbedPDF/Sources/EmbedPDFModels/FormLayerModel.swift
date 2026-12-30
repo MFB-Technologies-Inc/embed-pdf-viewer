@@ -495,6 +495,7 @@ public final class FormLayerModel {
 
   /// ``sign(_:with:)``, with facts the key's holder states in the signature:
   /// see `SignatureCapability.sign(_:with:claims:)`. Nobody verifies them.
+  @_disfavoredOverload  // `form.sign` without labels stays the method above.
   public func sign(
     _ input: SignatureSignInput, with signer: any SignatureSigner, claims: any SignatureClaimsProvider
   ) async throws(PDFError) -> SignatureCompletion {
@@ -521,6 +522,7 @@ public final class FormLayerModel {
 
   /// ``finish(_:with:)``, with facts the key's holder states in the signature:
   /// see `SignatureCapability.sign(_:with:claims:)`. Nobody verifies them.
+  @_disfavoredOverload  // `form.finish` without labels stays the method above.
   public func finish(
     _ options: SignatureFinishOptions? = nil, with signer: any SignatureSigner,
     claims: any SignatureClaimsProvider

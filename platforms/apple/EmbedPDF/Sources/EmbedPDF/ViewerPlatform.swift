@@ -56,7 +56,10 @@ public protocol ViewerFileSaver: ViewerPlatform {
   /// nothing is reported then, and the document keeps its unsaved changes. What
   /// you throw fails the save, and the changes stay unsaved too. That holds for
   /// a `CancellationError` as well: only the returned `.cancelled` is the
-  /// user's.
+  /// user's. ``PDFViewer/saveDocument(_:mode:)`` throws your error's message
+  /// with its code when you throw a ``PDFError`` whose code names one of the
+  /// viewer's own failures, such as ``PDFError/Code/permissionDenied``, and with
+  /// ``PDFError/Code/operationFailed`` otherwise.
   ///
   /// > Warning: Write the file over the document only when `context.kind` is
   /// > `.document`. A snapshot and an attachment come here as well.
@@ -87,7 +90,8 @@ public protocol ViewerAlertPresenter: ViewerPlatform {
   /// Calls come one at a time. Return once the user has closed the message,
   /// and the next one waits for that. The document doesn't wait. A message that
   /// still waits when the platform is replaced or the viewer goes away never
-  /// comes, and ``PDFViewer/observeReportedErrors()`` says so.
+  /// comes, and ``PDFViewer/observeReportedErrors()`` says so. When you throw,
+  /// that reports `alert failed`, without your error's own words: log those here.
   ///
   /// - Parameters:
   ///   - message: The document's words. Show them as plain text, and say that
@@ -136,6 +140,11 @@ extension PDFViewer {
   /// their turn are dropped, also when you set the same object again. So don't
   /// call this on every update of a view.
   ///
+  /// With a commands platform that saves files set too, ``saveDocument(_:mode:)``
+  /// saves through your ``ViewerFileSaver``, and `document:download` and
+  /// `snapshot:save` through the commands platform. Pass `savesFiles: false` to
+  /// ``setCommandsPlatform(_:savesFiles:)`` to have them all come here.
+  ///
   /// The viewer keeps `platform` until then: see ``ViewerPlatform`` for an
   /// object that holds the viewer.
   ///
@@ -170,15 +179,18 @@ extension PDFViewer {
   /// - Parameters:
   ///   - document: The document to save. It needs `doc.download`.
   ///   - mode: How to write the file, as for ``save(_:mode:)``.
-  /// - Throws: ``PDFError/Code/unsupported`` when nobody saves files, your
-  ///   app's own error when it couldn't store the file,
+  /// - Throws: ``PDFError/Code/unsupported`` when nobody saves files, an
+  ///   error with your app's message when it couldn't store the file, with the
+  ///   code ``ViewerFileSaver/saveFile(_:context:)`` describes,
   ///   ``PDFError/Code/permissionDenied`` as ``save(_:mode:)`` does, or
   ///   ``PDFError/Code/operationCancelled`` when the task was cancelled.
   public func saveDocument(_ document: DocumentInfo, mode: SaveMode = .incremental) async throws(PDFError)
     -> SaveOutcome
   {
-    try await bridgedCancellable { token in
-      try await host.saveDocument(documentId: document.id, mode: mode, cancel: token)
+    try await measured("saveDocument") { () async throws(PDFError) in
+      try await bridgedCancellable { token in
+        try await host.saveDocument(documentId: document.id, mode: mode, cancel: token)
+      }
     }
   }
 }
@@ -219,15 +231,7 @@ final class PlatformAdapter: EmbedPDFBindings.ViewerPlatform, Sendable {
         case .cancelled: completion.cancelled()
         }
       } catch {
-        // Rust takes this code for the user's cancel, which only the app's
-        // answer says.
-        var failure = Self.failure(error)
-        if failure.code == PDFError.Code.operationCancelled.rawValue {
-          failure = HostFailure(
-            name: String(describing: type(of: error)), code: PDFError.Code.operationFailed.rawValue,
-            detail: failure.detail)
-        }
-        completion.failWith(failure: failure)
+        completion.failWith(failure: Self.saveFailure(error))
       }
     }
   }
@@ -245,6 +249,24 @@ final class PlatformAdapter: EmbedPDFBindings.ViewerPlatform, Sendable {
         completion.failWith(failure: Self.failure(error))
       }
     }
+  }
+
+  /// The codes a failed save can carry: `code::ALL` in
+  /// `crates/epdf-kernel/src/error.rs`, without the one for a cancel.
+  private static let saveCodes: Set<PDFError.Code> = [
+    .permissionDenied, .unsupported, .notFound, .notReady, .invalidInput, .conflict, .instanceClosed, .operationFailed,
+  ]
+
+  /// Why a save failed. The user's cancel is returned, so nothing thrown is
+  /// one. Rust reads a cancel out of `operation-cancelled`, out of the engine's
+  /// `Aborted`, and out of the name `AbortError` when it doesn't know the code.
+  /// So only a code from `saveCodes` passes, and any other is `operation-failed`.
+  private static func saveFailure(_ error: any Error) -> HostFailure {
+    var failure = failure(error)
+    if !saveCodes.contains(PDFError.Code(failure.code ?? "")) {
+      failure.code = PDFError.Code.operationFailed.rawValue
+    }
+    return failure
   }
 
   private static func failure(_ error: any Error) -> HostFailure {

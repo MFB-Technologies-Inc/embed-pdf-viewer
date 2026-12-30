@@ -225,6 +225,11 @@ extension BaseSuite {
       let bodies: [(String, Saver.Body)] = [
         ("operation cancelled", { _, _ in throw CancellationError() }),
         ("stopped", { _, _ in throw PDFError(.operationCancelled, detail: "stopped") }),
+        // Rust reads an engine's own code for an abort as a cancel, and the
+        // name under a code it doesn't know.
+        ("gone", { _, _ in throw PDFError("Aborted", detail: "gone", name: "EngineError") }),
+        ("no space", { _, _ in throw PDFError("quota-exceeded", detail: "no space", name: "AbortError") }),
+        ("full", { _, _ in throw PDFError("quota-exceeded", detail: "full", name: "QuotaError") }),
         ("the time is up", { _, _ in throw PDFError(.operationFailed, detail: "the time is up") }),
         (
           "operation cancelled",
@@ -266,8 +271,8 @@ extension BaseSuite {
       }
       try rig.viewer.setPlatform(Saver())
       _ = try await rig.viewer.saveDocument(rig.document)
-      let events = try await rig.saves(12)
-      expectNoDifference(events, Array(repeating: "willSave", count: 10) + Self.stored)
+      let events = try await rig.saves(18)
+      expectNoDifference(events, Array(repeating: "willSave", count: 16) + Self.stored)
       try await rig.viewer.destroy()
     }
 
@@ -284,7 +289,8 @@ extension BaseSuite {
       try await eventually("the file") { !saver.files.value.isEmpty }
       task.cancel()
       going.finish()
-      _ = await task.result
+      let outcome = try await task.value
+      expectNoDifference(outcome, .saved)
       let events = try await rig.saves(2)
       expectNoDifference(events, Self.stored)
       try await rig.viewer.destroy()

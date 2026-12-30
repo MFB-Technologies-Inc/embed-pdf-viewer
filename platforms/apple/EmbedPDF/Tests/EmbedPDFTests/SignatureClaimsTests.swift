@@ -26,6 +26,21 @@ extension BaseSuite {
       return verdict.claimedAttributes.map(\.text)
     }
 
+    /// A reference without labels is the method that was there before the one
+    /// with claims, or with `savesFiles`. Two equal candidates don't compile.
+    @Test func aReferenceWithoutLabelsIsTheOlderMethod() async throws {
+      let (viewer, _, signatures) = try await opened("unsigned_sigfield")
+      let setSigner = viewer.setSigner
+      let setCommandsPlatform = viewer.setCommandsPlatform
+      let sign = signatures.sign
+      let finish = signatures.finish
+      let _: ((any SignatureSigner)?) -> Void = setSigner
+      let _: ((any StandardCommandsPlatform)?) -> Void = setCommandsPlatform
+      let _: (SignatureSignInput, (any SignatureSigner)?) async throws -> SignatureCompletion = sign
+      let _: (SignatureFinishOptions, (any SignatureSigner)?) async throws -> SignatureFinishResult = finish
+      try await viewer.destroy()
+    }
+
     @Test func aClaimIsReadBackAsWhatItWasWrittenAs() throws {
       let email = try SignatureClaimedAttribute.emailAddress("ada@example.com")
       expectNoDifference(email.oid, SignatureClaimedAttribute.emailAddressOID)
@@ -146,6 +161,10 @@ extension BaseSuite {
     /// signing: never an error with a signing left behind, which would refuse
     /// the write that follows here. `pending()` is read after that write,
     /// since it only learns of the cancelled signing from an event.
+    ///
+    /// Between the two lies a signing that started and is given up after the
+    /// cancel. No delay forces it: one of these hits it by chance, on a machine
+    /// whose timing fits, and a run without it passes too.
     @Test func aCancelledPrepareLeavesNothingOrReturnsTheSigning() async throws {
       for delay in [0, 1, 2, 4, 8, 16] {
         let (viewer, document, signatures) = try await opened("unsigned_sigfield")

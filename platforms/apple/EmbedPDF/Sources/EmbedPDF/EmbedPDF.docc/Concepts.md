@@ -377,7 +377,7 @@ reach disk, pass the fetcher a session made from `URLSessionConfiguration.epheme
 ## Profiling
 
 The package emits `os_signpost` intervals under Points of Interest, subsystem `com.embedpdf`:
-`open`, `pages`, `save`, `search`, `hits`, and `renderPage`, split into `renderPage.rust` (the
+`open`, `pages`, `save`, `saveDocument` (which includes your own app's time to store the file), `search`, `hits`, and `renderPage`, split into `renderPage.rust` (the
 call into the engine) and `renderPage.cgImage` (wrapping the pixels). They show in any
 Instruments template with the Points of Interest track, Time Profiler included.
 
