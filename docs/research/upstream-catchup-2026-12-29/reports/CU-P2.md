@@ -71,7 +71,9 @@ scripts with the opening `off`. Those scripts have no effects now, so the tests 
 - A script's page change goes to the Stage without a UI handler.
 - `reset_view` before the first view shows takes the place of a page asked for earlier.
 - Document scripts read other values, in every app with scripting on, since the three platform engines run the same
-  prelude. `this.pageNum` is the page that shows, or the script's own page without a Stage; it was always 0.
+  prelude. `this.pageNum` is the page that shows, or the script's own page without a Stage. It was always 0 in an
+  action's script. In a form field's scripts it was the page of the field the value was written to, also in the
+  calculations that followed, and without a Stage it still is.
   `field.page` is the page of the field's widget, or a list with several; it was `undefined`. `getAnnot()` and
   `getAnnots()` also find the annotations of the page that shows, take their arguments in order or as one object, and
   `getAnnot()` without a page answers `null` with an `unsupported-api` diagnostic.

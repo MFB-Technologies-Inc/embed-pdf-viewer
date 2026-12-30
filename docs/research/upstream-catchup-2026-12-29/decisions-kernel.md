@@ -210,8 +210,9 @@ no effects.
 The Stage marks a navigation as the document's while it runs. An app that answers `on_page_changed` at once with
 `go_to_page` is inside it, so its page doesn't count as chosen and a later start-up script may still move the view.
 
-In scrolling flow its page doesn't stick either. `go_to_target` (`crates/plugins/stage/src/navigation/arrive.rs:74-165`)
-sets the cursor first, which runs the listener, and then writes the camera for its own target. The app's `go_to_page`
+In scrolling flow its page doesn't stick either. `go_to_target` (`crates/plugins/stage/src/navigation/arrive.rs:73`),
+and `reveal_at` (`crates/plugins/stage/src/navigation/reveal.rs:71`), which a document's destination goes through,
+set the cursor first, which runs the listener, and then write the camera for their own target. The app's `go_to_page`
 runs in between, so the cursor keeps the app's page while the camera lands on the document's: `get_current_page` and
 the screen can disagree until the next scroll. Upstream marks the navigation the same way and its `goToTarget` has the
 same order, so we keep both.
