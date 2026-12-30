@@ -270,4 +270,6 @@ internal static partial class Ffi
         GO.FormEvent.GroupsChanged g => new FormEvent.GroupsChanged(Groups(g.Groups)),
         _ => throw Unknown(e),
     };
+
+    internal static FormSubmission ToPublic(GO.FormSubmission s) => new(ToPublic(s.Entries), s.Url, s.Method, s.Format);
 }

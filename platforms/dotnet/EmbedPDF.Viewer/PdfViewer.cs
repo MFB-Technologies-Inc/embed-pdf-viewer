@@ -40,8 +40,7 @@ public sealed partial class PdfViewer : IAsyncDisposable, IDisposable
     readonly BroadcastHub<DocumentEvent> documentEvents = new(null);
     readonly Lock gate = new();
     readonly HashSet<GF.CancelToken> cancellable = [];
-    readonly TaskCompletionSource drained = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    int inFlight;
+    readonly CallsInFlight calls = new();
     bool closed;
     Task? disposal;
 
@@ -59,6 +58,7 @@ public sealed partial class PdfViewer : IAsyncDisposable, IDisposable
     {
         NativeRuntime.EnsureLoaded();
         options ??= new PdfViewerOptions();
+        options = options with { Logger = new GuardedLogger(options.Logger) };
         logger = options.Logger;
         using var config = options.ToFfi(Mark);
         try
@@ -127,7 +127,7 @@ public sealed partial class PdfViewer : IAsyncDisposable, IDisposable
     /// </summary>
     public IAsyncEnumerable<DocumentEvent> ObserveDocumentEvents(CancellationToken cancellationToken = default)
     {
-        var listener = new DocumentListener();
+        var listener = new DocumentListener(logger);
         var subscription = documentEvents.Subscribe(cancellationToken, listener.End);
         listener.Writer = subscription.Writer;
         bool live;
@@ -212,7 +212,7 @@ public sealed partial class PdfViewer : IAsyncDisposable, IDisposable
             {
                 closed = true;
                 tokens = [.. cancellable];
-                if (inFlight == 0) drained.TrySetResult();
+                calls.Close();
             }
             foreach (var token in tokens)
             {
@@ -226,12 +226,14 @@ public sealed partial class PdfViewer : IAsyncDisposable, IDisposable
             {
                 logger.LogDebug(error, "Destroying the viewer failed; shutting it down anyway.");
             }
-            await Settle(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+            // Not for a save the app has: a dialog can stay open for as long as
+            // it likes, and shutdown ends the call that waits for it.
+            await Settle(calls.Settled, TimeSpan.FromSeconds(5)).ConfigureAwait(false);
             // Shutdown joins the kernel thread: it can wait for a PDFium call in
             // progress, so it runs on the thread pool, never on the caller's.
             var release = ReleaseHost;
             await Task.Run(() => ReleaseLogged(host, release, logger)).ConfigureAwait(false);
-            await Settle(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+            await Settle(calls.Drained, TimeSpan.FromSeconds(5)).ConfigureAwait(false);
         }
         catch (Exception error)
         {
@@ -245,11 +247,11 @@ public sealed partial class PdfViewer : IAsyncDisposable, IDisposable
         }
     }
 
-    async Task Settle(TimeSpan limit)
+    async Task Settle(Task ended, TimeSpan limit)
     {
         try
         {
-            await drained.Task.WaitAsync(limit).ConfigureAwait(false);
+            await ended.WaitAsync(limit).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {
@@ -335,7 +337,7 @@ public sealed partial class PdfViewer : IAsyncDisposable, IDisposable
         lock (gate)
         {
             if (closed) throw PdfException.Closed();
-            inFlight++;
+            calls.Enter();
             if (token is not null) cancellable.Add(token);
         }
     }
@@ -345,7 +347,7 @@ public sealed partial class PdfViewer : IAsyncDisposable, IDisposable
         lock (gate)
         {
             if (token is not null) cancellable.Remove(token);
-            if (--inFlight == 0 && closed) drained.TrySetResult();
+            calls.Exit();
         }
     }
 
@@ -439,7 +441,7 @@ public sealed partial class PdfViewer : IAsyncDisposable, IDisposable
     }
 
     /// <summary>One document-event subscription's kernel listener.</summary>
-    sealed class DocumentListener : GH.DocumentEventListener
+    internal sealed class DocumentListener(ILogger logger) : GH.DocumentEventListener
     {
         readonly Lock gate = new();
         GF.Subscription? subscription;
@@ -447,7 +449,22 @@ public sealed partial class PdfViewer : IAsyncDisposable, IDisposable
 
         public System.Threading.Channels.ChannelWriter<DocumentEvent>? Writer { get; set; }
 
-        public void OnEvent(GH.DocumentEvent @event) => Writer?.TryWrite(Ffi.ToPublic(@event));
+        // The kernel calls this on its own thread and takes no error back: a
+        // throw here ends the viewer, so an event that doesn't map is dropped.
+        public void OnEvent(GH.DocumentEvent @event)
+        {
+            DocumentEvent mapped;
+            try
+            {
+                mapped = Ffi.ToPublic(@event);
+            }
+            catch (Exception error)
+            {
+                logger.LogWarning(error, "Dropped a document event that did not map.");
+                return;
+            }
+            Writer?.TryWrite(mapped);
+        }
 
         public void Attach(GF.Subscription attached)
         {

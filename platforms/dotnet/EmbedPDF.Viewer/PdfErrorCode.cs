@@ -18,7 +18,7 @@ public readonly record struct PdfErrorCode(string Value)
     /// <summary><c>permission-denied</c>: the scope, the document's permissions or its password refused it (a wrong unlock password is this).</summary>
     public static PdfErrorCode PermissionDenied { get; } = new("permission-denied");
 
-    /// <summary><c>unsupported</c>: the plugin isn't in the <see cref="PdfViewerOptions"/>, or the engine can't do it.</summary>
+    /// <summary><c>unsupported</c>: the plugin isn't in the <see cref="PdfViewerOptions"/>, the engine can't do it, or the app set nobody to do it (<see cref="PdfViewer.SetPlatform"/>), such as saving a file.</summary>
     public static PdfErrorCode Unsupported { get; } = new("unsupported");
 
     /// <summary><c>not-found</c>: no such document, page, annotation or other resource.</summary>

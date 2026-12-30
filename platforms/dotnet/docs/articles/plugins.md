@@ -112,7 +112,7 @@ members.
 | `ViewManager` | `GetViewManagerAsync()` |  |  | | |
 | `Shell` | `GetShellAsync(document)` |  |  | | |
 | `I18n` | `GetI18nAsync()` |  |  | | <xref:EmbedPDF.ILocaleLoader>, or <xref:EmbedPDF.EmbeddedResourceLocaleLoader> |
-| `Commands` | `GetCommandsAsync()` |  |  | | <xref:EmbedPDF.IStandardCommandsPlatform> |
+| `Commands` | `GetCommandsAsync()` |  |  | | <xref:EmbedPDF.IStandardCommandsPlatform>, and <xref:EmbedPDF.IViewerFileSaver> for files |
 | `Actions` | `GetActionsAsync(document)` |  |  | | <xref:EmbedPDF.IActionExecutor>, a script engine such as <xref:EmbedPDF.Scripting.Jint.JintScriptEngineFactory> |
 | `Signature` | `GetSignaturesAsync(document)` |  |  | `Form` | <xref:EmbedPDF.ISignatureSigner> (<xref:EmbedPDF.X509CertificateSigner>), <xref:EmbedPDF.ISignatureTrust> (<xref:EmbedPDF.TrustAnchors>) |
 

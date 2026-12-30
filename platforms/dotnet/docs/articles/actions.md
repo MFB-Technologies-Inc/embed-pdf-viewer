@@ -30,10 +30,15 @@ text. `Uri.IdnHost` is the host in the ASCII form that gives away look-alike let
 `Process.Start` for the platform's launcher.
 
 The viewer checks only one of the two ways an address reaches you. <xref:EmbedPDF.IActionUiHandler>
-gets addresses that passed the viewer's list of the same four schemes, and an address with no
-scheme, such as `www.example.com` or `/help`, passes too.
+gets addresses that passed the viewer's list of the same four schemes. One that starts with `www.` or `//`
+arrives there as `https://...`, and any other address without a scheme, such as `/help`, is refused.
 <xref:EmbedPDF.LinkActivation.Uri> is the document's own text, unchecked. The function above treats
 both alike, and refuses an address with no scheme.
+
+You can also set one place for every document's addresses, with or without `Actions`: an
+<xref:EmbedPDF.IViewerUriOpener> on [your viewer
+platform](opening-and-saving.md#save-through-your-own-dialog). It gets the same checked addresses. A UI
+handler goes first for the documents that have one, so nothing opens twice.
 
 An address of your own site can stay in your app, as a view of yours. `showInApp` gets the path of one,
 and the rest go to the browser as before:
@@ -84,7 +89,8 @@ what a click on it does:
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#link-list)]
 
 Without the `Actions` plugin, a web address comes back as <xref:EmbedPDF.LinkActivation.Uri> and nothing
-opens: pass it to `WebLinks.OpenAsync`.
+opens: pass it to `WebLinks.OpenAsync`. With an `IViewerUriOpener` set, it comes back as
+<xref:EmbedPDF.LinkActivation.OpenedUri> instead. Your opener has the address then, so don't open it again.
 
 `GetAllLinksAsync` does the same in one call. A canceled token ends only your wait for it: the reads of
 all pages have started by then and go on. `ActivateAsync` also takes a target by itself, as its JSON or an
@@ -100,10 +106,11 @@ The answer is `null` when no link is there. Otherwise it says what happened:
 |---|---|---|
 | `Revealed` | The stage moved to the destination | Nothing |
 | `Destination` | The link leads inside the document, and neither `Stage` nor `Actions` took it | Show that page |
-| `Uri` | The link has a web address | Check it, show it, open it |
+| `Uri` | The link has a web address, and nobody opened it | Check it, show it, open it |
+| `OpenedUri` | The address went to your viewer platform | Nothing, or it opens twice. If your opener fails, <xref:EmbedPDF.PdfViewer.ObserveReportedErrors*> says so |
 | `Named` | The link asks for a command, such as `NextPage` or `Print` | Run your own, or ignore it |
 | `Reported` | The link points at something the viewer never follows | Nothing, or tell the person |
-| `Dispatched` | The link went to the `Actions` plugin, which ran or refused it | Nothing: an address goes to its UI handler |
+| `Dispatched` | The link went to the `Actions` plugin, which ran or refused it | Nothing: an address goes to its UI handler, or to your viewer platform |
 | `None` | Nothing to follow | Nothing |
 
 The viewer never follows a link to another file (`goto-remote`), a link that launches a program
@@ -151,13 +158,16 @@ a page.
 | Show or hide fields or annotations | runs, with `Form` installed for fields and `Annotation` for annotations | the same | the same |
 | Reset the form | runs, with `Form` installed | the same | the same |
 | JavaScript actions | off until you [turn it on](#run-document-javascript), then runs | the same | the same |
-| Open a web address | your UI handler | reported, not opened | reported, not opened |
+| Open a web address | your UI handler, or your viewer platform | reported, not opened | reported, not opened |
 | Print | your UI handler | blocked | blocked |
 | Submit the form | your submit handler | blocked | blocked |
+| Show a script's alert, when no UI handler takes it | your viewer platform | the same | reported, not shown |
 
-A script's alert has no row, so no policy stops one: each reaches your UI handler, also from a script
-that ran as the document opened or the pointer moved. [The handler](#handle-web-links-alerts-and-printing)
-decides which to show.
+A UI handler gets every alert, whatever the `Alert` row says, also from a script that ran as the document
+opened or the pointer moved. [The handler](#handle-web-links-alerts-and-printing) decides which to show.
+The row is for the <xref:EmbedPDF.IViewerAlerter> of
+[your viewer platform](opening-and-saving.md#save-through-your-own-dialog), which gets the alerts no handler
+takes. The `Print` row stops actions only: a script's own `print()` reaches your handler whatever it says.
 
 Any other named command, such as `GoBack`, `Find` or `SaveAs`, does nothing, although
 `CanExecuteNamedAsync` answers `true` for it. To handle those, register [an
@@ -167,15 +177,15 @@ Launching a program, opening another PDF, importing data, and playing a sound or
 run, and no setting turns them on. 3D views, renditions, article threads, layer switches and page
 transitions aren't supported.
 
-Without a handler, an action that needs one does nothing and reports why. An app that installs
-`Actions` and nothing else can't be made to open a site, print or send a form.
+Without a handler or a viewer platform, an action that needs one does nothing and reports why. An app that
+installs `Actions` and nothing else can't be made to open a site, print or send a form.
 
 This is where to change each of these:
 
 | | Your own way | Off |
 |---|---|---|
 | Web addresses | [`OpenUri`](#handle-web-links-alerts-and-printing) | `Block` for `Uri` in [the policy](#change-the-policy) |
-| Alerts | `Alert` | `new ActionUiSupport(Alert: false)` with the handler |
+| Alerts | `Alert` | An `Alert` that does nothing |
 | Opening actions | `OpenSequence` says [when](#opening-and-closing-actions) | `OpenSequence.Off` |
 | Scripts | [An engine](#run-document-javascript) | `Enabled` left at `false`, the default |
 
@@ -184,6 +194,11 @@ This is where to change each of these:
 Implement <xref:EmbedPDF.IActionUiHandler> for what the document asks of your window:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#ui-handler)]
+
+`Print` gets an <xref:EmbedPDF.ActionUiContext> only when a script asks, and it says who started that
+script. A Print action, such as a Print button's, comes without one. The policy has let it through
+already, so print it. The sample leaves out what a script asks for by itself, as the document opens
+for example.
 
 `Print` can call the method behind your own Print button, and
 [the `document:print` command](commands-and-panels.md#install-the-standard-commands) can too.
@@ -203,22 +218,25 @@ give each document a handler of its own if you need to know.
 
 To show only the alerts a person caused, use this for `Alert` instead. A field's script that runs
 because someone changed a value counts as theirs. The document's start-up scripts have the phase
-`Boot`, also when the first click is what starts them:
+`Boot`, also when a click is what starts them, as it can in an app without the `Stage`:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#quiet-alerts)]
 
-This leaves out the alerts of opening and hover scripts. One gets through all the same: when such a
-script sets a field, the alert of a calculation it sets off counts as the person's.
+This leaves out the alerts of opening and hover scripts. A calculation counts for whatever changed the
+value it follows, so the ones an opening script sets off are left out too.
 
 Install the handler for each document you open. `documentUi` and `inbox` are your two handlers:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#handlers)]
 
-The viewer keeps a handler until you call `Unregister` on the registration or the document closes. A
-second one for the same document replaces the first from the next action on.
-If your UI can't show alerts or change the page, say so with
-<xref:EmbedPDF.ActionUiSupport>. Installing the UI handler also starts the document's
-[opening actions](#opening-and-closing-actions), so install it once your window is ready.
+The viewer keeps a handler until you call `Unregister` on the registration or the document closes. UI
+handlers stack: a second one for the same document goes first, and the first is back when you
+unregister the second. If your UI can't open addresses, show alerts or change the page, say so with
+<xref:EmbedPDF.ActionUiSupport>. What a handler leaves out goes to the one before it. Failing that,
+your viewer platform gets an address or an alert, under the policy's row, and the `Stage` a page
+change. Passing `null` takes every handler out, and until you unregister what it returned, the `Stage`
+follows no script to a page. Installing a UI handler also starts the document's [opening
+actions](#opening-and-closing-actions), unless the `Stage` has shown a page and started them already.
 
 ## Receive form submissions
 
@@ -239,6 +257,11 @@ A form is submitted with its required fields still empty, because nothing checks
 
 The `doc.forms.submit` permission doesn't stop your handler from being called. To turn submissions
 off, install no handler or block them in the policy.
+
+To hear of a submission without taking it over, read
+<xref:EmbedPDF.FormCapability.ObserveSubmits*>. It gives the same entries and address, before the submit
+handler gets them. While you read it, a submission counts as taken, so the button's action succeeds with no
+handler installed too.
 
 ## Change the policy
 
@@ -346,9 +369,10 @@ to print, reset or submit the form. A submission always goes through the policy 
 The others don't:
 
 - A script's reset ignores the policy, so `ResetForm` set to `Block` doesn't stop it.
-- A print from a field's own script, such as a `validate` one, reaches your handler's `Print`
-  whatever the policy says. One from a click script does go through the policy.
-- A move to a page reaches your handler's `GotoPage` from any script, whatever the policy says.
+- A print from any script reaches your handler's `Print` whatever the policy says. Decide there by the
+  `Origin` and the `Phase`.
+- A move to a page reaches your handler's `GotoPage` from any script, whatever the policy says. Without a
+  handler that takes it, the `Stage` moves, under the `Goto` row.
 
 Refuse the print in your handler, and leave JavaScript off for a file whose resets you can't accept.
 A script can't reach the network: `app.launchURL`, `getURL` and `mailDoc` do nothing and report
@@ -420,37 +444,52 @@ keep the real ones from the document. Set both, since one you leave out still co
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#identity)]
 
+You can set it only on an open document. With `Headless` its start-up scripts may have read the real
+ones by then, and with `Auto` too once the `Stage` shows a page, so set it before that. To keep a name
+from every script, leave it out of the viewer's `Identity`.
+
 ## Opening and closing actions
 
 A document can name a page to open at and an action to run on opening. With `OpenSequence.Auto`, the
-default, both wait for your UI handler or for the person's first click, so an alert has somewhere to
-go. The first save, print or `PrepareCloseAsync` runs them too, so a server that opens and saves a
-file runs its opening action unless you choose `Off`. `Headless` runs them as the document opens.
-`Off` never runs them. The document goes to its page first and runs the action after that. Changing
-`OpenSequence` with `UpdateSettingsAsync` counts for every document whose opening actions haven't run
-yet, except one opened with `Off`. An action the policy stopped doesn't run later either. Open the
-document again for both.
+default, both wait until somebody may be looking: the `Stage` shows a page, you install a UI handler,
+or the person does something, whichever comes first. To hear what an opening script asks for, install
+the handler before you give the `Stage` its size. The first save, print or `PrepareCloseAsync` runs
+them too, so a server that opens and saves a file runs its opening action unless you choose `Off`.
+`Headless` runs them as the document opens. `Off` never runs them. The document goes to its page first
+and runs the action after that. Changing `OpenSequence` with `UpdateSettingsAsync` counts for every
+document whose opening actions haven't run yet, except one opened with `Off`. An action the policy
+stopped doesn't run later either. Open the document again for both.
 
 An opening action that resets the form makes an edit, and so does an opening script that fills in a
 field, so a document can have unsaved changes before your user touches it.
 
-A PDF that prints itself as it opens needs a rule for that and your handler:
+A PDF that prints itself as it opens does so with a Print action or with a script. The action comes
+without a context and needs a rule. The script's request comes with the origin `Lifecycle`, whatever
+the rule, so the check in `DocumentUi.Print` above would drop it. This handler prints both:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#self-printing-ui)]
+
+Set the rule and the handler before the `Stage` shows the document. The opening runs once, and a print
+that finds no handler is lost:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#print-on-open)]
 
+The cost is that every document you give this handler can open your print dialog by itself, so use it
+only for files you trust to.
+
 > [!IMPORTANT]
-> The page the document names moves the view whenever the sequence runs, also after your app went to
-> a page or [restored a reading position](viewing.md#restore-a-reading-position). With `Auto` that
-> can be as late as the person's first click. When your app picks the page, choose `Off`. The cost is
-> that the document's opening action doesn't run either. To keep it, install your UI handler, wait
-> for `OpenSequenceCompleted`, and go to your page then.
+> The page the document names doesn't move a view that your app or the person has already placed, by
+> going to a page or by [restoring a reading position](viewing.md#restore-a-reading-position). The rest
+> of the opening action still runs, and the node that would have gone there is `Inert` in the result. So
+> go to your own page whenever you like, and leave `OpenSequence` as it is.
 
 To stop every action a document starts by itself, turn the triggers off too. With JavaScript on,
 that still leaves [the scripts no policy stops](#run-document-javascript):
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Actions.cs#no-lifecycle)]
 
-`Document` covers saving, printing and closing, and `Page` covers turning pages. Only the `Stage`
+`Document` covers saving, printing and closing, and with it off the opening actions don't run either. `Page`
+covers turning pages. Only the `Stage`
 plugin reports those, so without it a page's own actions never run, except the first page's with
 `OpenSequence.Headless`, and no diagnostic says so. If your app draws the pages itself, send them:
 call <xref:EmbedPDF.ActionsCapability.DispatchAsync*> with a `new

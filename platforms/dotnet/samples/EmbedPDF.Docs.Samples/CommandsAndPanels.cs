@@ -7,16 +7,13 @@ using EmbedPDF;
 namespace DocsSamples;
 
 #region commands-platform
-/// <summary>The clipboard and the save dialog, from your UI framework.</summary>
+/// <summary>The clipboard, from your UI framework.</summary>
 public sealed class AppCommandsPlatform(
-    SynchronizationContext ui,
     Func<string, Task> setClipboardText,
-    Func<byte[], Task> setClipboardPng,
-    Action<byte[], string, string> offerFile) : IStandardCommandsPlatform
+    Func<byte[], Task> setClipboardPng) : IStandardCommandsPlatform
 {
-    // Runs on the viewer's own thread: hand the bytes over and return.
-    public void SaveFile(byte[] bytes, string fileName, string contentType) =>
-        ui.Post(_ => offerFile(bytes, fileName, contentType), null);
+    // Never called with savesFiles: false. Files go to the viewer platform.
+    public void SaveFile(byte[] bytes, string fileName, string contentType) => throw new NotSupportedException();
 
     // These two run on the thread pool. A task that faults fails the copy command.
     public Task CopyTextAsync(string text) => setClipboardText(text);
@@ -176,7 +173,7 @@ public static class CommandsAndPanels
     public static Task ShowPins(StageCapability stage, Func<IReadOnlyList<Pin>> pins, Action<IReadOnlyList<PdfPoint>> show, CancellationToken stop) =>
         FollowPinsAsync(stage, pins, show, stop);
 
-    public static async Task Install(IStandardCommandsPlatform platform)
+    public static async Task Install(IStandardCommandsPlatform clipboard, IViewerPlatform appPlatform)
     {
         #region standard-commands
         var options = new PdfViewerOptionsBuilder()
@@ -195,7 +192,8 @@ public static class CommandsAndPanels
             .Build();
 
         await using var viewer = await PdfViewer.CreateAsync(options);
-        viewer.SetCommandsPlatform(platform);
+        viewer.SetPlatform(appPlatform);
+        viewer.SetCommandsPlatform(clipboard, savesFiles: false);
         using var commands = await viewer.GetCommandsAsync();
         #endregion
     }

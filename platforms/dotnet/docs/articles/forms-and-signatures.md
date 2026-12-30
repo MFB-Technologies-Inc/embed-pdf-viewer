@@ -315,6 +315,13 @@ Here `item` is one of the items above and `target` a `FocusTarget` for its contr
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/FormsAndSignatures.cs#focus)]
 
+> [!IMPORTANT]
+> When the cursor goes from one control to another, tell the form the `Blur` of the first before the
+> `Focus` of the second. The form knows which script moved the cursor only until the next `Focus`. A
+> `Blur` after that counts as the person's, so its script may print or submit as if they had asked.
+> Start both calls from your toolkit's own events, in the order they come, and before anything you wait
+> for.
+
 `NotifyWidgetEventAsync` tells the form where the cursor is, which `GetFocusedFieldAsync` and
 `FocusNextAsync` start from. `FocusNextAsync` answers `false` when there's no field to go to or,
 without `Stage`, when the next field has no control attached. It doesn't skip that field, so attach
@@ -553,7 +560,7 @@ not. There's no verdict in it, so a panel matches the two lists by `Field`:
 
 Call it again on <xref:EmbedPDF.PdfViewer.ObserveStateRevisions*>. `SignatureEvent.Validated` alone isn't enough,
 because no event says that a check started. `IsBusyAsync` and `GetPendingAsync` have no event of their own
-either. For a row that was clicked, scroll to the signature with the `Stage`
+either. For a row that was clicked, scroll to the signature, which needs the `Stage`
 plugin:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/SignaturePanel.cs#reveal)]
@@ -594,6 +601,10 @@ When the file claims another name, or `SignerName` is `null`, show the claim on 
 "Name stated in the file". The two differ in an ordinary case: a signing service seals with its own
 certificate for the person the file names. `GetVerdictsAsync` returns `null` until the first check
 is done, and a name you show before then is only the file's claim too.
+
+`ClaimedAttributes` has other facts the signer stated, such as an email address. They're [the signer's
+own words and not verified](signature-workflows.md#state-facts-beside-the-key), also when `Summary` is
+`Valid`.
 
 For the organization, country or email address in the certificate, read `Path[0]` with .NET's own
 classes. `Path` is `null` unless you trust the signer, but a trusted path doesn't make the signature

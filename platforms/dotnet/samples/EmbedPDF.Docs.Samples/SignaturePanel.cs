@@ -57,15 +57,8 @@ public static class SignaturePanel
     #endregion
 
     #region reveal
-    /// <summary>Scrolls to a signature. False for one that shows nowhere, as a document timestamp.</summary>
-    public static async Task<bool> RevealAsync(FormCapability form, StageCapability stage, SignatureInfo signature)
-    {
-        if (signature.Widget?.Annotation is not { } widget) return false;
-        if (await form.GetWidgetAnchorAsync(widget) is not { Bounds: { Width: > 0, Height: > 0 } } anchor) return false;
-
-        await stage.RevealAsync(anchor.Page, new StageRevealOptions { Rect = anchor.Bounds });
-        return true;
-    }
+    /// <summary>Scrolls to a signature. One that shows nowhere, as a document timestamp, leaves the view where it is.</summary>
+    public static Task RevealAsync(SignatureCapability signatures, SignatureInfo signature) => signatures.RevealAsync(signature.Field);
     #endregion
 
     public static void CertificatePath(SignatureVerdict verdict)

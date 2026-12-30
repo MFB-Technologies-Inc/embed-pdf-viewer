@@ -140,7 +140,7 @@ internal static partial class Ffi
 
     internal static ActionPolicy ToPublic(GA.ActionPolicy p) => new(
         ToPublic(p.Goto), ToPublic(p.Named), ToPublic(p.Hide), ToPublic(p.ResetForm),
-        ToPublic(p.Javascript), ToPublic(p.Uri), ToPublic(p.Print), ToPublic(p.SubmitForm));
+        ToPublic(p.Javascript), ToPublic(p.Uri), ToPublic(p.Print), ToPublic(p.SubmitForm)) { Alert = ToPublic(p.Alert) };
 
     static GA.PartialActionPolicyRow? ToFfi(PartialActionPolicyRow? row) => row is null ? null : new(
         User: row.User is { } u ? (GA.ActionPolicyDecision)(int)Defined(u, "policy decision") : null,
@@ -149,7 +149,7 @@ internal static partial class Ffi
 
     internal static GA.ActionPolicyPatch? ToFfi(ActionPolicyPatch? p) => p is null ? null : new(
         Goto: ToFfi(p.Goto), Named: ToFfi(p.Named), Hide: ToFfi(p.Hide), ResetForm: ToFfi(p.ResetForm),
-        Javascript: ToFfi(p.JavaScript), Uri: ToFfi(p.Uri), Print: ToFfi(p.Print), SubmitForm: ToFfi(p.SubmitForm));
+        Javascript: ToFfi(p.JavaScript), Uri: ToFfi(p.Uri), Print: ToFfi(p.Print), SubmitForm: ToFfi(p.SubmitForm), Alert: ToFfi(p.Alert));
 
     internal static GA.TriggerGates? ToFfi(TriggerGates? gates) => gates is null ? null : new(gates.Document, gates.Page, gates.Annotation);
 
@@ -216,12 +216,14 @@ internal static partial class Ffi
 
     internal static ActionSubmitRequest ToPublic(GA.ActionSubmitRequest r) => new(
         r.Url, r.Method, r.Format, r.CharSet,
-        [.. r.Entries.Select(entry => new FormSubmissionEntry(entry.Name, entry.Value switch
+        ToPublic(r.Entries), (ActionOrigin)(int)r.Origin, ToPublic(r.Event));
+
+    internal static IReadOnlyList<FormSubmissionEntry> ToPublic(GA.FormSubmissionEntry[] entries) =>
+        [.. entries.Select(entry => new FormSubmissionEntry(entry.Name, entry.Value switch
         {
             GA.FormSubmissionValue.Text t => new FormSubmissionValue.Text(t.Value),
             GA.FormSubmissionValue.List l => new FormSubmissionValue.List(l.Values),
             GA.FormSubmissionValue.NameOnly => new FormSubmissionValue.NameOnly(),
             _ => throw Unknown(entry.Value),
-        }))],
-        (ActionOrigin)(int)r.Origin, ToPublic(r.Event));
+        }))];
 }

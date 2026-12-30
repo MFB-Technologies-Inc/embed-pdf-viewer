@@ -14,16 +14,13 @@ public enum ActionOrigin
 /// <summary>What the policy does with an action type for one origin.</summary>
 public enum ActionPolicyDecision
 {
-    /// <summary>Run it.</summary>
+    /// <summary>Let it happen: the viewer goes to the page, prints, shows the message, opens the web address, or submits the form.</summary>
     Allow,
-    /// <summary>
-    /// Hand a web address, a print or a submission to the app's handler. Any other
-    /// action runs, as with <see cref="Allow"/>.
-    /// </summary>
+    /// <summary>The same as <see cref="Allow"/>. Write <see cref="Allow"/>.</summary>
     Adapter,
-    /// <summary>Report it without running it.</summary>
+    /// <summary>Stop it, and say so with a diagnostic.</summary>
     Report,
-    /// <summary>Refuse it.</summary>
+    /// <summary>Stop it quietly.</summary>
     Block,
 }
 
@@ -131,7 +128,11 @@ public enum DocumentVerb
 /// <summary>What happens to the document's open actions.</summary>
 public enum OpenSequence
 {
-    /// <summary>They run once a UI handler is installed.</summary>
+    /// <summary>
+    /// They run once somebody may be looking: when the Stage first shows a page,
+    /// a UI handler is installed or the user acts, whichever comes first. A
+    /// handler that has to hear them goes in before the Stage gets a size.
+    /// </summary>
     Auto,
     /// <summary>They run without a UI.</summary>
     Headless,
@@ -241,7 +242,16 @@ public sealed record ActionPolicy(
     ActionPolicyRow JavaScript,
     ActionPolicyRow Uri,
     ActionPolicyRow Print,
-    ActionPolicyRow SubmitForm);
+    ActionPolicyRow SubmitForm)
+{
+    /// <summary>
+    /// A script's messages (<c>app.alert</c>), and why a form refuses a value,
+    /// when the viewer's <see cref="IViewerAlerter"/> shows them. An
+    /// <see cref="IActionUiHandler"/> gets every message, whatever this says,
+    /// with who asked for it.
+    /// </summary>
+    public ActionPolicyRow Alert { get; init; } = new(ActionPolicyDecision.Allow, ActionPolicyDecision.Allow, ActionPolicyDecision.Report);
+}
 
 /// <summary>A change to one <see cref="ActionPolicyRow"/>; <see langword="null"/> keeps a value.</summary>
 public sealed record PartialActionPolicyRow
@@ -282,6 +292,9 @@ public sealed record ActionPolicyPatch
 
     /// <summary>Submit-form actions.</summary>
     public PartialActionPolicyRow? SubmitForm { get; init; }
+
+    /// <summary>A script's messages; see <see cref="ActionPolicy.Alert"/>.</summary>
+    public PartialActionPolicyRow? Alert { get; init; }
 }
 
 /// <summary>Which trigger families may run; <see langword="null"/> keeps a value.</summary>
@@ -616,7 +629,15 @@ public sealed record ActionUiContext(ActionOrigin Origin, ScriptPhase Phase);
 /// <summary>Which optional effects the UI handler supports.</summary>
 /// <param name="Alert">Script alerts.</param>
 /// <param name="GotoPage">Script page changes.</param>
-public sealed record ActionUiSupport(bool Alert = true, bool GotoPage = true);
+public sealed record ActionUiSupport(bool Alert = true, bool GotoPage = true)
+{
+    /// <summary>
+    /// Web addresses. With <see langword="false"/>, <see cref="IActionUiHandler.OpenUri"/>
+    /// isn't called, and the address goes to the viewer's
+    /// <see cref="IViewerUriOpener"/>, if there is one. Defaults to <see langword="true"/>.
+    /// </summary>
+    public bool OpenUri { get; init; } = true;
+}
 
 /// <summary>A form value to submit.</summary>
 public abstract record FormSubmissionValue

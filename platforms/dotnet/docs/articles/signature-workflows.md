@@ -163,18 +163,47 @@ which timestamp authorities count.
 
 ### Sign with nothing visible
 
-A signature always needs a field, but the field doesn't have to show. Give it a rectangle of zero
-width and height, on any page, and sign it without a `Mark`. That suits a company seal, or a
-certification you put on a file before you send it:
+Leave the field out and the signature shows nowhere: the viewer makes a field of its own that has no
+size. That suits a company seal, or a certification you put on a file before you send it:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/SignatureWorkflows.cs#invisible-seal)]
 
-A `Mark` in such a field fails with `invalid-input`. Creating the field takes `doc.forms.modify`
-beside the right to sign. To seal a document after other people have signed it, create the field
-with the others, before the first signature, and give it a [group](#several-signers-in-order) of
-its own: `FinishAsync` [can pick
-it](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/issues/212) for anyone who may sign
-it.
+It takes the `doc.sign` permission, and a `Mark` fails with `operation-failed`, because there's nowhere
+to draw it. When you [sign in two steps](#sign-with-a-key-held-elsewhere), `Field` of the
+<xref:EmbedPDF.SignaturePrepared> names the field that was made.
+
+A document that others signed or certified before takes such a signature too, except after:
+
+- A lock on `All` fields. Signing fails with `operation-failed`.
+- A lock with `Exclude` that doesn't name the new field, `Signature1` or the next free number. The same.
+- A certification at level 1, after which nobody may sign: `permission-denied`.
+
+For a seal that has to follow a lock, [create its field](#prepare-a-signature-field) before the first
+signature, with a rectangle of zero width and height, and name it in `Exclude`. That takes
+`doc.forms.modify`. Give the field a [group](#several-signers-in-order) of its own: `FinishAsync` [can
+pick it](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/issues/212) for anyone who may sign it.
+
+### State facts beside the key
+
+A signer can state facts inside the signature, such as an email address or the fingerprint of a record
+in your system:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/SignatureWorkflows.cs#claims)]
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/SignatureWorkflows.cs#sign-with-claims)]
+
+They belong to the signer of that call. For the signer you set on the viewer, pass them as the second
+argument of <xref:EmbedPDF.PdfViewer.SetSigner*>. An email address there holds ASCII only, and a text
+with half of a surrogate pair is refused with `invalid-input`.
+
+A verdict has what a signature states, also one that another app made:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/SignatureWorkflows.cs#read-claims)]
+
+> [!IMPORTANT]
+> These are the signer's own words and not verified. The signature proves that the key signed them, and
+> nobody checks that they are true. Say so wherever you show them, and never grant anything because of
+> them.
 
 ### Give each person a key of their own
 
@@ -201,13 +230,8 @@ check, use a [provider's key](#sign-with-a-key-held-elsewhere).
 
 ### What a signing can't do on .NET
 
-Upstream's JavaScript library has four things that these packages have no call for:
+Upstream's JavaScript library has two things that these packages have no call for:
 
-- Signing without a field. <xref:EmbedPDF.SignatureSignInput> always names one, so
-  [create it](#prepare-a-signature-field) before the first signature.
-- Stating facts under the signer's key, such as an email address or a record's fingerprint, and
-  reading back the ones another app stated. `Reason` and the other `Signer` texts are the nearest,
-  and a reader gets them from `Signature.Signer` in the verdict. Nobody checks those either.
 - Timestamping something other than the document, or checking such a timestamp later.
 - Checking a certificate by itself. The viewer judges one only as part of a signature. Use .NET's
   own `X509Chain` for the rest.

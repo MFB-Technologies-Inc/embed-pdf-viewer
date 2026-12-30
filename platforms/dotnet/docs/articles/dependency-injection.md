@@ -28,7 +28,8 @@ plugins, which needs no document, so your user's first open doesn't wait for it.
 Only the viewer is registered. Take a document's capabilities from the viewer, and dispose them
 yourself. Construct [the models](binding-models.md#threads) on your UI thread, because a container
 that resolves one elsewhere gives it the wrong thread. Callbacks you set on the viewer, such as
-<xref:EmbedPDF.PdfViewer.SetCommandsPlatform*>, go beside `StartAsync`.
+<xref:EmbedPDF.PdfViewer.SetPlatform*> and <xref:EmbedPDF.PdfViewer.SetCommandsPlatform*>, go beside
+`StartAsync`.
 
 > [!NOTE]
 > <xref:EmbedPDF.Models.PdfReaderModel> starts a viewer of its own and never uses this one. Pick one

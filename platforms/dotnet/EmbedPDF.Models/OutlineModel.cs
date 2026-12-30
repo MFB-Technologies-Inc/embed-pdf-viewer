@@ -205,6 +205,9 @@ public sealed class OutlineModel : ObservableModel
     /// <summary>
     /// Selects an item and follows it. The outcome is also
     /// <see cref="LastActivation"/>; <c>null</c> when it failed or was ignored.
+    /// Open a <see cref="LinkActivation.Uri"/>, never a
+    /// <see cref="LinkActivation.OpenedUri"/>, which the app's
+    /// <see cref="IViewerUriOpener"/> has already.
     /// </summary>
     public async Task<LinkActivation?> ActivateAsync(OutlineItemRef item)
     {

@@ -115,14 +115,45 @@ public static class SignatureWorkflows
         #endregion
     }
 
-    public static async Task InvisibleSeal(FormCapability form, SignatureCapability signatures, PageRef page, ISignatureSigner companySigner)
+    public static async Task InvisibleSeal(SignatureCapability signatures, ISignatureSigner companySigner)
     {
         #region invisible-seal
-        var seal = await form.CreateAsync(
-            new FormCreateFieldInput(FormFieldFamily.Signature, "company.seal", page, new PdfRect(0, 0, 0, 0)));
+        // No field. Certify a file before you send it, or leave Certify out for an ordinary seal.
+        var seal = await signatures.SignAsync(new SignatureSignInput() { Certify = 2 }, companySigner);
+        Console.WriteLine($"sealed in {seal.Signature.FieldName}");
+        #endregion
+    }
 
-        // Certify a file before you send it. Leave Certify out for an ordinary seal.
-        await signatures.SignAsync(new SignatureSignInput(seal.FieldRef) { Certify = 2 }, companySigner);
+    #region claims
+    /// <summary>What this person states inside each signature. Read once per signing, on the viewer's own thread.</summary>
+    public sealed class SignerClaims(string email, ReadOnlyMemory<byte> recordFingerprint) : ISignatureClaimsProvider
+    {
+        public IReadOnlyList<SignatureClaimedAttribute> GetClaimedAttributes() =>
+        [
+            SignatureClaimedAttribute.EmailAddress(email),
+            // A kind of your own, under an identifier your organization owns.
+            SignatureClaimedAttribute.Bytes("2.999.1", recordFingerprint),
+        ];
+    }
+    #endregion
+
+    public static async Task SignWithClaims(SignatureCapability signatures, FormFieldRef field, ISignatureSigner signer, SignerClaims claims)
+    {
+        #region sign-with-claims
+        await signatures.SignAsync(new SignatureSignInput(field) { Claims = claims }, signer);
+        #endregion
+    }
+
+    public static void ReadClaims(SignatureVerdict verdict)
+    {
+        #region read-claims
+        if (verdict.ClaimedAttributesProblem is { } problem) Console.WriteLine($"The stated facts can't be read: {problem}");
+        foreach (var claim in verdict.ClaimedAttributes)
+        {
+            var what = claim.Oid == SignatureClaimedAttribute.EmailAddressOid ? "Email" : claim.Oid;
+            var value = claim.ReadText() ?? (claim.ReadBytes() is { } bytes ? Convert.ToHexString(bytes.Span) : "something else");
+            Console.WriteLine($"{what}: {value} (the signer says so, not verified)");
+        }
         #endregion
     }
 

@@ -179,9 +179,11 @@ document in it once. `GetDocumentCountAsync` counts the tabs, loading, locked an
 `HasDocumentAsync` asks for one by its id. `RenameAsync` changes only
 the tab's name, not the file's.
 
-While it loads, a tab can have a temporary `Id`, such as `pending:2`. It gets its real one when it's
-open, and no event links the two, so read `GetDocumentsAsync` again on every document event instead of
-updating a list by `Id`.
+While it loads, a tab can have a temporary `Id`, such as `pending:2`. It gets its real one as it
+opens, and <xref:EmbedPDF.DocumentEvent.IdChanged> links the two, before `Opened`. The old one names
+nothing from then on. If you keep something by a document's id, move it there:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#changed-id)]
 
 Each document keeps its own zoom, scroll position, selection, search and undo history, so a
 person who switches tabs comes back to where they were. When the active tab changes, also because
@@ -240,6 +242,47 @@ Nothing saves on its own, and the viewer never writes back to the file, stream o
 came from: edits you don't save are gone when the document closes. `SaveAsync` and
 `SaveLayerAsync` both return a `byte[]`, and your app sends it to wherever the document lives, on
 disk or on your server.
+
+### Save through your own dialog
+
+`SaveAsync` hands you bytes, and the viewer never hears what became of them. To let it wait until the
+file is stored, give it a platform: a class with what your app does for the viewer. Implement only the
+parts you need. This one saves files, opens web addresses and shows a document's messages. `askWhere`
+is your save dialog, `null` when it's canceled, `confirm` the question from [Open web links
+safely](actions.md#open-web-links-safely), and `showMessage` a message box:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#viewer-platform)]
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#save-document)]
+
+<xref:EmbedPDF.PdfViewer.SaveDocumentAsync*> ends when your `SaveFileAsync` does, with the
+outcome you return: <xref:EmbedPDF.SaveOutcome.Saved>, or <xref:EmbedPDF.SaveOutcome.Cancelled> when
+the user canceled. Every exception there fails the save. After a cancel or a failure the changes stay
+unsaved. The `document:download`
+[command](commands-and-panels.md#install-the-standard-commands) saves the same way. With no platform
+that saves files, the call throws `unsupported`.
+
+Nothing tells you whether changes are unsaved. If you show that, [count the
+edits](#know-when-theres-something-to-save) and save with `SaveDocumentAsync` of the `UnsavedChanges`
+sample there, which calls this one and knows what the file covers. It doesn't hear of a save by the
+`document:download` command, so `HasChanges` stays `true` after one: your user is asked once too often,
+and nothing is lost. To keep the two in step, [replace that
+command](commands-and-panels.md#replace-a-standard-command) with one that calls the sample.
+
+> [!IMPORTANT]
+> Saves of one document take turns, and the next one waits for as long as yours takes. Cancelling the
+> call or closing the document doesn't end that wait. So always end the task, with a time limit on an
+> upload, and never save the same document from inside `SaveFileAsync`.
+
+This one gives an upload a time limit. `upload` sends the file to your server, and stops when its token
+does. The file can still arrive there after the limit, so let a second attempt replace the first:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#upload-platform)]
+
+Every member runs in the background, so go to your UI thread for a dialog. Await the save there too: a
+UI thread that blocks on `.Result` can't show the dialog the save waits for, so neither ends. The fourth part,
+<xref:EmbedPDF.IViewerFilePicker>, asks for a file for the tools that place one. An
+<xref:EmbedPDF.IAnnotationFilePicker> goes first for its document.
 
 ### Save as
 

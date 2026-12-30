@@ -112,6 +112,8 @@ EmbedPDF.ActionOrigin.User = 0 -> EmbedPDF.ActionOrigin
 EmbedPDF.ActionPolicy
 EmbedPDF.ActionPolicy.<Clone>$() -> EmbedPDF.ActionPolicy!
 EmbedPDF.ActionPolicy.ActionPolicy(EmbedPDF.ActionPolicyRow! Goto, EmbedPDF.ActionPolicyRow! Named, EmbedPDF.ActionPolicyRow! Hide, EmbedPDF.ActionPolicyRow! ResetForm, EmbedPDF.ActionPolicyRow! JavaScript, EmbedPDF.ActionPolicyRow! Uri, EmbedPDF.ActionPolicyRow! Print, EmbedPDF.ActionPolicyRow! SubmitForm) -> void
+EmbedPDF.ActionPolicy.Alert.get -> EmbedPDF.ActionPolicyRow!
+EmbedPDF.ActionPolicy.Alert.init -> void
 EmbedPDF.ActionPolicy.Deconstruct(out EmbedPDF.ActionPolicyRow! Goto, out EmbedPDF.ActionPolicyRow! Named, out EmbedPDF.ActionPolicyRow! Hide, out EmbedPDF.ActionPolicyRow! ResetForm, out EmbedPDF.ActionPolicyRow! JavaScript, out EmbedPDF.ActionPolicyRow! Uri, out EmbedPDF.ActionPolicyRow! Print, out EmbedPDF.ActionPolicyRow! SubmitForm) -> void
 EmbedPDF.ActionPolicy.Equals(EmbedPDF.ActionPolicy? other) -> bool
 EmbedPDF.ActionPolicy.Goto.get -> EmbedPDF.ActionPolicyRow!
@@ -138,6 +140,8 @@ EmbedPDF.ActionPolicyDecision.Report = 2 -> EmbedPDF.ActionPolicyDecision
 EmbedPDF.ActionPolicyPatch
 EmbedPDF.ActionPolicyPatch.<Clone>$() -> EmbedPDF.ActionPolicyPatch!
 EmbedPDF.ActionPolicyPatch.ActionPolicyPatch() -> void
+EmbedPDF.ActionPolicyPatch.Alert.get -> EmbedPDF.PartialActionPolicyRow?
+EmbedPDF.ActionPolicyPatch.Alert.init -> void
 EmbedPDF.ActionPolicyPatch.Equals(EmbedPDF.ActionPolicyPatch? other) -> bool
 EmbedPDF.ActionPolicyPatch.Goto.get -> EmbedPDF.PartialActionPolicyRow?
 EmbedPDF.ActionPolicyPatch.Goto.init -> void
@@ -389,6 +393,8 @@ EmbedPDF.ActionUiSupport.Deconstruct(out bool Alert, out bool GotoPage) -> void
 EmbedPDF.ActionUiSupport.Equals(EmbedPDF.ActionUiSupport? other) -> bool
 EmbedPDF.ActionUiSupport.GotoPage.get -> bool
 EmbedPDF.ActionUiSupport.GotoPage.init -> void
+EmbedPDF.ActionUiSupport.OpenUri.get -> bool
+EmbedPDF.ActionUiSupport.OpenUri.init -> void
 EmbedPDF.ActionUriOptions
 EmbedPDF.ActionUriOptions.<Clone>$() -> EmbedPDF.ActionUriOptions!
 EmbedPDF.ActionUriOptions.ActionUriOptions(bool IsMap, EmbedPDF.ActionOrigin Origin) -> void
@@ -2283,6 +2289,14 @@ EmbedPDF.DocumentEvent.Closed.DocumentId.get -> string!
 EmbedPDF.DocumentEvent.Closed.DocumentId.init -> void
 EmbedPDF.DocumentEvent.Closed.Equals(EmbedPDF.DocumentEvent.Closed? other) -> bool
 EmbedPDF.DocumentEvent.DocumentEvent(EmbedPDF.DocumentEvent! original) -> void
+EmbedPDF.DocumentEvent.IdChanged
+EmbedPDF.DocumentEvent.IdChanged.Deconstruct(out string! DocumentId, out string! PreviousDocumentId) -> void
+EmbedPDF.DocumentEvent.IdChanged.DocumentId.get -> string!
+EmbedPDF.DocumentEvent.IdChanged.DocumentId.init -> void
+EmbedPDF.DocumentEvent.IdChanged.Equals(EmbedPDF.DocumentEvent.IdChanged? other) -> bool
+EmbedPDF.DocumentEvent.IdChanged.IdChanged(string! DocumentId, string! PreviousDocumentId) -> void
+EmbedPDF.DocumentEvent.IdChanged.PreviousDocumentId.get -> string!
+EmbedPDF.DocumentEvent.IdChanged.PreviousDocumentId.init -> void
 EmbedPDF.DocumentEvent.Locked
 EmbedPDF.DocumentEvent.Locked.Deconstruct(out string! DocumentId, out bool PasswordProvided) -> void
 EmbedPDF.DocumentEvent.Locked.DocumentId.get -> string!
@@ -2607,6 +2621,7 @@ EmbedPDF.FormCapability.MoveInGroupAsync(EmbedPDF.AnnotationRef! widget, bool ba
 EmbedPDF.FormCapability.MoveToGroupAsync(System.Collections.Generic.IEnumerable<EmbedPDF.FormFieldRef!>! fields, string? groupId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<EmbedPDF.FormField!>!>!
 EmbedPDF.FormCapability.NotifyWidgetEventAsync(EmbedPDF.FormFieldRef! field, EmbedPDF.AnnotationRef! widget, EmbedPDF.FormWidgetEvent widgetEvent, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 EmbedPDF.FormCapability.ObserveEvents(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<EmbedPDF.FormEvent!>!
+EmbedPDF.FormCapability.ObserveSubmits(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<EmbedPDF.FormSubmission!>!
 EmbedPDF.FormCapability.PrefillAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.FormPrefillResult!>!
 EmbedPDF.FormCapability.RefreshAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 EmbedPDF.FormCapability.RemoveWidgetAsync(EmbedPDF.AnnotationRef! widget, EmbedPDF.FormFieldRef! field, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.FormField!>!
@@ -3488,6 +3503,19 @@ EmbedPDF.FormSnapshot.NeedsAppearances.get -> bool
 EmbedPDF.FormSnapshot.NeedsAppearances.init -> void
 EmbedPDF.FormSnapshot.WidgetsJson.get -> string!
 EmbedPDF.FormSnapshot.WidgetsJson.init -> void
+EmbedPDF.FormSubmission
+EmbedPDF.FormSubmission.<Clone>$() -> EmbedPDF.FormSubmission!
+EmbedPDF.FormSubmission.Deconstruct(out System.Collections.Generic.IReadOnlyList<EmbedPDF.FormSubmissionEntry!>! Entries, out string? Url, out string! Method, out string! Format) -> void
+EmbedPDF.FormSubmission.Entries.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.FormSubmissionEntry!>!
+EmbedPDF.FormSubmission.Entries.init -> void
+EmbedPDF.FormSubmission.Equals(EmbedPDF.FormSubmission? other) -> bool
+EmbedPDF.FormSubmission.FormSubmission(System.Collections.Generic.IReadOnlyList<EmbedPDF.FormSubmissionEntry!>! Entries, string? Url, string! Method, string! Format) -> void
+EmbedPDF.FormSubmission.Format.get -> string!
+EmbedPDF.FormSubmission.Format.init -> void
+EmbedPDF.FormSubmission.Method.get -> string!
+EmbedPDF.FormSubmission.Method.init -> void
+EmbedPDF.FormSubmission.Url.get -> string?
+EmbedPDF.FormSubmission.Url.init -> void
 EmbedPDF.FormSubmissionEntry
 EmbedPDF.FormSubmissionEntry.<Clone>$() -> EmbedPDF.FormSubmissionEntry!
 EmbedPDF.FormSubmissionEntry.Deconstruct(out string! Name, out EmbedPDF.FormSubmissionValue! Value) -> void
@@ -3991,6 +4019,8 @@ EmbedPDF.IScriptEngine
 EmbedPDF.IScriptEngine.Evaluate(string! program, int timeLimitMs) -> EmbedPDF.ScriptEvaluation!
 EmbedPDF.IScriptEngineFactory
 EmbedPDF.IScriptEngineFactory.Create() -> EmbedPDF.IScriptEngine!
+EmbedPDF.ISignatureClaimsProvider
+EmbedPDF.ISignatureClaimsProvider.GetClaimedAttributes() -> System.Collections.Generic.IReadOnlyList<EmbedPDF.SignatureClaimedAttribute!>!
 EmbedPDF.ISignatureSigner
 EmbedPDF.ISignatureSigner.Algorithm.get -> EmbedPDF.SignatureKeyAlgorithm
 EmbedPDF.ISignatureSigner.Digest.get -> EmbedPDF.SignatureDigest
@@ -4010,6 +4040,15 @@ EmbedPDF.IStandardCommandsPlatform
 EmbedPDF.IStandardCommandsPlatform.CopyImageAsync(byte[]! png) -> System.Threading.Tasks.Task!
 EmbedPDF.IStandardCommandsPlatform.CopyTextAsync(string! text) -> System.Threading.Tasks.Task!
 EmbedPDF.IStandardCommandsPlatform.SaveFile(byte[]! bytes, string! fileName, string! contentType) -> void
+EmbedPDF.IViewerAlerter
+EmbedPDF.IViewerAlerter.AlertAsync(string! message, string? title, string? documentId) -> System.Threading.Tasks.Task!
+EmbedPDF.IViewerFilePicker
+EmbedPDF.IViewerFilePicker.PickFileAsync(EmbedPDF.PickFileRequest! request) -> System.Threading.Tasks.Task<EmbedPDF.ViewerFile?>!
+EmbedPDF.IViewerFileSaver
+EmbedPDF.IViewerFileSaver.SaveFileAsync(EmbedPDF.ViewerFile! file, EmbedPDF.SaveFileContext! context) -> System.Threading.Tasks.Task<EmbedPDF.SaveOutcome>!
+EmbedPDF.IViewerPlatform
+EmbedPDF.IViewerUriOpener
+EmbedPDF.IViewerUriOpener.OpenUriAsync(string! address, string? documentId) -> System.Threading.Tasks.Task!
 EmbedPDF.IconAccent
 EmbedPDF.IconAccent.<Clone>$() -> EmbedPDF.IconAccent!
 EmbedPDF.IconAccent.Deconstruct(out string? Primary, out string? Secondary) -> void
@@ -4274,6 +4313,12 @@ EmbedPDF.LinkActivation.Named.Named(string! Name) -> void
 EmbedPDF.LinkActivation.None
 EmbedPDF.LinkActivation.None.Equals(EmbedPDF.LinkActivation.None? other) -> bool
 EmbedPDF.LinkActivation.None.None() -> void
+EmbedPDF.LinkActivation.OpenedUri
+EmbedPDF.LinkActivation.OpenedUri.Address.get -> string!
+EmbedPDF.LinkActivation.OpenedUri.Address.init -> void
+EmbedPDF.LinkActivation.OpenedUri.Deconstruct(out string! Address) -> void
+EmbedPDF.LinkActivation.OpenedUri.Equals(EmbedPDF.LinkActivation.OpenedUri? other) -> bool
+EmbedPDF.LinkActivation.OpenedUri.OpenedUri(string! Address) -> void
 EmbedPDF.LinkActivation.Reported
 EmbedPDF.LinkActivation.Reported.Deconstruct(out string! TargetJson) -> void
 EmbedPDF.LinkActivation.Reported.Equals(EmbedPDF.LinkActivation.Reported? other) -> bool
@@ -5562,12 +5607,16 @@ EmbedPDF.PdfViewer.RenameAsync(EmbedPDF.DocumentInfo! document, string! name, Sy
 EmbedPDF.PdfViewer.ResetSettingsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 EmbedPDF.PdfViewer.RetryAsync(EmbedPDF.DocumentInfo! document, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.DocumentInfo!>!
 EmbedPDF.PdfViewer.SaveAsync(EmbedPDF.DocumentInfo! document, EmbedPDF.SaveMode mode = EmbedPDF.SaveMode.Incremental, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<byte[]!>!
+EmbedPDF.PdfViewer.SaveDocumentAsync(EmbedPDF.DocumentInfo! document, EmbedPDF.SaveMode mode = EmbedPDF.SaveMode.Incremental, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.SaveOutcome>!
 EmbedPDF.PdfViewer.SaveLayerAsync(EmbedPDF.DocumentInfo! document, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<byte[]!>!
 EmbedPDF.PdfViewer.SetActiveAsync(EmbedPDF.DocumentInfo! document, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 EmbedPDF.PdfViewer.SetCommandsPlatform(EmbedPDF.IStandardCommandsPlatform? platform) -> void
+EmbedPDF.PdfViewer.SetCommandsPlatform(EmbedPDF.IStandardCommandsPlatform? platform, bool savesFiles) -> void
 EmbedPDF.PdfViewer.SetDocumentOrderAsync(System.Collections.Generic.IEnumerable<string!>! ids, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+EmbedPDF.PdfViewer.SetPlatform(EmbedPDF.IViewerPlatform? platform) -> void
 EmbedPDF.PdfViewer.SetSignatureTransport(EmbedPDF.ISignatureTransport? transport) -> void
 EmbedPDF.PdfViewer.SetSigner(EmbedPDF.ISignatureSigner? signer) -> void
+EmbedPDF.PdfViewer.SetSigner(EmbedPDF.ISignatureSigner? signer, EmbedPDF.ISignatureClaimsProvider? claims) -> void
 EmbedPDF.PdfViewer.SetTrust(EmbedPDF.ISignatureTrust? trust) -> void
 EmbedPDF.PdfViewer.StartAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 EmbedPDF.PdfViewer.SwapAsync(EmbedPDF.DocumentInfo! first, EmbedPDF.DocumentInfo! second, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
@@ -5662,6 +5711,56 @@ EmbedPDF.PdfViewerOptionsBuilder.Stage(EmbedPDF.StageConfig! config) -> EmbedPDF
 EmbedPDF.PdfViewerOptionsBuilder.Stamp(EmbedPDF.StampConfig! config) -> EmbedPDF.PdfViewerOptionsBuilder!
 EmbedPDF.PdfViewerOptionsBuilder.StandardCommands(System.Collections.Generic.IEnumerable<EmbedPDF.StandardCommandList>! lists) -> EmbedPDF.PdfViewerOptionsBuilder!
 EmbedPDF.PdfViewerOptionsBuilder.ViewManager(bool enabled = true) -> EmbedPDF.PdfViewerOptionsBuilder!
+EmbedPDF.PickFileKind
+EmbedPDF.PickFileKind.Attachment
+EmbedPDF.PickFileKind.Attachment.Attachment() -> void
+EmbedPDF.PickFileKind.Attachment.Equals(EmbedPDF.PickFileKind.Attachment? other) -> bool
+EmbedPDF.PickFileKind.Document
+EmbedPDF.PickFileKind.Document.Document() -> void
+EmbedPDF.PickFileKind.Document.Equals(EmbedPDF.PickFileKind.Document? other) -> bool
+EmbedPDF.PickFileKind.Other
+EmbedPDF.PickFileKind.Other.Deconstruct(out string! Name) -> void
+EmbedPDF.PickFileKind.Other.Equals(EmbedPDF.PickFileKind.Other? other) -> bool
+EmbedPDF.PickFileKind.Other.Name.get -> string!
+EmbedPDF.PickFileKind.Other.Name.init -> void
+EmbedPDF.PickFileKind.Other.Other(string! Name) -> void
+EmbedPDF.PickFileKind.Pages
+EmbedPDF.PickFileKind.Pages.Equals(EmbedPDF.PickFileKind.Pages? other) -> bool
+EmbedPDF.PickFileKind.Pages.Pages() -> void
+EmbedPDF.PickFileKind.PickFileKind(EmbedPDF.PickFileKind! original) -> void
+EmbedPDF.PickFileKind.Signature
+EmbedPDF.PickFileKind.Signature.Equals(EmbedPDF.PickFileKind.Signature? other) -> bool
+EmbedPDF.PickFileKind.Signature.Signature() -> void
+EmbedPDF.PickFileKind.Stamp
+EmbedPDF.PickFileKind.Stamp.Equals(EmbedPDF.PickFileKind.Stamp? other) -> bool
+EmbedPDF.PickFileKind.Stamp.Stamp() -> void
+EmbedPDF.PickFileKind.StampLibrary
+EmbedPDF.PickFileKind.StampLibrary.Equals(EmbedPDF.PickFileKind.StampLibrary? other) -> bool
+EmbedPDF.PickFileKind.StampLibrary.StampLibrary() -> void
+EmbedPDF.PickFileRequest
+EmbedPDF.PickFileRequest.<Clone>$() -> EmbedPDF.PickFileRequest!
+EmbedPDF.PickFileRequest.Accept.get -> string?
+EmbedPDF.PickFileRequest.Accept.init -> void
+EmbedPDF.PickFileRequest.Deconstruct(out string? DocumentId, out EmbedPDF.PickFileKind! Kind, out string? Accept, out EmbedPDF.PickFileTool? Tool) -> void
+EmbedPDF.PickFileRequest.DocumentId.get -> string?
+EmbedPDF.PickFileRequest.DocumentId.init -> void
+EmbedPDF.PickFileRequest.Equals(EmbedPDF.PickFileRequest? other) -> bool
+EmbedPDF.PickFileRequest.Kind.get -> EmbedPDF.PickFileKind!
+EmbedPDF.PickFileRequest.Kind.init -> void
+EmbedPDF.PickFileRequest.PickFileRequest(string? DocumentId, EmbedPDF.PickFileKind! Kind, string? Accept, EmbedPDF.PickFileTool? Tool) -> void
+EmbedPDF.PickFileRequest.Tool.get -> EmbedPDF.PickFileTool?
+EmbedPDF.PickFileRequest.Tool.init -> void
+EmbedPDF.PickFileTool
+EmbedPDF.PickFileTool.<Clone>$() -> EmbedPDF.PickFileTool!
+EmbedPDF.PickFileTool.Deconstruct(out EmbedPDF.ToolId Id, out EmbedPDF.PageRef Page, out EmbedPDF.PdfPoint Point) -> void
+EmbedPDF.PickFileTool.Equals(EmbedPDF.PickFileTool? other) -> bool
+EmbedPDF.PickFileTool.Id.get -> EmbedPDF.ToolId
+EmbedPDF.PickFileTool.Id.init -> void
+EmbedPDF.PickFileTool.Page.get -> EmbedPDF.PageRef
+EmbedPDF.PickFileTool.Page.init -> void
+EmbedPDF.PickFileTool.PickFileTool(EmbedPDF.ToolId Id, EmbedPDF.PageRef Page, EmbedPDF.PdfPoint Point) -> void
+EmbedPDF.PickFileTool.Point.get -> EmbedPDF.PdfPoint
+EmbedPDF.PickFileTool.Point.init -> void
 EmbedPDF.PixelBuffer
 EmbedPDF.PixelBuffer.CopyPixelsTo(System.Span<byte> destination, int destinationStride) -> void
 EmbedPDF.PixelBuffer.Format.get -> EmbedPDF.PixelFormat
@@ -6594,9 +6693,50 @@ EmbedPDF.ResourceStatus.Forbidden = 3 -> EmbedPDF.ResourceStatus
 EmbedPDF.ResourceStatus.Idle = 0 -> EmbedPDF.ResourceStatus
 EmbedPDF.ResourceStatus.Loading = 1 -> EmbedPDF.ResourceStatus
 EmbedPDF.ResourceStatus.Ready = 2 -> EmbedPDF.ResourceStatus
+EmbedPDF.SaveFileContext
+EmbedPDF.SaveFileContext.<Clone>$() -> EmbedPDF.SaveFileContext!
+EmbedPDF.SaveFileContext.Deconstruct(out string? DocumentId, out EmbedPDF.SaveFileKind! Kind) -> void
+EmbedPDF.SaveFileContext.DocumentId.get -> string?
+EmbedPDF.SaveFileContext.DocumentId.init -> void
+EmbedPDF.SaveFileContext.Equals(EmbedPDF.SaveFileContext? other) -> bool
+EmbedPDF.SaveFileContext.Kind.get -> EmbedPDF.SaveFileKind!
+EmbedPDF.SaveFileContext.Kind.init -> void
+EmbedPDF.SaveFileContext.SaveFileContext(string? DocumentId, EmbedPDF.SaveFileKind! Kind) -> void
+EmbedPDF.SaveFileKind
+EmbedPDF.SaveFileKind.Attachment
+EmbedPDF.SaveFileKind.Attachment.Attachment() -> void
+EmbedPDF.SaveFileKind.Attachment.Equals(EmbedPDF.SaveFileKind.Attachment? other) -> bool
+EmbedPDF.SaveFileKind.Document
+EmbedPDF.SaveFileKind.Document.Document() -> void
+EmbedPDF.SaveFileKind.Document.Equals(EmbedPDF.SaveFileKind.Document? other) -> bool
+EmbedPDF.SaveFileKind.Other
+EmbedPDF.SaveFileKind.Other.Deconstruct(out string! Name) -> void
+EmbedPDF.SaveFileKind.Other.Equals(EmbedPDF.SaveFileKind.Other? other) -> bool
+EmbedPDF.SaveFileKind.Other.Name.get -> string!
+EmbedPDF.SaveFileKind.Other.Name.init -> void
+EmbedPDF.SaveFileKind.Other.Other(string! Name) -> void
+EmbedPDF.SaveFileKind.Pages
+EmbedPDF.SaveFileKind.Pages.Equals(EmbedPDF.SaveFileKind.Pages? other) -> bool
+EmbedPDF.SaveFileKind.Pages.Pages() -> void
+EmbedPDF.SaveFileKind.SaveFileKind(EmbedPDF.SaveFileKind! original) -> void
+EmbedPDF.SaveFileKind.Signature
+EmbedPDF.SaveFileKind.Signature.Equals(EmbedPDF.SaveFileKind.Signature? other) -> bool
+EmbedPDF.SaveFileKind.Signature.Signature() -> void
+EmbedPDF.SaveFileKind.SignedRevision
+EmbedPDF.SaveFileKind.SignedRevision.Equals(EmbedPDF.SaveFileKind.SignedRevision? other) -> bool
+EmbedPDF.SaveFileKind.SignedRevision.SignedRevision() -> void
+EmbedPDF.SaveFileKind.Snapshot
+EmbedPDF.SaveFileKind.Snapshot.Equals(EmbedPDF.SaveFileKind.Snapshot? other) -> bool
+EmbedPDF.SaveFileKind.Snapshot.Snapshot() -> void
+EmbedPDF.SaveFileKind.StampLibrary
+EmbedPDF.SaveFileKind.StampLibrary.Equals(EmbedPDF.SaveFileKind.StampLibrary? other) -> bool
+EmbedPDF.SaveFileKind.StampLibrary.StampLibrary() -> void
 EmbedPDF.SaveMode
 EmbedPDF.SaveMode.Incremental = 0 -> EmbedPDF.SaveMode
 EmbedPDF.SaveMode.Rewrite = 1 -> EmbedPDF.SaveMode
+EmbedPDF.SaveOutcome
+EmbedPDF.SaveOutcome.Cancelled = 1 -> EmbedPDF.SaveOutcome
+EmbedPDF.SaveOutcome.Saved = 0 -> EmbedPDF.SaveOutcome
 EmbedPDF.ScaleChangeReport
 EmbedPDF.ScaleChangeReport.Recalibrated
 EmbedPDF.ScaleChangeReport.Recalibrated.Deconstruct(out EmbedPDF.ScaleRecalibration! Report) -> void
@@ -7323,6 +7463,7 @@ EmbedPDF.SignatureCapability.ReadRevisionAsync(EmbedPDF.FormFieldRef! field, Sys
 EmbedPDF.SignatureCapability.RefreshAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.SignatureSnapshot?>!
 EmbedPDF.SignatureCapability.RequestInspectionAsync(EmbedPDF.FormFieldRef! field, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 EmbedPDF.SignatureCapability.ResetSettingsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+EmbedPDF.SignatureCapability.RevealAsync(EmbedPDF.FormFieldRef! field, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 EmbedPDF.SignatureCapability.SetTargetAsync(EmbedPDF.FormFieldRef? field, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 EmbedPDF.SignatureCapability.SignAsync(EmbedPDF.SignatureSignInput! input, EmbedPDF.ISignatureSigner? signer = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.SignatureCompletion!>!
 EmbedPDF.SignatureCapability.UpdateSettingsAsync(EmbedPDF.SignatureSettingsPatch! patch, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
@@ -7356,6 +7497,20 @@ EmbedPDF.SignatureChangeFinding.Rule.init -> void
 EmbedPDF.SignatureChangeFinding.SignatureChangeFinding(string! Rule, EmbedPDF.SignatureFindingVerdict Verdict, int ObjectNumber, string? Detail) -> void
 EmbedPDF.SignatureChangeFinding.Verdict.get -> EmbedPDF.SignatureFindingVerdict
 EmbedPDF.SignatureChangeFinding.Verdict.init -> void
+EmbedPDF.SignatureClaimedAttribute
+EmbedPDF.SignatureClaimedAttribute.<Clone>$() -> EmbedPDF.SignatureClaimedAttribute!
+EmbedPDF.SignatureClaimedAttribute.Deconstruct(out string! Oid, out System.Collections.Generic.IReadOnlyList<System.ReadOnlyMemory<byte>>! Values) -> void
+EmbedPDF.SignatureClaimedAttribute.Equals(EmbedPDF.SignatureClaimedAttribute? other) -> bool
+EmbedPDF.SignatureClaimedAttribute.Oid.get -> string!
+EmbedPDF.SignatureClaimedAttribute.Oid.init -> void
+EmbedPDF.SignatureClaimedAttribute.ReadBytes() -> System.ReadOnlyMemory<byte>?
+EmbedPDF.SignatureClaimedAttribute.ReadText() -> string?
+EmbedPDF.SignatureClaimedAttribute.SignatureClaimedAttribute(string! Oid, System.Collections.Generic.IReadOnlyList<System.ReadOnlyMemory<byte>>! Values) -> void
+EmbedPDF.SignatureClaimedAttribute.Values.get -> System.Collections.Generic.IReadOnlyList<System.ReadOnlyMemory<byte>>!
+EmbedPDF.SignatureClaimedAttribute.Values.init -> void
+EmbedPDF.SignatureClaimedAttributesProblem
+EmbedPDF.SignatureClaimedAttributesProblem.Repeated = 0 -> EmbedPDF.SignatureClaimedAttributesProblem
+EmbedPDF.SignatureClaimedAttributesProblem.Unreadable = 1 -> EmbedPDF.SignatureClaimedAttributesProblem
 EmbedPDF.SignatureCompletion
 EmbedPDF.SignatureCompletion.<Clone>$() -> EmbedPDF.SignatureCompletion!
 EmbedPDF.SignatureCompletion.Deconstruct(out EmbedPDF.SignatureCompletionStatus Status, out EmbedPDF.SignatureInfo! Signature, out EmbedPDF.SignatureBaseVersion! Version, out EmbedPDF.SignatureVersionRef! Previous, out EmbedPDF.DocumentProtection! Protection, out EmbedPDF.SignatureValidationInfoAdded? ValidationInfo, out EmbedPDF.SignatureFailure? ValidationInfoError) -> void
@@ -7509,6 +7664,8 @@ EmbedPDF.SignatureFinishOptions
 EmbedPDF.SignatureFinishOptions.<Clone>$() -> EmbedPDF.SignatureFinishOptions!
 EmbedPDF.SignatureFinishOptions.Certify.get -> int?
 EmbedPDF.SignatureFinishOptions.Certify.init -> void
+EmbedPDF.SignatureFinishOptions.Claims.get -> EmbedPDF.ISignatureClaimsProvider?
+EmbedPDF.SignatureFinishOptions.Claims.init -> void
 EmbedPDF.SignatureFinishOptions.ContentsSizeBytes.get -> int?
 EmbedPDF.SignatureFinishOptions.ContentsSizeBytes.init -> void
 EmbedPDF.SignatureFinishOptions.Equals(EmbedPDF.SignatureFinishOptions? other) -> bool
@@ -7730,17 +7887,17 @@ EmbedPDF.SignaturePrepareInput.Certify.get -> int?
 EmbedPDF.SignaturePrepareInput.Certify.init -> void
 EmbedPDF.SignaturePrepareInput.ContentsSizeBytes.get -> int?
 EmbedPDF.SignaturePrepareInput.ContentsSizeBytes.init -> void
-EmbedPDF.SignaturePrepareInput.Deconstruct(out EmbedPDF.FormFieldRef! Field) -> void
+EmbedPDF.SignaturePrepareInput.Deconstruct(out EmbedPDF.FormFieldRef? Field) -> void
 EmbedPDF.SignaturePrepareInput.Digest.get -> EmbedPDF.SignatureDigest?
 EmbedPDF.SignaturePrepareInput.Digest.init -> void
 EmbedPDF.SignaturePrepareInput.Equals(EmbedPDF.SignaturePrepareInput? other) -> bool
-EmbedPDF.SignaturePrepareInput.Field.get -> EmbedPDF.FormFieldRef!
+EmbedPDF.SignaturePrepareInput.Field.get -> EmbedPDF.FormFieldRef?
 EmbedPDF.SignaturePrepareInput.Field.init -> void
 EmbedPDF.SignaturePrepareInput.Lock.get -> EmbedPDF.SignatureFieldLock?
 EmbedPDF.SignaturePrepareInput.Lock.init -> void
 EmbedPDF.SignaturePrepareInput.Mark.get -> EmbedPDF.SignatureMark?
 EmbedPDF.SignaturePrepareInput.Mark.init -> void
-EmbedPDF.SignaturePrepareInput.SignaturePrepareInput(EmbedPDF.FormFieldRef! Field) -> void
+EmbedPDF.SignaturePrepareInput.SignaturePrepareInput(EmbedPDF.FormFieldRef? Field = null) -> void
 EmbedPDF.SignaturePrepareInput.Signer.get -> EmbedPDF.SignatureSignerInput?
 EmbedPDF.SignaturePrepareInput.Signer.init -> void
 EmbedPDF.SignaturePrepareInput.SubFilter.get -> string?
@@ -7763,6 +7920,8 @@ EmbedPDF.SignaturePrepared.ExpectedVersion.get -> EmbedPDF.SignatureVersionRef!
 EmbedPDF.SignaturePrepared.ExpectedVersion.init -> void
 EmbedPDF.SignaturePrepared.ExpiresAt.get -> string?
 EmbedPDF.SignaturePrepared.ExpiresAt.init -> void
+EmbedPDF.SignaturePrepared.Field.get -> EmbedPDF.FormFieldRef?
+EmbedPDF.SignaturePrepared.Field.init -> void
 EmbedPDF.SignaturePrepared.SignaturePrepared(string! SigningId, System.ReadOnlyMemory<byte> Digest, string! Algorithm, System.Collections.Generic.IReadOnlyList<long>! ByteRange, long ContentsSizeBytes, string! SubFilter, EmbedPDF.SignatureVersionRef! ExpectedVersion, string? ExpiresAt) -> void
 EmbedPDF.SignaturePrepared.SigningId.get -> string!
 EmbedPDF.SignaturePrepared.SigningId.init -> void
@@ -7880,17 +8039,19 @@ EmbedPDF.SignatureSignInput
 EmbedPDF.SignatureSignInput.<Clone>$() -> EmbedPDF.SignatureSignInput!
 EmbedPDF.SignatureSignInput.Certify.get -> int?
 EmbedPDF.SignatureSignInput.Certify.init -> void
+EmbedPDF.SignatureSignInput.Claims.get -> EmbedPDF.ISignatureClaimsProvider?
+EmbedPDF.SignatureSignInput.Claims.init -> void
 EmbedPDF.SignatureSignInput.ContentsSizeBytes.get -> int?
 EmbedPDF.SignatureSignInput.ContentsSizeBytes.init -> void
-EmbedPDF.SignatureSignInput.Deconstruct(out EmbedPDF.FormFieldRef! Field) -> void
+EmbedPDF.SignatureSignInput.Deconstruct(out EmbedPDF.FormFieldRef? Field) -> void
 EmbedPDF.SignatureSignInput.Equals(EmbedPDF.SignatureSignInput? other) -> bool
-EmbedPDF.SignatureSignInput.Field.get -> EmbedPDF.FormFieldRef!
+EmbedPDF.SignatureSignInput.Field.get -> EmbedPDF.FormFieldRef?
 EmbedPDF.SignatureSignInput.Field.init -> void
 EmbedPDF.SignatureSignInput.Lock.get -> EmbedPDF.SignatureFieldLock?
 EmbedPDF.SignatureSignInput.Lock.init -> void
 EmbedPDF.SignatureSignInput.Mark.get -> EmbedPDF.SignatureMark?
 EmbedPDF.SignatureSignInput.Mark.init -> void
-EmbedPDF.SignatureSignInput.SignatureSignInput(EmbedPDF.FormFieldRef! Field) -> void
+EmbedPDF.SignatureSignInput.SignatureSignInput(EmbedPDF.FormFieldRef? Field = null) -> void
 EmbedPDF.SignatureSignInput.Signer.get -> EmbedPDF.SignatureSignerInput?
 EmbedPDF.SignatureSignInput.Signer.init -> void
 EmbedPDF.SignatureSignInput.TimestampAuthority.get -> EmbedPDF.SignatureCallAuthority?
@@ -8075,6 +8236,10 @@ EmbedPDF.SignatureValidationTime.Timestamp.GenTime.init -> void
 EmbedPDF.SignatureValidationTime.Timestamp.Timestamp(string! GenTime) -> void
 EmbedPDF.SignatureVerdict
 EmbedPDF.SignatureVerdict.<Clone>$() -> EmbedPDF.SignatureVerdict!
+EmbedPDF.SignatureVerdict.ClaimedAttributes.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.SignatureClaimedAttribute!>!
+EmbedPDF.SignatureVerdict.ClaimedAttributes.init -> void
+EmbedPDF.SignatureVerdict.ClaimedAttributesProblem.get -> EmbedPDF.SignatureClaimedAttributesProblem?
+EmbedPDF.SignatureVerdict.ClaimedAttributesProblem.init -> void
 EmbedPDF.SignatureVerdict.Cryptography.get -> EmbedPDF.SignatureCryptography
 EmbedPDF.SignatureVerdict.Cryptography.init -> void
 EmbedPDF.SignatureVerdict.Equals(EmbedPDF.SignatureVerdict? other) -> bool
@@ -9236,6 +9401,8 @@ EmbedPDF.StrikeoutAnnotationPatch.QuadPoints.init -> void
 EmbedPDF.StrikeoutAnnotationPatch.RichText.get -> EmbedPDF.JsonNullable<EmbedPDF.AnnotationRichText!>?
 EmbedPDF.StrikeoutAnnotationPatch.RichText.init -> void
 EmbedPDF.StrikeoutAnnotationPatch.StrikeoutAnnotationPatch() -> void
+EmbedPDF.SyncDrop.AuthorId.get -> string?
+EmbedPDF.SyncDrop.AuthorId.init -> void
 EmbedPDF.TextDirection
 EmbedPDF.TextDirection.Ltr = 0 -> EmbedPDF.TextDirection
 EmbedPDF.TextDirection.Rtl = 1 -> EmbedPDF.TextDirection
@@ -9368,6 +9535,17 @@ EmbedPDF.ViewManagerEvent.PaneRemoved.PaneId.get -> string!
 EmbedPDF.ViewManagerEvent.PaneRemoved.PaneId.init -> void
 EmbedPDF.ViewManagerEvent.PaneRemoved.PaneRemoved(string! PaneId) -> void
 EmbedPDF.ViewManagerEvent.ViewManagerEvent(EmbedPDF.ViewManagerEvent! original) -> void
+EmbedPDF.ViewerFile
+EmbedPDF.ViewerFile.<Clone>$() -> EmbedPDF.ViewerFile!
+EmbedPDF.ViewerFile.Bytes.get -> System.ReadOnlyMemory<byte>
+EmbedPDF.ViewerFile.Bytes.init -> void
+EmbedPDF.ViewerFile.ContentType.get -> string!
+EmbedPDF.ViewerFile.ContentType.init -> void
+EmbedPDF.ViewerFile.Deconstruct(out string! Name, out string! ContentType, out System.ReadOnlyMemory<byte> Bytes) -> void
+EmbedPDF.ViewerFile.Equals(EmbedPDF.ViewerFile? other) -> bool
+EmbedPDF.ViewerFile.Name.get -> string!
+EmbedPDF.ViewerFile.Name.init -> void
+EmbedPDF.ViewerFile.ViewerFile(string! Name, string! ContentType, System.ReadOnlyMemory<byte> Bytes) -> void
 EmbedPDF.ViewerSettings
 EmbedPDF.ViewerSettings.<Clone>$() -> EmbedPDF.ViewerSettings!
 EmbedPDF.ViewerSettings.Accent.get -> string?
@@ -9495,6 +9673,7 @@ abstract EmbedPDF.PdfDestination.<Clone>$() -> EmbedPDF.PdfDestination!
 abstract EmbedPDF.PdfDestination.Page.get -> EmbedPDF.PageRef
 abstract EmbedPDF.PdfDestination.Page.init -> void
 abstract EmbedPDF.PdfLinkTarget.<Clone>$() -> EmbedPDF.PdfLinkTarget!
+abstract EmbedPDF.PickFileKind.<Clone>$() -> EmbedPDF.PickFileKind!
 abstract EmbedPDF.RedactionApplyScope.<Clone>$() -> EmbedPDF.RedactionApplyScope!
 abstract EmbedPDF.RedactionEvent.<Clone>$() -> EmbedPDF.RedactionEvent!
 abstract EmbedPDF.RenderEvent.<Clone>$() -> EmbedPDF.RenderEvent!
@@ -9503,6 +9682,7 @@ abstract EmbedPDF.RenderQuantize.<Clone>$() -> EmbedPDF.RenderQuantize!
 abstract EmbedPDF.RenderTilesPatch.<Clone>$() -> EmbedPDF.RenderTilesPatch!
 abstract EmbedPDF.RenderTilesSetting.<Clone>$() -> EmbedPDF.RenderTilesSetting!
 abstract EmbedPDF.RenderViewport.<Clone>$() -> EmbedPDF.RenderViewport!
+abstract EmbedPDF.SaveFileKind.<Clone>$() -> EmbedPDF.SaveFileKind!
 abstract EmbedPDF.ScaleChangeReport.<Clone>$() -> EmbedPDF.ScaleChangeReport!
 abstract EmbedPDF.ScriptEvaluation.<Clone>$() -> EmbedPDF.ScriptEvaluation!
 abstract EmbedPDF.SearchEvent.<Clone>$() -> EmbedPDF.SearchEvent!
@@ -10180,6 +10360,10 @@ override EmbedPDF.DocumentEvent.Closed.GetHashCode() -> int
 override EmbedPDF.DocumentEvent.Closed.ToString() -> string!
 override EmbedPDF.DocumentEvent.Equals(object? obj) -> bool
 override EmbedPDF.DocumentEvent.GetHashCode() -> int
+override EmbedPDF.DocumentEvent.IdChanged.<Clone>$() -> EmbedPDF.DocumentEvent.IdChanged!
+override EmbedPDF.DocumentEvent.IdChanged.Equals(object? obj) -> bool
+override EmbedPDF.DocumentEvent.IdChanged.GetHashCode() -> int
+override EmbedPDF.DocumentEvent.IdChanged.ToString() -> string!
 override EmbedPDF.DocumentEvent.Locked.<Clone>$() -> EmbedPDF.DocumentEvent.Locked!
 override EmbedPDF.DocumentEvent.Locked.Equals(object? obj) -> bool
 override EmbedPDF.DocumentEvent.Locked.GetHashCode() -> int
@@ -10539,6 +10723,9 @@ override EmbedPDF.FormSettingsPatch.ToString() -> string!
 override EmbedPDF.FormSnapshot.Equals(object? obj) -> bool
 override EmbedPDF.FormSnapshot.GetHashCode() -> int
 override EmbedPDF.FormSnapshot.ToString() -> string!
+override EmbedPDF.FormSubmission.Equals(object? obj) -> bool
+override EmbedPDF.FormSubmission.GetHashCode() -> int
+override EmbedPDF.FormSubmission.ToString() -> string!
 override EmbedPDF.FormSubmissionEntry.Equals(object? obj) -> bool
 override EmbedPDF.FormSubmissionEntry.GetHashCode() -> int
 override EmbedPDF.FormSubmissionEntry.ToString() -> string!
@@ -10756,6 +10943,10 @@ override EmbedPDF.LinkActivation.None.<Clone>$() -> EmbedPDF.LinkActivation.None
 override EmbedPDF.LinkActivation.None.Equals(object? obj) -> bool
 override EmbedPDF.LinkActivation.None.GetHashCode() -> int
 override EmbedPDF.LinkActivation.None.ToString() -> string!
+override EmbedPDF.LinkActivation.OpenedUri.<Clone>$() -> EmbedPDF.LinkActivation.OpenedUri!
+override EmbedPDF.LinkActivation.OpenedUri.Equals(object? obj) -> bool
+override EmbedPDF.LinkActivation.OpenedUri.GetHashCode() -> int
+override EmbedPDF.LinkActivation.OpenedUri.ToString() -> string!
 override EmbedPDF.LinkActivation.Reported.<Clone>$() -> EmbedPDF.LinkActivation.Reported!
 override EmbedPDF.LinkActivation.Reported.Equals(object? obj) -> bool
 override EmbedPDF.LinkActivation.Reported.GetHashCode() -> int
@@ -11216,6 +11407,43 @@ override EmbedPDF.PdfSize.GetHashCode() -> int
 override EmbedPDF.PdfViewerOptions.Equals(object? obj) -> bool
 override EmbedPDF.PdfViewerOptions.GetHashCode() -> int
 override EmbedPDF.PdfViewerOptions.ToString() -> string!
+override EmbedPDF.PickFileKind.Attachment.<Clone>$() -> EmbedPDF.PickFileKind.Attachment!
+override EmbedPDF.PickFileKind.Attachment.Equals(object? obj) -> bool
+override EmbedPDF.PickFileKind.Attachment.GetHashCode() -> int
+override EmbedPDF.PickFileKind.Attachment.ToString() -> string!
+override EmbedPDF.PickFileKind.Document.<Clone>$() -> EmbedPDF.PickFileKind.Document!
+override EmbedPDF.PickFileKind.Document.Equals(object? obj) -> bool
+override EmbedPDF.PickFileKind.Document.GetHashCode() -> int
+override EmbedPDF.PickFileKind.Document.ToString() -> string!
+override EmbedPDF.PickFileKind.Equals(object? obj) -> bool
+override EmbedPDF.PickFileKind.GetHashCode() -> int
+override EmbedPDF.PickFileKind.Other.<Clone>$() -> EmbedPDF.PickFileKind.Other!
+override EmbedPDF.PickFileKind.Other.Equals(object? obj) -> bool
+override EmbedPDF.PickFileKind.Other.GetHashCode() -> int
+override EmbedPDF.PickFileKind.Other.ToString() -> string!
+override EmbedPDF.PickFileKind.Pages.<Clone>$() -> EmbedPDF.PickFileKind.Pages!
+override EmbedPDF.PickFileKind.Pages.Equals(object? obj) -> bool
+override EmbedPDF.PickFileKind.Pages.GetHashCode() -> int
+override EmbedPDF.PickFileKind.Pages.ToString() -> string!
+override EmbedPDF.PickFileKind.Signature.<Clone>$() -> EmbedPDF.PickFileKind.Signature!
+override EmbedPDF.PickFileKind.Signature.Equals(object? obj) -> bool
+override EmbedPDF.PickFileKind.Signature.GetHashCode() -> int
+override EmbedPDF.PickFileKind.Signature.ToString() -> string!
+override EmbedPDF.PickFileKind.Stamp.<Clone>$() -> EmbedPDF.PickFileKind.Stamp!
+override EmbedPDF.PickFileKind.Stamp.Equals(object? obj) -> bool
+override EmbedPDF.PickFileKind.Stamp.GetHashCode() -> int
+override EmbedPDF.PickFileKind.Stamp.ToString() -> string!
+override EmbedPDF.PickFileKind.StampLibrary.<Clone>$() -> EmbedPDF.PickFileKind.StampLibrary!
+override EmbedPDF.PickFileKind.StampLibrary.Equals(object? obj) -> bool
+override EmbedPDF.PickFileKind.StampLibrary.GetHashCode() -> int
+override EmbedPDF.PickFileKind.StampLibrary.ToString() -> string!
+override EmbedPDF.PickFileKind.ToString() -> string!
+override EmbedPDF.PickFileRequest.Equals(object? obj) -> bool
+override EmbedPDF.PickFileRequest.GetHashCode() -> int
+override EmbedPDF.PickFileRequest.ToString() -> string!
+override EmbedPDF.PickFileTool.Equals(object? obj) -> bool
+override EmbedPDF.PickFileTool.GetHashCode() -> int
+override EmbedPDF.PickFileTool.ToString() -> string!
 override EmbedPDF.PluginErrorInfo.Equals(object? obj) -> bool
 override EmbedPDF.PluginErrorInfo.GetHashCode() -> int
 override EmbedPDF.PluginErrorInfo.ToString() -> string!
@@ -11454,6 +11682,44 @@ override EmbedPDF.RenderedPageResult.ToString() -> string!
 override EmbedPDF.ResolvedCommand.Equals(object? obj) -> bool
 override EmbedPDF.ResolvedCommand.GetHashCode() -> int
 override EmbedPDF.ResolvedCommand.ToString() -> string!
+override EmbedPDF.SaveFileContext.Equals(object? obj) -> bool
+override EmbedPDF.SaveFileContext.GetHashCode() -> int
+override EmbedPDF.SaveFileContext.ToString() -> string!
+override EmbedPDF.SaveFileKind.Attachment.<Clone>$() -> EmbedPDF.SaveFileKind.Attachment!
+override EmbedPDF.SaveFileKind.Attachment.Equals(object? obj) -> bool
+override EmbedPDF.SaveFileKind.Attachment.GetHashCode() -> int
+override EmbedPDF.SaveFileKind.Attachment.ToString() -> string!
+override EmbedPDF.SaveFileKind.Document.<Clone>$() -> EmbedPDF.SaveFileKind.Document!
+override EmbedPDF.SaveFileKind.Document.Equals(object? obj) -> bool
+override EmbedPDF.SaveFileKind.Document.GetHashCode() -> int
+override EmbedPDF.SaveFileKind.Document.ToString() -> string!
+override EmbedPDF.SaveFileKind.Equals(object? obj) -> bool
+override EmbedPDF.SaveFileKind.GetHashCode() -> int
+override EmbedPDF.SaveFileKind.Other.<Clone>$() -> EmbedPDF.SaveFileKind.Other!
+override EmbedPDF.SaveFileKind.Other.Equals(object? obj) -> bool
+override EmbedPDF.SaveFileKind.Other.GetHashCode() -> int
+override EmbedPDF.SaveFileKind.Other.ToString() -> string!
+override EmbedPDF.SaveFileKind.Pages.<Clone>$() -> EmbedPDF.SaveFileKind.Pages!
+override EmbedPDF.SaveFileKind.Pages.Equals(object? obj) -> bool
+override EmbedPDF.SaveFileKind.Pages.GetHashCode() -> int
+override EmbedPDF.SaveFileKind.Pages.ToString() -> string!
+override EmbedPDF.SaveFileKind.Signature.<Clone>$() -> EmbedPDF.SaveFileKind.Signature!
+override EmbedPDF.SaveFileKind.Signature.Equals(object? obj) -> bool
+override EmbedPDF.SaveFileKind.Signature.GetHashCode() -> int
+override EmbedPDF.SaveFileKind.Signature.ToString() -> string!
+override EmbedPDF.SaveFileKind.SignedRevision.<Clone>$() -> EmbedPDF.SaveFileKind.SignedRevision!
+override EmbedPDF.SaveFileKind.SignedRevision.Equals(object? obj) -> bool
+override EmbedPDF.SaveFileKind.SignedRevision.GetHashCode() -> int
+override EmbedPDF.SaveFileKind.SignedRevision.ToString() -> string!
+override EmbedPDF.SaveFileKind.Snapshot.<Clone>$() -> EmbedPDF.SaveFileKind.Snapshot!
+override EmbedPDF.SaveFileKind.Snapshot.Equals(object? obj) -> bool
+override EmbedPDF.SaveFileKind.Snapshot.GetHashCode() -> int
+override EmbedPDF.SaveFileKind.Snapshot.ToString() -> string!
+override EmbedPDF.SaveFileKind.StampLibrary.<Clone>$() -> EmbedPDF.SaveFileKind.StampLibrary!
+override EmbedPDF.SaveFileKind.StampLibrary.Equals(object? obj) -> bool
+override EmbedPDF.SaveFileKind.StampLibrary.GetHashCode() -> int
+override EmbedPDF.SaveFileKind.StampLibrary.ToString() -> string!
+override EmbedPDF.SaveFileKind.ToString() -> string!
 override EmbedPDF.ScaleChangeReport.Equals(object? obj) -> bool
 override EmbedPDF.ScaleChangeReport.GetHashCode() -> int
 override EmbedPDF.ScaleChangeReport.Recalibrated.<Clone>$() -> EmbedPDF.ScaleChangeReport.Recalibrated!
@@ -11695,6 +11961,9 @@ override EmbedPDF.SignatureChangeAnalysis.ToString() -> string!
 override EmbedPDF.SignatureChangeFinding.Equals(object? obj) -> bool
 override EmbedPDF.SignatureChangeFinding.GetHashCode() -> int
 override EmbedPDF.SignatureChangeFinding.ToString() -> string!
+override EmbedPDF.SignatureClaimedAttribute.Equals(object? obj) -> bool
+override EmbedPDF.SignatureClaimedAttribute.GetHashCode() -> int
+override EmbedPDF.SignatureClaimedAttribute.ToString() -> string!
 override EmbedPDF.SignatureCompletion.Equals(object? obj) -> bool
 override EmbedPDF.SignatureCompletion.GetHashCode() -> int
 override EmbedPDF.SignatureCompletion.ToString() -> string!
@@ -12290,6 +12559,9 @@ override EmbedPDF.ViewManagerEvent.PaneRemoved.Equals(object? obj) -> bool
 override EmbedPDF.ViewManagerEvent.PaneRemoved.GetHashCode() -> int
 override EmbedPDF.ViewManagerEvent.PaneRemoved.ToString() -> string!
 override EmbedPDF.ViewManagerEvent.ToString() -> string!
+override EmbedPDF.ViewerFile.Equals(object? obj) -> bool
+override EmbedPDF.ViewerFile.GetHashCode() -> int
+override EmbedPDF.ViewerFile.ToString() -> string!
 override EmbedPDF.ViewerSettings.Equals(object? obj) -> bool
 override EmbedPDF.ViewerSettings.GetHashCode() -> int
 override EmbedPDF.ViewerSettings.ToString() -> string!
@@ -12399,6 +12671,7 @@ override sealed EmbedPDF.CommandsEvent.Executed.Equals(EmbedPDF.CommandsEvent? o
 override sealed EmbedPDF.CommandsEvent.ExecutionFailed.Equals(EmbedPDF.CommandsEvent? other) -> bool
 override sealed EmbedPDF.DocumentEvent.ActiveChanged.Equals(EmbedPDF.DocumentEvent? other) -> bool
 override sealed EmbedPDF.DocumentEvent.Closed.Equals(EmbedPDF.DocumentEvent? other) -> bool
+override sealed EmbedPDF.DocumentEvent.IdChanged.Equals(EmbedPDF.DocumentEvent? other) -> bool
 override sealed EmbedPDF.DocumentEvent.Locked.Equals(EmbedPDF.DocumentEvent? other) -> bool
 override sealed EmbedPDF.DocumentEvent.OpenFailed.Equals(EmbedPDF.DocumentEvent? other) -> bool
 override sealed EmbedPDF.DocumentEvent.Opened.Equals(EmbedPDF.DocumentEvent? other) -> bool
@@ -12478,6 +12751,7 @@ override sealed EmbedPDF.LinkActivation.Destination.Equals(EmbedPDF.LinkActivati
 override sealed EmbedPDF.LinkActivation.Dispatched.Equals(EmbedPDF.LinkActivation? other) -> bool
 override sealed EmbedPDF.LinkActivation.Named.Equals(EmbedPDF.LinkActivation? other) -> bool
 override sealed EmbedPDF.LinkActivation.None.Equals(EmbedPDF.LinkActivation? other) -> bool
+override sealed EmbedPDF.LinkActivation.OpenedUri.Equals(EmbedPDF.LinkActivation? other) -> bool
 override sealed EmbedPDF.LinkActivation.Reported.Equals(EmbedPDF.LinkActivation? other) -> bool
 override sealed EmbedPDF.LinkActivation.Revealed.Equals(EmbedPDF.LinkActivation? other) -> bool
 override sealed EmbedPDF.LinkActivation.Uri.Equals(EmbedPDF.LinkActivation? other) -> bool
@@ -12545,6 +12819,13 @@ override sealed EmbedPDF.PdfLinkTarget.Launch.Equals(EmbedPDF.PdfLinkTarget? oth
 override sealed EmbedPDF.PdfLinkTarget.Named.Equals(EmbedPDF.PdfLinkTarget? other) -> bool
 override sealed EmbedPDF.PdfLinkTarget.Unsupported.Equals(EmbedPDF.PdfLinkTarget? other) -> bool
 override sealed EmbedPDF.PdfLinkTarget.Uri.Equals(EmbedPDF.PdfLinkTarget? other) -> bool
+override sealed EmbedPDF.PickFileKind.Attachment.Equals(EmbedPDF.PickFileKind? other) -> bool
+override sealed EmbedPDF.PickFileKind.Document.Equals(EmbedPDF.PickFileKind? other) -> bool
+override sealed EmbedPDF.PickFileKind.Other.Equals(EmbedPDF.PickFileKind? other) -> bool
+override sealed EmbedPDF.PickFileKind.Pages.Equals(EmbedPDF.PickFileKind? other) -> bool
+override sealed EmbedPDF.PickFileKind.Signature.Equals(EmbedPDF.PickFileKind? other) -> bool
+override sealed EmbedPDF.PickFileKind.Stamp.Equals(EmbedPDF.PickFileKind? other) -> bool
+override sealed EmbedPDF.PickFileKind.StampLibrary.Equals(EmbedPDF.PickFileKind? other) -> bool
 override sealed EmbedPDF.PolygonAnnotationDraft.Equals(EmbedPDF.AnnotationDraft? other) -> bool
 override sealed EmbedPDF.PolygonAnnotationPatch.Equals(EmbedPDF.AnnotationPatch? other) -> bool
 override sealed EmbedPDF.PolylineAnnotationDraft.Equals(EmbedPDF.AnnotationDraft? other) -> bool
@@ -12569,6 +12850,14 @@ override sealed EmbedPDF.RenderTilesSetting.On.Equals(EmbedPDF.RenderTilesSettin
 override sealed EmbedPDF.RenderViewport.Scale.Equals(EmbedPDF.RenderViewport? other) -> bool
 override sealed EmbedPDF.RenderViewport.Thumbnail.Equals(EmbedPDF.RenderViewport? other) -> bool
 override sealed EmbedPDF.RenderViewport.Width.Equals(EmbedPDF.RenderViewport? other) -> bool
+override sealed EmbedPDF.SaveFileKind.Attachment.Equals(EmbedPDF.SaveFileKind? other) -> bool
+override sealed EmbedPDF.SaveFileKind.Document.Equals(EmbedPDF.SaveFileKind? other) -> bool
+override sealed EmbedPDF.SaveFileKind.Other.Equals(EmbedPDF.SaveFileKind? other) -> bool
+override sealed EmbedPDF.SaveFileKind.Pages.Equals(EmbedPDF.SaveFileKind? other) -> bool
+override sealed EmbedPDF.SaveFileKind.Signature.Equals(EmbedPDF.SaveFileKind? other) -> bool
+override sealed EmbedPDF.SaveFileKind.SignedRevision.Equals(EmbedPDF.SaveFileKind? other) -> bool
+override sealed EmbedPDF.SaveFileKind.Snapshot.Equals(EmbedPDF.SaveFileKind? other) -> bool
+override sealed EmbedPDF.SaveFileKind.StampLibrary.Equals(EmbedPDF.SaveFileKind? other) -> bool
 override sealed EmbedPDF.ScaleChangeReport.Recalibrated.Equals(EmbedPDF.ScaleChangeReport? other) -> bool
 override sealed EmbedPDF.ScaleChangeReport.ScaleFailed.Equals(EmbedPDF.ScaleChangeReport? other) -> bool
 override sealed EmbedPDF.ScriptEvaluation.Threw.Equals(EmbedPDF.ScriptEvaluation? other) -> bool
@@ -13106,6 +13395,8 @@ static EmbedPDF.DocumentEvent.ActiveChanged.operator !=(EmbedPDF.DocumentEvent.A
 static EmbedPDF.DocumentEvent.ActiveChanged.operator ==(EmbedPDF.DocumentEvent.ActiveChanged? left, EmbedPDF.DocumentEvent.ActiveChanged? right) -> bool
 static EmbedPDF.DocumentEvent.Closed.operator !=(EmbedPDF.DocumentEvent.Closed? left, EmbedPDF.DocumentEvent.Closed? right) -> bool
 static EmbedPDF.DocumentEvent.Closed.operator ==(EmbedPDF.DocumentEvent.Closed? left, EmbedPDF.DocumentEvent.Closed? right) -> bool
+static EmbedPDF.DocumentEvent.IdChanged.operator !=(EmbedPDF.DocumentEvent.IdChanged? left, EmbedPDF.DocumentEvent.IdChanged? right) -> bool
+static EmbedPDF.DocumentEvent.IdChanged.operator ==(EmbedPDF.DocumentEvent.IdChanged? left, EmbedPDF.DocumentEvent.IdChanged? right) -> bool
 static EmbedPDF.DocumentEvent.Locked.operator !=(EmbedPDF.DocumentEvent.Locked? left, EmbedPDF.DocumentEvent.Locked? right) -> bool
 static EmbedPDF.DocumentEvent.Locked.operator ==(EmbedPDF.DocumentEvent.Locked? left, EmbedPDF.DocumentEvent.Locked? right) -> bool
 static EmbedPDF.DocumentEvent.OpenFailed.operator !=(EmbedPDF.DocumentEvent.OpenFailed? left, EmbedPDF.DocumentEvent.OpenFailed? right) -> bool
@@ -13349,6 +13640,8 @@ static EmbedPDF.FormSettingsPatch.operator !=(EmbedPDF.FormSettingsPatch? left, 
 static EmbedPDF.FormSettingsPatch.operator ==(EmbedPDF.FormSettingsPatch? left, EmbedPDF.FormSettingsPatch? right) -> bool
 static EmbedPDF.FormSnapshot.operator !=(EmbedPDF.FormSnapshot? left, EmbedPDF.FormSnapshot? right) -> bool
 static EmbedPDF.FormSnapshot.operator ==(EmbedPDF.FormSnapshot? left, EmbedPDF.FormSnapshot? right) -> bool
+static EmbedPDF.FormSubmission.operator !=(EmbedPDF.FormSubmission? left, EmbedPDF.FormSubmission? right) -> bool
+static EmbedPDF.FormSubmission.operator ==(EmbedPDF.FormSubmission? left, EmbedPDF.FormSubmission? right) -> bool
 static EmbedPDF.FormSubmissionEntry.operator !=(EmbedPDF.FormSubmissionEntry? left, EmbedPDF.FormSubmissionEntry? right) -> bool
 static EmbedPDF.FormSubmissionEntry.operator ==(EmbedPDF.FormSubmissionEntry? left, EmbedPDF.FormSubmissionEntry? right) -> bool
 static EmbedPDF.FormSubmissionValue.List.operator !=(EmbedPDF.FormSubmissionValue.List? left, EmbedPDF.FormSubmissionValue.List? right) -> bool
@@ -13480,6 +13773,8 @@ static EmbedPDF.LinkActivation.Named.operator !=(EmbedPDF.LinkActivation.Named? 
 static EmbedPDF.LinkActivation.Named.operator ==(EmbedPDF.LinkActivation.Named? left, EmbedPDF.LinkActivation.Named? right) -> bool
 static EmbedPDF.LinkActivation.None.operator !=(EmbedPDF.LinkActivation.None? left, EmbedPDF.LinkActivation.None? right) -> bool
 static EmbedPDF.LinkActivation.None.operator ==(EmbedPDF.LinkActivation.None? left, EmbedPDF.LinkActivation.None? right) -> bool
+static EmbedPDF.LinkActivation.OpenedUri.operator !=(EmbedPDF.LinkActivation.OpenedUri? left, EmbedPDF.LinkActivation.OpenedUri? right) -> bool
+static EmbedPDF.LinkActivation.OpenedUri.operator ==(EmbedPDF.LinkActivation.OpenedUri? left, EmbedPDF.LinkActivation.OpenedUri? right) -> bool
 static EmbedPDF.LinkActivation.Reported.operator !=(EmbedPDF.LinkActivation.Reported? left, EmbedPDF.LinkActivation.Reported? right) -> bool
 static EmbedPDF.LinkActivation.Reported.operator ==(EmbedPDF.LinkActivation.Reported? left, EmbedPDF.LinkActivation.Reported? right) -> bool
 static EmbedPDF.LinkActivation.Revealed.operator !=(EmbedPDF.LinkActivation.Revealed? left, EmbedPDF.LinkActivation.Revealed? right) -> bool
@@ -13757,6 +14052,26 @@ static EmbedPDF.PdfSize.operator ==(EmbedPDF.PdfSize left, EmbedPDF.PdfSize righ
 static EmbedPDF.PdfViewer.CreateAsync(EmbedPDF.PdfViewerOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.PdfViewer!>!
 static EmbedPDF.PdfViewerOptions.operator !=(EmbedPDF.PdfViewerOptions? left, EmbedPDF.PdfViewerOptions? right) -> bool
 static EmbedPDF.PdfViewerOptions.operator ==(EmbedPDF.PdfViewerOptions? left, EmbedPDF.PdfViewerOptions? right) -> bool
+static EmbedPDF.PickFileKind.Attachment.operator !=(EmbedPDF.PickFileKind.Attachment? left, EmbedPDF.PickFileKind.Attachment? right) -> bool
+static EmbedPDF.PickFileKind.Attachment.operator ==(EmbedPDF.PickFileKind.Attachment? left, EmbedPDF.PickFileKind.Attachment? right) -> bool
+static EmbedPDF.PickFileKind.Document.operator !=(EmbedPDF.PickFileKind.Document? left, EmbedPDF.PickFileKind.Document? right) -> bool
+static EmbedPDF.PickFileKind.Document.operator ==(EmbedPDF.PickFileKind.Document? left, EmbedPDF.PickFileKind.Document? right) -> bool
+static EmbedPDF.PickFileKind.Other.operator !=(EmbedPDF.PickFileKind.Other? left, EmbedPDF.PickFileKind.Other? right) -> bool
+static EmbedPDF.PickFileKind.Other.operator ==(EmbedPDF.PickFileKind.Other? left, EmbedPDF.PickFileKind.Other? right) -> bool
+static EmbedPDF.PickFileKind.Pages.operator !=(EmbedPDF.PickFileKind.Pages? left, EmbedPDF.PickFileKind.Pages? right) -> bool
+static EmbedPDF.PickFileKind.Pages.operator ==(EmbedPDF.PickFileKind.Pages? left, EmbedPDF.PickFileKind.Pages? right) -> bool
+static EmbedPDF.PickFileKind.Signature.operator !=(EmbedPDF.PickFileKind.Signature? left, EmbedPDF.PickFileKind.Signature? right) -> bool
+static EmbedPDF.PickFileKind.Signature.operator ==(EmbedPDF.PickFileKind.Signature? left, EmbedPDF.PickFileKind.Signature? right) -> bool
+static EmbedPDF.PickFileKind.Stamp.operator !=(EmbedPDF.PickFileKind.Stamp? left, EmbedPDF.PickFileKind.Stamp? right) -> bool
+static EmbedPDF.PickFileKind.Stamp.operator ==(EmbedPDF.PickFileKind.Stamp? left, EmbedPDF.PickFileKind.Stamp? right) -> bool
+static EmbedPDF.PickFileKind.StampLibrary.operator !=(EmbedPDF.PickFileKind.StampLibrary? left, EmbedPDF.PickFileKind.StampLibrary? right) -> bool
+static EmbedPDF.PickFileKind.StampLibrary.operator ==(EmbedPDF.PickFileKind.StampLibrary? left, EmbedPDF.PickFileKind.StampLibrary? right) -> bool
+static EmbedPDF.PickFileKind.operator !=(EmbedPDF.PickFileKind? left, EmbedPDF.PickFileKind? right) -> bool
+static EmbedPDF.PickFileKind.operator ==(EmbedPDF.PickFileKind? left, EmbedPDF.PickFileKind? right) -> bool
+static EmbedPDF.PickFileRequest.operator !=(EmbedPDF.PickFileRequest? left, EmbedPDF.PickFileRequest? right) -> bool
+static EmbedPDF.PickFileRequest.operator ==(EmbedPDF.PickFileRequest? left, EmbedPDF.PickFileRequest? right) -> bool
+static EmbedPDF.PickFileTool.operator !=(EmbedPDF.PickFileTool? left, EmbedPDF.PickFileTool? right) -> bool
+static EmbedPDF.PickFileTool.operator ==(EmbedPDF.PickFileTool? left, EmbedPDF.PickFileTool? right) -> bool
 static EmbedPDF.PluginErrorInfo.operator !=(EmbedPDF.PluginErrorInfo? left, EmbedPDF.PluginErrorInfo? right) -> bool
 static EmbedPDF.PluginErrorInfo.operator ==(EmbedPDF.PluginErrorInfo? left, EmbedPDF.PluginErrorInfo? right) -> bool
 static EmbedPDF.PointerModifiers.operator !=(EmbedPDF.PointerModifiers left, EmbedPDF.PointerModifiers right) -> bool
@@ -15307,6 +15622,32 @@ static EmbedPDF.PdfErrorCode.StorageTimeout.get -> EmbedPDF.PdfErrorCode
 static EmbedPDF.PdfErrorCode.StorageUnavailable.get -> EmbedPDF.PdfErrorCode
 static EmbedPDF.PdfErrorCode.SyncTooComplex.get -> EmbedPDF.PdfErrorCode
 static EmbedPDF.PdfErrorCode.WrongSyncOrder.get -> EmbedPDF.PdfErrorCode
+static EmbedPDF.SaveFileContext.operator !=(EmbedPDF.SaveFileContext? left, EmbedPDF.SaveFileContext? right) -> bool
+static EmbedPDF.SaveFileContext.operator ==(EmbedPDF.SaveFileContext? left, EmbedPDF.SaveFileContext? right) -> bool
+static EmbedPDF.SaveFileKind.Attachment.operator !=(EmbedPDF.SaveFileKind.Attachment? left, EmbedPDF.SaveFileKind.Attachment? right) -> bool
+static EmbedPDF.SaveFileKind.Attachment.operator ==(EmbedPDF.SaveFileKind.Attachment? left, EmbedPDF.SaveFileKind.Attachment? right) -> bool
+static EmbedPDF.SaveFileKind.Document.operator !=(EmbedPDF.SaveFileKind.Document? left, EmbedPDF.SaveFileKind.Document? right) -> bool
+static EmbedPDF.SaveFileKind.Document.operator ==(EmbedPDF.SaveFileKind.Document? left, EmbedPDF.SaveFileKind.Document? right) -> bool
+static EmbedPDF.SaveFileKind.Other.operator !=(EmbedPDF.SaveFileKind.Other? left, EmbedPDF.SaveFileKind.Other? right) -> bool
+static EmbedPDF.SaveFileKind.Other.operator ==(EmbedPDF.SaveFileKind.Other? left, EmbedPDF.SaveFileKind.Other? right) -> bool
+static EmbedPDF.SaveFileKind.Pages.operator !=(EmbedPDF.SaveFileKind.Pages? left, EmbedPDF.SaveFileKind.Pages? right) -> bool
+static EmbedPDF.SaveFileKind.Pages.operator ==(EmbedPDF.SaveFileKind.Pages? left, EmbedPDF.SaveFileKind.Pages? right) -> bool
+static EmbedPDF.SaveFileKind.Signature.operator !=(EmbedPDF.SaveFileKind.Signature? left, EmbedPDF.SaveFileKind.Signature? right) -> bool
+static EmbedPDF.SaveFileKind.Signature.operator ==(EmbedPDF.SaveFileKind.Signature? left, EmbedPDF.SaveFileKind.Signature? right) -> bool
+static EmbedPDF.SaveFileKind.SignedRevision.operator !=(EmbedPDF.SaveFileKind.SignedRevision? left, EmbedPDF.SaveFileKind.SignedRevision? right) -> bool
+static EmbedPDF.SaveFileKind.SignedRevision.operator ==(EmbedPDF.SaveFileKind.SignedRevision? left, EmbedPDF.SaveFileKind.SignedRevision? right) -> bool
+static EmbedPDF.SaveFileKind.Snapshot.operator !=(EmbedPDF.SaveFileKind.Snapshot? left, EmbedPDF.SaveFileKind.Snapshot? right) -> bool
+static EmbedPDF.SaveFileKind.Snapshot.operator ==(EmbedPDF.SaveFileKind.Snapshot? left, EmbedPDF.SaveFileKind.Snapshot? right) -> bool
+static EmbedPDF.SaveFileKind.StampLibrary.operator !=(EmbedPDF.SaveFileKind.StampLibrary? left, EmbedPDF.SaveFileKind.StampLibrary? right) -> bool
+static EmbedPDF.SaveFileKind.StampLibrary.operator ==(EmbedPDF.SaveFileKind.StampLibrary? left, EmbedPDF.SaveFileKind.StampLibrary? right) -> bool
+static EmbedPDF.SaveFileKind.operator !=(EmbedPDF.SaveFileKind? left, EmbedPDF.SaveFileKind? right) -> bool
+static EmbedPDF.SaveFileKind.operator ==(EmbedPDF.SaveFileKind? left, EmbedPDF.SaveFileKind? right) -> bool
+static EmbedPDF.SignatureClaimedAttribute.Bytes(string! oid, System.ReadOnlyMemory<byte> bytes) -> EmbedPDF.SignatureClaimedAttribute!
+static EmbedPDF.SignatureClaimedAttribute.EmailAddress(string! address) -> EmbedPDF.SignatureClaimedAttribute!
+static EmbedPDF.SignatureClaimedAttribute.EmailAddressOid.get -> string!
+static EmbedPDF.SignatureClaimedAttribute.Text(string! oid, string! text) -> EmbedPDF.SignatureClaimedAttribute!
+static EmbedPDF.SignatureClaimedAttribute.operator !=(EmbedPDF.SignatureClaimedAttribute? left, EmbedPDF.SignatureClaimedAttribute? right) -> bool
+static EmbedPDF.SignatureClaimedAttribute.operator ==(EmbedPDF.SignatureClaimedAttribute? left, EmbedPDF.SignatureClaimedAttribute? right) -> bool
 static EmbedPDF.StoredSyncSubmission.operator !=(EmbedPDF.StoredSyncSubmission? left, EmbedPDF.StoredSyncSubmission? right) -> bool
 static EmbedPDF.StoredSyncSubmission.operator ==(EmbedPDF.StoredSyncSubmission? left, EmbedPDF.StoredSyncSubmission? right) -> bool
 static EmbedPDF.SyncAnswer.operator !=(EmbedPDF.SyncAnswer? left, EmbedPDF.SyncAnswer? right) -> bool
@@ -15824,6 +16165,14 @@ static EmbedPDF.SignatureTrustSourceGap.operator !=(EmbedPDF.SignatureTrustSourc
 static EmbedPDF.SignatureTrustSourceGap.operator ==(EmbedPDF.SignatureTrustSourceGap? left, EmbedPDF.SignatureTrustSourceGap? right) -> bool
 static EmbedPDF.SignatureTrustedCertificate.operator !=(EmbedPDF.SignatureTrustedCertificate? left, EmbedPDF.SignatureTrustedCertificate? right) -> bool
 static EmbedPDF.SignatureTrustedCertificate.operator ==(EmbedPDF.SignatureTrustedCertificate? left, EmbedPDF.SignatureTrustedCertificate? right) -> bool
+static EmbedPDF.ViewerFile.operator !=(EmbedPDF.ViewerFile? left, EmbedPDF.ViewerFile? right) -> bool
+static EmbedPDF.ViewerFile.operator ==(EmbedPDF.ViewerFile? left, EmbedPDF.ViewerFile? right) -> bool
+virtual EmbedPDF.PickFileKind.EqualityContract.get -> System.Type!
+virtual EmbedPDF.PickFileKind.Equals(EmbedPDF.PickFileKind? other) -> bool
+virtual EmbedPDF.PickFileKind.PrintMembers(System.Text.StringBuilder! builder) -> bool
+virtual EmbedPDF.SaveFileKind.EqualityContract.get -> System.Type!
+virtual EmbedPDF.SaveFileKind.Equals(EmbedPDF.SaveFileKind? other) -> bool
+virtual EmbedPDF.SaveFileKind.PrintMembers(System.Text.StringBuilder! builder) -> bool
 virtual EmbedPDF.SignatureTrustSource.EqualityContract.get -> System.Type!
 virtual EmbedPDF.SignatureTrustSource.Equals(EmbedPDF.SignatureTrustSource? other) -> bool
 virtual EmbedPDF.SignatureTrustSource.PrintMembers(System.Text.StringBuilder! builder) -> bool

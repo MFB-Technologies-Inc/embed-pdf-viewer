@@ -22,31 +22,39 @@ The examples take `viewer`, a started <xref:EmbedPDF.PdfViewer> with the plugin 
 ## Install the standard commands
 
 The commands plugin starts empty. `StandardCommands` fills it with ready-made commands for the other
-plugins' actions. A few of them need a clipboard or somewhere to put a file, which your app gives
-through an <xref:EmbedPDF.IStandardCommandsPlatform>:
+plugins' actions. A few of them need a clipboard, which your app gives through an
+<xref:EmbedPDF.IStandardCommandsPlatform>:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/CommandsAndPanels.cs#commands-platform)]
 
-Name the lists you want, and pass your `platform` to the viewer:
+Two of them store a file. Give that to [your viewer
+platform](opening-and-saving.md#save-through-your-own-dialog), which can show a dialog and answer when it's
+done. Name the lists you want, and pass `clipboard` and `appPlatform` to the viewer:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/CommandsAndPanels.cs#standard-commands)]
 
 > [!IMPORTANT]
-> Without `SetCommandsPlatform`, a copy throws `invalid-input`, and `document:download` and
-> `snapshot:save` throw `unsupported`. What your `SaveFile` throws is logged and
-> dropped, so report a failed save yourself.
+> Without `SetCommandsPlatform`, a copy throws `invalid-input`. Without a platform that saves files,
+> `document:download` and `snapshot:save` throw `unsupported`. When storing a file fails, the command throws
+> your exception's message as a <xref:EmbedPDF.PdfException>, so show it.
 
-`SaveFile` gets the document as a PDF from `document:download`, and a picture of part of a page from
-`snapshot:save`. Look at `contentType` before you store the bytes as the document, or a snapshot can
-overwrite it: it's `application/pdf` for the first and `image/png` for the second. Nothing but the
-suggested file name says which document they came from, so with several open, save from your own code
-with `viewer.SaveAsync(document)` instead. A download suggests the document's `Name`, with `.pdf`
+Your platform gets the document as a PDF from `document:download`, and a picture of part of a page from
+`snapshot:save`. The <xref:EmbedPDF.SaveFileContext> says which, and from which document, so look at its
+`Kind` before you store the bytes as the document. A download suggests the document's `Name`, with `.pdf`
 added when it's missing, or `document.pdf` without one, and a snapshot adds the page number, as in
-`Report p2.png`. When your user cancels your dialog, just return. The viewer never hears whether the file
-was stored, so don't count the document as saved.
+`Report p2.png`.
 
-`Mod` in a shortcut is Command on a Mac and Ctrl elsewhere. The platform column says which member
-of your platform the command calls.
+An app that needs no dialog can store files in `SaveFile` instead: call `SetCommandsPlatform` without
+`savesFiles: false`. The viewer calls it on its own thread and waits. Returning says that the file is
+stored, and an exception fails the command and leaves the document unsaved. So write the file before
+you return, and never hand the bytes to another task there: a failure after that is lost, and the
+document counts as saved. It has no way to say that the user canceled, so a dialog belongs in the viewer platform.
+`contentType` is `application/pdf` for the document and `image/png` for a
+snapshot.
+
+`Mod` in a shortcut is Command on a Mac and Ctrl elsewhere. The platform column says which member of
+your platform the command calls. `SaveFile` stands for `SaveFileAsync` of your viewer platform when
+that one saves the files.
 
 | List | Command | Label | Shortcuts | Platform |
 |---|---|---|---|---|

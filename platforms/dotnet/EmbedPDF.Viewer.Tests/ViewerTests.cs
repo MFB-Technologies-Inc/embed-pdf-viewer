@@ -98,6 +98,19 @@ public sealed class ViewerTests
         Assert.Equal(DocumentStatus.Locked, (await viewer.GetDocumentsAsync()).Single(d => d.Id == second.Id).Status);
     }
 
+    /// <summary>A right to one's own annotations means nothing when the viewer doesn't know who that is.</summary>
+    [Fact]
+    public async Task AScopeOfOnesOwnAnnotationsNeedsAnIdentityToOpen()
+    {
+        string[] scope = ["doc.open", "annotations:update:self"];
+        await using var nobody = await PdfViewer.CreateAsync(new PdfViewerOptions { Scope = scope });
+        var refused = await Assert.ThrowsAsync<PdfException>(() => nobody.OpenAsync(Fixture.Data("report")));
+        Assert.Equal(PdfErrorCode.InvalidInput, refused.Code);
+
+        await using var ada = await PdfViewer.CreateAsync(new PdfViewerOptions { Scope = scope, Identity = new SyncIdentity("ada") });
+        Assert.Equal(DocumentStatus.Ready, (await ada.OpenAsync(Fixture.Data("report"))).Status);
+    }
+
     [Fact]
     public async Task PagesOfAClosedDocumentAreNotFound()
     {

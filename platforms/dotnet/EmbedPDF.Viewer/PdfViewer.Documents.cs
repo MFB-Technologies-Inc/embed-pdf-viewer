@@ -279,8 +279,47 @@ public sealed partial class PdfViewer
         CallAsync(h => h.CanDownload(document?.Id), cancellationToken);
 
     /// <summary>
+    /// Saves the document, and waits until your app stored it: the
+    /// <see cref="IViewerFileSaver"/> set with <see cref="SetPlatform"/> gets
+    /// the file. Without one, the <see cref="IStandardCommandsPlatform"/> does,
+    /// and returning without an exception counts as stored.
+    /// <see cref="SaveOutcome.Saved"/> clears the document's unsaved changes,
+    /// except those made since. <see cref="SaveOutcome.Cancelled"/> and an
+    /// exception leave them. For the bytes alone, use <see cref="SaveAsync"/>.
+    /// </summary>
+    /// <remarks>
+    /// One save of a document runs at a time. The next one waits for as long as
+    /// the app doesn't answer. Cancelling the token stops the save until the app
+    /// has the file, and does nothing after that: the save then ends as the app
+    /// ends it. Await this on a UI thread, and never block it with
+    /// <see cref="Task{TResult}.Result"/> or <see cref="Task.Wait()"/>: when
+    /// <see cref="IViewerFileSaver.SaveFileAsync"/> needs that thread for a
+    /// dialog, neither ends.
+    /// </remarks>
+    /// <param name="document">The document.</param>
+    /// <param name="mode">How the file is written, as for <see cref="SaveAsync"/>.</param>
+    /// <param name="cancellationToken">Stops the save until the app has the file.</param>
+    /// <exception cref="PdfException">
+    /// <see cref="PdfErrorCode.Unsupported"/>, before any file is made, when
+    /// nobody saves files; <see cref="PdfErrorCode.PermissionDenied"/> as
+    /// <see cref="SaveAsync"/>; otherwise what the app threw. From an
+    /// <see cref="IViewerFileSaver"/> that has the code of a
+    /// <see cref="PdfException"/> it threw, else <see cref="PdfErrorCode.OperationFailed"/>,
+    /// which a cancellation it threw gets too;
+    /// from <see cref="IStandardCommandsPlatform.SaveFile"/> always the latter.
+    /// </exception>
+    public Task<SaveOutcome> SaveDocumentAsync(DocumentInfo document, SaveMode mode = SaveMode.Incremental, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        return Telemetry.Measured("save-document", async () => (SaveOutcome)(int)await CallCancellableAsync(
+            (h, token) => h.SaveDocument(document.Id, Ffi.ToFfi(mode), token), cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>
     /// The complete document as PDF bytes, for the app to write wherever it
-    /// keeps files. <see cref="SaveMode.Incremental"/> keeps every signature
+    /// keeps files. The viewer doesn't hear whether you stored them, so the
+    /// document keeps its unsaved changes; <see cref="SaveDocumentAsync"/>
+    /// clears them. <see cref="SaveMode.Incremental"/> keeps every signature
     /// valid; <see cref="SaveMode.Rewrite"/> writes a smaller file without the
     /// revision history, and a signed document refuses it with
     /// <c>permission-denied</c>. Needs <c>doc.download</c> in the scope.

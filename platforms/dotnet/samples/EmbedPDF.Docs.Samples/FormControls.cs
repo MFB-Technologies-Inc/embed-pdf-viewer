@@ -118,13 +118,17 @@ public static class FormControls
             await shownNow.Task;
         }
 
-        /// <summary>Call it when the text box loses the cursor.</summary>
+        /// <summary>Call it when the text box loses the cursor, from the event itself: the next box's EnterAsync comes after it.</summary>
         public async Task LeaveAsync(string typed)
         {
             int left = visit;
+            // Start both before the first await, so that they reach the form in this order and ahead of the next
+            // box's EnterAsync. A blur told after that focus counts as the person's, also when a script moved the cursor.
+            var written = typed != shown ? WriteAsync(typed) : Task.CompletedTask;
+            var told = item is { } field ? form.NotifyWidgetEventAsync(field.FieldRef, widget, FormWidgetEvent.Blur) : Task.CompletedTask;
             try
             {
-                if (typed != shown) await WriteAsync(typed);
+                await Task.WhenAll(written, told);
             }
             finally
             {
@@ -132,7 +136,6 @@ public static class FormControls
                 if (left == visit)
                 {
                     editing = false;
-                    if (item is { } field) await form.NotifyWidgetEventAsync(field.FieldRef, widget, FormWidgetEvent.Blur);
                     // The field may have refused the text or cut it, so show what it holds now.
                     await ShowAsync();
                 }

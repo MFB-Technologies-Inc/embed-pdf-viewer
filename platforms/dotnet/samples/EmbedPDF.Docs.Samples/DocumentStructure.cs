@@ -257,6 +257,10 @@ public static class DocumentStructure
                 Console.WriteLine($"not opened: {web.Value}");
                 break;
 
+            // Your viewer platform has the address, so don't open it again.
+            case LinkActivation.OpenedUri:
+                break;
+
             // Without the stage plugin nothing scrolls, and going there is up to you.
             case LinkActivation.Destination:
                 if (await outline.GetItemAsync(clicked) is { Target: PageLinkTarget.GoTo target })

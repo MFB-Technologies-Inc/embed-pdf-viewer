@@ -69,7 +69,16 @@ public enum SyncDropReason
 /// <summary>A record <see cref="DocumentSync.Client.ApplyAsync"/> left out, and why.</summary>
 /// <param name="Record">The record as it was given.</param>
 /// <param name="Reason">Why it was left out.</param>
-public sealed record SyncDrop(SyncRecord Record, SyncDropReason Reason);
+public sealed record SyncDrop(SyncRecord Record, SyncDropReason Reason)
+{
+    /// <summary>
+    /// The user id of the author the record was applied as
+    /// (<see cref="SyncApplyOptions.Author"/>), or <see langword="null"/> when it
+    /// was applied without one. A record that waited is reported by a later
+    /// call, so this can be another author than that call's.
+    /// </summary>
+    public string? AuthorId { get; init; }
+}
 
 /// <summary>What one apply did with its records.</summary>
 /// <param name="Applied">The records it wrote.</param>
@@ -856,7 +865,7 @@ internal static partial class Ffi
 
     internal static SyncApplyResult ToPublic(GH.SyncApplyResult r) => new(
         ToPublic(r.Applied), ToPublic(r.Waiting), ToPublic(r.KeptAside), ToPublic(r.Superseded),
-        [.. r.Dropped.Select(d => new SyncDrop(ToPublic(d.Record), ToPublic(d.Reason)))]);
+        [.. r.Dropped.Select(d => new SyncDrop(ToPublic(d.Record), ToPublic(d.Reason)) { AuthorId = d.AuthorId })]);
 
     internal static GH.SyncApplyOptions ToFfi(SyncApplyOptions o) => new(
         o.Author is { } a ? new GH.SyncAuthor(

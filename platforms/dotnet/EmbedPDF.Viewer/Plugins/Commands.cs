@@ -341,7 +341,7 @@ public sealed class CommandsCapability : IDisposable
 internal sealed class StandardCommandsAdapter(IStandardCommandsPlatform app, KernelMark mark, ILogger logger) : GH.StandardCommandsPlatform
 {
     public void SaveFile(byte[] bytes, string fileName, string contentType) =>
-        KernelCallback.Run(mark, logger, "A commands platform's SaveFile", () => app.SaveFile(bytes, fileName, contentType));
+        KernelCallback.RunOrFail(mark, () => app.SaveFile(bytes, fileName, contentType));
 
     public void CopyText(string text, GH.StandardCommandCompletion completion) => Copy(() => app.CopyTextAsync(text), completion);
 
@@ -386,22 +386,33 @@ public sealed partial class PdfViewer
     /// The clipboard and file parts of the standard commands
     /// (<see cref="PdfViewerOptions.StandardCommands"/>), read when a command
     /// runs. With <see langword="null"/>, a copy fails with
-    /// <see cref="PdfErrorCode.InvalidInput"/>, and <c>document:download</c> and
-    /// <c>snapshot:save</c> with <see cref="PdfErrorCode.Unsupported"/>.
+    /// <see cref="PdfErrorCode.InvalidInput"/>. <c>document:download</c> and
+    /// <c>snapshot:save</c> then go to the <see cref="IViewerFileSaver"/> of
+    /// <see cref="SetPlatform"/>, and fail with
+    /// <see cref="PdfErrorCode.Unsupported"/> without one.
     /// Throws <see cref="PdfErrorCode.InstanceClosed"/> after disposal. The
     /// viewer holds the platform until it is replaced or the viewer is
     /// disposed, so one that captures the viewer or a capability keeps an
     /// abandoned viewer from being collected; dispose the viewer, or keep the
     /// viewer out of it.
     /// </summary>
-    public void SetCommandsPlatform(IStandardCommandsPlatform? platform)
+    public void SetCommandsPlatform(IStandardCommandsPlatform? platform) => SetCommandsPlatform(platform, savesFiles: true);
+
+    /// <summary>
+    /// <see cref="SetCommandsPlatform(IStandardCommandsPlatform?)"/>, for the
+    /// clipboard alone when <paramref name="savesFiles"/> is
+    /// <see langword="false"/>: files then go to the
+    /// <see cref="IViewerFileSaver"/> of <see cref="SetPlatform"/>, and
+    /// <see cref="IStandardCommandsPlatform.SaveFile"/> is never called.
+    /// </summary>
+    public void SetCommandsPlatform(IStandardCommandsPlatform? platform, bool savesFiles)
     {
         NativeRuntime.EnsureLoaded();
         ThrowIfClosed();
         var adapter = platform is null ? null : new StandardCommandsAdapter(platform, Mark, Logger);
         try
         {
-            host.SetCommandsPlatform(adapter);
+            host.SetCommandsPlatform(adapter, savesFiles);
         }
         catch (ObjectDisposedException)
         {

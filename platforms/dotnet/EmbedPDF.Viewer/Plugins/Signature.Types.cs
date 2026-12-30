@@ -112,8 +112,8 @@ public sealed record SignatureModifications(SignatureModificationsVerdict Verdic
 public sealed record SignaturePending(string SigningId, FormFieldRef Field);
 
 /// <summary>prepare_signature's input: sign's, plus the CMS profile and digest the external signer will use.</summary>
-/// <param name="Field">The field.</param>
-public sealed record SignaturePrepareInput(FormFieldRef Field)
+/// <param name="Field">The field to sign, or <see langword="null"/> to sign the document with no field of yours: the engine makes one that shows nowhere, and <see cref="SignaturePrepared.Field"/> names it. That needs <c>doc.sign</c> and takes no <see cref="Mark"/>.</param>
+public sealed record SignaturePrepareInput(FormFieldRef? Field = null)
 {
     /// <summary>The mark.</summary>
     public SignatureMark? Mark { get; init; }
@@ -142,7 +142,11 @@ public sealed record SignaturePrepareInput(FormFieldRef Field)
 /// <param name="SubFilter">The sub filter.</param>
 /// <param name="ExpectedVersion">What complete_signature must present.</param>
 /// <param name="ExpiresAt">The expires at.</param>
-public sealed record SignaturePrepared(string SigningId, ReadOnlyMemory<byte> Digest, string Algorithm, IReadOnlyList<long> ByteRange, long ContentsSizeBytes, string SubFilter, SignatureVersionRef ExpectedVersion, string? ExpiresAt);
+public sealed record SignaturePrepared(string SigningId, ReadOnlyMemory<byte> Digest, string Algorithm, IReadOnlyList<long> ByteRange, long ContentsSizeBytes, string SubFilter, SignatureVersionRef ExpectedVersion, string? ExpiresAt)
+{
+    /// <summary>The field made for a signing prepared with no <see cref="SignaturePrepareInput.Field"/>; <see langword="null"/> when you named one.</summary>
+    public FormFieldRef? Field { get; init; }
+}
 
 /// <summary>One saved revision: the byte prefix [0, end).</summary>
 /// <param name="Index">0 is the original document.</param>
@@ -216,9 +220,16 @@ public sealed record SignatureSettingsPatch
 }
 
 /// <summary>sign's input.</summary>
-/// <param name="Field">The field.</param>
-public sealed record SignatureSignInput(FormFieldRef Field)
+/// <param name="Field">The field to sign, or <see langword="null"/> to sign the document with no field of yours: the engine makes one that shows nowhere, and <see cref="SignatureCompletion.Signature"/> names it. That needs <c>doc.sign</c> and takes no <see cref="Mark"/>.</param>
+public sealed record SignatureSignInput(FormFieldRef? Field = null)
 {
+    /// <summary>
+    /// What the signer states inside the signature beside the key, such as an
+    /// email address. They belong to the signer of this call, so give the call
+    /// one too, else it throws <see cref="PdfErrorCode.InvalidInput"/>; the
+    /// viewer's own signer has its claims from <see cref="PdfViewer.SetSigner(ISignatureSigner?, ISignatureClaimsProvider?)"/>.
+    /// </summary>
+    public ISignatureClaimsProvider? Claims { get; init; }
     /// <summary>The artwork drawn into the field; <see langword="null"/> signs with no appearance.</summary>
     public SignatureMark? Mark { get; init; }
     /// <summary>The signer.</summary>
@@ -240,6 +251,13 @@ public sealed record SignatureSignInput(FormFieldRef Field)
 /// </summary>
 public sealed record SignatureFinishOptions
 {
+    /// <summary>
+    /// What the signer states inside the signature beside the key, such as an
+    /// email address. They belong to the signer of this call, so give the call
+    /// one too, else it throws <see cref="PdfErrorCode.InvalidInput"/>; the
+    /// viewer's own signer has its claims from <see cref="PdfViewer.SetSigner(ISignatureSigner?, ISignatureClaimsProvider?)"/>.
+    /// </summary>
+    public ISignatureClaimsProvider? Claims { get; init; }
     /// <summary>The signature field to sign; <see langword="null"/> is the first one in document order that you may sign and haven't signed.</summary>
     public FormFieldRef? Field { get; init; }
     /// <summary>The signer.</summary>
@@ -405,7 +423,20 @@ public sealed record SignatureValidationInfoCounts(int Certificates, int OcspRes
 /// <param name="Timestamp">The signature's own RFC 3161 timestamp, when it carries one.</param>
 /// <param name="LongTerm">Whether the file alone lets a reader check it with no network.</param>
 /// <param name="Qualification">Whether it is a qualified electronic signature or seal in EU law. <see langword="null"/> when no source of trust can answer it, which is always so on this platform: no native source reads the EU's lists.</param>
-public sealed record SignatureVerdict(SignatureInfo Signature, SignatureIntegrity Integrity, SignatureCryptography Cryptography, SignatureTrustStatus Trust, string? TrustReason, SignatureTrustProblem? TrustProblem, SignatureTrustSource? TrustedThrough, IReadOnlyList<SignatureTrustSourceGap> TrustGaps, IReadOnlyList<ReadOnlyMemory<byte>>? Path, string? SignerName, SignatureValidationTime ValidationTime, SignatureModifications Modifications, SignatureSummary Summary, SignatureSummary PersistedSummary, bool InvalidationPredicted, SignatureSummary ShownSummary, SignatureRevocationStatus Revocation, bool RevocationAnswered, string? RevocationReason, SignatureTimestampVerdict? Timestamp, SignatureLongTermVerdict LongTerm, SignatureQualification? Qualification);
+public sealed record SignatureVerdict(SignatureInfo Signature, SignatureIntegrity Integrity, SignatureCryptography Cryptography, SignatureTrustStatus Trust, string? TrustReason, SignatureTrustProblem? TrustProblem, SignatureTrustSource? TrustedThrough, IReadOnlyList<SignatureTrustSourceGap> TrustGaps, IReadOnlyList<ReadOnlyMemory<byte>>? Path, string? SignerName, SignatureValidationTime ValidationTime, SignatureModifications Modifications, SignatureSummary Summary, SignatureSummary PersistedSummary, bool InvalidationPredicted, SignatureSummary ShownSummary, SignatureRevocationStatus Revocation, bool RevocationAnswered, string? RevocationReason, SignatureTimestampVerdict? Timestamp, SignatureLongTermVerdict LongTerm, SignatureQualification? Qualification)
+{
+    /// <summary>
+    /// What the signer states inside the signature, such as an email address.
+    /// They are the signer's own words and not verified: the signature proves
+    /// that the key signed them, and nothing checks that they are true. Label
+    /// them so wherever you show them. Empty when there are none, or when
+    /// <see cref="ClaimedAttributesProblem"/> says why they can't be read.
+    /// </summary>
+    public IReadOnlyList<SignatureClaimedAttribute> ClaimedAttributes { get; init; } = [];
+
+    /// <summary>Why <see cref="ClaimedAttributes"/> can't be read, or <see langword="null"/>.</summary>
+    public SignatureClaimedAttributesProblem? ClaimedAttributesProblem { get; init; }
+}
 
 /// <summary>What a signing candidate was built on.</summary>
 /// <param name="BaseSha256">The base sha256.</param>
