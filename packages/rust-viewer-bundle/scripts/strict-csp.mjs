@@ -6,7 +6,7 @@
  * viewer's check needs.
  */
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -14,16 +14,21 @@ const here = dirname(fileURLToPath(import.meta.url));
 const dist = resolve(here, '../dist');
 const viewer = resolve(here, '../../viewer/main');
 const place = resolve(viewer, 'dist');
+/** Names the copy as this script's, so a run that was interrupted leaves nothing in the way. */
+const mark = resolve(place, '.rust-viewer-bundle');
 
 if (!existsSync(resolve(dist, 'index.js'))) {
   throw new Error('no dist/index.js here: run `pnpm run build:all` first');
 }
+if (existsSync(mark)) rmSync(place, { recursive: true });
 if (existsSync(place)) {
   throw new Error(`${place} exists: move the viewer's own build away, this check needs its place`);
 }
 
 let status = 1;
 try {
+  mkdirSync(place);
+  writeFileSync(mark, '');
   cpSync(dist, place, { recursive: true });
   writeFileSync(
     resolve(place, 'embedpdf.js'),
