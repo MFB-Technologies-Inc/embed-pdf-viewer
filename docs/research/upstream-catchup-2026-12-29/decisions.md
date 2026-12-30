@@ -57,4 +57,25 @@ has changed since. We linked the payload with `scripts/link-wasm-payload.sh` fro
 `16ed1595a1f74815` give (`e893cbc1...`), so PDFium is the same and only the Rust core is newer.
 
 The cost: a linked payload has no `.payload-source` marker, so `fetch-payload.sh` never replaces it.
-Whoever changes the runtime or `crates/epdf-engine` has to run the script again.
+Whoever changes the runtime or `crates/epdf-engine` has to run the script again. Since CU-M that is
+`scripts/wasm-payload.sh` (CU-M-D1).
+
+### CU-M-D1: one script links the wasm payload, and it needs `CARGO_TARGET_DIR`
+
+CU-C0 and CU-R each had one. We kept `scripts/wasm-payload.sh`, because it links the local slices the
+rest of this catch-up needs, and deleted `link-wasm-payload.sh`; it is in the history at `105e7b5773`.
+The one we kept now deletes the old payload first, `wasm-inline.js` included. The cost: until
+`@embedpdf/engine-runtime` is built again, that file is missing.
+
+### CU-M-D2: unpacked headers are touched
+
+`fetch-libpdfium.sh` unpacks with the archive's file times. `crates/pdfium-sys/build.rs` runs again
+only when a header is newer than its last run, so a slice packed before that run leaves the old
+bindings in place without a word. `scripts/wasm-payload.sh` and `scripts/native-runtime.sh` touch the
+headers after unpacking. `tar -m` in `fetch-libpdfium.sh` would fix it for everybody, but that file is
+part of the payload hash, so the change belongs with a release and not here.
+
+### CU-M-D3: the lockfile starts from upstream's
+
+`pnpm install --lockfile-only` on the fork's old lockfile picked `svelte` 5.63.1, which neither side
+had locked. On upstream's it adds only the fork's own tooling. We committed the second one.
