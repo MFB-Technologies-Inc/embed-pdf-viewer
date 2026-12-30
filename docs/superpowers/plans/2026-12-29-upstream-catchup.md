@@ -14,6 +14,7 @@
 
 - Everything that can run in a dev container runs there. The Mac runs only Swift, Xcode, simulators, the Android emulator, the Apple PDFium slices and the osx `validate.sh` rows. Node tooling never runs on the Mac.
 - `(container)` below means `docker exec -w <worktree> embed-pdf-catchup1229 bash -lc '<command>'`. `(Mac)` is the host. Heavy builds go through `heavy-build.sh`.
+- Use an arm64 container for all work that can run in one. An amd64 container is a fallback for a single step whose tools exist only for x86_64 Linux, or that was tried on arm64 and failed; the task's report names the step and the reason. Everything around that step stays on arm64.
 - Don't touch the containers `docs-android`, `docs-dotnet` and `sig-bugs`: other jobs own them.
 - No push, merge to a remote, fast-forward of plugins, pull request or release without the maintainer's approval for that action. Never force-push. Push only to `fork`. `research/multi-platform-rust-core-impl` is frozen and is never touched.
 - Behaviour under `packages/**` stays as upstream wrote it. The exceptions are `packages/core-wasm`, `packages/rust-viewer-bundle` and the divergences already approved. A new divergence goes in `docs/research/upstream-catchup-2026-12-29/decisions.md`.
@@ -79,7 +80,7 @@ If upstream `main` moves before CU-M, keep this target. A later commit is the ne
 
 ## Decisions
 
-These need the maintainer's answer before the task named. The plan is written as if each recommendation is accepted.
+The maintainer accepted all five recommendations on 2026-12-29, and chose subagent-driven execution.
 
 **D-1. Drop the fork's print-policy check (before CU-M).** The fork checks the print policy row before calling the app's print adapter ([`5462de7d99`](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/commit/5462de7d99), [`253bca66b2`](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/commit/253bca66b2)). #1324 now applies that row on the kernel printer's path and leaves the deprecated adapter every request on purpose, as its test "leaves the document's handler alone: it gets every request and decides itself" says for alerts and page moves. We recommend taking upstream's side and removing the check, its test and its Rust half. The cost: a native app has no kernel printer, so a script's `print()` reaches its handler even when its policy says `block`, and the handler has to look at `context.origin` itself. If that isn't acceptable, keep the check in Rust only and record the divergence.
 
@@ -124,7 +125,7 @@ The engine, signature-core and kernel tracks touch different crates and run side
 
 - [ ] **Step 1:** From `e7735d3929`, merge `66a4f21c7` with `--no-ff`. Expected: no conflicts, `fork-ledger.md` auto-merged. Read the merged ledger: every fork patch still has its row.
 - [ ] **Step 2:** Run `ensure-deps.sh` for the changed `DEPS` (4 lines, #165) and check that every fork patch, `system-lto.patch` included, applies to the rolled tree.
-- [ ] **Step 3:** Copy `docs/research/upstream-catchup-2026-12-18/scripts/build-c1218.sh` to `build-c1229.sh` with the new names, and build linux-arm64, wasm32 and wasm32-eh in a throwaway container. Build ios-arm64, ios-sim-arm64 and darwin-static-arm64 on the Mac with `apple-slice-mac.sh`.
+- [ ] **Step 3:** Copy `docs/research/upstream-catchup-2026-12-18/scripts/build-c1218.sh` to `build-c1229.sh` with the new names, and build linux-arm64, wasm32 and wasm32-eh in a throwaway `debian:trixie` container for linux/arm64. Use linux/amd64 only for a slice whose toolchain fails there. Build ios-arm64, ios-sim-arm64 and darwin-static-arm64 on the Mac with `apple-slice-mac.sh`.
 - [ ] **Step 4:** Compare exports with `lib-exports.sh` and `public-protos.py`. Expected: exactly one added export, `EPDFForm_CreateMergedField`, and none removed.
 - [ ] **Step 5:** Run `runtime-verify.sh`. Write the sync record and commit in that repository's style.
 
@@ -377,7 +378,7 @@ DocumentEvent::IdChanged { document_id: String, previous_document_id: String }
 
 ### Tasks CU-KT, CU-NET, CU-SW: The three wrappers
 
-They run side by side after CU-I, each in its own worktree: Kotlin in a second container on `embedpdf-dev:amd64` (`embed-pdf-catchup1229-android`), .NET in the main container with the osx rows on the Mac, Swift on the Mac.
+They run side by side after CU-I, each in its own worktree: Kotlin in the arm64 container for the Rust build, binding generation, sources, coverage check and any Gradle task that runs there, with a second container on `embedpdf-dev:amd64` (`embed-pdf-catchup1229-android`) only for the steps that need the x86_64 Android SDK or NDK, .NET in the main container with the osx rows on the Mac, Swift on the Mac.
 
 | | Kotlin | .NET | Swift |
 |---|---|---|---|
@@ -391,7 +392,7 @@ Each does the same steps:
 - [ ] **Step 1:** Write failing tests for: a save that is stored, cancelled and thrown; a picked file; a link opened through the platform; an alert; signing with no field; an email claim read back; `reveal`; the changed-id event; `authorId` on a drop; and one existing `ActionUiHandler` app that installs nothing new.
 - [ ] **Step 2:** Wrap the surface from CU-H. Cancelling the task or token cancels the save until the file is handed over. The platform's `support` is worked out by the wrapper from what the app implements, so an app never fills it in.
 - [ ] **Step 3:** Update the guides and API comments for the new members, state the unverified nature of claims, and correct text that says actions need an adapter to open a link.
-- [ ] **Step 4:** Run the wrapper's whole suite, its coverage check and its docs build. Android's `docs.sh` runs in the amd64 container, Apple's on the Mac. Commit.
+- [ ] **Step 4:** Run the wrapper's whole suite, its coverage check and its docs build. Android's `docs.sh` is tried on arm64 first and falls back to the amd64 container, and Apple's runs on the Mac. Commit.
 
 ### Approval gate
 
