@@ -284,6 +284,27 @@ fn a_scripts_print_reaches_the_adapter_whatever_the_print_rule_says() {
     assert!(reported.borrow().is_empty(), "{:?}", reported.borrow());
 }
 
+/// A click runs the start-up scripts ahead of its own. The adapter gets both
+/// prints with the click's origin, so only the phase tells them apart.
+#[test]
+fn a_start_up_scripts_print_during_a_click_reaches_the_adapter_in_the_boot_phase() {
+    use epdf_plugin_actions::ActionOrigin::User;
+    let sandbox: Rc<dyn ScriptSandbox> =
+        Rc::new(PrintingSandbox { log: Rc::default(), boot: vec![ScriptUiEffect::Print] });
+    let factory: ScriptSandboxFactory = Rc::new(move || Promise::resolved(sandbox.clone()));
+    let viewer = Viewer::new(scripting(Some(factory)));
+    let actions = viewer.open("scripted");
+    let prints = Rc::new(RefCell::new(Vec::new()));
+    let _adapter = actions.set_ui_adapter(Some(print_adapter(&prints)));
+    let _ = actions.execute(script("this.print()"), context("user"), None);
+    rt::run_until_stalled();
+    assert_eq!(
+        prints.take(),
+        [ScriptPhase::Boot, ScriptPhase::User]
+            .map(|phase| Some(ActionUiContext { origin: User, phase }))
+    );
+}
+
 /// The document's own print action follows the rule: the walk applies it.
 #[test]
 fn the_named_print_verb_follows_the_print_rule() {

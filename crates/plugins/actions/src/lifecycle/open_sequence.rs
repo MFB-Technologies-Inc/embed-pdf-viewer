@@ -141,7 +141,9 @@ impl ActionsCapability {
     /// Install the app's handlers for this document. A handler wins over the
     /// function the app gave the viewer and over the viewer's own way; one
     /// left out goes on to them. With several adapters, the newest that has a
-    /// handler runs it, and the disposer takes out this adapter alone.
+    /// handler runs it, and the disposer takes out this adapter alone. An
+    /// adapter nobody takes out stays until the document closes, and gets
+    /// what the newer ones leave out.
     ///
     /// `None` takes out all of them and turns the viewer's own way off for
     /// this document: no website, no message, no script that goes to a page.

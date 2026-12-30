@@ -953,17 +953,22 @@ pub type ActionExecutor =
 #[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 #[serde(rename_all = "camelCase")]
 pub enum ScriptPhase {
-    /// A document-level script run while the document opens.
+    /// One of the document's own start-up scripts. They run once, before the first script that
+    /// runs, so a click can start them. What they ask for is never the user's, whatever the
+    /// origin beside this phase says.
     Boot,
     /// Any other script.
     User,
 }
 
 /// Origin and phase context every script-produced UI request carries.
+///
+/// The user asked for it only when `origin` is `User` and `phase` is `User`. A start-up script
+/// that a click started comes as `User` and `Boot`, and the document asked for that by itself.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct ActionUiContext {
-    /// Why the script ran.
+    /// What started the script, or for a start-up script, the script it ran ahead of.
     pub origin: ActionOrigin,
     /// Which kind of script it is.
     pub phase: ScriptPhase,
@@ -1000,9 +1005,11 @@ pub struct ActionUiAdapter {
     /// The Named Print verb and script `print()`, where the kernel has no
     /// printer. The context is `None` for the verb, which the `print` rule
     /// already let through. Every script's request comes here whatever that
-    /// rule says, so look at the context's `origin`.
+    /// rule says. The user asked only when the context's `origin` and `phase`
+    /// are both `User`.
     pub print: Option<Rc<dyn Fn(Option<&ActionUiContext>) -> Result<(), Error>>>,
-    /// Shows a script's message, also one nobody asked for.
+    /// Shows a script's message, also one nobody asked for. The user's own
+    /// action led to it only when `origin` and `phase` are both `User`.
     pub alert: Option<Rc<dyn Fn(&str, &AlertOptions) -> Result<(), Error>>>,
     /// A script's `this.pageNum = n`, zero-based.
     pub goto_page: Option<Rc<dyn Fn(f64, &ActionUiContext) -> Result<(), Error>>>,

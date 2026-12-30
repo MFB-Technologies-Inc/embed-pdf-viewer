@@ -67,7 +67,8 @@ pub struct ActionUriOptions {
 /// What a script alert carries.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct ActionAlertOptions {
-    /// Why the script ran.
+    /// What started the script, or for a start-up script, the script it ran
+    /// ahead of.
     pub origin: ActionOrigin,
     /// Which kind of script it is.
     pub phase: ScriptPhase,
@@ -101,10 +102,14 @@ pub trait ActionUiHandler: Send + Sync {
     /// Print the document. `context` is absent for the document's own print
     /// action, which the `print` rule already let through. A script's
     /// `print()` always arrives, whatever that rule says, also one nobody
-    /// asked for: look at `context.origin` before you print.
+    /// asked for. The user asked only when `context.origin` and
+    /// `context.phase` are both `User`: a start-up script that a click
+    /// started comes with the origin `User` and the phase `Boot`.
     fn print(&self, context: Option<ActionUiContext>) -> Result<(), HostError>;
-    /// Show a script's alert with `message`, also one nobody asked for:
-    /// `options.origin` says what started the script.
+    /// Show a script's alert with `message`, also one nobody asked for. The
+    /// user's own action led to it only when `options.origin` and
+    /// `options.phase` are both `User`: a start-up script that a click
+    /// started comes with the origin `User` and the phase `Boot`.
     fn alert(&self, message: String, options: ActionAlertOptions) -> Result<(), HostError>;
     /// `page` is what the script asked for, zero-based and unchecked.
     fn goto_page(&self, page: f64, context: ActionUiContext) -> Result<(), HostError>;
@@ -318,6 +323,11 @@ impl ActionsHandle {
     /// Install the app's UI for this document. With several, the newest that
     /// implements a member runs it, and `unregister` takes out this one alone.
     /// Installing one releases an `auto` open sequence.
+    ///
+    /// A new handler doesn't replace the one before. That one stays until it
+    /// is unregistered or the document closes, and gets what the newer one
+    /// doesn't implement: after a handler with `alert: false`, alerts still
+    /// go to the old one. To replace a handler, unregister it first.
     ///
     /// `None` takes out all of them, and turns the viewer's own way off for
     /// this document until the registration it returns is unregistered.
