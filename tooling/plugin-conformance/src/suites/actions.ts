@@ -2935,7 +2935,7 @@ const surfaceCases: ScenarioCase[] = [
   {
     name: 'surface-ui-effects',
     covers:
-      'alert (with and without a title), gotoPage and print reach the adapter with the origin and phase; an adapter without alert or gotoPage ignores them; diagnostics and the error reach the script hooks.',
+      'alert (with and without a title), gotoPage and print reach the adapter with the origin and phase; when the newest adapter has no alert or goToPage, the one before it gets them; diagnostics and the error reach the script hooks.',
     plugins: current.plugins(OFF),
     engine: current.engineWith(),
     steps: [
@@ -2968,7 +2968,7 @@ const surfaceCases: ScenarioCase[] = [
   {
     name: 'surface-refusals',
     covers:
-      'No adapter is a no-adapter diagnostic; a print without doc.print is withheld with ui-effect-suppressed; a print during a document print event is suppressed as reentrant.',
+      'With no adapter and no platform a message shows nowhere and nothing is reported; a print without doc.print is withheld with ui-effect-suppressed; a print during a document print event is suppressed as reentrant.',
     plugins: current.plugins(OFF),
     engine: {
       documents: {
