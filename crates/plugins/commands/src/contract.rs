@@ -84,10 +84,10 @@ impl CommandCtx {
         self.signal.as_ref()
     }
 
-    /// `get`, erased. A non-empty document binds document-scoped tokens to
-    /// it (`ctx.forDocument`); an empty or absent one resolves as the
-    /// plugin's own context does (`ctx.get`), against the active document.
-    /// Workspace tokens resolve either way.
+    /// `get`, erased: a capability as the command's document sees it
+    /// (`ctx.forDocument`), open or not. An empty string is an id too.
+    /// Without a document it resolves as the plugin's own context does
+    /// (`ctx.get`).
     ///
     /// A derivation context answers from the capabilities it found, and
     /// looks again only for one it didn't find, for the error.
@@ -114,8 +114,8 @@ impl CommandCtx {
 
     fn look_up(&self, token: &AnyToken) -> Result<Rc<dyn Any>, Error> {
         match self.document_id.as_deref() {
-            Some(target) if !target.is_empty() => self.ctx.for_document_any(token, target),
-            _ => self.ctx.get_any(token),
+            Some(target) => self.ctx.for_document_any(token, target),
+            None => self.ctx.get_any(token),
         }
     }
 

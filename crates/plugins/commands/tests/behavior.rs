@@ -10,10 +10,12 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use epdf_kernel::print::{HostPrinter, PrintSheet, StageOptions, StagedPrint};
 use epdf_kernel::rt::Resolver;
 use epdf_kernel::signal::AbortSignal;
 use epdf_kernel::{
-    AnyPlugin, Error, Kernel, KernelOptions, OpenOptions, OpenSource, Promise, Unsubscribe, rt,
+    AnyPlugin, DOCUMENTS, Error, Kernel, KernelOptions, OpenOptions, OpenSource, Promise,
+    Unsubscribe, rt,
 };
 use epdf_plugin_commands::*;
 use epdf_plugin_i18n::{I18nConfig, Locale, i18n_plugin_warning_to};
@@ -542,8 +544,8 @@ fn reads_keep_their_identity_until_an_input_changes() {
     assert!(Rc::ptr_eq(&list, &rig.commands.list_commands(None).unwrap()));
     assert!(Rc::ptr_eq(&ids, &rig.commands.list_command_ids().unwrap()));
     assert!(Rc::ptr_eq(&shortcuts, &rig.commands.list_shortcuts().unwrap()));
-    // `""` is the active document's key, as no document.
-    assert!(Rc::ptr_eq(&list, &rig.commands.list_commands(Some("")).unwrap()));
+    // `""` is an id, not the active document.
+    assert!(!Rc::ptr_eq(&list, &rig.commands.list_commands(Some("")).unwrap()));
 
     // A derivation's answer changes that command and the list, not the ids,
     // once the store changes: derivations are asked once per store change.
@@ -777,6 +779,123 @@ fn a_document_scope_is_what_a_call_without_a_document_is_for() {
     // A weak handle keeps the scope.
     let weak = scoped.downgrade().upgrade().unwrap();
     assert!(weak.can_execute("go", None).unwrap());
+}
+
+// ts: packages/plugin/commands/test/commands.plugin.test.ts:248
+#[test]
+fn gives_the_same_objects_while_someone_holds_one_for_an_id_that_is_open_or_not() {
+    let add_note = CommandDef { enabled: Some(derivation(true)), ..def("add-note") };
+    let documents = json!({ "open": document(json!("*")), "closed": document(json!("*")) });
+    let rig = rig_with(Some(config(vec![add_note])), Vec::new(), documents);
+    rig.open("open");
+    rig.open("closed");
+    settle(&rig.kernel.documents().close("closed")).unwrap();
+    let commands = &rig.commands;
+    for id in [None, Some("open"), Some("closed"), Some("never"), Some("")] {
+        let resolve = || commands.resolve_command("add-note", id).unwrap().unwrap();
+        let (resolved, listed) = (resolve(), commands.list_commands(id).unwrap());
+        let ids = commands.list_command_ids().unwrap();
+        let expect_same = || {
+            assert!(Rc::ptr_eq(&resolve(), &resolved), "{id:?}");
+            assert!(Rc::ptr_eq(&commands.list_commands(id).unwrap(), &listed), "{id:?}");
+            assert!(Rc::ptr_eq(&commands.list_command_ids().unwrap(), &ids), "{id:?}");
+        };
+        expect_same();
+        // Every command is asked again.
+        commands.update_settings(&CommandsConfig {
+            app_state: Some(json!({})),
+            ..CommandsConfig::default()
+        });
+        expect_same();
+    }
+    let of = |id| commands.resolve_command("add-note", id).unwrap().unwrap();
+    assert!(!Rc::ptr_eq(&of(Some("")), &of(None)), "an empty string is an id");
+}
+
+struct NoDocuments;
+impl DocumentCommandsPlatform for NoDocuments {
+    fn save_file(&self, _: Value, _: String, _: String) {
+        unreachable!("nothing is downloaded")
+    }
+}
+
+struct QuietPrinter;
+impl HostPrinter for QuietPrinter {
+    fn stage(&self, _: Vec<PrintSheet>, _: StageOptions) -> Promise<Rc<dyn StagedPrint>> {
+        unreachable!("nothing is printed")
+    }
+}
+
+/// The document's commands go by what `can_download()` and `can_print()` say
+/// of their document: on for an open one, off before it opens, once it closed,
+/// and for an id no document has.
+#[test]
+fn a_document_is_downloaded_and_printed_only_while_it_is_open() {
+    rt::reset();
+    let documents = json!({ "a": document(json!("*")), "b": document(json!("*")) });
+    let kernel = Kernel::new(
+        Rc::new(AsEngine(FakeEngine::new(json!({ "documents": documents })))),
+        vec![commands_plugin(None)],
+        KernelOptions { printer: Some(Rc::new(QuietPrinter)), ..KernelOptions::default() },
+    )
+    .unwrap();
+    settle(&kernel.start()).unwrap();
+    let commands = kernel.capability(&COMMANDS, None).unwrap();
+    commands
+        .register_commands(
+            create_document_commands(Rc::new(NoDocuments)).into_iter().map(Rc::new),
+            RegisterCommandOptions::default(),
+        )
+        .unwrap();
+    let rig = Rig { kernel, commands, reports: Rc::default() };
+    for command in ["document:download", "document:print"] {
+        let can = |id: Option<&str>| rig.commands.can_execute(command, id).unwrap();
+        rig.open("b");
+        let opening = rig.kernel.documents().open(
+            OpenSource::Input(json!({ "kind": "bytes", "id": "a", "bytes": { "$bytes": "" } })),
+            OpenOptions { activate: Some(false), ..OpenOptions::default() },
+        );
+        assert!(!can(Some("a")), "{command} while it opens");
+        settle(&opening).unwrap();
+        assert!(can(Some("a")) && can(None), "{command}");
+
+        settle(&rig.kernel.documents().close("a")).unwrap();
+        for id in ["a", "never", ""] {
+            assert!(!can(Some(id)), "{command} of {id:?}");
+            let options =
+                ExecuteOptions { document_id: Some(id.into()), ..ExecuteOptions::default() };
+            let ran = settle(&rig.commands.execute(command, options)).unwrap();
+            assert!(matches!(ran, ExecuteResult::Rejected { .. }), "{command} of {id:?}");
+        }
+        let in_a = rig.kernel.capability(&COMMANDS, Some("a")).unwrap();
+        assert!(!in_a.can_execute(command, None).unwrap());
+        assert!(can(None), "{command} of the active document");
+        settle(&rig.kernel.documents().close("b")).unwrap();
+        assert!(!can(None), "{command} with nothing open");
+    }
+}
+
+// ts: packages/core/main/test/commands.test.ts:41
+#[test]
+fn has_nothing_to_download_or_print_without_the_documents() {
+    let context: Rc<RefCell<Option<CommandCtx>>> = Rc::default();
+    let kept = context.clone();
+    let rig = rig(config(vec![CommandDef {
+        run: Some(Rc::new(move |c| {
+            *kept.borrow_mut() = Some(c.clone());
+            Ok(None)
+        })),
+        ..def("keep")
+    }]));
+    settle(&rig.commands.execute("keep", ExecuteOptions::default())).unwrap();
+    // A context finds no capability once its kernel has gone.
+    settle(&rig.kernel.destroy()).unwrap();
+    let context = context.borrow().clone().expect("the run's context");
+    assert_eq!(context.document_id(), None);
+    assert!(context.try_get(&DOCUMENTS).is_none());
+    for command in create_document_commands(Rc::new(NoDocuments)) {
+        assert!(!command.enabled.unwrap()(&context).unwrap(), "{}", command.id);
+    }
 }
 
 #[test]

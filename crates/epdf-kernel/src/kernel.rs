@@ -1795,17 +1795,13 @@ impl Inner {
         let Some(provider) = self.plan.provider_of(token).cloned() else {
             return Err(Error::new(format!("No capability \"{}\".", token.name())));
         };
-        let id = match document_id {
-            Some(id) => id.to_string(),
-            None => match self.store.core().active_id.clone() {
-                Some(id) => id,
-                None => {
-                    return Err(Error::new(format!(
-                        "Capability \"{}\" requires an active document.",
-                        token.name()
-                    )));
-                }
-            },
+        let id = document_id.map(str::to_string).or_else(|| self.store.core().active_id.clone());
+        // `if (!id)`: an empty id never names a document here.
+        let Some(id) = id.filter(|id| !id.is_empty()) else {
+            return Err(Error::new(format!(
+                "Capability \"{}\" requires an active document.",
+                token.name()
+            )));
         };
         let Some(session) = self.sessions.borrow().get(&id) else {
             return Err(Error::new(format!(

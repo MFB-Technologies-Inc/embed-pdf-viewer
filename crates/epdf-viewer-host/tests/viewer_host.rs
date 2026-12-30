@@ -3662,6 +3662,22 @@ fn document_download_hands_the_platform_the_file() {
 }
 
 #[test]
+fn document_download_is_off_once_its_document_has_closed() {
+    let host = standard_commands_host(vec![epdf_viewer_host::StandardCommandList::Document]);
+    let platform = Arc::new(CommandsPlatform::default());
+    host.set_commands_platform(Some(platform.clone()));
+    let doc = open_signing(&host, "unsigned_sigfield.pdf");
+    let commands = block_on(host.commands()).unwrap();
+    let can = || block_on(commands.can_execute("document:download".into(), Some(doc.clone())));
+    assert!(can().unwrap());
+    block_on(host.close_document(doc.clone())).unwrap();
+    assert!(!can().unwrap());
+    let ran = block_on(commands.execute("document:download".into(), Some(doc.clone()), None));
+    assert!(matches!(ran, Ok(CommandExecuteResult::Rejected { .. })), "{ran:?}");
+    assert!(platform.saved.lock().unwrap().is_empty());
+}
+
+#[test]
 fn selection_copy_with_nothing_selected_is_rejected() {
     let host = standard_commands_host(vec![epdf_viewer_host::StandardCommandList::Selection]);
     let doc = open_signing(&host, "unsigned_sigfield.pdf");

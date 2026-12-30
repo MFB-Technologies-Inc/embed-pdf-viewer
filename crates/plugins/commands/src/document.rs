@@ -57,7 +57,11 @@ pub fn create_document_commands(platform: Rc<dyn DocumentCommandsPlatform>) -> V
                     Ok(undefined())
                 })))
             })),
-            enabled: Some(Rc::new(|context| Ok(context.document_id().is_some()))),
+            enabled: Some(Rc::new(|context| {
+                Ok(context
+                    .try_get(&DOCUMENTS)
+                    .is_some_and(|documents| documents.can_download(None)))
+            })),
             ..CommandDef::default()
         },
         CommandDef {
@@ -85,7 +89,9 @@ pub fn create_document_commands(platform: Rc<dyn DocumentCommandsPlatform>) -> V
                     Ok(undefined())
                 })))
             })),
-            enabled: Some(Rc::new(|context| Ok(context.document_id().is_some()))),
+            enabled: Some(Rc::new(|context| {
+                Ok(context.try_get(&DOCUMENTS).is_some_and(|documents| documents.can_print(None)))
+            })),
             ..CommandDef::default()
         },
     ]
