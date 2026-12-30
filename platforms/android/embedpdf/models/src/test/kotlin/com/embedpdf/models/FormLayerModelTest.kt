@@ -2762,6 +2762,35 @@ class FormLayerModelTest {
         opened.viewer.destroy()
     }
 
+    /**
+     * The app asks for a box, and its view reports the next box's focus before
+     * the first one's editor opened. A second request for the first box finds
+     * it published already and moves nothing, so the cursor stays in the box
+     * the view reported.
+     */
+    @Test
+    fun aRequestThatPublishesNothingLeavesTheCursorInTheReportedBox() = mainTest {
+        val opened = opened()
+        observing(opened)
+        opened.model.load(opened.page0)
+        val name = item("billing.name", opened)
+        val notes = item("notes", opened)
+        focusAndLand(name, opened)
+        val calls = CursorCalls(opened.model)
+        calls.hold(FormWidgetEvent.FOCUS, notes)
+        cursorMoved(opened.model, to = notes)
+        calls.waitUntilHeld()
+        val focused = focusedWidgets(opened.model)
+        focusAndLand(name, opened)
+        calls.release()
+        opened.model.cursorCallsEnd()
+        expectFormCursor(notes, opened)
+        eventsReachTheModel(opened)
+        assertEquals(notes.annotationRef, opened.model.focusedWidget.value)
+        assertEquals(notes.annotationRef, focused.last())
+        opened.viewer.destroy()
+    }
+
     /** The editor closed, and the box is asked for again while its text is still being written. */
     @Test
     fun aBoxAskedForAgainDuringItsWriteTakesTheCursorAgain() = mainTest {
