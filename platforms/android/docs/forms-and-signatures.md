@@ -302,7 +302,7 @@ With it on, all the scripts of one change share a [time budget](plugins.md#enabl
 out of it, nothing is written: `setValue` and `validateValues()` throw, `setValues` and `importValues` list every
 entry in `failed`, and `reset` returns an empty list.
 
-The first time the cursor enters a field, the script engine starts. Scripts see values that are still being written.
+The script engine starts the first time the cursor enters a field, or as the document opens when it has start-up scripts. Scripts see values that are still being written.
 
 The reader keeps a refused text in its box for the user to correct, until its page scrolls out of
 view. It doesn't show why, so tell the user yourself:

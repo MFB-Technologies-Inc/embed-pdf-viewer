@@ -84,6 +84,7 @@ class SyncTest {
         val result = second.sync.apply(change, author = reader)
         assertEquals(emptyList<SyncRecord>(), result.applied)
         assertEquals(listOf(SyncDropReason.PERMISSION_DENIED), result.dropped.map { it.reason })
+        assertEquals(listOf<String?>("reader"), result.dropped.map { it.authorId })
         assertEquals(emptyList<SyncRecord>(), second.sync.snapshot().records)
         assertEquals(emptyList<AnnotationInfo>(), second.annotations.list())
         viewer.destroy()

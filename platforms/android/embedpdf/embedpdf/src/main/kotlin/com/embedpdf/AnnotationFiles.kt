@@ -61,6 +61,37 @@ public suspend fun AnnotationPickedFile(
     return AnnotationPickedFile(file.bytes, file.name, file.mimeType)
 }
 
+/**
+ * What a [ViewerFilePicker] answers for the document the user picked at [uri],
+ * with the provider's display name and MIME type.
+ */
+public suspend fun ViewerFile(
+    resolver: ContentResolver,
+    uri: Uri,
+    maxBytes: Long = DEFAULT_MAX_FILE_BYTES,
+): ViewerFile {
+    val file = resolver.readFile(uri, maxBytes)
+    return ViewerFile(name = file.name ?: "file", contentType = file.mimeType.orEmpty(), bytes = file.bytes)
+}
+
+/**
+ * [picker] with a name, a type and an error text that the bindings can encode. They encode the
+ * answer in a coroutine of their own, where an exception ends the app.
+ */
+internal class EncodableFilePicker(private val picker: AnnotationFilePicker) : AnnotationFilePicker {
+    override suspend fun pick(request: AnnotationFilePromptRequest): AnnotationPickedFile? {
+        val file = try {
+            picker.pick(request)
+        } catch (e: Exception) {
+            val text = runCatching { e.toString() }.getOrDefault("the file picker failed with an error that can't be read")
+            val passable = wellFormed(text)
+            // The bindings read the exception's own text, so only another exception can carry a changed one.
+            throw if (runCatching { e.toString() }.getOrNull() == passable) e else IllegalStateException(passable)
+        }
+        return file?.let { it.copy(name = it.name?.let(::wellFormed), mimeType = it.mimeType?.let(::wellFormed)) }
+    }
+}
+
 private class ResolvedFile(val bytes: ByteArray, val name: String?, val mimeType: String?)
 
 private suspend fun ContentResolver.readFile(uri: Uri, maxBytes: Long): ResolvedFile = withContext(Dispatchers.IO) {

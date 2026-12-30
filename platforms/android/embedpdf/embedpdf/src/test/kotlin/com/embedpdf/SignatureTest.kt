@@ -8,6 +8,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -502,6 +503,31 @@ class SignatureTest {
         val (viewer, _, signatures) = opened("unsigned_sigfield")
         val field = unsignedField(signatures)
         cancels(signatures) { signatures.prepareSignature(SignaturePrepareInput(field = field)) }
+        viewer.destroy()
+    }
+
+    /**
+     * The signing is parked before its caller hears of it, and the caller is cancelled then. The
+     * caller sees its cancellation, never the signing's id, so nothing may stay parked: the
+     * document would be read-only for a signing that nobody can complete.
+     */
+    @Test
+    fun aSigningPreparedForACancelledCallerIsGivenUp() = viewerTest {
+        val (viewer, _, signatures) = opened("unsigned_sigfield")
+        val field = unsignedField(signatures)
+        val preparing = async(start = CoroutineStart.UNDISPATCHED) {
+            signatures.prepareSignature(SignaturePrepareInput(field = field))
+        }
+        // This thread is the caller's only one, so it can't take the answer meanwhile.
+        thread {
+            runBlocking {
+                withTimeout(10_000) { while (signatures.pending() == null || signatures.isBusy()) delay(10) }
+            }
+        }.join()
+        preparing.cancel()
+        preparing.join()
+        assertTrue(preparing.isCancelled)
+        assertNull(signatures.pending())
         viewer.destroy()
     }
 

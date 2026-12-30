@@ -285,7 +285,8 @@ page, and in a `duplicate` it goes to the original page, not to the copy. An ext
 The outline is the document's bookmarks: a nested list of titles that each go to a place. Reading it needs `doc.open`.
 
 Pass the started `viewer`, open `document`, and Android `context` to a suspend function with
-the outline plugin installed. Activate an outline item to follow its destination.
+the outline plugin installed. Activate an outline item to follow its destination. With a
+[`ViewerUriOpener`](links-and-actions.md#open-every-address-in-one-place) set, a web address goes there by itself.
 
 <!-- sample: DocumentStructure.kt#outline -->
 ```kotlin
@@ -295,7 +296,7 @@ outline.ensureLoaded()
 printItems(outline, parent = null, depth = 0)
 
 // Activating a bookmark goes to its page when the viewer has a stage.
-// A web link comes back for the app to open.
+// A web link comes back for the app to open, unless a ViewerUriOpener already has it.
 val first = outline.children().firstOrNull() ?: return
 val activation = outline.activate(first.itemRef)
 // The PDF chose that address, so openLink checks its scheme first.

@@ -327,7 +327,7 @@ your app runs on such devices.
 > there, unsaved edits included.
 
 That's a whole reader: pages, a search bar, a thumbnails panel, text selection and links to
-other pages. A web link does nothing until you pass `onLinkActivation`: see
+other pages. A web link does nothing until you pass `onLinkActivation` or set a `ViewerUriOpener`: see
 [Open links safely](links-and-actions.md#open-links-safely).
 `PdfReaderModel.open` reports PDF errors as `Phase.Failed`. The reader shows that failure and passes
 the exception to `onError`. A locked document shows a password prompt. Use `reader.open(URL(url))`

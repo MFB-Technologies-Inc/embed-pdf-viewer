@@ -133,8 +133,9 @@ private class SessionAdapter(
     override fun load(completion: SyncStorageLoadCompletion): SyncStorageCancellation =
         JobCancellation(
             scope.launch {
-                val checkpoint = try {
-                    session.load()
+                try {
+                    // Inside too: a text of the checkpoint may be one the bindings can't encode.
+                    completion.loaded(session.load())
                 } catch (e: CancellationException) {
                     completion.failWith(HostFailure(e))
                     throw e
@@ -142,9 +143,7 @@ private class SessionAdapter(
                     // An Error too, as Actions.kt's verbs do: otherwise the call goes unanswered
                     // until its deadline and the throwable reaches the thread's handler.
                     completion.failWith(HostFailure(e))
-                    return@launch
                 }
-                completion.loaded(checkpoint)
             },
         )
 

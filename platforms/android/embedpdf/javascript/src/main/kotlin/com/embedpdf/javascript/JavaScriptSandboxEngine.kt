@@ -10,6 +10,7 @@ import androidx.javascriptengine.SandboxDeadException
 import androidx.javascriptengine.TerminationInfo
 import com.embedpdf.EmbedPdfEngineIntegration
 import com.embedpdf.HostExceptionFailed
+import com.embedpdf.HostFailure
 import com.embedpdf.PdfException
 import com.embedpdf.PdfViewer
 import com.embedpdf.ScriptEngineReporter
@@ -499,5 +500,6 @@ internal class IsolateScriptEngine(
     }
 }
 
-/** A message for an error: its message, or its class name. */
-internal fun readable(error: Throwable): String = error.message ?: error.toString()
+/** A message for an error: its message, or its class name, as text the viewer can take (see [HostFailure]). */
+internal fun readable(error: Throwable): String =
+    HostFailure(PdfException(PdfException.Code.OPERATION_FAILED, error.message ?: error.toString(), "ScriptEngineError")).detail

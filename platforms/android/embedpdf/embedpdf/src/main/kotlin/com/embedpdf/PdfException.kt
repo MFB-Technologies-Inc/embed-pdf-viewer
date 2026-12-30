@@ -65,7 +65,10 @@ public class PdfException(
              */
             public val PERMISSION_DENIED: Code = Code("permission-denied")
 
-            /** `unsupported`: the plugin isn't in the `ViewerConfig`, or the engine can't do it. */
+            /**
+             * `unsupported`: the plugin isn't in the `ViewerConfig`, the engine can't do it, or
+             * nobody saves or picks the file ([PdfViewer.setPlatform]).
+             */
             public val UNSUPPORTED: Code = Code("unsupported")
 
             /** `not-found`: no such document, page, annotation or other resource. */
@@ -204,5 +207,24 @@ public class PdfException(
     }
 }
 
-/** A message for an error nobody gave a code: its message, or its class name. */
-internal fun readable(error: Throwable): String = error.message ?: error.toString()
+/** A message for an error nobody gave a code: its message, or its class name. The bindings can pass it on. */
+internal fun readable(error: Throwable): String = wellFormed(error.message ?: error.toString())
+
+/**
+ * [text] with U+FFFD for each half of a surrogate pair. The bindings' encoder throws for such a
+ * half, and where it throws in an answer to the viewer, the viewer waits for that answer for good.
+ */
+internal fun wellFormed(text: String): String {
+    if (Charsets.UTF_8.newEncoder().canEncode(text)) return text
+    return buildString(text.length) {
+        var at = 0
+        while (at < text.length) {
+            val unit = text[at++]
+            when {
+                !unit.isSurrogate() -> append(unit)
+                unit.isHighSurrogate() && at < text.length && text[at].isLowSurrogate() -> append(unit).append(text[at++])
+                else -> append('\uFFFD')
+            }
+        }
+    }
+}

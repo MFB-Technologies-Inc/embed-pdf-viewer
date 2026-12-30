@@ -104,7 +104,8 @@ import kotlin.math.sqrt
  *
  * [onLinkActivation] receives each of the model's
  * [StageReaderModel.linkActivations] while the reader is composed; opening
- * a `Uri` is the app's job. The reader runs the model while it is composed,
+ * a `Uri` is the app's job, and an `OpenedUri` is already with your
+ * `ViewerUriOpener`. The reader runs the model while it is composed,
  * so the app does not run it as well, and a new model starts fresh. Pages lay
  * out left to right whatever the layout direction, as the stage places them.
  *

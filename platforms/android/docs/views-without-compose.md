@@ -227,7 +227,8 @@ the route when the touch lands and keep it until the lift. A pinch still zooms u
 `magnifyChanged` cancels the drag its first finger opened, so that drag draws nothing.
 
 Follow `linkActivations` for the links a tap opened, and open a `LinkActivationUri` yourself, after
-[checking its address](links-and-actions.md#open-links-safely). Made
+[checking its address](links-and-actions.md#open-links-safely). A `LinkActivationOpenedUri` is already with your
+[`ViewerUriOpener`](links-and-actions.md#open-every-address-in-one-place). Made
 with a `LinkCapability` too, the model loads a page's links when the page first comes into view,
 with one engine call per page. A tap before that load finishes finds no link.
 

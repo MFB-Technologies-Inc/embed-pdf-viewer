@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -295,6 +296,10 @@ class FormTest {
         }
     }
 
+    private val submitTree = PdfActionTree.decode(
+        """{"root":{"type":"submit-form","subtype":"SubmitForm","payload":{"url":"https://home.test/submit","fields":null,"format":"html","method":"post","flags":{"raw":4,"exclude":false,"includeNoValueFields":false,"format":"html","method":"post","submitCoordinates":false,"includeAppendSaves":false,"includeAnnotations":false,"canonicalFormat":false,"exclNonUserAnnots":false,"exclFKey":false,"embedForm":false}},"next":[]},"incomplete":false,"warningFlags":0,"warnings":[]}""",
+    )
+
     @Test
     fun aSubmitReachesTheKotlinHandler() = viewerTest {
         val viewer = started(
@@ -304,11 +309,30 @@ class FormTest {
         val actions = viewer.actions(document)
         val submit = RecordingSubmit()
         actions.setSubmitHandler(submit)
-        val tree = PdfActionTree.decode(
-            """{"root":{"type":"submit-form","subtype":"SubmitForm","payload":{"url":"https://home.test/submit","fields":null,"flags":{"raw":4,"exclude":false,"includeNoValueFields":false,"format":"html","method":"post","submitCoordinates":false,"includeAppendSaves":false,"includeAnnotations":false,"canonicalFormat":false,"exclNonUserAnnots":false,"exclFKey":false,"embedForm":false}},"next":[]},"incomplete":false,"warningFlags":0,"warnings":[]}""",
-        )
-        actions.execute(tree, ActionContext(origin = ActionOrigin.USER, source = ActionSourceApi, event = ActionTriggerEventActivate))
+        actions.execute(submitTree, ActionContext(origin = ActionOrigin.USER, source = ActionSourceApi, event = ActionTriggerEventActivate))
         assertEquals(listOf<String?>("https://home.test/submit"), submit.urls.toList())
+        viewer.destroy()
+    }
+
+    /** Whoever collects the submits is told, and a submit handler still gets the same one. */
+    @Test
+    fun aSubmitIsObserved() = viewerTest {
+        val viewer = started(
+            ViewerConfig(interaction = true, form = FormConfig(), actions = ActionsConfig.forCurrentTimeZone(openSequence = OpenSequence.OFF)),
+        )
+        val document = viewer.open(Fixture.bytes("form_fields"))
+        val actions = viewer.actions(document)
+        val submit = RecordingSubmit()
+        actions.setSubmitHandler(submit)
+        val submits = subscribed(viewer.form(document).observeSubmits())
+        val user = ActionContext(origin = ActionOrigin.USER, source = ActionSourceApi, event = ActionTriggerEventActivate)
+        actions.execute(submitTree, user)
+        val told = withTimeout(5_000) { submits.receive() }
+        assertEquals("https://home.test/submit", told.url)
+        assertEquals("post" to "html", told.method to told.format)
+        assertEquals(listOf<String?>("https://home.test/submit"), submit.urls.toList())
+        viewer.close(document)
+        assertTrue("the flow ended with its document", withTimeout(5_000) { submits.receiveCatching() }.isClosed)
         viewer.destroy()
     }
 }

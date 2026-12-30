@@ -144,7 +144,7 @@ suspend fun readTheOutline(context: Context, viewer: PdfViewer, document: Docume
     printItems(outline, parent = null, depth = 0)
 
     // Activating a bookmark goes to its page when the viewer has a stage.
-    // A web link comes back for the app to open.
+    // A web link comes back for the app to open, unless a ViewerUriOpener already has it.
     val first = outline.children().firstOrNull() ?: return
     val activation = outline.activate(first.itemRef)
     // The PDF chose that address, so openLink checks its scheme first.

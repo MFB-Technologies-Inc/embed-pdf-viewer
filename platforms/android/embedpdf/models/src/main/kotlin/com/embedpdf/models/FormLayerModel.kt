@@ -40,6 +40,7 @@ import com.embedpdf.PageRef
 import com.embedpdf.PdfException
 import com.embedpdf.Registration
 import com.embedpdf.SignatureCapability
+import com.embedpdf.SignatureClaimsProvider
 import com.embedpdf.SignatureCompletion
 import com.embedpdf.SignatureFinishOptions
 import com.embedpdf.SignatureFinishResult
@@ -310,12 +311,19 @@ public class FormLayerModel(
 
     /**
      * The boxes the form was told took the cursor and not yet told lost it,
-     * so it hears of one blur for each. More than one while a view reports
-     * the next box's focus before the last one's blur. The form sends an
-     * event for a lost cursor only for these. Changed before the call to the
-     * form is made, on the main thread.
+     * so it hears of one blur for each. One box at most: a focus blurs the
+     * box before it ([focused]). The form sends an event for a lost cursor
+     * only for these. Changed before the call to the form is made, on the
+     * main thread.
      */
     private val toldCursors = HashSet<AnnotationRef>()
+
+    /**
+     * The boxes whose blur the form was told of when the next box took the
+     * cursor, before the view reported it. That report, when it comes, is
+     * about a cursor already gone, so it changes nothing.
+     */
+    private val blursToCome = HashSet<AnnotationRef>()
 
     /**
      * The box the form last moved the cursor into or the view last reported
@@ -394,6 +402,7 @@ public class FormLayerModel(
         val writes = writesTo(items.mapTo(HashSet(), ::FormWidgetKey))
         for (item in items) {
             val widget = item.annotationRef ?: continue
+            blursToCome -= widget
             if (widget == _focusedWidget.value) _focusedWidget.value = null
             if (toldCursors.remove(widget)) tellForm(FormWidgetEvent.BLUR, item, widget, after = writes)
         }
@@ -618,10 +627,14 @@ public class FormLayerModel(
      * come back stops only this call. Throws `unsupported` when the model has
      * no signature plugin.
      */
-    public suspend fun sign(input: SignatureSignInput, signer: SignatureSigner? = null): SignatureCompletion {
+    public suspend fun sign(
+        input: SignatureSignInput,
+        signer: SignatureSigner? = null,
+        claims: SignatureClaimsProvider? = null,
+    ): SignatureCompletion {
         val signature = signaturePlugin()
         commitBeforeSigning()
-        return signature.sign(input, signer)
+        return signature.sign(input, signer, claims)
     }
 
     /**
@@ -637,10 +650,11 @@ public class FormLayerModel(
     public suspend fun finish(
         options: SignatureFinishOptions = SignatureFinishOptions(),
         signer: SignatureSigner? = null,
+        claims: SignatureClaimsProvider? = null,
     ): SignatureFinishResult {
         val signature = signaturePlugin()
         commitBeforeSigning()
-        return signature.finish(options, signer)
+        return signature.finish(options, signer, claims)
     }
 
     private fun signaturePlugin(): SignatureCapability =
@@ -818,6 +832,8 @@ public class FormLayerModel(
         val widget = item.annotationRef ?: return null
         // A page that isn't loaded has no control, and nothing would tell of its blur.
         if (loadedItem(FormWidgetKey(item)) == null) return null
+        blursToCome -= widget
+        blurOthers(widget)
         toldCursors += widget
         // Not a change where Next sent it: `cursorRequested` set `latestCursor`.
         if (widget != latestCursor) boxChanges++
@@ -825,9 +841,26 @@ public class FormLayerModel(
         return tellForm(FormWidgetEvent.FOCUS, item, widget)
     }
 
+    /**
+     * Blurs every other box the form thinks the cursor is in, when a view
+     * reports the next box's focus first: a blur after that focus would take
+     * the cursor out of the new box, and run the two boxes' actions in the
+     * wrong order. Writes the box's draft first, as the view would have.
+     */
+    private fun blurOthers(widget: AnnotationRef) {
+        for (other in itemsByPage.values.flatten()) {
+            val left = other.annotationRef ?: continue
+            if (left == widget || left !in toldCursors) continue
+            draft(other)?.let { startCommit(it, other) }
+            blurred(other)
+            blursToCome += left
+        }
+    }
+
     /** The call that tells the form, or `null` for none. Runs on the main thread. */
     private fun blurred(item: FormFillItem): Job? {
         val widget = item.annotationRef ?: return null
+        if (blursToCome.remove(widget)) return null
         if (widget == awaitedCursor) releaseAwaitedCursor()
         // Telling the form would run the box's on-blur action.
         if (!toldCursors.remove(widget)) return null

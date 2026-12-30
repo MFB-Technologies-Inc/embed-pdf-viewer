@@ -160,7 +160,7 @@ val model = PdfReaderModel(
 ```
 
 `self` compares ids, so it needs an identity with a `userId`. Without one every
-open throws a `PdfException` with the code `invalid-input`. An annotation that doesn't record
+open fails with the code `invalid-input`: `PdfViewer.open` throws, and a `PdfReaderModel` ends in `Phase.Failed`. An annotation that doesn't record
 a user id, such as one made in another PDF app, belongs to nobody and stays read-only here. See
 [Set the author](annotations.md#set-the-author) for what gets recorded.
 

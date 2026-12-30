@@ -4,8 +4,17 @@ import android.util.Log
 import androidx.javascriptengine.JavaScriptSandbox
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.embedpdf.ActionAlertOptions
+import com.embedpdf.ActionContext
 import com.embedpdf.ActionNodeStatus
+import com.embedpdf.ActionOrigin
 import com.embedpdf.ActionResultStatus
+import com.embedpdf.ActionSourceApi
+import com.embedpdf.ActionTriggerEventActivate
+import com.embedpdf.ActionUiContext
+import com.embedpdf.ActionUiHandler
+import com.embedpdf.ActionUiSupport
+import com.embedpdf.ActionUriOptions
 import com.embedpdf.ActionsEventExecuted
 import com.embedpdf.ActionsConfig
 import com.embedpdf.ActionsJavaScriptConfig
@@ -14,18 +23,23 @@ import com.embedpdf.FormConfig
 import com.embedpdf.FormValidation
 import com.embedpdf.FormValueInputValue
 import com.embedpdf.OpenSequence
+import com.embedpdf.PdfActionTree
 import com.embedpdf.PdfViewer
 import com.embedpdf.ScriptErrorKind
 import com.embedpdf.ScriptEngineCheck
 import com.embedpdf.ScriptEvaluationTimedOut
 import com.embedpdf.ScriptEvaluationValue
+import com.embedpdf.ScriptPhase
+import com.embedpdf.ViewerAlertPresenter
 import com.embedpdf.ViewerConfig
 import com.embedpdf.actions
+import com.embedpdf.decode
 import com.embedpdf.forCurrentTimeZone
 import com.embedpdf.form
 import com.embedpdf.onDevice
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeout
@@ -184,6 +198,67 @@ class DeviceSandboxTest {
         val document = viewer.open(DeviceFixture.bytes("document_actions"))
         val result = viewer.actions(document).prepareClose()
         assertEquals(listOf(ActionNodeStatus.EXECUTED), result.steps.first().result.nodes.map { it.status })
+        viewer.destroy()
+    }
+
+    /**
+     * What a script asks the app for, and who asked. A message reaches the
+     * app's [ViewerAlertPresenter] when a person's action ran the script, and
+     * not when the document did. The app's print handler gets every request,
+     * with the origin and the phase to decide by.
+     */
+    @Test
+    fun aScriptsMessagesAndPrintsSayWhoAsked() = onDevice {
+        val viewer = PdfViewer(
+            ViewerConfig(
+                interaction = true,
+                annotation = "",
+                form = FormConfig(),
+                actions = ActionsConfig.forCurrentTimeZone(
+                    openSequence = OpenSequence.OFF,
+                    javascript = ActionsJavaScriptConfig(enabled = true, engine = factory()),
+                ),
+            ),
+        )
+        viewer.start()
+        val shown = Channel<Pair<String, String?>>(Channel.UNLIMITED)
+        viewer.setPlatform(
+            object : ViewerAlertPresenter {
+                override suspend fun alert(message: String, title: String?, documentId: String?) {
+                    shown.send(message to documentId)
+                }
+            },
+        )
+        val document = viewer.open(DeviceFixture.bytes("document_actions"))
+        val actions = viewer.actions(document)
+        val printed = Channel<ActionUiContext?>(Channel.UNLIMITED)
+        actions.setUiHandler(
+            object : ActionUiHandler {
+                override fun print(context: ActionUiContext?) {
+                    printed.trySend(context)
+                }
+
+                override fun openUri(uri: String, options: ActionUriOptions) {}
+                override fun alert(message: String, options: ActionAlertOptions) {}
+                override fun gotoPage(page: Double, context: ActionUiContext) {}
+            },
+            ActionUiSupport(openUri = false, alert = false, gotoPage = false),
+        )
+        suspend fun run(says: String, origin: ActionOrigin) {
+            val tree = PdfActionTree.decode(
+                """{"root":{"type":"javascript","subtype":"JavaScript","script":"app.alert('$says'); this.print();","next":[]},""" +
+                    """"incomplete":false,"warningFlags":0,"warnings":[]}""",
+            )
+            val result = actions.execute(tree, ActionContext(origin, ActionSourceApi, ActionTriggerEventActivate))
+            assertEquals(listOf(ActionNodeStatus.EXECUTED), result.nodes.map { it.status })
+        }
+        run("from the document", ActionOrigin.LIFECYCLE)
+        run("from a person", ActionOrigin.USER)
+        assertEquals("from a person" to document.id, withTimeout(10_000) { shown.receive() })
+        val asked = withTimeout(10_000) { List(2) { printed.receive() } }
+        assertEquals(listOf(ActionOrigin.LIFECYCLE, ActionOrigin.USER), asked.map { it?.origin })
+        assertEquals(ScriptPhase.USER, asked.last()?.phase)
+        assertTrue("a message came that nobody asked for", shown.tryReceive().isFailure)
         viewer.destroy()
     }
 

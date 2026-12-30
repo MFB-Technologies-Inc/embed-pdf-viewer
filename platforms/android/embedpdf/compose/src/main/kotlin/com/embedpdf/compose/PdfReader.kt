@@ -125,7 +125,8 @@ import kotlinx.coroutines.launch
  * highlights, the text selection, the form fields and the annotations being
  * made, in the page's frame. [onLinkActivation] receives each link activation
  * while a document shows, from the pages and from the bookmarks; opening a
- * `Uri` is the app's job. The reader runs the session's models, the form
+ * `Uri` is the app's job, and an `OpenedUri` is already with your
+ * `ViewerUriOpener`. The reader runs the session's models, the form
  * layer's and the annotation overlay's `start()` included; an app does not
  * run them again.
  *

@@ -163,7 +163,13 @@ public typealias StandardCommandList = uniffi.epdf_viewer_host.StandardCommandLi
  * The clipboard and a file for the user: what the standard commands need from
  * the app. Called on the viewer's kernel thread: an implementation that
  * touches a `View` or the clipboard service posts to the main thread itself,
- * and answers through the completion from any thread.
+ * and answers through the completion from any thread. Never wait here for a
+ * call to the viewer: it doesn't end.
+ *
+ * What a member throws fails its command, and the viewer goes on. Returning
+ * from `saveFile` counts as saved, so throw when the file couldn't be stored:
+ * the document then keeps its unsaved changes. A save that takes long, or that
+ * the user may cancel, needs a [ViewerFileSaver].
  */
 public typealias StandardCommandsPlatform = uniffi.epdf_viewer_host.StandardCommandsPlatform
 /**
@@ -640,11 +646,39 @@ public suspend fun PdfViewer.commands(): CommandsCapability = CommandsCapability
 
 /**
  * The clipboard and file parts of the standard commands
- * (`ViewerConfig.standardCommands`). Read when a command runs; with `null`, a
+ * (`ViewerConfig.standardCommands`). Read when a command runs. With `null`, a
  * copy fails with `invalid-input`, and `document:download` and `snapshot:save`
- * with `unsupported`. Ignored after the viewer shut down.
+ * go to your [ViewerFileSaver]; they fail with `unsupported` when there is none
+ * either. Ignored after the viewer shut down.
+ *
+ * @param savesFiles whether [platform]'s `saveFile` saves files. With `false`
+ *   it's there for the clipboard alone, its `saveFile` is never called, and
+ *   files go to your [ViewerFileSaver].
  */
-public fun PdfViewer.setCommandsPlatform(platform: StandardCommandsPlatform?) {
+@JvmOverloads
+public fun PdfViewer.setCommandsPlatform(platform: StandardCommandsPlatform?, savesFiles: Boolean = true) {
     if (isReleased) return
-    host.setCommandsPlatform(platform)
+    host.setCommandsPlatform(platform?.let(::GuardedCommandsPlatform), savesFiles)
+}
+
+/** [platform] with whatever it throws passed on with its text: the bindings know only [HostException]. */
+private class GuardedCommandsPlatform(private val platform: StandardCommandsPlatform) : StandardCommandsPlatform {
+    override fun saveFile(bytes: ByteArray, fileName: String, contentType: String) =
+        passingErrorsOn { platform.saveFile(bytes, fileName, contentType) }
+
+    override fun copyText(text: String, completion: StandardCommandCompletion) =
+        passingErrorsOn { platform.copyText(text, completion) }
+
+    override fun copyImage(png: ByteArray, completion: StandardCommandCompletion) =
+        passingErrorsOn { platform.copyImage(png, completion) }
+
+    private fun passingErrorsOn(call: () -> Unit) {
+        try {
+            call()
+        } catch (e: HostException) {
+            throw e
+        } catch (e: Throwable) {
+            throw HostExceptionFailed(readable(e))
+        }
+    }
 }

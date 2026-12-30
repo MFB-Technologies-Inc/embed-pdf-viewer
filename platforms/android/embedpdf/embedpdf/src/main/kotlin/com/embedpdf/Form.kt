@@ -3,6 +3,7 @@ package com.embedpdf
 import kotlinx.coroutines.flow.Flow
 import uniffi.epdf_plugin_form.FormEventListener
 import uniffi.epdf_plugin_form.FormHandle
+import uniffi.epdf_plugin_form.FormSubmitListener
 
 /**
  * The form plugin's live settings, shared by every document: whether writes run the form's scripts
@@ -1298,7 +1299,39 @@ public class FormCapability internal constructor(
             },
         )
     }
+
+    /**
+     * The submits of this document's form. Completes when the document closes (at once if it
+     * already has) or the viewer is destroyed. Each collection is a new subscription.
+     *
+     * While you collect it, a submit counts as taken. With nobody collecting and no submit handler
+     * ([ActionsCapability.setSubmitHandler]), it's reported as one that nobody took. The collector is
+     * only told: a submit handler may take the same submit after it, and may fail. The `submitForm`
+     * row of the actions policy decides which submits arrive.
+     */
+    public fun observeSubmits(): Flow<FormSubmission> = viewer.registry.stream { channel ->
+        handle.subscribeSubmits(
+            object : FormSubmitListener {
+                override fun onSubmitted(submission: FormSubmission) {
+                    channel.trySend(submission)
+                }
+
+                override fun onEnd() {
+                    channel.close()
+                }
+            },
+        )
+    }
 }
+
+/**
+ * The form as a button, an action or a script of the document submitted it: its `entries`, the
+ * address the document asks to send them to (`url`, `null` for none), the HTTP `method` and the
+ * `format`, `html`, `fdf`, `xfdf` or `pdf`. Nothing was sent yet.
+ *
+ * The PDF's author wrote the address. Check it before you send anything there.
+ */
+public typealias FormSubmission = uniffi.epdf_plugin_form.FormSubmission
 
 /**
  * The form capability for [document]. Throws `unsupported` when the viewer was
